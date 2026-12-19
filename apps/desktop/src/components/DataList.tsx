@@ -18,6 +18,7 @@ import { useState, type HTMLAttributes, type ReactNode } from "react";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
 import { DetailRow } from "./detail";
+import { Leaving, useLeavingRows, type LeavingProps } from "./leavingRows";
 import { Sheet } from "./sheet";
 
 /** Where a column shows in a phone row. `detail` (the default) is in the row's sheet only. */
@@ -82,6 +83,8 @@ export interface DataListProps<R> {
   detailActions?: (row: R, close: () => void) => ReactNode;
   sort?: DataListSort;
   groups?: readonly DataListGroup<R>[];
+  /** On a phone, the list a row the user removed is marked in: it collapses out (components/leavingRows.tsx). */
+  removed?: string;
 }
 
 const textOf = (c: Pick<DataColumn<unknown>, "id" | "header" | "label">) => c.label ?? (typeof c.header === "string" ? c.header : c.id);
@@ -133,8 +136,9 @@ function DataTable<R>({ rows, columns, rowKey, caption, testId, className, rowTe
   );
 }
 
-function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTestId, onOpen, detailTitle, detailActions, sort, groups }: DataListProps<R>) {
+function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTestId, onOpen, detailTitle, detailActions, sort, groups, removed }: DataListProps<R>) {
   const t = useT();
+  const leaving = useLeavingRows(removed ?? "", removed ? rows : [], rowKey);
   const [open, setOpen] = useState<string | null>(null);
   const [sorting, setSorting] = useState(false);
   const all = groups ? groups.flatMap((g) => g.rows) : rows;
@@ -164,7 +168,7 @@ function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTe
       ));
   const title = (r: R) => detailTitle?.(r) ?? titles.map((c) => <span key={c.id}>{show(c, r)}</span>);
 
-  const item = (r: R) => {
+  const item = (r: R, leave?: LeavingProps) => {
     const key = rowKey(r);
     const body = (
       <>
@@ -189,7 +193,7 @@ function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTe
       </>
     );
     return (
-      <li key={key} className="data-list-row" data-testid={rowTestId?.(r)}>
+      <li key={key} className="data-list-row" data-testid={rowTestId?.(r)} {...leave}>
         {lead.map((c) => (
           <span key={c.id} className="data-list-lead">
             {show(c, r)}
@@ -226,11 +230,17 @@ function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTe
               <li key={g.key} className="data-list-section">
                 <div className="data-list-section-header">{g.header}</div>
                 <ul className="data-list-group" role="list">
-                  {g.rows.map(item)}
+                  {g.rows.map((r) => item(r))}
                 </ul>
               </li>
             ))
-          : rows.map(item)}
+          : removed
+            ? leaving.shown.map(({ row, key, leaving: going }) => (
+                <Leaving key={key} leaving={going} onGone={() => leaving.done(key)}>
+                  {(leave) => item(row, leave)}
+                </Leaving>
+              ))
+            : rows.map((r) => item(r))}
       </ul>
       {openRow !== undefined && (
         <Sheet title={title(openRow)} width="medium" testId={`${testId}-detail`} onClose={() => setOpen(null)}>

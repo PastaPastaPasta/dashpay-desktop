@@ -139,7 +139,6 @@ pub(super) struct Supervisor {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LockView {
     pub(super) prompt_free: bool,
-    pub(super) scan_ready: bool,
     pub(super) locks: u64,
 }
 
@@ -208,9 +207,15 @@ pub(crate) struct PlatformRuntime {
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
+    pub(crate) app_sign: super::app_sign::PendingSignBroadcasts,
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The token adds checking now (`tokens.rs`).
+    pub(crate) token_adds: super::tokens::TokenAdds,
+    /// Tests: `bounded_read::READ_BUDGET` while `None`.
+    #[cfg(test)]
+    pub(crate) read_budget: Mutex<Option<Duration>>,
     /// A test's pause of the next shielded pass, after its admission and
     /// before the library's pass (`shielded_pool::guarded_pass`).
     #[cfg(test)]
@@ -256,6 +261,26 @@ pub(crate) struct PlatformRuntime {
     /// runs meanwhile. Apart from `shielded_passes` so a lock's drain waits
     /// for the passes only, not for a spend's network call.
     pub(crate) shielded_spends: tokio::sync::RwLock<()>,
+    /// The background shielded passes a spend waiting in
+    /// `shielded_pool::hold_passes`, or a quote in
+    /// `shielded_pool::on_pool_notes`, may take the turn of (#2295).
+    pub(crate) shielded_pass_preempt: Mutex<super::shielded_pool::PassPreempt>,
+    /// Tests: run once in place of the library's scan by the next pass,
+    /// which ends it as upstream's stop does ([`Self::scan_stopped`]).
+    #[cfg(test)]
+    pub(crate) scan_stand_in: Mutex<Option<super::shielded_pool::PassProbe>>,
+    /// Tests: a pass stopped its library scan.
+    #[cfg(test)]
+    pub(crate) scan_stopped: tokio::sync::Notify,
+    /// Tests: run once each, inside the pass's preemptible scope, at the
+    /// next pass to reach their phase.
+    #[cfg(test)]
+    pub(crate) pass_probes: Mutex<
+        std::collections::VecDeque<(
+            super::shielded_pool::PassPhase,
+            super::shielded_pool::PassProbe,
+        )>,
+    >,
     /// Held to read by each shielded call that signs (a send, an unshield,
     /// a shield, its "Check again") from before it enters the session to
     /// its end; to write by an in-app close from its check of the wallets
@@ -296,6 +321,9 @@ pub(crate) struct PlatformRuntime {
     pub(crate) shielded_calls: std::sync::Mutex<
         std::collections::HashMap<WalletId, std::sync::Weak<tokio::sync::Mutex<()>>>,
     >,
+    /// Each wallet's running moves out of Shielded, which hand transitions
+    /// off (`shielded_move::Moving`).
+    pub(crate) shielded_moving: std::sync::Mutex<std::collections::HashMap<WalletId, u32>>,
     /// The addresses each wallet's running fund applies hold
     /// (`platform_moves::FundHold`).
     pub(crate) fund_holds: super::platform_moves::FundHolds,
@@ -621,7 +649,7 @@ pub(crate) fn prompt_free(state: LockState) -> bool {
     )
 }
 
-pub(super) fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -646,7 +674,6 @@ impl PlatformRuntime {
             cadence: Mutex::new(PlatformCadence::default()),
             lock: watch::Sender::new(LockView {
                 prompt_free: prompt_free(lock),
-                scan_ready: prompt_free(lock),
                 locks: 0,
             }),
             tasks: Mutex::new(HashMap::new()),
@@ -661,7 +688,11 @@ impl PlatformRuntime {
             shielded_receive_check: Arc::default(),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
+            app_sign: Default::default(),
             auto_checks: Default::default(),
+            token_adds: Default::default(),
+            #[cfg(test)]
+            read_budget: Mutex::new(None),
             #[cfg(test)]
             pass_pause: Mutex::new(None),
             #[cfg(test)]
@@ -685,6 +716,13 @@ impl PlatformRuntime {
             #[cfg(test)]
             release_net: Mutex::new(None),
             shielded_spends: tokio::sync::RwLock::new(()),
+            shielded_pass_preempt: Mutex::default(),
+            #[cfg(test)]
+            scan_stand_in: Mutex::default(),
+            #[cfg(test)]
+            scan_stopped: tokio::sync::Notify::new(),
+            #[cfg(test)]
+            pass_probes: Mutex::default(),
             close_preflight: tokio::sync::RwLock::new(()),
             wallet_loads: tokio::sync::RwLock::new(()),
             #[cfg(test)]
@@ -698,6 +736,7 @@ impl PlatformRuntime {
             #[cfg(test)]
             hold_settle_retain: std::sync::Mutex::default(),
             shielded_calls: std::sync::Mutex::default(),
+            shielded_moving: std::sync::Mutex::default(),
             fund_holds: Arc::default(),
             unshield_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
@@ -867,18 +906,19 @@ impl PlatformRuntime {
     }
 
     /// Called by the session whenever it reports a lock-state change.
-    pub(crate) fn note_lock_state(&self, state: LockState, device_unlocked: bool) {
+    /// `rekeyed`: the vault ended its epoch without a lock in between (a
+    /// passphrase unlock over a device session), which ends the keys a
+    /// bring-up holds as a lock does.
+    pub(crate) fn note_lock_state(&self, state: LockState, rekeyed: bool) {
         let ready = prompt_free(state);
-        let scan_ready = ready && !device_unlocked;
         let changed = self.lock.send_if_modified(|view| {
-            if view.prompt_free == ready && view.scan_ready == scan_ready {
+            if view.prompt_free == ready && !rekeyed {
                 return false;
             }
-            if !ready || (view.scan_ready && !scan_ready) {
+            if !ready || rekeyed {
                 view.locks += 1;
             }
             view.prompt_free = ready;
-            view.scan_ready = scan_ready;
             true
         });
         if changed && ready {
@@ -1219,6 +1259,7 @@ impl PlatformRuntime {
         self.incoming.forget(id);
         self.payments.forget(id);
         self.absence_expiries.forget(id);
+        self.app_sign.clear_wallet(*id);
     }
 
     /// Takes wallet `id` out of `manager` (a removal, an unload, a restore's

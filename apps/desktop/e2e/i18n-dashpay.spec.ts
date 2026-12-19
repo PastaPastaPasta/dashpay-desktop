@@ -10,7 +10,7 @@ import { checkArea, overflow, PANES, PSEUDO, untranslated } from "./pseudo";
 
 /** Amounts, usernames, identities, a profile's display name and the engine's codes. */
 const DATA = [
-  /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^[+\u2212-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
   /^(t?DASH)$/,
   /^@?[a-z0-9-]+$/,
   /^[1-9A-HJ-NP-Za-km-z]{40,}$/,

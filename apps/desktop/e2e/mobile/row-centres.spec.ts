@@ -1,6 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openActivity, openPhone, settle } from "./phone";
 import { expectRowsCentred, rowCentres, TX_ROW } from "./rowGeometry";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // Every history row on a phone, on Home and in Activity, is three units centred on the row: the
 // icon or avatar, the title with its time, and the amount with its value. One line beside two sits

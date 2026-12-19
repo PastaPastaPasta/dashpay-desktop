@@ -1,6 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { abandonQuestion, actionProblem, confirmationDetail, statusText } from "./TxDetailSheet";
+import { abandonQuestion, actionProblem, confirmationDetail, headingAmount, phoneStatus, RawTransactionRow, statusText } from "./TxDetailSheet";
 import { summary, WALLET_A } from "../onboarding/testWorld";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -46,6 +48,15 @@ describe("transaction detail status", () => {
     expect(statusText(status({ kind: "abandoned" }))).toBe("Abandoned");
     expect(statusText(status({ kind: "notAccepted" }))).toBe("Not accepted");
     expect(statusText(status({ kind: "immature", confirmations: 1, maturesIn: 99 }))).toBe("Maturing");
+  });
+});
+
+describe("the heading's amount", () => {
+  it("has no sign while the name is held, a lock's minus included, and its own sign after", () => {
+    expect(headingAmount(-100_000_226, "assetLock", true)).toEqual({ duffs: 100_000_226, signed: false });
+    expect(headingAmount(19_998_000, "platformTransfer", true)).toEqual({ duffs: 19_998_000, signed: false });
+    expect(headingAmount(-100_000_226, "assetLock", false)).toEqual({ duffs: -100_000_226, signed: true });
+    expect(headingAmount(19_998_000, "platformTransfer", false)).toEqual({ duffs: 19_998_000, signed: false });
   });
 });
 
@@ -121,5 +132,41 @@ describe("a refused abandon", () => {
 
   it("gives any other refusal the engine's message", () => {
     expect(actionProblem(refused("instantLocked", "transaction action refused: InstantLocked"), "abandon")).toBe("transaction action refused: InstantLocked");
+  });
+});
+
+describe("a phone's status (A-55)", () => {
+  const s = (over: Partial<TxStatusInfo>): TxStatusInfo => ({ kind: "confirmed", confirmations: 3, instantLocked: false, chainLocked: false, maturesIn: null, ...over }) as TxStatusInfo;
+  it("says Pending while it waits and Confirmed once final, an InstantSend lock included", () => {
+    expect(phoneStatus(s({ kind: "unconfirmed", confirmations: 0 }))).toEqual({ text: "Pending", tone: "progress" });
+    expect(phoneStatus(s({ kind: "unconfirmed", confirmations: 0, instantLocked: true }))).toEqual({ text: "Confirmed", tone: "final" });
+    expect(phoneStatus(s({ kind: "confirming" }))).toEqual({ text: "Confirmed", tone: "final" });
+    expect(phoneStatus(s({ kind: "immature", maturesIn: 10 })).tone).toBe("progress");
+    expect(phoneStatus(s({ kind: "conflicted" })).tone).toBe("problem");
+  });
+});
+
+describe("raw transaction hex viewer (issue 452)", () => {
+  const longHex = "0200000001" + "ab".repeat(60);
+  const shortHex = "0200000001abcdef";
+
+  it("shows a collapsed truncated preview by default and reveals the full rawHex when expanded", () => {
+    const collapsed = renderToStaticMarkup(createElement(RawTransactionRow, { rawHex: longHex }));
+    expect(collapsed).toContain(`${longHex.slice(0, 32)}…`);
+    expect(collapsed).toContain('data-testid="tx-detail-raw-toggle"');
+    expect(collapsed).toContain('aria-expanded="false"');
+    expect(collapsed).not.toContain('data-testid="tx-detail-raw-full"');
+    expect(collapsed).not.toContain(longHex);
+
+    const expanded = renderToStaticMarkup(createElement(RawTransactionRow, { rawHex: longHex, defaultExpanded: true }));
+    expect(expanded).toContain('aria-expanded="true"');
+    expect(expanded).toContain('data-testid="tx-detail-raw-full"');
+    expect(expanded).toContain(longHex);
+  });
+
+  it("omits the toggle when rawHex fits within 32 characters", () => {
+    const html = renderToStaticMarkup(createElement(RawTransactionRow, { rawHex: shortHex }));
+    expect(html).toContain(shortHex);
+    expect(html).not.toContain('data-testid="tx-detail-raw-toggle"');
   });
 });

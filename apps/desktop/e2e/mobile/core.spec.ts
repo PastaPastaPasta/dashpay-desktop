@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { trackPageErrors } from "../helpers";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { confirmSend, fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
@@ -201,10 +201,13 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  // On a phone the options sit on the phrase's own screen, under Advanced.
+  // No hint line (A06): Advanced options, one tap away, opens on the extra word first.
+  await expect(page.getByTestId("restore-bip39-hint")).toHaveCount(0);
   await page.getByTestId("restore-advanced").tap();
   await expect(page.getByTestId("restore-bip39")).toBeVisible();
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
+  const first = await page.getByTestId("restore-advanced-sheet").locator("input, button[role=switch], [role=radio], input[type=radio]").first().getAttribute("data-testid");
+  expect(first).toBe("restore-bip39");
 });
 
 test("onboarding's protect step raises no keyboard, and its passphrase field waits for a tap", async ({ page }) => {
@@ -213,7 +216,6 @@ test("onboarding's protect step raises no keyboard, and its passphrase field wai
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
   await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
   await expect(page.getByTestId("onboarding-choosePassphrase").locator("input")).toHaveCount(0);
-  await page.getByTestId("onboarding-pin-advanced").tap();
   await page.getByTestId("onboarding-use-passphrase").tap();
   await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
 });

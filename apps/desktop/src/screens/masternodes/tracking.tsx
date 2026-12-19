@@ -7,9 +7,11 @@ import { useEffect, useId, useState } from "react";
 import type { KeyCheckName, ListedMasternode, MasternodeRow } from "../../api/generated/types";
 import { isAppError } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
+import { Leaving, markRemoved, unmarkRemoved, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
 import { shortAddress } from "../../governance/model";
 import { useT } from "../../i18n";
 import {
@@ -40,7 +42,7 @@ export function SheetFooter({ onCancel, children }: { onCancel: () => void; chil
   return (
     <footer className="mg-sheet-footer">
       <span />
-      <span className="mg-actions">
+      <span className="mg-actions ph-footer">
         <DashButton type="button" variant="tintedGray" size="medium" onClick={onCancel}>
           {t("masternodes.myMasternodes.cancel")}
         </DashButton>
@@ -52,6 +54,7 @@ export function SheetFooter({ onCancel, children }: { onCancel: () => void; chil
 
 export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]; onClose: () => void; onTracked: (proTxHash: string) => void }) {
   const t = useT();
+  const compact = useCompact();
   const backend = useBackend();
   const refresh = useMasternodesRefresh();
   const id = useId();
@@ -123,9 +126,12 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
                 setPicked(null);
               }}
             />
-            <DashButton type="button" variant="tintedBlue" size="small" data-testid="mn-track-find" disabled={busy || query.trim() === ""} onClick={() => void find()}>
-              {t("masternodes.myMasternodes.track.find")}
-            </DashButton>
+            {/* A phone has one button: the footer's Find, which becomes Track once a node is found (audit C-33). */}
+            {!compact && (
+              <DashButton type="button" variant="tintedBlue" size="small" data-testid="mn-track-find" disabled={busy || query.trim() === ""} onClick={() => void find()}>
+                {t("masternodes.myMasternodes.track.find")}
+              </DashButton>
+            )}
           </span>
         </label>
         {found && found.length > 0 && (
@@ -161,9 +167,15 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
           {error}
         </p>
         <SheetFooter onCancel={onClose}>
-          <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-track-submit" disabled={busy || !found || !picked}>
-            {t("masternodes.myMasternodes.track.submit")}
-          </DashButton>
+          {compact && !(found && picked) ? (
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-track-find" disabled={busy || query.trim() === ""}>
+              {t("masternodes.myMasternodes.track.find")}
+            </DashButton>
+          ) : (
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-track-submit" disabled={busy || !found || !picked}>
+              {t("masternodes.myMasternodes.track.submit")}
+            </DashButton>
+          )}
         </SheetFooter>
       </form>
     </Sheet>
@@ -313,11 +325,20 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
   );
 }
 
+/** The lists a key, and a masternode, the user removed are marked in, for its row to collapse
+ * (components/leavingRows.tsx). */
+export const REMOVED_KEYS = "mn-keys";
+export const REMOVED_MASTERNODES = "masternodes";
+const keyId = (row: MasternodeRow, role: string) => `${row.proTxHash}/${role}`;
+
 /** The pane's "Keys you added" with Remove; "unlock to see" while the vault is locked. */
 export function KeysYouAdded({ row }: { row: MasternodeRow }) {
   const t = useT();
   const [removing, setRemoving] = useState<AttachedKeyLine["role"] | null>(null);
   const lines = attachedLines(row);
+  // The block while it lists a key, and while the last key the user removed from it collapses: the block,
+  // its title too, collapses with it.
+  const block = useLeavingRows("mn-keys-block", lines && lines.length > 0 ? [lines] : [], () => "keys", { marks: (ls) => ls.map((l) => [REMOVED_KEYS, keyId(row, l.role)] as const) });
   const removingLine = lines?.find((l) => l.role === removing);
   // The key went (another window, a lock): drop the confirmation rather than reopen it when the role is back.
   useEffect(() => {
@@ -332,21 +353,38 @@ export function KeysYouAdded({ row }: { row: MasternodeRow }) {
         </DashButton>
       </p>
     );
-  if (lines.length === 0) return null;
   return (
-    <div data-testid="mn-keys-added">
+    <>
+      {block.shown.map(({ row: shownLines, key, leaving }) => (
+        <Leaving key={key} leaving={leaving} onGone={() => block.done(key)}>
+          {(leave) => <KeyLines row={row} lines={shownLines} leave={leave} onRemove={setRemoving} />}
+        </Leaving>
+      ))}
+      {removingLine && <RemoveKeySheet row={row} line={removingLine} onClose={() => setRemoving(null)} />}
+    </>
+  );
+}
+
+function KeyLines({ row, lines, leave, onRemove }: { row: MasternodeRow; lines: AttachedKeyLine[]; leave: LeavingProps; onRemove: (role: AttachedKeyLine["role"]) => void }) {
+  const t = useT();
+  const leaving = useLeavingRows(REMOVED_KEYS, lines, (l) => keyId(row, l.role));
+  return (
+    <div data-testid="mn-keys-added" {...leave}>
       <h3 className="mg-section-title">{t("masternodes.myMasternodes.keys.added")}</h3>
       <ul className="mg-keys-added">
-        {lines.map((l) => (
-          <li key={l.role} data-testid={`mn-key-added-${l.role}`}>
-            <span>{l.text}</span>
-            <DashButton variant="plainRed" size="small" data-testid={`mn-key-remove-${l.role}`} onClick={() => setRemoving(l.role)}>
-              {l.remove}
-            </DashButton>
-          </li>
+        {leaving.shown.map(({ row: l, key, leaving: going }) => (
+          <Leaving key={key} leaving={going} onGone={() => leaving.done(key)}>
+            {(leaveRow) => (
+              <li data-testid={`mn-key-added-${l.role}`} {...leaveRow}>
+                <span>{l.text}</span>
+                <DashButton variant="plainRed" size="small" data-testid={`mn-key-remove-${l.role}`} onClick={() => onRemove(l.role)}>
+                  {l.remove}
+                </DashButton>
+              </li>
+            )}
+          </Leaving>
         ))}
       </ul>
-      {removingLine && <RemoveKeySheet row={row} line={removingLine} onClose={() => setRemoving(null)} />}
     </div>
   );
 }
@@ -361,11 +399,14 @@ function RemoveKeySheet({ row, line, onClose }: { row: MasternodeRow; line: Atta
   const remove = async () => {
     setBusy(true);
     setError(null);
+    markRemoved(REMOVED_KEYS, keyId(row, line.role));
     try {
-      await backend.mnDetachKey(row.proTxHash, line.role);
+      // Already gone (removed elsewhere): this removal took nothing away.
+      if (!(await backend.mnDetachKey(row.proTxHash, line.role))) unmarkRemoved(REMOVED_KEYS, keyId(row, line.role));
       await refresh();
       onClose();
     } catch (e) {
+      unmarkRemoved(REMOVED_KEYS, keyId(row, line.role));
       setError(mnErrorText(e));
       setBusy(false);
     }
@@ -398,11 +439,13 @@ export function UntrackSheet({ row, onClose }: { row: MasternodeRow; onClose: ()
   const keysLine = untrackKeysText(row);
   const stop = async () => {
     setBusy(true);
+    markRemoved(REMOVED_MASTERNODES, row.proTxHash);
     try {
       await backend.mnUntrack(row.proTxHash);
       await refresh();
       onClose();
     } catch (e) {
+      unmarkRemoved(REMOVED_MASTERNODES, row.proTxHash);
       setError(mnErrorText(e));
       setBusy(false);
     }

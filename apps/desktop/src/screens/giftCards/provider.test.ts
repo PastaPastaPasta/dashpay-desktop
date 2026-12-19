@@ -169,8 +169,9 @@ describe("gift card provider offers", () => {
       catalogs: providerCatalogs(CTX, PIGGY, null), offers, selected: chosen!.provider, cents: 2500, currency: "USD", onSelect: () => undefined,
     }));
     expect(checked(html)).toEqual(["ctx"]);
-    expect(text(html)).toContain("You pay about $23.75 USD");
-    expect(text(html)).toContain("You pay about $24.13 USD");
+    expect(text(html)).toContain("You pay about $23.75 ");
+    expect(text(html)).toContain("You pay about $24.13 ");
+    expect(text(html)).not.toContain("USD");
   });
 
   it("re-quotes with the other provider when the user switches, and falls back when it does not sell the amount", () => {

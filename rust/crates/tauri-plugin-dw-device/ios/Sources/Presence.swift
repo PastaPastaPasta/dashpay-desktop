@@ -17,6 +17,11 @@ struct PresenceEvent: Encodable {
 
 struct PastedEvent: Encodable {
   let text: String
+  let id: Int
+}
+
+struct PasteBeganEvent: Encodable {
+  let id: Int
 }
 
 struct BrightArgs: Decodable {
@@ -216,8 +221,11 @@ extension DevicePlugin {
       }
       let target = self.pasteTarget ?? PasteTarget()
       target.clearAfter = args.clear == true
-      target.pasted = { [weak self] text in
-        try? self?.trigger("pasted", data: PastedEvent(text: text))
+      target.began = { [weak self] id in
+        try? self?.trigger("pasteBegan", data: PasteBeganEvent(id: id))
+      }
+      target.pasted = { [weak self] text, id in
+        try? self?.trigger("pasted", data: PastedEvent(text: text, id: id))
       }
       if target.superview !== host {
         target.isHidden = true
@@ -298,8 +306,8 @@ extension DevicePlugin {
   // MARK: Location
 
   /// Where the device is, asked of the OS on every call: "found" with `lat`/`lon`, "denied" (the
-  /// user, a restriction or location services off: only Settings can change it), or "unavailable"
-  /// (no fix and none known). See `LocateOnce`.
+  /// user or a restriction: only the app's Settings page can change it), "off" (Location Services
+  /// off for the whole phone), or "unavailable" (no fix and none known). See `LocateOnce`.
   @objc public func locate(_ invoke: Invoke) {
     let fresh = (try? invoke.parseArgs(LocateArgs.self))?.fresh ?? false
     DispatchQueue.main.async {
@@ -318,7 +326,10 @@ extension DevicePlugin {
 
 /// What a `UIPasteControl` pastes into: hidden, it takes plain text and hands it on.
 final class PasteTarget: UIView {
-  var pasted: (String) -> Void = { _ in }
+  /// A tap on the control, before its text is read: `pasted` answers with the same id.
+  var began: (Int) -> Void = { _ in }
+  var pasted: (String, Int) -> Void = { _, _ in }
+  private var taps = 0
   /// After a paste, the pasteboard is emptied if nothing was copied since.
   var clearAfter = false
 
@@ -336,12 +347,15 @@ final class PasteTarget: UIView {
   override func paste(itemProviders: [NSItemProvider]) {
     guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) })
     else { return }
+    taps += 1
+    let id = taps
+    began(id)
     let clear = clearAfter
     let copied = UIPasteboard.general.changeCount
     _ = provider.loadObject(ofClass: NSString.self) { [weak self] value, _ in
       guard let text = value as? String else { return }
       DispatchQueue.main.async {
-        self?.pasted(text)
+        self?.pasted(text, id)
         // Changing it needs no read: no prompt. The web view's own clear needs a tap in the page.
         if clear && UIPasteboard.general.changeCount == copied
           && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -398,7 +412,8 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
     DispatchQueue.global(qos: .userInitiated).async {
       let on = CLLocationManager.locationServicesEnabled()
       DispatchQueue.main.async {
-        guard on else { return self.finish(["kind": "denied"]) }
+        // Off for the whole phone: no app setting turns it back on, so no prompt and no Settings.
+        guard on else { return self.finish(["kind": "off"]) }
         // The delegate hears the current authorization at once (iOS 14+), which goes on from there.
         self.manager.delegate = self
       }

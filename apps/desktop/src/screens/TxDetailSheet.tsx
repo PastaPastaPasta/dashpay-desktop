@@ -4,10 +4,10 @@
 
 import { DetailsSheet } from "../components/DetailsSheet";
 import { SelectMenu } from "../components/SelectMenu";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
-import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
+import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
 import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useShieldedStatus, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
@@ -16,7 +16,6 @@ import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { AmountText, DashButton, Icon } from "../components/basics";
 import { CompactOnly } from "../components/adaptive";
-import type { UsedIcon } from "../components/icons";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { CopyValue, DetailRow } from "../components/detail";
@@ -24,7 +23,9 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
-import { isPlatformFund, platformFundId, withShieldedLegs } from "../history/sourceRows";
+import { detailArrived, detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
+import { useShieldLocks } from "../history/shieldLocks";
+import { usePayoutNames } from "../history/payoutNames";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
 import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
@@ -36,7 +37,8 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, rowDate, shortAddress, shownAmount, txIcon, type TxIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWhatNode, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
 const confirmationsText = (n: number) => `${n} ${n === 1 ? "confirmation" : "confirmations"}`;
@@ -62,6 +64,15 @@ export function statusText(s: TxStatusInfo): string {
     case "confirmed":
       return "Confirmed";
   }
+}
+
+/** A phone's status (A-55): the list's words, Pending while it waits and Confirmed once final, an
+ * InstantSend lock included; `tone` gives its colour: blue in progress, green final, red a problem. */
+export function phoneStatus(s: TxStatusInfo): { text: string; tone: "progress" | "final" | "problem" } {
+  if (s.dropped || isProblem(s)) return { text: statusText(s), tone: "problem" };
+  if (s.kind === "unconfirmed") return s.instantLocked ? { text: statusText({ ...s, kind: "confirmed" }), tone: "final" } : { text: t("activity.sourceDetail.status.pending"), tone: "progress" };
+  if (s.kind === "immature") return { text: statusText(s), tone: "progress" };
+  return { text: statusText(s), tone: "final" };
 }
 
 /** Opens the transaction on Insight in the system browser. The app builds the URL from its own
@@ -111,11 +122,11 @@ function Chevron() {
 
 /** A phone's links under the facts: the explorer and the OS share sheet, each a row. A window keeps
  * the explorer link under the amount and has no share sheet. */
-function DetailLinks({ txid, kind }: { txid: string; kind: NetworkKind }) {
+function DetailLinks({ txid, kind, children }: { txid: string; kind: NetworkKind; children?: ReactNode }) {
   const t = useT();
   const url = explorerUrl(kind, txid);
   const canShare = device.info.capabilities.share;
-  if (!url && !canShare) return null;
+  if (!url && !canShare && !children) return null;
   return (
     <ul className="compact-only tx-detail-links card-l1" role="list" data-testid="tx-detail-links">
       {url && (
@@ -136,6 +147,7 @@ function DetailLinks({ txid, kind }: { txid: string; kind: NetworkKind }) {
           </button>
         </li>
       )}
+      {children && <li>{children}</li>}
     </ul>
   );
 }
@@ -446,16 +458,6 @@ export function actionProblem(e: unknown, what: "abandon" | "resend", wallets: r
  * may never confirm, so its coin is pending (`coins.pendingUnproven`). */
 export const withholds = (x: Pick<TxDetailExtrasInfo, "withheldOutputs"> | undefined): boolean => (x?.withheldOutputs.length ?? 0) > 0;
 
-/** The pending coin's line, under the status, while the engine withholds it. */
-export function PendingUnprovenLine({ x }: { x: Pick<TxDetailExtrasInfo, "withheldOutputs"> | undefined }) {
-  if (!withholds(x)) return null;
-  return (
-    <p className="tx-detail-dropped" data-testid="tx-detail-pending-unproven">
-      {t("coins.pendingUnproven")}
-    </p>
-  );
-}
-
 /** Abandon's hint on a payment whose coin is pending, while Abandon is offered. */
 export function UnprovenAbandonHint({ x }: { x: Pick<TxDetailExtrasInfo, "withheldOutputs" | "canAbandon"> }) {
   if (!x.canAbandon || !withholds(x)) return null;
@@ -480,10 +482,7 @@ export function CheckingSpentCoinsLine({ x }: { x: Pick<TxDetailExtrasInfo, "aba
 function CoinLines({ walletId, txid }: { walletId: string; txid: string }) {
   const x = useTxDetailExtras(walletId, txid).data;
   return (
-    <>
-      <PendingUnprovenLine x={x} />
-      <CheckingSpentCoinsLine x={x} />
-    </>
+    <CheckingSpentCoinsLine x={x} />
   );
 }
 
@@ -676,14 +675,84 @@ function ContactFact({
   );
 }
 
-const DETAIL_ICON: Record<TxIcon, UsedIcon> = {
-  received: "txDetailReceived",
-  sent: "txDetailSent",
-  internalTransfer: "txInternalTransfer",
-  mixing: "txMixing",
-  mining: "txMining",
-  error: "txDetailError",
-};
+/** The heading's amount: while the name is held it has no sign, as nothing says yet which way the money went. */
+export function headingAmount(amount: number, type: TxTypeName, held: boolean): { duffs: number; signed: boolean } {
+  return held ? { duffs: Math.abs(amount), signed: false } : shownAmount(amount, type);
+}
+
+/** The narrowest a unit written out beside the heading's figure is drawn. */
+const UNIT_MIN_PX = 11;
+
+/** A heading whose unit is written out (mDASH, μDASH, duffs) keeps one line inside the sheet's 16 px
+ * gutters: before it is painted its type steps down until figure and unit fit, the unit never under
+ * `UNIT_MIN_PX`; only past that does the unit go under the figure. A heading in Dash, its glyph beside
+ * it, is left as it is drawn. Its size is kept in the summary's width, so a new width scales it in
+ * the same layout; it fits again when the window resizes, before the frame's ResizeObservers, so none
+ * sees a size change it did not cause; a sentinel no fit can resize catches any other change of room,
+ * and a font that arrives late fits it again. */
+function useHeadingFits(summary: RefObject<HTMLElement | null>, text: string) {
+  useLayoutEffect(() => {
+    const box = summary.current;
+    const amount = box?.querySelector<HTMLElement>(".tx-detail-amount");
+    const span = box?.querySelector<HTMLElement>(".tx-detail-room");
+    if (!box || !amount || !span) return;
+    let live = true;
+    let fitted = -1;
+    // Laid-out widths to the fraction of a pixel, not drawn ones: a sheet sliding in is drawn scaled.
+    const px = (el: HTMLElement) => parseFloat(getComputedStyle(el).width);
+    const fit = (again: boolean) => {
+      const room = px(span);
+      if (!live || (!again && room === fitted)) return;
+      fitted = room;
+      amount.style.fontSize = "";
+      delete amount.dataset.unitUnder;
+      const unit = amount.querySelector<HTMLElement>(".amount-unit");
+      if (!unit || room <= 0) return;
+      const base = parseFloat(getComputedStyle(amount).fontSize);
+      const floor = UNIT_MIN_PX / parseFloat(getComputedStyle(unit).fontSize);
+      // In the summary's width, at most its own size: a frame laid out at a new width scales the
+      // heading with it, before any fit.
+      const size = (scale: number, width: number) => (amount.style.fontSize = `min(${base}px, ${((base * scale) / width) * 100}cqi)`);
+      const whole = px(amount);
+      if (whole <= room) return void size(1, whole + 0.5);
+      // Type does not scale quite in proportion: step down until it fits or the unit reaches its floor.
+      let scale = 1;
+      for (let step = 0; step < 6 && px(amount) > room && scale > floor; step++) {
+        scale = Math.max(floor, (scale * (room - 0.5)) / px(amount));
+        size(scale, room);
+      }
+      if (px(amount) > room) amount.dataset.unitUnder = "";
+    };
+    const onResize = () => fit(false);
+    const onFonts = () => fit(true);
+    fit(true);
+    const resized = new ResizeObserver(onResize);
+    resized.observe(span);
+    addEventListener("resize", onResize);
+    document.fonts.addEventListener("loadingdone", onFonts);
+    void document.fonts.ready.then(onFonts);
+    return () => {
+      live = false;
+      resized.disconnect();
+      removeEventListener("resize", onResize);
+      document.fonts.removeEventListener("loadingdone", onFonts);
+    };
+  }, [summary, text]);
+}
+
+/** The longest the details sheet holds a move's name and icon for the reads that may name it. */
+const HOLD_NAME_MS = 1_500;
+
+/** `waiting`, for `ms` at most from when it began; false once it ends or the time is up. */
+function useHeldFor(waiting: boolean, ms: number): boolean {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const id = setTimeout(() => setExpired(true), ms);
+    return () => clearTimeout(id);
+  }, [waiting, ms]);
+  return waiting && !expired;
+}
 
 /** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
 function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: NetworkInfo; walletId: string; onViewContact: () => void }) {
@@ -691,27 +760,44 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const backend = useBackend();
   const row = d.rows[0];
   const fundId = row && platformFundId(row);
+  // A lock or unlock the engine names no move for reads as History names it: by Shielded's scan and pending
+  // locks, or by the withdrawal it pays out (`usePayoutNames`, the lists' own names).
+  const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
   const platform = usePlatformActivity(walletId, !!fundId);
+  const shieldLock = row?.txType === "assetLock" && row.purpose?.kind === "shield";
+  const shieldedLegs = useShieldedHistory(walletId, unnamed || shieldLock);
+  const shieldedStatus = useShieldedStatus(walletId, false, unnamed);
+  const names = usePayoutNames(walletId, unnamed && row?.txType === "platformTransfer");
+  const { row: named, settling } = detailRow(row, { shielded: shieldedLegs, status: shieldedStatus, names });
+  // A Shield's figure is the add History pairs with it: it waits, as the name does, for Shielded's history and,
+  // when an add names no lock, for the wallet's other Shield locks.
+  const locks = useShieldLocks(walletId, named?.purpose?.kind === "shield");
+  const figureWaits = named?.purpose?.kind === "shield" && (shieldedLegs.isPending || locks.pending);
+  // The name, icon and figure wait for those reads for a moment at most, then show what is known.
+  const held = useHeldFor(settling, HOLD_NAME_MS);
+  const figureHeld = useHeldFor(figureWaits, HOLD_NAME_MS);
   const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
   const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
-  // A lock or unlock the engine has no record of reads as Shielded names it, as its History row does.
-  const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
-  const shieldedLegs = useShieldedHistory(walletId, unnamed).data;
-  const pendingShields = useShieldedStatus(walletId, false, unnamed).data?.pendingShields;
-  const named = row && unnamed ? withShieldedLegs([row], shieldedLegs, pendingShields)[0] : row;
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
   // The icon and sign follow the row's, one per move (A-25).
-  const type = named ? figureType(named) : "other";
+  const type = named ? figureType({ ...named, platformFund: fund }) : "other";
   const iconKind = txIcon(type, d.status, amount, named?.purpose);
   const headerIcon = DETAIL_ICON[iconKind];
   const date = rowDate(d);
   // The row's address; else, received: our own output, sent: the first output that is not ours.
   const counterparty =
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
-  const shown = shownAmount(amount, type);
+  // While the name is held the amount shows without a sign: the sign is the name's.
+  // An own lock's heading is what arrived where it went, as its row's is; the fee is under Details.
+  const arrived = detailArrived(named, fund, shieldedLegs.data, locks.locks, locks.pairUnlinked);
+  const ownLock = named?.txType === "assetLock" && type === "platformTransfer";
+  const moved = ownLock ? lockArrived({ amount, fee: d.fee, arrived }) : amount;
+  // Platform's estimate of the credit reads as one, as the Platform line under it does.
+  const estimatedCredit = ownLock && fund?.state === "done" && fund.estimated;
+  const shown = headingAmount(moved, type, held);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
   const compact = useCompact();
@@ -721,6 +807,9 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const what = fund && !isProblem(d.status) && !d.status.dropped
     ? t(fund.state === "done" ? "transfer.outcome.movedToPlatform" : "transfer.routeNames.coreToPlatform")
     : dexOrder ? dexOrderRowTitle(dexOrder) : named ? detailWhat({ ...named, amount }) : "Transaction";
+  const whatNode = fund && !isProblem(d.status) && !d.status.dropped
+    ? what
+    : dexOrder ? what : named ? detailWhatNode({ ...named, amount }) : what;
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
   const sub =
     contact && who === contact && row?.counterparty
@@ -735,22 +824,26 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
   const exact = display.full(shown.duffs, shown.signed);
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
+  const summaryRef = useRef<HTMLDivElement>(null);
+  useHeadingFits(summaryRef, `${discreet ? display.masked() : `${estimatedCredit ? "≈ " : ""}${exact}`} ${unit}`);
   return (
     <>
-      <div className="tx-detail-summary" data-testid="tx-detail-summary" data-icon={dexOrder && !isProblem(d.status) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
-        {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
+      <div ref={summaryRef} className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || figureHeld || undefined} data-figure-held={figureHeld || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
+        {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : held ? <span className="tx-detail-icon-skeleton" aria-hidden="true" /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
-          <h3 className="tx-detail-title" title={what} data-testid="tx-detail-title">
-            {what}
+          <h3 className="tx-detail-title" title={held ? undefined : what} data-testid="tx-detail-title">
+            {held ? <span className="tx-detail-title-skeleton" aria-hidden="true">{"\u00a0"}</span> : whatNode}
           </h3>
-          {who && who !== what && (
+          {/* A phone's Note row shows the label right below: the hero does not repeat it (A-24). */}
+          {who && who !== what && !(compact && d.label && who === d.label) && (
             <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={(counterparty !== null && (who === counterparty || who === shortAddress(counterparty))) || undefined} data-testid="tx-detail-who">
               <span className="tx-detail-who-name">{who}</span>
               {sub && <span className="tx-detail-who-user"> {sub}</span>}
             </p>
           )}
         </div>
-        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <span className="tx-detail-room" aria-hidden="true" />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={discreet ? display.masked() : estimatedCredit ? `≈ ${digits.major}` : digits.major} minor={discreet ? "" : digits.minor} unitName={unit} glyphFactor={0.8} />
         <CompactOnly>
           <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
         </CompactOnly>
@@ -761,8 +854,13 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
               {detailDate(date, backend.locale)}
             </span>
           )}
-          <span className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"} data-state={d.status.dropped ? "dropped" : d.status.kind} data-testid="tx-detail-status">
-            {pendingFund ? t("activity.sourceDetail.status.pending") : statusText(d.status)}
+          <span
+            className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"}
+            data-state={d.status.dropped ? "dropped" : d.status.kind}
+            data-tone={compact ? (pendingFund ? "progress" : phoneStatus(d.status).tone) : undefined}
+            data-testid="tx-detail-status"
+          >
+            {pendingFund ? t("activity.sourceDetail.status.pending") : compact ? phoneStatus(d.status).text : statusText(d.status)}
           </span>
         </div>
         {d.status.dropped && (
@@ -779,7 +877,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
         {fund?.state === "done" && (
           <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
-            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.full(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
+            <AmountText text={discreet ? display.masked() : `${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={display.phone} />
           </DetailRow>
         )}
         {fund?.address && (
@@ -828,12 +926,60 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {row && <TaxCategoryField key={`tax-${d.txid}`} walletId={walletId} txid={d.txid} row={{ txType: row.txType, amount }} />}
         <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
       </div>
-      <DetailLinks txid={d.txid} kind={network.kind} />
-      {!compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />}
-      <DetailsSheet label="Details" testId="tx-detail-technical" className="card-l1">
-        <TxTechnical d={d} network={network} walletId={walletId} />
-      </DetailsSheet>
+      {compact ? (
+        // A phone's links and Details are rows of one card, one row style (A-23).
+        <DetailLinks txid={d.txid} kind={network.kind}>
+          <DetailsSheet label="Details" testId="tx-detail-technical" className="tx-detail-link">
+            <TxTechnical d={d} network={network} walletId={walletId} />
+          </DetailsSheet>
+        </DetailLinks>
+      ) : (
+        <>
+          <DetailLinks txid={d.txid} kind={network.kind} />
+          <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />
+          <DetailsSheet label="Details" testId="tx-detail-technical" className="card-l1">
+            <TxTechnical d={d} network={network} walletId={walletId} />
+          </DetailsSheet>
+        </>
+      )}
     </>
+  );
+}
+
+/** Raw transaction hex row: truncated preview + copy button, with an expandable selectable block
+ * when the hex exceeds 32 characters (issue 452). */
+export function RawTransactionRow({ rawHex, defaultExpanded = false }: { rawHex: string; defaultExpanded?: boolean }) {
+  const t = useT();
+  const compact = useCompact();
+  const fullId = useId();
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const expandable = rawHex.length > 32;
+  return (
+    <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
+      <div className="tx-raw-detail">
+        <span className="tx-raw-row">
+          <CopyValue value={rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || !expandable ? undefined : `${rawHex.slice(0, 32)}…`} />
+          {expandable && (
+            <DashButton
+              type="button"
+              variant="tintedBlue"
+              size="small"
+              data-testid="tx-detail-raw-toggle"
+              aria-expanded={expanded}
+              aria-controls={expanded ? fullId : undefined}
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {t(expanded ? "activity.detail.hideRawTransaction" : "activity.detail.showRawTransaction")}
+            </DashButton>
+          )}
+        </span>
+        {expandable && expanded && (
+          <pre id={fullId} className="tx-raw-hex mono" data-testid="tx-detail-raw-full">
+            {rawHex}
+          </pre>
+        )}
+      </div>
+    </DetailRow>
   );
 }
 
@@ -843,6 +989,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
   const t = useT();
   const backend = useBackend();
   const display = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
   const compact = useCompact();
   const unit = display.name;
   const confirmations = confirmationDetail(d.status);
@@ -851,7 +998,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
-              <AmountText text={display.full(d.fee)} unitName={unit} glyph={false} />
+              <AmountText text={discreet ? display.masked() : display.exact(d.fee)} unitName={unit} glyph={display.phone} />
             </DetailRow>
           )}
           {confirmations && <DetailRow label="Confirmations">{confirmations}</DetailRow>}
@@ -860,11 +1007,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
             <CopyValue value={d.txid} label="transaction ID" mono truncate />
           </DetailRow>
           <DetailRow label="Size">{`${d.sizeBytes} bytes`}</DetailRow>
-          {d.rawHex && (
-            <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
-              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || d.rawHex.length <= 32 ? undefined : `${d.rawHex.slice(0, 32)}…`} />
-            </DetailRow>
-          )}
+          {d.rawHex && <RawTransactionRow key={d.txid} rawHex={d.rawHex} />}
         </dl>
         <p className="io-heading">Inputs ({d.inputs.length})</p>
         <ul role="list" className="io-list" data-testid="tx-detail-inputs">
@@ -874,7 +1017,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} label="transaction ID" mono truncate />
               </span>
               <span>{i.address ? <CopyValue value={i.address} label="address" truncate /> : "—"}</span>
-              {i.amount !== null ? <AmountText text={display.full(i.amount)} unitName={unit} glyph={false} /> : <span title="Not a wallet input">—</span>}
+              {i.amount !== null ? <AmountText text={discreet ? display.masked() : display.exact(i.amount)} unitName={unit} glyph={display.phone} /> : compact ? null : <span title="Not a wallet input">—</span>}
             </li>
           ))}
         </ul>
@@ -883,11 +1026,18 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
           {d.outputs.map((o) => (
             <li key={o.vout} className="io-row">
               <span className="mono io-ref">#{o.vout}</span>
-              <span>
-                {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
-                {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
-              </span>
-              <AmountText text={display.full(o.amount)} unitName={unit} glyph={false} />
+              {compact ? (
+                <span className="io-address">
+                  {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
+                  {(o.isChange || o.isMine) && <span className="io-own">{o.isChange ? t("activity.detail.changeChip") : t("activity.detail.ownChip")}</span>}
+                </span>
+              ) : (
+                <span>
+                  {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
+                  {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
+                </span>
+              )}
+              <AmountText text={discreet ? display.masked() : display.exact(o.amount)} unitName={unit} glyph={display.phone} />
             </li>
           ))}
         </ul>
@@ -897,10 +1047,22 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
   );
 }
 
+/** How long a phone holds the sheet back for its transaction, so it slides up at its own height
+ * rather than as a short loading sheet that then grows; a slower read shows the loading sheet. */
+const HOLD_FOR_DETAIL_MS = 400;
+
 export function TxDetailSheet({ walletId, txid, network }: { walletId: string; txid: string; network: NetworkInfo }) {
   const detail = useTxDetail(walletId, txid);
   // View contact closed the sheet: its opener (a row) went with the page (D4).
   const viewed = useRef(false);
+  const compact = useCompact();
+  const [held, setHeld] = useState(compact);
+  useEffect(() => {
+    if (!held) return;
+    const id = setTimeout(() => setHeld(false), HOLD_FOR_DETAIL_MS);
+    return () => clearTimeout(id);
+  }, [held]);
+  if (held && !detail.data && !detail.isError) return null;
   return (
     <Sheet
       title="Transaction details"

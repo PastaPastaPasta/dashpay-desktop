@@ -9,12 +9,14 @@ import { useQueries } from "@tanstack/react-query";
 import type { MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { useSecretScreen } from "../../app/ui";
+import { Chevron } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { noCopy, ProtectionPending } from "../../components/phrase";
-import { Sheet } from "../../components/sheet";
+import { focusIsLost, Sheet } from "../../components/sheet";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
 import { canCopySecret, KEY_ROLES, KEYS_PAGE, KeyRevealModel, keyMatches, keysErrorText, knownMatches, type KeyMatch, type MatchState } from "../../masternodes/keys";
@@ -38,6 +40,7 @@ export function MasternodeKeysSheet({
   onClose: () => void;
 }) {
   const t = useT();
+  const compact = useCompact();
   const [role, setRole] = useState<MasternodeKeyRoleName>(initialRole ?? "owner");
   const [pages, setPages] = useState(1);
   const [open, setOpen] = useState<number | null>(null);
@@ -55,7 +58,8 @@ export function MasternodeKeysSheet({
     if (!refocusList.current || keys.error !== null) return;
     refocusList.current = false;
     // Only when focus fell to the page; a role picked meanwhile keeps it.
-    if (document.activeElement === null || document.activeElement === document.body) list.current?.focus();
+    const el = list.current;
+    if (el && focusIsLost(el)) el.focus();
   }, [keys.error]);
   const choose = (r: MasternodeKeyRoleName) => {
     setRole(r);
@@ -118,30 +122,41 @@ export function MasternodeKeysSheet({
             </p>
           ) : (
             <ul role="list" className="mg-key-list card-l1" data-testid="mn-keys-list" ref={list} tabIndex={-1}>
-              {rows.map(({ key, matches }) => (
-                <li key={`${key.role}-${key.index}`} className="mg-key-row" data-testid={`mn-key-${key.index}`}>
-                  <div className="mg-notice-row">
-                    <span>
-                      <span>{t(`${P}.keypair`, { n: key.index + 1 })}</span>
-                      {" · "}
-                      <span className="mono">{shortKey(key)}</span>
-                      {(known.state !== "done" || matches.length > 0) && (
-                        <>
-                          {" · "}
-                          <span className="mg-muted" data-testid={`mn-key-${key.index}-match`}>
-                            {known.state === "done"
-                              ? matchText(t, matches)
-                              : t(known.state === "checking" ? `${P}.checking` : `${P}.checkFailed`)}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                    <DashButton variant="tintedBlue" size="small" aria-haspopup="dialog" data-testid={`mn-key-${key.index}-show`} onClick={() => setOpen(key.index)}>
-                      {t(`${P}.show`)}
-                    </DashButton>
-                  </div>
-                </li>
-              ))}
+              {rows.map(({ key, matches }) => {
+                const label = (
+                  <span>
+                    <span>{t(`${P}.keypair`, { n: key.index + 1 })}</span>
+                    {" · "}
+                    <span className="mono">{shortKey(key)}</span>
+                    {(known.state !== "done" || matches.length > 0) && (
+                      <>
+                        {" · "}
+                        <span className="mg-muted" data-testid={`mn-key-${key.index}-match`}>
+                          {known.state === "done" ? matchText(t, matches) : t(known.state === "checking" ? `${P}.checking` : `${P}.checkFailed`)}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                );
+                return (
+                  <li key={`${key.role}-${key.index}`} className="mg-key-row" data-testid={`mn-key-${key.index}`}>
+                    {compact ? (
+                      // A phone: the whole row opens the keypair, with a chevron (audit C-54).
+                      <button type="button" className="mg-key-row-button" aria-haspopup="dialog" data-testid={`mn-key-${key.index}-show`} onClick={() => setOpen(key.index)}>
+                        <span className="mg-notice-row">{label}</span>
+                        <Chevron className="choice-row-chevron ph-item-chevron" />
+                      </button>
+                    ) : (
+                      <div className="mg-notice-row">
+                        {label}
+                        <DashButton variant="tintedBlue" size="small" aria-haspopup="dialog" data-testid={`mn-key-${key.index}-show`} onClick={() => setOpen(key.index)}>
+                          {t(`${P}.show`)}
+                        </DashButton>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
           {keys.more && (
@@ -278,6 +293,7 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
 
 function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
   const t = useT();
+  const compact = useCompact();
   const backend = useBackend();
   const [model] = useState(() => new KeyRevealModel(backend, walletId, k.role, k.index));
   const [asking, setAsking] = useState(false);
@@ -340,8 +356,9 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
         </p>
       )}
       {!asking ? (
-        <DashButton variant="tintedBlue" size="small" data-testid={`mn-key-${k.index}-reveal`} disabled={model.step === "loading" || model.step === "failed"} onClick={() => setAsking(true)}>
-          {t(`${P}.reveal`)}
+        // A phone's Reveal is the sheet's full-width action, its word without the window's "…" (audit C-54).
+        <DashButton variant="tintedBlue" size={compact ? "large" : "small"} fill={compact} data-testid={`mn-key-${k.index}-reveal`} disabled={model.step === "loading" || model.step === "failed"} onClick={() => setAsking(true)}>
+          {t(compact ? `${P}.revealAction` : `${P}.reveal`)}
         </DashButton>
       ) : model.encrypted ? (
         <PassphrasePrompt

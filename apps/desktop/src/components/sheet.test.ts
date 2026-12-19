@@ -2,7 +2,7 @@
 // EventTarget, and the result focus move with a stand-in MutationObserver and elements.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AUTOFOCUS, dropSelectionIn, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
+import { AUTOFOCUS, dropSelectionIn, keepFocusIn, moreBelow, enterOnControl, enterOnResult, enterRepeatOnPlaced, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
 
 const key = (type: "keydown" | "keyup", k: string, repeat = false) => Object.assign(new Event(type, { cancelable: true }), { key: k, repeat });
 
@@ -19,11 +19,27 @@ describe("holdEnterRepeat", () => {
     const on = new EventTarget();
     holdEnterRepeat(on);
     expect(held(on, key("keydown", "Enter", true))).toBe(true);
-    expect(held(on, key("keydown", "Enter"))).toBe(false);
     expect(held(on, key("keydown", "a", true))).toBe(false);
     on.dispatchEvent(key("keyup", "a"));
     expect(held(on, key("keydown", "Enter", true))).toBe(true);
     on.dispatchEvent(key("keyup", "Enter"));
+    expect(held(on, key("keydown", "Enter", true))).toBe(false);
+  });
+
+  it("never holds a fresh Enter, and a fresh one ends a hold whose release was lost", () => {
+    const on = new EventTarget();
+    holdEnterRepeat(on);
+    expect(held(on, key("keydown", "Enter"))).toBe(false);
+    expect(held(on, key("keydown", "Enter", true))).toBe(false);
+  });
+
+  it("outlasts focus moving inside the window and the window's own blur and focus (an OS prompt); the next fresh Enter presses", () => {
+    const on = new EventTarget();
+    holdEnterRepeat(on);
+    on.dispatchEvent(new Event("blur"));
+    on.dispatchEvent(new Event("focus"));
+    expect(held(on, key("keydown", "Enter", true))).toBe(true);
+    expect(held(on, key("keydown", "Enter"))).toBe(false);
     expect(held(on, key("keydown", "Enter", true))).toBe(false);
   });
 });
@@ -52,6 +68,60 @@ describe("enterOnResult", () => {
     expect(press(" ", false, target(true))).toEqual({ prevented: false, holds: false });
     expect(press("Enter", true, target(true, {} as Element))).toEqual({ prevented: false, holds: false });
     expect(press("Enter", false, target(true, {} as Element))).toEqual({ prevented: false, holds: false });
+  });
+});
+
+describe("enterOnControl", () => {
+  const panel = {} as Element;
+  const control = (kind: "button" | "input" | "result" | "repeats", sheet: Element = panel) =>
+    ({
+      closest: (s: string) => (s === '[aria-modal="true"]' ? sheet : null),
+      matches: (s: string) => (s === RESULT_ACTION ? kind === "result" : s === 'button, a[href], [role="button"]' && kind !== "input"),
+      hasAttribute: (a: string) => a === "data-enter-repeats" && kind === "repeats",
+    }) as unknown as Element;
+  const holds = (k: string, repeat: boolean, target: Element) => {
+    const window = new EventTarget();
+    enterOnControl({ key: k, repeat, target }, panel, window);
+    return held(window, key("keydown", "Enter", true));
+  };
+
+  it("a fresh Enter on a control in this sheet holds its repeats", () => {
+    expect(holds("Enter", false, control("button"))).toBe(true);
+  });
+
+  it("leaves a repeat, another key, a field, a control that repeats, another sheet's control and a result action (held by enterOnResult) alone", () => {
+    expect(holds("Enter", true, control("button"))).toBe(false);
+    expect(holds(" ", false, control("button"))).toBe(false);
+    expect(holds("Enter", false, control("input"))).toBe(false);
+    expect(holds("Enter", false, control("repeats"))).toBe(false);
+    expect(holds("Enter", false, control("button", {} as Element))).toBe(false);
+    expect(holds("Enter", false, control("result"))).toBe(false);
+  });
+});
+
+describe("enterRepeatOnPlaced", () => {
+  const control = (selector: string) => ({ matches: (s: string) => s === 'button, a[href], [role="button"]' && selector !== "input", hasAttribute: (a: string) => a === "data-enter-repeats" && selector === "repeats" }) as unknown as Element;
+  const press = (k: string, repeat: boolean, target: Element, placed: Element | null) => {
+    const preventDefault = vi.fn();
+    enterRepeatOnPlaced({ key: k, repeat, target, preventDefault }, placed);
+    return preventDefault.mock.calls.length > 0;
+  };
+
+  it("a held Enter's repeat presses nothing on the control the sheet put focus on", () => {
+    const retry = control("button");
+    expect(press("Enter", true, retry, retry)).toBe(true);
+  });
+
+  it("leaves a fresh Enter, another key, a control the user moved to, and a field alone", () => {
+    const retry = control("button");
+    expect(press("Enter", false, retry, retry)).toBe(false);
+    expect(press(" ", true, retry, retry)).toBe(false);
+    expect(press("Enter", true, retry, null)).toBe(false);
+    expect(press("Enter", true, retry, control("button"))).toBe(false);
+    const field = control("input");
+    expect(press("Enter", true, field, field)).toBe(false);
+    const arrow = control("repeats");
+    expect(press("Enter", true, arrow, arrow)).toBe(false);
   });
 });
 
@@ -252,5 +322,38 @@ describe("takePress", () => {
     at(100_000);
     notePress(inside, 60_000);
     expect(takePress(host(1_000))).toBe(false);
+  });
+});
+
+describe("a pinned footer over content (A-56)", () => {
+  it("knows content runs on under the body's end, to within a pixel", () => {
+    expect(moreBelow({ scrollHeight: 900, scrollTop: 0, clientHeight: 600 })).toBe(true);
+    expect(moreBelow({ scrollHeight: 900, scrollTop: 299.5, clientHeight: 600 })).toBe(false);
+    expect(moreBelow({ scrollHeight: 600, scrollTop: 0, clientHeight: 600 })).toBe(false);
+  });
+});
+
+describe("focus that leaves a sheet for nothing comes back to it", () => {
+  function world(active: "body" | "other") {
+    const body = { id: "body" };
+    const doc = { body, activeElement: active === "body" ? body : { id: "other" } };
+    const panel = { ownerDocument: doc, isConnected: true, closest: () => null, focus: vi.fn() };
+    const inside = { closest: () => panel };
+    return { panel, inside, doc };
+  }
+  const now = (run: () => void) => run();
+  it("puts focus on the panel when a control inside it lost focus to nothing", () => {
+    const { panel, inside } = world("body");
+    keepFocusIn({ relatedTarget: null, target: inside as never }, panel as never, () => false, now);
+    expect(panel.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+  it("leaves focus that went somewhere, a covered sheet, and a window that lost focus", () => {
+    const a = world("body");
+    keepFocusIn({ relatedTarget: {} as never, target: a.inside as never }, a.panel as never, () => false, now);
+    keepFocusIn({ relatedTarget: null, target: a.inside as never }, a.panel as never, () => true, now);
+    const b = world("other");
+    keepFocusIn({ relatedTarget: null, target: b.inside as never }, b.panel as never, () => false, now);
+    expect(a.panel.focus).not.toHaveBeenCalled();
+    expect(b.panel.focus).not.toHaveBeenCalled();
   });
 });

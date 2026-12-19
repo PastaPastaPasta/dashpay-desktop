@@ -18,6 +18,8 @@ export const home = {
   /** The hero's line above the balance. */
   sync: {
     syncing: "Syncing, balance may change",
+    /** A phone's sync pill for `syncing`: the least text, never cut. */
+    syncingShort: "Syncing",
     stopped: "Sync stopped",
     notStarted: "Not synced yet",
     unreadable: "Can't check sync",
@@ -40,6 +42,8 @@ export const home = {
     exact: "Exact balance: {amount}",
     /** A phone's balance sheet: the first line, every balance together. */
     total: "Total",
+    /** A phone's balance sheet's title: it lists every balance. */
+    balances: "Balances",
     mixing: { title: "Mixing balance" },
     mixed: { title: "Mixed balance" },
     core: { title: "Dash" },
@@ -53,8 +57,6 @@ export const home = {
     arriving: "{amount} arriving",
     /** On its way to a balance not read yet: in the total, so in the row that holds it. */
     moving: "{amount} moving between balances",
-    /** On its way to this balance but stopped (failed, late): in its figure, its card on Home says what to do. */
-    unfinished: "{amount} not finished",
     pendingExcluded: "{amount} held",
     pendingDetail: "Included in your balance while it confirms",
     pendingExcludedDetail: "Not included until it's confirmed",
@@ -63,7 +65,6 @@ export const home = {
     separator: " · ",
     /** Under a balance offered for spending that is lower than Home's Dash: what of Home's figure it leaves out. */
     gap: {
-      confirming: "{amount} confirming",
       coinjoin: "{amount} in CoinJoin",
       reserved: "{amount} reserved",
       /** Coins locked in coin control (dash-qt "Lock unspent"). */
@@ -146,6 +147,10 @@ export const home = {
     walletConnect: "WalletConnect",
     activity: "Activity",
     lock: "Lock",
+    /** A phone's tile, over Send, while the wallet has a backup to make: its recovery phrase was never backed up
+     * (the tile opens the phrase and its check), or its funds need a backup file (it opens Settings ▸ Backups).
+     * The verb "back up", never a word for "copy" or "file"; one line, as short as the other titles. */
+    backupTile: "Back up",
     /** The bar's own button, and its long press, open the editor. */
     edit: "Edit shortcuts",
     /** What each destination does, in the editor's list. */
@@ -175,6 +180,8 @@ export const home = {
       /** The list under the slots; {position} is the chosen slot. */
       choose: "Use for shortcut {position}",
       onHome: "On Home",
+      /** Why the editor can't change the Back up tile's slot, or move or replace what it covers, until the backup is made. */
+      tileWhy: "Back up first",
       moveLeft: "Move left",
       moveRight: "Move right",
       reset: "Use the defaults",
@@ -187,8 +194,8 @@ export const home = {
   },
   backupReminder: {
     title: "Back up your wallet",
-    text: "Write down your recovery phrase so you can get your Dash back if this computer is lost.",
-    "text@mobile": "Write down your recovery phrase so you can get your Dash back if this device is lost.",
+    /** Shown once the phrase is backed up (or the wallet has none to back up): the action opens Settings ▸ Backups. */
+    text: "Save a backup file and keep it with your recovery phrase.",
     backup: "Back up now",
     later: "Remind me tomorrow",
     dismiss: "Dismiss",

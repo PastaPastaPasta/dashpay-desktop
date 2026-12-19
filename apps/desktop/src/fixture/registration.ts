@@ -22,6 +22,7 @@
 import type { AppError, AppEvent } from "../api/generated/commands";
 import type { FlowKindName, IdentitySummary, InvitationInviter, InvitationStatus, Lease, NameAvailability, NetworkKind, RegistrationFailure, RegistrationPhaseName, RegistrationRequest, RegistrationStatus, RegistrationQuote, RegistrationWaitName, ShieldedCheckName, ShieldedReadiness, UsernameCheck } from "../api/generated/types";
 import { isExistingNamePair, onlyLocalCompletionRemains } from "../dashpay/registration";
+import { EXP, experimentalOverride, isExperimentalEnabled } from "../settings/experimental";
 import type { UsernameRuleName } from "../api/generated/types";
 import { IDENTITY, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
@@ -114,6 +115,7 @@ export function existingNameQuote(dp: DashPayWorld, request: RegistrationRequest
     totalDuffs: 0,
     availableDuffs: 0,
     remainingCredits: String(balance > credits ? balance - credits : 0n),
+    writesCredits: String(credits),
     grant: { maxDuffs: 0, maxCredits: String(credits) },
     readiness: null,
     platform: null,
@@ -133,6 +135,12 @@ export const NETWORK_NAMES: Record<string, NameAvailability> = {
 
 /** dpp's `convert_to_homograph_safe_chars`: lower case, `o` → `0`, `i` and `l` → `1`. */
 export const homographSafe = (label: string) => label.toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1");
+
+/** dash-sdk's `dpns_usernames::is_valid_username`, which contacts.rs `chosen_label` asks of a request's
+ * username: 3–63 characters, letters, digits and inner hyphens, never two in a row. The desktop's 23 caps
+ * only a name it registers. */
+export const dpnsUsernameValid = (label: string): boolean =>
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]{1,61})[A-Za-z0-9]$/.test(label) && !label.includes("--");
 
 /** names.rs `username_check`. */
 export function checkUsername(label: string): UsernameCheck {
@@ -159,8 +167,13 @@ const fail = (code: AppError["code"], message: string, data: AppError["data"] = 
 export const shieldedOff = (): AppError =>
   fail("platform.feature_off", "shielded_registration", { kind: "feature", feature: "shielded_registration" });
 /** shielded_pool.rs `registration_facts`: while this build cannot spend from Shielded (m4 item 114). */
-export const shieldedSpendsOff = (s: ShieldedWorld | null | undefined): AppError | null =>
-  s?.spendsAvailable === false ? fail("platform.unavailable", "this build cannot spend from Shielded") : null;
+export const shieldedSpendsOff = (world: Pick<World, "pending" | "settings" | "launch">): AppError | null => {
+  const s = world.pending.shielded;
+  if (!s) return null;
+  const override = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.shieldedSpends);
+  const off = override !== undefined ? !override : s.spendsAvailable === false;
+  return off ? fail("platform.unavailable", "this build cannot spend from Shielded") : null;
+};
 const platformOff = () => fail("platform.feature_off", "platform_registration", { kind: "feature", feature: "platform_registration" });
 const invalid = (detail: string) => fail("invalid_argument", detail);
 
@@ -321,8 +334,8 @@ function shieldedDenomination(credits: bigint): bigint {
   return SHIELDED_DENOMINATIONS.find((denomination) => denomination - CREATE_CREDITS >= credits)!;
 }
 
-/** A Shielded-funded quote (registration.rs `shielded_plan`): nothing in duffs; the grant covers
- * the denomination and the names. */
+/** A Shielded-funded quote (registration.rs `shielded_plan`): nothing in duffs; the grant is the
+ * denomination, which pays the names too. */
 export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined, temporaryLabel: string | null = null): RegistrationQuote {
   const { contested, credits } = shieldedNameCost(label, temporaryLabel);
   const readiness = shieldedReadiness(s, shieldedDenomination(credits));
@@ -334,8 +347,9 @@ export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined
     feeDuffs: 0,
     totalDuffs: 0,
     remainingCredits: String(held > credits ? held - credits : 0n),
+    writesCredits: String(credits),
     availableDuffs: 0,
-    grant: { maxDuffs: 0, maxCredits: String(credits + denomination) },
+    grant: { maxDuffs: 0, maxCredits: String(denomination) },
     readiness,
     platform: null,
   };
@@ -350,12 +364,17 @@ const MIN_IDENTITY_FUNDING = 200_000n;
 const MAX_INPUTS = 16;
 /** registration_platform.rs `REGISTER_FEE_BAND`: input 0 keeps three fees. */
 const FEE_BAND = 3n;
+/** The engine's bound on the fee Platform meters for an identity create from `inputs` addresses with
+ * the six registration keys (`registration_platform::register_metered` at the fixture's fee version,
+ * rounded up). */
+const registerBound = (inputs: number) => 450_000_000n + 31_500_000n * BigInt(inputs);
 
 /** One input of a plan: the address and the credits it claims. */
 type PlanInput = { address: string; claim: bigint };
 
-/** A Platform-funded row's stored funding (C-funding F3): what the identity receives, what input 0
- * keeps for the fee, and each input's claim in address order, input 0 first. */
+/** A Platform-funded row's stored funding (C-funding F3): what the identity receives, the most the
+ * create's fee can take (`reserve`: the bound), and each
+ * input's claim in address order, input 0 first. */
 export interface PlatformRegisterPlan {
   funding: bigint;
   fee: bigint;
@@ -414,10 +433,11 @@ function registerPlan(addresses: PlatformWorld["addresses"], funding: bigint): P
     const taken = input0Plan(from, wanted, reserve);
     return { taken, reserve };
   };
-  const done = ({ taken, reserve }: { taken: PlanInput[]; reserve: bigint }): PlatformRegisterPlan => ({
+  // The grant covers the create's fee bound.
+  const done = ({ taken }: { taken: PlanInput[]; reserve: bigint }): PlatformRegisterPlan => ({
     funding: taken.reduce((n, x) => n + x.claim, 0n),
     fee: registerFee(taken.length),
-    reserve,
+    reserve: registerBound(taken.length),
     inputs: taken,
   });
   let candidates = ordered;
@@ -474,7 +494,8 @@ function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, 
   return registerPlan(p.addresses, costs(label).credits);
 }
 
-/** A Platform-funded quote: nothing in duffs; the grant covers the planned debit and the names. */
+/** A Platform-funded quote: nothing in duffs; the grant is the debit (the funding and the fee's
+ * cover), which pays the names too. */
 export function platformQuote(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): RegistrationQuote {
   const plan = platformPlan(label, p, mainnet, dp);
   const { contested, credits } = costs(label);
@@ -485,8 +506,9 @@ export function platformQuote(label: string, p: PlatformWorld | null, mainnet: b
     feeDuffs: 0,
     totalDuffs: 0,
     remainingCredits: String(plan.funding - credits),
+    writesCredits: String(credits),
     availableDuffs: 0,
-    grant: { maxDuffs: 0, maxCredits: String(debit + credits) },
+    grant: { maxDuffs: 0, maxCredits: String(debit) },
     readiness: null,
     platform: { fundingCredits: String(plan.funding), feeCredits: String(plan.fee), feeReserveCredits: String(plan.reserve), debitCredits: String(debit) },
   };
@@ -498,7 +520,7 @@ function platformDebit(dp: DashPayWorld, row: RegistrationStatus) {
   const stored = dp.platformPlans?.[row.draft];
   const { credits } = costs(row.label);
   const funding = stored?.funding ?? (credits > MIN_IDENTITY_FUNDING ? credits : MIN_IDENTITY_FUNDING);
-  const reserve = stored?.reserve ?? FEE_BAND * registerFee(1);
+  const reserve = stored?.reserve ?? registerBound(1);
   return { funding, reserve, debit: funding + reserve };
 }
 
@@ -568,7 +590,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     if (request.funding.kind === "shielded") return startFromShielded(ctx, walletId, request, grantId, request.funding.denomination);
     let plan: PlatformRegisterPlan | null = null;
     if (request.funding.kind === "platformAddresses") {
-      plan = platformPlan(request.label, world.pending.platform, world.launch.network.kind === "mainnet", dp);
+      plan = platformPlan(request.label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dp);
       // F4: the numbers the quote showed, or nothing is written.
       if (String(plan.funding) !== request.funding.fundingCredits || String(plan.reserve) !== request.funding.feeReserveCredits)
         throw fail("registration.quote_changed", "the quote changed");
@@ -632,8 +654,8 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
   function startFromShielded(ctx: Ctx, walletId: string, request: RegistrationRequest, grantId: string, denomination: string): string {
     const { world } = ctx;
     // Shielded-funded username registration remains separately gated on mainnet.
-    if (world.launch.network.kind === "mainnet") throw shieldedOff();
-    const spendsOff = shieldedSpendsOff(world.pending.shielded);
+    if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
+    const spendsOff = shieldedSpendsOff(world);
     if (spendsOff) throw spendsOff;
     const dp = d.dashpay(world, walletId);
     const quote = shieldedQuote(request.label, world.pending.shielded, request.temporaryLabel);
@@ -685,12 +707,12 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
   }
 
   /** registration.rs `start` from the Platform balance (C-funding F4, F5): a grant with no duffs
-   * that covers the planned debit and the names, and a row whose funding and plan are stored and
+   * that covers the debit, which pays the names too, and a row whose funding and plan are stored and
    * commit nothing until its create is signed. */
   function startFromPlatform(ctx: Ctx, walletId: string, request: RegistrationRequest, grantId: string, plan: PlatformRegisterPlan): string {
     const { world } = ctx;
     const dp = d.dashpay(world, walletId);
-    const credits = plan.funding + plan.reserve + costs(request.label).credits;
+    const credits = plan.funding + plan.reserve;
     const g = d.grant(world, grantId, walletId, ["platformOp"]);
     if (g?.grant.purpose.kind !== "platformOp" || g.grant.purpose.maxDuffs !== 0) throw fail("platform.grant_invalid", "grant invalid");
     if (BigInt(g.grant.purpose.maxCredits) < credits)
@@ -810,9 +832,9 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const row = dp.registrations.find((r) => r.draft === draft);
       if (!row) throw invalid("unknown draft");
       // F5: a Platform-funded row is off on mainnet before anything else, its grant unredeemed.
-      if (row.fromPlatform && world.launch.network.kind === "mainnet") throw platformOff();
+      if (row.fromPlatform && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration)) throw platformOff();
       // A Shielded-funded row whose create is not yet named too; a named one settles from its evidence.
-      if (row.fromShielded && !row.fundsCommitted && world.launch.network.kind === "mainnet") throw shieldedOff();
+      if (row.fromShielded && !row.fundsCommitted && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
       if (row.phase === "failed" && !row.failure?.retryable) throw invalid(`registration ${draft} failed for good (${row.failure?.code})`);
       if (row.phase === "done" || active(world, walletId, dp, draft)) return null;
       // F12: a named Shielded payment's check runs again from its evidence alone, with no grant.
@@ -844,10 +866,12 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const row = d.dashpay(world, walletId).registrations.find((r) => r.draft === draft);
       if (!row) throw invalid("unknown draft");
       if (!row.invitation && !row.fromPlatform && !row.fromShielded && !isExistingNamePair(row)) throw invalid("not an invitation, existing identity, Shielded or Platform registration");
-      if (row.fromPlatform && world.launch.network.kind === "mainnet") throw platformOff();
+      if (row.fromPlatform && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration)) throw platformOff();
       const at = PHASE_ORDER.indexOf(row.phase === "failed" ? row.failure!.phase : row.phase);
       let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit
         : row.fromShielded ? shieldedDenomination(shieldedNameCost(row.label, row.temporaryLabel).credits) : IDENTITY_CREDITS;
+      // A Platform- or Shielded-funded identity still to be created pays its names out of its funding.
+      if (!row.identity && (row.fromPlatform || row.fromShielded)) return { maxDuffs: 0, maxCredits: String(credits) };
       if (!row.identityOnly && at < PHASE_ORDER.indexOf("nameRegistered")) {
         credits += row.fromPlatform ? NAME_CREDITS : registerNameCredits(row.label);
         if (row.temporaryLabel !== null) credits += registerNameCredits(row.temporaryLabel);
@@ -950,6 +974,13 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       else Object.assign(row, { phase: "proofWaiting", waiting: runningWait("proofWaiting") });
       break;
     case "platformCreate": {
+      if (!row.fundsCommitted && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration)) {
+        const failure: RegistrationFailure = { phase: row.phase, code: "platform.feature_off", retryable: true, needed: null, available: null };
+        Object.assign(row, { phase: "failed", failure });
+        end(ctx, walletId, dp, row, d);
+        settleStatus(dp);
+        break;
+      }
       const outcome = dp.platformCreates?.shift() ?? "registered";
       const plan = dp.platformPlans?.[row.draft];
       const p = world.pending.platform;
@@ -996,7 +1027,14 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       // change returns to the balance. Unknown waits; executed without the identity is refunded; its
       // notes spent with no identity (two or more notes) is consumed, with no refund claimed.
       const s = world.pending.shielded;
-      if (!row.fundsCommitted && shieldedSpendsOff(s)) {
+      if (!row.fundsCommitted && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) {
+        const failure: RegistrationFailure = { phase: row.phase, code: "platform.feature_off", retryable: true, needed: null, available: null };
+        Object.assign(row, { phase: "failed", failure });
+        end(ctx, walletId, dp, row, d);
+        settleStatus(dp);
+        break;
+      }
+      if (!row.fundsCommitted && shieldedSpendsOff(world)) {
         row.waiting = "network";
         break;
       }

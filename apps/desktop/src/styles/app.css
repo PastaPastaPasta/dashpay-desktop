@@ -214,6 +214,11 @@ select.verbatim,
   height: 100%;
 }
 
+/* Under the lock screen just after an unlock, until the page is drawn (app/unlockCover.ts). */
+[data-veiled] {
+  visibility: hidden;
+}
+
 /* What a network switch's card covers (App): no box of its own, only its inertness. */
 .app-under-switch {
   display: contents;
@@ -232,7 +237,7 @@ select.verbatim,
 }
 
 :where(:root:not([data-layout="compact"])) .toolbar {
-  height: 56px;
+  height: var(--shell-toolbar-height);
   padding: 0 var(--dw-space-xl);
   border-bottom: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card);
@@ -347,6 +352,10 @@ select.verbatim,
   gap: var(--dw-space-s);
   border-radius: var(--dw-radius-text-field);
   background: var(--dw-role-canvas);
+}
+
+.identity-chip-avatar[data-letters]::before {
+  content: attr(data-letters);
 }
 
 :where(:root:not([data-layout="compact"])) .toolbar-wallet-trigger .identity-chip-avatar {
@@ -483,6 +492,7 @@ select.verbatim,
   position: absolute;
   top: calc(-1 * var(--dw-space-xxxs));
   inset-inline-end: calc(-1 * var(--dw-space-xxs));
+  pointer-events: none;
 }
 
 .toolbar-button {
@@ -572,6 +582,9 @@ select.verbatim,
   --shell-sidebar-width: var(--dw-layout-sidebar-ideal-width);
   --shell-rail-width: 64px;
   --shell-content-left: 0px;
+  --shell-toolbar-height: 56px;
+  /* The window layout's page: what the toolbar and the status bar leave of the window's height. */
+  --shell-page-height: calc(100vh - var(--shell-toolbar-height) - var(--dw-layout-status-bar-height));
 }
 
 :root:has(.sidebar.is-collapsed) {
@@ -1015,7 +1028,8 @@ select.verbatim,
 :where(:root[data-layout="compact"]) .tabs {
   padding: var(--dw-space-xxxs);
   border-radius: var(--dw-radius-switcher);
-  background: var(--dw-role-neutral-tint);
+  /* The segmented control's own track and thumb: one selection look, light and dark (C2-12). */
+  background: var(--ph-segment-track);
   width: fit-content;
   flex-wrap: wrap;
 }
@@ -1057,8 +1071,8 @@ select.verbatim,
 }
 
 :where(:root[data-layout="compact"]) .tab[aria-selected="true"] {
-  background: var(--dw-role-card);
-  box-shadow: var(--dw-shadow-card);
+  background: var(--ph-segment-thumb);
+  box-shadow: var(--ph-segment-thumb-shadow);
 }
 
 @media (width < 980px) {
@@ -1568,6 +1582,28 @@ select.verbatim,
   transform: none;
 }
 
+/* The own profile's row: a chevron after what trails it says the row leads to My profile. */
+.contacts-me .contact-row {
+  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) auto auto;
+}
+
+.contacts-me .contacts-me-action {
+  color: var(--dw-role-text-link);
+}
+
+.contacts-me-chevron {
+  flex: none;
+  color: var(--dw-role-text-tertiary);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[dir="rtl"] .contacts-me-chevron {
+  transform: scaleX(-1);
+}
+
 .contact-row[aria-current="true"] {
   background: var(--dw-role-accent-tint);
 }
@@ -1593,6 +1629,11 @@ select.verbatim,
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   text-overflow: ellipsis;
+}
+
+/* A row's name and what trails it: one stack on a phone, the row's own columns in a window. */
+.contact-row-body {
+  display: contents;
 }
 
 .contact-row-trailing {
@@ -1901,6 +1942,23 @@ select.verbatim,
   border: 0;
   font-family: inherit;
   transition: filter var(--dw-motion-hover);
+}
+
+/* A label as wide as the wider of it and the one it switches with (`SlotLabel`). */
+.dash-button-slot {
+  display: inline-grid;
+  justify-items: center;
+  align-items: center;
+}
+
+.dash-button-slot > span,
+.dash-button-slot::after {
+  grid-area: 1 / 1;
+}
+
+.dash-button-slot::after {
+  content: attr(data-other);
+  visibility: hidden;
 }
 
 /* The reason a disabled button waits (DEC-1058): a line beside it, wrapping under it in a button row. */
@@ -2491,13 +2549,14 @@ select.verbatim,
 
 :where(:root:not([data-layout="compact"])) .breakdown-tooltip {
   visibility: hidden;
-  transition: visibility 0s var(--dw-motion-overlay);
   position: absolute;
   inset-block-end: 100%;
-  inset-inline-start: min(360px, 55%);
+  --tooltip-start: min(424px, 70%);
+  inset-inline-start: var(--tooltip-start);
+  transform: translateY(max(0px, 100% - 100px));
   z-index: var(--z-popover);
   inline-size: max-content;
-  max-inline-size: min(280px, 45%);
+  max-inline-size: min(280px, 100% - var(--tooltip-start));
   padding: var(--dw-space-s);
   border: 1px solid var(--dw-role-separator);
   border-radius: var(--dw-radius-standard);
@@ -2540,6 +2599,11 @@ select.verbatim,
 :where(:root:not([data-layout="compact"])) .breakdown-cell[data-dismissed] .breakdown-tooltip {
   visibility: hidden;
   transition-delay: 0s;
+}
+
+.breakdown-cell[data-hovered]:not([data-dismissed]) .breakdown-tooltip,
+.hero-breakdown:not(:has([data-hovered])) .breakdown-cell:focus:not([data-dismissed]) .breakdown-tooltip {
+  visibility: visible;
 }
 
 @media (hover: hover) {
@@ -3173,6 +3237,17 @@ select.verbatim,
   }
 }
 
+/* A button busy with what it started: the spinner before its label, in the label's colour. */
+.dash-button[data-busy] {
+  gap: var(--dw-space-s);
+}
+
+.dash-button-spinner {
+  --spinner-color: currentColor;
+  width: 1em;
+  height: 1em;
+}
+
 /* ------------------------------------------------------------------ transactions (§4.9) */
 
 .tx-filter-bar {
@@ -3381,6 +3456,92 @@ select.verbatim,
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
   text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* A name in a sheet's words or its payee (a username of up to 63 characters has nowhere to break) wraps inside
+   the sheet rather than run past it, as do a payment result's note and text (they name the contact accepted with it).
+   Only names and free text: an address keeps its own one-line rules. */
+.sheet :is(.sheet-text, .topup-title, .confirm-question) .verbatim,
+.sheet .pay-found > .pay-banner > span .verbatim,
+.sheet .pay-payee-names > :is(.pay-payee-name, .contact-row-username:not(.pay-payee-address)),
+.sheet :is([data-testid="pay-result-note"], [data-testid="pay-result-text"]) {
+  overflow-wrap: anywhere;
+}
+
+/* The result's text sits in a centred column at its own width: WebKit sizes that width past the sheet when the
+   name is inside bidi isolates (a right-to-left page), so the column caps it. */
+.sheet [data-testid="pay-result-text"] {
+  max-width: 100%;
+}
+
+/* The same for the other sheets that name someone: an app's owner, the host an app returns to, a wallet, a DPNS name
+   in the marketplace's sentences (`.verbatim` on the sentence itself), and a phone's own code. Add contact's link card
+   and its username line wrap too, wherever they sit. */
+.sheet :is(.connect-owner-value, .sheet-text.verbatim),
+.sheet :is([data-testid="connect-returns-to"], [data-testid="connect-walletconnect-origin"], [data-testid="connect-return-failed"]),
+.sheet :is([data-testid="sign-returns-to"], [data-testid="sign-return-failed"], [data-testid="sign-wrong-wallet"], [data-testid="disconnect-returns-to"]),
+.sheet[data-testid="settings-remove-sheet"] .sheet-warning,
+.sheet .my-code-who > :is(.my-code-name, .my-code-username),
+:is([data-testid="add-contact-checking"], [data-testid="add-contact-username"]) {
+  overflow-wrap: anywhere;
+}
+
+/* A button that names a host or a wallet wraps between words as before, and a name too long for a line of its own
+   ends in an ellipsis there: the sheet draws the whole name in the line above it. The label clips, not the button,
+   so the button keeps its focus ring; iOS 15 has no `clip` and takes `hidden`. */
+.sheet :is([data-testid="connect-return"], [data-testid="sign-return"], [data-testid="sign-switch-wallet"]) {
+  max-width: 100%;
+}
+
+.sheet .dash-button-label-cut {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
+/* Pages and the remaining sheets that name something: a failed backup's wallet, an identity in Identities, a stuck
+   registration in Repair, an app's host in Connected apps, a merchant's host on the Pay page, an app's document
+   types and its own name in App Connect, a name typed into Transfer, a saved link's title, a contact in a cancel,
+   a masternode or a share's participant. A line that runs past its box breaks inside the name; one that
+   fits is drawn as before. */
+[data-testid="settings-backup-failed"] .verbatim,
+.identity-row-title,
+[data-testid="repair-stuck"] li > span,
+.connected-app-returns,
+[data-testid="connected-apps-intro"] .verbatim,
+[data-testid="pay-request"] :is([data-testid="pay-request-loading"], [data-testid="pay-request-unverified-note"]),
+.sheet .connect-binding .check-row > span,
+.connect-group-name,
+[data-testid="marketplace-transfer-not-found"],
+.saved-link-title,
+.sheet :is([data-testid="platform-cancel-body"], [data-testid="platform-cancel-outcome"] .sheet-text),
+:is([data-testid="mn-untrack-sheet"], [data-testid="mn-add-key-sheet"], [data-testid="mn-withdraw"]) .mg-sheet-body > p.mg-flush:first-child,
+.sh-participants td:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The Pay page's loading line (a spinner and its words in a row) and App Connect's "signed in" line: WebKit sizes
+   their words by their unbroken width in a right-to-left page whatever `overflow-wrap` says; `word-break` reaches
+   it. */
+[data-testid="pay-request-loading"] > span:not(.spinner),
+.sheet [data-testid="connect-done"] {
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* A phone's dropdown and choice list wrap an option too long for the screen; every other option is drawn as
+   before. A dropdown is never narrower than its trigger (`min-width`), so only a word wider than that breaks. */
+[data-layout="compact"] .sheet .dropdown-option-body {
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .choice-option-label {
+  overflow-wrap: break-word;
 }
 
 .sheet-close {
@@ -3418,10 +3579,48 @@ select.verbatim,
 }
 
 .tx-detail-summary {
+  position: relative;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--dw-space-xs);
+}
+
+/* While a Shield's figure waits for the reads that pair it (a moment at most), it keeps its place unseen, so the
+ * heading never shows one figure and then another. */
+.tx-detail-summary[data-figure-held] :is(.tx-detail-amount, .tx-detail-fiat, .tx-detail-fiat-then) {
+  visibility: hidden;
+}
+
+/* The summary's width, for its heading's fit: a line of no height, out of the flow. */
+.tx-detail-room {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+
+/* While a read that may name the move has not answered (a moment at most), the icon and name are skeletons
+ * of their own size and the price line keeps its place, so nothing moves and no wrong name shows first. */
+.tx-detail-icon-skeleton {
+  display: block;
+  inline-size: 50px;
+  block-size: 50px;
+  border-radius: 50%;
+  background: var(--dw-role-separator);
+}
+
+.tx-detail-title-skeleton {
+  display: inline-block;
+  inline-size: 120px;
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-separator);
+}
+
+.tx-detail-summary.is-settling .tx-detail-fiat-then {
+  visibility: hidden;
 }
 
 /* A transaction's heading: its type on one line, and what it was with (a contact, a label, an address)
@@ -3534,6 +3733,35 @@ select.verbatim,
   color: var(--dw-role-plain-content-disabled);
   text-decoration: none;
   cursor: progress;
+}
+
+.tx-raw-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+}
+
+.tx-raw-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+  min-width: 0;
+}
+
+.tx-raw-hex {
+  margin: 0;
+  padding: var(--dw-space-s);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 180px;
+  overflow: auto;
+  user-select: text;
+  direction: ltr;
 }
 
 .io-heading {
@@ -3908,6 +4136,21 @@ select.verbatim,
   flex: none;
 }
 
+/* A prompt that authorises a payment states where it goes whole, as a review does, in a window as on a phone:
+   in its sentence, wrapping at any character, never elided. (`:root`: as specific as the layouts' own
+   address-line rules.) */
+:root .address-line.is-whole {
+  display: inline;
+  max-width: none;
+  white-space: normal;
+  word-break: break-all;
+}
+
+:root .address-line.is-whole > :is(.address-line-head, .address-line-tail) {
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .address-full:has(> .address-line),
 .copy-value.copy-value-line {
   display: flex;
@@ -4103,6 +4346,23 @@ select.verbatim,
 .amount-entry input {
   flex: 1;
   min-width: 0;
+}
+
+/* Max while it works out the most: a spinner over its label, in the same box. */
+.amount-entry > .amount-max {
+  position: relative;
+}
+
+.amount-entry > .amount-max[aria-busy="true"] > .amount-max-label {
+  opacity: 0;
+}
+
+.amount-entry > .amount-max > .spinner {
+  position: absolute;
+  inset: 0;
+  width: 1em;
+  height: 1em;
+  margin: auto;
 }
 
 /* MP-01: the fiat toggle keeps its width, and the other unit sits under the field. */
@@ -4416,6 +4676,13 @@ select.verbatim,
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.pay-trezor-source {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  overflow-wrap: anywhere;
 }
 
 .pay-from > legend {
@@ -4956,6 +5223,23 @@ select.verbatim,
   color: var(--dw-role-text-primary);
 }
 
+/* Its Details open in place, under the sentence, across the sheet (never over what happened). */
+.result-error-details {
+  align-self: stretch;
+  text-align: start;
+}
+
+.result-error-details .result-error {
+  margin: 0;
+  padding: 0 var(--dw-layout-card-padding) var(--dw-space-s);
+}
+
+/* The engine's code under a payment that was not sent (B-29): whole, never hyphenated. */
+.result-error .copy-value .mono {
+  hyphens: none;
+  overflow-wrap: anywhere;
+}
+
 /* ------------------------------------------------------------------ receive (§4.8) */
 
 .receive-columns {
@@ -5055,6 +5339,39 @@ select.verbatim,
 .receive-columns > .receive-card > :is(.address-full, .withdraw-to) {
   align-self: center;
   text-align: center;
+}
+
+.receive-address-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+}
+
+.detail-value .receive-address-line {
+  justify-content: flex-start;
+}
+
+.receive-address-line .copy-value {
+  align-items: center;
+  font-family: var(--dw-font-mono);
+  font-size: var(--dw-type-footnote-size);
+}
+
+.receive-verify {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  color: var(--dw-role-accent);
+  background: transparent;
+}
+
+.receive-verify:hover:not(:disabled) {
+  background: var(--dw-role-accent-tint);
 }
 
 .receive-columns > .receive-card > .card-actions {
@@ -5847,6 +6164,20 @@ select.verbatim,
   margin-bottom: var(--dw-space-s);
 }
 
+.onboarding-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.onboarding-advanced-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding-top: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
 .check-row {
   display: flex;
   align-items: center;
@@ -5869,6 +6200,110 @@ select.verbatim,
 
 .secret-form .form-problem:empty {
   display: none;
+}
+
+.trezor-address {
+  text-align: center;
+  padding: var(--dw-space-l) var(--dw-space-s);
+  background: var(--dw-role-field-fill);
+  border-radius: var(--dw-radius-standard);
+  font-size: var(--dw-type-body-size);
+}
+
+.sheet-small:has(.trezor-pin) {
+  width: 360px;
+}
+
+.trezor-pin .sheet-text {
+  text-align: center;
+  text-wrap: balance;
+}
+
+.trezor-pin-entered,
+.trezor-pin-grid {
+  width: min(100%, 232px);
+  align-self: center;
+}
+
+.trezor-pin-entered {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 40px;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+}
+
+.trezor-pin-dots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, 6px);
+  place-content: center;
+  gap: 3px;
+  margin: 0 40px;
+}
+
+.trezor-pin-dots > [aria-hidden] {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.trezor-erase {
+  position: absolute;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--dw-role-accent);
+  background: transparent;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+}
+
+.trezor-erase:disabled {
+  color: var(--dw-role-text-secondary);
+  opacity: var(--dw-opacity-disabled);
+}
+
+.trezor-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--dw-space-s);
+}
+
+.trezor-pin-cell {
+  display: grid;
+  place-items: center;
+  block-size: 60px;
+  padding: 0;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-standard);
+  color: var(--dw-role-text-secondary);
+  background: var(--dw-role-card-raised);
+  cursor: pointer;
+}
+
+.trezor-pin-cell::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.trezor-erase:hover:not(:disabled),
+.trezor-pin-cell:hover:not(:disabled) {
+  background: var(--dw-role-accent-tint);
+}
+
+.trezor-pin-cell:active:not(:disabled) {
+  background: var(--dw-role-accent-tint-strong);
+}
+
+.trezor-pin-cell:disabled {
+  cursor: default;
+  opacity: var(--dw-opacity-disabled);
 }
 
 .strength {
@@ -6166,6 +6601,12 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
+.settings-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
 .settings-row-value {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -6190,6 +6631,38 @@ select.verbatim,
 
 .settings-hint {
   margin: 0;
+}
+
+.settings-experimental-meta {
+  margin-inline-start: var(--dw-space-s);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+.settings-experimental-meta.is-overridden {
+  color: var(--dw-role-text-link);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+.settings-experimental-note {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+.settings-experimental-warning {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 .updates-feedback {
@@ -6295,8 +6768,16 @@ select.verbatim,
   width: 100%;
 }
 
-.identity-names li {
+.identity-names {
   display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
+.identity-names li,
+.identity-name-actions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--dw-space-s);
 }
@@ -6701,6 +7182,10 @@ select.verbatim,
   gap: var(--dw-space-s);
 }
 
+.console-font-glyph::before {
+  content: attr(data-glyph);
+}
+
 .console-bar {
   justify-content: flex-end;
 }
@@ -6915,26 +7400,26 @@ select.verbatim,
     grid-row: 1 / span 2;
   }
 
-  .contact-row > .contact-row-text,
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-text,
+  .contact-row > .contact-row-body > .contact-row-trailing {
     grid-column: 2 / -1;
   }
 
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-trailing {
     justify-content: flex-start;
   }
 
   /* With no chip and no note there is no second line: the row stays one line, the name level
      with the avatar. */
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-avatar {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-avatar {
     grid-row: auto;
   }
 
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-row-text {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-row-body > .contact-row-text {
     grid-column: auto;
   }
 
-  .contact-row > .contact-row-trailing:empty {
+  .contact-row > .contact-row-body > .contact-row-trailing:empty {
     display: none;
   }
 }
@@ -7024,6 +7509,7 @@ select.verbatim,
 
 .toolbar-bell {
   position: relative;
+  display: inline-flex;
 }
 
 .bell-popover {
@@ -8140,6 +8626,87 @@ button.bell-row-open:focus-visible {
   white-space: nowrap;
 }
 
+/* "To" and an address on one line: the address gives way, never the line. */
+.address-to {
+  display: flex;
+  min-width: 0;
+  gap: 0.25em;
+  white-space: nowrap;
+}
+
+.address-to bdi {
+  display: flex;
+  min-width: 0;
+}
+
+/* Right to left, an untranslated "To" keeps English's order in its own isolate: "To" and the address are
+   laid out inside it as they are here, and the marks around it take no room. */
+.address-to > bdi[dir] {
+  gap: 0.25em;
+}
+
+.address-to:has(> bdi[dir]) {
+  gap: 0;
+}
+
+.address-to:has(> bdi[dir]) > .address-to-state {
+  margin-inline-end: 0.25em;
+}
+
+/* A state before it ("Syncing") keeps its whole word; the address gives way. */
+.address-to > .address-to-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.transfer-attention-text > .address-to {
+  color: var(--dw-role-text-secondary);
+}
+
+/* The line's ×: leaves the move; what is left stays in Shielded. The text takes the room, so Finish
+   and × sit together at the end. */
+.transfer-attention-line:has(> .transfer-attention-dismiss) > .transfer-attention-text {
+  flex: 1 1 auto;
+}
+
+.transfer-attention-dismiss {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-tertiary);
+}
+
+@media (hover: hover) {
+  .transfer-attention-dismiss:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--dw-role-accent-tint);
+  }
+}
+
+/* A window ×'s icon is the vector icon set's, which is styled only in the phone's layout
+   (compact-design.css): in a window it draws its stroke here, as there. */
+.transfer-attention-dismiss .vicon,
+.notice-dismiss .vicon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Off while something runs: it keeps its place and focus, and its glyph looks off; the focus ring stays full. */
+.transfer-attention-dismiss[aria-disabled="true"] > .vicon {
+  opacity: var(--dw-opacity-disabled);
+}
+
 /* A balance's sheet: what is on its way to it, Finish at the row's end. */
 .pending-transfers {
   display: flex;
@@ -8154,6 +8721,12 @@ button.bell-row-open:focus-visible {
   justify-content: space-between;
   gap: var(--dw-space-m);
   margin: 0;
+}
+
+/* A payment's username may run 63 characters with nowhere to break: it wraps inside the row, each line filled. */
+.pending-transfer-name {
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 .pending-transfer-row > .dash-button,
@@ -8428,6 +9001,28 @@ button.bell-row-open:focus-visible {
   min-block-size: var(--dw-type-footnote-line);
 }
 
+/* The most a move from Shielded takes at once, under the amount: one line held on every route that can
+   show it, empty when the move takes the whole balance; a tap fills it, as Max does. */
+.transfer-limit {
+  min-block-size: var(--dw-type-footnote-line);
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* The line's words are its press, as the other currency's line under the amount is. */
+.transfer-limit-take {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.transfer-limit-take:disabled {
+  cursor: default;
+}
+
 .transfer-amount-actions:not(:has(> .dash-button-why))::after {
   content: "";
   flex: 1 0 100%;
@@ -8678,6 +9273,12 @@ details[open]:not(.row-menu) > summary::before,
   opacity: var(--dw-opacity-disabled);
 }
 
+@media (hover: hover) {
+  .notice-dismiss:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
+}
+
 .protocol-advisory-link {
   margin: 0;
   padding: var(--dw-space-xxs) var(--dw-space-s);
@@ -8706,6 +9307,12 @@ details[open]:not(.row-menu) > summary::before,
 
 .restored-state-panel .history-gap-actions {
   margin-top: 0;
+}
+
+/* In the restored banner's sheet: the sheet is its card. */
+.sheet .restored-state-panel {
+  margin-bottom: 0;
+  padding: 0;
 }
 
 .history-gap-notice {
@@ -8885,6 +9492,13 @@ details[open]:not(.row-menu) > summary::before,
 
 .coinjoin-status-action {
   align-self: center;
+}
+
+.coinjoin-disabled-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-s);
 }
 
 .coinjoin-explainer p {
@@ -9090,11 +9704,6 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: var(--dw-radius-card);
 }
 
-/* The card already pads its rows: the list adds none, so its labels line up with the other cards. */
-.profile-details > .detail-list {
-  padding-inline: 0;
-}
-
 .profile-header {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -9132,71 +9741,136 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .tip-address {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: var(--dw-space-s);
-  padding: var(--dw-space-m);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-field-fill);
+  padding-block: var(--dw-space-m);
 }
 
-.tip-address h3 {
+.tip-address + .tip-address {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.tip-address:last-child {
+  padding-block-end: 0;
+}
+
+.tip-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  color: var(--dw-role-text-link);
+  background: var(--dw-role-accent-tint);
+}
+
+.tip-kind {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.tip-kind h3 {
   margin: 0;
   font: inherit;
   font-weight: 600;
 }
 
-.tip-address .sheet-actions:empty {
-  display: none;
+.tip-kind .copy-value {
+  max-width: 100%;
+  margin-top: var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  overflow-wrap: anywhere;
 }
 
-.profile-edit {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--dw-space-s);
-  max-width: 14rem;
-  text-align: end;
+.tip-preview {
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
 }
 
-.profile-usernames-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--dw-space-s);
-  width: 100%;
-}
-
-.profile-usernames-single {
+.tip-actions {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--dw-space-xs);
+  margin-inline-start: auto;
+}
+
+.profile-header.card-l1 {
   align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-s);
-  width: 100%;
 }
 
-.profile-username-actions {
+.profile-actions {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: var(--dw-space-s);
+}
+
+.profile-actions > .dash-button {
+  flex: 1 0 auto;
+  gap: var(--dw-space-s);
+  min-height: 2.25rem;
+}
+
+.profile-actions svg {
+  order: -1;
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.profile-names-heading,
+.profile-username-actions,
+.profile-names li,
+.profile-name-actions,
+.profile-id {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}
+
+.profile-names-heading {
+  justify-content: space-between;
+  margin-bottom: var(--dw-space-s);
 }
 
 .profile-names {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xs);
-  width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .profile-names li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--dw-space-s);
+  min-height: 2.75rem;
+  padding-block: var(--dw-space-xxs);
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.profile-names li + li {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.profile-names .identity-badge {
+  padding: var(--dw-space-xxs) var(--dw-space-s);
+  color: var(--dw-role-text-link);
+  font-weight: 600;
+}
+
+.profile-id {
+  padding-block-start: var(--dw-space-m);
+  margin-block-start: var(--dw-space-s);
+  border-top: 1px solid var(--dw-role-separator);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
 }
 
 .profile-credits,
@@ -9356,7 +10030,8 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
-.tokens-empty {
+.tokens-empty,
+.tokens-retry {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxs);
@@ -9395,6 +10070,30 @@ details[open]:not(.row-menu) > summary::before,
   min-inline-size: 0;
   overflow-wrap: anywhere;
   font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.tokens-balances {
+  display: grid;
+  text-align: end;
+  gap: var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  overflow-wrap: anywhere;
+}
+
+.tokens-balances bdi {
+  margin-inline-start: var(--dw-space-xs);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-role-text-primary);
+}
+
+.token-review .mono {
+  overflow-wrap: anywhere;
+}
+
+.token-send-problem {
+  min-block-size: var(--dw-type-footnote-line);
 }
 
 .tokens-row-balance {
@@ -9453,6 +10152,12 @@ details[open]:not(.row-menu) > summary::before,
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xs);
+}
+
+/* Its line is held while empty, as a line of text would hold it: the sheet keeps its height when a
+   problem shows. */
+.tokens-add-form .form-problem:empty::before {
+  content: "\200b";
 }
 
 .profile-row-actions,
@@ -9587,6 +10292,21 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
+}
+
+/* A lost payment reply's result settles in place: its words keep the room the unknown ones took. */
+.pay-balance-outcome-words {
+  display: grid;
+}
+
+.pay-balance-outcome-words > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.pay-balance-outcome-kept {
+  visibility: hidden;
+  overflow: hidden;
 }
 
 /* The outcome's text and its actions are one block in the sheet body: keep the buttons, and their
@@ -9857,11 +10577,17 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+.mg-name-row .mg-row-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .mg-pane-title {
   margin: 0;
   font-size: var(--dw-type-title3-size);
   font-weight: var(--dw-type-title3-weight);
   line-height: var(--dw-type-title3-line);
+  overflow-wrap: anywhere;
 }
 
 .mg-section-title {
@@ -9960,6 +10686,12 @@ details[open]:not(.row-menu) > summary::before,
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-m);
+}
+
+.mg-notice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
 }
 
 /* Keys you added: one line per key with its Remove. */
@@ -10408,6 +11140,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-s);
 }
 
+.mg-check .mg-field-help {
+  display: block;
+}
+
 /* Vote sheet: masternodes with a checkbox, their weight and current vote. */
 .mg-nodes {
   margin: 0;
@@ -10458,11 +11194,68 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-node-result {
   text-align: end;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Withdraw all rewards: an evonode, where its withdrawal pays or how it went, and its amount. */
+.mg-reward-nodes .mg-node {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+}
+
+.mg-reward-nodes.mg-reward-plain .mg-node {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.mg-reward-nodes .mg-node > label,
+.mg-reward-nodes .mg-node-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mg-reward-nodes .mg-node-sub {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mg-node-amount {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* My masternodes' summary: Withdraw all rewards under its two figures. */
+.mg-summary > .mg-summary-action {
+  grid-column: 1 / -1;
+  margin-top: var(--dw-space-m);
+  border-inline-start: 0;
+}
+
+/* Import keys: what is pasted reads as dots, as Add a key's field does. */
+.mg-secret-lines {
+  -webkit-text-security: disc;
+}
+
+.mg-import-problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 /* A username vote's present choice names its contender: "Alice (8ZtW…R97P)". */
 .mg-nodes-names .mg-node {
   grid-template-columns: 20px minmax(0, 1fr) 64px 160px;
+}
+
+.mg-nodes-names .mg-node-sub {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* A phone's keypad keys, the amount keypad's and the PIN pad's: one look per OS, here only. Both
@@ -10512,6 +11305,15 @@ details[open]:not(.row-menu) > summary::before,
 .dropdown-menu[data-placement="above"] {
   top: auto;
   bottom: calc(100% + var(--dw-space-xxs));
+}
+
+/* The rows, in one box of their own (components/Dropdown.tsx): a phone reveals them, not the panel. */
+.dropdown-rows,
+.dropdown-rows > ul {
+  display: block;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 @keyframes dropdown-in {
@@ -10813,6 +11615,40 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* Username voting (MG-11): the tally rows, the choice list of the vote sheet. */
+.mg-name-lead-row {
+  align-items: baseline;
+}
+
+.mg-name-lead-row > strong {
+  flex: none;
+}
+
+.mg-name-lead-row > [data-testid="name-pane-lead"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+[data-testid="name-pane-masternodes"] .mg-roles-pair {
+  min-width: 0;
+  gap: var(--dw-space-m);
+}
+
+[data-testid="name-pane-masternodes"] .mg-roles-pair > span:first-child {
+  flex: 0 0 auto;
+  max-width: 50%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="name-pane-masternodes"] .mg-roles-pair > span:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
 /* A selected row's tint under its "Ends in" chip keeps the text at AA, as a contact row's (axe). */
 .mg-row .chip-warning {
   background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
@@ -10838,9 +11674,20 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-tally-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-xxs) var(--dw-space-xs);
   min-width: 0;
+}
+
+.mg-tally-title .copy-value {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mg-tally-title .mg-identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .mg-tally-votes {
@@ -10894,11 +11741,58 @@ details[open]:not(.row-menu) > summary::before,
   box-shadow: inset 0 0 0 2px var(--dw-role-accent);
 }
 
+.mg-choice > input {
+  flex: none;
+}
+
 .mg-choice-text {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxxs);
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="name-vote-sheet"] .mg-sheet-footer {
+  flex-wrap: wrap;
+}
+
+[data-testid="name-vote-sheet"] .mg-sheet-footer-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="name-vote-sheet"] .mg-sheet-footer .mg-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+[data-testid="name-vote-sheet"] [data-testid="name-vote-cancel"] {
+  flex: none;
+}
+
+[data-testid="name-vote-sheet"] [data-testid="name-vote-send"] {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+[data-testid="name-vote-sheet"] .mg-vote-send-label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+[data-testid="name-vote-result"] .tx-detail-date {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 /* Change keys or payout: the review card and a gap above each key's choices. */
@@ -11148,6 +12042,47 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-credential > .form-problem {
   margin: 0;
+}
+
+/* In a window the step is drawn under the sheet's choice: the choice keeps its own height above it
+   (a wizard's body would otherwise give way and its footer land on its rows) and the body scrolls. */
+:root:not([data-layout="compact"]) .sheet-body:has(> .sheet-credential > .cred-step) > :not(.sheet-credential) {
+  flex-shrink: 0;
+}
+
+/* A PIN wallet's credential step on a phone (masternodes/credential.tsx `PinStep`): the sheet's body
+   and its actions give way to the pad (a sheet's pad, pin.css), low in the sheet under its title,
+   Back under the keys; the sheet never gets shorter for it. */
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body > :not(.sheet-credential) {
+  display: none;
+}
+
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body > .sheet-credential {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.cred-step {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  /* A grant's step's (.grant-in-place): one PIN step, its pad at one height over one leave control. */
+  gap: var(--dw-space-l);
+  outline: none;
+}
+
+.cred-step-pad {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
 }
 
 /* An unfinished transfer's row: its amount and state, its transaction, any outcome, then its action. */
@@ -11560,6 +12495,10 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+.connect-group-name {
+  display: block;
+}
+
 .connect-loading,
 .connect-step {
   display: flex;
@@ -11593,6 +12532,98 @@ details[open]:not(.row-menu) > summary::before,
 
 .connect-step[data-state="done"] .connect-step-mark {
   color: var(--dw-role-success-text);
+}
+
+/* ------------------------------------------------------------------ Sign for an app (dashpay://sign) */
+
+.sign-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.sign-summary {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+  overflow-wrap: anywhere;
+}
+
+.sign-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+.sign-warnings .sheet-warning {
+  margin: 0;
+}
+
+.sign-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sign-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-s) var(--dw-space-m);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-canvas);
+}
+
+.sign-item-heading {
+  margin: 0;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+  color: var(--dw-role-text-primary);
+}
+
+.sign-raw {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-s) var(--dw-space-m);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-canvas);
+}
+
+.sign-raw summary {
+  cursor: pointer;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  color: var(--dw-role-text-primary);
+}
+
+.sign-raw-json {
+  margin: var(--dw-space-xs) 0 0;
+  padding: var(--dw-space-s);
+  max-height: 240px;
+  overflow: auto;
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-card);
+  border: 1px solid var(--dw-role-separator);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--dw-role-text-primary);
+}
+
+.sign-txid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
 }
 
 .connected-apps-list {
@@ -12208,6 +13239,10 @@ button.hero-amount {
   gap: var(--dw-space-s);
 }
 
+.qr-sources.is-settling {
+  visibility: hidden;
+}
+
 .qr-sources.is-fill {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -12399,6 +13434,95 @@ html:not([data-layout="compact"]) .compact-only {
   display: none;
 }
 
+/* A PIN wallet's grant step on a phone that names what it approves (`data-named`) takes the sheet's
+   place from the frame it opens, its biometric ask included, as a PIN-only sheet's PIN step does
+   (masternodes/credential.tsx): the review gives way, its title stays, the pad sits low in the
+   sheet's height, which only grows, with the step's Back, whole on a small phone. Back brings the
+   review back as it was. Any other step stays under the review, as before steps took its place. */
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body {
+  flex: 1 1 auto;
+  /* While the sheet grows to the step, the pad holds the bottom: what does not fit yet is above. */
+  justify-content: flex-end;
+}
+
+/* The pad step's one line above its dots (components/sheet.tsx `stepLine`): a figure the review
+   showed, or blank; its place is kept either way, so the dots sit at one height in every sheet. */
+.pin-step-line {
+  min-height: var(--dw-type-subhead-line);
+  margin: 0;
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a PIN step approves (components/stepSummary.tsx): the action with its amount on one line, never
+   cut; to whom or on what on a second line, cut in the middle where it is longer than the line. */
+.pin-step-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+}
+
+.pin-step-summary-head {
+  max-width: 100%;
+  font-weight: var(--dw-type-subhead-medium-weight);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* An amount in the head is never broken: the line breaks around it. */
+.pin-step-summary-amount {
+  white-space: nowrap;
+}
+
+.pin-step-summary-tail {
+  color: var(--dw-role-text-secondary);
+}
+
+.middle-cut {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+/* Each part keeps its spaces: a space where the name is split is not dropped at the part's edge. */
+.middle-cut-start,
+.middle-cut-end {
+  white-space: pre;
+}
+
+.middle-cut-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.middle-cut-end {
+  flex: none;
+}
+
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body > :not(.sheet-credential) {
+  display: none;
+}
+
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body > .sheet-credential {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
 .sheet[data-authorizing] .sheet-body > :not(.sheet-credential) .sheet-actions,
 .sheet[data-authorizing] .sheet-body > .sheet-actions {
   display: none;
@@ -12416,4 +13540,9 @@ html:not([data-layout="compact"]) .compact-only {
 /* Above the compact layout's own action-bar rules (compact.css), which come later. */
 :root [data-authorizing] [data-gives-way] {
   display: none;
+}
+
+/* Top-up's review footnote: what the credits buy goes to a line of its own rather than split after a "·". */
+.topup-adds-estimate {
+  display: inline-block;
 }

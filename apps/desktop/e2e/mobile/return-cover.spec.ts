@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone } from "./phone";
 
 // Back from the background, the shell's cover stays until the renderer has drawn the return (the
@@ -15,9 +15,9 @@ test("the lock screen's prompt waits for the shell's cover to go", async ({ page
     await expect.poll(() => uncovered(page)).toBe(1);
     await page.getByTestId("compact-topbar").waitFor();
     const before = await prompts(page);
-    await presence(page, "away");
     await fromMore(page, "lock");
     await page.getByTestId("lock-screen").waitFor();
+    await presence(page, "away");
     await page.waitForTimeout(600);
     expect(await prompts(page)).toBe(before);
     expect(await uncovered(page)).toBe(1);

@@ -97,7 +97,7 @@ export async function reconciles(review: Locator) {
   await expect(review.locator(".review-summary-amount")).toHaveCount(1);
   const received = shownDuffs(await review.locator(".review-summary-amount").innerText());
   const fees = shownDuffs(await review.locator(".review-summary-fees > dd").innerText());
-  const total = shownDuffs(await review.locator(".review-summary-total dd").innerText());
+  const total = shownDuffs(await review.locator(":is(.review-summary-total, .review-summary-sum) dd").innerText());
   expect(total - fees, "Total less the fees is what arrives").toBe(received);
   await expect(review.locator(".review-summary-note")).toHaveCount(0);
   await expect(review.locator(":scope > p")).toHaveCount(0);
@@ -189,7 +189,8 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   const review = MAX_REVIEW[route];
   const quote = page.getByTestId(review.testId);
   await expect(quote.locator(".review-summary-caption")).toHaveText(review.caption);
-  await expect(quote.locator("dt")).toHaveText(["From", "To", "Fees, up to", "Network fee, up to", review.secondFee, "Total, up to"]);
+  // The Max's grant is exactly its debit: its Total is exact.
+  await expect(quote.locator("dt")).toHaveText(["From", "To", "Fees, up to", "Network fee, up to", review.secondFee, "Total"]);
   await reconciles(quote);
   await expect(page.getByTestId("core-max-note")).toHaveText(notes);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
@@ -363,7 +364,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "coreToShielded", "1000");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough (?:Dash in your wallet|spendable Dash): /);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Dash balance \(/);
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
     },
   },
@@ -427,6 +428,28 @@ export const TRANSFER_STATES: TransferState[] = [
     },
   },
   {
+    id: "coreToShielded-will-be-sent",
+    scenario: "transfer-shielded-will-be-sent",
+    go: async (page) => {
+      await run(page, "coreToShielded");
+      await expect(page.getByTestId("shielded-refusal")).toHaveText(
+        "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.",
+      );
+      await expect(page.getByTestId("shielded-refused-back")).toHaveCount(0);
+    },
+  },
+  {
+    id: "coreToShielded-will-be-sent-step",
+    scenario: "transfer-shielded-will-be-sent-step",
+    go: async (page) => {
+      await run(page, "coreToShielded");
+      await expect(page.getByTestId("shielded-refusal")).toHaveText(
+        "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop, then open Tools ▸ Repair.",
+      );
+      await expect(page.getByTestId("shielded-refused-back")).toHaveCount(0);
+    },
+  },
+  {
     id: "coreToShielded-pending",
     scenario: "transfer-shield-waiting",
     go: async (page) => {
@@ -466,7 +489,8 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "coreToPlatform", "1000");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough spendable Dash: /);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Dash balance \(\d+\.\d{8} tDASH\)$/);
+      await expect(page.getByTestId("transfer-to").locator(".transfer-end-balance")).not.toContainText("+");
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
       expect(await callsOf(page, "platform_fund_quote")).toBe(0);
     },
@@ -562,7 +586,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "shieldedToCore", "5");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough in Shielded: /);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Shielded balance \(1\.25\d* tDASH\)$/);
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
     },
   },
@@ -642,7 +666,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "shieldedToPlatform", "5");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough in Shielded: /);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Shielded balance \(1\.25\d* tDASH\)$/);
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
     },
   },
@@ -844,7 +868,8 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-body")).not.toContainText("Dash wallet");
       await expect(page.getByTestId("transfer-max")).toBeEnabled();
       const received = page.getByTestId("transfer-to").locator(".transfer-end-balance");
-      await expect(received).toBeEmpty();
+      // Shielded's own balance until an amount is typed.
+      await expect(received).toHaveText(/^1\.25\d* tDASH$/);
       await page.getByTestId("transfer-amount").fill("0.1");
       await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about 0\.00002.* · You receive about 0\.1/);
       await expect(received).toHaveText("+0.10000000 tDASH");

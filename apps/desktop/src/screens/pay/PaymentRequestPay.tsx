@@ -5,7 +5,7 @@
 // writes exactly the request's outputs into it before it signs, sends it at most once per order
 // (`bip70Broadcast`), then tells the merchant and reads the answer.
 
-import { leaveFinishedFlow } from "../../app/navigation";
+import { leaveFinishedFlow, useBackHandler } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
@@ -18,6 +18,7 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { showToast } from "../../components/toast";
 import { useDisplay } from "../../format/display";
+import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { draftSpec, useEstimate, usePaySheets } from "./form";
@@ -121,7 +122,7 @@ export function useRequestDraft(
     [b, ensureDraft, serial, expiresAt],
   );
 
-  const createUnsigned = useCallback(async (): Promise<string> => {
+  const createUnsigned = useCallback(async () => {
     throw { code: "invalid_argument", message: "A payment request is paid from this wallet only.", data: null };
   }, []);
 
@@ -196,6 +197,8 @@ export function RequestPanel({
   sentBefore?: boolean | null;
 }) {
   const t = useT();
+  // A phone says who is paid and the amount once, on one edge (B2-10); a window keeps its dialog.
+  const compact = useCompact();
   const unit = shown.name;
   if (view.kind === "loading") {
     return (
@@ -247,9 +250,17 @@ export function RequestPanel({
       <h2>{t("pay.request.title")}</h2>
       <div className="confirm-summary">
         <AmountText className="confirm-amount" text={shown.exact(r.total)} unitName={unit} glyphFactor={0.8} />
-        <p className="placeholder-note">{t("pay.request.feeNote")}</p>
+        {!compact && <p className="placeholder-note">{t("pay.request.feeNote")}</p>}
       </div>
       <dl className="detail-list" data-testid="pay-request-facts">
+        {compact ? (
+          // Who is paid: the name the merchant's certificate proved, else where the request came from.
+          <DetailRow label={t("pay.request.payTo")} testId="pay-request-merchant">
+            <span className="confirm-label verbatim" data-testid={r.merchant.kind === "verified" ? "pay-request-name" : undefined}>
+              {r.merchant.kind === "verified" ? r.merchant.name : r.requestHost}
+            </span>
+          </DetailRow>
+        ) : (
         <DetailRow label={t("pay.request.merchant")} testId="pay-request-merchant">
           {r.merchant.kind === "verified" ? (
             <span className="request-merchant">
@@ -263,7 +274,8 @@ export function RequestPanel({
             </span>
           )}
         </DetailRow>
-        {r.merchant.kind === "verified" && (
+        )}
+        {!compact && r.merchant.kind === "verified" && (
           <DetailRow label={t("pay.request.requestedFrom")} testId="pay-request-host">
             <span className="verbatim">{r.requestHost}</span>
           </DetailRow>
@@ -273,7 +285,7 @@ export function RequestPanel({
             <span className="verbatim">{r.memo}</span>
           </DetailRow>
         )}
-        {r.outputs.map((o, i) => (
+        {!compact && r.outputs.map((o, i) => (
           <DetailRow key={o.address} label={i === 0 ? (many ? t("pay.request.payToMany", { count: r.outputs.length }) : t("pay.request.payTo")) : ""} testId={`pay-request-output-${i}`}>
             <span className="request-output">
               <span className="address-full">{o.address}</span>
@@ -281,9 +293,11 @@ export function RequestPanel({
             </span>
           </DetailRow>
         ))}
-        <DetailRow label={t("pay.request.total")} testId="pay-request-total">
-          <AmountText text={shown.exact(r.total)} unitName={unit} glyph={false} />
-        </DetailRow>
+        {!compact && (
+          <DetailRow label={t("pay.request.total")} testId="pay-request-total">
+            <AmountText text={shown.exact(r.total)} unitName={unit} glyph={false} />
+          </DetailRow>
+        )}
         <DetailRow label={t("pay.request.expires")} testId="pay-request-expiry">
           {expiryText(r.expiresAt, nowMs)}
         </DetailRow>
@@ -294,9 +308,11 @@ export function RequestPanel({
         )}
       </dl>
       {r.merchant.kind === "verified" ? (
-        <p className="placeholder-note" data-testid="pay-request-verified-note">
-          {t("pay.request.verifiedNote")}
-        </p>
+        !compact && (
+          <p className="placeholder-note" data-testid="pay-request-verified-note">
+            {t("pay.request.verifiedNote")}
+          </p>
+        )
       ) : (
         <p className="fee-warning" data-testid="pay-request-unverified-note">
           {t("pay.request.unverifiedNote", { host: r.requestHost })}
@@ -322,9 +338,12 @@ export function RequestPanel({
         )
       )}
       <div className="sheet-actions sheet-actions-fit">
-        <DashButton variant="tintedGray" size="large" data-testid="pay-request-back" onClick={onBack}>
-          {t("pay.request.back")}
-        </DashButton>
+        {/* A phone goes back from its header while Review is offered; the other states keep their Back. */}
+        {!(compact && !r.paidTxid && live && !watchOnly) && (
+          <DashButton variant="tintedGray" size="large" data-testid="pay-request-back" onClick={onBack}>
+            {t("pay.request.back")}
+          </DashButton>
+        )}
         {!r.paidTxid && live && !watchOnly && (
           <DashButton ref={reviewRef} variant="filledBlue" size="large" data-testid="pay-request-review" disabled={!canReview} onClick={onReview}>
             {t("pay.request.review")}
@@ -383,6 +402,8 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held || settled || !live || watchOnly, shown, `bip70:${request?.id ?? ""}`);
   const problem = general ?? (estimate.isError ? sendFailureText(estimate.error, shown.chain, shown.amountUnit) : null);
   const reviewButton = useRef<HTMLButtonElement>(null);
+  // A phone's Back is its header (and the system's back): it does what the request's Back does, back to Send's form.
+  useBackHandler(useCompact(), () => openPayForm(), { page: true });
 
   const view: RequestView = opened.isPending
     ? { kind: "loading", host: link.host }

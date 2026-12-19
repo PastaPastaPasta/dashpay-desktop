@@ -19,6 +19,7 @@ import type { PlatformAddressRow, TopUpFromPlatformOutcome } from "../api/genera
 import { preCheck, type PlatformWorld } from "./pending";
 import { isHeldOp } from "../platform/move";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
+import { EXP, experimentalOverride } from "../settings/experimental";
 
 /** A wallet's credits state: its top-up locks Platform has not taken, its fundings whose outcome
  * is unknown, the own contest as `contest_status` reads it (`null`: derived from the status), and
@@ -124,16 +125,24 @@ function withdrawPlan(balance: bigint, amount: WithdrawAmount): bigint {
 }
 
 /** A top-up from Platform's rules (credits): dpp's fee (a base and a per-input cost, one input's
- * totalling the fee below), the band input 0 keeps (three fees), the least input and the least an
- * identity is funded with. */
+ * totalling the fee below), the band (three fees), the least input and the least an identity is
+ * funded with. */
 export const FROM_PLATFORM_RULES = { fee: 1_000_000n, band: 3_000_000n, min: 200_000n } as const;
 const feeFor = (inputs: number) => 500_000n + 500_000n * BigInt(inputs);
-const keepFor = (inputs: number) => 3n * feeFor(inputs);
+/** The engine's bound on the fee Platform meters for a top-up from `inputs` addresses
+ * (`credit_costs::top_up_metered_bound` at the fixture's fee version, rounded up). */
+const boundFor = (inputs: number) => 30_000_000n + 31_500_000n * BigInt(inputs);
+/** What input 0 keeps (`Limits::keep`): the band, and at least the bound. */
+const keepFor = (inputs: number) => {
+  const band = 3n * feeFor(inputs);
+  const bound = boundFor(inputs);
+  return band > bound ? band : bound;
+};
 const MIN_INPUT = 100_000n;
 
-/** The engine's plan (`top_up_plan`): input 0 is the first funded address that keeps the band for
- * the inputs the plan takes, so the plan is made again with that count's band until it holds; Max
- * is what the taken addresses hold less it. */
+/** The engine's plan (`top_up_plan`): input 0 is the first funded address that keeps `keepFor` the
+ * inputs the plan takes, so the plan is made again with that count's until it holds; Max is what
+ * the taken addresses hold less it. */
 function fromPlatformPlan(addresses: readonly PlatformAddressRow[], amount: WithdrawAmount): { credits: bigint; inputs: PlatformAddressRow[]; debit: bigint; fee: bigint } {
   const R = FROM_PLATFORM_RULES;
   const ordered = [...addresses].sort((a, b) => (a.address < b.address ? -1 : 1)).filter((a) => BigInt(a.credits) > 0n);
@@ -171,8 +180,8 @@ function fromPlatformPlan(addresses: readonly PlatformAddressRow[], amount: With
       count = inputs.length;
       continue;
     }
-    const firstRow = ordered.find((a) => a.address === inputs[0]?.address);
-    const debit = credits + (firstRow ? BigInt(firstRow.credits) - BigInt(inputs[0].credits) : 0n);
+    // The grant covers the fee bound.
+    const debit = credits + boundFor(inputs.length);
     return { credits, inputs, debit, fee: feeFor(inputs.length) };
   }
 }
@@ -230,7 +239,9 @@ export function topUpHandlers(d: TopUpDeps): Handlers {
 
   /** A top-up from Platform's refusals before the grant, in the engine's order. */
   function fromPlatformChecks(world: World, amount: WithdrawAmount) {
-    if (world.launch.network.kind === "mainnet" && world.addressSendsOff === true) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
+    const override = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.platformAddressSends);
+    const off = override !== undefined ? !override : world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+    if (off) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
     const p = world.pending.platform;
     if (p === null || p.sendsActive === false) throw fail("platform.feature_off", "platform_addresses", { kind: "feature", feature: "platform_addresses" });
     const held = p.activity.find(isHeldOp);

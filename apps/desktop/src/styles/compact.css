@@ -33,7 +33,7 @@
   text-size-adjust: 100%;
 }
 
-/* The app ends at the keyboard's top edge while it is open (app/layout.ts). */
+/* The app ends at the app's own amount keypad while it is open (app/layout.ts); the shells end the page at the system keyboard. */
 [data-layout="compact"] .app {
   height: calc(100% - var(--keyboard-inset, 0px));
 }
@@ -163,6 +163,11 @@
   gap: var(--dw-space-xxs);
 }
 
+/* The page's own action takes its place beside the bell; empty, it takes none. */
+[data-layout="compact"] .compact-topbar-page-actions {
+  display: contents;
+}
+
 [data-layout="compact"] .compact-topbar-title {
   overflow: hidden;
   text-align: center;
@@ -171,6 +176,11 @@
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
   line-height: var(--dw-type-headline-line);
+}
+
+/* A menu the bar opens (a contact's ⋯) lies over the pushed page under the bar. */
+[data-layout="compact"] .compact-topbar:has(.dropdown-menu) {
+  z-index: var(--z-menu);
 }
 
 [data-layout="compact"] .compact-icon-button {
@@ -194,7 +204,7 @@
   background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
 }
 
-[data-layout="compact"] .compact-icon-button .toolbar-badge {
+[data-layout="compact"] .toolbar-bell .toolbar-badge {
   top: var(--dw-space-xs);
   inset-inline-end: var(--dw-space-xxs);
 }
@@ -464,7 +474,8 @@
   /* A toast over an open sheet is a banner on the header row (compact-design.css): a sheet starts where its last
      12px are, so the banner covers the grabber at most, and follows it down as the OS text size grows. */
   padding: calc(var(--safe-top) + max(var(--dw-layout-compact-top-bar-height), var(--ph-subhead-line) + 2 * var(--dw-space-xs)) - 12px) 0 0;
-  animation: compact-fade var(--dw-motion-overlay) ease-out;
+  /* Only the dimming fades in: the sheet itself is opaque from its first frame and slides. */
+  animation: compact-scrim-in var(--dw-motion-overlay) ease-out;
   /* A sheet dragged down shows this much of the backdrop (components/sheetDrag.ts). */
   background: color-mix(in srgb, var(--dw-role-overlay) calc(var(--sheet-shown, 1) * 100%), transparent);
 }
@@ -480,6 +491,8 @@
 
 [data-layout="compact"] .sheet-header {
   position: relative;
+  /* Above the body's own raised content, so the ×'s press is never under a scrolled row. */
+  z-index: var(--z-raised);
   height: 56px; /* 44 close target + the grabber above it */
   padding: var(--dw-space-s) var(--dw-space-xs) 0;
 }
@@ -504,6 +517,10 @@
 
 [data-layout="compact"] .sheet-body {
   padding: 0 var(--compact-gutter-start) calc(var(--dw-space-l) + var(--safe-bottom)) var(--compact-gutter-end);
+}
+
+[data-layout="compact"] :is(.sheet-body, .fold-sheet) > :is(.search-field, .ph-search):first-child {
+  margin-top: var(--dw-space-xs);
 }
 
 /* A sheet's actions stack full width, the confirming one on top, and stay above the home indicator. */
@@ -573,6 +590,16 @@
   }
 }
 
+/* A footer button that only closes the sheet (Cancel, Later, Close) is the header's × again: a phone
+   shows the × alone. */
+[data-layout="compact"] .sheet-actions > [data-dismiss] {
+  display: none;
+}
+
+[data-layout="compact"] .sheet-actions:not(:has(> :not([data-dismiss]))) {
+  display: none;
+}
+
 [data-layout="compact"] .sheet-actions-fit .dash-button {
   white-space: normal;
 }
@@ -587,6 +614,86 @@
   from {
     opacity: 0;
   }
+}
+
+@keyframes compact-scrim-in {
+  from {
+    background-color: transparent;
+  }
+}
+
+/* A sheet that opens in another's place (components/sheetMorph.ts) starts where that one was: it neither slides
+   in nor fades its dimming in. While it travels to its own height its body keeps to the foot, so its actions stay. */
+[data-layout="compact"] .sheet-scrim[data-taking-place],
+[data-layout="compact"] .sheet-scrim[data-taking-place] > .sheet {
+  animation: none;
+}
+
+/* While it is new nothing in it takes a press (components/sheetMorph.ts, `guardPresses`): a second tap aimed at the
+   closed sheet's Send or × lands on the sheet itself, which does nothing with it. */
+[data-layout="compact"] .sheet-scrim > .sheet[data-unarmed] * {
+  pointer-events: none;
+}
+
+[data-layout="compact"] .sheet-scrim > .sheet[data-morph] > .sheet-body {
+  justify-content: flex-end;
+  /* A sheet at the screen's height keeps what is below its fold there (components/sheetMorph.ts). */
+  margin: auto 0 calc(-1 * var(--morph-below, 0px));
+}
+
+/* A sheet closing leaves an inert copy that slides back down as its dimming fades (components/sheetExit.ts).
+   What is inside it stays as it was: nothing in it starts its own animation again. */
+[data-layout="compact"] .sheet-leaving {
+  animation: compact-scrim-out 200ms ease-in forwards;
+}
+
+[data-layout="compact"] .sheet-leaving > .sheet {
+  animation: compact-sheet-out 200ms ease-in forwards;
+}
+
+[data-layout="compact"] .sheet-leaving > .sheet *,
+[data-layout="compact"] .sheet-leaving > .sheet ::before,
+[data-layout="compact"] .sheet-leaving > .sheet ::after {
+  animation: none !important;
+}
+
+[data-layout="compact"] :is(.sheet-leaving, .sheet-leaving *) {
+  pointer-events: none !important;
+}
+
+@keyframes compact-sheet-out {
+  to {
+    transform: translateY(calc(100% + var(--sheet-leave-by, 0px)));
+  }
+}
+
+@keyframes compact-scrim-out {
+  to {
+    background-color: transparent;
+  }
+}
+
+/* A sheet with another opened over it keeps its edge in view under the dimming but loses its
+   grabber: only the sheet on top offers one. (No scale-back: a sheet opened from inside another is
+   drawn inside it, and would shrink and move with it.) */
+[data-layout="compact"] .sheet[data-covered] > .sheet-header::before {
+  visibility: hidden;
+}
+
+/* A footer pinned over content that goes on under it draws its top edge, so the content does not
+   look as if it ends there; scrolled to the end it covers nothing and draws none. */
+[data-layout="compact"] :where(.sheet-body:has(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="file"], [inputmode="none"], [readonly]), textarea:not([readonly])):not(:has(.confirm))) .sheet-actions[data-covers] {
+  box-shadow:
+    0 calc(-1 * var(--dw-space-s)) 0 var(--ph-sheet-surface),
+    0 calc(var(--dw-space-l) + var(--safe-bottom)) 0 var(--ph-sheet-surface),
+    0 calc(-1 * var(--dw-space-s) - 1px) 0 var(--dw-role-separator);
+}
+
+[data-layout="compact"] :where(.sheet-body:has(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="file"], [inputmode="none"], [readonly]), textarea:not([readonly])):not(:has(.confirm))) form > .dash-button[type="submit"][data-covers] {
+  box-shadow:
+    0 0 0 var(--dw-space-s) var(--ph-sheet-surface),
+    0 calc(var(--dw-space-l) + var(--safe-bottom)) 0 var(--dw-space-s) var(--ph-sheet-surface),
+    0 -1px 0 var(--dw-space-s) var(--dw-role-separator);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -655,8 +762,35 @@
   background: none;
 }
 
+/* The room above the first notice, with its own gap (compact-core.css): the card's step down to it. */
 [data-layout="compact"] .page-overview .home-notices:not(:empty) {
-  padding-top: var(--compact-under-card);
+  padding-top: calc(var(--compact-under-card) - var(--dw-space-m));
+}
+
+/* The last notices the user puts away take the tray's room above them along: while every notice left is
+   collapsing (components/leavingRows.tsx, which leaves the tray's room to the tray), that room goes over the
+   same 200 ms, so History never jumps as the tray empties. */
+[data-layout="compact"] .page-overview .home-notices:has(> [data-collapsing]):not(:has(> :not([data-collapsing]))) {
+  animation: compact-tray-leave 200ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+/* Unless the join offer comes back in their place (compact-design.css): it brings its own room, so the tray's
+   goes at once, in the frame the offer is drawn. On a screen too short for the offer it stays away. */
+@media not all and (max-height: 720px) {
+  [data-layout="compact"] .page-overview:has(.home-join-row:not(.phrase-backup, .home-notice)) .home-notices:not(:has(> :not([data-collapsing]))) {
+    padding-top: 0;
+    animation: none;
+  }
+}
+
+@keyframes compact-tray-leave {
+  from {
+    padding-top: calc(var(--compact-under-card) - var(--dw-space-m));
+  }
+
+  to {
+    padding-top: 0;
+  }
 }
 
 [data-layout="compact"] .page-overview .page-column {
@@ -745,32 +879,8 @@
   margin-bottom: var(--dw-space-xl);
 }
 
-[data-layout="compact"] .more-search-icon {
-  position: absolute;
-  top: 50%;
-  inset-inline-start: var(--dw-space-m);
-  width: 18px;
-  height: 18px;
-  color: var(--dw-role-text-tertiary);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
 
-[data-layout="compact"] .more-search-field {
-  width: 100%;
-  height: var(--compact-tap);
-  padding-block: 0;
-  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--dw-space-m);
-  border: 0;
-  border-radius: var(--dw-radius-search-field);
-  background: var(--dw-role-neutral-tint);
-  color: var(--dw-role-text-primary);
-  font-family: inherit;
-}
 
-[data-layout="compact"] .more-search-field::placeholder {
-  color: var(--dw-role-text-tertiary);
-}
 
 [data-layout="compact"] .more-section + .more-section {
   margin-top: var(--dw-space-xl);
@@ -791,14 +901,6 @@
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
   list-style: none;
-}
-
-[data-layout="compact"] .more-group > li + li .more-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  inset-inline: calc(var(--dw-space-l) + 30px + var(--dw-space-m)) 0;
-  border-top: 1px solid var(--dw-role-separator);
 }
 
 [data-layout="compact"] .more-row {
@@ -882,6 +984,20 @@
   color: var(--dw-role-text-secondary);
 }
 
+/* A value whose room is kept (Local currency): its possible values stacked, the widest sizing it. */
+[data-layout="compact"] .more-row-value-room {
+  display: inline-grid;
+  justify-items: end;
+}
+
+[data-layout="compact"] .more-row-value-room > * {
+  grid-area: 1 / 1;
+}
+
+[data-layout="compact"] .more-row-value-sizer {
+  visibility: hidden;
+}
+
 [data-layout="compact"] .more-row-badge {
   position: static;
   flex: none;
@@ -933,6 +1049,11 @@
   font-size: var(--dw-type-title1-size);
   font-weight: var(--dw-type-title1-weight);
   line-height: var(--dw-type-title1-line);
+}
+
+/* First run's titles and lines break evenly: no word left alone on a line. */
+[data-layout="compact"] :is(.onboarding-title, .onboarding-text, .onboarding-note, .onboarding-body .check-row) {
+  text-wrap: balance;
 }
 
 /* Welcome: the choices sit at the foot of the screen, under the text. */
@@ -1120,16 +1241,43 @@
 /* ------------------------------------------------------------------ page transitions */
 
 /* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
-[data-layout="compact"][data-nav="push"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="push"] .app-page > main {
   animation: compact-push 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="pop"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="pop"] .app-page > main {
   animation: compact-pop 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="tab"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="tab"] .app-page > main {
   animation: compact-fade 140ms ease-out;
+}
+
+/* A page with a pinned action bar moves by its offset, not a transform: a transform would make the page
+   the bar's containing block and lift the bar out of place for the slide. The bar slides beside it. Which
+   way is fixed once, as the page first draws (`data-nav-bar`, app/navigation.ts): one slide a page change. */
+[data-layout="compact"][data-nav="push"][data-nav-bar] .app-page > main {
+  animation-name: compact-push-offset;
+}
+
+[data-layout="compact"][data-nav="pop"][data-nav-bar] .app-page > main {
+  animation-name: compact-pop-offset;
+}
+
+[data-layout="compact"][data-nav="push"][data-nav-bar] .app-page > main .action-bar {
+  animation: compact-push-bar 220ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-nav="pop"][data-nav-bar] .app-page > main .action-bar {
+  animation: compact-pop-bar 220ms var(--compact-ease);
+}
+
+/* A bar that comes after its page began to slide by a transform would be placed against the moving page:
+   it shows as soon as the slide has run (`data-nav-sliding`), as it did before such pages slid. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-layout="compact"]:is([data-nav="push"], [data-nav="pop"])[data-nav-sliding]:not([data-nav-bar], [dir="rtl"]) .app-page > main .action-bar {
+    visibility: hidden;
+  }
 }
 
 @keyframes compact-push {
@@ -1146,12 +1294,67 @@
   }
 }
 
+@keyframes compact-push-offset {
+  from {
+    opacity: 0.6;
+    left: 24%;
+  }
+
+  /* An end of its own: `left: auto`, the page's resting value, cannot be reached by degrees. */
+  to {
+    left: 0;
+  }
+}
+
+@keyframes compact-pop-offset {
+  from {
+    opacity: 0.6;
+    left: -16%;
+  }
+
+  to {
+    left: 0;
+  }
+}
+
+/* The bar moves by its insets, as its page moves by its offset: both on the page's own clock, so they start
+   in the same frame (a transform waits for the compositor). Both insets move, so its width holds. */
+@keyframes compact-push-bar {
+  from {
+    left: 24%;
+    right: -24%;
+  }
+
+  to {
+    left: 0;
+    right: 0;
+  }
+}
+
+@keyframes compact-pop-bar {
+  from {
+    left: -16%;
+    right: 16%;
+  }
+
+  to {
+    left: 0;
+    right: 0;
+  }
+}
+
 [data-layout="compact"][dir="rtl"][data-nav] .app-page > main {
   animation-name: compact-fade;
 }
 
+[data-layout="compact"][dir="rtl"][data-nav] .app-page > main .action-bar {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"][data-nav] .app-page > main {
+  [data-layout="compact"][data-nav] .app-page > main,
+  [data-layout="compact"][data-nav][data-nav-bar] .app-page > main,
+  [data-layout="compact"][data-nav][data-nav-bar] .app-page > main .action-bar {
     animation: none;
   }
 }
@@ -1301,6 +1504,7 @@
 [data-layout="compact"] .choice-list {
   display: flex;
   flex-direction: column;
+  flex: none;
   overflow: hidden;
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
@@ -1336,7 +1540,8 @@
 }
 
 [data-layout="compact"] .choice-option-check {
-  stroke: var(--dw-role-accent);
+  /* The selected ink: the accent in light, the lighter link blue on dark cards (C2-12). */
+  stroke: var(--ph-choice-check);
   stroke-width: 2.4;
   visibility: hidden;
 }
@@ -1498,6 +1703,116 @@
   padding: 0;
   border-radius: 14px;
   box-shadow: 0 12px 32px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), 0 0 0 0.5px var(--dw-role-separator);
+}
+
+/* It fades in as its rows are revealed from its trigger's edge, and fades out as they are covered back to that
+   edge when it is dismissed (components/Dropdown.tsx; a pick removes it at once). The panel, its separator ring and
+   its shadow only fade: the mask is on the rows' own box, so nothing of the panel is cut off in any frame and
+   nothing pops at the end. A mask, not a scale: no box around it (a sheet that fits itself to its content) sees
+   it change size. A mask, not a clip: only the paint is revealed, and its whole box takes a tap from its first
+   frame, as a list shown at once does. */
+[data-layout="compact"] .dropdown-menu {
+  animation: compact-dropdown-in 150ms var(--compact-ease);
+}
+
+[data-layout="compact"] .dropdown-menu > .dropdown-rows {
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation: compact-dropdown-rows-in 150ms var(--compact-ease);
+}
+
+[data-layout="compact"] .dropdown-menu[data-placement="above"] > .dropdown-rows {
+  -webkit-mask-position: 0 100%;
+  mask-position: 0 100%;
+}
+
+[data-layout="compact"] .dropdown-menu[data-closing] {
+  animation: compact-dropdown-out 150ms ease-in forwards;
+  pointer-events: none;
+}
+
+[data-layout="compact"] .dropdown-menu[data-closing] > .dropdown-rows {
+  animation: compact-dropdown-rows-out 150ms ease-in forwards;
+}
+
+@keyframes compact-dropdown-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes compact-dropdown-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes compact-dropdown-rows-in {
+  from {
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: 100% 0;
+    mask-size: 100% 0;
+  }
+
+  to {
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+}
+
+@keyframes compact-dropdown-rows-out {
+  from {
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+
+  to {
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: 100% 0;
+    mask-size: 100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] :is(.dropdown-menu, .dropdown-menu > .dropdown-rows) {
+    animation: none;
+  }
+}
+
+/* A row the user removed (components/leavingRows.tsx): it fades as its height, and the spacing that goes with it,
+   go to nothing, the rows below moving up with it; inert, it takes no tap. The curve is a request's Accept's
+   (screens/contacts/RequestButtons.tsx), so the two read as one motion. Reduced motion never starts it. */
+[data-layout="compact"] [data-collapsing] {
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: compact-row-leave 200ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@keyframes compact-row-leave {
+  /* A row's own minimum height (a tap target) yields to the collapse. */
+  from {
+    height: var(--leave-height);
+    min-height: 0;
+  }
+
+  to {
+    height: 0;
+    min-height: 0;
+    padding-block: 0;
+    border-block-width: 0;
+    margin-block: 0 calc(-1 * var(--leave-gap, 0px));
+    opacity: 0;
+  }
 }
 
 [data-layout="compact"] .dropdown-option {
@@ -1735,36 +2050,12 @@
   z-index: var(--z-raised);
   flex: none;
   margin: 0 calc(var(--dw-space-xxs) * -1);
-  padding: 0 var(--dw-space-xxs) var(--dw-space-s);
+  padding: var(--dw-space-xs) var(--dw-space-xxs) var(--dw-space-s);
   background: var(--dw-role-card);
 }
 
-[data-layout="compact"] .sheet-search-icon {
-  position: absolute;
-  top: calc((var(--compact-tap)) / 2);
-  inset-inline-start: calc(var(--dw-space-m) + var(--dw-space-xxs));
-  width: 18px;
-  height: 18px;
-  color: var(--dw-role-text-tertiary);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
 
-[data-layout="compact"] .sheet-search-field {
-  width: 100%;
-  height: var(--compact-tap);
-  padding-block: 0;
-  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--dw-space-m);
-  border: 0;
-  border-radius: var(--dw-radius-search-field);
-  background: var(--dw-role-neutral-tint);
-  color: var(--dw-role-text-primary);
-  font-family: inherit;
-}
 
-[data-layout="compact"] .sheet-search-field::placeholder {
-  color: var(--dw-role-text-tertiary);
-}
 
 [data-layout="compact"] .choice-empty {
   margin: var(--dw-space-l) 0;
@@ -1780,7 +2071,6 @@
 
 /* The list scrolls with the sheet, not inside a box of its own. */
 [data-layout="compact"] .choice-list.sheet-fill {
-  flex: none;
   overflow: visible;
 }
 

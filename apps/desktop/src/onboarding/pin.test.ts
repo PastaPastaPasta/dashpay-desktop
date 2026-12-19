@@ -2,7 +2,7 @@
 // sheet's refusal for a PIN, and onboarding's Set PIN and "Use Face ID?".
 
 import { describe, expect, it } from "vitest";
-import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential } from "../app/pin";
+import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential, wrongPinText } from "../app/pin";
 import { authRefusal } from "../screens/pay/model";
 import type { DeviceInfo } from "../app/device";
 import { BIOMETRIC_CREDENTIAL, biometricIcon, devicePrompt, engineCredential } from "../app/deviceUnlock";
@@ -27,7 +27,7 @@ describe("the PIN's credential marker", () => {
   });
 
   it("a PIN wallet is the status's `pin`", () => {
-    const status = { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: true, pin: true, pinWaitSecs: null, pinAttemptsLeft: null };
+    const status = { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: true, pin: true, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
     expect(isPinWallet(null)).toBe(false);
     expect(isPinWallet(status)).toBe(true);
     expect(isPinWallet({ ...status, pin: false })).toBe(false);
@@ -57,12 +57,12 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
     expect(model.message).toBeNull();
   });
 
-  it("counts the tries left from the first wrong one, and the last few say what the last does", async () => {
+  it("says Wrong PIN alone, and what the last try does once only a few remain", async () => {
     const world = lockedWorld();
     const model = await lockModel(world);
     world.unlockErrors = [appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 9 })];
     expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
-    expect(model.message).toBe("Wrong PIN · 9 tries left");
+    expect(model.message).toBe("Wrong PIN");
     world.unlockErrors = [appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 2 })];
     expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
     expect(model.message).toBe("2 tries, then you need your phrase");
@@ -130,9 +130,9 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
 });
 
 describe("a sheet's refusal of a PIN", () => {
-  it("says the tries left from the first wrong one; silent where no try destroys the PIN", () => {
+  it("says Wrong PIN, and what the last try does for the last few; silent where no try destroys the PIN", () => {
     expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: null }))).toEqual({ kind: "wrongPassphrase", text: "", waitSecs: 0 });
-    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 7 }))).toEqual({ kind: "wrongPassphrase", text: "Wrong PIN · 7 tries left", waitSecs: 0 });
+    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 7 }))).toEqual({ kind: "wrongPassphrase", text: "Wrong PIN", waitSecs: 0 });
     expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 1 }))).toEqual({ kind: "wrongPassphrase", text: "Last try, then you need your phrase", waitSecs: 0 });
   });
 
@@ -157,7 +157,7 @@ function phoneWorld() {
   const api = Object.assign(world, {
     setPinBiometric: async (pin: string, on: boolean) => {
       if (on) enrolled.push(pin);
-      return { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: on, pin: true, pinWaitSecs: null, pinAttemptsLeft: null };
+      return { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: on, pin: true, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
     },
   });
   return { world, api, enrolled };
@@ -387,5 +387,22 @@ describe("a wait as a person reads it", () => {
     expect(waitText(t, 359)).toBe("5:59");
     expect(waitText(t, 3599)).toBe("59:59");
     expect(waitText(t, 21 * 3600 + 35 * 60 + 48)).toBe("21 h 35 min");
+  });
+});
+
+describe("a wrong PIN's line", () => {
+  it("says Wrong PIN alone while more than three tries remain", () => {
+    for (const left of [9, 8, 7, 6, 5, 4]) expect(wrongPinText(t, left)).toBe("Wrong PIN");
+  });
+
+  it("says what the last try does for the last three", () => {
+    expect(wrongPinText(t, 3)).toBe("3 tries, then you need your phrase");
+    expect(wrongPinText(t, 2)).toBe("2 tries, then you need your phrase");
+    expect(wrongPinText(t, 1)).toBe("Last try, then you need your phrase");
+  });
+
+  it("is what every pad's refusal says: Send, Change PIN, a vote (authRefusal)", () => {
+    for (const [left, text] of [[9, "Wrong PIN"], [3, "3 tries, then you need your phrase"], [1, "Last try, then you need your phrase"]] as const)
+      expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: left }))).toEqual({ kind: "wrongPassphrase", text, waitSecs: 0 });
   });
 });

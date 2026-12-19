@@ -1,6 +1,7 @@
 // Shielded funds (shielded/flow.ts): the steps Transfer shows for moves between balances and Pay
 // shows once Review opens a send from Shielded, and the address with its QR that Receive shows.
 
+import { tipName } from "../dashpay/tips";
 import { createContext, useContext, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus, ShieldQuote } from "../api/generated/types";
@@ -16,10 +17,10 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
 import { percentText } from "../format/sync";
-import { useT } from "../i18n";
+import { t as translate, useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
-import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
+import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, ShieldedMoveStopped, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff, spendsOffText } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
 import { coreMaxNotes } from "../transfer/model";
@@ -30,7 +31,7 @@ import { platformHoldText } from "../api/platformHold";
 /** Formats for the sheet: Dash in the display unit with its full decimals (UX-SPEC §5.2, as Pay's sheets), masked in
  * discreet mode. Home's card passes `compact`. */
 /** `exact`: a payment's amount, every duff (a phone trims the trailing zeros; a window shows `full`). */
-export function useFormats(network: NetworkInfo, style: "full" | "compact" | "exact" = "full") {
+export function useFormats(network: NetworkInfo, style: "full" | "compact" | "exact" | "brief" = "full") {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const duffs = (d: number) => (discreet ? shown.masked() : `${shown[style](d)} ${shown.name}`);
@@ -53,12 +54,14 @@ function shieldFigures(q: ShieldQuote) {
   return { taken: BigInt(q.totalDuffs) * CREDITS_PER_DUFF, fees: [BigInt(q.feeDuffs) * CREDITS_PER_DUFF, BigInt(q.poolFeeCredits)], received: BigInt(q.credits) };
 }
 
-export function ShieldedReview({ quote: q, request, fmt, flow }: {
+export function ShieldedReview({ quote: q, request, fmt, flow, balance }: {
   quote: ShieldedQuoteView;
   request: ShieldedFlow["request"];
   fmt: Pick<ReturnType<typeof useFormats>, "duffs" | "credits">;
   /** Keeps the fees line for this flow's result. */
   flow?: ShieldedFlow;
+  /** The Shielded balance a spend comes from, in credits: its Total never reads above it. */
+  balance?: string;
 }) {
   const remember = flow ? { owner: flow, key: request } : undefined;
   const t = useT();
@@ -69,6 +72,7 @@ export function ShieldedReview({ quote: q, request, fmt, flow }: {
     return (
       <ReviewSummary
         testId="shielded-quote"
+        action="shield"
         source="core"
         remember={remember}
         destination={t("transfer.pools.shielded")}
@@ -77,7 +81,7 @@ export function ShieldedReview({ quote: q, request, fmt, flow }: {
         receivedBound="about"
         taken={taken}
         takenId="shielded-quote-total"
-        takenBound="atMost"
+        takenBound={quote.max ? "exact" : "atMost"}
         duffs={duffs}
         fees={[
           { label: t("transfer.review.networkFeeAtMost"), credits: fees[0], testId: "shielded-quote-fee", bound: "atMost" },
@@ -91,30 +95,51 @@ export function ShieldedReview({ quote: q, request, fmt, flow }: {
   // Pay's sends name their recipient; Transfer's moves, the wallet's own balance.
   const send = request?.kind === "send" || (request?.kind === "out" && request.to) ? request : null;
   const pool = request?.kind === "out" ? "core" : "platform";
+  // A payment to a username names them, never the address they publish.
+  const paidUser = request?.kind === "send" && request.tip ? tipName(request.tip) : undefined;
   const unshield = quote.expectedDuffs !== null;
   const payoutFee = unshield ? payoutFeeCredits(quote.credits, quote.expectedDuffs!) : 0n;
   return (
     <ReviewSummary
       testId="shielded-quote"
+      action={send ? "send" : "unshield"}
       source="shielded"
       remember={remember}
       recipient={!!send}
-      destination={send ? undefined : t(`transfer.pools.${pool}`)}
-      address={send?.to}
+      destination={send ? paidUser : t(`transfer.pools.${pool}`)}
+      destinationVerbatim={!!paidUser}
+      address={paidUser ? undefined : send?.to}
       addressId="shielded-quote-to"
       received={unshield ? BigInt(quote.expectedDuffs!) * CREDITS_PER_DUFF : BigInt(quote.credits)}
       receivedId={unshield ? "shielded-quote-receive" : "shielded-quote-amount"}
       receivedBound={unshield ? "about" : "exact"}
       taken={BigInt(quote.totalCredits)}
+      takenFrom={balance !== undefined ? BigInt(balance) : undefined}
       takenId="shielded-quote-total"
       duffs={duffs}
       fees={[
         { label: t("transfer.review.platformFee"), credits: BigInt(quote.feeCredits), testId: "shielded-quote-fee" },
         ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "shielded-quote-core-fee", bound: "about" as const }] : []),
       ]}
-      details={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
+      details={
+        send?.kind === "send" && send.memo ? (
+          <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>
+        ) : (
+          !send && quote.transitions > 1 && <DetailRow label={t("transfer.review.rows.steps")}><span data-testid="shielded-quote-steps">{t("transfer.review.stepsCount", { count: quote.transitions })}</span></DetailRow>
+        )
+      }
     />
   );
+}
+
+/** About how long one step of a move out of Shielded takes, hold and pass included (measured on testnet). */
+const STEP_SECS = 21;
+
+/** How long a spend of `steps` steps takes, as its confirmation says it: a minute's worth or less in the
+ * plain words, more in about as many minutes as they take. */
+export function slowText(steps: number): string {
+  const secs = steps * STEP_SECS;
+  return secs <= 60 ? C.confirm.slow : translate("transfer.shielded.confirm.slowSteps", { count: Math.ceil(secs / 60) });
 }
 
 function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; walletId: string; status: ShieldedStatus | null; fmt: ReturnType<typeof useFormats> }) {
@@ -144,7 +169,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
           {C.confirm.quoting}
         </p>
       ) : (
-        <ShieldedReview quote={q} request={flow.request} fmt={fmt} flow={flow} />
+        <ShieldedReview quote={q} request={flow.request} fmt={fmt} flow={flow} balance={status?.active && status.ready ? status.balance : undefined} />
       )}
       {notes.length > 0 && (
         <div className="core-max-confirm" data-testid="core-max-confirm">
@@ -162,7 +187,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
       )}
       {kind !== "add" && (
         <p className="field-hint" data-testid="shielded-slow">
-          {C.confirm.slow} {status && !status.proverReady ? C.confirm.slowFirst : ""}
+          {slowText(q?.kind === "spend" ? q.quote.transitions : 1)} {status && !status.proverReady ? C.confirm.slowFirst : ""}
         </p>
       )}
       <div className="sheet-actions">
@@ -277,7 +302,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
     const sent = result?.kind === "shield" && result.outcome.state.kind === "applied";
     return <TransferOutcome kind={network.kind} prefix="shielded" success={sent}
       title={running ? t("pay.route.card.finishing") : sent ? t("pay.result.title.sent") : t("pay.route.pendingTitle")}
-      text={<bdi className="withdraw-to" dir="ltr">{flow.request.recipient}</bdi>}
+      text={<bdi className={flow.request.recipientName ? "verbatim" : "withdraw-to"} dir="ltr">{flow.request.recipientName ?? flow.request.recipient}</bdi>}
       onDone={running ? undefined : close} />;
   }
   if (running) {
@@ -335,8 +360,10 @@ export function ShieldedBody({ flow, walletId, network, status }: { flow: Shield
   const fmt = useFormats(network);
   const step = flow.displayStep;
   const steps = flow.moveSteps;
+  const brief = useFormats(network, "brief");
+  // A stop part way says its figures as a line does: brief.
   const refusal = step === "refused"
-    ? shieldedErrorText(flow.error, fmt.credits, fmt.duffs, flow.kind, shieldedWait(status), flow.request?.kind === "add" && !!flow.request.all, shieldedSpendsOff(status))
+    ? shieldedErrorText(flow.error, flow.error instanceof ShieldedMoveStopped ? brief.credits : fmt.credits, fmt.duffs, flow.kind, shieldedWait(status), flow.request?.kind === "add" && !!flow.request.all, shieldedSpendsOff(status))
     : undefined;
   return (
     <div className="move-body" data-testid="shielded-body" data-step={step} data-kind={flow.kind}>

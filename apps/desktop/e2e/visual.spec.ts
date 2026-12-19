@@ -272,7 +272,7 @@ for (const theme of THEMES) {
   }
 }
 
-const WALLET: WalletView[] = ["pay", "payConfirm", "payResult", "receive", "activityTable"];
+const WALLET: WalletView[] = ["pay", "payConfirm", "payResult", "payResultFailed", "receive", "activityTable"];
 
 for (const theme of THEMES) {
   for (const view of WALLET) {
@@ -477,10 +477,23 @@ for (const theme of THEMES) {
 
 const SETTINGS: SettingsView[] = ["general", "security", "wallets", "backups", "advanced", "about", "exportSheet"];
 
+/** Advanced's cards are in and its page is at the top. Identities lands after a click has scrolled
+ * Export into view, so the page behind the export sheet would otherwise rest at a different place each run. */
+async function settleAdvanced(page: Page) {
+  await page.getByTestId("identities-none").waitFor();
+  await page.getByTestId("settings-experimental-reset").waitFor();
+  const scroller = page.locator("main.page");
+  await scroller.evaluate((el) => el.scrollTo(0, 0));
+  await expect
+    .poll(() => scroller.evaluate((el) => new Promise<number>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(el.scrollTop))))))
+    .toBe(0);
+}
+
 for (const theme of THEMES) {
   for (const view of SETTINGS) {
     test(`visual settings-${view} ${theme}`, async ({ page }) => {
       await showSettingsView(page, view, theme);
+      if (view === "advanced" || view === "exportSheet") await settleAdvanced(page);
       await expect(page).toHaveScreenshot(`${theme}-settings-${view}.png`, { animations: "disabled", caret: "hide" });
     });
   }
@@ -833,6 +846,9 @@ for (const theme of THEMES) {
     });
     const picker = page.getByTestId("toolbar-wallet-picker");
     await expect(picker).toContainText("alice.dash");
+    // Home's total behind the menu, not its loading skeleton.
+    await page.getByTestId("hero").waitFor();
+    await expect(page.getByTestId("page-home").locator(".hero-skeleton")).toHaveCount(0);
     await picker.click();
     await page.getByTestId("toolbar-wallet-menu").waitFor();
     await fontsReady(page);
@@ -982,6 +998,44 @@ for (const theme of THEMES) {
     await shoot(page, "pay-contact-form", theme);
   });
 
+  // Send to a username who publishes a payment address: the contact's form, the address never shown.
+  test(`visual pay-username ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
+    await page.getByTestId("pay-recipient-note").waitFor();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "pay-username", theme);
+  });
+
+  // They publish a Shielded address only and this wallet's Shielded balance is empty: the Dash wallet pays it.
+  test(`visual pay-username-dash-wallet ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    const statusReads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length);
+    const before = await statusReads();
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const id = "MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm";
+      f.world.dashpay.tips![id] = { ...f.world.dashpay.tips![id], core: null, platform: null };
+      f.world.pending.shielded!.balance = "0";
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    });
+    // Send opens once the emptied Shielded balance has been read, so its tile never shows the balance it had.
+    await expect.poll(statusReads).toBeGreaterThan(before);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
+    await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
+    await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00000000 tDASH");
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "pay-username-dash-wallet", theme);
+  });
+
   test(`visual pay-contact-accept ${theme}`, async ({ page }) => {
     await openPayContact(page, theme);
     await payContactForm(page, "Grace Hopper");
@@ -1022,9 +1076,9 @@ for (const theme of THEMES) {
   });
 }
 
-// U-06: the CoinJoin Home card in each state it shows, the page (off, mixing, paused, locked) and
+// U-06: the CoinJoin Home card in each state it shows, the page (disabled, off, mixing, paused, locked) and
 // Settings ▸ CoinJoin.
-const COINJOIN_PAGES = ["off", "mixing", "paused", "locked"] as const;
+const COINJOIN_PAGES = ["disabled", "off", "mixing", "paused", "locked"] as const;
 
 /** The CoinJoin page's move card, where it shows, knows whether Shielded is offered. */
 const moveCardSettled = (page: Page) => page.waitForFunction(() => document.querySelector("[data-testid=coinjoin-move][data-shielded=loading]") === null);
@@ -1051,7 +1105,7 @@ for (const theme of THEMES) {
       await page.getByTestId("toolbar").waitFor();
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
       await page.locator(`[data-testid=coinjoin-status][data-state=${state}]`).waitFor();
-      await page.getByTestId("coinjoin-levels").locator("fieldset").waitFor();
+      if (state !== "disabled") await page.getByTestId("coinjoin-levels").locator("fieldset").waitFor();
       await moveCardSettled(page);
       // Below the status bar otherwise: the move card's buttons in view.
       if (state === "mixing" || state === "paused") await page.getByTestId("coinjoin-move").scrollIntoViewIfNeeded();
@@ -1503,6 +1557,33 @@ for (const theme of THEMES) {
       await shoot(page, scenario, theme);
     });
   }
+}
+
+// Import keys, and Withdraw all rewards over three evonodes: two that sign with their payout keys and one with
+// its owner key, whose payout address the wallet can't check.
+for (const theme of THEMES) {
+  test(`visual mn-import-keys ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("mn-evonodes", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId("mn-page-more").click();
+    await page.getByRole("menuitem", { name: "Import keys" }).click();
+    await page.getByTestId("mn-import-keys-input").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "mn-import-keys", theme);
+  });
+
+  test(`visual mn-withdraw-all ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("mn-evonodes-keys", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId("mn-summary-withdraw-all").click();
+    await page.getByTestId("mn-withdraw-all-total").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "mn-withdraw-all", theme);
+  });
 }
 
 // Masternode keys (MG-10 §1.5): the operator segment with its first keypair open, its secret hidden.

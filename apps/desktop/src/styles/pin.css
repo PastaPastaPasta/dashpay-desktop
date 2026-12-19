@@ -75,8 +75,11 @@
   text-align: center;
 }
 
+/* A refusal (a wrong PIN, a confirmation that does not match): one treatment on every pad, the
+   problem colour on a page or sheet and the hero's own white on the lock screen (compact-lock.css). */
 .pin-status.is-problem {
   color: var(--dw-role-danger);
+  font-weight: 600;
 }
 
 /* On the lock screen's blue the hero's own white reads; red would not. */
@@ -85,54 +88,102 @@
   font-weight: 600;
 }
 
-/* The keys read as the money keypad's (compact-money.css `.amount-keypad`): flat digits, a tint while
-   pressed, per OS from app.css's `--keypad-key-*`. */
+/* The lock screen's ornament strength (compact-lock.css's rings) and every PIN pad key's ring: one
+   value for both, so the pads always match the lock screen. 0% is level A, "Quiet" (no rings); the
+   redesign's first faint ring was 22%. */
+:root {
+  --lock-ornament: 0%;
+}
+
+/* THE PIN pad, wherever a PIN is typed (the lock screen, onboarding, Settings, every sheet): flat
+   digits in three columns, 0 under 8 and Delete to its right in every language (the phones' own
+   number pads never mirror). Its look is tokens only, so a surface (the lock screen's blue) restyles
+   it in one place, and round keys are three values away (--pin-col: var(--pin-key), --pin-key-shape:
+   50%, a --pin-key-fill):
+   --pin-key        the key's height; a sheet's is smaller (below)
+   --pin-col        a column's width
+   --pin-key-shape  the key's corner (the press's tint takes it)
+   --pin-gap-x/-y   the gaps between keys; each key's target also takes half of each gap
+   --pin-ink        the digits and glyphs
+   --pin-key-fill   the key's fill (none: flat)
+   --pin-key-ring   the key's hairline, at the lock's ornament strength (--lock-ornament)
+   --pin-press-fill / --pin-press-ink   a pressed key: its tint and its digit
+   --pin-key-off / --pin-icon-off       a disabled digit's and glyph's (Delete with nothing to delete) opacity */
 .pin-keys {
+  --pin-key: clamp(48px, 8.4svh, 76px);
+  --pin-gap-x: var(--dw-space-xxl);
+  --pin-gap-y: var(--dw-space-l);
+  --pin-ink: var(--dw-role-text-primary);
+  --pin-col: minmax(0, 1fr);
+  --pin-key-shape: var(--keypad-key-radius);
+  --pin-key-fill: transparent;
+  --pin-key-ring: color-mix(in srgb, var(--pin-ink) var(--lock-ornament), transparent);
+  --pin-press-fill: var(--keypad-key-pressed);
+  --pin-press-ink: var(--pin-ink);
+  --pin-key-off: 0.4;
+  --pin-icon-off: 0.25;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--dw-space-xxs) var(--dw-space-s);
+  grid-template-columns: repeat(3, var(--pin-col));
+  grid-auto-rows: var(--pin-key);
+  justify-content: center;
+  gap: var(--pin-gap-y) var(--pin-gap-x);
   width: 100%;
   max-width: 360px;
   margin: 0 auto;
+  color: var(--pin-ink);
   -webkit-user-select: none;
   user-select: none;
   touch-action: manipulation;
-}
-
-.pin-key,
-.pin-key-blank {
-  height: var(--pin-key, 56px);
+  /* A phone's keypad reads 1 2 3 left to right in every language, Arabic too (audit C-66). */
+  direction: ltr;
 }
 
 .pin-key {
+  position: relative;
   display: grid;
   place-items: center;
+  height: var(--pin-key);
   padding: 0;
   border: 0;
-  border-radius: var(--keypad-key-radius);
-  color: var(--dw-role-text-primary);
+  border-radius: var(--pin-key-shape);
+  color: inherit;
   background: transparent;
   font: inherit;
+  /* One digit size on every pad, the phone keypad's (app.css), whatever the key's height. */
   font-size: var(--keypad-key-size);
   font-weight: var(--dw-type-body-weight);
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background-color 90ms ease-out;
+  transition: background-color 90ms ease-out, color 90ms ease-out;
   -webkit-tap-highlight-color: transparent;
 }
 
+.pin-key:not(.pin-key-icon) {
+  background: var(--pin-key-fill);
+  box-shadow: inset 0 0 0 var(--ph-hairline, 1px) var(--pin-key-ring);
+}
+
+/* The target is the key and half of each gap around it: a small sheet's key still takes a thumb. */
+.pin-key::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--pin-gap-y) / -2) calc(var(--pin-gap-x) / -2);
+}
+
 .pin-key:active:not(:disabled) {
-  background: var(--keypad-key-pressed);
+  background: var(--pin-press-fill);
+  color: var(--pin-press-ink);
   transition: none;
 }
 
 .pin-key:disabled {
   cursor: default;
-  opacity: 0.4;
+  opacity: var(--pin-key-off);
 }
 
 .pin-key-icon:disabled {
-  opacity: 0.25;
+  opacity: var(--pin-icon-off);
 }
 
 .pin-glyph {
@@ -145,37 +196,26 @@
   stroke-linejoin: round;
 }
 
-.pin-keys[data-os="android"] {
-  gap: var(--dw-space-s);
-}
-
-
-/* A short phone (an SE, 360 × 640): the keys step down as the money keypad's do. */
-@media (max-height: 700px) {
-  :not(.sheet *) > .pin-key,
-  :not(.sheet *) > .pin-key-blank {
-    height: 46px;
-  }
-}
-
 /* The PIN lock screen: the brand, the dots and the thumb-zone actions on hero blue; the keys on
    the page's own colour underneath, as both official wallets have it. */
 html .lock-screen[data-unlock="pin"] {
   display: flex;
   padding: 0;
-  overflow: hidden;
+  overflow: hidden auto;
 }
 
+/* At least the screen's height, and taller when a lock report needs it: then the screen scrolls,
+   and nothing is drawn over anything else. */
 .pin-lock {
   display: flex;
   flex-direction: column;
+  align-self: flex-start;
   width: 100%;
-  height: 100%;
+  min-height: 100%;
 }
 
 .pin-lock-hero {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -200,8 +240,7 @@ html .lock-screen[data-unlock="pin"] {
 /* The dots sit a little above the middle between the wordmark and the tiles (the optical middle),
    which also keeps "Forgot PIN?" clear of iOS's Face ID badge in the screen's centre. */
 .pin-lock-entry {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   width: 100%;
   display: grid;
   grid-template-rows: 1fr auto 1.8fr;
@@ -238,6 +277,21 @@ html .lock-screen[data-unlock="pin"] {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: 600;
   cursor: pointer;
+}
+
+/* The lock report under "Forgot PIN?": a block of a readable measure, centred as the column is, its
+   heading and note centred; its list one block as wide as its longest line, centred, each line
+   starting at its own start edge with the bullet beside it (as on the phone, compact-lock.css). */
+.pin-lock-hero .lock-report {
+  width: min(100%, 34em);
+  text-align: center;
+}
+
+.pin-lock-hero .lock-report-flows {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  text-align: start;
 }
 
 /* Quick Receive and Scan to pay: one compact row of icons with short names above the keys. */
@@ -290,6 +344,13 @@ html .lock-screen[data-unlock="pin"] {
   color: var(--dw-role-text-primary);
 }
 
+/* A short screen (a tablet in landscape): the pad's rows close up; the keys and the text keep their size. */
+@media (max-height: 700px) {
+  .pin-lock-pad .pin-keys {
+    --pin-gap-y: var(--dw-space-xs);
+  }
+}
+
 .pin-lock-pad:has(.pin-keys[data-os="android"]) {
   border-radius: 0;
   background: var(--dw-role-canvas);
@@ -305,23 +366,19 @@ html .lock-screen[data-unlock="pin"] {
   max-width: 360px;
 }
 
-/* A sheet's pad (credential prompts): the dots and keys under the sheet's own title, the keys a
-   little smaller so a review sheet keeps its facts and its whole pad on a small phone. */
+/* A sheet's pad (credential prompts): the dots and keys under the sheet's own title, the keys
+   smaller so a review sheet keeps its facts and its whole pad on a small phone. Exactly as tall as
+   the flat pad it replaced (four rows of min(52px, 5.8svh), 4 px apart), with 10 px between rows so
+   each key's target (the key and half of each gap) is 44 pt on an SE and 48 dp on a 740 dp Android. */
 .sheet .pin-pad {
   padding-top: var(--dw-space-xs);
-}
-
-.sheet .pin-key,
-.sheet .pin-key-blank {
-  height: min(52px, 5.8svh);
-}
-
-.sheet .pin-pad {
   gap: var(--dw-space-xs);
 }
 
-.sheet .pin-keys[data-os="android"] {
-  gap: var(--dw-space-xxs) var(--dw-space-s);
+.sheet .pin-keys {
+  --pin-key: calc(min(52px, 5.8svh) - 4.5px);
+  --pin-gap-x: var(--dw-space-xl);
+  --pin-gap-y: var(--dw-space-sm);
 }
 
 .sheet .pin-title {
@@ -336,7 +393,8 @@ html .lock-screen[data-unlock="pin"] {
   }
 }
 
-/* Onboarding's Set PIN: the title and dots up top, the keys down in the thumb zone. */
+/* Onboarding's Set PIN: the title, dots and line centred in the space above the keys, which sit in
+   the thumb zone; the dots are the lock screen's. */
 .pin-step {
   flex: 1;
   display: flex;
@@ -346,13 +404,34 @@ html .lock-screen[data-unlock="pin"] {
   gap: var(--dw-space-s);
 }
 
-.pin-step > .pin-keys {
-  margin-top: auto;
+.pin-step-head {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-m);
 }
 
-/* Set PIN's quiet Advanced, under the keys. */
+.pin-step-head .onboarding-title {
+  margin: 0;
+  text-align: center;
+}
+
+.pin-step .pin-dots {
+  gap: var(--dw-space-xl);
+}
+
+.pin-step .pin-dot {
+  width: var(--dw-space-l);
+  height: var(--dw-space-l);
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+/* The passphrase way, under the keys: a quiet link, as the Advanced it replaces was. */
 .pin-step-foot {
-  min-height: 36px;
+  min-height: var(--compact-tap, 44px);
+  margin-top: var(--dw-space-xs);
   padding: 0 var(--dw-space-s);
   border: 0;
   background: transparent;
@@ -368,7 +447,7 @@ html .lock-screen[data-unlock="pin"] {
   align-items: center;
   align-self: center;
   gap: 2px;
-  min-height: 36px;
+  min-height: var(--compact-tap, 44px);
   padding: 0 var(--dw-space-s);
   border: 0;
   background: transparent;

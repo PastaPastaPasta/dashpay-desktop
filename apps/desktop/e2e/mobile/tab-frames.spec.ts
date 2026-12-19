@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone } from "./phone";
 
 // A tab never shows an empty screen while its page's code loads: on a slow phone the tab pages'

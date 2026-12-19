@@ -619,6 +619,8 @@ export class ConnectFlow extends Model {
    * read anything other than what the sheet showed (its plan, or the group facts the sheet lists)
    * reads the request again instead. */
   async approve(): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const choice = this.choice();
     const shown = this.quote;
     if (this.phase !== "sheet" || this.busy || !choice) return;
@@ -640,7 +642,7 @@ export class ConnectFlow extends Model {
         this.changed();
         approving = true;
         return this.api.appConnectApprove(this.walletId, this.linkId, choice, g.id);
-      });
+      }, undefined, undefined, named);
       if (this.#closed) return;
       if (got) {
         this.done = got.value;

@@ -120,7 +120,7 @@
   gap: var(--dw-space-s);
 }
 
-[data-layout="compact"] .page-activity .tx-filter-row .search-field {
+[data-layout="compact"] .page-activity .tx-filter-row :is(.search-field, .ph-search) {
   flex: 1 1 0;
   min-width: 0;
   height: var(--compact-tap);
@@ -213,7 +213,7 @@
 
 [data-layout="compact"] .filter-sheet-legend {
   margin-bottom: var(--dw-space-xs);
-  padding: 0 var(--dw-space-xxs);
+  padding: 0;
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
@@ -287,6 +287,61 @@
 
 [data-layout="compact"] .filter-sheet-actions {
   margin-top: var(--dw-space-xl);
+}
+
+/* "More filters": the tax category and the minimum open above the row, so the row stays put. The
+   groups take the sheet's gap inside their own height, so opening adds nothing in its first frame. */
+[data-layout="compact"] .filter-sheet-more-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xl);
+  margin-top: calc(-1 * var(--dw-space-xl));
+}
+
+[data-layout="compact"] .filter-sheet-more-groups > :first-child {
+  margin-top: var(--dw-space-xl);
+}
+
+[data-layout="compact"] .filter-sheet-more-groups[hidden] {
+  display: none;
+}
+
+[data-layout="compact"] .filter-sheet-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-body-line);
+  text-align: start;
+  cursor: pointer;
+}
+
+[data-layout="compact"] .filter-sheet-more-count {
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .filter-sheet-more-chevron {
+  flex: none;
+  color: var(--dw-role-text-secondary);
+  transition: transform 200ms var(--compact-ease);
+}
+
+[data-layout="compact"] .filter-sheet-more[aria-expanded="true"] .filter-sheet-more-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .filter-sheet-more-chevron {
+    transition: none;
+  }
 }
 
 /* Day sections: the day sticks under the top bar while its rows scroll; the rows sit on one card. */
@@ -385,7 +440,7 @@
   line-height: var(--dw-type-caption1-medium-line);
 }
 
-[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:is([data-state="confirmed"], [data-state="confirming"]) {
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:is([data-state="confirmed"], [data-state="confirming"], [data-tone="final"]):not([data-tone="progress"]) {
   background: var(--dw-role-success-tint);
   color: var(--dw-role-success-text);
 }
@@ -444,6 +499,43 @@
   gap: var(--dw-space-xxs);
   min-width: 0;
   max-width: 100%;
+}
+
+/* At a large text size a label and its value no longer share a line: the label goes over its
+   value, each on one line, the value whole or cut in its middle (A-57). The threshold is in the
+   card's own text size, so it follows the OS setting, not the phone's width alone. */
+[data-layout="compact"] [data-testid="tx-detail"] :is(.detail-list, .tx-notes) {
+  container-type: inline-size;
+}
+
+@container (max-width: 18em) {
+  [data-layout="compact"] [data-testid="tx-detail"] .detail-row:not([data-testid="tx-detail-contact"]) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--dw-space-xxxs);
+  }
+
+  [data-layout="compact"] [data-testid="tx-detail"] .detail-row:not([data-testid="tx-detail-contact"]) > .detail-value {
+    justify-content: flex-start;
+    text-align: start;
+  }
+
+  [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field > :is(input, textarea, .tx-note-readonly),
+  [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field .tx-tax-menu {
+    grid-column: 1;
+    grid-row: 2;
+    text-align: start;
+  }
+
+  [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field.tx-tax-field .tx-tax-menu {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
 }
 
 [data-layout="compact"] [data-testid="tx-detail"] .detail-note {
@@ -564,7 +656,7 @@
   text-align: start;
 }
 
-[data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field:focus-within {
+[data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field:has(:is(input, textarea):focus) {
   box-shadow: inset 0 -2px 0 var(--dw-role-accent);
 }
 
@@ -599,6 +691,17 @@
   text-align: start;
 }
 
+/* Details is a row like the links above it (A-23): the same height, type and colour. */
+[data-layout="compact"] .tx-detail-links .details-sheet-row.tx-detail-link {
+  gap: var(--dw-space-s);
+  padding: 0;
+  border-radius: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+  line-height: var(--dw-type-body-line);
+}
+
 [data-layout="compact"] .tx-detail-link:disabled {
   color: var(--dw-role-plain-content-disabled);
 }
@@ -612,6 +715,11 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* It points the way the row goes on: mirrored right to left, as every disclosure chevron (A-67). */
+[data-layout="compact"][dir="rtl"] .tx-detail-link-chevron {
+  transform: scaleX(-1);
 }
 
 /* A grouped list: the sheet is the canvas, its cards stand on it, in dark as in light. */
@@ -980,6 +1088,18 @@
   color: var(--dw-role-text-link);
 }
 
+/* Closing, it slides back down as its dimming fades, as a sheet does (components/sheetExit.ts, `useClosing`);
+   nothing in it takes a tap meanwhile. */
+[data-layout="compact"] .wallet-menu-scrim[data-closing] {
+  animation: compact-scrim-out 200ms ease-in forwards;
+  pointer-events: none;
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu[data-closing] {
+  animation: compact-sheet-out 200ms ease-in forwards;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-layout="compact"] :is(.wallet-menu-scrim, .compact-topbar .wallet-menu) {
     animation: none;
@@ -999,9 +1119,23 @@
   box-sizing: border-box;
 }
 
+/* The header of a step with Back: Back on the wordmark's centre line (not the wordmark-and-chip
+   block's), and the network chip a full step above the step bars. Welcome's and the notice's
+   headers, with no Back, stay as they are. */
 [data-layout="compact"] .onboarding-header {
-  row-gap: var(--dw-space-s);
+  row-gap: var(--dw-space-m);
   margin-bottom: var(--dw-space-l);
+}
+
+[data-layout="compact"] .onboarding-header:has([data-testid="onboarding-back"]) {
+  align-items: start;
+}
+
+[data-layout="compact"] .onboarding-header:has([data-testid="onboarding-back"]) > .onboarding-header-side {
+  display: flex;
+  height: var(--onboarding-logo-height, 30px);
+  align-items: center;
+  overflow: visible;
 }
 
 /* The step indicator: one bar per step under the brand, the ones done in the accent. */
@@ -1204,12 +1338,57 @@
   background: var(--dw-role-accent-tint);
 }
 
-[data-layout="compact"] .onboarding-protect-art .lock-hero-glyph {
-  stroke: var(--dw-role-accent);
+/* One emblem size and colour on every first-run step (Face ID, a fingerprint, the backup's key). */
+[data-layout="compact"] .onboarding-protect-art {
+  color: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .onboarding-protect-art :is(.lock-hero-glyph, .vicon) {
+  width: 48px;
+  height: 48px;
+  stroke: currentColor;
+}
+
+/* The key is long and flat: on the diagonal it fills the square as the face does. */
+[data-layout="compact"] .onboarding-protect-art .onboarding-protect-key {
+  transform: rotate(-45deg);
 }
 
 [data-layout="compact"] .onboarding-protect-art ~ :is(.onboarding-title, .onboarding-text, .onboarding-note, .form-problem) {
   text-align: center;
+}
+
+/* First run's quiet links (Advanced options, Use a passphrase instead) take a whole target: 44 pt on
+   iOS, 48 dp on Android. */
+[data-layout="compact"][data-os="android"] :is(.pin-step-foot, .advanced-link) {
+  min-height: 48px;
+}
+
+/* Choices whose label can wrap: the radio sits on the first line, as Export's do; a one-line choice
+   is a full tap tall with its line centred, and a longer one grows downwards. */
+[data-layout="compact"] .check-row:has(> input[type="radio"]) {
+  align-items: flex-start;
+  padding-block: calc((var(--compact-tap) - var(--dw-type-subhead-line)) / 2);
+}
+
+[data-layout="compact"] .scan-start {
+  gap: 0;
+}
+
+/* The legend on the labels' edge, as every other label. */
+[data-layout="compact"] .scan-start-title {
+  padding-inline: 0;
+}
+
+[data-layout="compact"] .scan-start > :not(.check-row) {
+  margin-block: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .check-row > input[type="radio"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: calc((var(--dw-type-subhead-line) - 20px) / 2) 0 0;
 }
 
 [data-layout="compact"] .onboarding-protect-art ~ .onboarding-actions {
@@ -1249,8 +1428,10 @@
   font-size: var(--dw-type-body-size);
 }
 
+/* The message under the chips, centred as the step is; its line is kept. */
 [data-layout="compact"] [data-testid="verify-mistake"] {
   min-height: var(--dw-type-footnote-line);
+  text-align: center;
 }
 
 /* Restore: the phrase field with Paste beside its label; the suggestions keep one reserved row under
@@ -1291,6 +1472,44 @@
   align-items: center;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+/* In the page (not docked over the keyboard), the chips scroll to the screen's edge, not the
+   gutter's, and rest at the gutter. */
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .phrase-suggestions {
+  margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
+  padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
+  scroll-padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
+}
+
+/* First run's restore keeps no empty row for the chips: the verdict line sits right under the field
+   and the next line (the extra-word hint) right under it; the chips, while a word is typed without
+   the keyboard (over the keyboard they dock, below), float over what follows, never moving it. */
+[data-layout="compact"] .onboarding-body .phrase-input {
+  position: relative;
+  grid-template-rows: auto minmax(var(--dw-type-footnote-line), auto);
+}
+
+[data-layout="compact"] .onboarding-body .phrase-input > [aria-live] {
+  grid-row: 2;
+  align-self: start;
+}
+
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-suggestions {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  z-index: var(--z-raised);
+  min-height: calc(var(--compact-tap) + var(--dw-space-xs));
+  background: var(--dw-role-card);
+}
+
+/* While the chips float there over an unfinished phrase, the line and the link under them step aside
+   (their room kept), so no half-covered text shows below them. A phrase Continue can take never hides
+   them: its chips are gone (phrase.tsx), and this rule does not match it either. */
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:not([data-valid]):has(> .phrase-suggestions) + .onboarding-note,
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:not([data-valid]):has(> .phrase-suggestions) + .onboarding-note + [data-testid="restore-advanced"] {
+  visibility: hidden;
 }
 
 [data-layout="compact"] .phrase-input > [aria-live] {
@@ -1342,13 +1561,80 @@
   max-width: 100%;
 }
 
+/* Every line of an input or output is one line, its copy button at the row's end, and an output's
+   "Yours" a chip after its address, never words that wrap (A-26, A-27). */
+[data-layout="compact"] .io-row > .io-ref.mono {
+  font-family: inherit;
+}
+
+[data-layout="compact"] .io-row .copy-value {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+
+/* The reference and the amount share the first line; the address has the second to itself. */
+[data-layout="compact"] [data-testid="tx-detail"] .io-row > .io-ref {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+/* An input with no amount: its reference has the line to itself, its copy at the row's end. */
+[data-layout="compact"] [data-testid="tx-detail"] .io-row:not(:has(> :nth-child(3))) > .io-ref {
+  grid-column: 1 / -1;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .io-row > :nth-child(3) {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .io-row > :nth-child(2) {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+[data-layout="compact"] .io-row > .io-address {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+}
+
+[data-layout="compact"] .io-row > .io-address > .copy-value {
+  display: contents;
+}
+
+[data-layout="compact"] .io-row > .io-address .address-line {
+  flex: 0 1 auto;
+}
+
+[data-layout="compact"] .io-row > .io-address .copy-button {
+  order: 2;
+  margin-inline-start: auto;
+}
+
+[data-layout="compact"] .io-own {
+  order: 1;
+  flex: none;
+  padding: 1px var(--dw-space-xs);
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-caption1-medium-size);
+  font-weight: var(--dw-type-caption1-medium-weight);
+  line-height: var(--dw-type-caption1-medium-line);
+}
+
 /* Home's attention cards: one stack of rounded cards with the page's gap; a card's actions go under
    its text rather than squeezing it into a column beside them. */
 [data-layout="compact"] .page-overview .home-notices > * {
   border-radius: var(--dw-radius-card);
 }
 
-[data-layout="compact"] .page-overview .home-notices > * + * {
+/* The gap above each card is its own, the tray's room above the first making up the rest (compact.css): a card
+   keeps its gap whichever goes before it, so one collapsing out of the stack moves no other by a jump. */
+[data-layout="compact"] .page-overview .home-notices > * {
   margin-block-start: var(--dw-space-m);
 }
 
@@ -1390,4 +1676,80 @@
 
 [data-layout="compact"] .protocol-advisory-banner .dash-button {
   min-height: 36px;
+}
+
+/* ------------------------------------------------------------------ sync and balance sheets */
+
+/* Sync progress (A-51) and a balance's sheet (A-50): the sheet is the canvas and its lists stand on it
+   as cards, each fact a label at the start and its value at the end, rows parted by a hairline from
+   the text's start to the card's edge. */
+[data-layout="compact"] .sheet:is([data-testid="sync-sheet"], [data-testid="balance-info-sheet"]) {
+  background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-list,
+[data-layout="compact"] [data-testid="balance-info-sheet"] .exact-balances {
+  margin: 0;
+  padding: 0 0 0 var(--ph-row-inset);
+  border: 0;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: none;
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-row,
+[data-layout="compact"] [data-testid="balance-info-sheet"] .exact-balances > .detail-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--dw-space-m);
+  min-height: var(--ph-row-min);
+  margin: 0;
+  padding: var(--ph-row-pad-block) var(--ph-row-inset) var(--ph-row-pad-block) 0;
+  border: 0;
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-row + .detail-row,
+[data-layout="compact"] [data-testid="balance-info-sheet"] .exact-balances > .detail-row + .detail-row {
+  border-top: var(--ph-hairline) solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-label {
+  color: var(--dw-role-text-primary);
+  font-size: var(--ph-body-size);
+  line-height: var(--ph-body-line);
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-value {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--ph-body-size);
+  font-weight: var(--dw-type-body-weight);
+  line-height: var(--ph-body-line);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+/* A figure never breaks inside itself (A2-06): the value keeps its line beside the label, whose words
+   wrap to make room; only when even the label's longest word leaves too little does the value go under
+   it, whole, wrapping only between words. */
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-row > .detail-label {
+  flex: 1 1 0%;
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-row > .detail-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow-wrap: normal;
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .sheet-body > :is(section, dl) + :is(section, dl) {
+  margin-top: var(--dw-space-s);
 }

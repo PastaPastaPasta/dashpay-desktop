@@ -8,17 +8,23 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
+import { generalMoreTab } from "../settings/General";
+import { giftFavoritesKey } from "../../app/walletLocalState";
+import { useCompact } from "../../app/layout";
+import { ActionOnPhone } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
 import { monogramTone } from "../../explore/model";
 import { useT } from "../../i18n";
 import { BitrefillAccountPanel, CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
+import { migrateGiftFavorites } from "./favorites";
 import { MerchantLogo } from "./MerchantLogo";
 import { CARDSRELAY_NETWORKS, combineOrders, findMerchantForOrder, forgetSignedOutOrders, formatMoney, merchantInitials, mergeMerchants, QUERY_ROOT, type ProviderId, type UnifiedMerchant } from "./model";
 import { OrderPane } from "./OrderPane";
 import { ProviderIdentity } from "./ProviderIdentity";
 import { PurchasePane } from "./PurchasePane";
+import { kickCtxPaymentRetry } from "./useCtxPaymentRetry";
 import "./giftCards.css";
 
 type ActiveOrder = {
@@ -32,8 +38,7 @@ type ActiveOrder = {
 };
 
 function openGiftCardSettings() {
-  navigate("settings", { settingsTab: "general" });
-  requestAnimationFrame(() => document.querySelector('[data-testid="settings-gift-cards"]')?.scrollIntoView({ block: "start" }));
+  navigate("settings", { settingsTab: generalMoreTab(), settingsFocus: "settings-gift-cards" });
 }
 
 function problem(error: unknown, fallback: string): string {
@@ -96,7 +101,17 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
     retry: false,
   });
   const piggyOrders = useQuery({ queryKey: ["giftCards", walletId, "orders"], queryFn: () => b.giftCardOrders(walletId), enabled: piggySignedIn, gcTime: 0, retry: false });
-  const ctxOrders = useQuery({ queryKey: ["ctxGiftCards", walletId, "orders"], queryFn: () => b.ctxGiftCardOrders(walletId), enabled: ctxSignedIn, gcTime: 0, retry: false });
+  const ctxOrders = useQuery({
+    queryKey: ["ctxGiftCards", walletId, "orders"],
+    queryFn: () =>
+      b.ctxGiftCardOrders(walletId).then((orders) => {
+        kickCtxPaymentRetry(walletId, network.dirName);
+        return orders;
+      }),
+    enabled: ctxSignedIn,
+    gcTime: 0,
+    retry: false,
+  });
   const bitrefillOrders = useQuery({ queryKey: ["bitrefillGiftCards", walletId, "orders"], queryFn: () => b.bitrefillGiftCardOrders(walletId), enabled: bitrefillSupported, gcTime: 0, retry: false });
   const cardsrelayOrders = useQuery({ queryKey: ["cardsrelayGiftCards", walletId, "orders"], queryFn: () => b.cardsrelayGiftCardOrders(walletId), enabled: cardsrelaySignedIn, gcTime: 0, retry: false });
 
@@ -133,6 +148,16 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
       : null,
   ].filter((f) => f !== null);
 
+  const loading =
+    (ctxEnabled && isUs && ctxMerchants.isPending) ||
+    (piggySignedIn && isUs && piggyBrands.isPending) ||
+    (bitrefillSupported && bitrefillMerchants.isPending) ||
+    (cardsrelaySupported && isUs && cardsrelayMerchants.isPending);
+  const catalogReady = !loading && !failed.length && (!piggySupported || !isUs || piggyAccount.isSuccess);
+  useEffect(() => {
+    if (catalogReady) migrateGiftFavorites(giftFavoritesKey(walletId, network.dirName, where), merchants, bitrefillMerchants.data ?? []);
+  }, [catalogReady, walletId, network.dirName, where, merchants, bitrefillMerchants.data]);
+
   return {
     on: piggySupported || ctxEnabled || bitrefillSupported || cardsrelaySupported,
     piggySupported,
@@ -149,11 +174,7 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
     bitrefillAccount,
     cardsrelayAccount,
     merchants,
-    loading:
-      (ctxEnabled && isUs && ctxMerchants.isPending) ||
-      (piggySignedIn && isUs && piggyBrands.isPending) ||
-      (bitrefillSupported && bitrefillMerchants.isPending) ||
-      (cardsrelaySupported && isUs && cardsrelayMerchants.isPending),
+    loading,
     failed,
     piggyCatalogReady: !piggySignedIn || piggyCatalog.isFetched,
     orders,
@@ -236,11 +257,69 @@ function AccountReadError({ name, message, fetching, retry }: { name: string; me
   );
 }
 
+/** Refetches enabled providers that are signed in or stuck in `canSignIn` when Accounts opens,
+ * once per provider per opening (retrying once if an in-flight read settles into `canSignIn`). */
+export function refreshGiftAccountsOnOpen(
+  c: Pick<
+    GiftCatalog,
+    "piggySupported" | "ctxEnabled" | "bitrefillSupported" | "cardsrelaySupported" | "piggyAccount" | "ctxAccount" | "bitrefillAccount" | "cardsrelayAccount"
+  >,
+  handled: Set<ProviderId>,
+  inFlightAtOpen: Set<ProviderId>,
+) {
+  const entries: [ProviderId, boolean, { data?: { kind: string }; isFetching: boolean; refetch: () => unknown }][] = [
+    ["piggy", c.piggySupported, c.piggyAccount],
+    ["ctx", c.ctxEnabled, c.ctxAccount],
+    ["bitrefill", c.bitrefillSupported, c.bitrefillAccount],
+    ["cardsrelay", c.cardsrelaySupported, c.cardsrelayAccount],
+  ];
+  for (const [id, enabled, query] of entries) {
+    if (!enabled || handled.has(id)) continue;
+    if (query.isFetching) {
+      inFlightAtOpen.add(id);
+      continue;
+    }
+    const kind = query.data?.kind;
+    if (inFlightAtOpen.has(id)) {
+      handled.add(id);
+      if (kind === "canSignIn") void query.refetch();
+      continue;
+    }
+    handled.add(id);
+    if (kind === "signedIn" || kind === "canSignIn") void query.refetch();
+  }
+}
+
 /** Each provider's account: sign in, sign out, switch. */
 export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { wallet: WalletSummary; catalog: GiftCatalog; onClose: () => void; returnFocus?: () => HTMLElement | null }) {
   const t = useT();
   const { walletId } = wallet;
   const c = catalog;
+  const refreshState = useRef<{ walletId: string; done: Set<ProviderId>; waiting: Set<ProviderId> }>({
+    walletId,
+    done: new Set(),
+    waiting: new Set(),
+  });
+  if (refreshState.current.walletId !== walletId) {
+    refreshState.current = { walletId, done: new Set(), waiting: new Set() };
+  }
+  useEffect(() => {
+    refreshGiftAccountsOnOpen(c, refreshState.current.done, refreshState.current.waiting);
+  }, [
+    walletId,
+    c.piggySupported,
+    c.piggyAccount.isFetching,
+    c.piggyAccount.data?.kind,
+    c.ctxEnabled,
+    c.ctxAccount.isFetching,
+    c.ctxAccount.data?.kind,
+    c.bitrefillSupported,
+    c.bitrefillAccount.isFetching,
+    c.bitrefillAccount.data?.kind,
+    c.cardsrelaySupported,
+    c.cardsrelayAccount.isFetching,
+    c.cardsrelayAccount.data?.kind,
+  ]);
   return (
     <Sheet title={t("giftCards.accounts")} width="medium" testId="gift-accounts-drawer" returnFocus={returnFocus} onClose={onClose}>
       <div className="gift-accounts-sheet">
@@ -354,8 +433,12 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
   const [accounts, setAccounts] = useState(false);
   const [again, setAgain] = useState<UnifiedMerchant | null>(null);
   const accountsButton = useRef<HTMLButtonElement>(null);
+  const compact = useCompact();
   const { walletId } = wallet;
   const c = catalog;
+  // Shown again (after an order, say): the CTX `Payment` retry runs once, so a report that is due
+  // goes now and a sent order moves on without waiting out the retry's timer.
+  useEffect(() => kickCtxPaymentRetry(walletId, network.dirName), [walletId, network.dirName]);
 
   if (!c.on)
     return (
@@ -374,29 +457,31 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
         <GiftBuyPane wallet={wallet} network={network} merchant={again} onClose={() => setAgain(null)} onOtherStore={onOtherStore} />
       </div>
     );
+  // The providers' accounts: a toolbar button in the window; on a phone a row of its own under the cards.
+  const accountsToggle = (
+    <ActionOnPhone
+      ref={accountsButton}
+      variant="tintedGray"
+      size="small"
+      className="gift-accounts-btn"
+      icon="person"
+      tone="gray"
+      label={t("giftCards.accounts")}
+      aria-haspopup="dialog"
+      data-testid="gift-accounts-toggle"
+      onClick={() => setAccounts(true)}
+    >
+      <span className={`gift-status-dot${anySignedIn ? " is-active" : ""}`} aria-hidden="true" />
+      {t("giftCards.accounts")}
+    </ActionOnPhone>
+  );
   return (
     <div className="gift-layout" data-testid="gift-cards">
-      <div className="gift-toolbar">
-        <div className="gift-toolbar-controls">
-          <DashButton
-            ref={accountsButton}
-            variant="tintedGray"
-            size="small"
-            className="gift-accounts-btn"
-            aria-haspopup="dialog"
-            data-testid="gift-accounts-toggle"
-            onClick={() => {
-              setAccounts(true);
-              if (c.piggySignedIn) void c.piggyAccount.refetch();
-              if (c.ctxSignedIn) void c.ctxAccount.refetch();
-              if (c.cardsrelaySignedIn) void c.cardsrelayAccount.refetch();
-            }}
-          >
-            <span className={`gift-status-dot${anySignedIn ? " is-active" : ""}`} aria-hidden="true" />
-            {t("giftCards.accounts")}
-          </DashButton>
+      {!compact && (
+        <div className="gift-toolbar">
+          <div className="gift-toolbar-controls">{accountsToggle}</div>
         </div>
-      </div>
+      )}
       {accounts && <GiftAccountsSheet wallet={wallet} catalog={c} onClose={() => setAccounts(false)} returnFocus={() => accountsButton.current} />}
       <div className={`gift-body${active ? " has-detail" : ""}`}>
         <div className="gift-list-pane">
@@ -406,7 +491,7 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
               {c.ordersError}
             </p>
           )}
-          {!c.ordersLoading && !c.ordersError && c.orders.length === 0 && <EmptyState title={t("giftCards.myCards")} message={t("giftCards.noOrders")} testId="gift-orders-empty" />}
+          {!c.ordersLoading && !c.ordersError && c.orders.length === 0 && <EmptyState title={t("giftCards.noCards")} testId="gift-orders-empty" />}
           {c.orders.length > 0 && (
             <ul className="gift-orders-list" data-testid="gift-orders-list">
               {c.orders.map((order) => {
@@ -441,15 +526,7 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
                       </span>
                       <span className="gift-order-row-end">
                         {formatted !== null && (
-                          <span className="gift-order-row-amount">
-                            {formatted}
-                            {!formatted.toUpperCase().includes(order.currency.toUpperCase()) && (
-                              <>
-                                {" "}
-                                <span className="gift-order-row-currency">{order.currency}</span>
-                              </>
-                            )}
-                          </span>
+                          <span className="gift-order-row-amount">{formatted}</span>
                         )}
                         <span className="gift-order-row-chevron" aria-hidden="true">
                           ›
@@ -459,6 +536,11 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
                   </li>
                 );
               })}
+            </ul>
+          )}
+          {compact && (
+            <ul className="ph-group gift-accounts-group" role="list">
+              <li>{accountsToggle}</li>
             </ul>
           )}
         </div>

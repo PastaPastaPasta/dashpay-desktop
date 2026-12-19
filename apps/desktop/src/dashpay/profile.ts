@@ -24,6 +24,7 @@ export const PROFILE_COPY = withTable(
     "loading",
     "noProfile",
     "editProfile",
+    "edit",
     "share",
     "usernames",
     "identity",
@@ -231,6 +232,8 @@ export interface CreditsInputs {
   /** Locks a call answered `consumptionUnknown` this session (D15). */
   answeredUnknown: ReadonlySet<string>;
   amount: (duffs: number) => string;
+  /** The balance's own figure, a detail: the whole amount (`exact`), one tap from the profile row's short one. */
+  figure: (duffs: number) => string;
   /** The display's mask for a hidden amount. */
   masked: string;
   discreet: boolean;
@@ -257,7 +260,7 @@ export function creditsModel(main: IdentitySummary, i: CreditsInputs): CreditsMo
   let figure: string | null = null;
   let estimate: string | null = null;
   if (main.balance !== null) {
-    figure = creditBalance(main.balance, i.costs, i.discreet, i.amount, i.masked);
+    figure = creditBalance(main.balance, i.costs, i.discreet, i.figure, i.masked);
     if (i.costs) estimate = i.discreet ? PROFILE_COPY.credits.estimate(i.masked, i.masked) : estimateText(main.balance, i.costs);
   }
   const warning = level === "low" ? PROFILE_COPY.credits.low : level === "empty" ? PROFILE_COPY.credits.empty : null;

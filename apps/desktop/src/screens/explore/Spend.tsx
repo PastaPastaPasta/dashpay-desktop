@@ -6,14 +6,19 @@
 
 import { onlineManager } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { Bounds, ExploreLocation, MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { lockUnconfirmed, useWalletGateClosed, walletGateClosed } from "../../api/lockGate";
+import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
+import { isShellCovered, useShellCovered } from "../../app/returnCover";
+import { useTopBarCuts } from "../../components/topBarCuts";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
-import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
+import { directoryRowKey, duplicateMerchantIds, mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
+import { DEFAULT_SPEND_FILTERS, defaultSpendScope, distanceUnit, filtersChanged, isPerLocation, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
 import { useCachedLogos, useGiftCardNames, useMerchant, useMerchants, useTerritories } from "../../explore/queries";
+import { armLocateOnReturn, autoLocateExploreSpot, consumeLocateOnReturn, locateExploreSpot, shouldAutoLocateExplore } from "../../explore/spot";
 import { useT } from "../../i18n";
 import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGiftCountry } from "../giftCards/GiftCards";
 import { FavoriteStar } from "../giftCards/FavoriteStar";
@@ -23,9 +28,24 @@ import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
 import { useGiftCardsAutoOn } from "./giftAutoOn";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView, MerchantPlaces, type GiftActions } from "./MerchantDetail";
-import { DropdownField, EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, PNG_DATA_URL, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
+import {
+  DropdownField,
+  EXPLORE_ICONS,
+  ExploreLogo,
+  Glyph20,
+  LocationBar,
+  MerchantBadges,
+  PlaceSheet,
+  PNG_DATA_URL,
+  SearchBox,
+  SkeletonRows,
+  useDistance,
+  useExploreLocateFailure,
+  useExploreLocating,
+  useExploreSpot,
+} from "./parts";
 
-let lastScope: MerchantScope = "nearby";
+let lastScope: MerchantScope | null = null;
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
 
 const GIFT_GLYPH = <path d="M3.5 8h13v8.5a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8V8Zm-1-3h15v3h-15zM10 5v12.3M10 5C9 3 6.5 2.6 6 4c-.4 1.2 1.6 1 4 1Zm0 0c1-2 3.5-2.4 4-1 .4 1.2-1.6 1-4 1Z" />;
@@ -47,7 +67,11 @@ export function SpendTab({
   const t = useT();
   const compact = useCompact();
   const spot = useExploreSpot();
-  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : lastScope));
+  const locating = useExploreLocating();
+  const locateFailure = useExploreLocateFailure();
+  const shellCovered = useShellCovered();
+  const gateClosed = useWalletGateClosed();
+  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : (lastScope ?? defaultSpendScope(device.info.mobile))));
   const [filters, setFiltersState] = useState<SpendFilters>(() => (everything ? (lastFilters = { ...lastFilters, payment: "any", territory: null }) : lastFilters));
   const [text, setText] = useState("");
   const query = useDeferredValue(text);
@@ -55,7 +79,8 @@ export function SpendTab({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [buying, setBuying] = useState<{ merchant: UnifiedMerchant; place: MerchantSummary | null } | null>(null);
+  const [mapBounds, setMapBounds] = useState<Bounds | null>(null);
+  const [buying, setBuying] = useState<{ merchant: UnifiedMerchant; place: MerchantSummary | null; focused: ExploreLocation | null } | null>(null);
   // Each start of a purchase is a fresh one, even for the merchant already open.
   const [buyRun, setBuyRun] = useState(0);
   const [unit] = useState(() => distanceUnit());
@@ -63,22 +88,47 @@ export function SpendTab({
   // The first time the list shows on a network, gift cards turn on (giftAutoOn.ts).
   useGiftCardsAutoOn(network, true);
   const catalog = useGiftCatalog(wallet, network);
+  const spotKey = spot ? `${spot.at.lat},${spot.at.lon}` : "";
+  useEffect(() => {
+    setMapBounds(null);
+  }, [spotKey]);
   const setScope = (s: MerchantScope) => {
     lastScope = s;
     setScopeState(s);
+    setMapBounds(null);
   };
   const setFilters = (f: SpendFilters) => {
+    if (f.radiusStep !== filters.radiusStep || f.territory !== filters.territory) setMapBounds(null);
     lastFilters = f;
     setFiltersState(f);
   };
   const needsPlace = scope === "nearby" && !spot;
+  const locatingPlace = needsPlace && (locating || shouldAutoLocateExplore());
+  useEffect(() => {
+    if (!needsPlace || shellCovered || gateClosed || lockUnconfirmed()) return;
+    const ready = () => document.visibilityState === "visible" && !isShellCovered() && !walletGateClosed() && !lockUnconfirmed();
+    const run = () => {
+      if (!ready()) return;
+      if (shouldAutoLocateExplore()) autoLocateExploreSpot();
+      else if (consumeLocateOnReturn()) void locateExploreSpot();
+    };
+    run();
+    document.addEventListener("visibilitychange", run);
+    window.addEventListener("focus", run);
+    return () => {
+      document.removeEventListener("visibilitychange", run);
+      window.removeEventListener("focus", run);
+    };
+  }, [needsPlace, shellCovered, gateClosed]);
   const at = scope === "online" ? null : (spot?.at ?? null);
-  const q = merchantQuery(query, scope, filters, at, unit, 0);
+  const activeBounds = scope === "online" ? null : mapBounds;
+  const perLocation = isPerLocation(scope, query, activeBounds);
+  const q = merchantQuery(query, scope, filters, at, unit, 0, activeBounds);
   const list = useMerchants(net, q, !needsPlace);
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
-  // Provider merchants join only All and Online, unfiltered by Dash or a region: there the
-  // directory's gift card names, read up front, keep the count and the rows from moving.
-  const providerRows = catalog.merchants.length > 0 && scope !== "nearby" && filters.payment !== "dash" && !filters.territory;
+  // Provider merchants join only All and Online, unfiltered by Dash, a region or a map viewport:
+  // there the directory's gift card names, read up front, keep the count and the rows from moving.
+  const providerRows = catalog.merchants.length > 0 && scope !== "nearby" && !activeBounds && filters.payment !== "dash" && !filters.territory;
   const giftNames = useGiftCardNames(net, q, !needsPlace && providerRows);
   const merged = useMemo(
     () =>
@@ -88,9 +138,10 @@ export function SpendTab({
         payment: filters.payment,
         sort: filters.sort,
         located: at !== null,
-        territory: scope === "nearby" ? null : filters.territory,
+        territory: scope === "nearby" || activeBounds ? null : filters.territory,
+        bounded: activeBounds !== null,
       }, giftNames.data ?? null),
-    [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, giftNames.data],
+    [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, activeBounds, giftNames.data],
   );
   // Until the first names are in, a provider row may be a directory merchant on a later page: those
   // rows and the count wait for them (a later search keeps the last names meanwhile).
@@ -117,26 +168,36 @@ export function SpendTab({
     const unpinned = held.filter((r) => pinnedHeld.current.has(r.key) && !(r.gift && order.has(r.gift.key)));
     return { pinned: first, hasFavorites, rest: [...rows.filter((r) => !(r.gift && order.has(r.gift.key))), ...unpinned] };
   }, [rows, merged.held, namesPending, query, catalog.orders, favorites]);
-  const changed = filtersChanged(filters, scope);
+  const changed = filtersChanged(filters, scope, activeBounds !== null);
+  const focusLocation = perLocation || activeBounds !== null;
   const split = !compact;
-  const selected = chosen ?? (split ? ((sections.pinned[0] ?? sections.rest[0])?.key ?? null) : null);
-  const selectedRow = [...sections.pinned, ...sections.rest].find((r) => r.key === selected) ?? null;
+  const allRows = useMemo(() => [...sections.pinned, ...sections.rest], [sections]);
+  const selected = (chosen && allRows.some((r) => r.key === chosen) ? chosen : null) ?? (split ? (allRows[0]?.key ?? null) : null);
+  const selectedRow = allRows.find((r) => r.key === selected) ?? null;
+  const dupes = useMemo(() => duplicateMerchantIds(items), [items]);
   const located = useMemo(() => (scope === "online" ? [] : items.filter((m) => m.nearest?.coord)), [items, scope]);
-  const logos = useCachedLogos(
-    net,
-    located.filter((m) => m.hasLogo).map((m) => m.merchantId),
-  );
+  const logoIds = useMemo(() => [...new Set(located.filter((m) => m.hasLogo).map((m) => m.merchantId))], [located]);
+  const logos = useCachedLogos(net, logoIds);
   const points = useMemo(
     (): MapPoint[] =>
       located.map((m) => {
         const logo = logos.get(m.merchantId) ?? null;
-        return { id: `d:${m.merchantId}`, at: m.nearest!.coord!, kind: "merchant", label: m.name, text: monogram(m.name), tone: monogramTone(m.name), logo: logo && PNG_DATA_URL.test(logo) ? logo : null };
+        const label = perLocation ? [m.name, nearestLine(m)].filter(Boolean).join(", ") : m.name;
+        return {
+          id: directoryRowKey(m, perLocation, dupes),
+          at: m.nearest!.coord!,
+          kind: "merchant",
+          label,
+          text: monogram(m.name),
+          tone: monogramTone(m.name),
+          logo: logo && PNG_DATA_URL.test(logo) ? logo : null,
+        };
       }),
-    [located, logos],
+    [located, logos, perLocation, dupes],
   );
   const buy = (m: UnifiedMerchant, place: MerchantSummary | null = null) => {
     if (!split) setChosen(null);
-    setBuying({ merchant: m, place });
+    setBuying({ merchant: m, place, focused: focusLocation ? (place?.nearest ?? null) : null });
     setBuyRun((n) => n + 1);
   };
   // A merchant with a live gift card offer opens its purchase, its places under it: a known
@@ -153,6 +214,8 @@ export function SpendTab({
     setChosen(key);
   };
   useSubPage(!split && buying !== null, buying?.merchant.name ?? "", () => setBuying(null));
+  // The top bar names the merchant; where it cuts the name, the card under it names it whole.
+  const nameCut = useTopBarCuts(buying?.merchant.name ?? "", !split && buying !== null);
   const giftActions = (row: StoreRow | null): GiftActions => ({
     offer: row?.gift ?? null,
     loading: catalog.loading,
@@ -160,9 +223,22 @@ export function SpendTab({
     onBuy: (m) => buy(m, row?.directory ?? null),
   });
   const map = at && !needsPlace && scope !== "online" && mapSupported() && (
-    <MapBox points={points} center={at} selected={selected} onSelect={pinned} testId="explore-map" />
+    <MapBox
+      points={points}
+      center={at}
+      selected={selected}
+      onSelect={pinned}
+      bounds={activeBounds}
+      onBoundsChange={setMapBounds}
+      resetKey={`${scope}:${filters.radiusStep}:${filters.territory ?? ""}`}
+      testId="explore-map"
+    />
   );
-  const counted = needsPlace || list.isPending || namesPending ? null : t("explore.list.results", { count: total });
+  // A search that finds nothing says so in the list; the place's count would only repeat it.
+  const counted =
+    needsPlace || list.isPending || namesPending || (query.trim() !== "" && total === 0)
+      ? null
+      : t(perLocation ? "explore.merchant.locations" : "explore.list.results", { count: total });
 
   const header = (
     <div className="explore-controls">
@@ -186,22 +262,67 @@ export function SpendTab({
           </button>
         ))}
       </div>
-      <LocationBar current={spot} place={scope !== "online"} count={counted} onChange={() => setPlaceOpen(true)} testId="explore-location" />
+      <LocationBar current={spot} place={scope !== "online"} area={activeBounds !== null} locating={locating || locatingPlace} count={counted} onChange={() => setPlaceOpen(true)} testId="explore-location" />
     </div>
   );
 
   let body;
-  if (needsPlace)
+  if (locatingPlace) body = <SkeletonRows />;
+  else if (needsPlace) {
+    const denied = locateFailure === "denied";
+    const off = locateFailure === "off";
+    const unavailable = locateFailure === "unavailable";
+    const message = denied
+      ? t("explore.location.denied")
+      : off
+        ? t("explore.location.off")
+        : unavailable
+          ? t("explore.location.unavailable")
+          : t("explore.location.needPlace");
     body = (
       <div className="explore-empty card-l1" data-testid="explore-need-place">
         <span className="explore-empty-icon" aria-hidden="true">
           <Glyph20>{EXPLORE_ICONS.pin}</Glyph20>
         </span>
-        <DashButton variant="filledBlue" data-testid="explore-set-place" onClick={() => setPlaceOpen(true)}>
-          {t("explore.location.choose")}
-        </DashButton>
+        <p className="explore-muted" role={locateFailure ? "status" : undefined}>{message}</p>
+        {denied && device.info.capabilities.appSettings && (
+          <DashButton
+            variant="tintedBlue"
+            data-testid="explore-need-place-settings"
+            onClick={() => {
+              armLocateOnReturn();
+              void device.openAppSettings().then((opened) => {
+                if (!opened) consumeLocateOnReturn();
+              });
+            }}
+          >
+            <Glyph20>{EXPLORE_ICONS.settings}</Glyph20>
+            {t("explore.location.settings")}
+          </DashButton>
+        )}
+        {off && device.info.capabilities.locationSettings && (
+          <DashButton
+            variant="tintedBlue"
+            data-testid="explore-need-place-turn-on"
+            onClick={() => {
+              armLocateOnReturn();
+              void device.openLocationSettings().then((opened) => {
+                if (!opened) consumeLocateOnReturn();
+              });
+            }}
+          >
+            <Glyph20>{EXPLORE_ICONS.settings}</Glyph20>
+            {t("explore.location.turnOn")}
+          </DashButton>
+        )}
+        {unavailable && (
+          <DashButton variant="tintedBlue" data-testid="explore-need-place-retry" onClick={() => void locateExploreSpot()}>
+            {t("explore.setup.retry")}
+          </DashButton>
+        )}
       </div>
     );
+  }
   else if (list.isError)
     body = (
       <div className="explore-empty card-l1" role="alert" data-testid="explore-list-failed">
@@ -215,13 +336,14 @@ export function SpendTab({
   else if (rows.length === 0)
     body = (
       <div className="explore-empty card-l1" data-testid="explore-empty">
-        <h3>{t("explore.list.emptyTitle")}</h3>
         <p className="explore-muted">
           {query.trim()
             ? t("explore.list.emptySearch", { text: query.trim() })
-            : scope === "nearby"
-              ? t("explore.list.emptyNearby", { distance: distance(radiusSteps(unit)[filters.radiusStep].km) ?? "" })
-              : t("explore.list.emptyFiltered")}
+            : activeBounds
+              ? t("explore.list.emptyArea")
+              : scope === "nearby"
+                ? t("explore.list.emptyNearby", { distance: distance(radiusSteps(unit)[filters.radiusStep].km) ?? "" })
+                : t("explore.list.emptyFiltered")}
         </p>
         {changed > 0 && (
           <DashButton variant="tintedBlue" onClick={() => setFilters(DEFAULT_SPEND_FILTERS)}>
@@ -294,12 +416,12 @@ export function SpendTab({
       merchant={buying.merchant}
       onClose={() => setBuying(null)}
       onOtherStore={otherStore}
-      details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} />}
+      details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} focused={buying.focused} />}
       signInOffers={joinOffers}
     />
   );
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
-  if (!split && buyPane) return <div className="explore-buying">{buyPane}</div>;
+  if (!split && buyPane) return <div className={nameCut ? "explore-buying is-name-cut" : "explore-buying"}>{buyPane}</div>;
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
       <div className="explore-list-pane">
@@ -313,7 +435,7 @@ export function SpendTab({
         (buyPane ?? (
           <aside className="explore-detail-pane card-l1" aria-label={t("explore.tabs.spend")} data-testid="explore-detail-pane">
             {selectedRow?.directory ? (
-              <MerchantDetailView key={selectedRow.key} net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} />
+              <MerchantDetailView key={selectedRow.key} net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} focused={focusLocation ? selectedRow.directory.nearest : null} />
             ) : (
               <div className="explore-detail-empty">
                 <Glyph20 className="explore-detail-empty-glyph">{EXPLORE_ICONS.store}</Glyph20>
@@ -323,11 +445,11 @@ export function SpendTab({
         ))}
       {!split && selectedRow?.directory && (
         <Sheet title={selectedRow.name} onClose={() => setChosen(null)} width="large" testId="explore-merchant-sheet">
-          <MerchantDetailView net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} inSheet />
+          <MerchantDetailView net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} focused={focusLocation ? selectedRow.directory.nearest : null} inSheet />
         </Sheet>
       )}
       {accountsOpen && <GiftAccountsSheet wallet={wallet} catalog={catalog} onClose={() => setAccountsOpen(false)} />}
-      {placeOpen && <PlaceSheet net={net} onClose={() => setPlaceOpen(false)} />}
+      {placeOpen && <PlaceSheet net={net} onPick={() => setMapBounds(null)} onClose={() => setPlaceOpen(false)} />}
       {filtersOpen && <FilterSheet net={net} scope={scope} value={filters} countries={countryChoices} onApply={setFilters} onClose={() => setFiltersOpen(false)} />}
     </div>
   );
@@ -354,12 +476,17 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
           <MerchantLogo walletId={wallet.walletId} networkDir={net} merchant={row.gift!} piggySignedIn={catalog.piggySignedIn} piggyCatalogReady={catalog.piggyCatalogReady} />
         )}
         <span className="explore-row-text">
-          <span className="explore-row-title">{row.name}</span>
-          <span className="explore-row-sub">{line}</span>
+          <span className="explore-row-title">
+            <bdi>{row.name}</bdi>
+          </span>
+          <span className="explore-row-sub">
+            <bdi>{line}</bdi>
+          </span>
           <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row)} />
         </span>
         <span className="explore-row-end">
           {distance && <span className="explore-row-distance">{distance}</span>}
+          {row.gift && <span className="explore-star-slot" aria-hidden="true" />}
           <Glyph20 className="explore-chevron">{EXPLORE_ICONS.chevron}</Glyph20>
         </span>
       </button>

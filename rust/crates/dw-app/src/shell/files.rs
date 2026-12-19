@@ -4,7 +4,7 @@
 //! path by itself: a path comes only from the user's choice in a dialog
 //! (`api::files`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
@@ -39,6 +39,9 @@ pub enum FilePurpose {
     /// text file, written by dw-app so its signed lines never reach the
     /// renderer.
     StandbyDissolution,
+    /// A text file of masternode private keys, one a line (`mn_import_keys_file`):
+    /// read by dw-app, so its keys never reach the renderer.
+    MasternodeKeys,
 }
 
 /// A dialog's words and filter.
@@ -53,6 +56,10 @@ pub struct PurposeSpec {
 
 /// The largest shared-masternode message the engine reads (MG-04b §2.2).
 const MAX_SHARED_MESSAGE_BYTES: u64 = 2 << 20;
+
+/// The largest masternode key file: 500 lines of a key and a ProTx hash are
+/// under 64 KiB.
+const MAX_KEY_FILE_BYTES: u64 = 256 << 10;
 
 /// Files other than PSBTs that `open_file` reads: far above any real one.
 const MAX_OTHER_BYTES: u64 = 16 * 1024 * 1024;
@@ -135,6 +142,13 @@ impl FilePurpose {
                 extensions: &["txt"],
                 max_bytes: MAX_SHARED_MESSAGE_BYTES + 1,
             },
+            FilePurpose::MasternodeKeys => PurposeSpec {
+                open_title: "Open Masternode Key File",
+                save_title: "Save Masternode Key File",
+                filter: "Text files",
+                extensions: &["txt", "csv"],
+                max_bytes: MAX_KEY_FILE_BYTES + 1,
+            },
         }
     }
 }
@@ -149,12 +163,58 @@ pub fn default_save_directory(
     [documents, home].into_iter().flatten().find(|d| d.is_dir())
 }
 
+/// Expands a leading `~`, `~/`, or `~\` using `home` when available.
+fn expand_home(path: &Path, home: Option<&Path>) -> PathBuf {
+    let Some(home) = home else {
+        return path.to_path_buf();
+    };
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    if text == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(rest) = text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\")) {
+        return home.join(rest);
+    }
+    path.to_path_buf()
+}
+
+/// Resolves a starting folder and optional file name for an open dialog.
+/// If `start_directory` plus `suggested_name` is itself an existing directory,
+/// opens directly in that directory without a file name. If `start_directory`
+/// is an existing directory, opens there with `suggested_name`. Otherwise
+/// falls back to the OS default folder.
+pub fn resolve_open_start(
+    start_directory: Option<&Path>,
+    suggested_name: Option<&str>,
+    home: Option<PathBuf>,
+) -> (Option<PathBuf>, Option<String>) {
+    let Some(dir) = start_directory else {
+        return (None, suggested_name.map(str::to_owned));
+    };
+    let dir = expand_home(dir, home.as_deref());
+    if let Some(name) = suggested_name {
+        let joined = dir.join(name);
+        if joined.is_dir() {
+            return (Some(joined), None);
+        }
+    }
+    if dir.is_dir() {
+        (Some(dir), suggested_name.map(str::to_owned))
+    } else {
+        (None, suggested_name.map(str::to_owned))
+    }
+}
+
 /// One dialog to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileRequest {
     pub purpose: FilePurpose,
     /// A save dialog (with the OS's question before replacing a file), else an open one.
     pub save: bool,
+    /// Optional starting folder for an open dialog, used when it exists on disk.
+    pub start_directory: Option<PathBuf>,
     pub suggested_name: Option<String>,
 }
 
@@ -182,15 +242,27 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
                 spec.open_title
             })
             .add_filter(spec.filter, spec.extensions);
-        if let Some(name) = &request.suggested_name {
-            dialog = dialog.set_file_name(name);
-        }
         if request.save {
+            if let Some(name) = &request.suggested_name {
+                dialog = dialog.set_file_name(name);
+            }
             let paths = app.path();
             if let Some(dir) =
                 default_save_directory(paths.document_dir().ok(), paths.home_dir().ok())
             {
                 dialog = dialog.set_directory(dir);
+            }
+        } else {
+            let (dir, name) = resolve_open_start(
+                request.start_directory.as_deref(),
+                request.suggested_name.as_deref(),
+                app.path().home_dir().ok(),
+            );
+            if let Some(dir) = dir {
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(name) = name {
+                dialog = dialog.set_file_name(name);
             }
         }
         #[cfg(desktop)]
@@ -243,5 +315,43 @@ mod tests {
         assert_eq!(default_save_directory(None, Some(home.clone())), Some(home));
         assert_eq!(default_save_directory(Some(gone.clone()), Some(gone)), None);
         assert_eq!(default_save_directory(None, None), None);
+    }
+
+    #[test]
+    fn open_dialog_start_resolves_existing_directory_home_and_missing_fallback() {
+        let tmp = dw_testutil::private_tempdir();
+        let home = tmp.path().join("home");
+        let docs = home.join("Documents");
+        let sub = docs.join("backups");
+        std::fs::create_dir_all(&sub).unwrap();
+
+        assert_eq!(
+            resolve_open_start(Some(&docs), Some("wallet.dat"), Some(home.clone())),
+            (Some(docs.clone()), Some("wallet.dat".to_owned()))
+        );
+        assert_eq!(
+            resolve_open_start(Some(&docs), Some("backups"), Some(home.clone())),
+            (Some(sub), None)
+        );
+        assert_eq!(
+            resolve_open_start(
+                Some(Path::new("~/Documents")),
+                Some("wallet.dat "),
+                Some(home.clone())
+            ),
+            (Some(docs), Some("wallet.dat ".to_owned()))
+        );
+        assert_eq!(
+            resolve_open_start(Some(Path::new("~")), None, Some(home.clone())),
+            (Some(home.clone()), None)
+        );
+        assert_eq!(
+            resolve_open_start(
+                Some(&tmp.path().join("does-not-exist")),
+                Some("wallet.dat"),
+                Some(home)
+            ),
+            (None, Some("wallet.dat".to_owned()))
+        );
     }
 }

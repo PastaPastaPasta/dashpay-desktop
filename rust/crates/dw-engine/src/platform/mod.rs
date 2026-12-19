@@ -9,6 +9,9 @@ mod address_transitions;
 pub(crate) mod app_connect;
 mod app_connect_net;
 mod app_connect_plan;
+pub(crate) mod app_sign;
+mod app_sign_describe;
+mod app_sign_net;
 pub(crate) mod attribution;
 mod avatar;
 mod avatar_cache;
@@ -24,6 +27,7 @@ mod banner_tests;
 mod bringup;
 #[cfg(test)]
 mod close_unload_gate_tests;
+mod coin_choice;
 mod contact_names;
 pub(crate) mod contact_payout;
 mod contacts;
@@ -85,7 +89,7 @@ mod profile;
 mod profile_tests;
 mod profiles;
 mod tips;
-pub use tips::{TipAddresses, TipBalance, TipBinding, TipChange, TipKind};
+pub use tips::{TipAddresses, TipBinding, TipChange, TipKind};
 pub(crate) mod protocol;
 pub(crate) mod provenance;
 mod recovery;
@@ -94,12 +98,14 @@ mod recovery_tests;
 mod registration;
 pub(crate) mod registration_flow;
 pub(crate) mod registration_ledger;
-mod registration_platform;
+pub(crate) mod registration_platform;
 mod registration_rows;
 mod registration_shielded;
 pub(crate) use registration_shielded::preserve_consumed_proofs;
 #[cfg(test)]
 mod own_unlock_tests;
+#[cfg(test)]
+mod read_bound_tests;
 #[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
@@ -122,6 +128,7 @@ mod shielded_import_tests;
 pub(crate) mod shielded_kept;
 #[cfg(test)]
 mod shielded_kept_tests;
+pub(crate) mod shielded_move;
 pub(crate) mod shielded_payout;
 pub(crate) mod shielded_pool;
 pub(crate) mod shielded_release;
@@ -166,6 +173,8 @@ pub use app_connect::{
     ConnectToken, ConnectTokenCharge, ConnectTokenCost, ConnectedApp, ConnectedAppKey,
     ConnectedApps, DisconnectDone, DisconnectQuote,
 };
+pub use app_sign::{SignDone, SignKeyInfo, SignSheet};
+pub use app_sign_describe::{SignField, SignItem, SignWarning};
 pub(crate) use avatar::{Locks, keyed_lock};
 pub use bringup::CREATED_HERE_BUDGET;
 pub use contacts::{
@@ -182,7 +191,7 @@ pub use credits::{
 pub use dashpay::{BearerSecret, DashPay};
 pub use errors::{
     AvatarError, ConnectError, ContactError, CreditsError, IdentityError, InvitationError,
-    NameError, PlatformError, ProfileError, RegistrationError, ShieldedError,
+    NameError, PlatformError, ProfileError, RegistrationError, ShieldedError, SignError,
 };
 pub use flows::{
     BudgetPurpose, BudgetView, DispatchResolution, DispatchResolved, DispatchState, FlowKind,
@@ -214,6 +223,7 @@ pub use platform_addresses::{
     PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome,
     PlatformShieldQuote, RecipientProblem,
 };
+pub(crate) use platform_moves::ADDRESS_SENDS_ON_MAINNET;
 pub use profile::{
     AvatarCandidate, AvatarChange, AvatarImage, AvatarSize, AvatarSource, CropRect, Profile,
     ProfileBaseline, ProfileEdit, ProfileField, ProfileLimits,
@@ -226,13 +236,18 @@ pub use registration::{
 };
 pub use shielded::{
     HeldSpend, MixedShieldQuote, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome,
-    ShieldQuote, ShieldRepairCost, ShieldState, ShieldedAccount, ShieldedActivity,
+    ShieldPayee, ShieldQuote, ShieldRepairCost, ShieldState, ShieldedAccount, ShieldedActivity,
     ShieldedActivityKind, ShieldedActivityStatus, ShieldedAddress, ShieldedDirection,
     ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress, ShieldedSendOptions,
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus,
     ShieldedStoreClosed, ShieldedSyncInfo, ShieldedSyncWait, StuckShieldFunding, UnrecordedSpend,
     UnresolvedSpend, UnshieldToPlatformOutcome,
 };
+pub use shielded_move::{
+    MAX_TRANSITIONS, MAX_TRANSITIONS_OWN_KEY, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveState,
+    ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
+};
+pub(crate) use shielded_pool::release_keyset_spends;
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,
     VaultScanKey,

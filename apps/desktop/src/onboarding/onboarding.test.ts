@@ -2,15 +2,17 @@
 // `OnboardingViewModelTests`, ported by parity ID, in U-02's order (D2: create asks for the vault
 // passphrase first and adds the wallet at the last correct chip).
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { effectiveDashPayStatus, isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { failureText } from "./model";
 import { birthHeightFor } from "./birthHeight";
 import { OnboardingModel, OnboardingText } from "./onboarding";
 import { passphraseStrength, PassphraseText } from "./passphrase";
 import { PhraseText } from "./phraseEntry";
-import { appError, FakeWorld, NEXT_WALLET, PHRASE, seeded, status, WALLET_A } from "./testWorld";
+import { appError, FakeWorld, NEXT_WALLET, PHRASE, PHRASE_24, seeded, status, WALLET_A } from "./testWorld";
 
 const WORDS = PHRASE.split(" ");
+const WORDS_24 = PHRASE_24.split(" ");
 
 function make(world: FakeWorld, network: "mainnet" | "testnet" | "regtest" = "testnet") {
   return new OnboardingModel(world, network, { random: seeded(42n), now: () => new Date(world.clock) });
@@ -24,30 +26,28 @@ function unlockedWorld(): FakeWorld {
 }
 
 /** Picks the right chips for the whole challenge. */
-async function solve(model: OnboardingModel) {
+async function solve(model: OnboardingModel, words: readonly string[] = WORDS) {
   for (const position of model.verifyChallenge.slice(model.verifiedCount)) {
-    const chip = model.verifyChips.find((c) => c.word === WORDS[position] && !c.used)!;
+    const chip = model.verifyChips.find((c) => c.word === words[position] && !c.used)!;
     await model.select(chip.id);
   }
 }
 
 describe("hardware onboarding", () => {
-  it("drops the pending import if rechecking returns another account", async () => {
+  it("does not import a wallet when the device rejects the address", async () => {
     const device = {
-      trezorAccount: vi.fn().mockResolvedValueOnce({ xpub: "first", firstAddress: "address" }).mockResolvedValueOnce({ xpub: "other", firstAddress: "address" }),
+      trezorAccount: vi.fn().mockRejectedValue({ code: "hardware", message: "", data: { kind: "hardware", reason: "mismatch" } }),
       importTrezorAccount: vi.fn(),
     };
     const model = new OnboardingModel(unlockedWorld(), "testnet", { device });
     model.startHardware();
     await model.connectHardware();
-    await model.connectHardware();
     expect(model.account).toBeNull();
     expect(model.failure).toContain("does not match");
-    await model.confirmHardware();
     expect(device.importTrezorAccount).not.toHaveBeenCalled();
   });
 
-  it("waits for address confirmation and imports only the public account", async () => {
+  it("imports the public account once the device confirms the address", async () => {
     const world = unlockedWorld();
     const device = {
       trezorAccount: vi.fn(async () => ({ xpub: "tpub", firstAddress: "address" })),
@@ -56,9 +56,6 @@ describe("hardware onboarding", () => {
     const model = new OnboardingModel(world, "testnet", { device });
     model.startHardware();
     await model.connectHardware();
-    expect(model.account?.firstAddress).toBe("address");
-    expect(device.importTrezorAccount).not.toHaveBeenCalled();
-    await model.confirmHardware();
     expect(device.importTrezorAccount).toHaveBeenCalledWith("tpub");
     expect(model.walletId).toBe(NEXT_WALLET);
     expect(model.step).toBe("done");
@@ -95,11 +92,119 @@ describe("onboarding view model: create", () => {
   it("IOS002_offers12And24Words", async () => {
     const world = unlockedWorld();
     const model = make(world);
-    model.setWordCount(15);
+    await model.setWordCount(15);
     expect(model.wordCount).toBe(12);
-    model.setWordCount(24);
+    await model.setWordCount(24);
     await model.startCreate();
     expect(world.generateCalls).toEqual([24]);
+    expect(model.phraseWords).toEqual(WORDS_24);
+  });
+
+  it("regenerates the phrase when wordCount changes on showPhrase and drops the previous check", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startCreate();
+    expect(model.step).toBe("showPhrase");
+    expect(model.phraseWords).toEqual(WORDS);
+    const initialGen = model.phraseGeneration;
+    const initialTickets = [...world.phraseTickets.keys()];
+    expect(initialTickets).toHaveLength(1);
+
+    // Same size is a no-op.
+    await model.setWordCount(12);
+    expect(world.generateCalls).toEqual([12]);
+    expect(model.phraseGeneration).toBe(initialGen);
+
+    // Switching to 24 words regenerates, drops the old check ticket, and keeps the BIP39 passphrase.
+    model.setBip39Passphrase("25th word");
+    await model.setWordCount(24);
+    expect(model.step).toBe("showPhrase");
+    expect(model.wordCount).toBe(24);
+    expect(model.phraseWords).toEqual(WORDS_24);
+    expect(model.phraseGeneration).toBe(initialGen + 1);
+    expect(world.generateCalls).toEqual([12, 24]);
+    expect(world.phraseTickets.has(initialTickets[0])).toBe(false);
+    expect(world.phraseTickets.size).toBe(1);
+    expect(model.bip39Passphrase).toBe("25th word");
+
+    // Switching back to 12 words regenerates again.
+    await model.setWordCount(12);
+    expect(model.wordCount).toBe(12);
+    expect(model.phraseWords).toEqual(WORDS);
+    expect(model.phraseGeneration).toBe(initialGen + 2);
+    expect(world.generateCalls).toEqual([12, 24, 12]);
+
+    // Switching to 24 words and completing verifies and imports the 24-word phrase.
+    await model.setWordCount(24);
+    model.confirmWrittenDown();
+    await solve(model, WORDS_24);
+    expect(model.step).toBe("done");
+    expect(world.imports).toEqual([
+      { mnemonic: PHRASE_24, bip39Passphrase: "25th word", options: { name: null, birthHeight: null, coreCompat: false, lookahead: null } },
+    ]);
+    // Completing resets wordCount to the 12-word default for the next wallet.
+    expect(model.wordCount).toBe(12);
+  });
+
+  it("keeps the existing phrase and vault choice when regeneration fails on showPhrase", async () => {
+    const world = new FakeWorld();
+    const model = make(world);
+    await model.startCreate();
+    await model.submitPassphrase("vault pass", "vault pass");
+    expect(model.step).toBe("showPhrase");
+    const gen = model.phraseGeneration;
+    world.generateErrors = [appError("io")];
+    await model.setWordCount(24);
+    expect(model.step).toBe("showPhrase");
+    expect(model.wordCount).toBe(12);
+    expect(model.phraseWords).toEqual(WORDS);
+    expect(model.phraseGeneration).toBe(gen);
+    expect(model.wordCountError).toBeTruthy();
+    expect(model.failure).toBeNull();
+    expect(model.keepsVaultChoice).toBe(true);
+    // Proceeding with the existing phrase clears the error and finishes normally.
+    model.confirmWrittenDown();
+    expect(model.wordCountError).toBeNull();
+    await solve(model);
+    expect(model.step).toBe("done");
+    expect(world.imports[0].mnemonic).toBe(PHRASE);
+  });
+
+  it("clears a failed import's error on Back to showPhrase and ignores off-step setWordCount", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startCreate();
+    model.confirmWrittenDown();
+    // Changing wordCount off showPhrase during an active create flow does nothing.
+    await model.setWordCount(24);
+    expect(model.wordCount).toBe(12);
+    expect(world.generateCalls).toEqual([12]);
+    world.importErrors = [appError("io")];
+    await solve(model);
+    expect(model.step).toBe("failed");
+    expect(model.failure).toBeTruthy();
+    model.back();
+    expect(model.step).toBe("showPhrase");
+    expect(model.failure).toBeNull();
+    expect(model.wordCountError).toBeNull();
+  });
+
+  it("stays on showPhrase when regenerating on a phone, and cancel resets wordCount to 12", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    model.phone = true;
+    await model.startCreate();
+    expect(model.step).toBe("backupOffer");
+    // Changing wordCount on backupOffer (mid-create) does nothing.
+    await model.setWordCount(24);
+    expect(model.wordCount).toBe(12);
+    model.backUpNow();
+    expect(model.step).toBe("showPhrase");
+    await model.setWordCount(24);
+    expect(model.step).toBe("showPhrase");
+    expect(model.phraseWords).toEqual(WORDS_24);
+    model.cancel();
+    expect(model.wordCount).toBe(12);
   });
 
   it("IOS006_theWordsAreOnScreenOnlyOnThePhraseStep", async () => {
@@ -199,6 +304,8 @@ describe("onboarding view model: create", () => {
       // H-5: a new wallet lets the engine start at its tip.
       { mnemonic: PHRASE, bip39Passphrase: null, options: { name: null, birthHeight: null, coreCompat: false, lookahead: null } },
     ]);
+    // A wallet made here holds nothing in Shielded or Platform: Home counts them as zero at once.
+    expect(world.homePools).toEqual([{ walletId: NEXT_WALLET, pools: { shielded: 0, platform: 0 } }]);
   });
 
   it("createAddsTheOptionalBIP39PassphraseThroughRestoresImport", async () => {
@@ -702,6 +809,8 @@ describe("onboarding view model: restore", () => {
     expect(world.creates).toEqual(["vault pass"]);
     expect(world.imports[0].mnemonic).toBe(PHRASE);
     expect(model.step).toBe("done");
+    // A restored wallet may hold Shielded or Platform money: Home reads them, nothing is kept for it.
+    expect(world.homePools).toEqual([]);
   });
 
   it("QT105_birthDateBecomesAConservativeHeight", async () => {
@@ -850,9 +959,12 @@ describe("onboarding view model: restore", () => {
 });
 
 describe("failureText: Close Wallet and the network close (DEC-1046)", () => {
-  it("names an unresolved shielded payment, and shows a wallet still opening in the engine's words", () => {
+  it("names an unresolved shielded payment, and gives the same retry advice for structured and legacy wallet-opening errors", () => {
     expect(failureText(appError("shielded_spend_unresolved"))).toBe("DashPay Desktop doesn't know yet whether a Shielded payment from this wallet went through, so closing the wallet now would lose track of it. This usually clears on its own once the payment is confirmed. You can still quit DashPay Desktop.");
-    expect(failureText({ code: "wallet", message: "a wallet is still opening; close the network once it is open", data: null })).toBe("A wallet is still opening; close the network once it is open.");
+    const opening = "A wallet is still opening. Try again once it opens.";
+    expect(failureText({ code: "wallet", message: "busy", data: { kind: "networkCloseRefused", reason: "walletOpening" } })).toBe(opening);
+    expect(failureText({ code: "wallet", message: "a wallet is still opening; close the network once it is open", data: null })).toBe(opening);
+    expect(failureText({ code: "wallet", message: "still opening", data: { kind: "networkCloseRefused", reason: "transferPreparing" } })).toBe("Something went wrong (wallet).");
     // Any other `wallet` failure stays generic: the code is shared.
     expect(failureText({ code: "wallet", message: "disk full", data: null })).toBe("Something went wrong (wallet).");
   });
@@ -885,5 +997,60 @@ describe("the one-screen restore (a phone's and, since main's, a computer's)", (
     await model.finishRestore();
     expect(steps).not.toContain("restoreOptions");
     expect(model.step).toBe("done");
+  });
+});
+
+// Issue 2398: only a wallet made by Create skips the DashPay lookup during its first sync. A wallet
+// id comes from the seed, so a restore of the same phrase gets the id a Create marked: the restore
+// drops the mark and looks its identity up, never offering Join meanwhile.
+describe("onboarding: the created-here mark", () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("Create marks the new wallet; a Restore of the same phrase does not", async () => {
+    const world = unlockedWorld();
+    const create = make(world);
+    await create.startCreate();
+    create.confirmWrittenDown();
+    await solve(create);
+    expect(create.walletId).toBe(NEXT_WALLET);
+    expect(isCreatedWallet(NEXT_WALLET)).toBe(true);
+    const restore = make(world);
+    await restore.startRestore();
+    await restore.updateRestoreText(PHRASE);
+    await restore.finishRestore();
+    expect(restore.walletId).toBe(NEXT_WALLET);
+    expect(isCreatedWallet(NEXT_WALLET)).toBe(false);
+  });
+
+  it("a phrase restore of a marked id drops the mark and never offers Join on a failed lookup", async () => {
+    noteCreatedWallet(NEXT_WALLET);
+    const model = make(unlockedWorld());
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    await model.finishRestore();
+    expect(model.walletId).toBe(NEXT_WALLET);
+    expect(isCreatedWallet(NEXT_WALLET)).toBe(false);
+    for (const startup of ["discoveryFailed", "starting", "noIdentity"] as const) {
+      expect(effectiveDashPayStatus(NEXT_WALLET, { kind: "startupIncomplete", startup }, { caughtUp: true })).toEqual({ kind: "startupIncomplete", startup });
+    }
+  });
+
+  it("a hardware import of a marked id drops the mark", async () => {
+    noteCreatedWallet(NEXT_WALLET);
+    const device = { trezorAccount: vi.fn(async () => ({ xpub: "tpub", firstAddress: "address" })), importTrezorAccount: vi.fn(async () => NEXT_WALLET) };
+    const model = new OnboardingModel(unlockedWorld(), "testnet", { device });
+    model.startHardware();
+    await model.connectHardware();
+    expect(model.walletId).toBe(NEXT_WALLET);
+    expect(isCreatedWallet(NEXT_WALLET)).toBe(false);
   });
 });

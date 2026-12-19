@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlatformAddressBalance, PlatformAddressRow, ShieldedSpendOutcome, TopUpFromPlatformOutcome, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
-import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
+import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, PRESETS, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
 import { fromPlatformErrorText } from "./topupSource";
 import { outsideShieldedSpend, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
 
@@ -46,7 +46,7 @@ function setup(lock = { encrypted: false }) {
       calls.push(`fromPlatform ${identity} ${JSON.stringify(amount)} fee ${feeInput?.address}:${feeInput?.credits} ${grant}`);
       return { id: "ti-1", credits: amount.kind === "all" ? "9" : amount.credits, feeCredits: "1000000", state: "done", mayLand: false, balance: "10" };
     }),
-    unshieldToPlatformQuote: vi.fn(async () => ({ credits: "9004000000", feeCredits: "500000", totalCredits: "9004500000", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "9004500000" } })),
+    unshieldToPlatformQuote: vi.fn(async () => ({ credits: "9004000000", feeCredits: "500000", totalCredits: "9004500000", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "9004500000" }, transitions: 1 })),
     unshieldToPlatform: vi.fn(async (_walletId: string, _credits: string, _to: string | null, grant: string): Promise<ShieldedSpendOutcome> => {
       calls.push(`unshield ${grant}`);
       return unshieldOutcome;
@@ -70,6 +70,26 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
     expect(minTopUp({ topUpMinDuffs: 2_000_000 })).toBe(2_000_000);
     expect(topUpCredits(5_000_000, { creditsPerDuff: 1000, topUpFee: "50000000" })).toBe(4_950_000_000n);
     expect(topUpCredits(10, { creditsPerDuff: 1000, topUpFee: "50000000" })).toBe(0n);
+  });
+
+  it("the choice before Other amount outlives Confirm, and a fresh top-up starts from the first preset", () => {
+    const { flow } = setup();
+    flow.begin("A");
+    flow.choose({ kind: "preset", duffs: PRESETS[1] });
+    flow.choose({ kind: "other", text: "" });
+    flow.choose({ kind: "other", text: "0.5" });
+    flow.next(50_000_000);
+    flow.back();
+    expect(flow.beforeOther).toEqual({ kind: "preset", duffs: PRESETS[1] });
+    flow.chooseSource("platform");
+    flow.choose({ kind: "max" });
+    flow.choose({ kind: "other", text: "" });
+    expect(flow.beforeOther).toEqual({ kind: "max" });
+    flow.chooseSource("core");
+    expect(flow.beforeOther).toEqual({ kind: "preset", duffs: PRESETS[0] });
+    flow.close();
+    flow.begin("A");
+    expect(flow.beforeOther).toEqual({ kind: "preset", duffs: PRESETS[0] });
   });
 
   it("T1 → T2 → T3 → T4: pays under the quote's platformOp grant; one call at a time (D14)", async () => {

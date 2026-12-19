@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
@@ -15,19 +15,20 @@ async function noSideways(page: Page) {
 /** The test ids of the rows the hub shows, in order. */
 const hubRows = (page: Page) => page.getByTestId("page-more").locator('[data-testid^="more-"]:is(button)').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
 
-test("the hub: Join first, the everyday group with CoinJoin, the wallet, Advanced a row; Swap on testnet too; nothing twice", async ({ page }) => {
+test("the hub: Join first, the everyday group with Spend & buy and CoinJoin, the wallet, then Tools (Advanced would hold it alone); nothing twice", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page);
   await tab(page, "more");
   // Opened this soon after the start, the hub may draw once its chunk is in.
   await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
   const rows = await hubRows(page);
-  expect(rows.slice(0, 8)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-swap", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
-  expect(rows.at(-1)).toBe("more-advanced");
+  expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
+  // Advanced would hold Tools alone here: Tools is on the hub (audit C-39).
+  expect(rows.at(-1)).toBe("more-tools");
+  await expect(page.getByTestId("more-advanced")).toHaveCount(0);
   expect(new Set(rows).size).toBe(rows.length);
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
   await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
-  await expect(page.getByTestId("more-swap")).toHaveText("Swap");
   await expect(page.getByTestId("more-tools-psbt")).toHaveCount(0);
   // Every row is a phone's press.
   for (const id of rows) {
@@ -48,8 +49,17 @@ test("the profile card never offers Join while DashPay is still starting, nor fo
   }
 });
 
+/** Show masternodes On, so Advanced holds Masternodes and Tools. */
+async function masternodesOn(page: Page) {
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-show-masternodes-row").tap();
+  await page.getByTestId("settings-show-masternodes-on").tap();
+  await page.getByTestId("compact-back").tap();
+}
+
 test("Advanced is a list pushed over the hub: nothing moves under the row, Back and Tools come back to it", async ({ page }) => {
   await openPhone(page);
+  await masternodesOn(page);
   await tab(page, "more");
   await settle(page);
   const before = (await page.getByTestId("more-advanced").boundingBox())!;
@@ -86,9 +96,10 @@ test("Masternodes shown without one of the wallet's own stays under Advanced", a
   await expect(page.getByTestId("more-masternodes")).toBeVisible();
 });
 
-test("Swap is on the hub on mainnet and on testnet, where its page is a preview that never swaps", async ({ page }) => {
+test("Swap is in Spend & buy on mainnet and on testnet, where its page is a preview that never swaps", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
   await tab(page, "more");
+  await page.getByTestId("more-explore").tap();
   await expect(page.getByTestId("more-swap")).toHaveText("Swap");
   await openPhone(page);
   await tab(page, "more");
@@ -155,7 +166,7 @@ test("the top bar: nothing for one wallet without DashPay, the profile once join
   const box = (await profile.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   await profile.tap();
-  await expect(page.getByTestId("compact-title")).toHaveText("My Profile");
+  await expect(page.getByTestId("compact-title")).toHaveText("My profile");
 
   await openPhone(page, "two-wallets");
   const picker = (await page.getByTestId("toolbar-wallet-picker").boundingBox())!;
@@ -185,7 +196,7 @@ test("General: each choice is a row with its value that opens a sheet, and the p
   await expect(row).toContainText("Dark");
   const language = page.getByTestId("settings-language-row");
   await expect(language).toContainText("System (English)");
-  // General keeps how amounts look; Show Masternodes is in Advanced.
+  // General keeps the look and the language; Show Masternodes is in Advanced.
   await expect(page.getByTestId("settings-show-masternodes-row")).toHaveCount(0);
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-advanced");

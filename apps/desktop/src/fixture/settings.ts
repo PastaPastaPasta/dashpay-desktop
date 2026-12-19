@@ -7,14 +7,15 @@
 // backup's crypto (the passphrase that wrapped it is kept in the clear), and the leases of a
 // closed or removed wallet, which the engine revokes.
 
-import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
+import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, FilePurpose, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { defaultAutoLockSecs } from "../settings/autoLock";
 import { noIdentity } from "./dashpay";
+import { fixtureTrezorAddress, type FixtureTrezor } from "./trezor";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
-import { BASE58, FIXTURE_NOW, makeIds, prng, secs } from "./wallet";
+import { BASE58, FIXTURE_NOW, secs } from "./wallet";
 
 /** dw-app's `settings.rs` defaults and bounds (a computer's; a phone's Auto-Lock is fixture/phone.ts's). */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
@@ -42,9 +43,24 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   // scenario's sidebar stays as it was, and e2e/cardsrelay.spec.ts turns it on.
   cardsrelayGiftCardsNetworks: [],
   walletConnectNetworks: [],
+  experimentalOverrides: {},
   homeShortcuts: {},
 };
 const MAX_AUTO_LOCK_SECS = 86_400;
+const overridesOk = (map: Record<string, Record<string, boolean> | undefined> | undefined) => {
+  if (!map) return true;
+  const entries = Object.entries(map);
+  return (
+    entries.length <= 32 &&
+    entries.every(
+      ([net, features]) =>
+        /^[a-z0-9](?:[a-z0-9-]{0,70}[a-z0-9])?$/.test(net) &&
+        features !== undefined &&
+        Object.keys(features).length <= 64 &&
+        Object.keys(features).every((k) => /^[A-Za-z0-9]{1,64}$/.test(k)),
+    )
+  );
+};
 /** dw-app `settings.rs`: at most 8 shortcuts for each of at most 256 wallets, ids of 1–64 letters or digits. */
 const shortcutsOk = (map: Record<string, string[]>) =>
   Object.keys(map).length <= 256 &&
@@ -100,6 +116,8 @@ export interface FixtureFile {
 
 export interface SettingsWorld {
   trezorPairedAt?: number;
+  /** A Model One that asks the computer for its PIN or passphrase (trezor.ts). */
+  trezor?: FixtureTrezor;
   /** `open_backup_directory` calls the fixture took (it opens nothing). */
   foldersOpened?: number;
   /** No automatic backup has created the backup folder yet (a pruned last backup leaves it). */
@@ -251,6 +269,8 @@ function fakeKey(prefix: string, seed: string): string {
   );
 }
 
+export const fixtureTrezorXpub = () => fakeKey("tpub", "device");
+
 export interface SettingsDeps {
   wallet(w: World, walletId: string): FixtureWallet;
   /** An unused grant of the wallet, of one of `kinds`, its key usable. */
@@ -268,12 +288,12 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     if (w.lock.state === "unlockedMixingOnly") throw fail("vault.mixing_only", "vault unlocked for mixing only");
   };
   /** Registers a wallet an import or a restore made, its secrets in the vault. */
-  const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null) => {
+  const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null, trezor = false) => {
     const { world } = ctx;
     if (world.wallets.some((x) => x.summary.walletId === walletId)) throw fail("wallet_already_exists", "wallet already exists");
     const w = emptyWallet(walletId, name ?? `Wallet ${world.wallets.length + 1}`, name);
     if (phrase === null) {
-      w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
+      w.summary = { ...w.summary, watchOnly: true, trezor, hasMnemonic: false };
       const account = noIdentity();
       account.status = { kind: "noIdentity", reason: "watchOnly" };
       account.startup = { ...account.startup, startup: "notRun", readOnly: true, finishedAt: null };
@@ -285,6 +305,28 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     world.wallets.push(w);
     ctx.emit({ kind: "walletCreated", network: network(world), walletId });
     return walletId;
+  };
+  const unchosenPathError = () => fail("invalid_argument", "path must be chosen through the file dialog");
+  const isChosen = (w: World, path: string, allowed: readonly FilePurpose[]) =>
+    w.tools.files.chosen.some((c) => c.path === path && allowed.includes(c.purpose));
+  const recordListedBackup = (w: World, path: string) => {
+    if (!w.tools.files.listedBackups.includes(path)) w.tools.files.listedBackups.push(path);
+  };
+  const requireChosenOrListedBackup = (w: World, path: string) => {
+    if (!path) throw unchosenPathError();
+    if (isChosen(w, path, ["walletFile", "walletBackup"])) return;
+    if (w.tools.files.listedBackups.includes(path) && w.settings.files[path] && path.startsWith(`${FIXTURE_BACKUP_DIR}/`)) {
+      const name = path.slice(FIXTURE_BACKUP_DIR.length + 1);
+      try {
+        if (backupDestination(name) === path) return;
+      } catch {
+        // Fall through to refusal.
+      }
+    }
+    throw unchosenPathError();
+  };
+  const requireChosenWalletFile = (w: World, path: string) => {
+    if (!path || !isChosen(w, path, ["walletFile"])) throw unchosenPathError();
   };
   const file = (w: World, path: string, code: AppError["code"]) => {
     const f = w.settings.files[path];
@@ -308,8 +350,12 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (settings.autoLockSecs !== null && (settings.autoLockSecs < 1 || settings.autoLockSecs > MAX_AUTO_LOCK_SECS))
         throw fail("invalid_argument", "auto lock must be 1 s to 24 hours");
       if (settings.language !== null && !isLanguageTag(settings.language)) throw fail("invalid_argument", "language must be a BCP 47 tag");
+      if (!overridesOk(settings.experimentalOverrides)) throw fail("invalid_argument", "experimental overrides must use valid network and feature keys");
       if (!shortcutsOk(settings.homeShortcuts)) throw fail("invalid_argument", "home shortcuts must be at most 8 known ids per wallet");
-      world.settings.ui = { ...settings };
+      world.settings.ui = {
+        ...settings,
+        walletConnectNetworks: settings.walletConnectNetworks.filter((n) => n === "mainnet" || n === "testnet"),
+      };
       return world.settings.ui;
     },
 
@@ -325,6 +371,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
           loaded,
           loadOnStartup: !world.settings.notAtStartup.includes(s.walletId),
           watchOnly: s.watchOnly,
+          trezor: s.trezor,
         };
       }),
     load_wallet: ({ walletId }, ctx) => {
@@ -394,14 +441,20 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     trezor_account: (_, { world }) => {
       world.settings.trezorPairedAt = Date.now();
-      return { xpub: fakeKey("tpub", "device"), firstAddress: makeIds(prng(444)).address() };
+      return { xpub: fixtureTrezorXpub(), firstAddress: fixtureTrezorAddress() };
     },
     import_trezor_account: ({ xpub }, ctx) => {
       const paired = ctx.world.settings.trezorPairedAt;
       delete ctx.world.settings.trezorPairedAt;
       if (paired === undefined || Date.now() - paired >= 600_000) throw fail("hardware", "pairing expired", { kind: "hardware", reason: "pairingExpired" });
-      if (xpub !== fakeKey("tpub", "device")) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
-      return register(ctx, walletIdOf(`xpub ${xpub}`), null, null);
+      if (xpub !== fixtureTrezorXpub()) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+      const id = walletIdOf(`xpub ${xpub}`);
+      const existing = ctx.world.wallets.find((w) => w.summary.walletId === id);
+      if (existing?.summary.watchOnly && !ctx.world.settings.closed.includes(id)) {
+        existing.summary.trezor = true;
+        return id;
+      }
+      return register(ctx, id, null, null, true);
     },
     import_watch_only: ({ xpub, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
@@ -433,11 +486,13 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (world.settings.files[destPath]) throw fail("backup.destination_unwritable", `${destPath} exists`);
       const createdAt = secs(FIXTURE_NOW);
       world.settings.files[destPath] = backupFile([{ walletId, name: w.summary.name, phrase: world.phrases[walletId] ?? null }], passphrase, createdAt, false);
+      recordListedBackup(world, destPath);
       return { path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false, shared: sharedAnswer(world) };
     },
     restore_backup: ({ path, passphrase }, ctx) => {
       const { world } = ctx;
       if (world.restored) throw restoreOnly();
+      requireChosenOrListedBackup(world, path);
       const f = file(world, path, "io");
       if (f.info.kind !== "dwBackup" || !f.wallets) throw fail("backup.corrupt", "not a backup");
       if (f.info.network?.dirName !== network(world)) throw fail("backup.network_mismatch", "a backup of another network");
@@ -448,8 +503,13 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (known) throw fail("backup.already_exists", "the wallet already exists", { kind: "wallet", walletId: known.walletId });
       return f.wallets.map((b) => register(ctx, b.walletId, b.name, b.phrase));
     },
-    automatic_backups: ({ walletId }, { world }) =>
-      world.settings.backups.filter((b) => b.automatic && (walletId === null || b.walletId === walletId)).toSorted((a, b) => b.createdAt - a.createdAt),
+    automatic_backups: ({ walletId }, { world }) => {
+      const listed = world.settings.backups
+        .filter((b) => b.automatic && (walletId === null || b.walletId === walletId))
+        .toSorted((a, b) => b.createdAt - a.createdAt);
+      for (const b of listed) recordListedBackup(world, b.path);
+      return listed;
+    },
     automatic_backup_failures: (_, { world }) =>
       world.settings.backupFailures.filter((f) => world.wallets.some((w) => w.summary.walletId === f.walletId)),
     backup_directory: () => FIXTURE_BACKUP_DIR,
@@ -465,21 +525,11 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       const s = world.settings;
       s.keep = keep;
       if (keep === 0) s.backupFailures = [];
-      // Deletes the oldest automatic backups of each wallet beyond `keep`.
-      const kept = new Map<string, number>();
-      s.backups = s.backups
-        .toSorted((a, b) => b.createdAt - a.createdAt)
-        .filter((b) => {
-          if (!b.automatic) return true;
-          const n = (kept.get(b.walletId) ?? 0) + 1;
-          kept.set(b.walletId, n);
-          if (n <= keep) return true;
-          delete s.files[b.path];
-          return false;
-        });
+      // Deletes nothing: the engine prunes a wallet at its next automatic backup (D47).
       return { keep, directory: FIXTURE_BACKUP_DIR };
     },
     read_backup_header: ({ path }, { world }) => {
+      requireChosenOrListedBackup(world, path);
       const f = file(world, path, "io");
       if (f.info.kind !== "dwBackup" || !f.wallets) throw fail("backup.corrupt", "not a backup");
       const header: BackupFileHeader = {
@@ -496,12 +546,14 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
 
     // Dash Core imports and exports (QT-106 to QT-109)
     inspect_wallet_file: ({ path }, { world }) => {
+      requireChosenOrListedBackup(world, path);
       const f = file(world, path, "compat.file_unreadable");
       if (f.refusal) throw fail(f.refusal, "fixture: refused on purpose");
       return f.info;
     },
     import_dump_wallet: ({ path, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
+      requireChosenWalletFile(ctx.world, path);
       const f = file(ctx.world, path, "compat.file_unreadable");
       if (f.info.kind !== "dumpWallet") throw fail("compat.unsupported_format", "not a dumpwallet file");
       if (f.info.network && f.info.network.dirName !== network(ctx.world))
@@ -511,6 +563,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     import_wallet_dat: ({ path, walletPassphrase, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
+      requireChosenWalletFile(ctx.world, path);
       const f = file(ctx.world, path, "compat.file_unreadable");
       if (f.info.kind !== "walletDatSqlite" && f.info.kind !== "walletDatBdb") throw fail("compat.unsupported_format", "not a wallet.dat");
       if (f.refusal) throw fail(f.refusal, "fixture: refused on purpose");

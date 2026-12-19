@@ -251,7 +251,7 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
     <Sheet title={title} width="small" testId={`${testId}-sheet`} onClose={onClose}>
       <div className="date-sheet">
         <div className="date-sheet-head">
-          <button type="button" className="date-sheet-step" data-testid={`${testId}-prev`} aria-label={t(`components.datePicker.prev.${view}`)} disabled={!canPage(-1)} onClick={() => page(-1)}>
+          <button type="button" className="date-sheet-step" data-testid={`${testId}-prev`} data-enter-repeats aria-label={t(`components.datePicker.prev.${view}`)} disabled={!canPage(-1)} onClick={() => page(-1)}>
             <VectorIcon name="back" size={20} />
           </button>
           <button
@@ -267,7 +267,7 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
             <span aria-live="polite">{heading}</span>
             <DropdownChevron />
           </button>
-          <button type="button" className="date-sheet-step is-next" data-testid={`${testId}-next`} aria-label={t(`components.datePicker.next.${view}`)} disabled={!canPage(1)} onClick={() => page(1)}>
+          <button type="button" className="date-sheet-step is-next" data-testid={`${testId}-next`} data-enter-repeats aria-label={t(`components.datePicker.next.${view}`)} disabled={!canPage(1)} onClick={() => page(1)}>
             <VectorIcon name="back" size={20} />
           </button>
         </div>

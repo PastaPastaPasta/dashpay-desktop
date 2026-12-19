@@ -4,11 +4,11 @@
 // Options (D8).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../api/generated/types";
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
-import { DEFAULT_PREFS } from "../../app/ui";
+import { DEFAULT_PREFS, useUi } from "../../app/ui";
 import { governanceTurnedOff, useGovernanceSwitch, useTurnOnGovernance } from "../../governance/queries";
 import { DashButton } from "../../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../../components/networkPicker";
@@ -25,10 +25,11 @@ import { SettingsDashPayCard } from "../dashpay/MyProfile";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
-import { walletConnectPlatformSupported } from "../../walletconnect/model";
+import { walletConnectNetworkSupported, walletConnectPlatformSupported } from "../../walletconnect/model";
+import { invalidateExperimentalQueries, MainnetEnableSheet } from "./Experimental";
 import { device } from "../../app/device";
 import { ActionOnPhone, ChoiceOnPhone, RegularOnly, SwitchRow, type Choice } from "../../components/adaptive";
-import { useCompact } from "../../app/layout";
+import { layoutClass, useCompact } from "../../app/layout";
 import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
@@ -42,9 +43,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
   const t = useT();
   const launch = useLaunch();
   const { prefs, save, problem } = useSavePrefs();
-  // Decimal places count in the chosen unit, at most its own decimals; a unit with one choice or
-  // none (μDASH, duffs) has no row.
-  const places = DECIMAL_PLACES.filter((n) => n <= unitDecimals(UNIT_OF[prefs.unit]));
   const id = useId();
   return (
     <>
@@ -84,66 +82,10 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             <Hint>{t(launch.theme === "dark" ? "settings.general.themeForced.dark" : "settings.general.themeForced.light")}</Hint>
           </RegularOnly>
         )}
-        <ChoiceOnPhone
-          title={t("settings.general.unit")}
-          choices={UNIT_CHOICES.map((u) => ({ value: u.unit, label: u.label, testId: `settings-unit-${u.unit}` }))}
-          current={prefs.unit}
-          onPick={(unit) => void save({ unit })}
-          icon="coins"
-          testId="settings-unit-row"
-        >
-        <div className="settings-row">
-          <span className="settings-row-title" id={`${id}-unit`}>
-            {t("settings.general.unit")}
-          </span>
-          <div className="segmented" role="group" aria-labelledby={`${id}-unit`}>
-            {UNIT_CHOICES.map((u) => (
-              <button
-                key={u.unit}
-                type="button"
-                className="segment"
-                data-testid={`settings-unit-${u.unit}`}
-                aria-pressed={prefs.unit === u.unit}
-                onClick={() => void save({ unit: u.unit })}
-              >
-                {u.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        </ChoiceOnPhone>
-        {places.length > 1 && (
-          <ChoiceOnPhone
-            title={t("settings.general.decimals")}
-            choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
-            current={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1])}
-            onPick={(decimalDigits) => void save({ decimalDigits })}
-            icon="decimals"
-            tone="gray"
-            testId="settings-decimals-row"
-          >
-            <div className="settings-row">
-              <span className="settings-row-title" id={`${id}-decimals`}>
-                {t("settings.general.decimals")}
-              </span>
-              <div className="segmented" role="group" aria-labelledby={`${id}-decimals`}>
-                {places.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className="segment"
-                    data-testid={`settings-decimals-${n}`}
-                    aria-pressed={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1]) === n}
-                    onClick={() => void save({ decimalDigits: n })}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </ChoiceOnPhone>
-        )}
-        {/* A phone's General keeps how amounts look; the rest is in Settings ▸ Advanced. */}
+        <RegularOnly>
+          <AmountRows prefs={prefs} save={save} />
+        </RegularOnly>
+        {/* A phone's General keeps the look and the language; the rest is in Settings ▸ Advanced. */}
         <RegularOnly>
           <SubtractFeeRow prefs={prefs} save={save} />
         </RegularOnly>
@@ -152,10 +94,89 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           <ShowMasternodesRow choice={prefs.masternodesItem} save={save} network={network.dirName} />
         </RegularOnly>
       </SettingsCard>
-      <LocalCurrencyCard />
+      {/* A phone opens Local currency from the Settings hub, a page of its own. */}
       <RegularOnly>
+        <LocalCurrencyCard />
         <GeneralMore network={network} prefs={prefs} save={save} problem={problem} />
       </RegularOnly>
+    </>
+  );
+}
+
+/** How amounts look, their unit and decimal places: General's in a window; on a phone, the first card
+ * of Settings ▸ Advanced ("Amounts"), kept out of the phone's General. The same settings either way. */
+function AmountRows({ prefs, save }: { prefs: UiSettings; save: (patch: Partial<UiSettings>) => Promise<boolean> }) {
+  const t = useT();
+  // Decimal places count in the chosen unit, at most its own decimals. A unit with one choice or none
+  // (μDASH, duffs) has no row in a window; a phone keeps the row, disabled (below).
+  const places = DECIMAL_PLACES.filter((n) => n <= unitDecimals(UNIT_OF[prefs.unit]));
+  const compact = useCompact();
+  const id = useId();
+  return (
+    <>
+      <ChoiceOnPhone
+        title={t("settings.general.unit")}
+        choices={UNIT_CHOICES.map((u) => ({ value: u.unit, label: u.label, testId: `settings-unit-${u.unit}` }))}
+        current={prefs.unit}
+        onPick={(unit) => void save({ unit })}
+        icon="coins"
+        testId="settings-unit-row"
+      >
+      <div className="settings-row">
+        <span className="settings-row-title" id={`${id}-unit`}>
+          {t("settings.general.unit")}
+        </span>
+        <div className="segmented" role="group" aria-labelledby={`${id}-unit`}>
+          {UNIT_CHOICES.map((u) => (
+            <button
+              key={u.unit}
+              type="button"
+              className="segment"
+              data-testid={`settings-unit-${u.unit}`}
+              aria-pressed={prefs.unit === u.unit}
+              onClick={() => void save({ unit: u.unit })}
+            >
+              {u.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      </ChoiceOnPhone>
+      {/* A phone keeps the row in its place for a unit with one choice or none, disabled with the places
+          that unit's amounts show: a unit picked moves nothing under it. A window hides it, as before. */}
+      {(places.length > 1 || compact) && (
+        <ChoiceOnPhone
+          title={t("settings.general.decimals")}
+          choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
+          current={places.length > 0 ? Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1]) : decimalPlaces(prefs.decimalDigits)}
+          disabled={places.length <= 1}
+          value={places.length <= 1 ? String(unitDecimals(UNIT_OF[prefs.unit])) : undefined}
+          onPick={(decimalDigits) => void save({ decimalDigits })}
+          icon="decimals"
+          tone="gray"
+          testId="settings-decimals-row"
+        >
+          <div className="settings-row">
+            <span className="settings-row-title" id={`${id}-decimals`}>
+              {t("settings.general.decimals")}
+            </span>
+            <div className="segmented" role="group" aria-labelledby={`${id}-decimals`}>
+              {places.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className="segment"
+                  data-testid={`settings-decimals-${n}`}
+                  aria-pressed={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1]) === n}
+                  onClick={() => void save({ decimalDigits: n })}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        </ChoiceOnPhone>
+      )}
     </>
   );
 }
@@ -175,12 +196,26 @@ function SubtractFeeRow({ prefs, save }: { prefs: UiSettings; save: (patch: Part
   );
 }
 
-/** A phone's Settings ▸ Advanced: General's wallet behaviour, gift-card sellers, network and reset,
- * kept out of the phone's General. */
+/** A phone's Amounts card, with its own save: a unit or decimal places not saved says so above its rows,
+ * as General's Display card does in a window. */
+function AmountsCard() {
+  const t = useT();
+  const { prefs, save, problem } = useSavePrefs();
+  return (
+    <SettingsCard title={t("settings.general.amounts")} testId="settings-amounts">
+      <Problem text={problem} testId="settings-not-saved" />
+      <AmountRows prefs={prefs} save={save} />
+    </SettingsCard>
+  );
+}
+
+/** A phone's Settings ▸ Advanced: how amounts look, General's wallet behaviour, gift-card sellers,
+ * network and reset, kept out of the phone's General. */
 export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
   const { prefs, save, problem } = useSavePrefs();
   return (
     <>
+      <AmountsCard />
       <WalletCard>
         <Problem text={problem} testId="settings-not-saved" />
         <SubtractFeeRow prefs={prefs} save={save} />
@@ -191,9 +226,18 @@ export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
   );
 }
 
+/** The Settings page that holds General's later cards (gift-card sellers, privacy): General in a
+ * window, Advanced on a phone. */
+export const generalMoreTab = (): "general" | "advanced" => (layoutClass() === "compact" ? "advanced" : "general");
+
 /** General's cards after Local currency: in a window under it, on a phone in Advanced. */
 function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo } & ReturnType<typeof useSavePrefs>) {
   const t = useT();
+  const [confirmingWc, setConfirmingWc] = useState(false);
+  const wcEnabled = prefs.walletConnectNetworks.includes(network.dirName);
+  useEffect(() => {
+    setConfirmingWc(false);
+  }, [network.dirName]);
   return (
     <>
       <SettingsCard title={t("giftCards.title")} testId="settings-gift-cards">
@@ -259,22 +303,51 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
       <RegularOnly>
         <WalletCard />
       </RegularOnly>
-      {walletConnectPlatformSupported() && network.kind === "testnet" && (
-        <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
-          <SwitchRow
-            icon="walletConnect"
-            tone="blue"
-            data-testid="settings-walletconnect-toggle"
-            checked={prefs.walletConnectNetworks.includes("testnet")}
-            onChange={(e) => void save({
-              walletConnectNetworks: e.target.checked
-                ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
-                : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
-            })}
-          >
-            {t("walletconnect.enable")}
-          </SwitchRow>
-        </SettingsCard>
+      {walletConnectPlatformSupported() && walletConnectNetworkSupported(network.kind) && (
+        <>
+          <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
+            {network.kind === "mainnet" && wcEnabled && (
+              <p className="settings-experimental-warning" role="status" data-testid="settings-walletconnect-mainnet-warning">
+                {t("settings.experimental.walletConnectMainnetWarning")}
+              </p>
+            )}
+            <SwitchRow
+              icon="walletConnect"
+              tone="blue"
+              data-testid="settings-walletconnect-toggle"
+              checked={wcEnabled}
+              onChange={(e) => {
+                if (network.kind === "mainnet" && e.target.checked) {
+                  setConfirmingWc(true);
+                  return;
+                }
+                void save({
+                  walletConnectNetworks: e.target.checked
+                    ? [...prefs.walletConnectNetworks.filter((name) => name !== network.dirName), network.dirName]
+                    : prefs.walletConnectNetworks.filter((name) => name !== network.dirName),
+                });
+              }}
+            >
+              {t("walletconnect.enable")}
+            </SwitchRow>
+          </SettingsCard>
+          {confirmingWc && network.kind === "mainnet" && (
+            <MainnetEnableSheet
+              featureLabel={t("walletconnect.title")}
+              riskText={t("settings.experimental.risks.walletConnect")}
+              problem={problem}
+              testId="settings-walletconnect-confirm"
+              onCancel={() => setConfirmingWc(false)}
+              onConfirm={() => {
+                void save({
+                  walletConnectNetworks: [...prefs.walletConnectNetworks.filter((name) => name !== network.dirName), network.dirName],
+                }).then((ok) => {
+                  if (ok) setConfirmingWc(false);
+                });
+              }}
+            />
+          )}
+        </>
       )}
       <DustCard />
       <PrivacyCard />
@@ -291,16 +364,21 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
   );
 }
 
-/** Reset Options (QT-141, D8): every display setting back to its default. In a window it asks
- * first; nothing is lost by it, so a phone does it at once (screen-level phone branch). */
+/** Reset Options (QT-141, D8): every display setting back to its default, after a confirmation on
+ * every platform (audit C-02). The early-release notice once acknowledged stays acknowledged. */
 function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "save" | "problem">) {
   const t = useT();
+  const compact = useCompact();
+  const client = useQueryClient();
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  // The early-release notice once acknowledged is not an option: Reset leaves it acknowledged.
+  const noticeSeen = useUi((s) => s.prefs.preReleaseNoticeDismissed);
   // A failed save keeps the sheet open with the problem.
   const reset = () =>
-    void save(DEFAULT_PREFS).then((saved) => {
+    void save({ ...DEFAULT_PREFS, preReleaseNoticeDismissed: noticeSeen }).then((saved) => {
       if (!saved) return;
+      invalidateExperimentalQueries(client);
       setResetting(false);
       setResetDone(true);
     });
@@ -308,8 +386,7 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
     <>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
         <Done text={resetDone ? OptionsText.resetDone : null} testId="settings-reset-done" />
-        <Problem text={device.info.mobile ? problem : null} testId="settings-reset-error" />
-        <ActionOnPhone variant="plainRed" data-testid="settings-reset" onClick={() => (device.info.mobile ? reset() : setResetting(true))}>
+        <ActionOnPhone variant="plainRed" data-testid="settings-reset" onClick={() => setResetting(true)}>
           {t("settings.general.resetOptions")}
         </ActionOnPhone>
       </SettingsCard>
@@ -318,10 +395,11 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
           <p className="sheet-text">{OptionsText.resetMessage}</p>
           <Problem text={problem} testId="settings-reset-error" />
           <div className="sheet-actions">
-            <DashButton variant="tintedGray" data-autofocus onClick={() => setResetting(false)}>
+            {/* Only closes: a phone's × is it. No autofocus on Reset: Enter on opening must not reset. */}
+            <DashButton variant="tintedGray" data-autofocus={!compact || undefined} data-dismiss data-testid="settings-reset-cancel" onClick={() => setResetting(false)}>
               {t("common.cancel")}
             </DashButton>
-            <DashButton variant="filledBlue" data-testid="settings-reset-confirm" onClick={reset}>
+            <DashButton variant="filledBlue" size={compact ? "large" : undefined} data-testid="settings-reset-confirm" onClick={reset}>
               {t("settings.general.reset")}
             </DashButton>
           </div>
@@ -527,7 +605,8 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
   const shipped = choice === null ? undefined : byTag(choice);
   const value = choice === null ? "" : (shipped?.tag ?? choice);
   const choices: Choice<string>[] = [
-    { value: "", label: t("settings.general.languageSystem", { language: system.name }), testId: "settings-language-system" },
+    // The phone's sheet: its option and the row's value say the same.
+    { value: "", label: t("settings.general.languageSystemShort", { language: system.name }), testId: "settings-language-system" },
     ...(choice !== null && !shipped ? [{ value: choice, label: t("settings.general.languageUnavailable", { tag: choice }) }] : []),
     ...LANGUAGES.map((l) => ({ value: l.tag, label: l.name, testId: `settings-language-${l.tag}`, lang: l.tag, dir: l.dir })),
   ];
@@ -537,7 +616,6 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
       choices={choices}
       current={value}
       onPick={(language) => void save({ language: language || null })}
-      value={choice === null ? t("settings.general.languageSystemShort", { language: system.name }) : undefined}
       searchable
       icon="globe"
       tone="green"

@@ -4,6 +4,7 @@ import type { Balances, CoinJoinStatus } from "../api/generated/types";
 import type { ListArrival } from "../components/emptyStates";
 import { compact, masked } from "./amount";
 import {
+  bandLayout,
   breakdownRows,
   coreDetails,
   corePools,
@@ -16,6 +17,7 @@ import {
   HERO_SYNC,
   heroSync,
   heroSyncLine,
+  syncMark,
   corePending,
   homeBalance,
   newHeroWatch,
@@ -25,7 +27,6 @@ import {
   POOL_ROWS,
   poolsAwaitingFigure,
   poolsUnread,
-  roomRows,
   rowFigures,
   rowsWithFigures,
   shieldedDetails,
@@ -33,6 +34,7 @@ import {
   type HeroReading,
   type HeroSync,
   type HeroWatch,
+  type Pool,
   type PoolReading,
 } from "./homeBalance";
 
@@ -191,7 +193,7 @@ describe("Home's balance", () => {
 
 describe("Home's breakdown rows", () => {
   const empty: Balances = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
-  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }, discreet = false) => breakdownRows(homeBalance(c, shielded, platform).pools, busy, discreet).map((row) => row.pool);
+  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }, discreet = false, phone = false) => breakdownRows(homeBalance(c, shielded, platform).pools, busy, discreet, phone).map((row) => row.pool);
 
   it("shows only the pools that hold funds", () => {
     expect(rows(5 * COIN, COIN / 2)).toEqual(["core", "shielded", "platform"]);
@@ -222,10 +224,25 @@ describe("Home's breakdown rows", () => {
     expect(rows("absent", "loading")).toEqual(["core", "platform"]);
   });
 
-  it("shows every pool the wallet has in discreet mode, empty or not", () => {
+  it("shows every pool the wallet has in a window's discreet mode, empty or not", () => {
     expect(rows(0, 0, {}, empty, true)).toEqual(["core", "shielded", "platform"]);
     expect(rows("absent", 0, {}, empty, true)).toEqual(["core", "platform"]);
     expect(rows("absent", "absent", {}, empty, true)).toEqual(["core"]);
+  });
+
+  it("shows a phone's hidden balances in exactly the rows it shows them in", () => {
+    const cases: [PoolReading, PoolReading, Partial<Record<"core" | "shielded" | "platform", boolean>>, Balances][] = [
+      [5 * COIN, COIN / 2, {}, { ...core, coinjoin: 0 }],
+      [0, COIN / 2, {}, { ...core, coinjoin: 0 }],
+      [0, 0, {}, empty],
+      [0, 0, {}, { ...core, coinjoin: 0 }],
+      [0, 0, { core: true }, { ...core, coinjoin: 0 }],
+      [0, 0, { platform: true }, { ...core, coinjoin: 0 }],
+      ["loading", "failed", {}, { ...core, coinjoin: 0 }],
+      ["absent", "absent", {}, empty],
+    ];
+    for (const [shielded, platform, busy, c] of cases) expect(rows(shielded, platform, busy, c, true, true)).toEqual(rows(shielded, platform, busy, c, false, true));
+    expect(rows(0, 0, {}, empty, true, true)).toEqual([]);
   });
 
   it("counts a Platform move pending in or out, or a failed activity read, as busy", () => {
@@ -567,20 +584,78 @@ describe("a phone's balance rows while balances are still read", () => {
     expect(poolsAwaitingFigure({ ...pools(1, 2), mixing: "loading" })).toEqual(["mixing"]);
   });
 
-  it("keeps room for every row still to come, Dash's own with the first, until nothing is awaited", () => {
-    // A fresh restore: only Dash has a figure, no strip; room for Dash, Shielded and Platform.
-    expect(roomRows(0, 2, 0)).toBe(3);
-    // Shielded arrives: the strip holds Dash and Shielded; the room stays three.
-    expect(roomRows(2, 1, 3)).toBe(3);
-    // Platform reads zero and gets no row: the room left for it goes.
-    expect(roomRows(2, 0, 3)).toBe(2);
-    expect(roomRows(2, 0, 0)).toBe(2);
-    // A wallet that turns out to hold one balance: no strip, no room.
-    expect(roomRows(0, 0, 3)).toBe(0);
-    // Nothing to await and no strip: no room.
-    expect(roomRows(0, 0, 0)).toBe(0);
-    // Rows that go with nothing awaited (discreet mode put away, a pool no longer busy) keep no room.
-    expect(roomRows(3, 0, 0)).toBe(3);
-    expect(roomRows(0, 0, 0)).toBe(0);
+  it("leaves a Shielded account that cannot be read out of the balances awaited", () => {
+    expect(poolsAwaitingFigure(pools("loading", 40_000_000), false)).toEqual([]);
+    expect(poolsAwaitingFigure(pools("loading", "loading"), false)).toEqual(["platform"]);
+    expect(poolsAwaitingFigure(pools("loading", "loading"), true)).toEqual(["shielded", "platform"]);
+  });
+
+  it("gives each balance its own slot in the usual order: one awaiting its first figure is room in its place, and its row appears there", () => {
+    const held = new Set<Pool>(["shielded", "platform"]);
+    const room = (pool: Pool) => ({ pool, kind: "room" });
+    const row = (pool: Pool) => ({ pool, kind: "row" });
+    // A fresh start: only Dash has a figure; Shielded and Platform are room in their own slots.
+    expect(bandLayout(["core"], held, pools("loading", "loading"), true, 0)).toEqual({ strip: [row("core"), room("shielded"), room("platform")], room: 0, slots: 3 });
+    // Platform reads first: its row appears in its own slot, under Shielded's room.
+    expect(bandLayout(["core", "platform"], held, pools("loading", 40_000_000), false, 3)).toEqual({ strip: [row("core"), room("shielded"), row("platform")], room: 0, slots: 3 });
+    // Shielded reads next: its row takes its own room; Platform stays where it was.
+    expect(bandLayout(["core", "shielded", "platform"], held, pools(125_000_000, 40_000_000), false, 3)).toEqual({ strip: [row("core"), row("shielded"), row("platform")], room: 0, slots: 3 });
+    // A read that failed keeps its slot, as a row with no figure.
+    expect(bandLayout(["core", "shielded"], held, pools(125_000_000, "failed"), false, 3).strip[2]).toEqual({ pool: "platform", kind: "failed" });
+  });
+
+  it("a held balance that reads zero is a zero row, wherever it sits, and one balance's slots stay rows", () => {
+    const held = new Set<Pool>(["shielded", "platform"]);
+    expect(bandLayout(["core", "platform"], held, pools(0, 40_000_000), false, 3).strip).toEqual([
+      { pool: "core", kind: "row" },
+      { pool: "shielded", kind: "zero" },
+      { pool: "platform", kind: "row" },
+    ]);
+    expect(bandLayout(["core", "shielded"], held, pools(125_000_000, 0), false, 3).strip.at(-1)).toEqual({ pool: "platform", kind: "zero" });
+    // One balance with a held view: Dash at zero and Platform at zero are drawn as zero rows; the band keeps its rows.
+    expect(bandLayout(["shielded"], held, { ...pools(125_000_000, 0), core: 0 }, true, 3)).toEqual({
+      strip: [{ pool: "core", kind: "zero" }, { pool: "shielded", kind: "row" }, { pool: "platform", kind: "zero" }],
+      room: 0,
+      slots: 3,
+    });
+  });
+
+  it("a balance the rows leave out keeps its own figure: a positive Dash balance is never drawn as zero", () => {
+    const held = new Set<Pool>(["shielded", "platform"]);
+    // Dash alone with nothing pending has no row of its own, but its slot shows what it holds.
+    const dashAlone = { ...pools(0, 0), core: 3_039_000_000 };
+    expect(bandLayout([], held, dashAlone, true, 0).strip).toEqual([
+      { pool: "core", kind: "figure" },
+      { pool: "shielded", kind: "zero" },
+      { pool: "platform", kind: "zero" },
+    ]);
+    // Only a reading of exactly zero is a zero row.
+    expect(bandLayout([], held, { ...dashAlone, core: 0 }, true, 0).strip[0]).toEqual({ pool: "core", kind: "zero" });
+  });
+
+  it("with nothing held, the strip is its rows, and one balance draws none and keeps no room", () => {
+    expect(bandLayout(["core", "shielded"], new Set(), pools(125_000_000, 0), false, 0)).toEqual({
+      strip: [{ pool: "core", kind: "row" }, { pool: "shielded", kind: "row" }],
+      room: 0,
+      slots: 2,
+    });
+    expect(bandLayout(["shielded"], new Set(), pools(125_000_000, 0), true, 0)).toEqual({ strip: [], room: 0, slots: 0 });
+  });
+});
+
+describe("the hidden mark after a figure that is not final", () => {
+  it("says the hero line's words when the line names something other than a sync running", () => {
+    expect(syncMark(HERO_SYNC.offline)).toBe("No connection");
+    expect(syncMark(HERO_SYNC.stopped)).toBe("Sync stopped");
+    expect(syncMark(HERO_SYNC.unreadable)).toBe("Can't check sync");
+    expect(syncMark(HERO_SYNC.notStarted)).toBe("Not synced yet");
+  });
+
+  it("says syncing while the wallet syncs, and where a row's own sync is the reason", () => {
+    expect(syncMark(HERO_SYNC.syncing)).toBe("syncing");
+    expect(syncMark(HERO_SYNC.unknownSyncing)).toBe("syncing");
+    expect(syncMark("")).toBe("syncing");
+    expect(syncMark(HERO_SYNC.stopped, true)).toBe("syncing");
+    expect(syncMark(HERO_SYNC.offline, true)).toBe("syncing");
   });
 });

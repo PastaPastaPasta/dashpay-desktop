@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { longPress, openPhone, settle } from "./phone";
+import { expect, test, type Page } from "./base";
+import { longPress, openPhone, settle, tab } from "./phone";
 
 // Home as a designer reads it: one balance draws no row that repeats the total; the day starts where
 // History's title does; the header's three controls are one size on one centre line; every card is
@@ -16,14 +16,36 @@ async function home(page: Page, scenario: string, theme: "light" | "dark" = "lig
 
 const top = (page: Page, testId: string) => page.getByTestId(testId).evaluate((el) => Math.round(el.getBoundingClientRect().top));
 
+/** Home shown again (a tab away and back): its band fits the balances it has now. */
+async function homeAgain(page: Page) {
+  await tab(page, "activity");
+  await page.getByTestId("page-activity").waitFor();
+  await tab(page, "home");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+}
+
 test("a wallet with one balance draws no row under its total, and keeps no room for one", async ({ page }) => {
   await home(page, "fiat-testnet-dash-only");
+  await homeAgain(page);
   const alone = await top(page, "shortcut-card");
   await home(page, "fiat-testnet-shielded-only");
+  await homeAgain(page);
   await expect(page.getByTestId("hero-amount")).toContainText("17.04");
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
   await expect(page.getByTestId("hero-room")).toHaveCount(0);
   expect(await top(page, "shortcut-card")).toBe(alone);
+});
+
+test("on the view that first reads them, a wallet with one balance draws no row, no skeleton and no room, and none once Home is shown again", async ({ page }) => {
+  await home(page, "fiat-testnet-shielded-only");
+  await expect(page.getByTestId("hero-amount")).toContainText("17.04");
+  await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+  await expect(page.locator(".page-overview .breakdown-room")).toHaveCount(0);
+  await expect(page.getByTestId("hero-room")).toHaveCount(0);
+  await homeAgain(page);
+  await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+  await expect(page.getByTestId("hero-room")).toHaveCount(0);
 });
 
 test("a long press on the total of a wallet with one balance opens that balance's sheet", async ({ page }) => {
@@ -79,13 +101,13 @@ test("every History row keeps its amount and its value; a receipt worth less tha
     expect(r.fiat, r.amount).not.toBeNull();
     expect(r.amount).not.toMatch(/^[+−-]?0\.00\D*$/);
   }
-  expect(rows.map((r) => r.amount)).toContainEqual(expect.stringContaining("< 0.00000001"));
-  expect(rows.find((r) => r.amount.includes("< 0.00000001"))!.fiat).toBe("< $0.01");
+  expect(rows.map((r) => r.amount)).toContainEqual(expect.stringContaining("<0.0001"));
+  expect(rows.find((r) => r.amount.includes("<0.0001"))!.fiat).toBe("\u2066< $0.01\u2069");
 });
 
 test("a move between balances is tinted like the other rows, not grey", async ({ page }) => {
   await home(page, "fiat-testnet-home-rows");
-  const move = page.locator(".page-overview .tx-row", { has: page.locator(".tx-row-title", { hasText: /^Shield$/ }) }).locator(".tx-row-icon");
+  const move = page.locator(".page-overview .tx-row").filter({ has: page.locator(".tx-row-title", { hasText: /^Shield$/ }) }).first().locator(".tx-row-icon");
   await expect(move).toHaveClass(/is-accent/);
   await expect(move).not.toHaveClass(/is-neutral/);
 });
@@ -100,4 +122,41 @@ test("the band fades into the page beside the action card instead of ending in a
   expect(m.image.match(/linear-gradient/g)?.length).toBe(2);
   expect(m.image).toMatch(/(transparent|rgba\(0, 0, 0, 0\))\)$/);
   expect(Math.round(m.bottom - m.card)).toBe(parseFloat(m.overlap));
+});
+
+/** What a History wait draws: the card, its skeleton rows' width, and whether a spinner shows. */
+const waitLook = (page: Page, testId: string) =>
+  page.getByTestId(testId).evaluate((el) => {
+    const after = getComputedStyle(el, "::after");
+    const spinner = el.querySelector(".spinner");
+    return {
+      card: getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)",
+      skeleton: after.content !== "none" && parseFloat(after.width) > 100 && parseFloat(after.height) > 100,
+      spinner: !!spinner && getComputedStyle(spinner).display !== "none",
+    };
+  });
+
+test("History being loaded is the skeleton card on Home and in Activity: never a blank card or a spinner", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34&hold=history_page");
+  await page.getByTestId("history-loading").waitFor();
+  expect(await waitLook(page, "history-loading")).toEqual({ card: true, skeleton: true, spinner: false });
+  // A hold takes a command's next call only: Activity's own read is held again.
+  await page.evaluate(() => window.__dwFixture!.hold("history_page" as never));
+  await tab(page, "activity");
+  await page.getByTestId("tx-loading").waitFor();
+  expect(await waitLook(page, "tx-loading")).toEqual({ card: true, skeleton: true, spinner: false });
+});
+
+test("Activity's failed history is the card its loading one is: the same height, so the list under it never jumps", async ({ page }) => {
+  const height = async (extra: string, testId: string) => {
+    await openPhone(page, "funded", "light", `&safeTop=47&safeBottom=34${extra}`);
+    await page.getByTestId("hero-amount").waitFor();
+    if (testId === "tx-loading") await page.evaluate(() => window.__dwFixture!.hold("history_page" as never));
+    await tab(page, "activity");
+    await page.getByTestId(testId).waitFor();
+    return page.getByTestId(testId).evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  };
+  const loading = await height("", "tx-loading");
+  const failed = await height("&fail=history_page:rpc", "tx-error");
+  expect(failed).toBe(loading);
 });

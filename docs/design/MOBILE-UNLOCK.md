@@ -41,13 +41,16 @@ wherever a passphrase is accepted.
   field, so no caret and no keyboard; a hardware keyboard types into it. The digits live in a ref,
   never in React state or the DOM, and leave the pad once, as the credential marker. A screen
   reader hears each key's digit as its name and "n of 6 entered", never the digits entered.
-- **Lock screen.** The brand, Enter PIN and the dots on hero blue; Quick Receive and Scan to pay
-  in one row above the keys; the keys on the page colour below. The biometric asks by itself once
-  per appearance; cancelled or failed, the pad is there, and its biometric key asks again. A wrong
-  PIN shakes and clears and says the tries left from the first wrong one ("Wrong PIN · 7 tries
-  left"; for the last three, what the last does: "2 tries, then you need your phrase"); before a
-  try the line says only the last three; beside a wait only the count; a wait is a countdown; after
-  the last attempt only "Restore with recovery phrase" is left.
+- **Lock screen.** One screen on hero blue, the same brand and Quick receive / Scan to pay row for
+  every kind of wallet. A PIN wallet's: Enter PIN and the dots, then a lock report when there is
+  one, then the pad's flat keys, the quick row below them; it scrolls when it is taller than the
+  phone. The biometric asks by itself once
+  per appearance, except after a lock the user asked for (below); cancelled, failed or not asked,
+  the pad is there, and its biometric key asks. A wrong
+  PIN shakes and clears and says "Wrong PIN" while more than three tries remain; for the last
+  three, what the last does instead ("2 tries, then you need your phrase", "Last try, then you need
+  your phrase"); before a try the line says only the last three; beside a wait only the count; a
+  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left.
 - **Onboarding.** Set a PIN, Confirm PIN (a mismatch says "Doesn't match" and asks the
   confirmation again), "Use Face ID?" when the phone has a biometric, then the recovery phrase as
   before; restore asks for the PIN after the phrase. The wallet is made, and its biometric turned
@@ -72,7 +75,16 @@ wherever a passphrase is accepted.
 - **Lock screen.** A device-protected wallet, or a passphrase wallet with biometric unlock on, asks
   for the phone's prompt by itself once each time the lock screen appears, and only while the app
   is on screen; after a cancel or a failure it waits for the Unlock button and says the wallet is
-  still locked. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen
+  still locked. After a lock the user asked for (More ▸ Lock wallet, the header's lock, the lock
+  shortcut or the shell's lock command) it does not ask by itself: the lock screen waits for a tap
+  on its unlock control, so a face or a finger at the phone does not open the wallet again at once.
+  It asks by itself as before at app start, after an automatic lock, and once the user has left
+  the app and come back (the shell's `presence: away`; without a shell, the page hidden other than
+  by a surface of ours). The wait ends when the wallet opens, by any path, or when a lock fails.
+  `app/lockPromptWait.ts` holds this in memory only (a restart asks); it
+  only ever holds back a prompt, and a tap asks exactly as the automatic prompt would, under the
+  same attempts and waits. A computer's Touch ID or Windows Hello never asks by itself, after any
+  lock: it is a button. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen
   lock). A passphrase wallet shows the field with Unlock right under it. Quick Receive (a receive
   address, read while locked) and Scan to pay (app/lockScan.ts: the scanned payment request waits,
   alone, for the unlock, which lands on Pay filled in) sit in the thumb zone. "For mixing only" is not on a
@@ -311,11 +323,46 @@ shared `open_slot_b`, so there is one implementation.
   asks for its passphrase from then on. An unmarked one is kept, as the only
   key to any copy of the vault, and the answer is
   `app.device_unlock_key_lost`.
+- A marked slot whose key is gone is no slot. "Add a passphrase" re-seals the
+  vault, then removes the index and deletes the key; if the index comes back
+  after a crash, or the key is invalidated while the mark is set, a device
+  slot that is the index's own, marked `superseding`, and whose key the store
+  reports exactly `Missing` or `Invalidated` resolves to none (a key state it
+  can't read is not gone). The wallet is then a passphrase wallet: the
+  status reports `protected: false`, and a typed passphrase is offered.
+- After a typed passphrase has just opened the vault (`unlock`,
+  `unlock_mixing_only`, `unlock_for`), dw-app removes such a stale index
+  (`forget_keyless_mark`). Without the change lock it first reads the device
+  index and stops unless it is marked, so an unmarked wallet's unlock never
+  waits behind another command. Then, under the change lock and only in a
+  settled session, with the vault's id known, it reads the index again and
+  goes on only if it is still marked `superseding`, its own slot is the one
+  that resolves for this vault id, and the store reports that slot's key
+  exactly `Missing` or `Invalidated`. It removes the index, written through
+  (the directory synced), and then deletes that one label. A `previous` slot
+  the index names stays in the store as an orphan that opens nothing. So does
+  the slot of such an index when a recovery onto the device lock replaces it
+  before any typed unlock: the slot no longer resolves, so the recovery
+  records no `previous`, and the old label stays in the store, opening
+  nothing.
+- On Unix-family targets (Android, iOS, and the desktop's Linux and macOS)
+  every index removal is written through (the directory synced) before the
+  keys it named are deleted, so a crash can't bring back an index that names
+  deleted keys. Windows has no device store, so no index there to remove.
+- Disclosed limit: if the app stops inside "Add a passphrase" before the vault
+  is re-sealed, and the screen lock is then removed before the app is opened
+  again, the key is invalidated while the vault still takes the device's
+  secret. The wallet then shows the passphrase screen, though no passphrase
+  opens it; wrong guesses count under the vault's throttle, and "Forgot
+  passphrase?" restores it from the recovery phrase, as the key-lost screen
+  would have. A fingerprint of the vault's salt recorded with the mark would
+  let dw-app tell this case from a re-seal that landed.
 - A label the index no longer names (a corrupt index, a create killed during
   its prompt) stays in the store as an orphan that opens nothing.
 - `device_unlock_status` reports `keyLost` only when the store says the key
-  is missing, invalidated or lost. A state it can't read leaves the prompt
-  offered, and the read reports what went wrong.
+  is missing, invalidated or lost, except for a marked slot whose key is gone,
+  which is no slot (above). A state it can't read leaves the prompt offered,
+  and the read reports what went wrong.
 - A corrupt index, or one naming a label that is not ours, is reported as
   `key lost`. A recovery onto the device lock over such an index puts its
   bytes back if the recovery doesn't happen. Disclosed limit: if the app is
@@ -375,8 +422,9 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   one (`null` before any, and always while a wallet's phrase is not backed up, when the last
   destroys nothing). The lock screen and every PIN pad say it in their status line
   (`PinStatus` in `components/PinPad.tsx`, its texts and `FEW_PIN_TRIES` in `app/pin.ts`): before a try only for the last three (`FEW_PIN_TRIES`: "2 tries,
-  then you need your phrase"); after a wrong one always (`pinWrong.attemptsLeft`: "Wrong PIN · 7
-  tries left", the last three as before a try); beside a wait only the count, on one line.
+  then you need your phrase"); after a wrong one "Wrong PIN" alone while more than three remain
+  (`pinWrong.attemptsLeft` above `FEW_PIN_TRIES`), the last three as before a try; beside a wait
+  only the count, on one line.
 - A destroyed PIN (the last attempt failed, or, on a backed-up wallet, its seal is gone) reads
   `pin: true, keyLost: true, biometricUnlock: false`: only the recovery phrase restores the wallet.
   A PIN wallet whose index can't be read reads the same. A PIN that can no longer open the wallet
@@ -386,6 +434,33 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   sets a new PIN behind the biometric prompt (see "Flows").
 - `pinSupported` (`IpcBackend`): the fixture's choice in the fixture build; in the app, a phone.
   On a computer every PIN flow answers `app.pin_unavailable`.
+- `deviceUnlockPinProbe` (`pinReason`, `pinUnknown`): whether this device can keep a new PIN, asked
+  only by a screen about to offer one: onboarding's protect step, Security's move to a PIN, and
+  Forgot's new credential for every wallet, a PIN wallet's reset included. dw-app writes and deletes
+  one throwaway device-bound item (`dw-pinstate-ff…`) exactly as a PIN's seal and record are
+  written, on the store's own probe worker (an Android executor, an iOS queue, apart from the one
+  every other store call shares), and keeps a lasting answer for the process: the item kept, or the
+  store's `unavailable` for want of secure hardware (`noHardware` on the Android emulator, whose
+  KeyMint is software), of the OS (`osTooOld`) or of a phone (`notSupported`). A PIN's items need
+  no screen lock, so a missing one is never the reason: `unavailable: noSecureLockScreen` (an
+  iPhone's locked keychain reads so) is no answer, as is any other failure: the next request offers
+  the PIN, and the one after asks again. The request answers at once: one probe is out at a time,
+  in the background, and until it answers the request says `pinUnknown` (neither "can" nor
+  "cannot"). An item a probe kept but could not delete is deleted again, on the probe's worker, by
+  later requests; it is never written again. A screen that offers a PIN waits for the probe's
+  answer, asking again each second while `pinUnknown`: onboarding's protect step for 15 s of page
+  time (its loading line), then the passphrase for good; Security for 5 s, then its page without a
+  move to a PIN (a later answer may add it; once drawn, the page stays); the reset with the
+  recovery phrase for 5 s, then a passphrase for the sheet's life. `usePinAvailable()` offers a PIN
+  only from the probe's own answer, without a reason: first run goes straight to the passphrase,
+  Security offers no move to a PIN, and the reset with the phrase sets a passphrase. A PIN wallet
+  made earlier still opens with its own items, and keeps Change PIN.
+- The status (`device_unlock_status`) never starts, waits on or queues behind the probe, and makes
+  no store call for it: the lock screen and every unlock read only the wallet's own items. It
+  reports only an answer the probe already gave (`pinReason`, else `pinUnknown`); `noHardware` and
+  `osTooOld` from it also become the status's `reason`, since the device lock's keys need the same
+  hardware: a screen lock would not help, and the step says the phone can't protect the wallet
+  with its lock.
 - A grant asked with no credential (`unencrypted`, as `GrantModel.obtainQuietly` asks) follows the
   vault's policy alone, exactly as on a passphrase wallet: nothing of a PIN outlives the call it
   was sent with.
@@ -578,23 +653,55 @@ have none.
 
 #### When the vault's secret changes: the slots that hold the old one
 
+No vault or slot is ever sealed under one of the app's own credential markers (`\0dw:device-lock`,
+`\0dw:biometric`, `\0dw:pin:…`): they are public text that stands for a prompt. `create_vault`,
+`encrypt_vault`, `change_passphrase`, `recover_with_mnemonic`, `add_passphrase` and
+`pin_to_passphrase` refuse one as the new passphrase (`invalid_argument`) as their first step,
+before any prompt, PIN attempt or old-passphrase check, so nothing is counted. The renderer
+refuses one there too, before any call. No flow sends one today.
+
 A slot holding a secret the vault no longer takes must never be read as "a credential exists,
 so refuse the typed passphrase". At the moment each change writes the vault:
 
 | Change | Old secret | Slots that hold it then | How each can't refuse the passphrase that works |
 |---|---|---|---|
 | `pin_to_passphrase` | S | the PIN slot; its biometric item; a device slot a "Set a PIN" left | device slot forgotten before the mark (abort on failure); the PIN slot marked first, so the vault's refusal of S forgets it, and with it the biometric item and any device slot; the biometric item's refusal forgets the marked PIN slot the same way |
+| `pin_to_passphrase` after a "Set a PIN" that never committed (its PIN slot marked from the device lock) | S | the PIN slot; its biometric item; the device slot it came from | S is checked against the vault before any write (a refusal forgets the marked slots, as above); the device slot goes next (abort on failure), and only then is the mark made plain: the device origin kept the last attempt's clear from falling back to that slot, and once it is gone the origin would only let that clear turn the superseded PIN slot live again. A change refused without a write clears the mark, as S still opens the vault |
 | `passphrase_to_pin` | the typed passphrase | none (a passphrase wallet keeps no device or PIN slot; slot B holds its own key, not the passphrase, and goes after) | the new PIN slot is written marked before the change, so one stopped before it reads as no PIN |
 | `change_passphrase` (typed → typed) | the typed passphrase | none (slot B as above) | — |
-| `add_passphrase` (device lock → typed) | S | the device slot | marked before the change; the vault's refusal of S forgets a marked slot |
+| `add_passphrase` (device lock → typed) | S | the device slot | marked before the change; the vault's refusal of S forgets a marked slot; once the change lands, the index goes (written through) and then the key; a marked slot whose key is gone is no slot, and the typed unlock that opens the vault removes its index |
 | `recover_with_pin`, `recover_with_device`, `recover_with_mnemonic` | the old vault's | every slot of the old vault | a new vault id: every slot is looked up by vault id, so the old vault's resolve to nothing, and they are forgotten once the new vault exists |
 | `reset_pin_with_biometric`, `device_to_pin`, `change_pin`, `set_pin_biometric` | — | — | the vault's secret does not change |
 
 On the read side, a device slot the vault refuses while nothing marks it and no PIN slot exists
 (a damaged or replaced vault file, or a change this table missed) is set aside: its index is
-renamed `device-unlock.refused.json`, its entry kept as the only key to an earlier copy of the
-vault, and the wallet asks for its passphrase, so the vault's own answer to a typed one decides.
-A device-lock wallet's lock screen has no passphrase field otherwise.
+renamed `device-unlock.refused.<label>.json` (one file a slot, so one set aside earlier stays
+deletable), its entry kept as the only key to an earlier copy of the vault, and the wallet asks
+for its passphrase, so the vault's own answer to a typed one decides. A device-lock wallet's lock
+screen has no passphrase field otherwise. When the vault file is damaged rather than changed, no
+passphrase opens it: the message also points to restoring with the recovery phrase, which the
+lock screen offers.
+
+Wipe (`destroy_vault`), every new vault and every recovery try to delete each set-aside entry, then
+its file; an earlier build's `device-unlock.refused.json` goes the same way. They carry on past a
+failure:
+
+- An entry the secure store refuses to delete stays, and so does its file, which names it. The
+  wipe, new vault or recovery itself still went through and answers success (an error would read
+  as "the vault was kept"); the refusal is logged.
+- The next new vault or recovery tries again, and so does every start on a vault (opening the
+  network): it deletes the set-aside slots recorded for another vault. A start with no vault id
+  deletes nothing, as a vault file that can't be read may be the one an entry still opens.
+- A file that can't be read is named after its label (`device-unlock.refused.<label>.json`), so
+  its entry is deleted and then the file goes. An earlier build's unreadable
+  `device-unlock.refused.json` names no label and stays.
+
+So after a wipe whose store refused, the entry outlives it until the next vault is made.
+
+The index files are written one at a time (`device_unlock::replace_file`, which every index write,
+the install mark and the phrase-backup file use, and `remove_index` share a lock): they share each
+file's temporary name, and the unmark's re-read of the PIN index and its rename are one step for
+every other writer.
 
 ## Lifecycle
 
@@ -701,9 +808,10 @@ Two limits are disclosed:
   `app.device_unlock_unavailable`; one it would not (`noHardware`, `osTooOld`,
   `notSupported`) is `app.device_unlock_unsupported`, which says to choose a
   passphrase.
-- `availability` can't tell a key outside secure hardware before one is made,
-  so such a phone offers its lock and then refuses at `put` with `noHardware`
-  (logged with the level it saw). Nothing is stored and no vault is written.
+- `availability` can't tell a key outside secure hardware before one is made;
+  the PIN probe makes one (`deviceUnlockPinProbe`, above), so such a phone
+  offers neither a PIN nor its lock. A `put` refused with `noHardware` anyway
+  (logged with the level it saw) stores nothing and writes no vault.
 - The emulator's KeyMint is software, so the rule above refuses every key
   there. For testing only, a debuggable build on the emulator accepts a
   software key when `debug.dw.secure_store.software` is `1`

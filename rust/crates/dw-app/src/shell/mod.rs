@@ -31,6 +31,8 @@ pub mod notices;
 #[cfg(desktop)]
 pub mod quit;
 pub mod sleep;
+#[cfg(any(target_os = "ios", all(test, unix)))]
+pub mod stdio;
 #[cfg(desktop)]
 pub mod tray;
 #[cfg_attr(desktop, allow(dead_code))]
@@ -79,8 +81,20 @@ pub enum ShellEvent {
         #[ts(optional, type = "number")]
         away_ms: Option<u64>,
     },
+    /// The system Paste button (`device_paste_button`) was tapped: its text
+    /// follows as `Pasted` with the same `id`.
+    PasteBegan {
+        #[ts(type = "number")]
+        id: u64,
+    },
     /// The system Paste button (`device_paste_button`) pasted `text`.
-    Pasted { text: String },
+    Pasted {
+        text: String,
+        /// The `PasteBegan` this answers; absent from a shell that sends none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number")]
+        id: Option<u64>,
+    },
 }
 
 /// Whether the user is in the app, on a phone.
@@ -653,6 +667,7 @@ mod tests {
         let request = files::FileRequest {
             purpose: files::FilePurpose::Psbt,
             save: false,
+            start_directory: None,
             suggested_name: None,
         };
         let first = tokio::spawn({
@@ -838,9 +853,21 @@ mod tests {
         );
         assert_eq!(
             json(ShellEvent::Pasted {
-                text: "yLrh".into()
+                text: "yLrh".into(),
+                id: None
             }),
             serde_json::json!({"kind": "pasted", "text": "yLrh"})
+        );
+        assert_eq!(
+            json(ShellEvent::PasteBegan { id: 7 }),
+            serde_json::json!({"kind": "pasteBegan", "id": 7})
+        );
+        assert_eq!(
+            json(ShellEvent::Pasted {
+                text: "yLrh".into(),
+                id: Some(7)
+            }),
+            serde_json::json!({"kind": "pasted", "text": "yLrh", "id": 7})
         );
     }
 }

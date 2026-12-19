@@ -70,6 +70,11 @@ pub struct VaultStatus {
     /// record) did not finish yet. The vault is encrypted; retirement retries
     /// after `slot_p` opens on unlock, passphrase change, recovery or destroy.
     pub os_key_retirement_pending: bool,
+    /// How many `vault.dwv.replaced-*` copies a Forgot passphrase recovery
+    /// left beside the vault: counted at open and at each recovery. They
+    /// hold the replaced vault's secrets under its passphrase, and deleting
+    /// the vault keeps them.
+    pub replaced_vault_copies: u32,
 }
 
 /// Credential presented to [`crate::Vault::authorize`].
@@ -187,6 +192,17 @@ pub enum GrantPurpose {
         confirmed_legacy_keys: bool,
         prior_conflict: Option<[u8; 16]>,
     },
+    /// Signing one external Platform state transition (`dashpay://sign`, DIP
+    /// pasta-app-connect): bound to the transition's owner `identity`, the
+    /// SHA-256 digest of its unsigned canonical `signable_bytes`
+    /// (`transition_hash`), and the exact unbound `key_id` the approval sheet
+    /// selected. Yields a [`crate::SignerScope::PlatformIdentity`] signer only.
+    /// Always needs a credential.
+    AppSign {
+        identity: [u8; 32],
+        transition_hash: [u8; 32],
+        key_id: u32,
+    },
 }
 
 /// [`GrantPurpose`] without its payload; what a call expects.
@@ -205,6 +221,7 @@ pub enum GrantKind {
     MasternodeWithdraw,
     AppConnect,
     AppDisconnect,
+    AppSign,
 }
 
 /// Platform's fixed rate: credits per duff.
@@ -226,6 +243,7 @@ impl GrantPurpose {
             GrantPurpose::MasternodeWithdraw { .. } => GrantKind::MasternodeWithdraw,
             GrantPurpose::AppConnect { .. } => GrantKind::AppConnect,
             GrantPurpose::AppDisconnect { .. } => GrantKind::AppDisconnect,
+            GrantPurpose::AppSign { .. } => GrantKind::AppSign,
         }
     }
 
@@ -252,6 +270,7 @@ impl GrantPurpose {
                 | GrantPurpose::MasternodeOp { .. }
                 | GrantPurpose::AppConnect { .. }
                 | GrantPurpose::AppDisconnect { .. }
+                | GrantPurpose::AppSign { .. }
         )
     }
 

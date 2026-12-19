@@ -55,17 +55,20 @@ describe("device variant keys", () => {
 describe("t on each device", () => {
   it("reads every message as written on a computer", () => {
     onDevice("macos");
-    expect(t("home.backupReminder.text")).toBe(en.home.backupReminder.text);
+    expect(t("settings.security.turnOffText")).toBe(en.settings.security.turnOffText);
     expect(t("onboarding.welcome.title")).toBe("Welcome to DashPay Desktop");
     expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy.screenLock);
   });
 
   it("takes the phone's wording and name on a phone, and the OS's own where it has one", () => {
     onDevice("android");
-    expect(t("home.backupReminder.text")).toBe(en.home.backupReminder["text@mobile"]);
+    expect(t("settings.security.turnOffText")).toBe(en.settings.security["turnOffText@mobile"]);
     expect(t("onboarding.welcome.title")).toBe("Welcome to DashPay");
     expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy.screenLock);
     expect(t("settings.security.encrypt")).toBe("Encrypt wallet");
+    // A payment held until a restart names the app as a phone calls it, in the result and in the form.
+    expect(t("pay.result.notSent.heldUntilRestart")).toBe("Its coins stay reserved until you restart DashPay. Then abandon it in Activity to get them back.");
+    expect(t("pay.error.heldUntilRestart")).toBe("Not sent, but its coins stay reserved until you restart DashPay. Then abandon it in Activity to get them back.");
     onDevice("ios");
     expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy["screenLock@ios"]);
     expect(t("masternodes.myMasternodes.untrack.keys", { count: 2 })).toBe("The 2 keys you added for it are deleted from DashPay on this device, in every wallet. Keep your own copy if you'll need them again.");
@@ -101,6 +104,8 @@ describe("the catalogs", () => {
     "settings.backups.showFolderFailed": "Show Folder needs capabilities.fileManager",
     "settings.backups.showFolder": "Show Folder needs capabilities.fileManager",
     "settings.backups.noFolderYet": "Show Folder needs capabilities.fileManager",
+    "settings.backups.folder": "Folder row needs capabilities.fileManager",
+    "settings.backups.copyFolder": "Folder copy button needs capabilities.fileManager",
     "settings.about.backups": "About lists the folders only with capabilities.fileManager",
     "settings.about.copyBackups": "About lists the folders only with capabilities.fileManager",
     "lock.biometric.touchId": "named only on an iPhone whose biometrics are Touch ID (LockScreen picks by os and kind)",
@@ -125,6 +130,11 @@ describe("the catalogs", () => {
     "onboarding.hardware.recovery": "a Trezor is added only on a computer (Onboarding offers it only off the phone)",
     "onboarding.hardware.noPassphrase": "a Trezor is added only on a computer (Onboarding offers it only off the phone)",
     "onboarding.hardware.ready": "a Trezor is added only on a computer (Onboarding offers it only off the phone)",
+    "onboarding.hardware.prompt.pinText": "a Trezor prompt shows only on a computer (dw-hw opens no USB device on a phone)",
+    "onboarding.hardware.prompt.recovery": "a Trezor prompt shows only on a computer (dw-hw opens no USB device on a phone)",
+    "onboarding.hardware.prompt.trust": "a Trezor prompt shows only on a computer (dw-hw opens no USB device on a phone)",
+    "settings.wallets.removeTrezorQuestion": "a Trezor account is added only on a computer (Onboarding offers it only off the phone)",
+    "dashpay.join.trezor": "a Trezor account is added only on a computer (Onboarding offers it only off the phone)",
   };
   it("give a phone its own words for a computer, a window, a click or a keyboard shortcut", () => {
     const desktopish = /\bthis computer\b|\byour computer\b|\bcomputer's\b|\bthis window\b|\bthe window\b|\bclick\b|\bkeyboard shortcut|\bscreenshot shortcut|\bdata folder\b|\bfile manager\b|Windows Hello|System Settings|\bsystem login\b|Touch ID|\bfolder\b|\bfile path\b|\bdisk\b/i;

@@ -1148,6 +1148,26 @@ tbrc 1 0 "$work/tb-rc-retired/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 refuses a retired key as the candidate key" '[[ $tbs -ne 0 && "$TB" == *"ED322B963B527B21"* ]]'
 tbrc 0 0 "$work/tb-rc/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=0 is the plain build" '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri build --bundles appimage"* && "$TB" != *config* ]]'
+# A leading `bundle` packages what `tauri build --no-bundle` compiled, with the same config merges and refusals.
+tbb() { # tbb RC ENABLE_UPDATER TAURI_CONF [EXTRA_ARGS...]: runs `tauri-build.sh bundle`; sets $tbs, $TB
+  local rc=$1 en=$2 tc=$3
+  shift 3
+  tbs=0
+  TB=$(cd "$work" && PATH="$work/tb-bin:$PATH" DW_RC_UPDATER=$rc DW_ENABLE_UPDATER=$en TAURI_SIGNING_PRIVATE_KEY= \
+    TAURI_CONF=$tc GITHUB_ENV=$work/tb-env "$here/tauri-build.sh" bundle --target universal-apple-darwin --bundles dmg "$@" 2>&1) || tbs=$?
+}
+tbb 0 0 "$work/tb-rc/tauri.conf.json"
+check "tauri-build bundle: the plain bundle runs tauri bundle, not tauri build" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin --bundles dmg"* && "$TB" != *"tauri build"* && "$TB" != *config* ]]'
+tbb 1 0 "$work/tb-rc/tauri.conf.json"
+check "tauri-build bundle: DW_RC_UPDATER=1 bundles with the candidate feed config the build compiled in" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin"* && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* ]]'
+tbb 0 1 "$work/tb-empty/tauri.conf.json"
+check "tauri-build bundle: DW_ENABLE_UPDATER=1 bundles with the stable manifest config" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin"* && "$TB" == *"tauri.updater.conf.json"* ]]'
+tbb 0 1 "$work/tb-empty/tauri.conf.json" --config '{"plugins":{"updater":{"pubkey":"evil"}}}'
+check "tauri-build bundle: DW_ENABLE_UPDATER=1 refuses a minisign key in --config" \
+  '[[ $tbs -ne 0 && "$TB" == *"inline --config JSON"* && "$TB" != *"pnpm tauri"* ]]'
 python3 -I - "$here/../../rust/crates/dw-app" <<'PY' > "$work/rc-conf.out" 2>&1 && rc_conf=0 || rc_conf=$?
 import json, sys
 from pathlib import Path
@@ -1231,6 +1251,10 @@ check "decide: CI's Android key signs a keyless candidate on main (sign_android)
   '[[ "$(sign_android push refs/tags/v0.1.0-rc.1 "$c2" "") $(DW_RC_MACOS_SIGNING=0 sign_android push refs/tags/v0.1.0-rc.1 "$c2" "") $(sign_android push refs/tags/v0.0.0-signcheck.1 "$c2" "")" == "true true true" ]]'
 check "decide: no Android signing off main, on a signed candidate, a stable tag, a dry run, main, a schedule, a dispatch or a signcheck elsewhere" \
   '[[ "$(sign_android push refs/tags/v0.1.0-rc.1 "$side" "") $(DW_SIGN_RC=1 sign_android push refs/tags/v0.1.0-rc.1 "$c2" "") $(sign_android push refs/tags/v0.1.0 "$c2" "") $(sign_android push refs/tags/v0.0.0-rel8 "$c2" "") $(sign_android push refs/heads/main "$c2" "") $(sign_android schedule refs/heads/main "$c2" "") $(sign_android workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "") $(sign_android push refs/tags/v0.0.0-signcheck.1 "$side" "") $(sign_android push refs/tags/v0.0.0-signcheck.1 "$c2" "" someone/dashwallet-desktop)" == "false false false false false false false false false" ]]'
+check "decide: under DECIDE_DEFER=true (a release tag's run is unfinished) the schedule and a dispatch on main build nothing, phone apps included" \
+  '[[ "$(DECIDE_DEFER=true decide schedule refs/heads/main "$c2" "") $(DECIDE_DEFER=true decide workflow_dispatch refs/heads/main "$c2" "") $(DECIDE_DEFER=true mobile schedule refs/heads/main "$c2" "") $(DECIDE_DEFER=true mobile workflow_dispatch refs/heads/main "$c2" "")" == "false false false false false false" ]]'
+check "decide: DECIDE_DEFER=true never stops a tag, a dispatch on another ref or a pull request" \
+  '[[ "$(DECIDE_DEFER=true decide push refs/tags/v0.1.0-rc.1 "$c2" "") $(DECIDE_DEFER=true mobile push refs/tags/v0.1.0-rc.1 "$c2" "") $(DECIDE_DEFER=true decide workflow_dispatch refs/heads/dw/x "$c2" "") $(DECIDE_DEFER=true decide pull_request refs/pull/9/merge "$code" "$c2")" == "true true true false true false true" ]]'
 check "decide: a docs-only pull request does not build" '[[ $(decide pull_request refs/pull/9/merge "$newer" "$c2") == "false false" ]]'
 check "decide: a code change builds" '[[ $(decide push refs/heads/dw/x "$code" "$c2") == "false true" ]]'
 check "decide: a docs-only push after a code push on the branch still builds (measured from main, not the last push)" '[[ $(decide push refs/heads/dw/x "$docsafter" "$code") == "false true" ]]'
@@ -3128,7 +3152,25 @@ gated = re.findall(r"if: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' \}\}", t
 assert gated and gated.count("detached") == 7 and gated.count("rc_feed") == 3 and set(gated) == {"detached", "rc_feed"}, \
     f"signing-input/wait steps must key on detached, the candidate feed's on rc_feed: {gated}"
 upd = re.findall(r"DW_ENABLE_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true'", text)
-assert upd == ["signed_stable"] * 3, f"DW_ENABLE_UPDATER must follow signed_stable on all three builds: {upd}"
+assert upd == ["signed_stable"] * 4, \
+    f"DW_ENABLE_UPDATER must follow signed_stable on the macOS build and bundle, Windows and Linux: {upd}"
+# The universal macOS app: each architecture compiles in its own macos-build job, and the macos job lipos the two
+# and bundles them with the same config merges, without compiling.
+mb = re.search(r"(?m)^  macos-build:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
+assert mb, "macos-build job not found"
+assert "ci/github/tauri-build.sh --target \"$TARGET\" --no-bundle" in mb.group(1), "macos-build must compile without bundling"
+assert re.findall(r"- target: (\S+)", mb.group(1)) == ["aarch64-apple-darwin", "x86_64-apple-darwin"], \
+    "macos-build must build aarch64-apple-darwin and x86_64-apple-darwin"
+assert "    if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}\n" in mb.group(1)
+mjob = re.search(r"(?m)^  macos:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text).group(1)
+assert "    needs: [decide, macos-build]\n" in mjob, "the macos job must need macos-build"
+assert "ci/github/tauri-build.sh bundle --target universal-apple-darwin --bundles dmg" in mjob, \
+    "the macos job must bundle the universal app"
+for banned in ("--no-bundle", "pinned-sources", "rustup target add"):
+    assert banned not in mjob, f"the macos job compiles nothing ({banned})"
+for job in (mb.group(1), mjob):
+    rc = re.findall(r"DW_RC_UPDATER: (.*)", job)
+    assert rc == ["${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}"], f"DW_RC_UPDATER must follow rc_feed: {rc}"
 # CI macOS signing of candidates: decide outputs sign_macos; macos-sign is the only job in release-signing, builds
 # nothing, and replaces dist-macos; checksums waits for it and stops when it fails.
 assert "DW_RC_MACOS_SIGNING: ${{ vars.DW_RC_MACOS_SIGNING }}" in d.group(1), "decide step does not pass DW_RC_MACOS_SIGNING"
@@ -3167,8 +3209,9 @@ for want in ("!cancelled()", "needs.decide.result == 'success'", "needs.macos.re
              "needs.decide.outputs.detached != 'true'))"):
     assert want in ck_if, f"checksums if: lacks {want}"
 assert "flatpak_missing: ${{ steps.sums.outputs.flatpak_missing }}" in ck.group(1), "checksums must output flatpak_missing"
-assert 'if [[ "$FLATPAK_RESULT" == success ]]; then' in ck.group(1) and "rm -f ./*.flatpak" in ck.group(1) and "::warning::" in ck.group(1), \
-    "checksums must count 7 files after a Flatpak, 6 without (dropping a failed job's bundle) and warn"
+assert "merge-multiple: false" in ck.group(1) and \
+    'python3 -I ci/github/release-checksums.py "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/release" "$VERSION"' in ck.group(1), \
+    "checksums must validate each dist-* artifact separately before staging"
 assert m.group(1).count("DW_FLATPAK_MISSING: ${{ needs.checksums.outputs.flatpak_missing == 'true' && '1' || '' }}\n") == 2, \
     "prepare and publish must both get DW_FLATPAK_MISSING"
 # The phone builds: decide outputs mobile and sign_android; android and ios build without a secret; android-sign alone
@@ -3219,7 +3262,7 @@ for want in ("needs.android", "needs.ios"):
 assert "DW_RC_UPDATER: ${{ vars.DW_RC_UPDATER }}" in d.group(1), "decide step does not pass DW_RC_UPDATER"
 assert "rc_feed: ${{ steps.kind.outputs.rc_feed }}" in d.group(1), "decide does not output rc_feed"
 rcu = re.findall(r"DW_RC_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' && '1' \|\| '0' \}\}", text)
-assert rcu == ["rc_feed"] * 3, f"DW_RC_UPDATER must follow rc_feed on all three builds: {rcu}"
+assert rcu == ["rc_feed"] * 4, f"DW_RC_UPDATER must follow rc_feed on the macOS build and bundle, Windows and Linux: {rcu}"
 assert "ci/release/pack-notarized-app.sh \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job, "macos-sign must pack the notarized app"
 assert re.search(r"name: dashpay-desktop-rc-feed-macos\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed-macos/\n\s+if-no-files-found: error\n", job)
 rf = re.search(r"(?m)^  dashpay-desktop-rc-feed:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
@@ -3238,7 +3281,7 @@ assert [m for m in re.findall(r"secrets\.(\w+)", text) if "RC_UPDATER" in m] == 
     "no other job may see the candidate key"
 assert "persist-credentials: false" in feed_job
 assert re.search(r"name: dashpay-desktop-rc-feed-v\$\{\{ env\.VERSION \}\}\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed/\n\s+if-no-files-found: error\n", feed_job)
-assert "    needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
+assert "    needs: [decide, checksums, script-tests, script-tests-macos, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
 assert "(needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success')" in m.group(1), \
     "publish must stop when the candidate feed fails"
 assert m.group(1).count("FEED: ${{ runner.temp }}/feed\n") == 2, "prepare and publish must both get the feed"
@@ -3247,7 +3290,8 @@ assert "group: release-publish-${{ needs.decide.outputs.rc_feed == 'true' && 'da
 # A skipped ancestor (macos-sign) skips a job whose `if` has no status function: publish states its own.
 # It names each job instead of failure(), which the flatpak job (an ancestor through checksums) would trip.
 assert ("    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && "
-        "needs.script-tests.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && "
+        "needs.script-tests.result == 'success' && needs.script-tests-macos.result == 'success' && "
+        "needs.dashpay-desktop-rc-feed.result != 'failure' && "
         "github.event_name == 'push'") in m.group(1), "publish must not be skipped when macos-sign is skipped"
 PY
 check "r4688012522: release.yml maps DW_UPDATER_REQUIRED, DW_SIGNING_REQUIRED, DW_ALLOW_UNSIGNED_STABLE and DW_SIGN_RC on prepare and publish, passes DW_SIGN_RC to decide, gates signing inputs on detached and the updater on signed_stable; macos-sign is the only release-signing job and gates checksums" \

@@ -1,12 +1,12 @@
 > The Swift binding this contract names (dw-ffi, the generated `DashWalletCore.swift`, the `Sources/…` targets)
-> and its Swift side ([`m2-swift.md`](m2-swift.md)) are retired; they are in git history before #1916.
+> and its Swift side (`m2-swift.md`) are retired; they are in git history (the Swift code before #1916).
 
 # M2 engine contract (`dw-ffi`)
 
 Status: **contract**, 2026-10-06. Milestone M2 "dash-qt L1 parity" (DESIGN-opus §5.1). Code:
 `rust/crates/dw-ffi/src/api/{multiwallet,tx_actions,fees,tools,console,compat,backup,psbt,vault_m2,desktop}.rs`
 plus the additions to M1 enums listed in §5. Generated Swift: `Sources/DashWalletCore/Generated/DashWalletCore.swift`.
-The Swift side is [`m2-swift.md`](m2-swift.md). Everything in [`m1-engine.md`](m1-engine.md) §1 (conventions)
+The Swift side was `m2-swift.md` (retired). Everything in [`m1-engine.md`](m1-engine.md) §1 (conventions)
 still applies.
 
 Every M2 call exists in the FFI now. Each stub first does what the finished call will do before any work:
@@ -251,7 +251,7 @@ Release-blocking checks are DESIGN-opus §4.3 `restore` and §4.4 items 1–3, i
 | `restore_backup(path, passphrase?)` | async | Verifies the MAC, re-encrypts the records under this vault's key (vault unlocked) and registers the wallets in seed-safety order. Returns their ids. A backup this vault wrote opens without a passphrase only on an unencrypted vault; on an encrypted one it needs the vault passphrase, the current one or the one it was made under (review DW-E0-03 r3; m1-engine §2.2 "Backup bundles"). Then a wrong passphrase counts toward the vault's throttle, so `vault.throttled` can follow. A failure after a wallet was registered removes every wallet the call registered (all or nothing). | `backup.wrong_passphrase`, `backup.corrupt`, `backup.unsupported_version`, `backup.network_mismatch`, `backup.already_exists`, `backup.vault_locked`, `storage` (the dispatch journal is unavailable, m4 §2.13; before any bundle is opened) | QT-110 |
 | `automatic_backups(id?)` | async | Complete backups only, newest first. Format: [`dwbackup-v1.md`](dwbackup-v1.md). The engine writes `backups/<wallet>.YYYY-MM-DD-HH-MM.dwbackup` when a wallet is added, for every wallet once per session (at open, or for an encrypted vault locked then, after its first unlock), again after a credential change (encrypt, recover, passphrase change), and for a wallet whose last one failed when a user backup succeeds; only while the data key is available (vault unlocked or unencrypted). It keeps the newest `keep`, sends `Backups` when it writes one and `Notice{BackupFailed}` on failure ([`dwbackup-v1.md`](dwbackup-v1.md) §4). CoinJoin is not gated on backups (dash-qt quirk #10). | — | QT-116 |
 | `automatic_backup_failures()` | async | `[(wallet id, failed_at)]`: the wallets whose latest automatic backup failed, and when (UNIX seconds), kept across restarts until an automatic backup of the wallet succeeds (a user backup that succeeds runs one), `keep` is set to 0 or the wallet is removed ([`dwbackup-v1.md`](dwbackup-v1.md) §4). | — | QT-116 |
-| `backup_policy()` / `set_backup_policy(keep)` | sync / async | `BackupPolicy { keep (0..=10, default 10), directory }`. Lowering `keep` deletes the oldest automatic backups; `keep` 0 also forgets the recorded failures. Waits for an automatic backup being written, so none is left behind it. | `invalid_argument` | QT-116 |
+| `backup_policy()` / `set_backup_policy(keep)` | sync / async | `BackupPolicy { keep (0..=10, default 10), directory }`. Deletes no backup: each wallet's next automatic backup deletes its oldest beyond `keep`, and `keep` 0 writes none. `keep` 0 also forgets the recorded failures. Waits for an automatic backup being written. | `invalid_argument` | QT-116 |
 
 **Status (R2): works**, format [`dwbackup-v1.md`](dwbackup-v1.md). An encrypted vault's backups
 open with the vault passphrase of backup time; an unencrypted vault's user backups need a backup
@@ -288,7 +288,7 @@ is not produced: a PSBT carries no network marker the engine can check honestly.
 | `Vault.authorize(…, QuickUnlock{wrap_key})` (M1) | async | Now accepted: issues `Spend` grants up to the spending limit (a `Spend` cap is the wallet's outflow, fee included, in both `TxDraft.prepare` and `sign_psbt`) and `SignMessage` grants. Refuses `RevealSecret`, `ChangeCredential` and `Wipe` (`vault.credential_required`), any spend above the limit (`vault.quick_unlock_limit_exceeded{limit_duffs}`), and any request once the passphrase is older than `passphrase_max_age_secs` (`vault.passphrase_stale`). `Vault.unlock` with quick unlock is a host flow: authorize first, then unlock with the passphrase only when needed. | as listed | IOS-011, IOS-016 |
 | `Vault.quick_unlock_policy()` | sync | `QuickUnlockPolicy { enrolled, spend_limit_duffs (default 50_000_000), passphrase_max_age_secs (604_800), last_passphrase_at }`. | — | IOS-016 |
 | `Vault.set_quick_unlock_spend_limit(grant_id, duffs)` | async | One of 0, 10_000_000, 50_000_000, 100_000_000, 500_000_000. `ChangeCredential` grant. | `invalid_argument`, `vault.grant_invalid` | IOS-016 |
-| `Vault.recover_with_mnemonic(wallet_id, mnemonic, bip39_passphrase, new_passphrase)` | async | Forgot passphrase (DESIGN-opus §1.8). Checks that the phrase derives `wallet_id`, then replaces the vault with a new one encrypted with `new_passphrase` and holding that phrase. The throttle resets and slot B is removed. Other wallets' secrets are dropped and listed in `wallets_without_secrets` (they become watch-only until their phrases are imported). | `vault.recovery_mismatch`, `vault.passphrase_rejected`, `wallet_not_found` | IOS-014 |
+| `Vault.recover_with_mnemonic(wallet_id, mnemonic, bip39_passphrase, new_passphrase)` | async | Forgot passphrase (DESIGN-opus §1.8). Checks that the phrase derives `wallet_id` and that the vault holds a seed for it, then replaces the vault with a new one encrypted with `new_passphrase` and holding that phrase. The throttle resets and slot B is removed. Other wallets' secrets are dropped and listed in `wallets_without_secrets` (they become watch-only until their phrases are imported). | `vault.recovery_mismatch`, `vault.passphrase_rejected`, `wallet_not_found` | IOS-014 |
 | `Vault.destroy(credential)` | async | Deletes the vault files, the OS-store key and the quick-unlock item once no registered wallet has secrets (`vault.not_empty`). This is the last step of "Delete All" / wipe, after `remove_wallet` for each wallet. Credential rule: the `Wipe` row of m1-engine.md §2.2. Returns the `NoVault` status. | `vault.not_empty`, `vault.credential_required`, `vault.wrong_passphrase`, `vault.throttled` | IOS-009, IOS-109 |
 
 ### 2.10 Desktop OS services (`desktop.rs`, crate `dw-desktop`) — owner S1
@@ -406,11 +406,11 @@ Calls that no longer return `NotImplemented`, with the decisions the open points
     passphrase grant does.
   - Every successful passphrase check records the time. It is persisted (sealed) while slot B exists.
   - `recover_with_mnemonic` accepts a phrase that derives the wallet with standard BIP39 or with Core's
-    derivation. It copies the old file to `vault/vault.dwv.replaced-<unix time>` before it writes the new vault,
-    so the old secrets stay recoverable with the old passphrase. It returns `wallet_not_found` for an
-    unregistered id.
-  - `destroy` deletes `vault.dwv`, its temp file, every replaced copy and the slot O key. On an encrypted vault it
-    needs the passphrase. It is idempotent.
+    derivation, and only for a wallet whose seed the vault holds (`vault.recovery_mismatch` otherwise). It copies
+    the old file to `vault/vault.dwv.replaced-<unix time>` before it writes the new vault, so the old secrets stay
+    recoverable with the old passphrase. It returns `wallet_not_found` for an unregistered id.
+  - `destroy` deletes `vault.dwv`, its temp file and the slot O key. It keeps the replaced copies, which hold other
+    wallets' seeds under an older passphrase; `status().replaced_vault_copies` counts them (`LockStatus.replacedVaultCopies`). On an encrypted vault it needs the passphrase. It is idempotent.
 - **Windows quick unlock**: not in M2. `desktop_quick_unlock_provider` stays `Unavailable`. `enroll_quick_unlock`
   answers `vault.quick_unlock_unavailable` off macOS, because there is no biometric store the host can use there.
 - **Desktop (§2.10)**, in the new crate `dw-desktop`:

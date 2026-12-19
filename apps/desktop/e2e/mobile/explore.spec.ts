@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { stubMapTiles, THEMES, type Theme } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
@@ -24,12 +24,15 @@ async function shot(page: Page, theme: Theme, name: string, project: string) {
 async function openExplore(page: Page, theme: Theme, network = "mainnet") {
   await stubMapTiles(page);
   await openPhone(page, "funded", theme, `&network=${network}`);
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("page-explore").waitFor();
 }
 
-async function tabTo(page: Page, name: string) {
-  await page.getByTestId("explore-tabs").getByRole("tab", { name }).tap();
+/** Stores, ATMs or Buy Dash: each a screen of its own, opened from the money sheet. */
+async function tabTo(page: Page, name: "Stores" | "ATMs" | "Buy Dash") {
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId({ Stores: "money-stores", ATMs: "money-atms", "Buy Dash": "money-buy" }[name]).tap();
+  await expect(page.getByTestId("compact-title")).toHaveText(name);
 }
 
 async function chooseNewYork(page: Page, bar: string) {
@@ -43,9 +46,10 @@ for (const theme of THEMES) {
     const p = info.project.name;
     await openExplore(page, theme);
     await expect(page.getByTestId("explore-agree")).toHaveCount(0);
+    await expect(page.getByTestId("explore-scope-nearby")).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("explore-need-place").waitFor();
     await shot(page, theme, "02-need-place", p);
-    await page.getByTestId("explore-set-place").tap();
+    await page.getByTestId("explore-location").tap();
     await page.getByTestId("explore-place-input").fill("New");
     await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).waitFor();
     await shot(page, theme, "03-place-sheet", p);
@@ -117,11 +121,12 @@ for (const theme of THEMES) {
     await shot(page, theme, "09-atm", p);
     await page.getByTestId("explore-atm-sheet").getByRole("button", { name: "Close" }).first().tap();
     await tabTo(page, "Buy Dash");
-    await expect(page.getByTestId("explore-buy-swap")).toBeVisible();
+    // Swap is beside Buy Dash on a phone, not inside it.
+    await expect(page.getByTestId("explore-buy-swap")).toHaveCount(0);
     await shot(page, theme, "10-buy", p);
     await expect(page.getByTestId("explore-buy")).not.toContainText("Opening one copies");
-    // No Gift cards tab: gift cards are merchants in Stores.
-    await expect(page.getByTestId("explore-tabs").getByRole("tab")).toHaveText(["Stores", "ATMs", "Buy Dash"]);
+    // No tabs on a phone: each product is a screen of its own.
+    await expect(page.getByTestId("explore-tabs")).toBeHidden();
     await tabTo(page, "Stores");
     await page.getByTestId("explore-scope-all").tap();
     const corner = page.locator('[data-testid="explore-merchant-row"][data-gift-key="corner roast coffee"]');
@@ -148,7 +153,7 @@ test("the money sheet has one Stores tile, and it opens the one list", async ({ 
   await expect(page.getByTestId("money-giftCards")).toHaveCount(0);
   await page.getByTestId("money-stores").tap();
   await page.getByTestId("page-explore").waitFor();
-  await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Stores" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("compact-title")).toHaveText("Stores");
   await page.getByTestId("explore-scope-all").tap();
   await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key="corner roast coffee"]')).toBeVisible();
 });
@@ -164,7 +169,7 @@ test("testnet's Buy Dash shows the faucet on a phone", async ({ page }, info) =>
 // seconds or at the first touch of the map, and needn't show in full again in the same run.
 test("the map's credit shows, then folds to its ⓘ by itself, in the app's colours", async ({ page }) => {
   await openExplore(page, "dark");
-  await chooseNewYork(page, "explore-set-place");
+  await chooseNewYork(page, "explore-location");
   await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
   const credit = page.getByTestId("explore-map").locator(".maplibregl-ctrl-attrib");
   await expect(credit).toHaveClass(/maplibregl-compact-show/);
@@ -207,4 +212,22 @@ test("ATMs near a place far from all of them: none near, the nearest beyond, the
   await chooseNewYork(page, "explore-atm-location");
   await expect(page.getByTestId("explore-atms-empty")).toHaveCount(0);
   await expect(page.getByTestId("explore-atm-row").first()).toBeVisible();
+});
+
+test("searching Nearby on a phone shows every nearby location of a gift card merchant", async ({ page }) => {
+  await openExplore(page, "light");
+  await chooseNewYork(page, "explore-location");
+  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+  await page.getByTestId("explore-search").fill("hudson");
+  const rows = page.getByTestId("explore-merchant-row");
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId("explore-location-count")).toHaveText("3 locations");
+  await expect(rows.nth(0)).toContainText("250 W 57th St");
+  await expect(rows.nth(1)).toContainText("405 Broadway");
+  await expect(rows.nth(2)).toContainText("1 Journal Sq");
+  expect(await horizontalOverflow(page)).toEqual([]);
+  await rows.nth(1).tap();
+  const buying = page.getByTestId("gift-purchase-pane");
+  await expect(buying).toBeVisible();
+  await expect(buying.getByTestId("explore-locations").locator("li").first()).toContainText("405 Broadway");
 });

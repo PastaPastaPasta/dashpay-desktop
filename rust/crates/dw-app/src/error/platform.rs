@@ -4,6 +4,7 @@
 use dw_engine::platform::{
     AvatarError, ConnectError, ConnectFailure, ContactError, CreditsError, IdentityError,
     InvitationError, NameError, PlatformError, ProfileError, RegistrationError, ShieldedError,
+    SignError,
 };
 
 use super::{AppError, EngineCode, ErrorData, codes};
@@ -115,6 +116,24 @@ codes! {
 }
 
 codes! {
+    SignCode {
+        Network = "sign.network",
+        Unsupported = "sign.unsupported",
+        Invalid = "sign.invalid",
+        Stale = "sign.stale",
+        UnknownIdentity = "sign.unknown_identity",
+        WrongWallet = "sign.wrong_wallet",
+        NoEligibleKey = "sign.no_eligible_key",
+        Answered = "sign.answered",
+        Credits = "sign.credits",
+        BroadcastFailed = "sign.broadcast_failed",
+        OutcomeUnknown = "sign.outcome_unknown",
+        NothingToRetry = "sign.nothing_to_retry",
+        Rejected = "sign.rejected",
+    }
+}
+
+codes! {
     CreditsCode {
         FundingInsufficient = "credits.funding_insufficient",
         BelowMinimum = "credits.below_minimum",
@@ -152,6 +171,7 @@ codes! {
         TooManyNotes = "shielded.too_many_notes",
         UnrecordedSpend = "shielded.unrecorded_spend",
         TipPending = "shielded.tip_pending",
+        SpendPending = "shielded.spend_pending",
         SpendRefused = "shielded.spend_refused",
         MixingActive = "shielded.mixing_active",
         NothingToMove = "shielded.nothing_to_move",
@@ -229,8 +249,13 @@ impl From<ShieldedError> for AppError {
                 ShieldedCode::TooManyNotes,
                 Some(ErrorData::SpendNotes { notes, max, most }),
             ),
+            S::MoveUnderMinimum { min, most } => (
+                ShieldedCode::BelowMinimum,
+                Some(ErrorData::CreditRange { min, max: most }),
+            ),
             S::UnrecordedSpend => (ShieldedCode::UnrecordedSpend, None),
             S::TipPending => (ShieldedCode::TipPending, None),
+            S::SpendPending => (ShieldedCode::SpendPending, None),
             S::SpendRefused => (ShieldedCode::SpendRefused, None),
             S::MixingActive => (ShieldedCode::MixingActive, None),
             S::NothingToMove => (ShieldedCode::NothingToMove, None),
@@ -603,6 +628,55 @@ impl From<ConnectError> for AppError {
     }
 }
 
+impl From<SignError> for AppError {
+    fn from(e: SignError) -> Self {
+        use SignError as S;
+        let message = e.code().to_owned();
+        let (code, data) = match e {
+            S::Network => (SignCode::Network, None),
+            S::Unsupported => (SignCode::Unsupported, None),
+            S::Invalid => (SignCode::Invalid, None),
+            S::Stale => (SignCode::Stale, None),
+            S::UnknownIdentity { identity } => (
+                SignCode::UnknownIdentity,
+                Some(ErrorData::SignUnknownIdentity { identity }),
+            ),
+            S::WrongWallet {
+                wallet_id,
+                wallet_name,
+                identity,
+                username,
+            } => (
+                SignCode::WrongWallet,
+                Some(ErrorData::SignWrongWallet(Box::new(
+                    super::SignWrongWalletData {
+                        wallet_id,
+                        wallet_name,
+                        identity,
+                        username,
+                    },
+                ))),
+            ),
+            S::NoEligibleKey => (SignCode::NoEligibleKey, None),
+            S::Answered => (SignCode::Answered, None),
+            S::Credits { needed, available } => (
+                SignCode::Credits,
+                Some(ErrorData::Credits { needed, available }),
+            ),
+            S::BroadcastFailed => (SignCode::BroadcastFailed, None),
+            S::OutcomeUnknown => (SignCode::OutcomeUnknown, None),
+            S::NothingToRetry => (SignCode::NothingToRetry, None),
+            S::Rejected => (SignCode::Rejected, None),
+            S::Platform(e) => return e.into(),
+        };
+        AppError {
+            code: code.into(),
+            message,
+            data,
+        }
+    }
+}
+
 impl From<AvatarError> for AppError {
     fn from(e: AvatarError) -> Self {
         use AvatarError as A;
@@ -936,8 +1010,10 @@ mod tests {
                 max: 6,
                 most: 5,
             },
+            ShieldedError::MoveUnderMinimum { min: 3, most: 4 },
             ShieldedError::UnrecordedSpend,
             ShieldedError::TipPending,
+            ShieldedError::SpendPending,
             ShieldedError::SpendRefused,
             ShieldedError::MixingActive,
             ShieldedError::NothingToMove,
@@ -981,6 +1057,38 @@ mod tests {
             AppError::from(ConnectError::Platform(PlatformError::Timeout)).code_str(),
             "platform.timeout"
         );
+        let sign = [
+            SignError::Network,
+            SignError::Unsupported,
+            SignError::Invalid,
+            SignError::Stale,
+            SignError::UnknownIdentity { identity: s() },
+            SignError::WrongWallet {
+                wallet_id: s(),
+                wallet_name: s(),
+                identity: s(),
+                username: None,
+            },
+            SignError::NoEligibleKey,
+            SignError::Answered,
+            SignError::Credits {
+                needed: 2,
+                available: 1,
+            },
+            SignError::BroadcastFailed,
+            SignError::OutcomeUnknown,
+            SignError::NothingToRetry,
+            SignError::Rejected,
+        ];
+        assert_eq!(sign.len(), SignCode::ALL.len());
+        for e in sign {
+            let code = e.code();
+            assert_eq!(AppError::from(e).code_str(), code);
+        }
+        assert_eq!(
+            AppError::from(SignError::Platform(PlatformError::Timeout)).code_str(),
+            "platform.timeout"
+        );
     }
 
     #[test]
@@ -998,6 +1106,20 @@ mod tests {
                 "needed": "30000000000000000",
                 "remaining": "7"
             })
+        );
+        // A move whose last transition would fall under the minimum: the
+        // most under it that moves.
+        let e = AppError::from(ShieldedError::MoveUnderMinimum {
+            min: 1_190_000,
+            most: 599_625_240_000,
+        });
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(
+            (&v["code"], &v["data"]),
+            (
+                &serde_json::json!("shielded.below_minimum"),
+                &serde_json::json!({"kind": "creditRange", "min": "1190000", "max": "599625240000"})
+            )
         );
         // An unknown outcome with no artifact carries no data to look up.
         let e = AppError::from(PlatformError::BroadcastUnknown {

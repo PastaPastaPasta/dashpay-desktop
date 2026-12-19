@@ -7,6 +7,7 @@
 import type { TipBinding, AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome, PlatformShieldQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
 import type { CommandArgs } from "../api/generated/commands";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
+import { EXP, experimentalOverride, isExperimentalEnabled } from "../settings/experimental";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
 import { classifyAddress, isAssetLockSpendable, moveCoreBalance } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
@@ -27,6 +28,9 @@ const MULTI_INPUT_MOVE_RESERVE = 10_000_000n;
 /** A send's fee estimate (dpp's: 500,000 per input, 6,000,000 for the output, one input); the least
  * a send pays (dpp's minimum output). The fee is taken from its source address, whatever it holds then. */
 const SEND_FEE_CREDITS = 6_500_000n;
+/** The engine's bound on the fee Platform meters for a transfer of `inputs` to one output
+ * (`credit_costs::transfer_metered_bound` at the fixture's fee version, rounded up). */
+const sendFeeBound = (inputs: number) => 40_000_000n + 31_500_000n * BigInt(inputs);
 const SEND_MIN_CREDITS = 500_000n;
 /** The least a held move or contact payment has a cancel at: the cancel's output, less three times its
  * fee estimate, must reach a send's least (the engine's `cancel_plan`). */
@@ -83,25 +87,29 @@ export interface SendOperation {
   source: SendSource | null;
 }
 
-/** A send's fee source: the address and what it gives to the inputs. */
+/** A send's fee source: the address and what it gives to the inputs; `inputs`, how many addresses
+ * the send takes. */
 export interface SendSource {
   address: string;
   gives: bigint;
   keeps: bigint;
+  inputs: number;
 }
 
 /** How a send of `credits` is planned on the balances now: inputs largest first; the fee comes from
  * the first address that keeps enough for it after giving (`null`: the balances cannot carry it). */
 function sendPlan(p: PlatformWorld, credits: bigint): SendSource | null {
   let left = credits;
+  let inputs = 0;
   let source: SendSource | null = null;
   for (const a of [...p.addresses].sort((x, y) => Number(BigInt(y.credits) - BigInt(x.credits)))) {
     const gives = left < BigInt(a.credits) ? left : BigInt(a.credits);
     left -= gives;
+    if (gives > 0n) inputs += 1;
     const keeps = BigInt(a.credits) - gives;
-    if (source === null && keeps >= SEND_FEE_CREDITS) source = { address: a.address, gives, keeps };
+    if (source === null && keeps >= SEND_FEE_CREDITS) source = { address: a.address, gives, keeps, inputs: 0 };
   }
-  return left > 0n ? null : source;
+  return left > 0n || source === null ? null : { ...source, inputs: Math.max(inputs, 1) };
 }
 
 export interface PlatformWorld {
@@ -142,6 +150,9 @@ export interface PlatformWorld {
   syncedAt: number | null;
   /** Credits on addresses too small to move: in `credits`, not in `movableCredits`. */
   dust: string;
+  /** Credits a withdrawal keeps back that a Shield does not (the engine's withdrawal planner keeps its fee bound,
+   * a Shield its own smaller reserve): out of `movableCredits`, so Shield's Max can come to more than it. Unset: none. */
+  movableKeep?: string;
   /** `false`: the network's protocol version has no address funds transitions yet (below 11). */
   sendsActive?: boolean;
   /** What the next payment to a contact from this balance comes to (C-funding D-C5). */
@@ -337,11 +348,18 @@ function moveSources(p: PlatformWorld) {
 }
 
 /** What a move of everything would take: nothing when it would be refused (it does not clear the fee). */
-const movable = (p: PlatformWorld) => (total(p) > MOVE_FEE_CREDITS ? total(p) : 0n);
+const movable = (p: PlatformWorld) => {
+  const keep = BigInt(p.movableKeep ?? "0");
+  return total(p) > MOVE_FEE_CREDITS + keep ? total(p) - keep : 0n;
+};
 
 /** As the engine's `address_sends_open`: on everywhere, unless the world is a build that keeps the
  * addresses' funds paths off on mainnet (`addressSendsOff`). */
-const sendsOff = (world: Ctx["world"]) => world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+const sendsOff = (world: Ctx["world"]) => {
+  const override = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.platformAddressSends);
+  if (override !== undefined) return !override;
+  return world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+};
 
 function refuseSendsOff(world: Ctx["world"]) {
   if (sendsOff(world)) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
@@ -572,14 +590,14 @@ function recipient(world: Ctx["world"], p: PlatformWorld, to: string): string {
 }
 
 /** The terms of a nominal send of `credits` to `to` as the fixture's quote plans one: one input (the
- * largest address), which pays the fee, so the fee can take all it keeps after the send. */
-export function sendTerms(to: string, credits: bigint, inputs = "in-1", source = BigInt(ADDRESSES[0].credits), feeSource = ADDRESSES[0].address): SendTerms {
-  const kept = source - credits;
+ * largest address), which pays the fee; the grant covers the transfer's fee bound. */
+export function sendTerms(to: string, credits: bigint, inputs = "in-1", _source = BigInt(ADDRESSES[0].credits), feeSource = ADDRESSES[0].address): SendTerms {
+  const cover = sendFeeBound(1);
   return {
     to,
     amount: { kind: "credits", credits: String(credits) },
     inputs,
-    quote: { credits: String(credits + kept), amountCredits: String(credits), feeCredits: String(SEND_FEE_CREDITS), feeSourceCredits: String(kept), feeSource, feeFromAmount: false, to, grant: { maxDuffs: 0, maxCredits: String(credits + kept) } },
+    quote: { credits: String(credits + cover), amountCredits: String(credits), feeCredits: String(SEND_FEE_CREDITS), feeSourceCredits: String(cover), feeSource, feeFromAmount: false, to, grant: { maxDuffs: 0, maxCredits: String(credits + cover) } },
   };
 }
 
@@ -652,8 +670,9 @@ function sendQuote(ctx: Ctx, walletId: string, to: string, amount: WithdrawAmoun
   if (credits < SEND_MIN_CREDITS) throw fail("credits.send_out_of_range", "below the minimum", { kind: "creditMinimum", min: String(SEND_MIN_CREDITS) });
   const source = sendPlan(p, credits);
   if (source === null) throw short(credits + SEND_FEE_CREDITS);
-  const debit = credits + source.keeps;
-  return keep({ credits: String(debit), amountCredits: String(credits), feeCredits: String(SEND_FEE_CREDITS), feeSourceCredits: String(source.keeps), feeSource: source.address, feeFromAmount: false, to: address, grant: grant(debit) }, null, source);
+  const cover = sendFeeBound(source.inputs);
+  const debit = credits + cover;
+  return keep({ credits: String(debit), amountCredits: String(credits), feeCredits: String(SEND_FEE_CREDITS), feeSourceCredits: String(cover), feeSource: source.address, feeFromAmount: false, to: address, grant: grant(debit) }, null, source);
 }
 
 /** A send's outcome, from its activity row and terms. */
@@ -727,12 +746,13 @@ function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: strin
 }
 
 function refusePayoutOnMainnet(world: Ctx["world"], source: PaymentSourceName) {
-  if (source !== "platform" || world.launch.network.kind !== "mainnet") return;
+  if (source !== "platform" || isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformContactPayment)) return;
   const feature = "platform_contact_payment";
   throw fail("platform.feature_off", feature, { kind: "feature", feature });
 }
 
-export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
+type PendingHandler = (args: never, ctx: Ctx) => unknown;
+const buildPendingHandlers = (): Record<string, PendingHandler> => ({
   recover_in_fresh_folder: ({ network }: CommandArgs["recover_in_fresh_folder"], { world }: Ctx) => {
     const refused = network == null ? world.openRefusal !== undefined : world.networkSwitch?.damaged === network;
     if (!refused) throw fail("invalid_argument", "the last open of the network was not refused", { kind: "reason", reason: "not refused" });
@@ -1247,4 +1267,9 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     }
     return { id, credits: q.credits, amountCredits: q.credits, feeFromAmount: true, to: q.to, state, mayLand: state === "pending", feeCredits: row.feeCredits, estimated: false };
   },
-};
+});
+
+let handlerTable: Record<string, PendingHandler> | undefined;
+export function pendingHandlers(): Record<string, PendingHandler> {
+  return handlerTable ??= buildPendingHandlers();
+}

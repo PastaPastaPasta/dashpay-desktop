@@ -187,6 +187,8 @@ const STATES: Record<string, State> = {
   "shielded-max-none": { scenario: "transfer-max-none", routeHeader: true, go: async (page) => { await openTransfer(page, "coreToShielded"); await expect(page.getByTestId("transfer-max")).toBeDisabled(); } },
   "shielded-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-refused": { scenario: "transfer-shielded-refused", routeHeader: true, go: (page) => run(page, "coreToShielded") },
+  "shielded-will-be-sent": { scenario: "transfer-shielded-will-be-sent", routeHeader: true, go: (page) => run(page, "coreToShielded") },
+  "shielded-will-be-sent-step": { scenario: "transfer-shielded-will-be-sent-step", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-waiting": {
     scenario: "transfer-shield-waiting",
     roots: ["toast"],
@@ -378,7 +380,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     await inOrder(page.getByTestId("transfer-picker-mixed").locator(".transfer-end-balance"), "the Mixed balance");
   });
 
-  test("Not enough spendable Dash: the amount comes before its unit", async ({ page }) => {
+  test("More than your Dash balance: the amount comes before its unit", async ({ page }) => {
     await open(page);
     await openTransfer(page, "coreToPlatform");
     await page.getByTestId("transfer-amount").fill("1000");

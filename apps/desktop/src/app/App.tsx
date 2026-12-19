@@ -7,7 +7,8 @@ import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
 import { useLaunch } from "./launch";
 import { askNotificationsOnce } from "./notifyPermission";
-import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed } from "../api/lockGate";
+import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed, walletGateClosed } from "../api/lockGate";
+import { useTrezorPrompt } from "../api/trezorPrompt";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { showSyncForWallet } from "../api/syncDisplay";
 import { useSyncItems } from "../api/syncItems";
@@ -16,7 +17,8 @@ import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBou
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
-import { SheetLayer, useLayeredSheet } from "../components/sheet";
+import { focusIsLost, placeFocus, SheetLayer, useLayeredSheet } from "../components/sheet";
+import { giveWay } from "../components/sheetExit";
 import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
@@ -24,12 +26,13 @@ import { barSync } from "../format/syncItems";
 import { useCompact } from "./layout";
 import { usePageStack } from "./navigation";
 import { showShellToast, ToastHost } from "../components/toast";
+import { TrezorPromptHost } from "../components/TrezorPrompt";
 import { bootAgain, takeSwitchNote } from "../network/switch";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
 import { Onboarding } from "../screens/Onboarding";
 import { PreReleaseNotice } from "../screens/PreReleaseNotice";
 import { StorageInUseScreen, StoreNotPrivateScreen, StoreRefusalScreen, StoreRestoreScreen, StoreRetryScreen } from "../screens/StoreRefusal";
-import { walletConnectPlatformSupported } from "../walletconnect/model";
+import { walletConnectNetworkSupported, walletConnectPlatformSupported } from "../walletconnect/model";
 import { ReceivedToaster } from "../screens/notifications/Received";
 import { unreadReceived, useReceived } from "../payments/received";
 import { AboutSheet, OpenUriSheet } from "../screens/ShellDialogs";
@@ -45,10 +48,12 @@ import { focusPage, useShellBridge } from "./shellBridge";
 import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
 import { launchReady, mark } from "./startup";
+import { UNLOCK_COVER_MS, useHomeDrawnAt } from "./unlockCover";
 import { useDeviceUnlock } from "./useDeviceUnlock";
 import {
   preloadScreens,
   AppConnectSheet,
+  AppSignSheet,
   CoinJoinPage,
   ContactsPage,
   DexPage,
@@ -88,15 +93,35 @@ import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { useModel } from "../onboarding/model";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
-import { navigate, ui, useUi, type Route } from "./ui";
+import { navigate, switchWallet, ui, useUi, type Route } from "./ui";
 import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
 const closeForgot = () => ui.set({ forgotPassphrase: false });
 const closeConnect = () => {
-  const [next = null, ...rest] = ui.get().appConnectQueue;
-  ui.set({ appConnect: next, appConnectQueue: rest });
+  const { appConnectQueue, appSign, appSignQueue } = ui.get();
+  const [nextConnect = null, ...restConnect] = appConnectQueue;
+  if (nextConnect) {
+    ui.set({ appConnect: nextConnect, appConnectQueue: restConnect });
+  } else if (appSign === null && appSignQueue.length > 0) {
+    const [nextSign, ...restSign] = appSignQueue;
+    ui.set({ appConnect: null, appSign: nextSign, appSignQueue: restSign });
+  } else {
+    ui.set({ appConnect: null });
+  }
+};
+const closeSign = () => {
+  const { appSignQueue, appConnect, appConnectQueue } = ui.get();
+  const [nextSign = null, ...restSign] = appSignQueue;
+  if (nextSign) {
+    ui.set({ appSign: nextSign, appSignQueue: restSign });
+  } else if (appConnect === null && appConnectQueue.length > 0) {
+    const [nextConnect, ...restConnect] = appConnectQueue;
+    ui.set({ appSign: null, appConnect: nextConnect, appConnectQueue: restConnect });
+  } else {
+    ui.set({ appSign: null });
+  }
 };
 
 export { LaunchContext, useLaunch } from "./launch";
@@ -150,6 +175,7 @@ function WalletChrome({
   sheet,
   inert,
   layerInert,
+  veiled,
   canLock,
   onLock,
 }: {
@@ -160,6 +186,8 @@ function WalletChrome({
   sheet: boolean;
   inert: boolean;
   layerInert: boolean;
+  /** Under the lock screen just after an unlock: drawn, but neither seen, reachable nor read out. */
+  veiled: boolean;
   canLock: boolean;
   onLock: () => void;
 }) {
@@ -174,7 +202,7 @@ function WalletChrome({
   // merchant directory's download and turns on the gift-card providers that need no account, with no
   // question asked, on every platform (owner ruling).
   const explore = true;
-  const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
+  const walletConnect = useUi((s) => walletConnectPlatformSupported() && walletConnectNetworkSupported(network.kind) && s.prefs.walletConnectNetworks.includes(network.dirName));
   const detail = useUi((s) => s.detail);
   const lock = useLockStatus();
   const sync = useSyncStatus();
@@ -252,7 +280,7 @@ function WalletChrome({
   // link or coins.
   const dropPage = (r: Route) => {
     setKept((k) => ({ ...k, routes: k.routes.filter((p) => p !== r) }));
-    if (r === "pay") ui.set({ payPrefill: null, payRequest: null, payCoins: null, payContact: null });
+    if (r === "pay") ui.set({ payPrefill: null, payRequest: null, payCoins: null, payContact: null, payWallet: null });
   };
   // Another wallet's pages are not kept (U-03 D24).
   const keptFor = wallet?.walletId ?? null;
@@ -298,16 +326,6 @@ function WalletChrome({
   // Below the compact width a top bar and a tab bar stand in for the toolbar, sidebar and status bar
   // (components/compactShell.tsx); the pages are the same.
   const compact = useCompact();
-  // A phone's pressed look and the fade under its bars follow the finger and the scroll (app/press.ts).
-  useEffect(() => {
-    if (!compact) return;
-    const stopPresses = watchPresses();
-    const stopScrolled = watchScrolled();
-    return () => {
-      stopPresses();
-      stopScrolled();
-    };
-  }, [compact]);
   const more = useUi((s) => s.more) && compact;
   const pageStackNow = usePageStack();
   const stackDepth = pageStackNow.length;
@@ -339,7 +357,7 @@ function WalletChrome({
       {/* The wallet finishes its transfers on their way, whatever screen shows. */}
       {wallet && <PendingTransfersDriver key={wallet.walletId} walletId={wallet.walletId} />}
       {/* Behind a sheet the shell takes no focus and is hidden from assistive tech. */}
-      <div className="app-chrome" inert={inert}>
+      <div className="app-chrome" inert={inert || veiled} aria-hidden={veiled || undefined} data-veiled={veiled || undefined}>
         <SheetLayer.Provider value={layer}>
           {compact ? (
             <CompactTopBar wallets={wallets.data ?? []} wallet={wallet} chip={chip} walletDashPay={walletDashPay} unread={unread} />
@@ -357,7 +375,7 @@ function WalletChrome({
             />
           )}
           <div className="app-body">
-            {!compact && <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />}
+            {!compact && <Sidebar trezor={wallet?.trezor} joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />}
             <div className="app-pages" ref={slot} />
             {/* The compact layout's More hub covers the route, which stays kept beneath it. */}
             {more && (
@@ -407,6 +425,7 @@ function WalletChrome({
               lock={lock.data}
               unitName={unitName}
               hd={wallet?.hd ?? false}
+              trezor={wallet?.trezor}
               onUnlock={() => ui.set({ dialog: "unlock" })}
               onSync={() => ui.set({ dialog: "sync" })}
               governance={
@@ -419,12 +438,12 @@ function WalletChrome({
             />
             )}
           </div>
-          {money && compact && wallet && <MoneySheet walletId={wallet.walletId} onClose={() => setMoney(false)} />}
+          {money && compact && wallet && <MoneySheet walletId={wallet.walletId} mainnet={network.kind === "mainnet"} onClose={() => setMoney(false)} />}
           {scanning && compact && wallet && <ScanScreen onCodes={(texts) => routeScanned(backend, network.dirName, texts)} onClose={() => ui.set({ scanner: false })} />}
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}
-      <div className="sheet-layer" ref={layerSet} inert={layerInert} />
+      <div className="sheet-layer" ref={layerSet} inert={layerInert || veiled} aria-hidden={veiled || undefined} data-veiled={veiled || undefined} />
       {/* Pages render into their own boxes, which only the shown one has in the document. */}
       {pages.map((r) => (
         <KeptPage key={r} shown={r === route && !more} slot={slot} layer={layerRef} onDrop={() => dropPage(r)}>
@@ -506,6 +525,10 @@ function Shell() {
   // Closed until a status says the vault is not locked, and from the lock's event until a status
   // read says so again (api/lockGate.ts). Before the first status there is nothing to show.
   const locked = useWalletGateClosed();
+  // A sheet leaving as the wallet locks goes at once, not under the lock screen (components/sheetExit.ts).
+  useLayoutEffect(() => {
+    if (locked) giveWay();
+  }, [locked]);
   // Whether the open wallet is device-protected, read as the vault's state changes, so a passphrase
   // prompt knows it as it opens: it shows the passphrase field or the device's button, never the
   // one and then the other (components/passphrase.tsx).
@@ -513,12 +536,35 @@ function Shell() {
   // Unlocked at launch on a page other than Home (a link): its frame is ready once it has drawn.
   // Home says so itself (Overview).
   const atHome = useUi((s) => s.route === "home");
+  // A phone's More is drawn over the page the route names (WalletChrome).
+  const compactLayout = useCompact();
+  const moreOpen = useUi((s) => s.more) && compactLayout;
   useEffect(() => {
     if (locked || atHome) return;
     const t = setTimeout(launchReady, 250);
     return () => clearTimeout(t);
   }, [locked, atHome]);
   const lockShown = lock.data?.state === "locked";
+  // From the lock screen's unlock (`at`) until Home is drawn (app/unlockCover.ts): `open` once the
+  // gate opened. The gate may open before the unlock's answer: an attempt under way (`trying`) then
+  // starts it. A lock after the gate opened ends it, and the lock screen starts over (`lockKey`).
+  const [opening, setOpening] = useState<{ at: number; open: boolean } | null>(null);
+  const [trying, setTrying] = useState(false);
+  const [lockKey, setLockKey] = useState(0);
+  // Each opening of the gate retires the unlocks begun before it: their late answers count for nothing.
+  const gateOpens = useRef(0);
+  const wasLocked = useRef(locked);
+  if (wasLocked.current && !locked) gateOpens.current += 1;
+  wasLocked.current = locked;
+  if (!locked && trying) {
+    setTrying(false);
+    if (!opening) setOpening({ at: performance.now(), open: true });
+  }
+  if (opening && !opening.open && !locked) setOpening({ ...opening, open: true });
+  if (opening?.open && locked) {
+    setOpening(null);
+    setLockKey((k) => k + 1);
+  }
   // The gate dropped the wallet's queries as it closed; anything a view still mounted then asked
   // for goes too, now that the views are gone.
   useLayoutEffect(() => {
@@ -548,11 +594,16 @@ function Shell() {
   const backFromLock = useRef(false);
   useEffect(() => {
     if (locked && lockShown) backFromLock.current = true;
-    else if (!locked && backFromLock.current && wallet) {
+    else if (!locked && !opening && backFromLock.current && wallet) {
       backFromLock.current = false;
-      if (document.activeElement === null || document.activeElement === document.body) focusPage();
+      // A sheet that opened under the lock screen as it went could not take focus then: it takes it now.
+      const sheet = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].at(-1);
+      if (focusIsLost()) {
+        if (sheet) placeFocus(sheet, { current: null });
+        else focusPage();
+      }
     }
-  }, [locked, lockShown, wallet]);
+  }, [locked, lockShown, wallet, opening]);
 
   const lockGuard = useVaultLockGuard();
   const canLock = lock.data?.encrypted === true && !locked;
@@ -581,6 +632,19 @@ function Shell() {
   const walletsLoading = gate === "loading" ? <LoadingState testId="wallets-loading" text={tr("app.loadingWallet")} /> : null;
   // A wipe in progress holds it back until the vault is gone or its failure was seen (U-04 D33).
   const onboarding = !locked && !wiping && (addWallet || noWallet);
+  const drawnAt = useHomeDrawnAt();
+  // Home waits only while it is the page on top: More over it (a phone) is drawn once the wallet is read.
+  const homeOnTop = atHome && !moreOpen;
+  const drawn = opening?.open === true && (gate === "error" || onboarding || (!!wallet && (!homeOnTop || drawnAt >= opening.at)));
+  useLayoutEffect(() => {
+    if (drawn) setOpening(null);
+  }, [drawn]);
+  const openingAt = opening?.at;
+  useEffect(() => {
+    if (openingAt === undefined) return;
+    const t = window.setTimeout(() => setOpening(null), openingAt + UNLOCK_COVER_MS - performance.now());
+    return () => window.clearTimeout(t);
+  }, [openingAt]);
   useEffect(() => {
     if (noWallet) ui.set({ onboarding: true });
     else if (locked && addWallet) ui.set({ onboarding: false });
@@ -596,7 +660,7 @@ function Shell() {
     savedLinks.trigger();
   };
 
-  const sheet = !!(detail && wallet);
+  const sheet = !!(detail && wallet) && !opening;
   const layered = useLayeredSheet();
   // A sign-in request waits while locked, during onboarding and behind the notice; it opens once
   // a wallet is open.
@@ -604,7 +668,9 @@ function Shell() {
   // A request that came over WalletConnect opens only for the wallet its session was approved for.
   const connectScope = connect?.walletConnect?.walletId;
   const connectTarget = connectScope ? wallets.data?.find((w) => w.walletId === connectScope) : wallet;
-  const connectWallet = connect && connectTarget && !locked && !onboarding && !notice ? connectTarget : null;
+  const connectWallet = connect && connectTarget && !locked && !opening && !onboarding && !notice ? connectTarget : null;
+  const sign = useUi((s) => s.appSign);
+  const signWallet = sign && wallet && !connectWallet && !locked && !opening && !onboarding && !notice ? wallet : null;
   const connectOrphaned = !!connect && !!connectScope && !locked && !!wallets.data && !connectTarget;
   useEffect(() => {
     if (!connect || !connectOrphaned) return;
@@ -613,16 +679,18 @@ function Shell() {
   const savedLinks = useSavedLinksOffer(backend, {
     hasWallet: !!wallet,
     locked,
-    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null,
+    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null || signWallet !== null || opening !== null,
   });
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
   // About reads nothing of a wallet: it opens over onboarding and the lock screen too.
   const overScreens = dialog === "about" && !(forgot && !onboarding);
-  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectWallet ? null : dialog;
+  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectWallet || signWallet ? null : dialog;
   useEffect(() => {
     if (dialog !== shown) closeDialog();
   }, [dialog, shown]);
+  // Under the lock screen after an unlock a dialog waits, and opens once it has gone.
+  const drawnDialog = opening && shown !== "about" ? null : shown;
   return (
     // Whose avatars every list may show (DP4-03 D12): the window's wallet, others' only with
     // "Load contact pictures" on.
@@ -637,8 +705,9 @@ function Shell() {
           walletsLoading={walletsLoading}
           walletsError={walletsError}
           sheet={sheet}
-          inert={notice || onboarding || forgot || sheet || layered || shown !== null || connectWallet !== null}
+          inert={notice || onboarding || forgot || sheet || layered || shown !== null || connectWallet !== null || signWallet !== null}
           layerInert={notice || onboarding}
+          veiled={opening !== null}
           canLock={canLock}
           onLock={lockNow}
         />
@@ -654,17 +723,28 @@ function Shell() {
           onClose={closeConnect}
         />
       )}
-      {shown === "openUri" && (
+      {sign && signWallet && (
+        <AppSignSheet
+          key={`${signWallet.walletId}-${sign.linkId}`}
+          walletId={signWallet.walletId}
+          linkId={sign.linkId}
+          returnsTo={sign.returnsTo}
+          network={network}
+          onSwitchWallet={switchWallet}
+          onClose={closeSign}
+        />
+      )}
+      {drawnDialog === "openUri" && (
         <SheetErrorBoundary scope="sheet:openUri" onClose={closeDialog}>
           <OpenUriSheet network={network.dirName} />
         </SheetErrorBoundary>
       )}
-      {shown === "recoveryPhrase" && (
+      {drawnDialog === "recoveryPhrase" && (
         <SheetErrorBoundary scope="sheet:recoveryPhrase" resetKeys={[recoveryWallet ?? wallet?.walletId ?? null, recoveryBackup]} onClose={closeDialog}>
           <RecoveryPhraseSheet key={recoveryBackup ? "backup" : "show"} walletId={recoveryWallet ?? wallet?.walletId ?? null} backup={recoveryBackup} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      {shown === "mnKeys" && wallet && (
+      {drawnDialog === "mnKeys" && wallet && (
         <SheetErrorBoundary
           scope="sheet:mnKeys"
           resetKeys={[wallet.walletId, mnKeysRole]}
@@ -674,17 +754,17 @@ function Shell() {
           <MasternodeKeysSheet key={wallet.walletId} walletId={wallet.walletId} watchOnly={wallet.watchOnly} role={mnKeysRole} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      {shown === "unlock" && (
+      {drawnDialog === "unlock" && (
         <SheetErrorBoundary scope="sheet:unlock" onClose={closeDialog}>
           <UnlockSheet onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      {shown === "sync" && (
+      {drawnDialog === "sync" && (
         <SheetErrorBoundary scope="sheet:sync" resetKeys={[wallet?.walletId ?? null]} onReload={() => resetSyncSheetQueries(client)} onClose={closeDialog}>
           <SyncSheet walletId={wallet?.walletId ?? null} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      {shown === "savedLinks" && (
+      {drawnDialog === "savedLinks" && (
         <SheetErrorBoundary scope="sheet:savedLinks" onClose={closeDialog}>
           <SavedLinksSheet onClose={closeDialog} />
         </SheetErrorBoundary>
@@ -694,8 +774,25 @@ function Shell() {
           <Onboarding network={network} inert={notice || shown === "about"} onCancel={noWallet ? null : closeOnboarding} onDone={finishOnboarding} />
         </SheetErrorBoundary>
       )}
-      {/* In place of the wallet's views, not over them: a locked window holds nothing of the wallet. */}
-      {locked && lockShown && <LockScreen network={network} walletId={lastWalletId} covered={forgot || notice || shown === "about"} onForgot={() => ui.set({ forgotPassphrase: true })} />}
+      {/* In place of the wallet's views, not over them: a locked window holds nothing of the wallet. Once
+          unlocked it stays over them, its controls off, until they are drawn. */}
+      {((locked && (lockShown || trying)) || opening) && (
+        <LockScreen
+          key={lockKey}
+          network={network}
+          walletId={lastWalletId}
+          covered={opening !== null || forgot || notice || shown === "about"}
+          opening={opening !== null}
+          epoch={gateOpens.current}
+          onTrying={(on, epoch) => {
+            if (epoch === gateOpens.current) setTrying(on);
+          }}
+          onOpened={(epoch) => {
+            if (epoch === gateOpens.current && walletGateClosed()) setOpening((o) => o ?? { at: performance.now(), open: false });
+          }}
+          onForgot={() => ui.set({ forgotPassphrase: true })}
+        />
+      )}
       {shown === "about" && (
         <SheetErrorBoundary scope="sheet:about" onClose={closeDialog}>
           <AboutSheet launch={launch} />
@@ -778,8 +875,24 @@ function FirstRun() {
   );
 }
 
+/** A phone's pressed look and the fade under its bars follow the finger and the scroll (app/press.ts),
+ * on every screen: the lock screen and first run as much as the wallet. */
+function usePhoneTouch() {
+  const compact = useCompact();
+  useEffect(() => {
+    if (!compact) return;
+    const stopPresses = watchPresses();
+    const stopScrolled = watchScrolled();
+    return () => {
+      stopPresses();
+      stopScrolled();
+    };
+  }, [compact]);
+}
+
 export function App() {
   useThemeAttribute();
+  usePhoneTouch();
   useStatusBarAppearance();
   // The whole tree renders again in a new language: the screens' text and the formats that read
   // the locale (`Backend.locale`).
@@ -808,6 +921,7 @@ export function App() {
   // or the switch is refused; what is under its card takes no input (row 74).
   const switching = useUi((s) => s.switching) !== null;
   const switchRefusal = useUi((s) => s.switchRefusal);
+  const trezorPrompt = useTrezorPrompt() !== null;
   // Onboarding and the error screens are the first frame worth showing; the lock screen and the
   // pages say so themselves.
   const shownAtOnce = firstRun || switchRefusal !== null || network.isError;
@@ -816,7 +930,7 @@ export function App() {
   }, [shownAtOnce]);
   return (
     <div className="app" data-testid="app-shell">
-      <div className="app-under-switch" inert={switching || restartRequired}>
+      <div className="app-under-switch" inert={switching || restartRequired || trezorPrompt}>
         {switchRefusal ? (
           <StoreRefusalScreen refusal={switchRefusal.refusal} recoveryNetwork={switchRefusal.network} retrying={false}
             onReopen={() => void bootAgain()} onBack={() => void bootAgain()} />
@@ -828,6 +942,7 @@ export function App() {
           <Splash error={network.isError ? openFailure(network.error) : null} retrying={network.isFetching} onRetry={() => void network.refetch()} />
         )}
       </div>
+      <TrezorPromptHost />
       <SwitchingCard />
       <UpdateRestartNotice />
       <ToastHost />

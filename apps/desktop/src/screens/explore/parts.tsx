@@ -4,13 +4,27 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as cmd from "../../api/generated/commands";
 import type { AtmKind, ExploreAction, MerchantSummary, RowKind } from "../../api/generated/types";
-import { device, type GeoPoint } from "../../app/device";
+import { device, type Located } from "../../app/device";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Dropdown, DropdownChevron } from "../../components/Dropdown";
+import { GEAR } from "../../components/icons/vector";
+import { SearchField } from "../../components/SearchField";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
 import { useMerchantLogo, usePlaces } from "../../explore/queries";
+import {
+  getExploreLocateFailure,
+  getExploreLocating,
+  getExploreSpot,
+  locateExploreSpot,
+  pendingExploreLocate,
+  setExploreSpot,
+  subscribeExploreSpot,
+  type ExploreLocateFailure,
+  type ExploreSpot,
+} from "../../explore/spot";
 import { useT } from "../../i18n";
 import { formatDiscountBps } from "../giftCards/model";
 
@@ -53,7 +67,15 @@ export const EXPLORE_ICONS = {
   ),
   close: <path d="m5 5 10 10M15 5 5 15" />,
   chevron: <path d="m7.5 4.5 5.5 5.5-5.5 5.5" />,
+  swap: <path d="M4 7h12l-3-3M16 13H4l3 3" />,
   store: <path d="M3.5 8 5 4h10l1.5 4M3.5 8h13M3.5 8v8a.8.8 0 0 0 .8.8h11.4a.8.8 0 0 0 .8-.8V8M8 16.8v-4.3h4v4.3" />,
+  // The phone set's gear (24 grid), drawn on this 20 grid at the same stroke.
+  settings: (
+    <g transform="scale(0.8333)" strokeWidth="1.92">
+      <path d={GEAR} />
+      <circle cx="12" cy="12" r="3" />
+    </g>
+  ),
 };
 
 export function Glyph20({ children, className }: { children: ReactNode; className?: string }) {
@@ -95,10 +117,15 @@ export function ExploreLogo({ net, id, name, hasLogo, size = "row" }: { net: str
 export function MerchantBadges({ m, gift = false, discountBps }: { m: Pick<MerchantSummary, "payment" | "discountBps"> | null; gift?: boolean; discountBps?: number }) {
   const t = useT();
   const saving = discountBps ?? m?.discountBps ?? 0;
+  const giftCard = gift || m?.payment === "giftCard";
+  // A phone's rows drop "Dash accepted": every row of a Dash directory would carry it; "Gift card" says the other kind.
+  const dash = !useCompact() && m?.payment === "dash";
+  // No badge, no line: an empty one would lift the row's text off its centre.
+  if (!dash && !giftCard && saving <= 0) return null;
   return (
     <span className="explore-badges">
-      {m?.payment === "dash" && <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span>}
-      {(gift || m?.payment === "giftCard") && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
+      {dash && <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span>}
+      {giftCard && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
       {saving > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: formatDiscountBps(saving) })}</span>}
     </span>
   );
@@ -106,7 +133,7 @@ export function MerchantBadges({ m, gift = false, discountBps }: { m: Pick<Merch
 
 export function AtmBadge({ kind }: { kind: AtmKind }) {
   const t = useT();
-  return <span className={`explore-badge ${kind === "sell" ? "is-gift" : "is-dash"}`}>{t(`explore.atm.${kind}`)}</span>;
+  return <span className={`explore-badge ${kind === "sell" ? "is-sell" : "is-dash"}`}>{t(`explore.atm.${kind}`)}</span>;
 }
 
 // ------------------------------------------------------------------ distance
@@ -119,54 +146,22 @@ export function useDistance(): (km: number | null | undefined) => string | null 
 
 // ------------------------------------------------------------------ location
 
-interface ExploreSpot {
-  at: GeoPoint;
-  /** A place's name; `null` for the device's own fix. */
-  label: string | null;
-}
-
-const SPOT_KEY = "dw-explore-place";
-let spot: ExploreSpot | null = readSavedSpot();
-const spotWatchers = new Set<() => void>();
-
-/** A place the user typed is kept on this device for the next visit; the device's own fix is not. */
-function readSavedSpot(): ExploreSpot | null {
-  try {
-    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(SPOT_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as ExploreSpot;
-    return typeof v?.at?.lat === "number" && typeof v.at.lon === "number" && typeof v.label === "string" ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-function setExploreSpot(next: ExploreSpot | null) {
-  spot = next;
-  try {
-    if (next?.label) localStorage.setItem(SPOT_KEY, JSON.stringify(next));
-    else localStorage.removeItem(SPOT_KEY);
-  } catch {
-    // No storage: the place lasts for this window.
-  }
-  for (const w of spotWatchers) w();
-}
-
 export function useExploreSpot(): ExploreSpot | null {
-  return useSyncExternalStore(
-    (w) => {
-      spotWatchers.add(w);
-      return () => void spotWatchers.delete(w);
-    },
-    () => spot,
-    () => spot,
-  );
+  return useSyncExternalStore(subscribeExploreSpot, getExploreSpot, getExploreSpot);
+}
+
+export function useExploreLocating(): boolean {
+  return useSyncExternalStore(subscribeExploreSpot, getExploreLocating, getExploreLocating);
+}
+
+export function useExploreLocateFailure(): ExploreLocateFailure | null {
+  return useSyncExternalStore(subscribeExploreSpot, getExploreLocateFailure, getExploreLocateFailure);
 }
 
 /** One line over the list: the place it is near ("Chicago, Illinois"), which opens the place
  * sheet, and how many it lists. Online, the count alone. Always one line tall, counted or not, so
  * nothing moves when the count arrives. */
-export function LocationBar({ current, place = true, count, onChange, testId }: { current: ExploreSpot | null; place?: boolean; count: string | null; onChange: () => void; testId: string }) {
+export function LocationBar({ current, place = true, area = false, locating: finding = false, count, onChange, testId }: { current: ExploreSpot | null; place?: boolean; area?: boolean; locating?: boolean; count: string | null; onChange: () => void; testId: string }) {
   const t = useT();
   if (!place)
     return (
@@ -177,7 +172,7 @@ export function LocationBar({ current, place = true, count, onChange, testId }: 
   return (
     <button type="button" className="explore-location" data-testid={testId} onClick={onChange}>
       <Glyph20>{EXPLORE_ICONS.pin}</Glyph20>
-      <span className="explore-location-text">{current ? (current.label ?? t("explore.location.yourLocation")) : t("explore.location.title")}</span>
+      <span className="explore-location-text">{area ? t("explore.location.mapArea") : current ? (current.label ?? t("explore.location.yourLocation")) : finding ? t("explore.location.locating") : t("explore.location.title")}</span>
       {count && (
         <span className="explore-location-count" aria-live="polite" data-testid={`${testId}-count`}>
           {count}
@@ -188,48 +183,87 @@ export function LocationBar({ current, place = true, count, onChange, testId }: 
   );
 }
 
-/** Where to measure from: the device's location (asked of the OS on each tap, never at open), or a
- * city or ZIP code found in the directory's own addresses. Refused where the OS no longer asks, the
- * same button opens the app's settings instead (where the shell can), then asks again. */
-export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void }) {
+/** Where to measure from: the device's location (asked on each tap, and automatically once when
+ * Nearby opens on iOS or Android without a place), or a city or ZIP code found in the directory's
+ * own addresses. Refused where the OS no longer asks, the same button opens the app's settings
+ * instead (where the shell can), then asks again; with location off for the whole phone, it opens
+ * the system's location switch (where the shell can). */
+export function PlaceSheet({ net, onPick, onClose }: { net: string; onPick?: () => void; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState("");
-  const [mode, setMode] = useState<"locate" | "locating" | "settings">("locate");
+  const [initialPending] = useState(() => pendingExploreLocate());
+  const [mode, setMode] = useState<"locate" | "locating" | "settings" | "turnOn">(() => (initialPending ? "locating" : "locate"));
   const [problem, setProblem] = useState<string | null>(null);
+  const alive = useRef(true);
+  const textRef = useRef(text);
+  textRef.current = text;
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const places = usePlaces(net, text, true);
   const list = text.trim().length >= 2 ? (places.data ?? []) : [];
+
+  const applyResult = (found: Located, closeIfFound: boolean) => {
+    if (!alive.current) return;
+    if (found.kind === "found") {
+      onPickRef.current?.();
+      if (closeIfFound) onCloseRef.current();
+      else setMode("locate");
+      return;
+    }
+    if (found.kind === "denied" && device.info.capabilities.appSettings) return setMode("settings");
+    setMode(found.kind === "off" && device.info.capabilities.locationSettings ? "turnOn" : "locate");
+    // No this time: the next press asks again, nothing to say.
+    if (found.kind === "dismissed") return;
+    setProblem(t(found.kind === "denied" ? "explore.location.denied" : found.kind === "off" ? "explore.location.off" : "explore.location.unavailable"));
+  };
+
+  useEffect(() => {
+    alive.current = true;
+    let cancelled = false;
+    if (initialPending) {
+      void initialPending.then((found) => {
+        if (!cancelled) applyResult(found, textRef.current.trim().length === 0);
+      });
+    }
+    return () => {
+      cancelled = true;
+      alive.current = false;
+    };
+  }, [initialPending]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const press = async () => {
     if (mode === "settings") {
       setMode("locate");
       await device.openAppSettings();
       return;
     }
-    setMode("locating");
-    setProblem(null);
-    const found = await device.locate();
-    if (found.kind === "found") {
-      const here = { at: found.at, label: null };
-      setExploreSpot(here);
-      onClose();
-      // The OS's recent fix shows at once; a newer one replaces it unless another place was chosen.
-      if (found.recent)
-        void device.locate(true).then((newer) => {
-          if (newer.kind === "found" && spot === here) setExploreSpot({ at: newer.at, label: null });
-        });
+    if (mode === "turnOn") {
+      setMode("locate");
+      setProblem(null);
+      await device.openLocationSettings();
       return;
     }
-    if (found.kind === "denied" && device.info.capabilities.appSettings) return setMode("settings");
-    setMode("locate");
-    // No this time: the next press asks again, nothing to say.
-    if (found.kind === "dismissed") return;
-    setProblem(t(found.kind === "denied" ? "explore.location.denied" : "explore.location.unavailable"));
+    setMode("locating");
+    setProblem(null);
+    const found = await locateExploreSpot();
+    applyResult(found, true);
   };
   return (
     <Sheet title={t("explore.location.title")} onClose={onClose} width="small" testId="explore-place-sheet">
       <div className="explore-place">
         <DashButton variant="tintedBlue" fill onClick={() => void press()} disabled={mode === "locating"} data-testid="explore-locate" data-mode={mode}>
-          <Glyph20>{EXPLORE_ICONS.locate}</Glyph20>
-          {t(mode === "locating" ? "explore.location.locating" : mode === "settings" ? "explore.location.settings" : "explore.location.useMine")}
+          <Glyph20>{mode === "settings" || mode === "turnOn" ? EXPLORE_ICONS.settings : EXPLORE_ICONS.locate}</Glyph20>
+          {t(
+            mode === "locating"
+              ? "explore.location.locating"
+              : mode === "settings"
+                ? "explore.location.settings"
+                : mode === "turnOn"
+                  ? "explore.location.turnOn"
+                  : "explore.location.useMine",
+          )}
         </DashButton>
         <p className="explore-place-problem" role="status" data-testid="explore-locate-problem">
           {problem}
@@ -260,6 +294,7 @@ export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void 
                 className="explore-place-row"
                 onClick={() => {
                   setExploreSpot({ at: p.coord, label: p.label });
+                  onPick?.();
                   onClose();
                 }}
               >
@@ -295,39 +330,44 @@ function useOpenRow() {
 }
 
 /** The round icon buttons under a place: Directions, Website, Call. */
-export function RowActions({ kind, id, coord, label, website, phone, testId }: { kind: RowKind; id: number; coord: { lat: number; lon: number } | null; label: string; website: boolean; phone: boolean; testId: string }) {
+/** `describedBy`: the place the actions act on, when several places each have their own. */
+export function RowActions({ kind, id, coord, label, website, phone, testId, describedBy }: { kind: RowKind; id: number; coord: { lat: number; lon: number } | null; label: string; website: boolean; phone: boolean; testId: string; describedBy?: string }) {
   const t = useT();
   const open = useOpenRow();
-  const actions: { key: ExploreAction; icon: ReactNode; text: string; shown: boolean }[] = [
+  const all: { key: ExploreAction; icon: ReactNode; text: string; shown: boolean }[] = [
     { key: "directions", icon: EXPLORE_ICONS.directions, text: t("explore.merchant.directions"), shown: coord !== null },
     { key: "website", icon: EXPLORE_ICONS.globe, text: t("explore.merchant.website"), shown: website },
     { key: "call", icon: EXPLORE_ICONS.phone, text: t("explore.merchant.call"), shown: phone },
   ];
+  const actions = all.filter((a) => a.shown);
+  if (actions.length === 0) return null;
   return (
     <div className="explore-row-actions" data-testid={testId}>
-      {actions
-        .filter((a) => a.shown)
-        .map((a) => (
-          <button
-            key={a.key}
-            type="button"
-            className="explore-round-action"
-            data-testid={`${testId}-${a.key}`}
-            onClick={() => void open(kind, id, a.key, coord ? { ...coord, label } : undefined)}
-          >
-            <span className="explore-round-icon">
-              <Glyph20>{a.icon}</Glyph20>
-            </span>
-            <span>{a.text}</span>
-          </button>
-        ))}
+      {actions.map((a) => (
+        <button
+          key={a.key}
+          type="button"
+          className="explore-round-action"
+          data-testid={`${testId}-${a.key}`}
+          aria-describedby={describedBy}
+          onClick={() => void open(kind, id, a.key, coord ? { ...coord, label } : undefined)}
+        >
+          <span className="explore-round-icon">
+            <Glyph20>{a.icon}</Glyph20>
+          </span>
+          <span>{a.text}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
-/** A search field with a clear button that keeps the field's width (no layout shift). */
+/** A search field with a clear button that keeps the field's width (no layout shift); on a phone the
+ * app's one search field. */
 export function SearchBox({ value, onChange, label, testId }: { value: string; onChange: (v: string) => void; label: string; testId: string }) {
   const t = useT();
+  const compact = useCompact();
+  if (compact) return <SearchField className="explore-search-input" label={label} placeholder={t("explore.search.short")} testId={testId} value={value} onChange={onChange} />;
   return (
     <div className="search-field explore-search">
       <Glyph20>{EXPLORE_ICONS.search}</Glyph20>

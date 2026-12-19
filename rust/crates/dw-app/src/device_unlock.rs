@@ -248,6 +248,24 @@ pub trait DeviceSecretStore: Send + Sync {
             DeviceUnavailableReason::NotSupported,
         ))
     }
+    /// The PIN probe, on a worker of its own: never in line with the store's other calls, so a
+    /// slow or stuck probe holds up no status, unlock or prompt. With `write`, a throwaway
+    /// device-bound item is kept under `label` as [`Self::put_bound`] keeps one, then deleted;
+    /// `Ok(true)` when it was kept but not deleted. Without, only what an earlier probe left is
+    /// deleted.
+    fn probe_bound(&self, label: &str, write: bool) -> Result<bool, DeviceStoreError> {
+        if write {
+            self.put_bound(label, &[0; 32])?;
+        }
+        match self.delete(label) {
+            Ok(_) => Ok(false),
+            Err(e) if write => {
+                tracing::warn!(error = %e, "the PIN probe item was not deleted");
+                Ok(true)
+            }
+            Err(e) => Err(e),
+        }
+    }
 }
 
 /// The desktop's store: there is none.
@@ -296,6 +314,47 @@ pub fn valid_label(label: &str) -> bool {
 }
 
 const PIN_RECORD_PREFIX: &str = "dw-pinstate-";
+
+/// The throwaway device-bound item [`DeviceUnlock::pin_reason`] writes and
+/// deletes: an attempt record's label no PIN slot has.
+pub(crate) const PIN_PROBE: &str = "dw-pinstate-ffffffffffffffffffffffffffffffff";
+
+/// What a status says about keeping a new app PIN.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PinProbe {
+    /// A PIN can be kept, or the store gave no lasting answer (an error): the PIN is offered.
+    Can,
+    /// It can't, for this lasting reason (`pinReason`).
+    Cannot(DeviceUnavailableReason),
+    /// No answer yet (`pinUnknown`): a screen that offers a PIN waits, and asks again.
+    Unknown,
+}
+
+/// What [`DeviceUnlock::pin_probe`] knows for the store installed.
+#[derive(Debug, Default)]
+struct ProbeCache {
+    /// Raised by each `install`: a probe of an older store keeps nothing.
+    generation: u64,
+    /// The lasting answer: `Some(None)` a PIN can be kept, `Some(Some(r))` not, for `r`.
+    answer: Option<Option<DeviceUnavailableReason>>,
+    /// The probe's item was kept but not deleted: the next probe request deletes it again.
+    item_left: bool,
+    /// A probe of this generation is out: none starts another.
+    in_flight: bool,
+    /// The last probe gave no lasting answer: the next request offers the PIN once, and asks again.
+    no_answer: bool,
+}
+
+/// One probe's result.
+#[derive(Debug, Clone, Copy)]
+enum ProbeOutcome {
+    /// The item was kept (and maybe not deleted).
+    Can { item_left: bool },
+    /// A lasting refusal.
+    Cannot(DeviceUnavailableReason),
+    /// Anything else: asked again next time.
+    NoAnswer,
+}
 
 /// The attempt record's label of a PIN slot.
 pub(crate) fn pin_record_label(pin_label: &str) -> String {
@@ -435,25 +494,60 @@ impl Index {
         }
     }
 
+    fn has_unfinished_recovery(&self, vault_id: &str) -> bool {
+        self.vault_id.is_none() && self.replaces.as_deref() == Some(vault_id)
+    }
+
     fn labels(&self) -> impl Iterator<Item = &str> {
         std::iter::once(&*self.slot).chain(self.previous.as_ref().map(|p| &*p.slot))
     }
 }
 
 /// [`DeviceUnlock::unmark_from_device`]'s write: the PIN index loses a mark
-/// that came from the device lock while it names `label`.
+/// that came from the device lock while it names `label`. The index is read
+/// again just before the new one takes its name, and a changed one is left
+/// as it is: this runs without [`DeviceUnlock::changes`].
 fn unmark_pin_from_device(dir: &Path, label: &str) -> Result<bool, DeviceStoreError> {
-    let Some(mut index) = read_index(dir, SlotKind::Pin)? else {
+    unmark_pin_from_device_after(dir, label, || {})
+}
+
+/// [`unmark_pin_from_device`], with `between` run after its first read.
+fn unmark_pin_from_device_after(
+    dir: &Path,
+    label: &str,
+    between: impl FnOnce(),
+) -> Result<bool, DeviceStoreError> {
+    let Some(seen) = read_index(dir, SlotKind::Pin)? else {
         return Ok(false);
     };
-    if !(index.superseding && index.from_device && index.slot == label) {
+    if !(seen.superseding && seen.from_device && seen.slot == label) {
         return Ok(false);
     }
-    index.superseding = false;
-    index.from_device = false;
-    write_index(dir, SlotKind::Pin, &index)
-        .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", SlotKind::Pin.index_file())))?;
-    Ok(true)
+    let unmarked = Index {
+        superseding: false,
+        from_device: false,
+        ..seen.clone()
+    };
+    let failed = |e: std::io::Error| {
+        DeviceStoreError::Failed(format!("{}: {e}", SlotKind::Pin.index_file()))
+    };
+    let bytes =
+        serde_json::to_vec_pretty(&unmarked).map_err(|e| failed(std::io::Error::other(e)))?;
+    between();
+    let mut changed = false;
+    let written = replace_file(dir, SlotKind::Pin.index_file(), &bytes, |_| {
+        changed = !matches!(read_index(dir, SlotKind::Pin), Ok(Some(now)) if now == seen);
+        if changed {
+            Err(std::io::Error::other("the PIN index changed"))
+        } else {
+            Ok(())
+        }
+    });
+    match written {
+        Ok(()) => Ok(true),
+        Err(_) if changed => Ok(false),
+        Err(e) => Err(failed(e)),
+    }
 }
 
 fn index_path(dir: &Path, kind: SlotKind) -> PathBuf {
@@ -493,14 +587,21 @@ fn write_index_bytes(dir: &Path, kind: SlotKind, bytes: &[u8]) -> std::io::Resul
     replace_file(dir, kind.index_file(), bytes, |_| Ok(()))
 }
 
+/// One [`replace_file`] or [`remove_index`] at a time: they share each file's
+/// temporary name, and a writer that re-reads in `prepare` (the unmark) sees
+/// no other write land before its rename.
+static FILES: Mutex<()> = Mutex::new(());
+
 /// Replaces `dir/name` atomically (owner-only, written through); `prepare`
-/// runs on the new file before it takes the name.
+/// runs on the new file before it takes the name. Writers take turns
+/// ([`FILES`]), so `prepare` and the rename are one step for every other one.
 pub(crate) fn replace_file(
     dir: &Path,
     name: &str,
     bytes: &[u8],
     prepare: impl FnOnce(&Path) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
+    let _one = FILES.lock().unwrap_or_else(|p| p.into_inner());
     let tmp = dir.join(format!("{name}.tmp"));
     match std::fs::remove_file(&tmp) {
         Ok(()) => {}
@@ -576,13 +677,34 @@ fn exclude_from_backup(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A refused device slot's index, set aside ([`DeviceUnlock::retire_refused_device`]).
-const REFUSED_DEVICE_INDEX: &str = "device-unlock.refused.json";
+/// A refused device slot's index, set aside ([`DeviceUnlock::retire_refused_device`]) as
+/// `device-unlock.refused.<label>.json`, one file a slot (builds before them wrote
+/// `device-unlock.refused.json`).
+const REFUSED_DEVICE_INDEX: &str = "device-unlock.refused.";
 
+fn is_set_aside(name: &str) -> bool {
+    name.starts_with(REFUSED_DEVICE_INDEX) && name.ends_with(".json")
+}
+
+/// The label a set-aside file is named after, when it has one: what is left
+/// to delete when the file itself can't be read.
+fn set_aside_label(name: &str) -> Option<&str> {
+    name.strip_prefix(REFUSED_DEVICE_INDEX)?
+        .strip_suffix(".json")
+        .filter(|l| SlotKind::Device.owns(l))
+}
+
+/// Removes the index, written through: the caller deletes the slots it named next, and an index
+/// that came back after a crash would name slots that are gone.
 fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
+    let _one = FILES.lock().unwrap_or_else(|p| p.into_inner());
     match std::fs::remove_file(index_path(dir, kind)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        #[cfg(not(windows))]
+        Ok(()) => std::fs::File::open(dir)?.sync_all(),
+        #[cfg(windows)]
+        Ok(()) => Ok(()),
     }
 }
 
@@ -596,6 +718,11 @@ pub struct DeviceUnlock {
     prompt: tokio::sync::Mutex<()>,
     changes: tokio::sync::Mutex<()>,
     unsettled: Mutex<Weak<NetworkSession>>,
+    /// What the PIN probe knows ([`Self::pin_probe`]).
+    pin_probe: Arc<Mutex<ProbeCache>>,
+    /// Tests: forgetting this kind fails, as a process that stopped before it.
+    #[cfg(test)]
+    pub(crate) forget_fails: Mutex<Option<SlotKind>>,
 }
 
 impl Default for DeviceUnlock {
@@ -606,6 +733,41 @@ impl Default for DeviceUnlock {
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
             unsettled: Mutex::new(Weak::new()),
+            pin_probe: Arc::new(Mutex::new(ProbeCache::default())),
+            #[cfg(test)]
+            forget_fails: Mutex::new(None),
+        }
+    }
+}
+
+/// `deviceUnlockPinProbe`: whether this device can keep a new app PIN, as far as is known.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PinProbeStatus {
+    /// It can't, for this lasting reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pin_reason: Option<DeviceUnavailableReason>,
+    /// The probe has not answered yet: ask again.
+    #[serde(default)]
+    pub pin_unknown: bool,
+}
+
+impl From<PinProbe> for PinProbeStatus {
+    fn from(probe: PinProbe) -> Self {
+        match probe {
+            PinProbe::Can => Self {
+                pin_reason: None,
+                pin_unknown: false,
+            },
+            PinProbe::Cannot(reason) => Self {
+                pin_reason: Some(reason),
+                pin_unknown: false,
+            },
+            PinProbe::Unknown => Self {
+                pin_reason: None,
+                pin_unknown: true,
+            },
         }
     }
 }
@@ -641,6 +803,17 @@ pub struct DeviceUnlockStatus {
     /// from the first wrong one; `None` before any, and while the last
     /// attempt destroys nothing (its phrase is not backed up).
     pub pin_attempts_left: Option<u32>,
+    /// Why this device can't keep a new app PIN (no secure hardware for its
+    /// items, an OS too old, not a phone), as the PIN probe already answered
+    /// ([`DeviceUnlock::pin_probe`]); a status never asks it. A PIN is
+    /// offered only from the probe's own answer (`deviceUnlockPinProbe`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pin_reason: Option<DeviceUnavailableReason>,
+    /// The PIN probe has not answered yet (or was never asked): neither
+    /// "can" nor "cannot".
+    #[serde(default)]
+    pub pin_unknown: bool,
 }
 
 /// The store entry of a vault, the vault it was read for, and the data
@@ -663,8 +836,100 @@ async fn blocking<T: Send + 'static>(
 
 impl DeviceUnlock {
     /// Puts the platform's store in place (the mobile shell, at start; tests).
+    /// A probe of the store it replaces, still out, answers nothing.
     pub fn install(&self, store: Arc<dyn DeviceSecretStore>) {
+        let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
         *self.store.write().unwrap_or_else(|p| p.into_inner()) = store;
+        // The old store's probe, if one is out, is waited on by no one and keeps nothing.
+        *cache = ProbeCache {
+            generation: cache.generation + 1,
+            ..ProbeCache::default()
+        };
+    }
+
+    /// Whether this device can keep a new app PIN, asked only by a screen about to offer one. It
+    /// answers at once, from what is known: the probe ([`DeviceSecretStore::probe_bound`], a
+    /// throwaway device-bound item written and deleted on the store's own probe worker) runs in the
+    /// background, one at a time, and until it answers this says [`PinProbe::Unknown`]. Only a
+    /// lasting answer is kept for the process: the item kept, or `unavailable` for want of secure
+    /// hardware, of a new enough OS, or of a phone. Anything else (a locked keychain that reads as
+    /// no screen lock, a store error) is no answer: the next request offers the PIN, and the one
+    /// after asks again. Takes neither the prompt's nor the changes' lock, and holds the cache's
+    /// only between store calls.
+    pub(crate) fn pin_probe(&self) -> PinProbe {
+        let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(answer) = cache.answer {
+            if cache.item_left && !cache.in_flight {
+                cache.in_flight = true;
+                self.start_probe(cache.generation, false);
+            }
+            return answer.map_or(PinProbe::Can, PinProbe::Cannot);
+        }
+        if cache.in_flight {
+            return PinProbe::Unknown;
+        }
+        if std::mem::take(&mut cache.no_answer) {
+            return PinProbe::Can;
+        }
+        cache.in_flight = true;
+        self.start_probe(cache.generation, true);
+        PinProbe::Unknown
+    }
+
+    /// What a status says of a new PIN: only an answer a probe already gave, never a probe or a
+    /// store call.
+    fn pin_known(&self) -> PinProbe {
+        match self
+            .pin_probe
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .answer
+        {
+            Some(None) => PinProbe::Can,
+            Some(Some(reason)) => PinProbe::Cannot(reason),
+            None => PinProbe::Unknown,
+        }
+    }
+
+    /// Runs the probe of the store installed (`generation`) in the background: with `write`, the
+    /// probe itself; without, only the delete of the item an earlier one left. What it learns is
+    /// kept if no store was installed since, and it leaves the cache free for the next one.
+    fn start_probe(&self, generation: u64, write: bool) {
+        let (store, cache) = (self.store(), Arc::clone(&self.pin_probe));
+        tauri::async_runtime::spawn(async move {
+            let outcome = blocking(move || {
+                Ok(match store.probe_bound(PIN_PROBE, write) {
+                    Ok(item_left) => ProbeOutcome::Can { item_left },
+                    Err(DeviceStoreError::Unavailable(
+                        reason @ (DeviceUnavailableReason::NoHardware
+                        | DeviceUnavailableReason::OsTooOld
+                        | DeviceUnavailableReason::NotSupported),
+                    )) if write => ProbeOutcome::Cannot(reason),
+                    Err(e) => {
+                        tracing::warn!(error = %e, write, "the PIN probe did not answer");
+                        ProbeOutcome::NoAnswer
+                    }
+                })
+            })
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "the PIN probe failed to run");
+                ProbeOutcome::NoAnswer
+            });
+            let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+            if cache.generation != generation {
+                return;
+            }
+            cache.in_flight = false;
+            match outcome {
+                ProbeOutcome::Can { item_left } => {
+                    cache.answer = Some(None);
+                    cache.item_left = item_left;
+                }
+                ProbeOutcome::Cannot(reason) => cache.answer = Some(Some(reason)),
+                ProbeOutcome::NoAnswer => cache.no_answer = write,
+            }
+        });
     }
 
     /// Held across every change of which vault a slot belongs to (create,
@@ -696,11 +961,33 @@ impl DeviceUnlock {
         Ok(())
     }
 
+    pub(crate) async fn require_recovery_finished(
+        &self,
+        session: &NetworkSession,
+        kind: SlotKind,
+    ) -> Result<(), AppError> {
+        let Some(vault_id) = session.vault().vault_id() else {
+            return Ok(());
+        };
+        let id = hex::encode(vault_id);
+        let dir = session.data_dir().to_owned();
+        let index = blocking(move || read_index(&dir, kind)).await?;
+        if index.is_some_and(|index| index.has_unfinished_recovery(&id)) {
+            return Err(AppError::app(
+                AppCode::DeviceUnlockRecoveryUnfinished,
+                "finish restoring this wallet before changing its unlock method",
+            ));
+        }
+        Ok(())
+    }
+
     fn store(&self) -> Arc<dyn DeviceSecretStore> {
         Arc::clone(&self.store.read().unwrap_or_else(|p| p.into_inner()))
     }
 
-    /// The `kind` slot of the vault `vault_id` in `dir`, if it has one.
+    /// The `kind` slot of the vault `vault_id` in `dir`, if it has one. A slot marked superseding
+    /// whose key is gone is none: "Add a passphrase" changed the vault and then deleted the key,
+    /// and the index's removal did not survive (a crash), so the vault takes its typed passphrase.
     pub(crate) async fn slot(
         &self,
         dir: &Path,
@@ -717,14 +1004,31 @@ impl DeviceUnlock {
             move || read_index(&dir, kind)
         })
         .await?;
-        Ok(index
-            .as_ref()
-            .and_then(|i| i.slot_of(&id))
-            .map(|label| Slot {
-                label: label.to_owned(),
-                vault_id,
-                dir,
-            }))
+        let Some((label, marked)) = index.as_ref().and_then(|i| {
+            i.slot_of(&id)
+                .map(|l| (l.to_owned(), i.superseding && i.slot == l))
+        }) else {
+            return Ok(None);
+        };
+        if marked && self.key_gone(&label).await {
+            return Ok(None);
+        }
+        Ok(Some(Slot {
+            label,
+            vault_id,
+            dir,
+        }))
+    }
+
+    /// The store says `label`'s key is gone (missing, or invalidated for good). A state it can't
+    /// read is not gone.
+    async fn key_gone(&self, label: &str) -> bool {
+        let store = self.store();
+        let label = label.to_owned();
+        matches!(
+            blocking(move || store.key_state(&label)).await,
+            Ok(DeviceKeyState::Missing | DeviceKeyState::Invalidated)
+        )
     }
 
     /// The PIN slot of `vault_id`, as [`Self::slot`], except one still
@@ -784,11 +1088,24 @@ impl DeviceUnlock {
         cap: Cap,
     ) -> Result<DeviceUnlockStatus, AppError> {
         let store = self.store();
-        let availability = blocking({
+        let mut availability = blocking({
             let store = Arc::clone(&store);
             move || Ok(store.availability())
         })
         .await?;
+        // Without the secure hardware (or the OS) a PIN's items need, the device lock's keys can't
+        // be made either: that is why, whatever the lock screen, and a screen lock would not help.
+        // Only an answer the probe already gave: a status never starts, waits on or queues behind it.
+        let (pin_reason, pin_unknown) = match self.pin_known() {
+            PinProbe::Cannot(reason) => (Some(reason), false),
+            PinProbe::Can => (None, false),
+            PinProbe::Unknown => (None, true),
+        };
+        if let Some(r @ (DeviceUnavailableReason::NoHardware | DeviceUnavailableReason::OsTooOld)) =
+            pin_reason
+        {
+            availability.reason = Some(r);
+        }
         // Whether the slot's key is there; `unknown` answers a state that
         // can't be read, other than a key the store says is lost.
         let present = |slot: Option<&Slot>, unknown: bool| {
@@ -840,6 +1157,8 @@ impl DeviceUnlock {
                     pin: true,
                     pin_wait_secs: state.wait_secs,
                     pin_attempts_left: state.attempts_left,
+                    pin_reason,
+                    pin_unknown,
                 });
             }
         }
@@ -874,6 +1193,8 @@ impl DeviceUnlock {
             pin: false,
             pin_wait_secs: None,
             pin_attempts_left: None,
+            pin_reason,
+            pin_unknown,
         })
     }
 
@@ -1063,8 +1384,10 @@ impl DeviceUnlock {
     /// Marks (`on`) or unmarks `slot` as about to stop opening its vault (an
     /// "Add a passphrase" is changing the vault's passphrase). Only the
     /// index's own slot is marked: marking another one (a recovery's
-    /// previous slot) is refused. Whether it was marked before. The caller
-    /// holds [`Self::changes`].
+    /// previous slot) is refused. Either way the mark is plain: a "Set a PIN"
+    /// mark's device origin ([`PinMark::FromDevice`]) goes, as only a device
+    /// slot already forgotten could have used it. Whether it was marked
+    /// before. The caller holds [`Self::changes`].
     pub(crate) async fn mark_superseding(
         &self,
         dir: &Path,
@@ -1088,17 +1411,29 @@ impl DeviceUnlock {
                     Ok(was)
                 };
             }
-            // Marking keeps where the mark came from; only clearing it ends that.
-            if was == on && (on || !index.from_device) {
+            if was == on && !index.from_device {
                 return Ok(was);
             }
             index.superseding = on;
-            if !on {
-                index.from_device = false;
-            }
+            index.from_device = false;
             write_index(&dir, kind, &index)
                 .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
             Ok(was)
+        })
+        .await
+    }
+
+    /// How `slot`, the PIN index's own slot, is marked ([`PinMark::Unmarked`]
+    /// for any other).
+    pub(crate) async fn pin_mark(&self, dir: &Path, slot: &Slot) -> Result<PinMark, AppError> {
+        let dir = dir.to_owned();
+        let label = slot.label.clone();
+        blocking(move || {
+            Ok(match read_index(&dir, SlotKind::Pin)? {
+                Some(i) if i.slot == label && i.superseding && i.from_device => PinMark::FromDevice,
+                Some(i) if i.slot == label && i.superseding => PinMark::Superseding,
+                _ => PinMark::Unmarked,
+            })
         })
         .await
     }
@@ -1138,10 +1473,12 @@ impl DeviceUnlock {
     /// ([`PinMark::FromDevice`]) whose seal the next wrong PIN destroys, or
     /// destroyed: the mark goes, so the wallet reads as a destroyed PIN wallet
     /// rather than the device lock it replaced. Whether it went. Reached from
-    /// the grant commands too, which don't hold [`Self::changes`]: it rewrites
-    /// the index only while it still names this slot marked from the device,
-    /// and the writers it could race (an unlock's clear, a commit) clear the
-    /// same mark.
+    /// the grant commands too, which don't hold [`Self::changes`], and from
+    /// the attempt that may destroy the seal (before it) as well as after it.
+    /// It rewrites the index only while it still names this slot marked from
+    /// the device, read again just before the rename: a writer it could race
+    /// (an unlock's clear, a commit, PIN recovery's new index or its commit,
+    /// another of these unmarks) leaves a changed index, which it keeps.
     pub(crate) async fn unmark_from_device(
         &self,
         dir: &Path,
@@ -1154,10 +1491,11 @@ impl DeviceUnlock {
 
     /// A device slot whose secret the vault refused, unmarked, on a wallet with
     /// no PIN slot: set aside, so the wallet asks for its passphrase. Its index
-    /// is renamed (`device-unlock.refused.json`) and its entry kept: it may be
-    /// the only key to an earlier copy of the vault file. Only while the index
-    /// still gives `slot` as its vault's. Whether it went. The caller holds
-    /// [`Self::changes`].
+    /// is renamed (`device-unlock.refused.<label>.json`, so one set aside
+    /// before stays deletable) and its entry kept: it may be the only key to an
+    /// earlier copy of the vault file, until a wipe or a new vault
+    /// ([`Self::forget_set_aside`]). Only while the index still gives `slot` as
+    /// its vault's. Whether it went. The caller holds [`Self::changes`].
     pub(crate) async fn retire_refused_device(
         &self,
         dir: &Path,
@@ -1174,7 +1512,7 @@ impl DeviceUnlock {
                 return Ok(false);
             }
             let from = index_path(&dir, SlotKind::Device);
-            let to = dir.join(REFUSED_DEVICE_INDEX);
+            let to = dir.join(format!("{REFUSED_DEVICE_INDEX}{label}.json"));
             let renamed = {
                 #[cfg(windows)]
                 {
@@ -1185,9 +1523,100 @@ impl DeviceUnlock {
                     std::fs::rename(&from, &to).and_then(|()| std::fs::File::open(&dir)?.sync_all())
                 }
             };
-            renamed
-                .map_err(|e| DeviceStoreError::Failed(format!("{REFUSED_DEVICE_INDEX}: {e}")))?;
+            renamed.map_err(|e| {
+                DeviceStoreError::Failed(format!("{REFUSED_DEVICE_INDEX}json: {e}"))
+            })?;
             Ok(true)
+        })
+        .await
+    }
+
+    /// Device slots set aside ([`Self::retire_refused_device`]) go: each one's
+    /// entries, then its file, which stays while an entry could not be
+    /// deleted or its labels could not be read, so a later call tries again.
+    /// `keep`: `None` deletes every one (a wipe, a new vault, a recovery);
+    /// a vault id deletes only those recorded for another vault (a start
+    /// after one of those could not finish). A file that can't be read still
+    /// names its entry by its file name, or stays. Carries on past a failure
+    /// and answers the first. The
+    /// caller holds [`Self::changes`], or the session slot of a session no
+    /// command has reached yet.
+    pub(crate) async fn forget_set_aside(
+        &self,
+        dir: &Path,
+        keep: Option<Vec<u8>>,
+    ) -> Result<(), AppError> {
+        let store = self.store();
+        let dir = dir.to_owned();
+        blocking(move || {
+            let failed = |e: std::io::Error| {
+                DeviceStoreError::Failed(format!("{REFUSED_DEVICE_INDEX}json: {e}"))
+            };
+            let names = match std::fs::read_dir(&dir) {
+                Ok(names) => names,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(failed(e)),
+            };
+            let keep = keep.map(hex::encode);
+            let mut first = None;
+            for name in names {
+                let path = match name {
+                    Ok(name) => name.path(),
+                    Err(e) => {
+                        first.get_or_insert(failed(e));
+                        continue;
+                    }
+                };
+                let Some(file) = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|n| is_set_aside(n))
+                else {
+                    continue;
+                };
+                let index = std::fs::read(&path)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<Index>(&b).ok());
+                let doomed = match (&keep, &index) {
+                    (None, _) => true,
+                    (Some(id), Some(i)) => i.vault_id.as_ref().is_some_and(|v| v != id),
+                    (Some(_), None) => false,
+                };
+                if !doomed {
+                    continue;
+                }
+                let mut labels: Vec<&str> = index
+                    .iter()
+                    .flat_map(Index::labels)
+                    .filter(|l| SlotKind::Device.owns(l))
+                    .collect();
+                if let Some(named) = set_aside_label(file)
+                    && !labels.contains(&named)
+                {
+                    labels.push(named);
+                }
+                let mut kept = index.is_none() && labels.is_empty();
+                for label in labels {
+                    if let Err(e) = delete_slot(&*store, label) {
+                        tracing::warn!(error = %e, "a set-aside device slot was not deleted");
+                        first.get_or_insert(e);
+                        kept = true;
+                    }
+                }
+                if kept {
+                    first.get_or_insert_with(|| {
+                        DeviceStoreError::Failed(format!("{file}: unreadable, its entry unknown"))
+                    });
+                    continue;
+                }
+                match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        first.get_or_insert(failed(e));
+                    }
+                    _ => {}
+                }
+            }
+            first.map_or(Ok(()), Err)
         })
         .await
     }
@@ -1212,12 +1641,78 @@ impl DeviceUnlock {
         .await
     }
 
+    /// Whether the device index names `vault_id`'s slot as its own and marked superseding: read
+    /// without the change lock, so a typed unlock looks further ([`Self::forget_keyless_mark`])
+    /// only then. A read that fails is no.
+    pub(crate) async fn device_mark_set(&self, dir: &Path, vault_id: Option<Vec<u8>>) -> bool {
+        let Some(vault_id) = vault_id else {
+            return false;
+        };
+        let id = hex::encode(&vault_id);
+        let dir = dir.to_owned();
+        blocking(move || read_index(&dir, SlotKind::Device))
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|i| i.superseding && i.slot_of(&id) == Some(&*i.slot))
+    }
+
+    /// A typed passphrase just opened the vault `vault_id`: a device index that still names its
+    /// slot as marked superseding, with that slot's key gone, is an "Add a passphrase" that
+    /// landed, so the index and that slot go. A `previous` slot it names is left in the store,
+    /// where it opens nothing. Whether they went. The caller holds [`Self::changes`].
+    pub(crate) async fn forget_keyless_mark(
+        &self,
+        dir: &Path,
+        vault_id: Option<Vec<u8>>,
+    ) -> Result<bool, AppError> {
+        let Some(vault_id) = vault_id else {
+            return Ok(false);
+        };
+        let id = hex::encode(&vault_id);
+        let marked = |i: &Index, id: &str| i.superseding && i.slot_of(id) == Some(&*i.slot);
+        let index = blocking({
+            let dir = dir.to_owned();
+            move || read_index(&dir, SlotKind::Device)
+        })
+        .await?;
+        let Some(label) = index.filter(|i| marked(i, &id)).map(|i| i.slot) else {
+            return Ok(false);
+        };
+        if !self.key_gone(&label).await {
+            return Ok(false);
+        }
+        let store = self.store();
+        let dir = dir.to_owned();
+        blocking(move || {
+            let index = read_index(&dir, SlotKind::Device)?;
+            if !index
+                .as_ref()
+                .is_some_and(|i| marked(i, &id) && i.slot == label)
+            {
+                return Ok(false);
+            }
+            remove_index(&dir, SlotKind::Device).map_err(|e| {
+                DeviceStoreError::Failed(format!("{}: {e}", SlotKind::Device.index_file()))
+            })?;
+            if let Err(e) = delete_slot(&*store, &label) {
+                tracing::warn!(error = %e, "a device-unlock slot was not deleted");
+            }
+            Ok(true)
+        })
+        .await
+    }
+
     async fn forget_where(
         &self,
         dir: &Path,
         kind: SlotKind,
         which: impl FnOnce(Option<&Index>) -> bool + Send + 'static,
     ) -> Result<bool, AppError> {
+        #[cfg(test)]
+        if *self.forget_fails.lock().unwrap() == Some(kind) {
+            return Err(DeviceStoreError::Failed("stopped before the slot went".into()).into());
+        }
         let store = self.store();
         let dir = dir.to_owned();
         blocking(move || {
@@ -1683,6 +2178,10 @@ pub mod native {
                 .map_err(error)
         }
 
+        fn probe_bound(&self, label: &str, write: bool) -> Result<bool, DeviceStoreError> {
+            self.0.secure_store().probe(label, write).map_err(error)
+        }
+
         fn name(&self) -> &'static str {
             "mobile-secure-store"
         }
@@ -1734,7 +2233,33 @@ pub(crate) mod fake {
         pub after_bound_write: Mutex<Option<(usize, Box<dyn FnOnce() + Send>)>>,
         /// Becomes `state_error` once a device-bound write has gone through.
         pub state_error_after_put_bound: Mutex<Option<DeviceStoreError>>,
+        /// Device-bound items are refused as `noHardware` (the Android emulator's
+        /// software KeyMint), whatever the lock screen.
+        pub no_bound_hardware: Mutex<bool>,
+        /// Deleting these labels fails, as a store that refuses.
+        pub refuse_delete: Mutex<Vec<String>>,
+        /// Writes of the PIN probe's item so far.
+        pub probes: Mutex<usize>,
+        /// The next PIN probes fail so, before anything else is asked.
+        pub probe_failures: Mutex<VecDeque<DeviceStoreError>>,
+        /// Runs once, inside the next PIN probe's write (another store installed meanwhile).
+        #[allow(clippy::type_complexity)]
+        pub during_probe: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+        /// Every call runs on one worker, one at a time, as the phone's store does: Android's
+        /// single-thread executor, iOS's serial queue.
+        pub serial: Mutex<bool>,
+        main_worker: Mutex<()>,
+        probe_worker: Mutex<()>,
+        /// The next PIN probe's write holds its worker until this is sent to, or [`HELD`] passes.
+        pub probe_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        /// A held probe's write is parked now.
+        probe_parked: Mutex<bool>,
+        /// Calls that waited a second or more for the main worker.
+        main_slow_waits: Mutex<usize>,
     }
+
+    /// How long a held probe holds its worker: far longer than any status or unlock may take.
+    pub const HELD: std::time::Duration = std::time::Duration::from_secs(120);
 
     impl FakeStore {
         pub fn new() -> Arc<Self> {
@@ -1743,6 +2268,49 @@ pub(crate) mod fake {
 
         pub fn then(&self, outcome: Outcome) {
             self.script.lock().unwrap().push_back(outcome);
+        }
+
+        /// The main worker, while the store is serial.
+        fn on_main(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+            if !*self.serial.lock().unwrap_or_else(|p| p.into_inner()) {
+                return None;
+            }
+            let asked = std::time::Instant::now();
+            let main = self.main_worker.lock().unwrap_or_else(|p| p.into_inner());
+            if asked.elapsed() >= std::time::Duration::from_secs(1) {
+                *self
+                    .main_slow_waits
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) += 1;
+            }
+            Some(main)
+        }
+
+        /// Writes of the PIN probe's item so far.
+        pub fn probe_count(&self) -> usize {
+            *self.probes.lock().unwrap_or_else(|p| p.into_inner())
+        }
+
+        /// A held probe's write is parked, holding its worker.
+        pub fn probe_held(&self) -> bool {
+            *self.probe_parked.lock().unwrap_or_else(|p| p.into_inner())
+        }
+
+        /// Calls that waited a second or more for the main worker, as one queued behind a probe
+        /// holding it would.
+        pub fn main_slow_waits(&self) -> usize {
+            *self
+                .main_slow_waits
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+        }
+
+        /// A serial store whose next PIN probe never answers while the returned sender lives.
+        pub fn hold_probes(&self) -> std::sync::mpsc::Sender<()> {
+            *self.serial.lock().unwrap() = true;
+            let (tx, rx) = std::sync::mpsc::channel();
+            *self.probe_gate.lock().unwrap() = Some(rx);
+            tx
         }
 
         pub fn prompt_count(&self) -> usize {
@@ -1782,107 +2350,58 @@ pub(crate) mod fake {
             self.invalidated.lock().unwrap().extend(labels);
         }
 
-        fn prompt(&self, label: &str, prompt: &DevicePrompt) -> Result<(), DeviceStoreError> {
-            assert!(valid_label(label), "{label}");
-            if self.invalidated.lock().unwrap().iter().any(|l| l == label) {
-                return Err(DeviceStoreError::KeyLost(
-                    "key permanently invalidated".into(),
+        fn remove(&self, label: &str) -> Result<bool, DeviceStoreError> {
+            if self
+                .refuse_delete
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|l| l == label)
+            {
+                return Err(DeviceStoreError::Failed(
+                    "the store refused the delete".into(),
                 ));
             }
-            if let Some(reason) = *self.reason.lock().unwrap() {
-                return Err(DeviceStoreError::Unavailable(reason));
-            }
-            self.prompts.lock().unwrap().push(prompt.title.clone());
-            match self
-                .script
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or(Outcome::Pass)
-            {
-                Outcome::Pass | Outcome::Return(_) | Outcome::Corrupt => Ok(()),
-                Outcome::Cancel => Err(DeviceStoreError::Cancelled),
-                Outcome::LockOut => Err(DeviceStoreError::LockedOut { permanent: false }),
-                Outcome::Timeout => Err(DeviceStoreError::Timeout),
-                Outcome::Refuse(reason) => Err(DeviceStoreError::Unavailable(reason)),
-            }
-        }
-    }
-
-    impl DeviceSecretStore for FakeStore {
-        fn availability(&self) -> DeviceAvailability {
-            DeviceAvailability {
-                reason: *self.reason.lock().unwrap(),
-                biometrics: !*self.no_biometrics.lock().unwrap(),
-            }
-        }
-
-        fn key_state(&self, label: &str) -> Result<DeviceKeyState, DeviceStoreError> {
-            if let Some(e) = self.state_error.lock().unwrap().clone() {
-                return Err(e);
-            }
-            if self.invalidated.lock().unwrap().iter().any(|l| l == label) {
-                return Ok(DeviceKeyState::Invalidated);
-            }
-            Ok(if self.entries.lock().unwrap().contains_key(label) {
-                DeviceKeyState::Present
-            } else {
-                DeviceKeyState::Missing
-            })
-        }
-
-        fn put(
-            &self,
-            label: &str,
-            secret: &[u8],
-            prompt: &DevicePrompt,
-        ) -> Result<(), DeviceStoreError> {
-            self.prompt(label, prompt)?;
-            self.entries
-                .lock()
-                .unwrap()
-                .insert(label.to_owned(), Zeroizing::new(secret.to_vec()));
-            Ok(())
-        }
-
-        fn get(
-            &self,
-            label: &str,
-            prompt: &DevicePrompt,
-        ) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
-            let peeked = self.script.lock().unwrap().front().cloned();
-            self.prompt(label, prompt)?;
-            match peeked {
-                Some(Outcome::Corrupt) => {
-                    return Err(DeviceStoreError::KeyLost("tag mismatch".into()));
-                }
-                Some(Outcome::Return(bytes)) => return Ok(Zeroizing::new(bytes)),
-                _ => {}
-            }
-            self.entries
-                .lock()
-                .unwrap()
-                .get(label)
-                .cloned()
-                .ok_or_else(|| DeviceStoreError::KeyLost("no entry".into()))
-        }
-
-        fn delete(&self, label: &str) -> Result<bool, DeviceStoreError> {
             self.invalidated.lock().unwrap().retain(|l| l != label);
             Ok(self.entries.lock().unwrap().remove(label).is_some())
         }
 
-        fn name(&self) -> &'static str {
-            "fake"
-        }
-
-        fn put_bound(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
+        fn bound_write(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
             assert!(valid_label(label), "{label}");
+            if label == super::PIN_PROBE {
+                *self.probes.lock().unwrap_or_else(|p| p.into_inner()) += 1;
+                let during = self.during_probe.lock().unwrap().take();
+                if let Some(during) = during {
+                    during();
+                }
+                let gate = self.probe_gate.lock().unwrap().take();
+                if let Some(gate) = gate {
+                    *self.probe_parked.lock().unwrap_or_else(|p| p.into_inner()) = true;
+                    let _ = gate.recv_timeout(HELD);
+                    *self.probe_parked.lock().unwrap_or_else(|p| p.into_inner()) = false;
+                }
+                if let Some(e) = self.probe_failures.lock().unwrap().pop_front() {
+                    return Err(e);
+                }
+            }
+            if *self.no_bound_hardware.lock().unwrap() {
+                return Err(DeviceStoreError::Unavailable(
+                    DeviceUnavailableReason::NoHardware,
+                ));
+            }
             if let Some(reason) = *self.reason.lock().unwrap()
                 && reason != DeviceUnavailableReason::NoSecureLockScreen
                 && reason != DeviceUnavailableReason::NoBiometrics
             {
                 return Err(DeviceStoreError::Unavailable(reason));
+            }
+            // The PIN probe is not one of a flow's writes: the hooks below count those.
+            if label == super::PIN_PROBE {
+                self.entries
+                    .lock()
+                    .unwrap()
+                    .insert(label.to_owned(), Zeroizing::new(bytes.to_vec()));
+                return Ok(());
             }
             {
                 let mut stop = self.stop_at_bound_write.lock().unwrap();
@@ -1917,7 +2436,125 @@ pub(crate) mod fake {
             Ok(())
         }
 
+        fn prompt(&self, label: &str, prompt: &DevicePrompt) -> Result<(), DeviceStoreError> {
+            assert!(valid_label(label), "{label}");
+            if self.invalidated.lock().unwrap().iter().any(|l| l == label) {
+                return Err(DeviceStoreError::KeyLost(
+                    "key permanently invalidated".into(),
+                ));
+            }
+            if let Some(reason) = *self.reason.lock().unwrap() {
+                return Err(DeviceStoreError::Unavailable(reason));
+            }
+            self.prompts.lock().unwrap().push(prompt.title.clone());
+            match self
+                .script
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or(Outcome::Pass)
+            {
+                Outcome::Pass | Outcome::Return(_) | Outcome::Corrupt => Ok(()),
+                Outcome::Cancel => Err(DeviceStoreError::Cancelled),
+                Outcome::LockOut => Err(DeviceStoreError::LockedOut { permanent: false }),
+                Outcome::Timeout => Err(DeviceStoreError::Timeout),
+                Outcome::Refuse(reason) => Err(DeviceStoreError::Unavailable(reason)),
+            }
+        }
+    }
+
+    impl DeviceSecretStore for FakeStore {
+        fn availability(&self) -> DeviceAvailability {
+            let _main = self.on_main();
+            DeviceAvailability {
+                reason: *self.reason.lock().unwrap(),
+                biometrics: !*self.no_biometrics.lock().unwrap(),
+            }
+        }
+
+        fn key_state(&self, label: &str) -> Result<DeviceKeyState, DeviceStoreError> {
+            let _main = self.on_main();
+            if let Some(e) = self.state_error.lock().unwrap().clone() {
+                return Err(e);
+            }
+            if self.invalidated.lock().unwrap().iter().any(|l| l == label) {
+                return Ok(DeviceKeyState::Invalidated);
+            }
+            Ok(if self.entries.lock().unwrap().contains_key(label) {
+                DeviceKeyState::Present
+            } else {
+                DeviceKeyState::Missing
+            })
+        }
+
+        fn put(
+            &self,
+            label: &str,
+            secret: &[u8],
+            prompt: &DevicePrompt,
+        ) -> Result<(), DeviceStoreError> {
+            let _main = self.on_main();
+            self.prompt(label, prompt)?;
+            self.entries
+                .lock()
+                .unwrap()
+                .insert(label.to_owned(), Zeroizing::new(secret.to_vec()));
+            Ok(())
+        }
+
+        fn get(
+            &self,
+            label: &str,
+            prompt: &DevicePrompt,
+        ) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
+            let _main = self.on_main();
+            let peeked = self.script.lock().unwrap().front().cloned();
+            self.prompt(label, prompt)?;
+            match peeked {
+                Some(Outcome::Corrupt) => {
+                    return Err(DeviceStoreError::KeyLost("tag mismatch".into()));
+                }
+                Some(Outcome::Return(bytes)) => return Ok(Zeroizing::new(bytes)),
+                _ => {}
+            }
+            self.entries
+                .lock()
+                .unwrap()
+                .get(label)
+                .cloned()
+                .ok_or_else(|| DeviceStoreError::KeyLost("no entry".into()))
+        }
+
+        fn delete(&self, label: &str) -> Result<bool, DeviceStoreError> {
+            let _main = self.on_main();
+            self.remove(label)
+        }
+
+        fn name(&self) -> &'static str {
+            "fake"
+        }
+
+        fn put_bound(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
+            let _main = self.on_main();
+            self.bound_write(label, bytes)
+        }
+
+        // probe-worker:start
+        fn probe_bound(&self, label: &str, write: bool) -> Result<bool, DeviceStoreError> {
+            let _probe = self.probe_worker.lock().unwrap_or_else(|p| p.into_inner());
+            if write {
+                self.bound_write(label, &[0; 32])?;
+            }
+            match self.remove(label) {
+                Ok(_) => Ok(false),
+                Err(_) if write => Ok(true),
+                Err(e) => Err(e),
+            }
+        }
+        // probe-worker:end
+
         fn get_bound(&self, label: &str) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
+            let _main = self.on_main();
             assert!(valid_label(label), "{label}");
             {
                 let mut failures = self.bound_failures.lock().unwrap();
@@ -1949,6 +2586,84 @@ mod tests {
 
     fn label(n: u8) -> String {
         format!("dw-unlock-{}", hex::encode([n; 16]))
+    }
+
+    /// Writers of one index at once never tear it or fail on each other's temporary file:
+    /// 200 rounds each of 8 and 16 at the same instant leave one of their indexes whole.
+    #[test]
+    fn writers_of_one_index_at_once_take_turns() {
+        for writers in [8u8, 16] {
+            for round in 0..200 {
+                let dir = tempfile::tempdir().unwrap();
+                let start = std::sync::Arc::new(std::sync::Barrier::new(writers.into()));
+                let threads: Vec<_> = (0..writers)
+                    .map(|n| {
+                        let (dir, start) = (dir.path().to_owned(), std::sync::Arc::clone(&start));
+                        std::thread::spawn(move || {
+                            let index = Index {
+                                version: INDEX_VERSION,
+                                slot: format!("dw-pin-{}", hex::encode([n; 16])),
+                                vault_id: Some("00".repeat(32)),
+                                previous: None,
+                                replaces: None,
+                                superseding: n % 2 == 0,
+                                from_device: false,
+                            };
+                            start.wait();
+                            write_index(&dir, SlotKind::Pin, &index)
+                        })
+                    })
+                    .collect();
+                for (n, t) in threads.into_iter().enumerate() {
+                    t.join().unwrap().unwrap_or_else(|e| {
+                        panic!("{writers} writers, round {round}, writer {n}: {e}")
+                    });
+                }
+                let last = read_index(dir.path(), SlotKind::Pin).unwrap().unwrap();
+                assert!(
+                    SlotKind::Pin.owns(&last.slot),
+                    "{writers}/{round}: {last:?}"
+                );
+            }
+        }
+    }
+
+    /// An index written between the unmark's read and its rename (PIN recovery's new one) is
+    /// kept; with nothing in between, the mark goes.
+    #[test]
+    fn an_unmark_keeps_an_index_written_since_it_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let pin = format!("dw-pin-{}", hex::encode([1; 16]));
+        let marked = Index {
+            version: INDEX_VERSION,
+            slot: pin.clone(),
+            vault_id: Some("00".repeat(32)),
+            previous: None,
+            replaces: None,
+            superseding: true,
+            from_device: true,
+        };
+        let recovered = Index {
+            slot: format!("dw-pin-{}", hex::encode([2; 16])),
+            vault_id: None,
+            replaces: Some("00".repeat(32)),
+            superseding: false,
+            from_device: false,
+            ..marked.clone()
+        };
+        write_index(dir.path(), SlotKind::Pin, &marked).unwrap();
+        let unmarked = unmark_pin_from_device_after(dir.path(), &pin, || {
+            write_index(dir.path(), SlotKind::Pin, &recovered).unwrap()
+        });
+        assert!(!unmarked.unwrap());
+        assert_eq!(
+            read_index(dir.path(), SlotKind::Pin).unwrap(),
+            Some(recovered)
+        );
+        write_index(dir.path(), SlotKind::Pin, &marked).unwrap();
+        assert!(unmark_pin_from_device(dir.path(), &pin).unwrap());
+        let index = read_index(dir.path(), SlotKind::Pin).unwrap().unwrap();
+        assert!(!index.superseding && !index.from_device);
     }
 
     #[test]
@@ -1999,14 +2714,22 @@ mod tests {
                 slot: label(1),
                 vault_id: "aa".into(),
             }),
-            replaces: None,
+            replaces: Some("aa".into()),
             superseding: false,
             from_device: false,
         };
         // The recovery did not commit: the old vault keeps its slot.
         assert_eq!(recovering.slot_of("aa"), Some(&*label(1)));
+        assert!(recovering.has_unfinished_recovery("aa"));
         // It committed, then the process stopped before the id was written.
         assert_eq!(recovering.slot_of("cc"), Some(&*label(2)));
+        assert!(!recovering.has_unfinished_recovery("cc"));
+
+        let changing_pin = Index {
+            replaces: None,
+            ..recovering
+        };
+        assert!(!changing_pin.has_unfinished_recovery("aa"));
 
         // A recovery from a passphrase vault that has not written its vault: the passphrase vault
         // is not device-protected.

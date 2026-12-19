@@ -380,10 +380,10 @@ pub fn sign(
     psbt: Psbt,
     paths: &KeyPaths,
     change: Option<(usize, DerivationPath)>,
-    cancelled: &dyn Fn() -> bool,
+    interaction: crate::Interaction<'_>,
 ) -> Result<Psbt> {
     let payment = Payment::new(key, &psbt, paths, change)?;
-    let signed = usb(key.network, Some(key), cancelled, |device, _| {
+    let signed = usb(key.network, Some(key), interaction, |device, _| {
         payment.exchange(device)
     })?;
     let keys = payment.keys;

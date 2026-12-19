@@ -20,10 +20,13 @@ import { VectorIcon, type VectorName } from "../components/icons/vector";
 import { badgeText, type ChipState } from "../components/shell";
 import { copyWithToast } from "../components/toast";
 import { walletAvatarLetter } from "../format/walletName";
+import { pricesSettled } from "../fiat/consent";
+import { useRates } from "../fiat/rates";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { Avatar } from "./contacts/Avatar";
 import { FailedLink, fullBuild, LinkOpener, SupportSheet, versionWithCommit } from "./settings/About";
+import { SearchField } from "../components/SearchField";
 
 export interface MoreProps {
   wallet: WalletSummary | undefined;
@@ -48,6 +51,9 @@ interface Row {
   /** Words search finds the row by, beyond its title. */
   about?: string;
   value?: string;
+  /** Every value the row may show: its value cell keeps the widest one's room from the first frame,
+   * so a value that arrives or changes moves nothing. */
+  valueRoom?: string[];
   badge?: number;
   icon: VectorName;
   tone?: "blue" | "green" | "orange" | "deep" | "gray";
@@ -59,8 +65,9 @@ interface Row {
   kind?: "page" | "action" | "external";
 }
 
-/** The settings More lists under Settings; Security is on the hub, and CoinJoin's are on CoinJoin's page. */
-const SETTINGS_TABS: SettingsTab[] = ["general", "wallets", "backups", "advanced", "about"];
+/** The phone's Settings hub: Security is More's own row, not the hub's too; Local currency is a row
+ * of its own, one tap from the hub. */
+const SETTINGS_TABS: Exclude<SettingsTab, "security">[] = ["general", "currency", "wallets", "coinjoin", "backups", "advanced", "about"];
 const TOOLS_TABS: ToolsTab[] = ["information", "console", "peers", "repair", "addressBook", "signVerify", "psbt", "coinSelection"];
 
 /** The rows' glyphs, from the phone's vector set (components/icons/vector.tsx). */
@@ -88,8 +95,12 @@ const ICONS = {
   info: "info",
 } satisfies Record<string, VectorName>;
 
+/** The widest currency codes (ISO 4217: the most W and M): Local currency's row keeps their room. */
+const WIDEST_CODES = ["MWK", "ZMW", "MMK", "KWD", "TWD", "AWG", "WST", "MXN"];
+
 const SETTINGS_ICONS: Record<SettingsTab, { icon: VectorName; tone: Row["tone"] }> = {
   general: { icon: ICONS.settings, tone: "gray" },
+  currency: { icon: "currency", tone: "green" },
   security: { icon: ICONS.security, tone: "blue" },
   wallets: { icon: "wallet", tone: "green" },
   coinjoin: { icon: ICONS.coinJoin, tone: "deep" },
@@ -99,19 +110,23 @@ const SETTINGS_ICONS: Record<SettingsTab, { icon: VectorName; tone: Row["tone"] 
 };
 
 const TOOLS_ICONS: Record<ToolsTab, VectorName> = {
-  information: ICONS.info,
+  information: "list",
   console: "console",
   peers: "peers",
-  repair: ICONS.tools,
+  repair: "bandage",
   addressBook: "addressBook",
   signVerify: "signVerify",
   psbt: "document",
   coinSelection: "coins",
 };
 
-const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-row-chevron" />;
+const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-row-chevron ph-item-chevron" />;
 
-const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external" />;
+const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external ph-item-chevron" />;
+
+/** A card a screen or more below the top of a phone's Advanced (Network, Connected apps): its search
+ * result opens Advanced there, once the card is drawn (settings/settingsFocus.ts). */
+const openAdvancedAt = (testId: string) => () => navigate("settings", { settingsTab: "advanced", settingsFocus: testId });
 
 function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
   return (
@@ -124,16 +139,27 @@ function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
 function MoreRow({ row }: { row: Row }) {
   return (
     <li>
-      <button type="button" className="more-row" data-testid={`more-${row.id}`} onClick={row.run}>
+      <button type="button" className="more-row ph-item ph-row" data-testid={`more-${row.id}`} onClick={row.run}>
         <RowIcon row={row} />
-        <span className="more-row-text">
+        <span className="more-row-text ph-item-title ph-stack">
           <span className="more-row-title">{row.title}</span>
-          {row.hint && <span className="more-row-hint">{row.hint}</span>}
+          {row.hint && <span className="more-row-hint ph-item-note">{row.hint}</span>}
         </span>
-        {row.value && (
-          <span className="more-row-value">
+        {row.valueRoom ? (
+          <span className="more-row-value ph-item-value more-row-value-room">
+            {row.valueRoom.map((room) => (
+              <span key={room} className="more-row-value-sizer" aria-hidden="true">
+                {room}
+              </span>
+            ))}
             <bdi>{row.value}</bdi>
           </span>
+        ) : (
+          row.value && (
+            <span className="more-row-value ph-item-value">
+              <bdi>{row.value}</bdi>
+            </span>
+          )
         )}
         {!!row.badge && <span className="toolbar-badge more-row-badge">{badgeText(row.badge)}</span>}
         {row.kind === "external" ? <External /> : row.kind !== "action" && <Chevron />}
@@ -203,11 +229,18 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const [support, setSupport] = useState(false);
   const q = useDeferredValue(query).trim().toLocaleLowerCase();
   const section = useOpenSection();
-  // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced.
-  const level = section === "tools" ? "advanced" : section;
-  const levelTitle = level === "settings" ? t("routes.settings") : level === "advanced" ? t("shell.mobile.more.advanced") : t("shell.mobile.more.help");
+  // Local currency's row says the currency shown, or Off, once its setting is read and settled (a
+  // first run saves prices on a moment after it opens); its value cell keeps its room meanwhile.
+  const prices = useRates().data?.settings;
+  const currencyValue =
+    !prices || !pricesSettled(prices, launch.network) ? "" : prices.enabled && prices.disclosed && prices.currency ? prices.currency : t("settings.currency.off");
+  // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced;
+  // when Advanced would hold Tools alone, Tools is on the hub and Back from it is the hub.
+  const toolsAlone = !(masternodes.shown && !masternodes.own) && !walletConnect;
+  const level = section === "tools" ? (toolsAlone ? null : "advanced") : section;
+  const levelTitle = level === "settings" ? t("routes.settings") : level === "advanced" ? t("shell.mobile.more.advanced") : level === "spend" ? t("routes.explore") : t("shell.mobile.more.help");
   useSubPage(level !== null, levelTitle, () => setOpenSection(null));
-  useSubPage(section === "tools", t("routes.tools"), () => setOpenSection("advanced"));
+  useSubPage(section === "tools", t("routes.tools"), () => setOpenSection(toolsAlone ? null : "advanced"));
   const restoreOnly = useRestoredGate() === true;
   const masternodesOff = useUi((s) => s.prefs.masternodesItem === "off");
   // A link that failed to open is about the list it was tapped in.
@@ -222,7 +255,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const settingsRows: Row[] = SETTINGS_TABS.map((tab) => ({
     id: `settings-${tab}`,
     title: t(`settings.tabs.${tab}`),
-    about: t(`shell.mobile.more.hints.${tab}`),
+    ...(tab === "currency" ? { value: currencyValue, valueRoom: [t("settings.currency.off"), ...WIDEST_CODES] } : { about: t(`shell.mobile.more.hints.${tab}`) }),
     ...SETTINGS_ICONS[tab],
     run: () => navigate("settings", { settingsTab: tab }),
   }));
@@ -251,12 +284,19 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     },
   ];
 
-  const swap: Row = { id: "swap", title: t("routes.swap"), about: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "blue", run: () => navigate("swap") };
+  const swap: Row = { id: "swap", title: t("routes.swap"), about: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "gray", run: () => navigate("swap") };
+  // Spend & buy lists what the money sheet offers under Move money, by the same names, glyphs and order.
+  const spendRows: Row[] = [
+    { id: "explore-spend", title: t("explore.tabs.spend"), icon: "store", tone: "blue", run: () => openExplore("spend") },
+    { id: "explore-atms", title: t("explore.tabs.atms"), icon: "atm", tone: "green", run: () => openExplore("atms") },
+    { id: "explore-buy", title: t("explore.tabs.buy"), icon: "buyDash", tone: "blue", run: () => openExplore("buy") },
+    swap,
+  ];
   const masternodesRow: Row = { id: "masternodes", title: t("shell.mobile.more.masternodes"), about: t("shell.mobile.more.hints.masternodes"), icon: ICONS.masternodes, tone: "gray", badge: masternodes.badge, run: () => navigate("masternodes") };
   const coinJoin: Row = { id: "coinJoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") };
   const everyday: Row[] = [
-    ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
-    swap,
+    // Spend & buy holds Swap; a network without Spend & buy lists Swap here.
+    ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, section: true, run: open("spend") }] : [swap]),
     coinJoin,
     // A wallet with its own masternode or voting key finds Masternodes and voting at the top, not under Advanced.
     ...(masternodes.own ? [masternodesRow] : []),
@@ -296,13 +336,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...everyday.filter((r) => !r.section),
         ...status,
         ...expert.filter((r) => !r.section),
-        ...(explore
-          ? ([
-              { id: "explore-spend", title: t("explore.tabs.spend"), icon: "store", tone: "blue", run: () => openExplore("spend") },
-              { id: "explore-atms", title: t("explore.tabs.atms"), icon: "atm", tone: "green", run: () => openExplore("atms") },
-              { id: "explore-buy", title: t("explore.tabs.buy"), icon: "buyDash", tone: "blue", run: () => openExplore("buy") },
-            ] satisfies Row[])
-          : []),
+        ...(explore ? spendRows : []),
         { id: "notifications", title: t("routes.notifications"), icon: ICONS.notifications, tone: "orange", run: () => navigate("notifications") },
         // What lives inside a page, found by its own name (the panels looked for these by name).
         { id: "find-xpub", title: t("settings.wallets.xpub"), about: t("shell.mobile.more.hints.xpub"), icon: "code", tone: "gray", run: () => navigate("settings", { settingsTab: "wallets" }) },
@@ -313,14 +347,24 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...(restoreOnly
           ? []
           : [{ id: "find-import-keys", title: t("settings.backups.importKeys"), about: t("shell.mobile.more.hints.importKeys"), icon: "fileIn" as const, tone: "gray" as const, run: () => navigate("settings", { settingsTab: "backups" }) }]),
-        { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !discreet }) },
+        { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !ui.get().discreet }) },
       ],
     },
     {
       within: t("routes.settings"),
       rows: [
-        ...settingsRows,
+        // CoinJoin's settings are found by their own name, below.
+        ...settingsRows.filter((r) => r.id !== "settings-coinjoin"),
         { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
+        { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-network") },
+        // How amounts look is Advanced's first card, found by its own name and its rows' names.
+        { id: "find-amounts", title: t("settings.general.amounts"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
+        { id: "find-unit", title: t("settings.general.unit"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
+        { id: "find-decimals", title: t("settings.general.decimals"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
+        // Connecting an app is Connected apps' own button, beside the apps it lists.
+        ...(hasProfile(chip, joined)
+          ? [{ id: "find-connect-app", title: t("dashpay.connect.entry.open"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("connected-apps-card") }]
+          : []),
       ],
     },
     { within: t("routes.tools"), rows: toolsRows },
@@ -346,7 +390,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         )}
         {section !== null ? (
           <div className="more-list" data-testid={`more-list-${section}`}>
-            <Group id={section} rows={section === "settings" ? settingsRows : section === "tools" ? toolsRows : section === "advanced" ? expert : helpRows} />
+            <Group id={section} rows={section === "settings" ? settingsRows : section === "tools" ? toolsRows : section === "advanced" ? expert : section === "spend" ? spendRows : helpRows} />
           </div>
         ) : (
           <>
@@ -354,20 +398,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
               <h1 className="top-intro-title">{t("shell.mobile.more.title")}</h1>
             </header>
             <div className="more-search">
-              <VectorIcon name="search" size={18} className="more-search-icon" />
-              <input
-                type="search"
-                className="more-search-field"
-                data-testid="more-search"
-                placeholder={t("shell.mobile.more.search")}
-                aria-label={t("shell.mobile.more.searchLabel")}
-                enterKeyHint="search"
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+              <SearchField testId="more-search" label={t("shell.mobile.more.searchLabel")} placeholder={t("shell.mobile.more.search")} value={query} onChange={setQuery} />
             </div>
             {q ? (
               matches.length > 0 ? (
@@ -383,19 +414,15 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
               )
             ) : (
               <>
+                {/* The profile is a card of its own: its avatar and name are not a list row's. */}
                 <section className="more-section" data-testid="more-group-profile" aria-label={t("shell.mobile.more.dashpay")}>
                   <div className="more-group more-profile-group">
                     <ProfileCard wallet={wallet} chip={chip} joined={joined} />
-                    <ul className="more-group-rows" role="list">
-                      {usernames.map((r) => (
-                        <MoreRow key={r.id} row={r} />
-                      ))}
-                    </ul>
                   </div>
                 </section>
-                <Group id="everyday" rows={everyday} />
+                <Group id="everyday" rows={[...usernames, ...everyday]} />
                 <Group id="status" rows={status} />
-                <Group id="advanced" rows={[advancedRow]} />
+                <Group id="advanced" rows={[toolsAlone ? expert[0] : advancedRow]} />
               </>
             )}
           </>

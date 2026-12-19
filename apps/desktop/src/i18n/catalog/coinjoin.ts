@@ -69,10 +69,6 @@ export const coinjoin = {
   moveRunning: "Wait for the move of your mixed coins to finish, then start mixing.",
   /** The CoinJoin page once mixing has stopped: where what it held is now. */
   page: {
-    /** A phone's one line on what mixing is. */
-    what: "Mixing makes your payments harder to trace. Each round pays a small network fee.",
-    /** Under a phone's Mix button: Stop does not bring coins back. */
-    stopLeaves: "Stopping leaves coins already in CoinJoin where they are.",
     off: "Mixing is off",
     advanced: "Advanced",
   },
@@ -189,12 +185,21 @@ export const coinjoin = {
     start: "Start mixing",
     started: "Mixing started.",
     mix: "Mix",
-    /** The page's one button with an amount typed (`amount` with its unit). */
+    /** A window's button with an amount typed (`amount` with its unit). */
     mixAmount: "Mix {amount}",
-    /** The page's one button with no amount typed: the most it will mix. */
+    /** A window's button with no amount typed: the most it will mix. */
     mixUpTo: "Mix up to {amount}",
+    /** A window's line before `maxCore`. */
     targetLine: "Mixes until {target} is fully mixed.",
+    /** A window's line: what mixing it may take from the wallet. */
     maxCore: "Mixing may use up to {amount}, plus network fees.",
+    /** A phone's line under the amount, two sentences: the plan's target (not the amount typed), then
+     * the most it may move into CoinJoin (the target can overshoot by one coin of the largest
+     * denomination plus a collateral; that money stays in CoinJoin, it is not spent). */
+    phoneTarget: "Mixes until {target} is mixed.",
+    phoneMoves: "Moves up to {amount} into CoinJoin, plus fees.",
+    /** Transfer ▸ To Mixing at rest on a phone: the most its form accepts (`amount`, whole Dash). */
+    restUpTo: "Mix up to {amount}.",
     aboveCore: "Not enough Dash: {amount} available to mix.",
     belowMinimum: "You need at least {amount} to mix.",
     /** The mixer's target is a whole number of Dash: an amount with decimals is refused. */

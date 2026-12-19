@@ -2,10 +2,12 @@
 // (C-funding D-C5, fromBalance.ts). The amount typed is what leaves the balance; the confirm says
 // about what the contact receives and the fee (P13). No Max, no "subtract fee", no coin control.
 
+import { summaryMark } from "../../components/stepSummary";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
+import { hasCode } from "../../api/backend";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
 import { useShownSync } from "../../api/syncDisplay";
@@ -15,16 +17,16 @@ import { DetailsPanel } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import type { Display as Shown } from "../../format/display";
 import { FiatSecondary, FiatToggle } from "../../fiat/entry";
-import { useT } from "../../i18n";
+import { t as tNow, useT } from "../../i18n";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { GrantSheet } from "../tools/common";
 import { FoldOnPhone } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
 import { CoinJoinFree } from "../../components/CoinJoinFree";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
-import { FormField, type usePayAmount } from "./form";
+import { FormField, PhoneAmountRow, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
-import { contactsUpdatingNotice } from "./model";
+import { contactsUpdatingNotice, type AmountLine } from "./model";
 import { platformHoldText } from "../../api/platformHold";
 import { nextMoveText } from "./sendMatrix";
 
@@ -167,17 +169,22 @@ function FromValue({ row, id }: { row: FromRow; id: string }) {
 
 /** The amount from a balance: what leaves it (P13), with no "subtract fee". A contact's payment has
  * no Max; a send from Shielded passes its `max` (PayFromShielded.tsx) and its refusal as `error`. */
-export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
+export function BalanceAmount({ shown, amount, inputRef, max, error = null, line = null, noticeId }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
   inputRef?: Ref<HTMLInputElement>;
   /** `why`: the tooltip while it waits (the footer says why too). */
   max?: { run: () => void; disabled: boolean; busy: boolean; why: string | null };
   error?: string | null;
+  /** A phone's short line for the refusal (`amountLineOf`), its hint under Options (`noticeId`). */
+  line?: AmountLine | null;
+  noticeId?: string;
 }) {
   const t = useT();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
+  // A phone: Send's one amount row, whatever the source, so changing it moves nothing.
+  if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={line?.line ?? fiat.error ?? amount.error ?? error} describedBy={line?.hint ? noticeId : undefined} max={max} />;
   return (
     <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (
@@ -185,8 +192,9 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
           <AmountInput {...p} inputRef={inputRef} data-testid="pay-amount" value={fiat.value} autoComplete="off" placeholder={fiat.placeholder} onValue={fiat.onChange} />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
           {max && (
-            <DashButton {...keepsKeypad} variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
-              {t("pay.form.max")}
+            <DashButton {...keepsKeypad} variant="tintedBlue" size="small" className="amount-max" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+              <span className="amount-max-label">{t("pay.form.max")}</span>
+              {max.busy && <span className="spinner" aria-hidden="true" />}
             </DashButton>
           )}
         </span>
@@ -250,7 +258,7 @@ export function useBalancePay({
     retry: false,
   });
   const hold = shieldedHold(useShieldedStatus(walletId).data);
-  const problem = !active ? null : (blocked ?? (credits !== null && quote.isError ? (platformHoldText(quote.error, false) ?? fromErrorText(quote.error, credits, credit, source === "shielded" ? hold : null)) : null));
+  const problem = !active ? null : (blocked ?? (credits !== null && quote.isError ? (hasCode(quote.error, "platform.timeout") ? tNow("common.tookTooLong") : platformHoldText(quote.error, false) ?? fromErrorText(quote.error, credits, credit, source === "shielded" ? hold : null)) : null));
   const q = quote.data && quote.data.credits === credits && quote.data.source === source ? quote.data : null;
   const close = () => {
     setConfirmed(null);
@@ -318,28 +326,38 @@ export function BalancePaySheet({
   const t = useT();
   const sync = useShownSync(useBackend());
   const { amount, credit } = useMaskedAmounts(shown);
-  const { step, outcome } = flow;
+  const { step, outcome, settled } = flow;
   // A prompt still open when the sheet goes (a lock) is cancelled: the flow is not left running.
   useEffect(() => () => flow.grants.cancel(), [flow]);
-  const close = () => onClose((step === "done" && outcome !== null && outcome.state !== "notSent") || step === "lost");
-  const state = step === "lost" ? "pending" : outcome?.state;
+  // A lost reply shows what the read after it settled, once it has; until then, that it is unknown.
+  const lost = step === "lost";
+  const state = lost ? (settled ?? "pending") : outcome?.state;
+  const close = () => onClose((step === "done" || lost) && state !== undefined && state !== "notSent");
   // A payment sent: its Done, the close button, back and a drag all return to where Send was opened from.
   const finish = () => {
     close();
     if (state === "sent") leaveFinishedFlow();
   };
   const text = state ? outcomeText(state, name) : null;
+  // A lost reply's result holds the room of the longest words it can come to (unknown, sent, not sent) from its
+  // first frame, so settling changes only the words.
+  const kept = lost ? (["pending", "sent", "notSent"] as const).filter((s) => s !== state).map((s) => outcomeText(s, name)) : [];
   const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, sync?.caughtUp !== true) : null;
   // A Shielded payment refused because one from before a restart may still go through: the user
   // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).
   const unrecorded = step === "refused" && quote?.source === "shielded" && isCode(flow.error, SHIELDED_CODES.unrecordedSpend) ? quote : null;
+  // What a payment of `q` approves, as its review says it; Send anyway, asked from the refusal, says it too.
+  const payeeWords = (q: ContactPayQuoteInfo) => ({
+    head: t("components.pinStep.action.send", { amount: credit(q.credits) }),
+    tail: sub && sub !== name ? t("components.pinStep.tail.sendContact", { name, sub }) : t("components.pinStep.tail.send", { who: name }),
+  });
   return (
     <>
       <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
-              <p className="pay-payee-names" data-testid="pay-balance-payee">
+              <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(payeeWords(quote).head, payeeWords(quote).tail)}>
                 <span className="pay-payee-name">{name}</span>
                 <span className="contact-row-username">{sub}</span>
               </p>
@@ -374,14 +392,24 @@ export function BalancePaySheet({
             </div>
           )}
           {(step === "done" || step === "lost") && state && text && (
-            <div role="status" data-result-success={state === "sent" || undefined}>
-              <p className="topup-title" data-testid="pay-balance-outcome-title" data-state={step === "lost" ? "lost" : state}>
-                {text.title}
-              </p>
-              <p className="sheet-text" data-testid="pay-balance-outcome-text">
-                {text.text}
-              </p>
-              {state === "sent" && (
+            <div data-result-success={(state === "sent" && !lost) || undefined}>
+              <div role="status" className="pay-balance-outcome-words">
+                <div>
+                  <p className="topup-title" data-testid="pay-balance-outcome-title" data-state={lost && settled === null ? "lost" : state}>
+                    {text.title}
+                  </p>
+                  <p className="sheet-text" data-testid="pay-balance-outcome-text">
+                    {text.text}
+                  </p>
+                </div>
+                {kept.map((k, i) => (
+                  <div key={i} className="pay-balance-outcome-kept" aria-hidden="true">
+                    <p className="topup-title">{k.title}</p>
+                    <p className="sheet-text">{k.text}</p>
+                  </div>
+                ))}
+              </div>
+              {state === "sent" && !lost && (
                 <DetailsPanel testId="pay-balance-details" summary={t("transfer.outcome.details")}>
                   <div className="transfer-outcome-details">
                     <DashButton variant="tintedBlue" size="medium" data-testid="pay-balance-show" onClick={() => {
@@ -394,7 +422,7 @@ export function BalancePaySheet({
                 </DetailsPanel>
               )}
               <div className="sheet-actions">
-                {state === "pending" && (
+                {(state === "pending" || lost) && (
                   <DashButton variant="tintedGray" size="large" data-testid="pay-balance-show" onClick={() => {
                     close();
                     openActivity();
@@ -402,7 +430,7 @@ export function BalancePaySheet({
                     {t("pay.result.show")}
                   </DashButton>
                 )}
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={finish}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" && !lost ? "" : undefined} onClick={finish}>
                   {state === "sent" ? t("transfer.outcome.done") : state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
                 </DashButton>
               </div>
@@ -435,7 +463,7 @@ export function BalancePaySheet({
                   {t("pay.result.close")}
                 </DashButton>
                 {unrecorded && (
-                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true, payeeWords(unrecorded))}>
                     {SHIELDED_COPY.unrecorded.go.send}
                   </DashButton>
                 )}

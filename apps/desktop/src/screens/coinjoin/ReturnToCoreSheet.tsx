@@ -31,7 +31,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   const masked = useMaskedAmount(network);
   const amount = (duffs: number) => masked ?? plain(duffs);
   const display = useDisplay(network);
-  const exact = (duffs: number) => masked ?? `${display.full(duffs)} ${display.name}`;
+  const exact = (duffs: number) => masked ?? display.withUnit(duffs);
   const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step, plan, result } = flow;
@@ -61,12 +61,12 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
               <p className="sheet-text">{RETURN_COPY.confirm.message}</p>
               <ReviewSummary
                 testId="return-to-core-plan"
+                action="return"
                 source="mixed"
                 destination={RETURN_COPY.confirm.destinationCore}
                 destinationId="return-to-core-destination"
                 received={BigInt(planReceives(plan)) * CREDITS_PER_DUFF}
                 receivedId="return-to-core-receive"
-                receivedBound="about"
                 taken={BigInt(plan.total) * CREDITS_PER_DUFF}
                 takenId="return-to-core-amount"
                 duffs={exact}

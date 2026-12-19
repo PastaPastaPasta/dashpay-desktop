@@ -1,4 +1,4 @@
-import type { TipBinding, TipAddresses, TipBalance, TipChange, Bip70Open, Bip70Payment, SendRouteQuote, SendRouteSource, SendRouteView, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, BitrefillOrderDetails, BitrefillPurchase, CardsRelayAccount, CardsRelayMerchant, CardsRelayOrder, CardsRelayOrderDetails, CtxAccount, CtxMerchant, CtxOrder, CtxOrderDetails, DexCatalog, DexOrder, DexQuote, DexQuoteRequest, DexRecordSellInput, GiftAccount, GiftBrand, GiftBrandSummary, GiftCardProduct, GiftOrder, GiftOrderDetails, GiftSignup, GiftStoredAccount, WalletConnectPairing, WalletConnectProposal, WalletConnectSession, WalletConnectStatus, AuthGrant, CsvUnitName, HistoryFilterRequest, HistorySortName, MoveToCoreOutcome, PlatformShieldOutcome, PlatformShieldQuote, MoveToCoreQuote, PlatformReceiveAddress, PendingPlatformFund, PlatformFundOutcome, FundAmount, PlatformFundQuote, PlatformCancelQuote, PlatformSendOutcome, PlatformSendQuote, QuickUnlockPolicy, ChosenNetwork, NetworkChoiceView, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, LockFinish, LockKind, RecoverQuote, ShieldedActivity, ShieldedAddress, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, ShieldOutcome, ShieldQuote, UnfinishedTransfers, UpdateStatus, Balances, CurrencyRate, RatesSettings, RatesView, DisplayUnit, ContactList, ContactPayArgs, ContactPayOutcomeInfo, ContactPayQuoteInfo, ContactQueryArgs, CredentialSpec, DashPayStatus, DashPaySyncStatus, QuorumSource, EligibilityName, ScannedContactInfo, ScreenScanMode, IdentitySummary, LinkRoute, StashedLinkInfo, InvitationStatus, ConnectChoice, ConnectDone, ConnectQuote, ConnectSheet, ConnectedApps, DisconnectDone, DisconnectQuote, ShellEvent, ShellSync, DispatchStateName, GrantPurposeSpec, HistoryRequest, HistoryRows, ImportOptions, Lease, LockOutcome, LockStatus, MnemonicCheck, NetworkInfo, OpenedNetwork, RestoreStatus, RevealedMnemonic, SyncStatus, TxDetails, TxNoticeRow, DroppedNoticeRow, VaultRecovery, WalletSummary, AddressClass, AddressInfo, BroadcastOutcome, ChangePolicy, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus, MixedCoinsDestination, MixedCoinsSweepPlan, MixedCoinsConsolidationPlan, MixedShieldQuote, StuckShieldFunding, MixedCoinsResend, MixedCoinsSweepResult, CoinSelectionSummary, CoinSource, FeeMode, FeePolicy, OutPoint, PreparedTxHandle, QrMatrix, ReceiveRequest, Recipient, TxDetailExtrasInfo, TxEstimate, Utxo, UtxoFilter, FilePurpose, OpenedFile, AddressBookEntry, AddressPurposeName, ConsoleCommand, ConsoleOutput, NodeSummary, NodeWarning, PeerSummary, PsbtAnalysis, RegistrationQuote, RegistrationRequest, RegistrationStatus, UsernameCheck, NameAvailability, FinishReport, NameOutcome, GovernanceClock, GovernanceInfo, GovernanceSyncState, MyProposal, ProposalDetail, ProposalDraft, ProposalPreview, ProposalQuery, ProposalRow, SuperblockDate, VoteCast, ContestedNames, NameChoice, NameVoteCast, VoteOutcomeName, VotingMasternode, AttachedKeyRoleName, EvonodeCredits, KeyCheckName, ListedMasternode, MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, MasternodeOverview, MasternodePayout, RevealedMasternodeKey, DissolvePreview, DissolveRequest, JoinSharedRequest, KeyChangeRequest, MaintenanceSent, StandbyVariantName, SharedCapability, SharedImport, SharedMessage, SharedOutcome, SharedSession, SharedShares, Standby, UnreadableSession, StartSharedRequest, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, ProTxKeys, UntrackOutcome, ProTxOperation, UpdateRegistrarPreview, UpdateRegistrarRequest, RescanStart, RescanStatus, WalletHistoryGap, VerifyMessageResult, AccountXpub, BackupFileHeader, BackupPolicyInfo, BackupSummary, AutomaticBackupFailure, CoreExportFormatName, CoreExportReport, CoreImportReport, CoreMnemonicCheck, KeyMaterialInput, UiSettings, WalletFileInfo, WalletLoadStatus, WatchOnlyOptions, UserHit, ActivityFilterName, ContactActivityPage, ContactRecipient, ContactSummaryInfo, FlowKindName, PaymentSourceName, LockResolutionName, ContactDetailInfo, ContactRequestOutcome, CostTable, ContestStatus, AvatarSizeName, AvatarThumbnail, AvatarCandidateInfo, AvatarSourceArgs, DashPayProfileLimits, ProfileEditArgs, PendingTopUp, StuckTopUpFunding, TopUpOutcome, TopUpQuote, WithdrawAmount, Withdrawal, WithdrawOutcome, WithdrawQuote, TopUpFromPlatformOutcome, TopUpFromPlatformQuote, WithdrawToPlatformOutcome, WithdrawToPlatformQuote, DashPayEventPage, GrantAction, GrantRequest, PrivateContactDetails, PublishStateName, FoundIdentity, IdentityDetail, IdentityRefresh, ProjectLinkName, ProtocolCompatibility, RecentNotice, MarketplaceName, MarketplaceHistoryEvent, TokenBalance, TokenHistory, TokenInfo, DeviceUnlockStatus, TaxCategoryName, HomePools, TxNote, TxNoteImport, TxNoteImportOutcome, IncomingTransfer, PhraseBackupEntry, PhraseCheck } from "./generated/types";
+import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70Payment, SendRouteQuote, SendRouteSource, SendRouteView, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, BitrefillOrderDetails, BitrefillPurchase, CardsRelayAccount, CardsRelayMerchant, CardsRelayOrder, CardsRelayOrderDetails, CtxAccount, CtxMerchant, CtxOrder, CtxOrderDetails, CtxPaymentRetry, DexCatalog, DexOrder, DexQuote, DexQuoteRequest, DexRecordSellInput, GiftAccount, GiftBrand, GiftBrandSummary, GiftCardProduct, GiftOrder, GiftOrderDetails, GiftSignup, GiftStoredAccount, WalletConnectPairing, WalletConnectProposal, WalletConnectSession, WalletConnectStatus, AuthGrant, CsvUnitName, HistoryFilterRequest, HistorySortName, MoveToCoreOutcome, PlatformShieldOutcome, PlatformShieldQuote, MoveToCoreQuote, PlatformReceiveAddress, PendingPlatformFund, PlatformFundOutcome, FundAmount, PlatformFundQuote, PlatformCancelQuote, PlatformSendOutcome, PlatformSendQuote, QuickUnlockPolicy, ChosenNetwork, NetworkChoiceView, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, LockFinish, LockKind, RecoverQuote, ShieldedActivity, ShieldedAddress, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, ShieldOutcome, ShieldPayee, ShieldQuote, UnfinishedTransfers, UpdateStatus, Balances, CurrencyRate, RatesSettings, RatesView, DisplayUnit, ContactList, ContactPayArgs, ContactPayOutcomeInfo, ContactPayQuoteInfo, ContactQueryArgs, CredentialSpec, DashPayStatus, DashPaySyncStatus, QuorumSource, EligibilityName, ScannedContactInfo, ScreenScanMode, IdentitySummary, LinkRoute, StashedLinkInfo, InvitationStatus, ConnectChoice, ConnectDone, ConnectQuote, ConnectSheet, ConnectedApps, DisconnectDone, DisconnectQuote, SignDone, SignSheet, ShellEvent, ShellSync, DispatchStateName, GrantPurposeSpec, HistoryRequest, HistoryRows, ImportOptions, Lease, LockOutcome, LockStatus, MnemonicCheck, NetworkInfo, OpenedNetwork, RestoreStatus, RevealedMnemonic, SyncStatus, TxDetails, TxNoticeRow, DroppedNoticeRow, VaultRecovery, WalletSummary, AddressClass, AddressInfo, BroadcastOutcome, ChangePolicy, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus, MixedCoinsDestination, MixedCoinsSweepPlan, MixedCoinsConsolidationPlan, MixedShieldQuote, StuckShieldFunding, MixedCoinsResend, MixedCoinsSweepResult, CoinSelectionSummary, CoinSource, FeeMode, FeePolicy, OutPoint, PreparedTxHandle, QrMatrix, ReceiveRequest, Recipient, TxDetailExtrasInfo, TxEstimate, Utxo, UtxoFilter, FilePurpose, OpenedFile, AddressBookEntry, AddressPurposeName, ConsoleCommand, ConsoleOutput, NodeSummary, NodeWarning, PeerSummary, PsbtAnalysis, RegistrationQuote, RegistrationRequest, RegistrationStatus, UsernameCheck, NameAvailability, FinishReport, NameOutcome, GovernanceClock, GovernanceInfo, GovernanceSyncState, MyProposal, ProposalDetail, ProposalDraft, ProposalPreview, ProposalQuery, ProposalRow, SuperblockDate, VoteCast, ContestedNames, NameChoice, NameVoteCast, VoteOutcomeName, VotingMasternode, AttachedKeyRoleName, EvonodeCredits, KeyCheckName, ListedMasternode, MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, MasternodeOverview, MasternodePayout, RevealedMasternodeKey, DissolvePreview, DissolveRequest, JoinSharedRequest, KeyChangeRequest, MaintenanceSent, StandbyVariantName, SharedCapability, SharedImport, SharedMessage, SharedOutcome, SharedSession, SharedShares, Standby, UnreadableSession, StartSharedRequest, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, ProTxKeys, UntrackOutcome, ProTxOperation, UpdateRegistrarPreview, UpdateRegistrarRequest, RescanStart, RescanStatus, WalletHistoryGap, VerifyMessageResult, AccountXpub, BackupFileHeader, BackupPolicyInfo, BackupSummary, AutomaticBackupFailure, CoreExportFormatName, CoreExportReport, CoreImportReport, CoreMnemonicCheck, KeyMaterialInput, UiSettings, WalletFileInfo, WalletLoadStatus, WatchOnlyOptions, UserHit, ActivityFilterName, ContactActivityPage, ContactRecipient, ContactSummaryInfo, FlowKindName, PaymentSourceName, LockResolutionName, ContactDetailInfo, ContactRequestOutcome, CostTable, ContestStatus, AvatarSizeName, AvatarThumbnail, AvatarCandidateInfo, AvatarSourceArgs, DashPayProfileLimits, ProfileEditArgs, PendingTopUp, StuckTopUpFunding, TopUpOutcome, TopUpQuote, WithdrawAmount, Withdrawal, WithdrawOutcome, WithdrawQuote, TopUpFromPlatformOutcome, TopUpFromPlatformQuote, WithdrawToPlatformOutcome, WithdrawToPlatformQuote, DashPayEventPage, GrantAction, GrantRequest, PrivateContactDetails, PublishStateName, FoundIdentity, IdentityDetail, IdentityRefresh, ProjectLinkName, ProtocolCompatibility, RecentNotice, MarketplaceName, MarketplaceHistoryEvent, TokenBalance, TokenHistory, TokenInfo, DeviceUnlockStatus, PinProbeStatus, TaxCategoryName, HomePools, TxNote, TxNoteImport, TxNoteImportOutcome, IncomingTransfer, PhraseBackupEntry, PhraseCheck, TokenTransferOutcome } from "./generated/types";
 // The renderer's view of the engine: dw-app's commands through the generated
 // `generated/commands.ts` (`IpcBackend`, api/tauri.ts). Every call maps 1:1 to a dw-app
 // command; the screens use this subset, the rest of the facade is in `generated/commands.ts`.
@@ -8,7 +8,8 @@ import type { TipBinding, TipAddresses, TipBalance, TipChange, Bip70Open, Bip70P
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
 import type { TrezorAccount } from "./generated/types";
-import type { MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
+import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
+import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -85,8 +86,8 @@ export interface Backend {
   shieldedReceiveAddress(walletId: string): Promise<ShieldedAddress>;
   /** Core → Shielded: what `duffs` cost and buy. */
   shieldQuote(walletId: string, amount: FundAmount): Promise<ShieldQuote>;
-  shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote>;
-  shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string): Promise<ShieldOutcome>;
+  shieldPaymentQuote(walletId: string, to: string, amountDuffs: number, coins: OutPoint[] | null): Promise<ShieldQuote>;
+  shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: OutPoint[] | null, payee: ShieldPayee | null): Promise<ShieldOutcome>;
   shieldFromCore(walletId: string, amount: FundAmount, grant: string, progressId?: number): Promise<ShieldOutcome>;
   /** Applies a pending lock. */
   resumeShield(walletId: string, txid: string, grant: string): Promise<ShieldOutcome>;
@@ -110,6 +111,17 @@ export interface Backend {
    * mainnet (`platform.feature_off`). */
   unshieldToPlatformQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
   unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
+  /** Shielded → the wallet's own Dash wallet or Platform address, in as many transitions as the notes
+   * take: the amount, every transition's fee summed, what reaches the Dash wallet. */
+  shieldedMoveQuote(walletId: string, to: ShieldedMoveTo, credits: string): Promise<ShieldedSpendQuote>;
+  /** The most a spend of `kind` moves out of Shielded now: in one transition, and in a move of several. */
+  shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise<ShieldedMost>;
+  shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedMoveOutcome>;
+  /** Runs the rest of an unfinished move under a grant of at least what is left of its reviewed total. */
+  shieldedMoveFinish(walletId: string, id: string, grant: string, progressId?: number): Promise<ShieldedMoveOutcome>;
+  shieldedMoveDismiss(walletId: string, id: string): Promise<ShieldedMoveView>;
+  /** The wallet's moves of several transitions, oldest first; `null` where the command is absent. */
+  shieldedMoves(walletId: string): Promise<ShieldedMoveView[] | null>;
   /** The account's activity, pending first (`offset`, `limit` ≤ 500). */
   shieldedHistory(walletId: string, offset: number, limit: number): Promise<ShieldedActivity[] | null>;
   /** The wallet's Platform addresses (`platform_addresses`, contract §2.12). */
@@ -269,6 +281,7 @@ export interface Backend {
   ctxGiftCardDraft(walletId: string, orderId: string): Promise<number>;
   ctxGiftCardOpenRequest(walletId: string, orderId: string): Promise<Bip70Open>;
   ctxGiftCardRequestBroadcast(orderId: string, requestId: string, draft: number, prepared: number): Promise<Bip70Payment>;
+  ctxGiftCardPostDue(walletId: string): Promise<CtxPaymentRetry>;
   ctxGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
   bitrefillGiftCardAccount(walletId: string): Promise<BitrefillAccount>;
   bitrefillGiftCardResume(walletId: string): Promise<BitrefillAccount>;
@@ -326,6 +339,9 @@ export interface Backend {
   /** Whether this phone can protect a wallet with its lock, and whether the open wallet is so
    * protected (docs/design/MOBILE-UNLOCK.md); `null` where the engine has no such command. */
   deviceUnlockStatus?(): Promise<DeviceUnlockStatus | null>;
+  /** Whether this phone can keep a new app PIN, asked only by a screen about to offer one: the
+   * probe runs in the background on the store's own worker, and `pinUnknown` until it answers. */
+  deviceUnlockPinProbe?(): Promise<PinProbeStatus | null>;
   /** Turns on the biometric unlock of the open passphrase vault with a `changeCredential` grant
    * (one system prompt; the key stays in the phone's secure store). Phones only. */
   enrollBiometricUnlock?(grantId: string): Promise<DeviceUnlockStatus>;
@@ -419,7 +435,7 @@ export interface Backend {
   trezorMessageSupported(message: string): Promise<boolean>;
   trezorVerifyAddress(walletId: string, address: string): Promise<null>;
   trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string>;
-  trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
+  trezorSignPsbt(walletId: string, psbt: string, grantId: string, signal?: AbortSignal): Promise<string>;
   accountXpub(walletId: string, account: number): Promise<AccountXpub>;
   backupWallet(walletId: string, fileName: string, backupPassphrase: string | null): Promise<BackupSummary>;
   /** Restores the wallets of a `.dwbackup`; returns their ids. */
@@ -512,15 +528,20 @@ export interface Backend {
   marketplacePurchase(walletId: string, identity: string, name: string, expectedPrice: string, grant: string): Promise<MarketplaceName>;
   /** Transfer a DPNS name to another identity. */
   marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName>;
-  // Platform tokens (read-only): the wallet's list with proved balances, and a token's transfers.
+  // Platform tokens in the wallet's Shielded account and on identities.
   /** Each token on the wallet's list with `identity`'s proved balance (`null` when unproved). */
-  tokenBalances(walletId: string, identity: string): Promise<TokenBalance[]>;
+  tokenBalances(walletId: string, identity: string | null): Promise<TokenBalance[]>;
   /** `identity`'s transfers of `token`, newest first. */
   tokenHistory(walletId: string, identity: string, token: string): Promise<TokenHistory>;
   /** Adds a token by id once Platform proves it exists. */
-  tokenAdd(walletId: string, token: string): Promise<TokenInfo>;
+  tokenAdd(walletId: string, token: string, addId: string): Promise<TokenInfo>;
+  /** Drops an add of a token still checking: it adds nothing. */
+  tokenAddCancel(walletId: string, token: string, addId: string): Promise<null>;
   /** Removes a token the user added. */
   tokenRemove(walletId: string, token: string): Promise<null>;
+  /** Sends a token from an identity or its shielded account. */
+  shieldedTokenQuote(walletId: string, token: string, amount: string, recipient: string): Promise<ShieldedSpendQuote>;
+  tokenTransfer(walletId: string, identity: string | null, token: string, amount: string, recipient: string, source: "identity" | "shielded", note: string | null, grant: string): Promise<TokenTransferOutcome>;
   // The contact pane and the bell (DP2-09).
   dashpayContact(walletId: string, identity: string, contact: string): Promise<ContactDetailInfo | null>;
   contactActivity(walletId: string, identity: string, contact: string, cursor: string | null, filter: ActivityFilterName): Promise<ContactActivityPage>;
@@ -582,6 +603,14 @@ export interface Backend {
   appConnectList(walletId: string, identity: string): Promise<ConnectedApps>;
   appConnectDisconnectQuote(walletId: string, identity: string, request: string): Promise<DisconnectQuote>;
   appConnectDisconnect(walletId: string, identity: string, request: string, grant: string): Promise<DisconnectDone>;
+  /** "Review signing request" (`dashpay://sign`): every call names the request by its inbox id;
+   * the transition bytes and return link stay in dw-app. */
+  appSignSheet(walletId: string, linkId: string): Promise<SignSheet>;
+  appSignApprove(walletId: string, linkId: string, grant: string): Promise<SignDone>;
+  appSignRetryBroadcast(walletId: string, linkId: string): Promise<SignDone>;
+  appSignDeny(linkId: string): Promise<null>;
+  appSignReturn(linkId: string): Promise<null>;
+  appSignDismiss(linkId: string): Promise<null>;
   /** What the native menus and the tray mirror. */
   shellSync(sync: ShellSync): Promise<null>;
   // Tools (U-05); `nodeInfo` above.
@@ -649,8 +678,7 @@ export interface Backend {
   // Edit Profile and the pictures toggle (DP4-03).
   dashpayTipAddresses(walletId: string, identity: string, username: string | null): Promise<TipAddresses>;
   dashpayUpdateTipAddress(walletId: string, identity: string, change: TipChange, grant: string): Promise<null>;
-  dashpayTipBalance(walletId: string, identity: string): Promise<TipBalance>;
-  dashpayCollectTips(walletId: string, identity: string, credits: string, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome>;
+  dashpayPreviewTipAddress(walletId: string, identity: string, kind: TipKindName): Promise<string>;
   dashpayProfileLimits(walletId: string): Promise<DashPayProfileLimits>;
   /** Publishes the whole profile under a `platformOp` grant; nothing to change uses no grant. */
   dashpayUpdateProfile(walletId: string, identity: string, edit: ProfileEditArgs, grant: string): Promise<null>;
@@ -690,7 +718,7 @@ export interface Backend {
   verifyMessage(address: string, signature: string, message: string): Promise<VerifyMessageResult>;
   analyzePsbt(walletId: string | null, psbt: string): Promise<PsbtAnalysis>;
   signPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
-  broadcastPsbt(psbt: string): Promise<string>;
+  broadcastPsbt(psbt: string, draft?: number): Promise<string>;
   /** dash-qt "Create Unsigned": the draft as a base64 PSBT; signs and reserves nothing. */
   draftCreateUnsigned(draft: number): Promise<string>;
   lockOutpoints(walletId: string, outpoints: OutPoint[]): Promise<null>;
@@ -723,8 +751,8 @@ export interface Backend {
   governanceSubmitProposal(walletId: string, hash: string): Promise<MyProposal>;
   // Contested DPNS names (MG-11 over MG-07): need the SPV masternode list and Platform, not
   // governance sync.
-  /** The open contests, the wallet's masternodes that can vote on names, and the vote limit. */
-  governanceContestedNames(walletId: string): Promise<ContestedNames>;
+  /** One page of open contests, the wallet's masternodes that can vote on names, the vote limit, and `nextCursor`. */
+  governanceContestedNames(walletId: string, cursor: string | null): Promise<ContestedNames>;
   /** One name vote per masternode under one `governance` grant; one result each, in order. */
   governanceVoteName(walletId: string, label: string, choice: NameChoice, masternodes: string[], grant: string): Promise<NameVoteCast[]>;
   // My masternodes (MG-10 S1 over mn-engine §2.1–§2.2 and the keychain, m3-engine §2.5).
@@ -748,6 +776,12 @@ export interface Backend {
   /** Needs an unlocked vault; the key is never echoed. */
   mnAttachKey(proTxHash: string, role: AttachedKeyRoleName, key: string): Promise<KeyCheckName>;
   mnDetachKey(proTxHash: string, role: AttachedKeyRoleName): Promise<boolean>;
+  /** Many keys at once, one a line (`key` or `key:proTxHash`). `unlisted`: the user says what stands beside a
+   * WIF is a ProTx hash, so one the wallet doesn't know as a masternode is looked up on Platform; of two 64-hex
+   * values neither is. Needs an unlocked vault; no key is echoed. */
+  mnImportKeys(text: string, unlisted: boolean): Promise<KeyImportLine[]>;
+  /** The same from a file the app reads itself; `null` when the user cancelled. */
+  mnImportKeysFile(unlisted: boolean): Promise<KeyImportLine[] | null>;
   mnKeys(walletId: string, role: MasternodeKeyRoleName, start: number, count: number): Promise<MasternodeKeyInfo[]>;
   /** Consumes a `revealSecret` grant; the result is secret and never cached. */
   mnRevealKey(walletId: string, role: MasternodeKeyRoleName, index: number, grant: string): Promise<RevealedMasternodeKey>;

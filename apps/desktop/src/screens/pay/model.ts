@@ -10,7 +10,7 @@ import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import type { AddressClass, AppError, ChangePolicy, ContactRecipient, CoinJoinStatus, CoinSource, EligibilityName, FeeMode, LockStatus, PreparedTxSummary, PsbtAnalysis, Recipient, TxEstimate, OutPoint, Utxo } from "../../api/generated/types";
 import { formatWithUnit, type Chain, type Unit } from "../../format/amount";
 import { pendingShortfall } from "../../format/spendable";
-import { t } from "../../i18n";
+import { messageTable, t } from "../../i18n";
 import { wrongPinText } from "../../app/pin";
 import { en } from "../../i18n/en";
 import { requestErrorText } from "./paymentRequest";
@@ -207,9 +207,21 @@ export interface MixHints {
 /** The "Available" hint's label for the coin source it counts. */
 export const availableLabel = (coins: CoinChoice) => t(`pay.available.${coins}`);
 
+/** A refusal of the amount as a phone's amount row says it: one line, true by itself, with its figure;
+ * `hint`, what else there is to say, under Options. The full sentence stays the refusal's text. */
+export interface AmountLine {
+  line: string;
+  hint?: string;
+}
+
 /** The amount is over what a normal payment spends, on a wallet with mixed or mixing coins. */
-function overNormalFunds(spendable: string, { mixed, mixing, stalled }: MixHints): string {
-  const parts = [t("pay.overNormal.exceeds", { spendable })];
+function overNormalFunds(spendable: string, mix: MixHints): string {
+  return [t("pay.overNormal.exceeds", { spendable }), ...overNormalHints(mix)].join(" ");
+}
+
+/** Where else the money is, for `overNormalFunds`: a sentence for each kind of coin a normal payment leaves. */
+function overNormalHints({ mixed, mixing, stalled }: MixHints): string[] {
+  const parts: string[] = [];
   if (mixed) parts.push(t("pay.overNormal.mixed"));
   if (mixing) {
     parts.push(
@@ -227,7 +239,7 @@ function overNormalFunds(spendable: string, { mixed, mixing, stalled }: MixHints
           : t("pay.overNormal.stalled"),
     );
   }
-  return parts.join(" ");
+  return parts;
 }
 
 /** A normal payment's balance refusal that funds still confirming would cover: says so, unless the
@@ -243,6 +255,16 @@ export function pendingRefusal(error: unknown, requested: number, pending: numbe
   return null;
 }
 
+/** `pendingRefusal`'s line: the amount still pending, the same figure, and when to try again under Options. */
+export function pendingRefusalLine(error: unknown, requested: number, pending: number, mix: MixHints | undefined, format: (duffs: number) => string): AmountLine | null {
+  return pendingRefusal(error, requested, pending, mix, format) === null ? null : pendingLine(pending, format);
+}
+
+export const pendingLine = (pending: number, format: (duffs: number) => string): AmountLine => ({
+  line: t("common.pendingAmount", { amount: format(pending) }),
+  hint: t("pay.amountLine.tryAgainSoon"),
+});
+
 /** dash-qt's send-dialog text for a refusal (`SendCoinsDialog::processSendCoinsReturn`), and the
  * field it belongs to; `null` when the error is not a send refusal. */
 /** A contact payment's `contact.ineligible` (DP3-06 D13; private request in issue 1298). */
@@ -252,7 +274,7 @@ function ineligibleText(reason: EligibilityName | null): string {
   return t("pay.error.ineligible");
 }
 
-export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix?: MixHints): { text: string; field: Field } | null {
+export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix?: MixHints): { text: string; field: Field; line?: AmountLine } | null {
   if (!isAppError(e)) return null;
   if (isRescanFirst(e)) return { text: RESCAN_HOLD_TEXT.text, field: null };
   const amount = (duffs: number) => formatWithUnit(unit, duffs, false, "standard", chain);
@@ -267,23 +289,32 @@ export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix
     case "send.duplicate_address":
       return { text: t("pay.error.duplicateAddress"), field: "address" };
     case "send.invalid_amount":
-      return { text: t("pay.error.invalidAmount"), field: "amount" };
+      // The engine also refuses an amount past the money supply, or recipients adding up past it: not "more than 0".
+      return { text: t("pay.error.invalidAmount"), field: "amount", line: { line: t("pay.amountLine.notValid") } };
     case "send.dust_amount":
-      return { text: t("pay.error.dustAmount"), field: "amount" };
+      return { text: t("pay.error.dustAmount"), field: "amount", line: { line: t("pay.amountLine.tooSmall") } };
     case "send.amount_too_small_after_fee":
-      return { text: t("pay.error.tooSmallAfterFee"), field: "amount" };
-    case "send.amount_exceeds_balance":
-      return { text: e.data?.kind === "duffs" && mix && (mix.mixed || mix.mixing || mix.stalled) ? overNormalFunds(amount(e.data.available), mix) : t("pay.error.exceedsBalance"), field: "amount" };
+      return { text: t("pay.error.tooSmallAfterFee"), field: "amount", line: { line: t("pay.amountLine.tooSmallForFee") } };
+    case "send.amount_exceeds_balance": {
+      if (e.data?.kind === "duffs" && mix && (mix.mixed || mix.mixing || mix.stalled)) {
+        const spendable = amount(e.data.available);
+        return { text: overNormalFunds(spendable, mix), field: "amount", line: { line: t("pay.amountLine.atMost", { spendable }), hint: overNormalHints(mix).join(" ") } };
+      }
+      return { text: t("pay.error.exceedsBalance"), field: "amount", line: { line: t("pay.amountLine.moreThanCanSend") } };
+    }
     case "send.amount_with_fee_exceeds_balance": {
       const fee = e.data?.kind === "fee" ? e.data.fee : null;
       return {
         text: fee === null ? t("pay.error.withFeeExceedsBalance") : t("pay.error.withFeeExceedsBalanceFee", { fee: amount(fee) }),
         field: "amount",
+        line: { line: fee === null ? t("pay.amountLine.notEnoughForFee") : t("pay.amountLine.notEnoughForFeeAmount", { fee: amount(fee) }) },
       };
     }
     case "send.insufficient_mixed_funds": {
       const available = e.data?.kind === "duffs" ? e.data.available : null;
-      return { text: available === null ? t("pay.error.insufficientMixed") : t("pay.error.insufficientMixedAvailable", { available: amount(available) }), field: "amount" };
+      return available === null
+        ? { text: t("pay.error.insufficientMixed"), field: "amount", line: { line: t("pay.error.insufficientMixed") } }
+        : { text: t("pay.error.insufficientMixedAvailable", { available: amount(available) }), field: "amount", line: { line: t("pay.amountLine.onlyMixed", { available: amount(available) }) } };
     }
     case "send.outpoint_unavailable":
       return { text: t("pay.error.outpointUnavailable"), field: null };
@@ -509,6 +540,46 @@ export interface Confirmed {
   hasSwapMemo?: boolean;
 }
 
+/** Dash a payment takes from another of the wallet's balances first: a gift card the Dash wallet can't pay
+ * alone, paid with the Shielded balance. The review shows it as one payment, and one authorization covers
+ * the move and the payment. */
+export interface PayFunding {
+  /** The move's caps: a `platformOp` grant, asked for with the payment's `spend` grant. `null`: the Dash
+   * is already on its way to the Dash wallet, and the payment only waits for it. */
+  grant: { maxDuffs: number; maxCredits: string } | null;
+  /** What of the review's fee is the move's cost, in duffs: the other balance pays it, never the payment. */
+  cost: number;
+  /** Moves the Dash under `grantId` and waits for it in the Dash wallet: the estimate the payment is then
+   * signed against, and what a move made here cost. Rejects with a `PayFundingRefused` once Dash moved or
+   * was refused the move. */
+  run(grantId: string | null): Promise<{ estimate: TxEstimate; cost: number }>;
+}
+
+/** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is. */
+export class PayFundingRefused extends Error {
+  constructor(readonly text: string) {
+    super(text);
+  }
+}
+
+/** How long a `spend` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
+export const GRANT_LIFE_MS = 120_000;
+
+/** How long before its end a `spend` grant is taken as used up: a prepare started later may outlast it. */
+export const GRANT_MARGIN_MS = 15_000;
+
+/** What a funded payment's signature is held to (`keepsPromise`), once the Dash wallet can pay it:
+ * `fresh`, the Dash wallet's own estimate of the payment `c` reviewed, with the review's word on what its
+ * coins do. `null` where it is not the reviewed payment: another amount, a fee above the review's less
+ * the move's `cost`, or coins the review did not say it spends (fully mixed, or of an incoming payment). */
+export function fundedPromise(c: Confirmed, fresh: TxEstimate, cost: number): Confirmed | null {
+  const shown = c.estimate;
+  if (fresh.totalSent !== shown.totalSent || fresh.fee > shown.fee - cost) return null;
+  if ((fresh.spendsFullyMixed && !shown.spendsFullyMixed) || (fresh.waitsForIncoming && !shown.waitsForIncoming)) return null;
+  const estimate = { ...fresh, spendsFullyMixed: shown.spendsFullyMixed, waitsForIncoming: shown.waitsForIncoming };
+  return { ...c, estimate, total: fresh.totalSent + fresh.fee + (c.changeAddress === null ? 0 : (fresh.change ?? 0)) };
+}
+
 export function confirmedOf(recipient: PayRecipient, estimate: TxEstimate, change: ChangePolicy, more: Recipient[] = []): Confirmed {
   const changeAddress = change.kind === "address" ? change.address : null;
   const total = estimate.totalSent + estimate.fee + (changeAddress === null ? 0 : (estimate.change ?? 0));
@@ -605,6 +676,10 @@ function keepsManyPromise(c: Confirmed, s: PreparedTxSummary): boolean {
  * as the estimate (an unsigned PSBT's inputs are all unsigned). With the fee and every output
  * fixed, the coins' total is too; chosen coins are spent exactly by the engine (U-03 D7). */
 export function unsignedKeepsPromise(c: Confirmed, a: PsbtAnalysis): boolean {
+  return a.unsignedInputs === c.estimate.inputCount && psbtKeepsOutputs(c, a);
+}
+
+export function psbtKeepsOutputs(c: Confirmed, a: PsbtAnalysis): boolean {
   const { estimate, recipient } = c;
   // A contact's address exists only once prepared: there is no unsigned contact payment.
   if (isContact(recipient)) return false;
@@ -621,7 +696,7 @@ export function unsignedKeepsPromise(c: Confirmed, a: PsbtAnalysis): boolean {
     estimate.change === null
       ? rest.length === 0
       : rest.length === 1 && rest[0].amount === estimate.change && (c.changeAddress === null ? rest[0].isMine : rest[0].address === c.changeAddress);
-  return change && a.fee === estimate.fee && a.unsignedInputs === estimate.inputCount;
+  return change && a.fee === estimate.fee;
 }
 
 // ---------------------------------------------------------------- the result
@@ -632,9 +707,11 @@ export type Outcome =
   | { kind: "sent"; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
   /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
+  | { kind: "unknown"; text: string; retry: false; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
-  /** `review`: what the review showed changed before it was signed; Review again opens it with a new estimate. */
-  | { kind: "failed"; text: string; review?: true };
+  /** `review`: what the review showed changed before it was signed; Review again opens it with a new estimate.
+   * `error`: the engine's refusal, shown under Details (B-29). */
+  | { kind: "failed"; text: string; review?: true; error?: string };
 
 function lazyOutcomeText<T extends { text: string }>(outcome: T, read: () => string): T {
   Object.defineProperty(outcome, "text", { enumerable: true, configurable: false, get: read });
@@ -665,6 +742,41 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
   notSent();
 }
 
+/** The result sheet's sentence for a payment refused with each code (B-29): what happened and what
+ * to do, never the title again. Any other code reads `general`. */
+const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general", "contactPrepare"]);
+
+/** A contact payment's prepare step failed: it never hands anything to the network (an Accept and pay's
+ * accept may have gone out, so it speaks of money only). */
+export const contactPrepareNotSent = () => NOT_SENT_TEXT.contactPrepare;
+export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> = {
+  "send.no_peers": "noPeers",
+  "send.broadcast_rejected": "rejected",
+  "send.prepared_tx_spent": "preparedSpent",
+  "send.cancelled": "cancelled",
+  "send.held_until_restart": "heldUntilRestart",
+  "app.unknown_handle": "closed",
+  [UNRECORDED]: "storage",
+  "contact.payment_locked": "contactLocked",
+  "vault.locked": "locked",
+  "uri.payment_request_expired": "requestExpired",
+  "uri.payment_request_paid": "requestPaid",
+  "uri.payment_request_changed": "requestChanged",
+};
+
+/** The result sheet's "failed" for the refusal `e`, its code and any reason the network gave under
+ * Details. A code with no sentence of its own reads `unmapped` (the refusal's own words, `null` for none),
+ * else `otherwise`, else `general`; an internal error never reads its engine message, which is under Details. */
+export function notSentOutcome(e: unknown, unmapped?: () => string | null, otherwise?: string): Extract<Outcome, { kind: "failed" }> {
+  const code = isAppError(e) ? e.code : null;
+  // An internal error's message is the engine's, not a sentence for a person: it goes under Details only.
+  const internal = code === "internal" && isAppError(e) ? e.message : null;
+  const reason = code === "send.broadcast_rejected" && isAppError(e) && e.data?.kind === "reason" ? e.data.reason : internal;
+  const outcome = { kind: "failed" as const, text: "", ...(code && { error: reason ? `${code}: ${reason}` : code }) };
+  const key = code ? NOT_SENT_KEY[code] : undefined;
+  return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : (internal === null ? unmapped?.() : null) ?? otherwise ?? NOT_SENT_TEXT.general));
+}
+
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
 export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
   const notSent = ["send.held_until_restart", "app.unknown_handle", ...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])] as const;
@@ -684,9 +796,9 @@ export function broadcastFailure(
   contact = false,
 ): Outcome {
   // Not sent, but its coins stay reserved until a restart: no retry, which would send it.
-  if (hasCode(e, "send.held_until_restart")) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
+  if (hasCode(e, "send.held_until_restart")) return notSentOutcome(e);
   const gone = hasCode(e, "app.unknown_handle");
-  if (first && firstBroadcastNotSent(e, contact)) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
+  if (first && firstBroadcastNotSent(e, contact)) return notSentOutcome(e);
   // The handle went with the draft (a lock or network switch closed it): nothing to retry here.
   return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : failureText(e, chain, unit)));
 }

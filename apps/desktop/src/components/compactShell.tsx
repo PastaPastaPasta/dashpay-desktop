@@ -3,13 +3,14 @@
 // It stands in for the toolbar, sidebar and status bar below the compact width (app/layout.ts);
 // the screens under it are the desktop's own.
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
 import { goBack, openKey, usePageStack, useSubPageTitle, type StackKey } from "../app/navigation";
 import { useBackend } from "../api/queries";
-import { navigate, openExplore, openPayForm, openScanner, ui, useUi, type SettingsTab, type ToolsTab } from "../app/ui";
+import { navigate, openExplore, openPayForm, openScanner, ui, useUi, type ExploreTabId, type SettingsTab, type ToolsTab } from "../app/ui";
 import { transferFor } from "../transfer/model";
 import { useT, type Translate } from "../i18n";
 import { walletAvatarLetter } from "../format/walletName";
@@ -23,8 +24,9 @@ import { Sheet } from "./sheet";
 
 /** The title a stacked page shows in the top bar: its route's, or the open Settings or Tools tab's
  * (More lists those tabs one by one). */
-function stackTitle(t: Translate, key: StackKey, settingsTab: SettingsTab, toolsTab: ToolsTab): string {
+function stackTitle(t: Translate, key: StackKey, settingsTab: SettingsTab, toolsTab: ToolsTab, exploreShown: ExploreTabId): string {
   if (key === "more") return t("shell.mobile.more.title");
+  if (key === "explore") return t(`explore.tabs.${exploreShown}`);
   if (key === "settings") return t(`settings.tabs.${settingsTab}`);
   if (key === "tools") return t(`tools.tabs.${toolsTab}`);
   return t(`routes.${key}`);
@@ -54,6 +56,28 @@ function ProfileButton({ wallet, chip, walletDashPay }: { wallet: WalletSummary 
   );
 }
 
+// A pushed page's own action in the top bar's trailing slot (iOS's Edit), drawn there by the page.
+let endSlot: HTMLElement | null = null;
+const endWatchers = new Set<() => void>();
+const setEndSlot = (el: HTMLElement | null) => {
+  if (endSlot === el) return;
+  endSlot = el;
+  for (const w of endWatchers) w();
+};
+
+/** Draws `children` at the end of the top bar while a pushed page shows it. */
+export function TopBarEnd({ children }: { children: ReactNode }) {
+  const slot = useSyncExternalStore(
+    (w) => {
+      endWatchers.add(w);
+      return () => void endWatchers.delete(w);
+    },
+    () => endSlot,
+    () => null,
+  );
+  return slot ? createPortal(children, slot) : null;
+}
+
 export function CompactTopBar({
   wallets,
   wallet,
@@ -71,13 +95,14 @@ export function CompactTopBar({
   const stack = usePageStack();
   const settingsTab = useUi((s) => s.settingsTab);
   const toolsTab = useUi((s) => s.toolsTab);
+  const exploreShown = useUi((s) => s.exploreShown);
   const discreet = useUi((s) => s.discreet);
   const top = stack[stack.length - 1];
   const sub = useSubPageTitle();
   const pushed = stack.length > 1 || sub !== null;
   const bellLabel = unread ? t("shell.toolbar.notificationsUnread", { count: unread }) : t("shell.toolbar.notifications");
   const discreetLabel = discreet ? t("shell.toolbar.showBalance") : t("shell.toolbar.hideBalance");
-  const homeTop = useHomeTop();
+  const homeTop = useHomeTop(wallet?.walletId);
   const mini = top === "home" && !pushed && homeTop.mini && homeTop.text !== "";
   return (
     <header className="compact-topbar" data-testid="compact-topbar" data-hero={top === "home" || undefined} data-pushed={pushed || undefined} data-mini={mini || undefined}>
@@ -87,9 +112,9 @@ export function CompactTopBar({
             <VectorIcon name={device.info.os === "android" ? "arrowBack" : "back"} size={24} className="compact-back-icon" stroke={2.1} />
           </button>
           <span className="compact-topbar-title" data-testid="compact-title">
-            {sub ?? stackTitle(t, top, settingsTab, toolsTab)}
+            {sub ?? stackTitle(t, top, settingsTab, toolsTab, exploreShown)}
           </span>
-          <span className="compact-topbar-end" />
+          <span className="compact-topbar-end" ref={setEndSlot} />
         </>
       ) : (
         <>
@@ -97,7 +122,7 @@ export function CompactTopBar({
             {wallets.length > 1 ? (
               <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
             ) : (
-              top !== "more" && <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
+              top !== "more" && top !== "activity" && <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
             )}
           </span>
           {/* Home's band carries the brand in the middle, as the phone wallets do. */}
@@ -111,19 +136,26 @@ export function CompactTopBar({
             )}
           </span>
           <span className="compact-topbar-end">
+            <span className="compact-topbar-page-actions" data-testid="compact-page-actions" ref={setEndSlot} />
             {top === "home" && (
-              <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
+              <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !ui.get().discreet })}>
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
               </button>
             )}
-            <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
-              <VectorIcon name="bell" size={24} />
-              {!!unread && (
-                <span className="toolbar-badge" aria-hidden="true">
-                  {badgeText(unread)}
-                </span>
-              )}
-            </button>
+            {/* More, Activity and DashPay carry no bell: Home has it, More's search finds Notifications, and
+             * DashPay's tab badge and its Contact requests list say what a request would. */}
+            {top !== "more" && top !== "activity" && top !== "contacts" && (
+              <span className="toolbar-bell">
+                <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
+                  <VectorIcon name="bell" size={24} />
+                </button>
+                {!!unread && (
+                  <span className="toolbar-badge" aria-hidden="true">
+                    {badgeText(unread)}
+                  </span>
+                )}
+              </span>
+            )}
           </span>
         </>
       )}
@@ -247,7 +279,7 @@ type Product = { id: string; icon: VectorName; tone: VectorTone; title: string; 
 /** The tab bar's centre: moving your own Dash first, as Home's shortcuts start (the same four, in
  * their order and look), then where to spend and buy it, one tap each. A product this build lacks is
  * left out; what decides it is known before the sheet opens. */
-export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
+export function MoneySheet({ walletId, mainnet, onClose }: { walletId: string; mainnet: boolean; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const actions: MoneyAction[] = [
@@ -270,14 +302,15 @@ export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: (
     { id: "stores", icon: "store", tone: "accent", title: t("explore.tabs.spend"), run: () => openExplore("spend") },
     { id: "atms", icon: "atm", tone: "success", title: t("explore.tabs.atms"), run: () => openExplore("atms") },
     { id: "buy", icon: "buyDash", tone: "accent", title: t("explore.tabs.buy"), run: () => openExplore("buy") },
-    { id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") },
+    // Swaps run on mainnet only (DexPage): elsewhere the sheet does not offer one.
+    ...(mainnet ? [{ id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") }] : []),
   ];
   const go = (run: () => void) => () => {
     onClose();
     run();
   };
   return (
-    <Sheet title={t("shell.mobile.money.title")} width="small" testId="money-sheet" onClose={onClose}>
+    <Sheet title={t("shell.mobile.money.title")} width="small" testId="money-sheet" slideOut onClose={onClose}>
       <ul className="money-actions" role="list">
         {actions.map((a) => (
           <li key={a.id}>

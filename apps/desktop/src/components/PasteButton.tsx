@@ -3,7 +3,7 @@
 // Elsewhere, and where the system button can't show, this button reads the clipboard itself.
 // Both are the clipboard glyph alone: in its icon form the system button takes this one's colours and corner
 // radius, while its word forms draw a fixed square tint. A window, with no system button, adds the word.
-import { useEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { useBackend } from "../api/queries";
 import type { PastePlace } from "../api/generated/types";
 import { device } from "../app/device";
@@ -11,12 +11,37 @@ import { device } from "../app/device";
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste" | "type" | "children"> & {
   /** The clipboard's text, trimmed: `""` when it held none, `null` when it could not be read. */
   onText(text: string | null): void;
+  /** A press began (a click on this button, however it came, or a tap on the system button over it):
+   * the text that answers it follows in `onText`, unless a newer press or an unmount drops it. */
+  onPress?(): void;
   /** Its name ("Paste"): read out, and shown beside the glyph in a window. */
   label: string;
   /** The system button empties the clipboard after its paste (a recovery phrase): the web view
    * refuses `writeText` without a tap in the page. */
   clearAfter?: boolean;
 };
+
+/** Which clipboard answers a Paste button takes: only the newest press's, and only while the button
+ * is mounted. A read the OS answers late (after a permission prompt, a slow clipboard) must not fill a
+ * field that is gone, or overwrite what a later press brought. */
+export function pressAnswers() {
+  let newest = 0;
+  let mounted = true;
+  return {
+    /** A press: the returned function runs `take` only if this press is still the one that counts. */
+    press(): (take: () => void) => void {
+      const n = ++newest;
+      return (take) => {
+        if (mounted && n === newest) take();
+      };
+    },
+    mount: () => void (mounted = true),
+    unmount: () => void (mounted = false),
+  };
+}
+
+const STILL_FRAMES = 6;
+const MOTION_ENDS = ["transitionend", "transitioncancel", "animationend", "animationcancel"] as const;
 
 /** The one renderer button the system Paste button covers now: its `pasted` is this button's. */
 let owner: symbol | null = null;
@@ -94,11 +119,21 @@ export function tappableBox(el: HTMLButtonElement): Pick<PastePlace, "x" | "y" |
   return { x: r.left - left, y: r.top - top, width: r.width, height: r.height };
 }
 
-export function PasteButton({ onText, label, clearAfter, disabled, className, ...rest }: Props) {
+export function PasteButton({ onText, onPress, label, clearAfter, disabled, className, ...rest }: Props) {
   const ref = useRef<HTMLButtonElement>(null);
   const b = useBackend();
   const latest = useRef(onText);
   latest.current = onText;
+  const pressed = useRef(onPress);
+  pressed.current = onPress;
+  // A tap on the system button counts as a press, and its text is taken only as that press's answer.
+  const tapped = useRef<{ id: number; answer: (take: () => void) => void } | null>(null);
+  const [answers] = useState(pressAnswers);
+  // In the commit that removes the button, not after it: an answer arriving in between must not land.
+  useLayoutEffect(() => {
+    answers.mount();
+    return () => answers.unmount();
+  }, [answers]);
   const system = device.info.capabilities.pasteButton === true;
   // Offered only when the clipboard holds text (asked without reading it, so no prompt).
   const [hasText, setHasText] = useState(true);
@@ -134,22 +169,27 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
     let unsupported = false;
     let everShown = false;
     // A slide or a sheet's motion raises no event while it runs: followed frame by frame until the box
-    // holds still (or for two seconds at most).
+    // has held still for a few frames (one still frame can be a stall mid-motion), for two seconds at most.
     let seen = "";
+    let still = 0;
     let following = 0;
     const place = () => {
       frame = 0;
       const el = ref.current;
       const box = el && !off ? tappableBox(el) : null;
       const now = JSON.stringify(box);
-      if (now !== seen && following < 120) {
-        seen = now;
+      still = now === seen ? still + 1 : 0;
+      seen = now;
+      if (!unsupported && still < STILL_FRAMES && following < 120) {
         following++;
         frame = requestAnimationFrame(place);
-      } else following = 0;
+      } else following = still = 0;
       if (box === null || unsupported) {
         if (owner === me && placed !== "") void device.placePaste(null);
-        if (owner === me) owner = null;
+        if (owner === me) {
+          owner = null;
+          tapped.current = null;
+        }
         placed = "";
         return;
       }
@@ -173,10 +213,22 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       });
     };
     const soon = () => {
+      still = 0;
       if (!frame) frame = requestAnimationFrame(place);
     };
     const stop = b.onShellEvent((e) => {
-      if (e.kind === "pasted" && owner === me) latest.current(e.text.trim());
+      if (e.kind === "pasteBegan" && owner === me) {
+        pressed.current?.();
+        tapped.current = { id: e.id, answer: answers.press() };
+      } else if (e.kind === "pasted" && owner === me) {
+        const text = e.text.trim();
+        const tap = tapped.current;
+        if (e.id === undefined) latest.current(text);
+        else if (tap?.id === e.id) {
+          tapped.current = null;
+          tap.answer(() => latest.current(text));
+        }
+      }
       // The shell takes the button away when the app goes to the background (`away`, not `covered`): placed
       // again in front.
       else if (e.kind === "presence") {
@@ -193,8 +245,8 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
     window.addEventListener("resize", soon);
     view?.addEventListener("resize", soon);
     view?.addEventListener("scroll", soon);
-    document.addEventListener("transitionend", soon, true);
-    document.addEventListener("animationend", soon, true);
+    // A slide cut short (its `data-nav` cleared before it ends) jumps into place with only a cancel.
+    for (const type of MOTION_ENDS) document.addEventListener(type, soon, true);
     document.addEventListener("click", soon, true);
     soon();
     return () => {
@@ -206,21 +258,27 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       window.removeEventListener("resize", soon);
       view?.removeEventListener("resize", soon);
       view?.removeEventListener("scroll", soon);
-      document.removeEventListener("transitionend", soon, true);
-      document.removeEventListener("animationend", soon, true);
+      for (const type of MOTION_ENDS) document.removeEventListener(type, soon, true);
       document.removeEventListener("click", soon, true);
+      tapped.current = null;
       if (owner === me) {
         owner = null;
         if (placed !== "") void device.placePaste(null);
       }
     };
-  }, [system, clearAfter, off, b]);
+  }, [system, clearAfter, off, b, answers]);
 
   return (
-    <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} disabled={off} onClick={() => void device.readClipboard().then((text) => latest.current(text))}>
+    <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} disabled={off} onClick={() => {
+        pressed.current?.();
+        const answer = answers.press();
+        void device.readClipboard().then((text) => answer(() => latest.current(text)));
+      }}>
       <svg className="paste-glyph" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="6" y="4.5" width="12" height="16" rx="2" />
-        <path d="M9.5 4.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.5M9.5 10h5M9.5 13.5h5M9.5 17h3" />
+        <rect x="6.5" y="2.5" width="6" height="3.5" rx="1" />
+        <path d="M6.5 4.25H5A1.75 1.75 0 0 0 3.25 6v11.5A1.75 1.75 0 0 0 5 19.25h5.25M12.5 4.25H14A1.75 1.75 0 0 1 15.75 6v2.25" />
+        <path d="M12 8.25h4.75l4 4v7.25a1.75 1.75 0 0 1-1.75 1.75H12a1.75 1.75 0 0 1-1.75-1.75V10A1.75 1.75 0 0 1 12 8.25Z" />
+        <path d="M16.75 8.25v4h4" />
       </svg>
       <span className="paste-word" aria-hidden="true">
         {label}

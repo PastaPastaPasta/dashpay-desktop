@@ -5,19 +5,22 @@
 // funds can be spent. This module is the renderer's side: the grants each step asks for, the calls,
 // and what a payment's sheet says of it in each state.
 
-import { TipChanged, type TipRecipient } from "../../dashpay/tips";
+import { TipChanged, TipPending, verifyNoEarlier, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
-import type { AuthGrant, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
+import type { AuthGrant, OutPoint, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
 import { t } from "../../i18n";
 import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
+import { SHIELDED_CODES } from "../../api/pending";
 import { shieldedErrorText } from "../../shielded/flow";
-import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT, type NamedRequest } from "../../tools/grant";
+import type { StepSummary } from "../../components/stepSummary";
+import { takenDuffs } from "../../components/ReviewSummary";
 import { sendErrorText } from "./model";
 
-export type SendRouteApi = Pick<Backend, "authorizeSet" | "shieldPayment" | "sendRouteStart" | "sendRouteFinish" | "sendRouteCancel" | "sendRouteDismiss" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
+export type SendRouteApi = Partial<Pick<Backend, "dashpayTipAddresses" | "shieldedStatus">> & Pick<Backend, "authorizeSet" | "shieldPayment" | "sendRouteStart" | "sendRouteFinish" | "sendRouteCancel" | "sendRouteDismiss" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
 /** The least a step-2 grant leaves for its fee: the route's quoted fee is for a payment of a few
  * coins, and the Dash wallet may sign more. */
@@ -33,9 +36,13 @@ export type PaymentQuote = SendRouteQuote | {
   amountDuffs: number;
   totalDuffs: number;
   grant: SendRouteQuote["grant"];
+  /** Coin control: the coins the quote pays from and no other; `null`, any of the wallet's. */
+  coins: OutPoint[] | null;
 };
 
-export const paymentTotal = (quote: PaymentQuote) => quote.source === "core" ? quote.totalDuffs : Number((BigInt(quote.step1Credits) + 999n) / 1000n);
+/** What the payment takes in all, in duffs: a route's step 1 rounds up to the duff (never below what its grant
+ * binds), and reads the source's balance shown when it takes all of it (`balance`, credits). */
+export const paymentTotal = (quote: PaymentQuote, balance?: bigint) => quote.source === "core" ? quote.totalDuffs : Number(takenDuffs(BigInt(quote.step1Credits), balance));
 
 /** A route still to finish or cancel. */
 export const routeOpen = (v: SendRouteView): boolean => v.state.kind === "moving" || v.state.kind === "ready";
@@ -56,9 +63,11 @@ export interface RouteErrorFormat {
 const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_balance", "send.insufficient_mixed_funds"];
 
 /** A refusal of a route call, as the payment's sheet says it. `call`: the call refused. Step 1's are the
- * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code. */
-export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null): string {
+ * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code.
+ * `chosen`: the Dash wallet pays from coins the user chose, and a refusal of those coins says so. */
+export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null, chosen = false): string {
   if (e instanceof TipChanged) return t("dashpay.tips.changed");
+  if (e instanceof TipPending) return t("dashpay.tips.spendPending");
   if (isAppError(e) && e.code === "send.route_refused") {
     const reason = e.data?.kind === "reason" ? e.data.reason : "";
     switch (reason) {
@@ -80,6 +89,11 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, sour
   }
   if (call === "start") {
     if (!isAppError(e)) return failureText(e);
+    if (chosen) {
+      const short = e.code === SHIELDED_CODES.fundingInsufficient && e.data?.kind === "duffs" ? e.data : null;
+      if (short) return t("pay.route.coinsShort", { needed: f.duffs(Number(short.needed)), available: f.duffs(Number(short.available)) });
+      if (e.code === SHIELDED_CODES.coinsLocked) return t("pay.route.coinsUnusable");
+    }
     if (e.code.startsWith("shielded.")) return shieldedErrorText(e, f.credits, f.duffs, source === "core" ? "add" : "out");
     return (e.code.startsWith("send.") ? sendErrorText(e, f.chain, f.unit)?.text : null) ?? moveErrorText(e, f.credits);
   }
@@ -204,9 +218,13 @@ export class SendRouteFlow extends Model {
     else this.#forget = { view: v, after };
   }
 
-  start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient) {
+  /** `named`: what the press that asked named, taken before anything was awaited (by default, now). */
+  start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient, ...said: [named?: NamedRequest]) {
+    // A caller that took what its press named is taken at its word, even when it is nothing.
+    const named = said.length > 0 ? said[0] : this.grants.pressed();
     return this.run("start", null, async () => {
-      if (tip) throw new TipChanged();
+      // A username is paid from the Dash wallet only: the two-step routes sign their payment later.
+      if (tip && quote.source !== "core") throw new TipChanged();
       const move = { kind: "platformOp" as const, ...quote.grant };
       const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
       let submitted = false;
@@ -215,13 +233,17 @@ export class SendRouteFlow extends Model {
           this.sending = true;
           this.changed();
           if (quote.source === "core") {
+            if (tip) {
+              await verifyTip(this.api, this.walletId, tip, quote.recipient);
+              await verifyNoEarlier(this.api, this.walletId, quote.recipient);
+            }
             submitted = true;
-            return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);
+            return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id, quote.coins, tip ? { identity: tip.identity, username: tip.username } : null);
           }
           if (!grant.spendGrant) throw new Error("missing payment authorization");
           submitted = true;
           return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient, quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id, quote.source === "shielded" && confirmUnrecorded);
-        });
+        }, undefined, undefined, named);
         return got?.value ?? null;
       } catch (error) {
         if (submitted && (!isAppError(error) || ["internal", "storage", "platform.broadcast_unknown", "platform.will_be_sent"].includes(error.code))) return "unknown" as const;
@@ -232,10 +254,12 @@ export class SendRouteFlow extends Model {
     });
   }
 
-  /** Step 2 of a ready route under a `spend` grant of its amount and fee room. */
-  finish(v: SendRouteView): Promise<SendRouteView | null> {
+  /** Step 2 of a ready route under a `spend` grant of its amount and fee room. `said`: what its PIN
+   * step names when no review that hosts this flow asked (a row on another sheet). */
+  finish(v: SendRouteView, said?: StepSummary): Promise<SendRouteView | null> {
+    const named = said ? namedElsewhere(said) : this.grants.pressed();
     return this.run("finish", v.id, async () => {
-      const got = await this.grants.withGrant({ kind: "spend", maxDuffs: finishCap(v) }, this.walletId, (g: AuthGrant) => this.api.sendRouteFinish(this.walletId, v.id, g.id));
+      const got = await this.grants.withGrant({ kind: "spend", maxDuffs: finishCap(v) }, this.walletId, (g: AuthGrant) => this.api.sendRouteFinish(this.walletId, v.id, g.id), undefined, undefined, named);
       return got?.value ?? null;
     });
   }

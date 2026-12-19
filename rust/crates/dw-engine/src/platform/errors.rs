@@ -626,6 +626,104 @@ impl ConnectError {
     }
 }
 
+/// App Connect transition signing (`dashpay://sign`, DIP pasta-app-connect).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SignError {
+    #[error("the signing request is for another network")]
+    Network,
+    #[error("the signing request asks for a transition this wallet does not support")]
+    Unsupported,
+    #[error("the signing request is malformed or already signed")]
+    Invalid,
+    #[error("the signing request has expired or its nonce/revision is out of date")]
+    Stale,
+    #[error("this wallet does not hold the requested identity")]
+    UnknownIdentity { identity: String },
+    #[error("the requested identity belongs to another wallet in this app")]
+    WrongWallet {
+        wallet_id: String,
+        wallet_name: String,
+        identity: String,
+        username: Option<String>,
+    },
+    #[error("the identity has no eligible unbound key to sign this transition")]
+    NoEligibleKey,
+    #[error("the signing request was already answered")]
+    Answered,
+    #[error("insufficient credits: {needed} needed, {available} available")]
+    Credits { needed: u64, available: u64 },
+    #[error("the signed transition could not be broadcast; retry sends the identical bytes")]
+    BroadcastFailed,
+    #[error("signed transition outcome is unknown; it may already have been applied on Platform")]
+    OutcomeUnknown,
+    #[error("nothing to retry broadcasting")]
+    NothingToRetry,
+    #[error("Platform rejected the transition")]
+    Rejected,
+    #[error(transparent)]
+    Platform(#[from] PlatformError),
+}
+
+impl SignError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Network => "sign.network",
+            Self::Unsupported => "sign.unsupported",
+            Self::Invalid => "sign.invalid",
+            Self::Stale => "sign.stale",
+            Self::UnknownIdentity { .. } => "sign.unknown_identity",
+            Self::WrongWallet { .. } => "sign.wrong_wallet",
+            Self::NoEligibleKey => "sign.no_eligible_key",
+            Self::Answered => "sign.answered",
+            Self::Credits { .. } => "sign.credits",
+            Self::BroadcastFailed => "sign.broadcast_failed",
+            Self::OutcomeUnknown => "sign.outcome_unknown",
+            Self::NothingToRetry => "sign.nothing_to_retry",
+            Self::Rejected => "sign.rejected",
+            Self::Platform(e) => e.code(),
+        }
+    }
+
+    pub fn platform(&self) -> Option<&PlatformError> {
+        match self {
+            Self::Platform(e) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// Whether the inbox reopens a started request (not answered, nothing
+    /// parked for broadcast retry).
+    pub fn keeps_open(&self) -> bool {
+        self.status().is_none()
+            && !matches!(
+                self,
+                Self::BroadcastFailed | Self::Credits { .. } | Self::OutcomeUnknown
+            )
+    }
+
+    /// The `ac=<status>` answer for a return link (DIP "Status Codes").
+    /// `None` when the user can still act (switch wallet, retry broadcast,
+    /// top up credits, or retry after a transient Platform error).
+    pub fn status(&self) -> Option<dw_uri::connect::Status> {
+        use dw_uri::connect::Status;
+        Some(match self {
+            Self::Unsupported => Status::Unsupported,
+            Self::Invalid => Status::Invalid,
+            Self::Stale => Status::Stale,
+            Self::Network | Self::UnknownIdentity { .. } | Self::NoEligibleKey | Self::Rejected => {
+                Status::Failed
+            }
+            Self::WrongWallet { .. }
+            | Self::Credits { .. }
+            | Self::BroadcastFailed
+            | Self::OutcomeUnknown
+            | Self::NothingToRetry
+            | Self::Answered
+            | Self::Platform(_) => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AvatarError {
     #[error("avatar too large")]
@@ -863,6 +961,14 @@ pub enum ShieldedError {
     /// redeemed, so nothing is reserved or signed.
     #[error("the spend needs {notes} notes; at most {max} fit one transition ({most} credits)")]
     TooManyNotes { notes: u64, max: u64, most: u64 },
+    /// A move of several transitions whose amount would leave its last one
+    /// under `min`, the least one transition moves (Platform's withdrawal
+    /// minimum to Core): an amount within that minimum above where one
+    /// transition's notes end. Refused at the quote, before anything is
+    /// reserved or signed. `most` is the most under it that moves, in
+    /// credits, whole duffs.
+    #[error("the move's last transition would be under {min} credits; move up to {most}")]
+    MoveUnderMinimum { min: u64, most: u64 },
     /// Platform refused a withdrawal from the pool because the pool holds
     /// fewer than `required` notes (`InsufficientPoolNotesError`): "Shielded
     /// withdrawals open once the network's shielded pool has enough
@@ -881,6 +987,14 @@ pub enum ShieldedError {
     UnrecordedSpend,
     #[error("wait for the earlier shielded spend to settle before tipping")]
     TipPending,
+    /// A Shielded token send while an earlier Shielded spend of the wallet
+    /// has not settled (its notes held, its signed transition kept to send
+    /// again, or its dispatch journaled and not proved): it may still go
+    /// through, and another transfer would spend other notes. "An earlier
+    /// Shielded payment may still go through. Wait for it to settle before
+    /// sending again." Nothing was selected or signed.
+    #[error("wait for the earlier shielded spend to settle before sending again")]
+    SpendPending,
     /// A send or unshield was refused before anything was sent: the
     /// engine's check of the spend the library was about to send did not
     /// pass (the session is closing, its notes are not the account's or
@@ -937,8 +1051,10 @@ impl ShieldedError {
             Self::PoolTooSmall { .. } => "shielded.pool_too_small",
             Self::TooManyInputs { .. } => "shielded.too_many_inputs",
             Self::TooManyNotes { .. } => "shielded.too_many_notes",
+            Self::MoveUnderMinimum { .. } => "shielded.below_minimum",
             Self::UnrecordedSpend => "shielded.unrecorded_spend",
             Self::TipPending => "shielded.tip_pending",
+            Self::SpendPending => "shielded.spend_pending",
             Self::SpendRefused => "shielded.spend_refused",
             Self::MixingActive => "shielded.mixing_active",
             Self::NothingToMove => "shielded.nothing_to_move",

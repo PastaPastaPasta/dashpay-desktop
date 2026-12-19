@@ -15,8 +15,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 pub(crate) const RELEASES_URL: &str =
     "https://github.com/PastaPastaPasta/dashwallet-desktop/releases";
 
-/// The project pages Settings ▸ About links to. The renderer names one; the
-/// URL is fixed here, so it cannot open anything else (`open_project_link`).
+/// The project pages Settings ▸ About links to, and the Play Store page the
+/// Android System WebView update screen opens (apps/desktop/public/webview-floor.js).
+/// The renderer names one; the URL is fixed here, so it cannot open anything
+/// else (`open_project_link`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ProjectLinkName {
@@ -26,6 +28,10 @@ pub enum ProjectLinkName {
     Issues,
     /// Dash's website.
     Website,
+    /// Android System WebView in the Play Store (the app's Android WebView is
+    /// too old to run it). The Play Store app takes the link where it is
+    /// installed; elsewhere it opens in the browser.
+    WebViewUpdate,
 }
 
 impl ProjectLinkName {
@@ -34,6 +40,9 @@ impl ProjectLinkName {
             Self::SourceCode => "https://github.com/PastaPastaPasta/dashwallet-desktop",
             Self::Issues => "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
             Self::Website => "https://www.dash.org",
+            Self::WebViewUpdate => {
+                "https://play.google.com/store/apps/details?id=com.google.android.webview"
+            }
         }
     }
 }
@@ -110,14 +119,49 @@ commands! {
     /// 1 s to 24 hours, a BCP 47 language tag; `invalid_argument`
     /// otherwise), and gives the main
     /// window the chosen appearance unless `--theme` forced one (U-04 D3).
-    #[facade("NetworkSession::set_retain_block_filters")]
+    #[facade(
+        "NetworkSession::vault",
+        "NetworkSession::set_retain_block_filters",
+        "NetworkSession::set_experimental_overrides"
+    )]
     fn set_ui_settings(state, settings: UiSettings) -> UiSettings {
         let mut settings = settings;
-        settings.wallet_connect_networks.retain(|n| n == "testnet");
+        settings
+            .wallet_connect_networks
+            .retain(|n| n == "mainnet" || n == "testnet");
         {
             let slot = state.session_slot().await;
+            let mut rollback_on_lock: Option<(UiSettings, bool)> = None;
+            if let Some(session) = slot.as_ref() {
+                let next = settings.engine_experimental_overrides(session.network());
+                let next_cj = next.is_enabled(
+                    dw_engine::ExperimentalFeature::CoinJoinConversions,
+                    session.network(),
+                );
+                let current_cj =
+                    session.feature_enabled(dw_engine::ExperimentalFeature::CoinJoinConversions);
+                if next_cj != current_cj {
+                    if session.vault().mixing_continues() {
+                        return Err(AppError::from(dw_engine::CoinJoinFailure::VaultLocked));
+                    }
+                    rollback_on_lock = Some((settings::read(&state.data_root), next_cj));
+                }
+            }
             settings::write(&state.data_root, &settings)?;
             if let Some(session) = slot.as_ref() {
+                session.set_experimental_overrides(
+                    settings.engine_experimental_overrides(session.network()),
+                );
+                if let Some((previous, expected_cj)) = rollback_on_lock
+                    && session.feature_enabled(dw_engine::ExperimentalFeature::CoinJoinConversions)
+                        != expected_cj
+                {
+                    let _ = settings::write(&state.data_root, &previous);
+                    session.set_experimental_overrides(
+                        previous.engine_experimental_overrides(session.network()),
+                    );
+                    return Err(AppError::from(dw_engine::CoinJoinFailure::VaultLocked));
+                }
                 session.set_retain_block_filters(settings.retain_block_filters);
             }
         }
@@ -187,6 +231,7 @@ mod tests {
             ("sourceCode", ProjectLinkName::SourceCode),
             ("issues", ProjectLinkName::Issues),
             ("website", ProjectLinkName::Website),
+            ("webViewUpdate", ProjectLinkName::WebViewUpdate),
         ] {
             let line = format!("{name}: \"{}\",", link.url());
             assert!(

@@ -3,11 +3,14 @@
 // a toast shows under it rather than over it. An alert's region comes with it: role=alert is said
 // when it is inserted, unlike the status region a toast fills (issue 291). A sheet opened after the
 // alert hides it until the sheet closes, so it never covers that sheet's buttons; one raised while a
-// sheet is open (that sheet's own refusal) shows over it.
+// sheet is open (that sheet's own refusal) shows over it. On a phone a toast whose time ran out fades
+// down and away (`useClosing`); one the lock drops goes at once.
 
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import { device } from "../app/device";
 import { useUi } from "../app/ui";
+import { useCompact } from "../app/layout";
+import { useClosing } from "./sheetExit";
 import { DashButton } from "./button";
 import { lastSheetOpened, newestOpenSheet, watchSheets } from "./sheetOrder";
 import { t, useT } from "../i18n";
@@ -40,6 +43,8 @@ let alert: Alert | null = null;
 const listeners = new Set<() => void>();
 let seq = 0;
 let held = false;
+/** Whether the toast that went last ran its time out (it may fade away), or was dropped (it goes at once). */
+let ranOut = false;
 
 const notify = () => listeners.forEach((l) => l());
 
@@ -51,6 +56,7 @@ function show(toast: Omit<Toast, "id">, seconds: number) {
   globalThis.setTimeout(() => {
     if (current?.id === id) {
       current = null;
+      ranOut = true;
       notify();
     }
   }, seconds * 1000);
@@ -86,18 +92,21 @@ export function holdWalletToasts(hold: boolean) {
   if (!hold) return;
   const dropToast = current !== null && !current.shell;
   if (!dropToast && !alert) return;
-  if (dropToast) current = null;
+  if (dropToast) {
+    current = null;
+    ranOut = false;
+  }
   alert = null;
   notify();
 }
 
 /** iOS "Copied" toast after every copy (UX-SPEC §3.2). A `secret` (a key) goes through
  * `device.copySecret`, which a phone marks sensitive and clears later. */
-export async function copyWithToast(text: string, secret = false): Promise<boolean> {
+export async function copyWithToast(text: string, secret = false, saidInPlace = false): Promise<boolean> {
   try {
     await (secret ? device.copySecret(text) : navigator.clipboard.writeText(text));
     device.copied();
-    showToast(t("components.copy.copied"), motion.toastCopiedDuration);
+    if (!saidInPlace) showToast(t("components.copy.copied"), motion.toastCopiedDuration);
     return true;
   } catch {
     showToast(t("components.copy.failed"));
@@ -124,6 +133,17 @@ function dropAlertOnSwitch(walletId: string | null) {
 
 export function ToastHost() {
   const toast = useSyncExternalStore(subscribe, () => current);
+  // The toast that ran out stays, fading, for its exit; what it said is kept for that.
+  // It fades only on its own time, in front of the wallet: not while the wallet is locked, nor under a sheet
+  // opened since (the toast is that sheet's banner then).
+  const exit = useClosing(toast !== null, useCompact() && ranOut && !held && newestOpenSheet() === 0);
+  const lastToast = useRef(toast);
+  if (toast) lastToast.current = toast;
+  const said = toast ?? (exit.closing ? lastToast.current : null);
+  // Once it is gone, nothing of it is kept for a later render to draw (the lock drops it so).
+  useEffect(() => {
+    if (!toast && !exit.closing) lastToast.current = null;
+  });
   const shown = useSyncExternalStore(subscribe, () => alert);
   const underSheet = useSyncExternalStore(watchSheets, newestOpenSheet) > (shown?.sheet ?? Infinity);
   const discreet = useUi((u) => u.discreet);
@@ -156,9 +176,16 @@ export function ToastHost() {
         </div>
       )}
       <div className="toast-host" role="status" aria-live="polite">
-        {toast && (
-          <div className="toast" data-testid="toast" key={toast.id}>
-            {discreet && toast.discreetText !== undefined ? toast.discreetText : toast.text}
+        {said && (
+          <div
+            className="toast"
+            data-testid="toast"
+            key={said.id}
+            data-closing={exit.closing || undefined}
+            aria-hidden={exit.closing || undefined}
+            onAnimationEnd={(e) => exit.closing && e.target === e.currentTarget && exit.end()}
+          >
+            {discreet && said.discreetText !== undefined ? said.discreetText : said.text}
           </div>
         )}
       </div>

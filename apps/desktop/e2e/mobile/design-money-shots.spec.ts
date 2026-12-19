@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fixtureUrl } from "../helpers";
 import { confirmSend, openPhone as openIos, settle } from "./phone";
 

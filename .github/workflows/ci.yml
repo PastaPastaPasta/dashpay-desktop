@@ -8,7 +8,8 @@
 #   (BL-151, rust/deny.toml) so a RustSec advisory against Cargo.lock, or a denied crate version,
 #   fails CI. lint first checks that every tracked path can be checked out on Windows
 #   (ci/github/windows-paths.py).
-# - desktop-renderer: the Tauri renderer (apps/desktop): design tokens, tsc, vitest, the
+# - desktop-renderer: the Tauri renderer (apps/desktop): design tokens, tsc, vitest, each
+#   Playwright spec's imports loaded as a fresh worker loads them (scripts/e2e-load-order.mjs), the
 #   production and fixture bundles (scripts/check-bundle.mjs: neither fixture marker and none of
 #   the fixture sources' literals in production), the guard's negative control, and the test of
 #   tauri-selftest.yml's report judge.
@@ -91,7 +92,7 @@ jobs:
   # when renderer dependencies or layout change. A red main is fixed before the next merge.
   # - docs/ or *.md only (not docs/contracts or the generated E0-13 coverage table): nothing.
   # - only apps/desktop (not the paths Rust tests read, below): desktop-renderer (tokens, tsc, vitest,
-  #   and dw-protx's no_operator_signing scan of apps/desktop/src).
+  #   the e2e load-order check, and dw-protx's no_operator_signing scan of apps/desktop/src).
   # - anything else, unknown paths included: lint, rust-linux and desktop-renderer; rust-linux tests only the
   #   changed packages when every such file is under rust/crates/<pkg>/ or rust/bin/<pkg>/ (`crates`).
   # With FUNDS_FULL_SUITE true, a funds path (any renderer file but i18n catalogs and stylesheets, any
@@ -183,6 +184,9 @@ jobs:
       - name: Tracked paths are valid on Windows
         working-directory: .
         run: ci/github/windows-paths.py
+      - name: Test path and module case collisions
+        working-directory: .
+        run: python3 -I ci/github/windows-paths-test.py
       - name: Funds review gate and ci/funds-paths.txt (docs/ci.md, "Funds review gate")
         working-directory: .
         run: python3 ci/github/funds-gate-test.py
@@ -261,7 +265,8 @@ jobs:
       - run: cargo clippy -p dw-app --all-targets --features selftest --locked --target x86_64-pc-windows-gnu -- -D warnings
 
   # Build the large library test binaries separately from the bins and integration tests.
-  # The -j2 cap avoids concurrent rustc processes filling the runner's memory (#1312).
+  # The -j2 cap avoids concurrent rustc processes filling the runner's memory (#1312), and
+  # rustc-one-large.sh keeps dw-engine's and dw-app's compiles (up to 11.5 GB each) from running together.
   rust-linux-shard:
     name: Rust tests (Linux), library shard ${{ matrix.shard }} of 4
     needs: changes
@@ -304,8 +309,10 @@ jobs:
           tool: cargo-nextest@0.9.152
           fallback: none
       - name: Run library test shard
+        # On the step, not the job: rust-cache hashes RUST* variables into its key.
         env:
           CARGO_BUILD_JOBS: "2"
+          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
         run: ../ci/github/cargo-nextest-shard.sh "$SHARD" 4 --workspace --lib
 
   # For package-scoped PRs these shards run all of the selected packages' Cargo test targets.
@@ -355,6 +362,7 @@ jobs:
       - name: Run binary and integration test shard
         env:
           CARGO_BUILD_JOBS: ${{ env.CRATES == '' && '3' || '2' }}
+          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
         run: |
           if [[ -n $CRATES ]]; then
             read -ra pkgs <<< "$CRATES"
@@ -400,6 +408,7 @@ jobs:
         id: build
         env:
           CARGO_BUILD_JOBS: "2"
+          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
         run: |
           scope=--workspace
           [[ -z $CRATES ]] || scope=--package=dw-app
@@ -513,6 +522,9 @@ jobs:
       - run: pnpm tokens:check
       - run: pnpm typecheck
       - run: pnpm test
+      # Each Playwright spec's imports, loaded as a fresh worker loads that spec first: a spec that
+      # throws there lists no tests and runs none (issue 2370).
+      - run: pnpm e2e:load-order
       # Each build ends with scripts/check-bundle.mjs: dist/ must hold neither fixture marker and
       # none of the fixture sentinels (literals of src/fixture), and dist-fixture/ must hold them
       # all (the positive control).

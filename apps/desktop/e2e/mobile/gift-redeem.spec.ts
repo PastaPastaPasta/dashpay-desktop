@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import jsQR from "jsqr";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { stubMapTiles, THEMES, type Theme } from "../helpers";
 import { fromMore, giftSignInOnPhone, horizontalOverflow, openGiftOnPhone, openPhone, settle } from "./phone";
 
@@ -29,7 +29,7 @@ async function bitrefillPaid(page: Page, theme: "light" | "dark", noBarcode = fa
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-bitrefill").check();
   await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-scope-all").tap();
   await openGiftOnPhone(page, "pixel arcade");
   await page.getByTestId("gift-mode-fixed").tap();
@@ -65,10 +65,15 @@ async function pay(page: Page) {
   await page.getByTestId("gift-redeem").waitFor();
 }
 
-/** Each text row under the code holds one line. */
+/** Each text row under the code holds one line, unless its value is too long for the line: then it
+ * wraps whole, never cut (a code the till reads may never be shortened). */
 async function oneLine(page: Page, testId: string) {
-  const box = (await page.getByTestId(testId).boundingBox())!;
-  expect(box.height, testId).toBeLessThanOrEqual(48);
+  const row = page.getByTestId(testId);
+  const box = (await row.boundingBox())!;
+  const value = row.locator(".copy-value > .mono");
+  const wrapped = await value.evaluate((e) => e.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(e).lineHeight)).catch(() => false);
+  if (!wrapped) expect(box.height, testId).toBeLessThanOrEqual(48);
+  else expect(await value.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && !(e.textContent ?? "").includes("…")), `${testId} whole`).toBe(true);
 }
 
 for (const theme of THEMES) {
@@ -78,7 +83,7 @@ for (const theme of THEMES) {
     await fromMore(page, "settings-advanced");
     await page.getByTestId("settings-gift-cards-piggycards").check();
     await page.getByTestId("compact-back").tap();
-    await fromMore(page, "explore");
+    await fromMore(page, "explore-spend");
     await giftSignInOnPhone(page);
     await openGiftOnPhone(page, "hudson market");
     await page.getByTestId("gift-amount-2500").tap();

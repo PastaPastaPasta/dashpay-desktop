@@ -1,11 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
-import { fromMore, openPhone, settle } from "./phone";
+import { expect, test, type Page } from "./base";
+import { backUpNow, fromMore, openPhone, protectWallet, settle } from "./phone";
 
 // Every on/off control a phone draws as a switch is announced as one: role switch, its state, and
 // the words of its row as its name (VoiceOver read three of them as "0").
 const DRAWN_AS_SWITCH = '.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is([role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])';
 
-const ROUTES = ["settings-general", "settings-security", "settings-advanced", "settings-coinjoin", "notifications"];
+const ROUTES = ["settings-currency", "settings-security", "settings-advanced", "settings-coinjoin", "notifications"];
 
 async function expectNamedSwitches(page: Page) {
   const drawn = page.locator(DRAWN_AS_SWITCH).filter({ visible: true });
@@ -41,7 +41,10 @@ test("a switch's state follows a tap", async ({ page }) => {
 
 test("the onboarding switch is announced as a switch", async ({ page }) => {
   await openPhone(page, "no-wallet");
-  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-create").tap();
+  await protectWallet(page);
+  await backUpNow(page);
+  await page.getByTestId("create-advanced").tap();
   await settle(page);
   expect(await expectNamedSwitches(page)).toBeGreaterThan(0);
 });

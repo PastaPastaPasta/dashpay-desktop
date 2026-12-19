@@ -1,6 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // First run and the daily screens as a phone draws them: Activity's filter sheet and chips, the
 // transaction details, the lock screen (with and without a biometric unlock), onboarding, Home's
@@ -25,7 +28,17 @@ test("Activity: one search line; the filters live in a sheet and show as chips t
   await expect(page.getByTestId("tx-filter-sheet")).toBeVisible();
   await page.getByTestId("tx-filter-type-received").check();
   await page.getByTestId("tx-filter-date-thisYear").check();
-  await expect(page.getByTestId("tx-filter-done")).toHaveText(/^Show \d+ transactions?$|^No matches$/);
+  await page.getByTestId("tx-filter-more").tap();
+  const slips = await page.getByTestId("tx-filter-sheet").evaluate((sheet) =>
+    [...sheet.querySelectorAll<HTMLElement>(".filter-sheet-legend")].map((legend) => {
+      const words = document.createRange();
+      words.selectNodeContents(legend);
+      const under = legend.parentElement!.querySelector<HTMLElement>(".filter-sheet-options > *, .filter-sheet-amount-field")!;
+      return `${legend.textContent}: ${Math.round(words.getBoundingClientRect().left - under.getBoundingClientRect().left)}`;
+    }),
+  );
+  expect(slips).toEqual(["Type: 0", "Date: 0", "Tax category: 0", "Minimum amount: 0"]);
+  await expect(page.getByTestId("tx-filter-done")).toHaveText(/^Show \d+ transactions?$|^Done$/);
   await page.getByTestId("tx-filter-done").tap();
   await expect(page.getByTestId("tx-filter-sheet")).toHaveCount(0);
 
@@ -48,11 +61,12 @@ test("Activity: the minimum amount filters in the sheet, and Clear all takes eve
   await openPhone(page);
   await openActivity(page);
   await page.getByTestId("tx-filter-open").tap();
+  await page.getByTestId("tx-filter-more").tap();
   await page.getByTestId("tx-filter-min").fill("1");
   await expect(page.getByTestId("tx-filter-min")).toHaveAttribute("inputmode", "decimal");
   await page.getByTestId("tx-filter-type-sent").check();
   await page.getByTestId("tx-filter-done").tap();
-  await expect(page.getByTestId("tx-active-min")).toHaveText("At least 1 DASH");
+  await expect(page.getByTestId("tx-active-min")).toHaveText("At least 1 tDASH");
   await page.getByTestId("tx-filters-clear").tap();
   await expect(page.getByTestId("tx-active-filters")).toHaveCount(0);
 });
@@ -84,7 +98,7 @@ test("Activity with nothing to export: the Export CSV button says why instead of
   await expect(page.getByTestId("tx-export-sheet")).toHaveCount(0);
 });
 
-test("transaction details: facts as two columns, a tap shows a shortened value whole, the label saves in place", async ({ page }) => {
+test("transaction details: facts as two columns, a long value one line with the whole of it behind it, the label saves in place", async ({ page }) => {
   await openPhone(page);
   await openActivity(page);
   await page.locator("[data-txid]").first().tap();
@@ -96,15 +110,13 @@ test("transaction details: facts as two columns, a tap shows a shortened value w
   const [lb, vb] = [(await label.boundingBox())!, (await value.boundingBox())!];
   expect(vb.x).toBeGreaterThan(lb.x + lb.width - 1);
 
-  const reveal = sheet.locator(".identifier-reveal").first();
-  await expect(reveal).toHaveAttribute("aria-expanded", "false");
-  const shown = reveal.locator("bdi");
-  await expect(shown).toContainText("…");
-  const short = await shown.innerText();
-  await reveal.tap();
-  await expect(reveal).toHaveAttribute("aria-expanded", "true");
-  await expect(shown).not.toContainText("…");
-  expect((await shown.innerText()).length).toBeGreaterThan(short.length);
+  // An address is one line cut in its middle (A-26: the phone's one rule for identifiers); what is
+  // read and copied is the whole of it.
+  const line = sheet.getByTestId("tx-detail-facts").locator(".address-line").first();
+  await expect(line.locator(".address-line-head")).toHaveAttribute("data-cut", /…$/);
+  const whole = (await line.getAttribute("title"))!;
+  expect(whole.length).toBeGreaterThan(30);
+  await expect(line).toHaveText(whole);
 
   await expect(sheet.getByTestId("tx-label-save")).toBeHidden();
   await sheet.getByTestId("tx-label-input").fill("Rent");
@@ -152,6 +164,7 @@ test("Activity: every filter choice in the sheet takes a 44 pt press", async ({ 
   await openPhone(page);
   await openActivity(page);
   await page.getByTestId("tx-filter-open").tap();
+  await page.getByTestId("tx-filter-more").tap();
   await settle(page);
   const options = page.getByTestId("tx-filter-sheet").locator(".filter-sheet-option");
   for (let i = 0; i < (await options.count()); i++) expect((await options.nth(i).boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -243,7 +256,6 @@ test("welcome: the title alone, the phone's name, Create and Restore at the thum
   // Set a PIN, Use Face ID?, the phrase, its check.
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 4");
   await expect(page.getByRole("heading", { name: "Set a PIN" })).toBeVisible();
-  await page.getByTestId("onboarding-pin-advanced").tap();
   await page.getByTestId("onboarding-use-passphrase").tap();
   // A passphrase has no "Use Face ID?" after it: one step fewer.
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 3");
@@ -306,4 +318,63 @@ test("the catalog speaks to a phone: no 'this computer' on Home, Activity or Sec
     const text = await page.locator("main").first().innerText();
     expect(text).not.toMatch(/this computer|this window|DashPay Desktop|Click to/i);
   }
+});
+
+test("Activity: Export takes the bar's end, where Home's bell sits; the title row holds the title alone, and no other page shows it", async ({ page }) => {
+  await openPhone(page);
+  const centre = async (id: string) => {
+    const b = (await page.getByTestId(id).boundingBox())!;
+    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+  };
+  await page.getByTestId("compact-bell").waitFor();
+  const bell = await centre("compact-bell");
+  await openActivity(page);
+  await expect(page.getByTestId("compact-topbar").getByTestId("tx-export-open")).toBeVisible();
+  // Activity carries no bell and no profile button: Export is the bar's one end control.
+  await expect(page.getByTestId("compact-bell")).toHaveCount(0);
+  await expect(page.getByTestId("compact-profile")).toHaveCount(0);
+  expect(await centre("tx-export-open")).toEqual(bell);
+  const titleRow = page.getByTestId("page-activity").getByTestId("page-header");
+  await expect(titleRow.locator("button:visible")).toHaveCount(0);
+  await tab(page, "home");
+  await page.getByTestId("hero-amount").waitFor();
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
+});
+
+test("a pushed page's action and Activity's Export never share the bar's slot: My profile pushed over Activity and back", async ({ page }) => {
+  // Activity has no profile button: with two wallets its wallet menu opens My profile.
+  await openPhone(page, "dashpay-two-wallets");
+  await openActivity(page);
+  const bar = page.getByTestId("compact-topbar");
+  await expect(bar.getByTestId("tx-export-open")).toHaveCount(1);
+  await page.getByTestId("toolbar-wallet-picker").tap();
+  await page.getByTestId("toolbar-menu-profile").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("My profile");
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
+  expect(await bar.locator(".compact-topbar-end > *").count()).toBeLessThanOrEqual(1);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.getByTestId("compact-back")).toHaveCount(0);
+  await expect(bar.getByTestId("tx-export-open")).toHaveCount(1);
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(1);
+});
+
+test("dark: Move money's sheet is raised over the page, in every sheet's fill, not the page's colour", async ({ page }) => {
+  await openPhone(page, "funded", "dark");
+  await page.getByTestId("tab-money").tap();
+  const sheet = page.getByTestId("money-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  const fills = await sheet.evaluate((el) => {
+    const probe = (v: string) => {
+      const p = document.createElement("span");
+      p.style.color = `var(${v})`;
+      document.body.append(p);
+      const c = getComputedStyle(p).color;
+      p.remove();
+      return c;
+    };
+    return { sheet: getComputedStyle(el).backgroundColor, card: probe("--dw-role-card"), canvas: probe("--dw-role-canvas") };
+  });
+  expect(fills.sheet).toBe(fills.card);
+  expect(fills.sheet).not.toBe(fills.canvas);
 });

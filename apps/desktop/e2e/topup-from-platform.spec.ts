@@ -117,7 +117,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     await shot(page, theme, "pay-with-platform-max");
     await page.getByTestId("topup-preset-5000000").click();
     await page.getByTestId("topup-next").click();
-    await expect(page.getByTestId("topup-quote")).toContainText("Estimated Platform fee");
+    await expect(page.getByTestId("topup-quote")).toContainText("Platform fee, up to");
+    await expect(page.getByTestId("topup-quote")).toContainText("Total, up to");
     await expect(page.getByTestId("topup-platform-message")).toContainText("Top up @alice with 0.05");
     await shot(page, theme, "platform-confirm");
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -211,7 +212,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const amountRow = page.getByTestId("topup-quote").locator(".detail-row").first().locator(".detail-value");
     expect((await amountRow.textContent())!.replace(/\D/g, "")).toBe("");
     // Masked amounts; only the fee address keeps its digits.
-    await expect(page.getByTestId("topup-platform-message")).toContainText("with #.## from Platform? About #.## leaves it");
+    await expect(page.getByTestId("topup-platform-message")).toContainText("with #.## from Platform? Up to #.## leaves it, including a fee of up to #.## from");
     expect(errors).toEqual([]);
   });
 

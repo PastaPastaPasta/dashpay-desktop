@@ -8,34 +8,39 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { errorMessage, hasCode } from "../api/backend";
 import type { AddressInfo, NetworkInfo, ReceivePool, ReceiveRequest } from "../api/generated/types";
-import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQrMatrix, useShieldedSyncInfo, useReceiveAddress, useReceiveRequests, useReceiveUsername, useUsernameAllowed, useWallets } from "../api/queries";
+import { keys, useBackend, useIsTrezor, usePlatformAddresses, usePlatformReceiveAddress, useQrMatrix, useShieldedSyncInfo, useReceiveAddress, useReceiveRequests, useReceiveUsername, useUsernameAllowed, useWallets } from "../api/queries";
 import { failureText } from "../onboarding/model";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
+import { PoolIcon } from "../components/ReceivePoolIcon";
 import { device } from "../app/device";
-import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, SwitchInput } from "../components/adaptive";
+import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, RowIcon, SwitchInput } from "../components/adaptive";
 import { InsetGroup } from "../components/InsetGroup";
 import { useCompact } from "../app/layout";
 import { AmountInput } from "../components/AmountInput";
-import { AmountText, DashButton, Glyph } from "../components/basics";
+import { AmountText, DashButton, Glyph, drawsGlyph, VisuallyHidden } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { MarkedQrCode, QrCode, QrPlaceholder } from "../components/qr";
 import { Sheet } from "../components/sheet";
 import { CopyDashButton, useCopy } from "../components/copy";
 import { useUi } from "../app/ui";
-import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
+import { ENTRY_TEXT, FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
+import { OneLineRefusal, phonePlaceholder } from "./pay/form";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
 import { EmptyArt } from "../components/emptyArt";
 import { useT } from "../i18n";
 import { RECEIVED_HOLD_MS, useHeldAddress } from "../payments/hold";
-import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
+import { addressSendsOff, MAINNET_OFF_COPY, platformAddressSendsDisabledInSettings } from "../platform/mainnetOff";
 import { showingPaymentsTo, useLookupPending, useReceived } from "../payments/received";
 import { receivedText, seenText } from "./notifications/Received";
 import { useSettled } from "../payments/settled";
 import { shortAddress } from "../format/tx";
+import { WalletTokens } from "./dashpay/TokensCard";
+import { parseDisplayUnitAmount } from "./pay/externalAmount";
 import { Page } from "./Routes";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
+import { useReceiveSwipe } from "./receiveSwipe";
 
 const QR_SIDE = 200;
 
@@ -67,6 +72,50 @@ function qrUsername(included: boolean | undefined, username: UseQueryResult<stri
   return username.data ?? last;
 }
 
+function ReceiveAddress({ walletId, address, network, request = false }: { walletId: string; address: string; network: NetworkInfo; request?: boolean }) {
+  const backend = useBackend();
+  const watchOnly = useWallets(false).data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
+  const t = useT();
+  const [state, setState] = useState<"idle" | "waiting" | "verified">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const value = request
+    ? <CopyValue value={address} action={t("receive.copyAddress")} line />
+    : <p className="address-full" data-testid="receive-address"><AddressLine address={address} /></p>;
+  if (!watchOnly || (network.kind !== "mainnet" && network.kind !== "testnet")) return value;
+  const verify = async () => {
+    setState("waiting");
+    setError(null);
+    try {
+      await backend.trezorVerifyAddress(walletId, address);
+      setState("verified");
+    } catch (failure) {
+      setState("idle");
+      setError(failureText(failure));
+    }
+  };
+  const label = t(state === "waiting" ? "onboarding.hardware.waiting" : state === "verified" ? "onboarding.hardware.verified" : "onboarding.hardware.verify");
+  return (
+    <>
+      <div className="receive-address-line">
+        {value}
+        <button type="button" className="receive-verify" data-testid="receive-verify" data-state={state} title={label} disabled={state === "waiting"} onClick={() => void verify()}>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            {state === "verified" ? <path d="M5 12l5 5 10-11" /> : state === "waiting" ? <path d="M4 12h1m6.5 0h1m6.5 0h1" /> : (
+              <>
+                <rect x="5" y="2" width="14" height="20" rx="3" />
+                <path d="M9 6h6v6H9zM9 17h1m4 0h1" />
+              </>
+            )}
+          </svg>
+          <VisuallyHidden><span aria-live="polite">{label}</span></VisuallyHidden>
+        </button>
+      </div>
+      {error && <p role="alert" className="form-problem">{error}</p>}
+    </>
+  );
+}
+
+/** A phone's request sheet: the address is the copy row above it, so the check is a button of its own. */
 function VerifyAddress({ walletId, address, network }: { walletId: string; address: string; network: NetworkInfo }) {
   const backend = useBackend();
   const watchOnly = useWallets().data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
@@ -119,12 +168,13 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   // name it showed for this wallet rather than dropping it (DP3-02 D25); a failed read is none.
   // "Include my username in payment requests" decides first (DP3-03b D22): until it has read on,
   // no name is used, held or read; off, the engine's none is the answer, not a busy store.
+  const trezor = useIsTrezor(walletId);
   const username = useReceiveUsername(walletId);
   const included = useUsernameAllowed(walletId);
   const held = useRef<{ walletId: string; name: string } | null>(null);
   if (username.data) held.current = { walletId, name: username.data };
   const last = held.current?.walletId === walletId ? held.current.name : null;
-  const user = qrUsername(included, username, last);
+  const user = trezor ? null : qrUsername(included, username, last);
   const uri = useQuery({
     // Its own prefix: Tools ▸ Address book's `paymentUri` key takes a label in the same place.
     queryKey: ["receiveUri", shown?.address ?? "", user ?? null] as const,
@@ -212,7 +262,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
           </div>
           {typeof user === "string" && (
             <CompactOnly>
-              <p className="receive-username verbatim" data-testid="receive-username">{`@${user}`}</p>
+              <UsernameCopy username={user} />
             </CompactOnly>
           )}
         </>
@@ -222,7 +272,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
       {shown && (!current.isError || fresh) && (compact ? (
         <>
           <AddressCopy address={shown.address} testId="receive-copy-address" addressTestId="receive-address" />
-          {paid.length === 0 && <p className="receive-watching" data-testid="receive-watching">{t("receive.dash.watching")}</p>}
+          <StatusSlot>{paid.length === 0 && <span className="receive-watching" data-testid="receive-watching">{t("receive.dash.watching")}</span>}</StatusSlot>
           <div className="receive-primary">
             <ShareButton
               testId="receive-share"
@@ -234,9 +284,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
         </>
       ) : (
         <>
-          <p className="address-full" data-testid="receive-address">
-            <AddressLine address={shown.address} />
-          </p>
+          <ReceiveAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} network={network} />
           <div className="card-actions">
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-address" text={shown.address}>
               {t("receive.copyAddress")}
@@ -248,7 +296,6 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
-            <VerifyAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} network={network} />
           </div>
         </>
       ))}
@@ -260,8 +307,9 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
     </>,
     /** A phone's row under the card: another address, for a payer who should not see the last one. */
     rows: shown && (!current.isError || fresh) ? (
-      <button type="button" className="fold-row is-new-address" data-testid="receive-new-address" onClick={() => void newAddress()}>
-        <span className="fold-row-text">
+      <button type="button" className="fold-row ph-item ph-row is-new-address" data-testid="receive-new-address" onClick={() => void newAddress()}>
+        <RowIcon name="sync" />
+        <span className="fold-row-text ph-item-title ph-stack">
           <span className="fold-row-title">{t("receive.dash.newAddress")}</span>
         </span>
       </button>
@@ -292,24 +340,49 @@ function ReceivedMoment({ duffs, network, settled }: { duffs: number; network: N
       {/* Seen, the title keeps its line (no shift when the lock lands) but is not said. */}
       <span className="received-moment-title" data-hidden={settled ? undefined : ""}>{t("receive.moment.title")}</span>
       {!settled && <span className="sr-only">{seenText(duffs, display, discreet)}</span>}
-      {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.compact(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
-      <FiatLine fiat={fiat} duffs={duffs} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
+      {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.brief(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
+      <FiatLine fiat={fiat} duffs={display.shownDuffs(duffs)} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
     </div>
   );
+}
+
+/** A phone's line under the address, held on every kind and state so Share never moves: Dash's
+ * "waiting" until a payment comes, else empty. */
+function StatusSlot({ children }: { children?: ReactNode }) {
+  return <p className="receive-status" data-testid="receive-status">{children}</p>;
 }
 
 /** The address as a phone shows it: one line and a copy icon, the whole of it a button. */
 function AddressCopy({ address, testId, addressTestId }: { address: string; testId: string; addressTestId: string }) {
   const t = useT();
-  const { copied, copy } = useCopy();
+  // The check and the live line say it in place: no toast over the rows under it (D-17).
+  const { copied, copy } = useCopy(undefined, false, true);
   return (
-    <button type="button" className="receive-address-copy" data-testid={testId} data-copied={copied || undefined} aria-label={t("receive.copyAddressOf", { address })} onClick={() => void copy(address)}>
-      <span className="receive-address-text">
-        <AddressLine address={address} testId={addressTestId} />
-      </span>
-      {copied ? <CopiedGlyph /> : <CopyGlyph />}
-      <span className="sr-only" role="status">{copied && t("components.copy.copied")}</span>
-    </button>
+    <>
+      <button type="button" className="receive-address-copy" data-testid={testId} data-copied={copied || undefined} aria-label={t("receive.copyAddressOf", { address })} onClick={() => void copy(address)}>
+        <span className="receive-address-text">
+          <AddressLine address={address} testId={addressTestId} />
+        </span>
+        {copied ? <CopiedGlyph /> : <CopyGlyph />}
+      </button>
+      {/* Beside the button, not in it: a button's own words are its name, and a change in them is not read. */}
+      <span className="sr-only" role="status" data-testid={`${testId}-status`}>{copied && t("components.copy.copied")}</span>
+    </>
+  );
+}
+
+/** The username a payer can pay by: the line a copy button, confirming in place as the address does. */
+function UsernameCopy({ username }: { username: string }) {
+  const t = useT();
+  const { copied, copy } = useCopy(undefined, false, true);
+  return (
+    <>
+      <button type="button" className="receive-username receive-username-copy verbatim" data-testid="receive-username" data-copied={copied || undefined} aria-label={t("receive.copyUsernameOf", { username })} onClick={() => void copy(username)}>
+        <span className="receive-username-text">{`@${username}`}</span>
+        {copied ? <CopiedGlyph /> : <CopyGlyph />}
+      </button>
+      <span className="sr-only" role="status" data-testid="receive-username-status">{copied && t("components.copy.copied")}</span>
+    </>
   );
 }
 
@@ -333,11 +406,12 @@ function CopiedGlyph() {
 /** The selected Platform address uses a bare QR. `off`: the build
  * keeps the address off on this network (the balance's `sendsOff`), so the line takes its place and
  * nothing is read. */
-function usePlatformReceiveContent(walletId: string, enabled: boolean, off: boolean) {
+function usePlatformReceiveContent(walletId: string, network: NetworkInfo, enabled: boolean, off: boolean) {
   const t = useT();
   const compact = useCompact();
   const b = useBackend();
   const client = useQueryClient();
+  const prefs = useUi((s) => s.prefs);
   const address = usePlatformReceiveAddress(walletId, enabled && !off);
   useEffect(() => {
     if (!enabled || off) return;
@@ -355,7 +429,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       before: <>
         <h2 id="receive-address-title" className="card-title">{t("receive.platform.title")}</h2>
         <p className="field-hint" role="status" data-testid="platform-receive-mainnet-off">
-          {MAINNET_OFF_COPY.receive}
+          {platformAddressSendsDisabledInSettings(prefs, network) ? t("settings.experimental.disabledInSettings") : MAINNET_OFF_COPY.receive}
         </p>
       </>,
       after: null,
@@ -384,6 +458,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       {!address.isError && address.data && (compact ? (
         <>
           <AddressCopy address={address.data.address} testId="platform-receive-copy" addressTestId="platform-receive-address" />
+          <StatusSlot />
           <div className="receive-primary">
             <ShareButton
               testId="platform-receive-share"
@@ -409,19 +484,6 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       ))}
     </>,
   };
-}
-
-function PoolIcon({ pool }: { pool: ReceivePool }) {
-  if (pool === "dash") return <Glyph />;
-  return (
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      {pool === "platform" ? (
-        <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" />
-      ) : (
-        <path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5zM9 12l2 2 4-5" />
-      )}
-    </svg>
-  );
 }
 
 function RequestForm({ walletId, network, onCreated, pool, available }: { walletId: string; network: NetworkInfo; onCreated: (r: ReceiveRequest) => void; pool: ReceivePool; available: boolean }) {
@@ -452,22 +514,44 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
     enabled: checked !== "",
     staleTime: Infinity,
   });
-  // While a typed amount is still being read, its other currency keeps the last one read (never a
-  // flash of zero between keys).
+  // While a typed amount is still being read, its other currency is worked out from the keys (never
+  // a flash of zero, B-07); the request itself takes the engine's reading.
+  const reading = amt !== "" && !(checked === amt && !parsed.isPending);
+  const typed = reading ? parseDisplayUnitAmount(amt, shown.unit) : null;
   const lastDuffs = useRef<number | null | undefined>(undefined);
   if (amt === "") lastDuffs.current = undefined;
-  else if (checked === amt && !parsed.isPending) lastDuffs.current = parsed.data;
-  const readDuffs = amt === "" ? undefined : checked === amt && !parsed.isPending ? parsed.data : lastDuffs.current;
+  else if (!reading) lastDuffs.current = parsed.data;
+  const readDuffs = amt === "" ? undefined : !reading ? parsed.data : typed?.kind === "ok" ? typed.duffs : lastDuffs.current;
   // The amount may be typed in fiat (MP-01): the request keeps the duffs it converts to.
   const fiat = useFiatEntry(shown, { text: amountText, setText: setAmountText, duffs: checked !== "" ? parsed.data : undefined });
+  // A press the engine refused while the amount was being read is answered in the amount's own line at once.
+  const [refused, setRefused] = useState<{ text: string; error: string } | null>(null);
   const amountError =
     fiat.error ??
+    (refused?.text === amt ? refused.error : null) ??
     (checked === "" ? null : parsed.data === null ? shown.invalidAmount : parsed.data === 0 ? t("receive.request.amountZero") : null);
+  // A phone's amount row says it in one short line (as Send's does); the full sentence stays a screen reader's.
+  const amountLine =
+    amountError === null
+      ? null
+      : fiat.error
+        ? fiat.error === ENTRY_TEXT.tooLarge
+          ? t("pay.amountLine.tooLargeToConvert")
+          : t("pay.amountLine.enterInCurrency", { currency: fiat.currency ?? "" })
+        : refused?.text === amt
+          ? refused.error
+          : parsed.data === null
+            ? t("pay.amountLine.enterInUnit", { unit: shown.name })
+            : t("pay.amountLine.enterMoreThanZero");
   // Fiat that is not an amount, or too large, leaves the DASH text empty: never an "any amount"
-  // request from a fiat field holding text.
-  const fiatLeftEmpty = fiat.active && fiat.value.trim() !== "" && amt === "";
-  const waitingUsername = pool !== "shielded" && allowed === undefined;
-  const ready = available && !waitingUsername && !busy && !fiat.error && !fiatLeftEmpty && checked === amt && (amt === "" || (typeof parsed.data === "number" && parsed.data > 0));
+  // request from a fiat field holding text, nor from a phone's keypad (Create waits for an amount).
+  const fiatLeftEmpty = amt === "" && (compact || (fiat.active && fiat.value.trim() !== ""));
+  const trezor = useIsTrezor(walletId);
+  const waitingUsername = !trezor && pool !== "shielded" && allowed === undefined;
+  const free = available && !waitingUsername && !busy && !fiat.error && !fiatLeftEmpty;
+  const ready = free && !reading && (amt === "" || (typeof parsed.data === "number" && parsed.data > 0));
+  // Create stays as it was while a well-formed amount is read: no grey flash between keys (B-07).
+  const tappable = ready || (free && typed?.kind === "ok");
 
   const clear = () => {
     setLabel("");
@@ -477,12 +561,18 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
     setProblem(null);
   };
   const create = async () => {
-    if (!ready) return;
+    if (!tappable) return;
     setBusy(true);
     setProblem(null);
     try {
-      const amount = amt === "" ? null : parsed.data || null;
-      const named = pool !== "shielded" && (includeUsername ?? allowed === true);
+      // Tapped while the amount was being read: the engine reads the same text now.
+      const duffs = ready ? parsed.data : await client.fetchQuery({ queryKey: ["parseAmount", shown.unit, amt], queryFn: () => b.parseAmount(amt, shown.unit), staleTime: Infinity });
+      if (amt !== "" && !(typeof duffs === "number" && duffs > 0)) {
+        setRefused({ text: amt, error: duffs === 0 ? t("receive.request.amountZero") : shown.invalidAmount });
+        return;
+      }
+      const amount = amt === "" ? null : duffs || null;
+      const named = !trezor && pool !== "shielded" && (includeUsername ?? allowed === true);
       const r = await b.createReceiveRequest(walletId, amount, label.trim() || null, message.trim() || null, named, pool);
       void client.invalidateQueries({ queryKey: keys.receiveAll(walletId) });
       clear();
@@ -517,17 +607,54 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
           <input id={`${id}-label`} data-testid="request-label" value={label} autoComplete="off" onChange={(e) => setLabel(e.target.value)} />
         </div>
       )}
+      {compact ? (
+        // A phone: the shared amount row; under it one line held from the first frame, the other
+        // currency and its switch as on Send, or in its place what is wrong with the amount.
+        <div className="request-amount-row ph-amount-row">
+          <label className="form-field ph-amount-track" htmlFor={`${id}-amount`}>
+            {t("receive.request.amount", { unit: fiat.unitName })}
+            <AmountInput
+              id={`${id}-amount`}
+              data-testid="request-amount"
+              unit={fiat.active ? fiat.currency : drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
+              value={fiat.value}
+              dock
+              data-autofocus
+              placeholder={phonePlaceholder(shown, fiat)}
+              autoComplete="off"
+              aria-invalid={!!amountError}
+              aria-describedby={`${id}-amount-said`}
+              onValue={fiat.onChange}
+            />
+          </label>
+          {/* No amount is said by the empty field alone: until one is typed the line is the switch, its
+              currency named, never a "$0.00". */}
+          <div className="ph-amount-sub amount-switch-line" id={`${id}-amount-said`} data-testid="request-amount-line">
+            {amountError && amountLine ? (
+              <>
+                <OneLineRefusal said={amountLine} hidden={amountLine !== amountError} />
+                {amountLine !== amountError && <VisuallyHidden>{amountError}</VisuallyHidden>}
+              </>
+            ) : fiat.value.trim() === "" ? (
+              <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
+            ) : (
+              <>
+                <FiatSecondary entry={fiat} duffs={readDuffs} testId="request-amount-other" />
+                <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="form-field">
         <label htmlFor={`${id}-amount`}>{t("receive.request.amount", { unit: fiat.unitName })}</label>
         <span className="amount-entry">
           <AmountInput
             id={`${id}-amount`}
             data-testid="request-amount"
-            unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
+            unit={fiat.active ? fiat.currency : drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
             value={fiat.value}
-            dock={compact}
-            data-autofocus={compact || undefined}
-            placeholder={compact ? shown.placeholder : t("receive.request.amountPlaceholder")}
+            placeholder={t("receive.request.amountPlaceholder")}
             autoComplete="off"
             aria-invalid={!!amountError}
             aria-describedby={amountError ? `${id}-amount-error` : undefined}
@@ -544,8 +671,9 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
           </span>
         )}
       </div>
+      )}
       {compact ? (
-        <InsetGroup>
+        <InsetGroup className="ph-group">
           <ActionOnPhone variant="tintedGray" label={t("receive.request.note")} value={message.trim() || undefined} aria-haspopup="dialog" data-testid="request-note" onClick={() => setNoting(true)} />
         </InsetGroup>
       ) : (
@@ -554,7 +682,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
             <label htmlFor={`${id}-message`}>{t("receive.request.message")}</label>
             <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" onChange={(e) => setMessage(e.target.value)} />
           </div>
-          {hasUsername && (pool === "shielded" ? (
+          {!trezor && hasUsername && (pool === "shielded" ? (
             <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
           ) : (
               <label className="checkbox-row">
@@ -575,7 +703,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
               <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" data-autofocus enterKeyHint="done" aria-describedby={`${id}-message-hint`} onChange={(e) => setMessage(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setNoting(false))} />
               <p className="field-hint" id={`${id}-message-hint`} data-testid="request-message-hint">{t("receive.request.noteHint")}</p>
             </div>
-            {hasUsername && (pool === "shielded" ? (
+            {!trezor && hasUsername && (pool === "shielded" ? (
               <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
             ) : (
                 <label className="checkbox-row">
@@ -603,7 +731,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
             {t("receive.request.clear")}
           </DashButton>
         )}
-        <DashButton type="submit" variant="filledBlue" data-testid="request-create" disabled={!ready} why={!available ? t("receive.request.unavailable") : waitingUsername ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
+        <DashButton type="submit" variant="filledBlue" size={compact ? "large" : "medium"} data-testid="request-create" disabled={!tappable} why={!available ? t("receive.request.unavailable") : waitingUsername ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
           {t("receive.request.create")}
         </DashButton>
       </div>
@@ -629,33 +757,21 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       <CompactOnly>
         {request.amount !== null && (
           <p className="request-ask" data-testid="request-ask">
-            <AmountText text={shown.compact(request.amount)} unitName={shown.name} glyphFactor={0.8} />
+            <AmountText text={shown.phone ? shown.exact(request.amount) : shown.brief(request.amount)} unitName={shown.name} glyphFactor={0.8} />
             <FiatLine fiat={fiat} duffs={request.amount} hidden={discreet} className="request-ask-fiat" testId="request-ask-fiat" />
           </p>
         )}
         <AddressCopy address={request.address} testId="request-copy-address" addressTestId="request-address-text" />
-        <div className="request-share receive-primary">
-          <ShareButton
-            testId="request-share"
-            title={title}
-            text={request.uri}
-            primary
-            label={t("receive.sheet.share")}
-            fallback={
-              <CopyDashButton variant="filledBlue" data-testid="request-copy-link" text={request.uri}>
-                {t("receive.sheet.copyLink")}
-              </CopyDashButton>
-            }
-          />
-        </div>
+        <VerifyAddress key={`${walletId}:${request.address}`} walletId={walletId} address={request.address} network={network} />
       </CompactOnly>
-      <VerifyAddress key={`${walletId}:${request.address}`} walletId={walletId} address={request.address} network={network} />
       <dl className="detail-list card-l1" data-testid="request-facts">
         <DetailRow label={t("receive.sheet.link")} testId="request-uri">
           <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} line />
         </DetailRow>
         <DetailRow label={t(`receive.sheet.address.${request.pool}`)} testId="request-address">
-          <CopyValue value={request.address} action={t("receive.copyAddress")} line />
+          {request.pool === "dash"
+            ? <ReceiveAddress request key={`${walletId}:${request.address}`} walletId={walletId} address={request.address} network={network} />
+            : <CopyValue value={request.address} action={t("receive.copyAddress")} line />}
         </DetailRow>
         {request.amount !== null && (
           <DetailRow label={t("receive.sheet.amount")} testId="request-amount-value">
@@ -684,18 +800,33 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
             {removing.problem}
           </p>
         )}
-        <DashButton
-          variant="plainRed"
-          className="request-remove"
-          data-testid={`request-remove-${read.id}`}
-          onClick={() => void removing.remove(read).then((ok) => {
-            if (!ok) return;
-            device.haptic("success");
-            onClose();
-          })}
-        >
-          {t("receive.sheet.remove")}
-        </DashButton>
+        {/* Share, Remove under it: the shared footer of a primary and its secondary (B-39). */}
+        <div className="ph-footer request-actions">
+          <ShareButton
+            testId="request-share"
+            title={title}
+            text={request.uri}
+            primary
+            label={t("receive.sheet.share")}
+            fallback={
+              <CopyDashButton variant="filledBlue" data-testid="request-copy-link" text={request.uri}>
+                {t("receive.sheet.copyLink")}
+              </CopyDashButton>
+            }
+          />
+          <DashButton
+            variant="plainRed"
+            className="request-remove"
+            data-testid={`request-remove-${read.id}`}
+            onClick={() => void removing.remove(read).then((ok) => {
+              if (!ok) return;
+              device.haptic("success");
+              onClose();
+            })}
+          >
+            {t("receive.sheet.remove")}
+          </DashButton>
+        </div>
       </CompactOnly>
     </Sheet>
   );
@@ -732,7 +863,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
   const rows = requests.data ?? [];
   return (
     <section className="requests" aria-labelledby="requests-title" data-testid="requests">
-      <h2 id="requests-title" className="history-title">
+      <h2 id="requests-title" className="history-title ph-group-title">
         {t("receive.list.title")}
       </h2>
       {requests.isError ? (
@@ -756,12 +887,12 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
               <li key={r.id}>
                 <button type="button" className="request-row" data-testid={`request-show-${r.id}`} onClick={() => onShow(r)}>
                   <span className="request-row-text">
-                    <span className="request-row-title">{r.label ? <bdi>{r.label}</bdi> : day(r)}</span>
+                    {/* Named by its label or note, the day under it (B-78); a bare request by its day. */}
+                    <span className="request-row-title">{r.label || r.message ? <bdi>{r.label || r.message}</bdi> : day(r)}</span>
                     {(r.label || r.message) && (
                       <span className="request-row-note">
-                        {r.label && day(r)}
-                        {r.label && r.message && " · "}
-                        {r.message && <bdi>{r.message}</bdi>}
+                        {day(r)}
+                        {r.label && r.message && <> · <bdi>{r.message}</bdi></>}
                       </span>
                     )}
                   </span>
@@ -770,7 +901,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
                       <span className="text-secondary">{t("receive.list.anyAmount")}</span>
                     ) : (
                       <>
-                        <AmountText text={shown.compact(r.amount)} unitName={shown.name} glyphFactor={0.75} />
+                        <AmountText text={shown.phone ? shown.exact(r.amount) : shown.brief(r.amount)} unitName={shown.name} glyphFactor={0.75} />
                         <FiatLine fiat={fiat} duffs={r.amount} hidden={discreet} className="request-fiat" testId={`request-fiat-${r.id}`} />
                       </>
                     )}
@@ -848,10 +979,21 @@ const RECEIVE_KINDS = ["dash", "shielded", "platform"] as const;
 export function ReceivePage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
   const [shown, setShown] = useState<ReceiveRequest | null>(null);
-  const [pool, setPool] = useState<ReceivePool>("dash");
+  const trezor = useIsTrezor(walletId);
+  const [selection, setPool] = useState<ReceivePool>("dash");
+  const pool = trezor ? "dash" : selection;
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
   const compact = useCompact();
+  const cardRef = useRef<HTMLElement>(null);
+  const kindEnabled = (option: ReceivePool) => (option === "platform" ? !!platform.data : option === "shielded" ? !!shielded.data?.active : true);
+  const availableKinds = RECEIVE_KINDS.filter(kindEnabled);
+  useReceiveSwipe(cardRef, {
+    enabled: compact && !trezor && availableKinds.length > 1,
+    kinds: availableKinds,
+    current: pool,
+    onSelect: setPool,
+  });
   // Every kind is always offered, on a phone too: an empty balance is no reason to hide the way to fill it.
   const selector = (
     <div className={compact ? "segmented receive-selector" : "receive-selector card-l1"} role="group" aria-label={t("receive.selector.label")}>
@@ -862,7 +1004,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           className={compact ? "segment" : undefined}
           aria-pressed={pool === option}
           data-testid={option === "dash" ? "receive-select-dash" : option === "platform" ? "platform-receive-toggle" : "shielded-receive-open"}
-          disabled={option === "platform" ? !platform.data : option === "shielded" ? !shielded.data?.active : false}
+          disabled={!kindEnabled(option)}
           onClick={() => setPool(option)}
         >
           {!compact && <PoolIcon pool={option} />}
@@ -873,8 +1015,14 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   );
   const dashContent = useDashReceiveContent(walletId, network);
   const platformOff = addressSendsOff(platform.data);
-  const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
+  const platformContent = usePlatformReceiveContent(walletId, network, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
+  const shieldedTokens = shieldedContent.ready && (
+    <>
+      <div className="receive-note field-hint" data-testid="shielded-token-hint">{t("receive.shielded.tokenHint")}</div>
+      <WalletTokens walletId={walletId} network={network} receive />
+    </>
+  );
   const shieldedAddress = shieldedContent.address;
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
     ready: shieldedContent.ready,
@@ -886,6 +1034,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
       // A phone draws the Shielded address as Dash's: whole, a tap copies it, Share under it.
       <>
         <AddressCopy address={shieldedAddress} testId="shielded-receive-copy" addressTestId="shielded-receive-address-text" />
+        <StatusSlot />
         <div className="receive-primary">
           <ShareButton
             testId="shielded-receive-share"
@@ -900,20 +1049,21 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
       <>
         {shieldedContent.after}
         {shieldedContent.ready && <div className="receive-note field-hint">{shieldedContent.text}</div>}
+        {shieldedTokens}
       </>
     ),
   };
   return (
     <Page route="receive">
-      {selector}
+      {!trezor && selector}
       <div className="receive-columns">
-        <section className="receive-card card-l1" aria-labelledby="receive-address-title" data-testid={pool === "dash" ? "receive-card" : pool === "platform" ? "platform-receive" : "shielded-receive-section"}>
+        <section ref={cardRef} className="receive-card card-l1" aria-labelledby="receive-address-title" data-testid={pool === "dash" ? "receive-card" : pool === "platform" ? "platform-receive" : "shielded-receive-section"}>
           {content.before}
           {content.after}
         </section>
         <div className="receive-request" data-testid="receive-request-column">
-          <InsetGroup className="receive-rows" testId="receive-rows">
-          <FoldOnPhone title={t("receive.request.phoneTitle")} testId="request-fold" disabled={!content.ready}>
+          <InsetGroup className="ph-group receive-rows" testId="receive-rows">
+          <FoldOnPhone title={t("receive.request.phoneTitle")} icon="request" testId="request-fold" disabled={!content.ready}>
             {(close) => (
               <RequestForm
                 walletId={walletId}

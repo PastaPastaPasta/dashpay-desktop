@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as StdMutex, OnceLock};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use dw_engine::governance::Governance;
@@ -145,6 +145,8 @@ pub struct AppState {
     /// Deep links and the native menus' state (U-01). The same `Arc` is
     /// Tauri-managed, for the callbacks that run before this state exists.
     pub shell: Arc<Shell>,
+    /// Dialog-chosen open paths and listed backup paths for this session.
+    pub(crate) chosen_files: crate::api::files::ChosenFiles,
     /// Updates (PK-03): unavailable unless the build, the install and the
     /// user allow them.
     pub updates: crate::updates::Updates,
@@ -314,19 +316,18 @@ enum BuildState {
     Idle,
     Starting,
     Failed(AppError),
-    Ready,
+    Ready(Arc<Engine>),
     Abandoned(AppError),
 }
 
-enum ShutdownStep<'a> {
-    Ready(&'a Engine),
+enum ShutdownStep {
+    Ready(Arc<Engine>),
     PendingAbandoned,
     Failed(AppError),
     AlreadyAbandoned,
 }
 
 struct EngineSlot {
-    cell: OnceLock<Engine>,
     state: StdMutex<BuildState>,
     notify: Notify,
     /// Set when the window may paint, before the build runs.
@@ -351,7 +352,6 @@ impl EngineHandle {
     fn pending() -> Self {
         Self {
             inner: Arc::new(EngineSlot {
-                cell: OnceLock::new(),
                 state: StdMutex::new(BuildState::Idle),
                 notify: Notify::new(),
                 #[cfg(test)]
@@ -395,9 +395,12 @@ impl EngineHandle {
             .unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The engine, once its build has finished.
-    pub(crate) fn ready(&self) -> Option<&Engine> {
-        self.inner.cell.get()
+    #[cfg(test)]
+    pub(crate) fn ready(&self) -> Option<Arc<Engine>> {
+        match &*self.inner.state.lock().unwrap_or_else(|e| e.into_inner()) {
+            BuildState::Ready(engine) => Some(Arc::clone(engine)),
+            _ => None,
+        }
     }
 
     #[cfg(test)]
@@ -427,13 +430,10 @@ impl EngineHandle {
         true
     }
 
-    fn begin_shutdown(&self) -> ShutdownStep<'_> {
+    fn begin_shutdown(&self) -> ShutdownStep {
         let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
         match &*state {
-            BuildState::Ready => {
-                let engine = self.inner.cell.get().expect("ready engine installed");
-                ShutdownStep::Ready(engine)
-            }
+            BuildState::Ready(engine) => ShutdownStep::Ready(Arc::clone(engine)),
             BuildState::Idle | BuildState::Starting => {
                 *state = BuildState::Abandoned(AppError::from(EngineError::Internal(
                     "quit while the engine was still starting".into(),
@@ -468,7 +468,7 @@ impl EngineHandle {
             BuildState::Failed(err) | BuildState::Abandoned(err) => {
                 EngineBuildView::Failed(err.clone())
             }
-            BuildState::Ready => EngineBuildView::Ready,
+            BuildState::Ready(_) => EngineBuildView::Ready,
         }
     }
 
@@ -495,8 +495,7 @@ impl EngineHandle {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
                 }
-                let _ = self.inner.cell.set(engine);
-                *state = BuildState::Ready;
+                *state = BuildState::Ready(Arc::new(engine));
             }
             Err(e) => {
                 *state = BuildState::Failed(e);
@@ -509,20 +508,13 @@ impl EngineHandle {
 
     /// Waits until the build installs the engine or records its failure.
     /// Already finished: ready on the first poll, no runtime required.
-    pub(crate) async fn wait(&self) -> Result<&Engine, AppError> {
-        if let Some(engine) = self.ready() {
-            return Ok(engine);
-        }
+    pub(crate) async fn wait(&self) -> Result<Arc<Engine>, AppError> {
         loop {
             let notified = self.inner.notify.notified();
-            match self.build_view() {
-                EngineBuildView::Ready => {
-                    if let Some(engine) = self.ready() {
-                        return Ok(engine);
-                    }
-                }
-                EngineBuildView::Failed(err) => return Err(err),
-                EngineBuildView::Pending => {}
+            match &*self.inner.state.lock().unwrap_or_else(|e| e.into_inner()) {
+                BuildState::Ready(engine) => return Ok(Arc::clone(engine)),
+                BuildState::Failed(err) | BuildState::Abandoned(err) => return Err(err.clone()),
+                BuildState::Idle | BuildState::Starting => {}
             }
             #[cfg(test)]
             self.inner.parked.fetch_add(1, Ordering::SeqCst);
@@ -530,6 +522,22 @@ impl EngineHandle {
             #[cfg(test)]
             self.inner.parked.fetch_sub(1, Ordering::SeqCst);
         }
+    }
+
+    /// Releases the engine after shutdown while Tauri keeps managing `AppState`.
+    #[cfg(test)]
+    pub(crate) fn release_engine(&self) {
+        let previous = {
+            let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(
+                &mut *state,
+                BuildState::Abandoned(AppError::from(EngineError::Internal(
+                    "test teardown released the engine".into(),
+                ))),
+            )
+        };
+        self.inner.notify.notify_waiters();
+        drop(previous);
     }
 }
 
@@ -692,6 +700,22 @@ impl AppState {
                 Arc::clone(&sink_memory),
                 Some(Arc::new(move |event| {
                     wc.observe_engine_event(event);
+                    // A secret copied on the desktop leaves the clipboard
+                    // with the lock, a wipe or the session's close (a phone
+                    // clears its own after a minute).
+                    #[cfg(desktop)]
+                    if matches!(
+                        event,
+                        crate::bridge::AppEvent::VaultLockState {
+                            state: crate::dto::LockStateName::Locked
+                                | crate::dto::LockStateName::UnlockedMixingOnly
+                                | crate::dto::LockStateName::NoVault
+                                | crate::dto::LockStateName::NoKeys,
+                            ..
+                        } | crate::bridge::AppEvent::SessionClosed { .. }
+                    ) {
+                        tauri::async_runtime::spawn_blocking(crate::shell::device::clear_secret);
+                    }
                     // A payment while a phone app is in the background: an OS notification.
                     #[cfg(mobile)]
                     crate::shell::notices::observe(
@@ -773,6 +797,7 @@ impl AppState {
             payment_policy: Arc::default(),
             device: Default::default(),
             shell,
+            chosen_files: Default::default(),
             updates: updates_for(app),
             _instance: instance,
             #[cfg(test)]
@@ -919,6 +944,12 @@ impl AppState {
             }
             ShutdownStep::AlreadyAbandoned => Ok(()),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn release_for_teardown(&self) {
+        *self.session_slot().await = None;
+        self.engine.release_engine();
     }
 
     #[cfg(test)]

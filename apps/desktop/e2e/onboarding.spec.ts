@@ -69,7 +69,7 @@ for (const theme of FUNCTIONAL_THEMES)
     await page.getByTestId("onboarding-create").click();
     await choosePassphrase(page, "Fixture pass 42!");
     await expect(page.getByTestId("onboarding-showPhrase")).toBeVisible();
-    await page.getByTestId("create-bip39-passphrase").locator("summary").click();
+    await page.getByTestId("create-advanced").locator("summary").click();
     await expect(page.getByTestId("create-bip39-warning")).toContainText("you lose your funds");
     await axe(page);
 
@@ -95,6 +95,15 @@ for (const theme of FUNCTIONAL_THEMES)
     await expect(page.getByTestId("create-bip39-new")).toHaveCount(0);
     await expect(page.getByTestId("onboarding")).not.toContainText("Fixture 25th word");
     await axe(page);
+    // Changing phrase size keeps the committed BIP39 passphrase intact and regenerates the phrase.
+    await page.getByTestId("onboarding-24-words").check();
+    await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_24.split(" "));
+    await expect(page.getByTestId("create-bip39-added")).toBeVisible();
+    await expect(page.getByTestId("onboarding-written-down")).not.toBeChecked();
+    await page.getByTestId("onboarding-24-words").uncheck();
+    await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_12.split(" "));
+    await expect(page.getByTestId("create-bip39-added")).toBeVisible();
+    await page.getByTestId("onboarding-written-down").check();
     await page.getByTestId("onboarding-phrase-continue").click();
     await verify(page, CREATED_12);
     await expect(page.getByTestId("onboarding-done")).toBeVisible();
@@ -168,7 +177,7 @@ test("create: copying needs confirmation and never counts as a backup", async ({
   for (const type of ["copy", "cut"]) {
     expect(await grid.evaluate((el, type) => el.dispatchEvent(new ClipboardEvent(type, { bubbles: true, cancelable: true })), type)).toBe(false);
   }
-  await page.getByTestId("create-bip39-passphrase").locator("summary").click();
+  await page.getByTestId("create-advanced").locator("summary").click();
   await page.getByTestId("create-bip39-new").fill("Separate fixture passphrase");
   await page.getByTestId("create-bip39-repeat").fill("Separate fixture passphrase");
   await page.getByTestId("create-bip39-acknowledge").check();
@@ -201,19 +210,40 @@ test("create: copying needs confirmation and never counts as a backup", async ({
 
 test("create: 24 words under Advanced options, and without a passphrase", async ({ page }) => {
   await open(page, "no-wallet");
-  await page.locator(".onboarding-advanced summary").click();
-  await page.getByTestId("onboarding-24-words").check();
+  await expect(page.getByTestId("onboarding-advanced")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-24-words")).toHaveCount(0);
   await page.getByTestId("onboarding-create").click();
-  await page.locator(".onboarding-advanced summary").click();
+  await page.getByTestId("onboarding-passphrase-advanced").locator("summary").click();
   await page.getByTestId("onboarding-skip-passphrase").click();
+  await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_12.split(" "));
+  // Checking "saved" then changing the size regenerates the phrase and clears the saved check.
+  await page.getByTestId("onboarding-written-down").check();
+  await expect(page.getByTestId("onboarding-phrase-continue")).toBeEnabled();
+  const createAdvanced = page.getByTestId("create-advanced").locator("summary");
+  await createAdvanced.click();
+  await page.getByTestId("onboarding-24-words").check();
   await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_24.split(" "));
-  // Back from the phrase returns to Welcome and drops it.
+  await expect(page.getByTestId("onboarding-written-down")).not.toBeChecked();
+  await expect(page.getByTestId("onboarding-phrase-continue")).toBeDisabled();
+  await createAdvanced.click();
+  await expect(createAdvanced).toHaveText("Advanced options (customized)");
+  // Switching back to 12 words regenerates a 12-word phrase, and back to 24 words regenerates 24.
+  await createAdvanced.click();
+  await page.getByTestId("onboarding-24-words").uncheck();
+  await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_12.split(" "));
+  await page.getByTestId("onboarding-24-words").check();
+  await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_24.split(" "));
+  // Back from the phrase returns to Welcome, drops the phrase and resets to the 12-word default.
   await page.getByTestId("onboarding-back").click();
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
   expect(await calls(page)).not.toContain("import_wallet");
   await page.getByTestId("onboarding-create").click();
-  await page.locator(".onboarding-advanced summary").click();
+  await page.getByTestId("onboarding-passphrase-advanced").locator("summary").click();
   await page.getByTestId("onboarding-skip-passphrase").click();
+  await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_12.split(" "));
+  await page.getByTestId("create-advanced").locator("summary").click();
+  await page.getByTestId("onboarding-24-words").check();
+  await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_24.split(" "));
   await page.getByTestId("onboarding-written-down").check();
   await page.getByTestId("onboarding-phrase-continue").click();
   await verify(page, CREATED_24);
@@ -316,7 +346,8 @@ test("a first restore skips advanced options and goes straight to wallet protect
   await open(page, "no-wallet");
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await expect(page.getByTestId("restore-advanced")).toHaveText("Advanced options");
+  // Closed, the options still name the BIP39 passphrase they hold: a wallet made with one needs it.
+  await expect(page.getByTestId("restore-advanced")).toHaveText("Advanced options: BIP39 passphrase");
   await expect(page.getByTestId("restore-options")).toHaveCount(0);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
@@ -330,6 +361,8 @@ test("restore into a vault that has no wallet yet: no passphrase step", async ({
   await emptyPools(page);
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await expect(page.getByTestId("restore-bip39-hint")).toHaveCount(0);
+  await expect(page.getByTestId("restore-bip39")).toHaveCount(0);
   await page.getByRole("button", { name: "Restore wallet", exact: true }).click();
   await expect(page.getByTestId("onboarding-done")).toBeVisible();
   expect(await calls(page)).not.toContain("create_vault");
@@ -344,6 +377,7 @@ test("Add Wallet: the menu and Settings open it over the shell, Cancel and Escap
   await command(page, { kind: "addWallet" });
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
   await expect(page.getByTestId("onboarding-welcome").locator("h1")).toHaveText("Add a wallet");
+  await expect(page.getByTestId("onboarding-advanced")).toHaveCount(0);
   await page.getByTestId("onboarding-cancel").click();
   await expect(page.getByTestId("onboarding")).toHaveCount(0);
 

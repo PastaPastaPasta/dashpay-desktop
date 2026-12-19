@@ -10,7 +10,8 @@ export type { Route, ToolsTab };
 export type ThemeChoice = ThemeName | null;
 
 /** Settings' tabs (U-04 D1). */
-export type SettingsTab = "general" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
+/** `currency`: a phone's Local currency page (its Settings hub row); a window shows it in General. */
+export type SettingsTab = "general" | "currency" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
 /** The tabs of Spend & buy (screens/explore/ExplorePage.tsx). */
 export type ExploreTabId = "spend" | "atms" | "buy";
 
@@ -18,7 +19,8 @@ export type ExploreTabId = "spend" | "atms" | "buy";
 
 /** What a payment link or Open URI put in Pay ▸ To an address. */
 export interface PayPrefill {
-  tip?: import("../dashpay/tips").TipRecipient;
+  /** A DashPay user to pay by username, at an address their profile publishes (Pay picks it). */
+  user?: import("../screens/pay/recipient").FoundHit;
   address: string;
   /** Duffs. */
   amount: number | null;
@@ -97,13 +99,19 @@ export interface UiState {
   payCoins: string[] | null;
   /** The selected contact and the wallet identity that pays them. */
   payContact: { walletId: string; identity: string; contact: string } | null;
+  /** Another open wallet selected as Pay's recipient. */
+  payWallet: { walletId: string; targetWalletId: string } | null;
   toolsTab: ToolsTab;
   /** Pay's Create Unsigned (U-05 D18): the PSBT Tools ▸ PSBT opens with, and whether it reached
    * the clipboard. The tab takes it once. */
   psbtPrefill: { psbt: string; copied: boolean } | null;
   settingsTab: SettingsTab;
+  /** The card (its test id) Settings opens at, as a search result asks; Settings clears it once there. */
+  settingsFocus: string | null;
   /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
   exploreTab: ExploreTabId | null;
+  /** The Spend & buy screen showing: on a phone each is a screen of its own, titled by its name. */
+  exploreShown: ExploreTabId;
   focusUpdates: boolean;
   /** The invitation the claim screen shows (DP5-03 D3): its stash id, and whether onboarding's
    * replayed link (`welcome`) or a link opened in a wallet (`join`) opened it; `null`: none. */
@@ -113,6 +121,10 @@ export interface UiState {
   appConnect: { linkId: string; returnsTo: string | null; walletConnect?: WalletConnectOrigin } | null;
   /** Requests that arrived while one was shown, in order: never swapped in under the user. */
   appConnectQueue: { linkId: string; returnsTo: string | null; walletConnect?: WalletConnectOrigin }[];
+  /** The `dashpay://sign` request "Sign for an app" shows: its inbox id and optional return host. */
+  appSign: { linkId: string; returnsTo: string | null } | null;
+  /** Signing requests that arrived while one was shown, in order. */
+  appSignQueue: { linkId: string; returnsTo: string | null }[];
   /** The wallet the window shows; `null` = the first. */
   walletId: string | null;
   /** Txid whose detail sheet is open. */
@@ -183,6 +195,7 @@ export const DEFAULT_PREFS: UiSettings = {
   bitrefillGiftCardsNetworks: [],
   cardsrelayGiftCardsNetworks: ["testnet"],
   walletConnectNetworks: [],
+  experimentalOverrides: {},
   homeShortcuts: {},
 };
 
@@ -213,14 +226,19 @@ let state: UiState = {
   contactPrefill: null,
   payCoins: null,
   payContact: null,
+  payWallet: null,
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
+  settingsFocus: null,
   exploreTab: null,
+  exploreShown: "spend",
   focusUpdates: false,
   invitation: null,
   appConnect: null,
   appConnectQueue: [],
+  appSign: null,
+  appSignQueue: [],
   walletId: null,
   detail: null,
   dialog: null,
@@ -273,7 +291,7 @@ export function setLeaveGuard(guard: LeaveGuard): () => void {
 
 /** The toolbar's wallet switch: a route filter (a node's payouts), the coins Coin Selection put in
  * Pay and the contact picked on it belong to the wallet they came from; a payment link stays (PAY-6). */
-export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null, payContact: null });
+export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null, payContact: null, payWallet: null });
 
 /** Opens `route`, closing the detail sheet. Pages keep what they held (App.tsx): Pay keeps its
  * payee and form unless the caller names a contact or fills the form (openPayForm). */
@@ -295,7 +313,7 @@ export function openMore() {
 /** Opens a fresh Pay ▸ To an address form (each call starts a new one), with what a link or a
  * tool put in it. */
 export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins" | "payReview"> = {}) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payReview: false, payLinks: ui.get().payLinks + 1, ...patch });
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payWallet: null, payReview: false, payLinks: ui.get().payLinks + 1, ...patch });
 }
 
 /** Opens the phone's scanner over the page; what it reads opens where it belongs (app/scanRoute.ts). */
@@ -305,7 +323,7 @@ export function openScanner() {
 
 /** Opens a fresh Pay form to a contact the user picked elsewhere. */
 export function openPayContact(payContact: NonNullable<UiState["payContact"]>) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payLinks: ui.get().payLinks + 1 });
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payWallet: null, payLinks: ui.get().payLinks + 1 });
 }
 
 /** Opens a fresh Activity: the whole history, or the route filter given, with none of the filters
@@ -316,7 +334,7 @@ export function openActivity(patch: Pick<Partial<UiState>, "detail" | "activityF
 
 /** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */
 export function openPaymentRequest(request: PaymentRequestLink) {
-  navigate("pay", { payPrefill: null, payRequest: request, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1 });
+  navigate("pay", { payPrefill: null, payRequest: request, payCoins: null, payContact: null, payWallet: null, payLinks: ui.get().payLinks + 1 });
 }
 
 export function useUi<T>(select: (s: UiState) => T): T {

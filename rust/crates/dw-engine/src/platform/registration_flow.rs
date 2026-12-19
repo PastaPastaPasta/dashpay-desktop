@@ -35,6 +35,7 @@
 //! positive evidence says `NotSent`. The identity step runs under its own
 //! resumable step permit (its call in `create_identity`).
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -396,6 +397,10 @@ pub(crate) trait RegistrationLib: Send + Sync {
     fn claim_hold(&self) -> Option<RegistrationWait>;
     /// The session's network.
     fn network(&self) -> DashNetwork;
+    /// Whether `feature` is enabled for this registration call.
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        feature.default_for(&self.network())
+    }
     /// `NetworkSession::invitation_status` of the stashed link `link_id`,
     /// with the identity a `Valid` link's claim creates (D26).
     fn invitation(
@@ -760,6 +765,8 @@ pub(crate) struct Flows {
     /// Storage faults a test set for the tap's next lock records.
     #[cfg(test)]
     tap_write_faults: std::sync::atomic::AtomicU32,
+    #[cfg(test)]
+    fail_actor_spawn: AtomicBool,
 }
 
 impl Flows {
@@ -805,26 +812,50 @@ impl Flows {
             .unwrap_or_default()
     }
 
-    /// Sends `job` to `wallet`'s actor, which starts with the first.
-    fn send(&self, wallet: WalletId, job: Job) {
+    fn spawn_actor(
+        &self,
+        rx: std::sync::mpsc::Receiver<Job>,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        #[cfg(test)]
+        if self.fail_actor_spawn.swap(false, Ordering::Relaxed) {
+            return Err(std::io::Error::other(
+                "injected registration actor start failure",
+            ));
+        }
+        std::thread::Builder::new()
+            .name("dw-registrations".into())
+            .spawn(move || {
+                // Ends with the session's `Flows`, the last sender.
+                for job in rx {
+                    // A job that panics fails its own sender only.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                }
+            })
+    }
+
+    /// Sends `job` to `wallet`'s actor, starting one if none is cached.
+    fn send(&self, wallet: WalletId, job: Job) -> Result<(), PlatformError> {
         let mut actors = self.actors.lock().unwrap_or_else(PoisonError::into_inner);
-        let actor = actors.entry(wallet).or_insert_with(|| {
-            let (tx, rx) = std::sync::mpsc::channel::<Job>();
-            let started = std::thread::Builder::new()
-                .name("dw-registrations".into())
-                .spawn(move || {
-                    // Ends with the session's `Flows`, the last sender.
-                    for job in rx {
-                        // A job that panics fails its own sender only.
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+        let actor = match actors.entry(wallet) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.spawn_actor(rx).map_err(|e| {
+                    tracing::error!(error = %e, "could not start the registration actor");
+                    PlatformError::Internal {
+                        detail: format!("could not start the registration actor: {e}"),
                     }
-                });
-            if let Err(e) = started {
-                tracing::error!(error = %e, "could not start the registration actor");
+                })?;
+                entry.insert(tx)
             }
-            tx
-        });
-        let _ = actor.send(job);
+        };
+        if actor.send(job).is_err() {
+            actors.remove(&wallet);
+            return Err(PlatformError::Internal {
+                detail: "could not deliver the registration job".into(),
+            });
+        }
+        Ok(())
     }
 
     /// Runs `f` on `wallet`'s actor, after every job sent before it.
@@ -839,9 +870,9 @@ impl Flows {
             Box::new(move || {
                 let _ = tx.send(f());
             }),
-        );
+        )?;
         rx.await.map_err(|_| PlatformError::Internal {
-            detail: "the registration actor stopped".into(),
+            detail: "the registration job failed".into(),
         })
     }
 
@@ -859,7 +890,8 @@ impl Flows {
             Box::new(move || {
                 let _ = tx.send(f());
             }),
-        );
+        )
+        .ok()?;
         rx.recv().ok()
     }
 
@@ -1022,10 +1054,13 @@ impl Flows {
                 *w != wallet
             });
         };
-        let actors = self.actors.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut actors = self.actors.lock().unwrap_or_else(PoisonError::into_inner);
         match actors.get(&wallet) {
             Some(actor) => {
-                let _ = actor.send(Box::new(clear));
+                if let Err(std::sync::mpsc::SendError(job)) = actor.send(Box::new(clear)) {
+                    actors.remove(&wallet);
+                    job();
+                }
             }
             // No job is queued, and none can be while the queues are held.
             None => clear(),
@@ -1220,6 +1255,21 @@ pub(crate) fn outpoint_of(row: &RegistrationRow) -> Option<OutPoint> {
 
 pub(crate) fn canonical(outpoint: OutPoint) -> LockOutpoint {
     LockOutpoint::parse(&outpoint.to_string()).expect("OutPoint displays canonically")
+}
+
+/// The funding a Platform- or Shielded-paid row's identity holds when it is
+/// created: the funding of the addresses or the denomination (#2276). It is
+/// the run's whole budget: the grant covers it alone, and once the identity
+/// exists the names and the profile it pays draw on it. `None` for a row
+/// paid otherwise, whose grant counts those writes on their own.
+pub(crate) fn draws_on_funding(funding: &Funding) -> Option<u64> {
+    match funding {
+        Funding::PlatformAddresses {
+            funding_credits, ..
+        } => Some(*funding_credits),
+        Funding::Shielded { denomination, .. } => Some(*denomination),
+        _ => None,
+    }
 }
 
 /// What this build makes of a row (DEC-171 (3)): its phase and funding, or
@@ -1741,6 +1791,20 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         self.claim.draft()
     }
 
+    /// A Platform- or Shielded-paid row's identity exists: what its create
+    /// charged for the identity's funding goes back to the run's lease, so
+    /// the names and the profile draw on that funding ([`draws_on_funding`])
+    /// and the grant's cap stays the funding. A lease that charged no
+    /// create gives back nothing.
+    fn draw_on_funding(&self, row: &RegistrationRow) {
+        let Some(funding) = interpret(row).ok().and_then(|(_, f)| draws_on_funding(&f)) else {
+            return;
+        };
+        if let Some(lease) = self.lease() {
+            lease.release(BudgetPurpose::Credits, funding);
+        }
+    }
+
     /// The run's lease; one offered meanwhile replaces it.
     fn lease(&self) -> Option<Lease> {
         let mut lease = self.lease.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1972,7 +2036,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         // funding step's own refusal.
         if matches!(funding, Funding::PlatformAddresses { .. })
             && phase != Phase::KeysPrepared
-            && registration_platform::refuse_on_mainnet(&self.lib.network()).is_err()
+            && registration_platform::require_enabled_lib(self.lib).is_err()
         {
             return Ok(Step::Stop);
         }
@@ -2789,10 +2853,10 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         (funding_credits, fee_reserve_credits): (u64, u64),
         plan: Option<PlatformPlan>,
     ) -> Result<Step, PlatformError> {
-        if let Err(off) = registration_platform::refuse_on_mainnet(&self.lib.network()) {
+        if let Err(off) = registration_platform::require_enabled_lib(self.lib) {
             // This build signs nothing there; a plan stored elsewhere holds.
             return Ok(match plan {
-                None => Step::Fail(off.code(), false),
+                None => Step::Fail(off.code(), true),
                 Some(_) => Step::Park(RegistrationWait::PaymentUnknown),
             });
         }
@@ -2813,6 +2877,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 identity: Some(identity),
                 ..Default::default()
             };
+            self.draw_on_funding(row);
             return self.advance(row, change).await;
         }
         // A stored plan is settled by reads alone; a new one or a signature
@@ -2872,10 +2937,13 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             failure: failure.map(|(code, retryable)| Some((code.to_owned(), retryable))),
             ..Default::default()
         };
-        let registered = |identity: String| RegistrationChange {
-            phase: Some(Phase::IdentityRegistered.as_str().into()),
-            identity: Some(identity),
-            ..Default::default()
+        let registered = |identity: String| {
+            self.draw_on_funding(row);
+            RegistrationChange {
+                phase: Some(Phase::IdentityRegistered.as_str().into()),
+                identity: Some(identity),
+                ..Default::default()
+            }
         };
         match outcome {
             Ok(RegisterOutcome::Registered(identity)) => {
@@ -2927,6 +2995,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         row: &RegistrationRow,
         identity: String,
     ) -> Result<Step, PlatformError> {
+        self.draw_on_funding(row);
         self.advance(
             row,
             RegistrationChange {
@@ -2971,8 +3040,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         };
         let lease = self.lease();
         if identity.is_none() {
-            if let Err(error) = super::registration_shielded::refuse_on_mainnet(&self.lib.network())
-            {
+            if let Err(error) = super::registration_shielded::require_enabled_lib(self.lib) {
                 return Ok(self.failed(&error));
             }
             if let Some(wait) = self.lib.claim_hold() {
@@ -4001,6 +4069,10 @@ impl RegistrationLib for PwLib {
         self.session.network().clone()
     }
 
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        self.session.feature_enabled(feature)
+    }
+
     fn claim_hold(&self) -> Option<RegistrationWait> {
         // DP3-04: no funding or claim while Platform writes wait for
         // masternode sync (`Enforcing`); SPV caught up is another reading
@@ -4167,9 +4239,11 @@ impl RegistrationLib for PwLib {
         ask: ShieldedAsk,
         lease: Option<&Lease>,
     ) -> Result<ShieldedOutcome, PlatformError> {
-        let mainnet = self.session.vault.network() == dpp::dashcore::Network::Mainnet;
+        let shielded_reg = self
+            .session
+            .feature_enabled(crate::ExperimentalFeature::ShieldedRegistration);
         let spends = super::shielded_pool::session_keyset_spends(&self.session);
-        if ask.identity.is_none() && !mainnet && lease.is_some() && !spends {
+        if ask.identity.is_none() && shielded_reg && lease.is_some() && !spends {
             return Err(PlatformError::Unavailable);
         }
         let pool = super::shielded_pool::PwShielded::open(&self.session, self.wallet_id).await?;
@@ -4415,6 +4489,16 @@ mod flows_tests {
         flows.admit(KEY, Kind::Decide).map(|(claim, _)| claim)
     }
 
+    #[tokio::test]
+    async fn a_panicking_registration_job_fails_without_stopping_the_actor() {
+        let flows = Flows::default();
+        let error = flows.act(KEY.0, || panic!("test job")).await.unwrap_err();
+        assert!(
+            matches!(error, PlatformError::Internal { detail } if detail == "the registration job failed")
+        );
+        assert_eq!(flows.act(KEY.0, || 42).await.unwrap(), 42);
+    }
+
     /// A decision takes the flow from a run between its calls: the run's
     /// calls are refused from then on, whatever the decision ends with. A
     /// call running refuses a decision.
@@ -4475,12 +4559,14 @@ mod flows_tests {
     async fn a_claim_sent_before_an_unload_is_forgotten_with_it() {
         let flows = Arc::new(Flows::default());
         let (gate, wait) = std::sync::mpsc::channel::<()>();
-        flows.send(
-            KEY.0,
-            Box::new(move || {
-                let _ = wait.recv();
-            }),
-        );
+        flows
+            .send(
+                KEY.0,
+                Box::new(move || {
+                    let _ = wait.recv();
+                }),
+            )
+            .unwrap();
         let early = {
             let flows = Arc::clone(&flows);
             tokio::spawn(async move {
@@ -4504,5 +4590,73 @@ mod flows_tests {
             flows.enter_call(early.as_ref().unwrap()).err(),
             Some(Step::Stop)
         );
+    }
+
+    #[tokio::test]
+    async fn actor_startup_failure_allows_the_next_job() {
+        let flows = Flows::default();
+        flows.fail_actor_spawn.store(true, Ordering::Relaxed);
+        let ran = Arc::new(AtomicU64::new(0));
+        let first = Arc::clone(&ran);
+        let err = flows
+            .act(KEY.0, move || first.fetch_add(1, Ordering::SeqCst))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, PlatformError::Internal { detail } if detail.contains("could not start"))
+        );
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
+
+        let second = Arc::clone(&ran);
+        assert_eq!(
+            flows
+                .act(KEY.0, move || second.fetch_add(1, Ordering::SeqCst))
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(ran.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn blocking_actor_startup_failure_allows_the_next_job() {
+        let flows = Flows::default();
+        flows.fail_actor_spawn.store(true, Ordering::Relaxed);
+        assert_eq!(
+            flows.act_blocking(KEY.0, || panic!("job should not run")),
+            None::<()>
+        );
+        assert_eq!(flows.act_blocking(KEY.0, || 42), Some(42));
+    }
+
+    #[tokio::test]
+    async fn a_disconnected_actor_allows_the_next_job() {
+        let flows = Flows::default();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        drop(receiver);
+        flows.actors.lock().unwrap().insert(KEY.0, sender);
+
+        let err = flows
+            .act::<()>(KEY.0, || panic!("job should not run"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, PlatformError::Internal { detail } if detail == "could not deliver the registration job")
+        );
+        assert_eq!(flows.act(KEY.0, || 42).await.unwrap(), 42);
+    }
+
+    #[test]
+    fn unloading_a_wallet_clears_its_flow_when_the_actor_disconnected() {
+        let flows = Arc::new(Flows::default());
+        let _run = hold(&flows).unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        drop(receiver);
+        flows.actors.lock().unwrap().insert(KEY.0, sender);
+
+        flows.forget_wallet(KEY.0);
+
+        assert!(!flows.get(KEY).running());
+        assert!(!flows.actors.lock().unwrap().contains_key(&KEY.0));
     }
 }

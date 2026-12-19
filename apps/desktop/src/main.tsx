@@ -18,7 +18,10 @@ import "./styles/compact-history.css";
 import "./styles/compact-polish.css";
 import "./styles/compact-advanced.css";
 import "./styles/compact-design.css";
+import "./styles/compact-lock.css";
 import "./styles/compact-rows.css";
+import "./styles/compact-list.css";
+import "./styles/compact-amount.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";
@@ -178,10 +181,13 @@ async function boot() {
   if (launch.selftest) void runTauriSelftest(backend, client, launch.selftestPauseMs, launch.selftestUnlock);
 }
 
-boot().catch((e) => {
-  reportRenderError("boot", e);
-  const root = document.getElementById("root")!;
-  root.textContent = productName("DashPay Desktop could not start. Please restart the app.", "en", device.info.mobile);
-  root.className = "boot-error";
-  launchReady();
-});
+// A phone web view too old for this bundle shows public/webview-floor.js's line instead.
+if (!window.__dwOldWebView) {
+  boot().catch((e) => {
+    reportRenderError("boot", e);
+    const root = document.getElementById("root")!;
+    root.textContent = productName("DashPay Desktop could not start. Please restart the app.", "en", device.info.mobile);
+    root.className = "boot-error";
+    launchReady();
+  });
+}

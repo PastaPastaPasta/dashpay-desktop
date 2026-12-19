@@ -2,30 +2,35 @@ import type { Tree } from "../core";
 
 export const dashpay = {
   tips: {
-    title: "Tip addresses", send: "Send tip", to: "Tip {name}", core: "Core", platform: "Platform", shielded: "Shielded",
-    public: "Anyone can see these addresses on your profile. Reusing Core or Platform addresses can link your payments. Shielded tips use a separate address for this identity.",
-    removal: "This hides the address from your profile. Anyone who saved it can still send tips.",
-    publishTitle: "Publish this {kind} address?", removeTitle: "Remove this {kind} address?",
-    cost: "Authorize up to {amount} from your identity balance for this profile update.",
-    publish: "Publish", replace: "Use current address", remove: "Remove", back: "Back", refresh: "Refresh",
-    loading: "Checking tip addresses…", current: "This address is already published.", saved: "Tip addresses updated.",
-    dust: "You need more tips to cover the network fee.",
-    received: "Shielded tips", available: "{amount} available to move", collect: "Move tips", collectTitle: "Move tips to your Shielded balance?",
-    move: "Your Shielded balance will receive {amount}. The network fee is {fee}.",
-    collected: "Tips sent to your Shielded balance.", pending: "Transfer pending. Wait for confirmation before moving more tips.",
-    collectError: "Could not confirm this transfer. It may still go through. Check Shielded activity before trying again.",
-    wait: "Unlock your wallet and finish syncing Shielded to see or move tips.",
-    checkReceive: "Could not verify this receiving address. Review the current address and try again.",
+    title: "Public payment addresses", send: "Send tip", core: "Dash", platform: "Platform", shielded: "Shielded",
+    public: "Published addresses are visible to everyone.",
+    reuse: "Payments to this public address can be linked.",
+    removal: "Anyone who saved it can still pay it.",
+    publishTitle: "Publish {kind} payment address?", removeTitle: "Remove {kind} payment address?",
+    publish: "Publish", replace: "Replace", remove: "Remove", back: "Back", refresh: "Refresh",
+    loading: "Checking published addresses…", saved: "Published addresses updated.",
+    wait: "Unlock and finish syncing to publish.",
+    checkReceive: "Address changed. Review the new address and try again.",
     conflict: "Your profile changed. Check the latest addresses and try again.",
     emptyProfile: "Add a name or message to your profile before removing its last address.",
-    unsupported: "Tip addresses require Platform protocol version 14 or later.",
+    unsupported: "Public payment addresses require Platform protocol version 14 or later.",
     failed: "Could not verify this profile. Check your connection and try again.",
-    shieldedOnly: "Use your Shielded balance for a Shielded tip. You can move funds there first in Transfer.",
-    directOnly: "Use Dash wallet or Mixed for a Core tip so the address can be checked just before payment.",
-    spendPending: "An earlier Shielded payment may still go through. Wait for it to settle before sending another tip.",
-    changed: "Could not verify this tip address again. Reopen the profile and check the address before sending.",
-    none: "This user hasn’t published a tip address.", choose: "Choose a public address from this profile. You’ll review the amount and fees in Pay.",
-    pay: "Tip to {kind}", paying: { core: "Core tip to {name}", platform: "Platform tip to {name}", shielded: "Shielded tip to {name}" },
+    /** Send to a username: `balance` is the balance that pays them ("Shielded balance", "Dash wallet"). */
+    payFrom: "This username is paid from your {balance}. Move funds there first.",
+    spendPending: "An earlier Shielded payment may still go through. Wait for it to settle before paying this username again.",
+    changed: "Could not confirm where this username receives payments. Choose the recipient again.",
+    /** Under Send to, once a username is the recipient: where they receive it. */
+    receives: {
+      core: "{name} receives this at a public Dash address. Payments to it can be linked.",
+      platform: "{name} receives this at a public Platform address. Payments to it can be linked.",
+      shielded: "{name} receives this privately in Shielded.",
+    },
+    /** After a payment to a username: the contact request that makes the next one a contact payment. */
+    offer: {
+      title: "Send a contact request?",
+      text: "Contacts pay each other privately, at a new address every time.",
+      later: "Not now",
+    },
   },
   /** The DashPay card on Home and the Join page, by state. `username` is "@" and the name. */
   card: {
@@ -64,7 +69,7 @@ export const dashpay = {
       temporary: "Until then you are {username}.",
       action: "What is username voting?",
     },
-    noUsername: { title: "Your identity is ready", message: "Register a username now or use the identity ID in My Profile to receive one from another wallet.", action: "Choose a username" },
+    noUsername: { title: "Your identity is ready", message: "Register a username now or use the identity ID in My profile to receive one from another wallet.", action: "Choose a username" },
     lowCredits: {
       title: "Your DashPay balance is low",
       message: "Top up your username's DashPay balance to keep editing your profile and adding contacts.",
@@ -189,7 +194,7 @@ export const dashpay = {
     starts: "Your identity starts with about {amount}.",
     short: "You need at least {amount} to create this identity.",
     insufficient: "There isn’t enough available to create this identity.",
-    existing: "This wallet already has a DashPay identity. Use its ID in My Profile to receive your username.",
+    existing: "This wallet already has a DashPay identity. Use its ID in My profile to receive your username.",
     resting: "Your shielded funds will be ready around {time}. Paying from your Dash wallet instead links the payment to your identity.",
     shieldFirst: "Paying privately takes at least {need} in your Shielded balance. Allow a few hours for newly shielded funds to rest.",
     shieldedNotReady: "Your Shielded balance can’t pay for this identity right now. Nothing was spent. Try again later.",
@@ -204,10 +209,10 @@ export const dashpay = {
     receive: "In the wallet that owns your username, transfer it to this identity ID on the same network. Check the full ID before confirming. Transfers can’t be reversed.",
     check: "Check for transferred usernames",
     checking: "Checking usernames…",
-    waiting: "No new username is showing yet. You can check again in My Profile.",
+    waiting: "No new username is showing yet. You can check again in My profile.",
     failed: "Could not check for transferred usernames. Try again.",
     received: "Your username is now @{name}.",
-    profile: "My Profile",
+    profile: "My profile",
     done: "Done",
   },
   /** The Join page. `amount` is an amount with its unit. */
@@ -227,12 +232,13 @@ export const dashpay = {
     shortfallBothDiscreet: "You need at least {amount} to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
     create: "Create username",
     mixFirst: {
-      title: "Mix Dash First",
+      title: "Mix Dash first",
       message: "Mixing first makes your username harder to link to your past payments.",
       continue: "Continue without mixing",
       start: "Start mixing",
     },
     watchOnly: "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
+    trezor: "Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
     "watchOnly@mobile": "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this device.",
     joinedAs: "You have joined DashPay as {username}.",
     joined: "You have joined DashPay.",
@@ -290,7 +296,7 @@ export const dashpay = {
       privacy: {
         question: "How private is DashPay?",
         answer:
-          "DashPay contacts exchange payment details privately. Your username, profile and contact requests are public. Anyone can see tip addresses you publish on your profile. Reusing a Core or Platform tip address can link payments to you. A shielded tip address is public too, but it doesn’t reveal your balance or the amounts you receive.",
+          "DashPay contacts exchange payment details privately. Your username, profile and contact requests are public. Anyone can see payment addresses you publish on your profile. Reusing a public Core or Platform address can link payments to you. A published Shielded address is public too, but it doesn’t reveal your balance or the amounts you receive.",
       },
       privateRequests: {
         question: "When will contact requests become private?",
@@ -300,17 +306,17 @@ export const dashpay = {
       bitcoin: {
         question: "How does this compare to Bitcoin in terms of privacy?",
         answer:
-          "Reusing a Bitcoin address can link payments to its owner. The same applies to a public Core tip address on DashPay. When you pay a DashPay contact, your wallets exchange payment details privately and use fresh addresses. Transparent payments can still be traced on the blockchain.",
+          "Reusing a Bitcoin address can link payments to its owner. The same applies to a public Core payment address on DashPay. When you pay a DashPay contact, your wallets exchange payment details privately and use fresh addresses. Transparent payments can still be traced on the blockchain.",
       },
       ethereum: {
         question: "How does this compare to Ethereum accounts in terms of privacy?",
         answer:
-          "An Ethereum name can point to a reusable address with a public balance and payment history. A DashPay username identifies a profile. You choose whether to publish tip addresses there. Addresses exchanged privately with contacts stay off your profile.",
+          "An Ethereum name can point to a reusable address with a public balance and payment history. A DashPay username identifies a profile. You choose whether to publish payment addresses there. Addresses exchanged privately with contacts stay off your profile.",
       },
       nameServices: {
         question: "What about Unstoppable Domains and similar name services?",
         answer:
-          "Name services such as Unstoppable Domains can map a name to a public payment address. Your DashPay profile can also list public tip addresses. You can remove them at any time, but anyone who saved an address can still use it.",
+          "Name services such as Unstoppable Domains can map a name to a public payment address. Your DashPay profile can also list public payment addresses. You can remove them at any time, but anyone who saved an address can still use it.",
       },
       lostPhrase: {
         question: "What if I lose my recovery phrase?",
@@ -343,7 +349,7 @@ export const dashpay = {
     payWith: {
       /** The Join page's secondary link to the step. */
       link: "Pay another way",
-      title: "Pay with",
+      title: "From",
       core: "Dash",
       platform: "Platform",
       shielded: "Shielded",
@@ -430,7 +436,7 @@ export const dashpay = {
       fromCredits: "Paid from your DashPay balance: up to {amount}",
       /** Paid from the Platform balance (C-funding F9). `total`, `funding` and `fee` are amounts:
        * `funding` what the identity receives, exactly; `fee` the Platform fee, about; `total` both. */
-      fromPlatform: "About {total} leaves your Platform balance, including a fee of about {fee}. Your DashPay balance starts at {funding}.",
+      fromPlatform: "Up to {total} leaves your Platform balance, including a fee of up to {fee}. Your DashPay balance starts at {funding}.",
       /** Paid from the Shielded balance (C-funding F20). Every placeholder is an amount with its
        * unit. */
       shielded: {
@@ -452,8 +458,6 @@ export const dashpay = {
       title: "Creating your username",
       close: "You can leave this screen.",
       home: "Let me know when it's done",
-      /** The same button on a phone that shows no notifications: Home shows the progress. */
-      ok: "OK",
       readFailed: "Could not read the registration's progress. It goes on; Home shows it.",
       authorize: "Paused. Confirm to finish creating {username}.",
       unlock: "Unlock the wallet to finish creating {username}.",
@@ -461,6 +465,10 @@ export const dashpay = {
     },
     recovery:
       "Your funds are safe. DashPay Desktop finishes the registration once the payment confirms; if it doesn't, use Tools ▸ Repair.",
+    /** Beside Open Repair: a phone's screen says the rest with that action. */
+    recoveryBesideRepair:
+      "Your funds are safe. DashPay Desktop finishes the registration once the payment confirms; if it doesn't, use Tools ▸ Repair.",
+    "recoveryBesideRepair@mobile": "Your funds are safe.",
     failed: { title: "Registration failed", another: "Choose another username", startNew: "Start a new registration", reviewCost: "Review the fee" },
     stopped: { title: "Registration stopped" },
     done: {
@@ -473,8 +481,8 @@ export const dashpay = {
     /** Completion of an extra username added to an existing identity. */
     extraDone: {
       title: "Added {username}",
-      message: "{username} is now yours. Choose your main username in My Profile.",
-      backToProfile: "Back to My Profile",
+      message: "{username} is now yours. Choose your main username in My profile.",
+      backToProfile: "Back to My profile",
       backToIdentities: "Back to Identities",
     },
     /** The welcome's next steps. */
@@ -575,7 +583,9 @@ export const dashpay = {
   profile: {
     loading: "Loading your profile…",
     noProfile: "You have no DashPay profile yet",
-    editProfile: "Edit Profile",
+    editProfile: "Edit profile",
+    /** A phone's top bar action on My profile: it opens Edit profile. */
+    edit: "Edit",
     share: "Share",
     /** My Profile's button to Connect an app; a phone draws a link glyph over the word. */
     connectApp: "Connect an app",
@@ -637,13 +647,13 @@ export const dashpay = {
   },
   /** Edit Profile. */
   edit: {
-    title: "Edit Profile",
-    displayName: "Display Name",
+    title: "Edit profile",
+    displayName: "Display name",
     aboutMe: "About me",
     /** `count` is the characters typed and the limit, as one value ("12/25"). */
     count: "{count} characters",
     countOver: "{count} characters. At most {max} characters.",
-    save: "Save Changes",
+    save: "Save",
     saving: "Saving…",
     uploading: "Uploading your picture to the network",
     cancel: "Cancel",
@@ -668,12 +678,12 @@ export const dashpay = {
       title: "Image link",
       text: "Paste a link to a picture anyone can open on the internet.",
       field: "Image link",
-      fetch: "Fetch Image",
-      fetching: "Fetching Image",
+      fetch: "Fetch image",
+      fetching: "Fetching image",
     },
     gravatar: {
       title: "Gravatar",
-      field: "Enter your Gravatar Email ID",
+      field: "Your Gravatar email",
       placeholder: "sample@email.com",
       disclaimer:
         "Your email is only used to look up your Gravatar. It isn't stored.",
@@ -683,7 +693,7 @@ export const dashpay = {
     crop: {
       title: "Move and zoom your photo to find the perfect fit",
       zoom: "Zoom",
-      use: "Use Photo",
+      use: "Use photo",
       preparing: "Preparing your picture…",
       frame: "Picture crop. Drag, or use the arrow keys to move it and + or − to zoom.",
       "frame@mobile": "Picture crop. Drag to move it.",
@@ -692,7 +702,7 @@ export const dashpay = {
     discard: {
       title: "Discard your changes?",
       text: "You made changes to your profile that are not saved.",
-      keep: "Keep Editing",
+      keep: "Keep editing",
       confirm: "Discard",
     },
     errors: {
@@ -751,19 +761,19 @@ export const dashpay = {
       cancel: "Cancel",
     },
     confirm: {
-      message: "This amount is taken from your balance.",
+      from: "From",
       amount: "Amount",
       fee: "Top-up fee",
       total: "Total",
-      /** `estimate` is what the credits buy. */
-      adds: "Adds about {amount}: {estimate}",
+      /** What the credits buy follows, as a line of its own where both do not fit. */
+      adds: "Adds about {amount}:",
       quoting: "Working out the fee…",
       back: "Back",
       pay: "Confirm & pay",
     },
     running: {
       title: "Adding to DashPay balance…",
-      text: "This can take a minute. You can close this: My Profile shows the top-up.",
+      text: "This can take a minute. You can close this: My profile shows the top-up.",
     },
     done: "Done",
     close: "Close",
@@ -774,10 +784,10 @@ export const dashpay = {
       balance: "Your balance is {balance}.",
       plusBalance: "+{amount}. Your balance is {balance}.",
       sent: { title: "Payment sent", text: "Your DashPay balance updates once the network confirms it." },
-      notApplied: { title: "The funds were not added yet", text: "Your payment is safe. Finish the top-up from My Profile." },
+      notApplied: { title: "The funds were not added yet", text: "Your payment is safe. Finish the top-up from My profile." },
       unknown: {
         title: "Check your DashPay balance",
-        text: "This payment was already used. If your balance went up, choose 'Funds arrived' in My Profile; otherwise Finish tries again.",
+        text: "This payment was already used. If your balance went up, choose 'Funds arrived' in My profile; otherwise Finish tries again.",
       },
     },
     /** "Pay with" (C-routes D-C3): the sources a top-up is paid from. */
@@ -821,8 +831,7 @@ export const dashpay = {
      * `total` and `fee` are amounts; `address` is the address the fee is taken from. */
     fromPlatform: {
       you: "your DashPay balance",
-      confirm: "Top up {identity} with {amount} from Platform? About {total} leaves it, including a fee of about {fee} from {address}.",
-      fee: "Estimated Platform fee",
+      confirm: "Top up {identity} with {amount} from Platform? Up to {total} leaves it, including a fee of up to {fee} from {address}.",
       pending: {
         title: "Top-up sent",
         text: "This top-up may still go through. Don't top up from Platform again until it's done.",
@@ -887,7 +896,7 @@ export const dashpay = {
     document: "Withdrawal document:",
     running: {
       title: "Withdrawing…",
-      text: "Dash Platform confirms the withdrawal. You can close this: My Profile shows it.",
+      text: "Dash Platform confirms the withdrawal. You can close this: My profile shows it.",
     },
     done: {
       title: "Withdrawal queued",
@@ -922,7 +931,7 @@ export const dashpay = {
       creditsShort: "Not enough Dash.",
       keysMissing: "This wallet can't withdraw from this account.",
       address: "Enter a Dash address of this network.",
-      maybeSent: "It may have been sent. Check your withdrawals in My Profile before trying again.",
+      maybeSent: "It may have been sent. Check your withdrawals in My profile before trying again.",
       landed: "Your last withdrawal went through after all, so this one didn't. Withdraw again only if you want a second one.",
       context: "Still syncing. Try again shortly.",
       trust: "Couldn't verify with the network. Nothing was withdrawn.",
@@ -1013,7 +1022,12 @@ export const dashpay = {
       contracts: "Contracts",
       documentTypes: "Document types",
       tokens: "Tokens",
-      none: "None",
+      /** A token's place in its contract, over the contract's id. */
+      position: "Position {position}",
+      /** The copy buttons beside the group's ids. */
+      copyOwner: "Copy owner ID",
+      copyAdmin: "Copy admin ID",
+      copyContract: "Copy contract ID",
     },
     /** Under a CRITICAL binding that can reach tokens: a group, or a contract with tokens or one an
      * update could add tokens to. Only CRITICAL keys can sign token transitions. */
@@ -1116,8 +1130,8 @@ export const dashpay = {
       introSelf: "Signed in from this wallet.",
       refresh: "Refresh",
       checking: "Checking…",
-      loading: "Checking connected apps on Dash Platform…",
-      empty: "No connected apps.",
+      loading: "Checking…",
+      empty: "No connected apps",
       loadError: "DashPay Desktop couldn't load connected apps from Dash Platform.",
       tryAgain: "Try again",
       returnsTo: "Returns to",
@@ -1178,6 +1192,62 @@ export const dashpay = {
       noConnectQr: "No app sign-in link found in that QR code.",
       clipboardEmpty: "Your clipboard is empty. Copy the sign-in link from the app first.",
       clipboardFailed: "DashPay Desktop couldn't read the clipboard. Paste the link into the field instead.",
+    },
+  },
+  /** "Sign transaction" (`dashpay://sign`, DIP pasta-app-connect). */
+  sign: {
+    title: "Review signing request",
+    loading: "Reading signing request…",
+    signing: "Signing and broadcasting…",
+    appId: "Requested by app contract",
+    appOwner: "Contract owner",
+    copyAppId: "Copy app contract ID",
+    returnsTo: "Returns to {host}",
+    signingAs: "Signing as",
+    signingKey: "Signing key",
+    signingKeyValue: "Key #{id} ({purpose} · {level})",
+    expiresAt: "Request expires",
+    feeIncrease: "Fee increase",
+    feeIncreaseValue: "+{percent}% processing fee",
+    details: "Transaction details",
+    actions: "Actions",
+    rawFields: "Decoded transition fields",
+    rawFieldsHint: "Review all decoded fields before approving.",
+    copyTxId: "Copy transaction ID",
+    txId: "Transaction ID",
+    warn: {
+      masterKey: "Uses or modifies a MASTER key. A MASTER key has full control over this identity and can disable or replace every other key.",
+      feeIncrease: "This request sets a non-zero processing fee increase (+{percent}%).",
+      movesFunds: "This transition moves funds or tokens out of your identity.",
+      partialDescription: "Some fields in this transition cannot be summarized completely. Inspect the full decoded fields below before approving.",
+    },
+    approve: "Sign & broadcast",
+    deny: "Decline",
+    close: "Close",
+    return: "Return to {host}",
+    retryBroadcast: "Retry broadcast",
+    tryAgain: "Try again",
+    switchWallet: "Switch to {wallet}",
+    done: "Transition signed and broadcast to Dash Platform.",
+    denied: "You declined. Nothing was signed or sent.",
+    err: {
+      network: "This signing request is for {requested}, but this wallet uses {current}.",
+      unsupported: "This signing request uses a transition or protocol version DashPay Desktop doesn't support.",
+      invalid: "This signing request is malformed or already signed. Ask the app for a new one.",
+      stale: "This signing request has expired or its nonce is out of date. Ask the app for a new one.",
+      unknownIdentity: "This signing request is for an identity ({identity}) that isn't in any wallet on this network.",
+      wrongWallet: "This signing request is for {who}, which belongs to wallet “{wallet}”. Switch wallets to review and sign it.",
+      noEligibleKey: "This identity has no eligible unbound key that can sign this transition.",
+      answered: "You've already answered this signing request. Ask the app for a new one.",
+      credits: "You need {amount} more in your DashPay balance. Top up, then try again.",
+      broadcastFailed: "The transition was signed, but broadcasting it failed. Retry to broadcast the exact same signed bytes.",
+      outcomeUnknown: "This transition may already have been applied on Dash Platform. Check your activity and the app before approving another request.",
+      nothingToRetry: "There is no signed transition waiting to retry. Ask the app for a new request.",
+      rejected: "Dash Platform rejected this transition. Ask the app to build a fresh request.",
+      check: "Couldn't check this signing request with Dash Platform. Try again.",
+      platformRestored: "Finish checking the restored wallet data with Dash Platform before signing.",
+      platformUnavailable: "Dash Platform isn't available right now. Try again.",
+      returnFailed: "DashPay Desktop couldn't open {host}. Switch back to the app yourself.",
     },
   },
   /** OS notifications while the app runs (dashpay/alerts.ts); `username` is "@name". */

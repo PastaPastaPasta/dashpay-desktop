@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_unlock_recovery_unfinished" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated";
 
 /**
  * Error returned by every command.
@@ -162,7 +162,11 @@ export type AtmQuery = { text: string, filter: AtmFilter, at: Coord | null,
 /**
  * Only within this distance of `at` (kilometres, 1 to 500); `None` for anywhere.
  */
-radiusKm: number | null, sort: ExploreSort, offset: number, limit: number, };
+radiusKm: number | null,
+/**
+ * Map viewport to search within (degrees); replaces `radius_km`.
+ */
+bounds: Bounds | null, sort: ExploreSort, offset: number, limit: number, };
 
 export type AtmSummary = { id: number, name: string, manufacturer: string | null, kind: AtmKind, address: Array<string>, city: string | null, territory: string | null, postcode: string | null, coord: Coord, distanceKm: number | null, phone: string | null, hasWebsite: boolean, };
 
@@ -456,6 +460,11 @@ export type BitrefillOrderStatus = "unpaid" | "processing" | "complete" | "faile
 export type BitrefillPackage = { packageValue: string, faceMinor: number, paymentMinor: number | null, };
 
 export type BitrefillPurchase = { merchantId: string, merchantName: string, currency: string, packageValue: string, faceMinor: number, paymentMinor: number | null, email: string | null, guest: boolean, };
+
+/**
+ * A geographic box on the map (degrees). `west > east` crosses the antimeridian.
+ */
+export type Bounds = { south: number, north: number, west: number, east: number, };
 
 /**
  * The network accepted the transaction.
@@ -1129,7 +1138,7 @@ own: boolean, contenders: Array<NameContender>, lockVotes: number | null, abstai
  * soonest ending first, the voters in list order, and the votes a
  * masternode has per poll (one and its changes).
  */
-export type ContestedNames = { contests: Array<ContestedName>, voters: Array<NameVoter>, votesAllowed: number, };
+export type ContestedNames = { contests: Array<ContestedName>, voters: Array<NameVoter>, votesAllowed: number, nextCursor: string | null, };
 
 export type Coord = { lat: number, lon: number, };
 
@@ -1209,7 +1218,7 @@ mnemonic: string, };
 /**
  * The credential presented to `authorize`.
  */
-export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock" } | { "kind": "unencrypted" } | { "kind": "device", prompt: DevicePrompt, } | { "kind": "pin", pin: string, } | { "kind": "biometric", prompt: DevicePrompt, };
+export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock" } | { "kind": "unencrypted" } | { "kind": "device", prompt: DevicePrompt, } | { "kind": "pin", pin: string, forPassphrase?: boolean, } | { "kind": "biometric", prompt: DevicePrompt, };
 
 /**
  * Where an identity's credit balance stands against the cost table.
@@ -1277,6 +1286,26 @@ export type CtxOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unk
  * host serving the request.
  */
 export type CtxPaymentRequest = { duffs: number, host: string, };
+
+/**
+ * When the wallet's CTX `Payment`s should be posted again.
+ */
+export type CtxPaymentRetry = {
+/**
+ * Due ones whose order was read from CTX this run (and posted when
+ * still unpaid there).
+ */
+handled: number,
+/**
+ * UNIX seconds when the next kept `Payment` is due; none when none is
+ * left to post (or no CTX sign-in to read its order with).
+ */
+nextAt: number | null,
+/**
+ * A due `Payment` could not be handled now (CTX out of reach, or one
+ * still due after this run): try again later.
+ */
+failed: boolean, };
 
 /**
  * A row of the currency picker.
@@ -1453,6 +1482,10 @@ pasteButton?: boolean,
  */
 appSettings?: boolean,
 /**
+ * `device_open_location_settings` opens the system's location switch.
+ */
+locationSettings?: boolean,
+/**
  * `device_set_screen_bright` turns the screen to full and keeps it on.
  */
 screenBright?: boolean,
@@ -1548,7 +1581,19 @@ pinWaitSecs: number | null,
  * from the first wrong one; `None` before any, and while the last
  * attempt destroys nothing (its phrase is not backed up).
  */
-pinAttemptsLeft: number | null, };
+pinAttemptsLeft: number | null,
+/**
+ * Why this device can't keep a new app PIN (no secure hardware for its
+ * items, an OS too old, not a phone), as the PIN probe already answered
+ * ([`DeviceUnlock::pin_probe`]); a status never asks it. A PIN is
+ * offered only from the probe's own answer (`deviceUnlockPinProbe`).
+ */
+pinReason?: DeviceUnavailableReason,
+/**
+ * The PIN probe has not answered yet (or was never asked): neither
+ * "can" nor "cannot".
+ */
+pinUnknown: boolean, };
 
 export type DexAsset = {
 /**
@@ -1717,13 +1762,13 @@ export type EngineCode = "invalid_config" | "invalid_argument" | "network_not_op
  * Every code a command can reject with, by domain. Serialised as the bare
  * code string.
  */
-export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode | LabelsCode | CompatCode | BackupCode | PsbtCode | CoinJoinCode | MasternodeCode | UriCode | ConsoleCode | PlatformCode | IdentityCode | ProfileCode | RegistrationCode | NameCode | ContactCode | InvitationCode | ConnectCode | AvatarCode | CreditsCode | ShieldedCode | GovernanceCode | MasternodesCode | RatesCode;
+export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode | LabelsCode | CompatCode | BackupCode | PsbtCode | CoinJoinCode | MasternodeCode | UriCode | ConsoleCode | PlatformCode | IdentityCode | ProfileCode | RegistrationCode | NameCode | ContactCode | InvitationCode | ConnectCode | SignCode | AvatarCode | CreditsCode | ShieldedCode | GovernanceCode | MasternodesCode | RatesCode;
 
 /**
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -1745,7 +1790,7 @@ broadcast: boolean,
  * The network's operations already running did not finish in
  * time; nothing else is named.
  */
-draining: boolean, } | { "kind": "updateBusy", reason: UpdateBusyReason, } | { "kind": "networkCloseRefused", reason: CloseRefusalReason, } | { "kind": "shieldedHold", reason: ShieldedHoldReason, } | { "kind": "networkSwitch", network: NetworkInfo, rolledBack: boolean, } | { "kind": "pinWrong", attemptsLeft: number | null, } | { "kind": "wrongPassphrase", failedAttempts: number, retryAfterSecs: number | null, } | { "kind": "rpc", rpcCode: number, rpcMessage: string, } | { "kind": "authorize", purpose: GrantPurposeSpec, walletId: string | null, } | { "kind": "duffs", needed: number | null, available: number, } | { "kind": "connectFailure", failure: ConnectFailureName, } | { "kind": "connectNetwork", requested: ConnectNetworkName, } | { "kind": "credits", needed: string, available: string, } | { "kind": "creditRange", min: string, max: string, } | { "kind": "creditMinimum", min: string, } | { "kind": "identityCredits", identity: string, needed: string, available: string, } | { "kind": "limit", duffs: number, } | { "kind": "maxMinimum", min: number, duffs: number, leftDuffs: number, arrivingDuffs: number, arrivingClears: boolean, arrivingBlock: "held" | "inputCap" | null, otherArrivingDuffs: number, } | { "kind": "fee", fee: number, available: number | null, } | { "kind": "spendCap", maxDuffs: number, outflow: number, } | { "kind": "recipient", index: number, } | { "kind": "budget", purpose: BudgetPurposeName, needed: string, remaining: string, } | { "kind": "needsGrant", purpose: BudgetPurposeName, } | { "kind": "revoked", cause: RevokeCauseName, } | { "kind": "artifact", artifact: string, } | { "kind": "link", url: string, } | { "kind": "txid", txid: string, } | { "kind": "draft", draft: string, } | { "kind": "draftWait", draft: string, waitSecs: number | null, } | { "kind": "shieldedNotReady", reason: ShieldedCheckName, readyAt: number | null, } | { "kind": "usernameRules", rules: Array<UsernameRuleName>, } | { "kind": "ineligible", reason: EligibilityName, } | { "kind": "keysMissing", purpose: KeyPurposeName, } | { "kind": "profileTooLong", field: ProfileFieldName, length: number, max: number, } | { "kind": "profileConflict", current: DashPayProfile | null, } | { "kind": "feature", feature: string, } | { "kind": "governancePhase", phase: GovernanceSyncPhaseName, } | { "kind": "proposalHash", hash: string, } | { "kind": "proposalFields", fields: Array<ProposalFieldName>, } | { "kind": "contestLabel", label: string, } | { "kind": "contender", identity: string, } | { "kind": "masternodeKey", role: AttachedKeyRoleName, } | { "kind": "operationState", state: string, } | { "kind": "keyRole", role: string, } | { "kind": "operation", operation: string, } | { "kind": "sharedMessage", reason: string, share: number | null, } | { "kind": "sharedStage", stage: string, } | { "kind": "sharedFunding", reason: string, needed: number | null, } | { "kind": "sharedActorFee", fee: number, } | { "kind": "sharedSendNetwork", network: string, } | { "kind": "sharedUnsupported", sessionKind: SharedKindName, } | { "kind": "unsupported", feature: string, field: string | null, } | { "kind": "call", call: string, } | { "kind": "reason", reason: string, } | { "kind": "txAction", refusal: TxActionRefusalName, walletId: string | null, } | { "kind": "number", value: number, } | { "kind": "size", bytes: number, max: number, } | { "kind": "outpoint", txid: string, vout: number, } | { "kind": "wallet", walletId: string, } | { "kind": "keysNetwork", mainnet: boolean, } | { "kind": "feeRate", duffsPerKb: number, } | { "kind": "protocol", protocolVersion: number, activationVersion: number, } | { "kind": "poolNotes", notes: number, required: number, } | { "kind": "spendNotes", notes: number, max: number, most: string, } | { "kind": "stuckFunding", refusal: StuckFundingRefusalName, retryLater: boolean, } | { "kind": "storeRefused", screen: StoreScreen, folder: string, cause: string, } | { "kind": "notPrivate", folder: string, reason: NotPrivateReason, } | { "kind": "restore", state: RestoreStateName, cause: string, neededBytes: number | null, folder: string, } | { "kind": "retry", folder: string, } | { "kind": "storageInUse", retryable: boolean, } | { "kind": "io", retryable: boolean, };
+draining: boolean, } | { "kind": "updateBusy", reason: UpdateBusyReason, } | { "kind": "networkCloseRefused", reason: CloseRefusalReason, } | { "kind": "shieldedHold", reason: ShieldedHoldReason, } | { "kind": "networkSwitch", network: NetworkInfo, rolledBack: boolean, } | { "kind": "pinWrong", attemptsLeft: number | null, } | { "kind": "wrongPassphrase", failedAttempts: number, retryAfterSecs: number | null, } | { "kind": "rpc", rpcCode: number, rpcMessage: string, } | { "kind": "authorize", purpose: GrantPurposeSpec, walletId: string | null, } | { "kind": "duffs", needed: number | null, available: number, } | { "kind": "connectFailure", failure: ConnectFailureName, } | { "kind": "connectNetwork", requested: ConnectNetworkName, } | { "kind": "signUnknownIdentity", identity: string, } | { "kind": "signWrongWallet" } & SignWrongWalletData | { "kind": "credits", needed: string, available: string, } | { "kind": "creditRange", min: string, max: string, } | { "kind": "creditMinimum", min: string, } | { "kind": "identityCredits", identity: string, needed: string, available: string, } | { "kind": "limit", duffs: number, } | { "kind": "maxMinimum", min: number, duffs: number, leftDuffs: number, arrivingDuffs: number, arrivingClears: boolean, arrivingBlock: "held" | "inputCap" | null, otherArrivingDuffs: number, } | { "kind": "fee", fee: number, available: number | null, } | { "kind": "spendCap", maxDuffs: number, outflow: number, } | { "kind": "recipient", index: number, } | { "kind": "budget", purpose: BudgetPurposeName, needed: string, remaining: string, } | { "kind": "needsGrant", purpose: BudgetPurposeName, } | { "kind": "revoked", cause: RevokeCauseName, } | { "kind": "artifact", artifact: string, } | { "kind": "link", url: string, } | { "kind": "txid", txid: string, } | { "kind": "draft", draft: string, } | { "kind": "draftWait", draft: string, waitSecs: number | null, } | { "kind": "shieldedNotReady", reason: ShieldedCheckName, readyAt: number | null, } | { "kind": "usernameRules", rules: Array<UsernameRuleName>, } | { "kind": "ineligible", reason: EligibilityName, } | { "kind": "keysMissing", purpose: KeyPurposeName, } | { "kind": "profileTooLong", field: ProfileFieldName, length: number, max: number, } | { "kind": "profileConflict", current: DashPayProfile | null, } | { "kind": "feature", feature: string, } | { "kind": "governancePhase", phase: GovernanceSyncPhaseName, } | { "kind": "proposalHash", hash: string, } | { "kind": "proposalFields", fields: Array<ProposalFieldName>, } | { "kind": "contestLabel", label: string, } | { "kind": "contender", identity: string, } | { "kind": "masternodeKey", role: AttachedKeyRoleName, } | { "kind": "operationState", state: string, } | { "kind": "keyRole", role: string, } | { "kind": "operation", operation: string, } | { "kind": "sharedMessage", reason: string, share: number | null, } | { "kind": "sharedStage", stage: string, } | { "kind": "sharedFunding", reason: string, needed: number | null, } | { "kind": "sharedActorFee", fee: number, } | { "kind": "sharedSendNetwork", network: string, } | { "kind": "sharedUnsupported", sessionKind: SharedKindName, } | { "kind": "unsupported", feature: string, field: string | null, } | { "kind": "call", call: string, } | { "kind": "reason", reason: string, } | { "kind": "txAction", refusal: TxActionRefusalName, walletId: string | null, } | { "kind": "number", value: number, } | { "kind": "size", bytes: number, max: number, } | { "kind": "outpoint", txid: string, vout: number, } | { "kind": "wallet", walletId: string, } | { "kind": "keysNetwork", mainnet: boolean, } | { "kind": "feeRate", duffsPerKb: number, } | { "kind": "protocol", protocolVersion: number, activationVersion: number, } | { "kind": "poolNotes", notes: number, required: number, } | { "kind": "spendNotes", notes: number, max: number, most: string, } | { "kind": "stuckFunding", refusal: StuckFundingRefusalName, retryLater: boolean, } | { "kind": "storeRefused", screen: StoreScreen, folder: string, cause: string, } | { "kind": "notPrivate", folder: string, reason: NotPrivateReason, } | { "kind": "restore", state: RestoreStateName, cause: string, neededBytes: number | null, folder: string, } | { "kind": "retry", folder: string, } | { "kind": "storageInUse", retryable: boolean, } | { "kind": "io", retryable: boolean, };
 
 /**
  * The journal kinds.
@@ -1869,7 +1914,7 @@ rateAt: number, source: RateSourceName, };
  * What a file is for: the dialog's title and filter, and the largest file
  * `open_file` reads.
  */
-export type FilePurpose = "psbt" | "csv" | "historyCsv" | "walletBackup" | "walletFile" | "coreExport" | "qrImage" | "avatarImage" | "sharedMasternodeMessage" | "standbyDissolution";
+export type FilePurpose = "psbt" | "csv" | "historyCsv" | "walletBackup" | "walletFile" | "coreExport" | "qrImage" | "avatarImage" | "sharedMasternodeMessage" | "standbyDissolution" | "masternodeKeys";
 
 /**
  * Tools ▸ Repair "Finish transfers". The totals count the unfinished
@@ -1891,7 +1936,7 @@ unread: Array<LockKind>, };
 /**
  * What a lease is for; it fixes which budgets its grants may fund.
  */
-export type FlowKindName = "registration" | "topUp" | "withdraw" | "nameRegistration" | "profileEdit" | "contactRequest" | "accept" | "acceptAndPay" | "privateDetails" | "enableDashPayKeys" | "contactPayment" | "voting" | "masternodeRegistration" | "keyChange" | "sharedMasternode" | "dissolution" | "proposal" | "platformAddressMove" | "platformAddressSend" | "shield" | "platformAddressFund" | "shieldedSpend" | "shieldDrain" | "masternodeWithdraw" | "contactPayFromBalance" | "marketplaceTrade" | "appConnect" | "appDisconnect";
+export type FlowKindName = "registration" | "topUp" | "withdraw" | "nameRegistration" | "profileEdit" | "contactRequest" | "accept" | "acceptAndPay" | "privateDetails" | "enableDashPayKeys" | "contactPayment" | "voting" | "masternodeRegistration" | "keyChange" | "sharedMasternode" | "dissolution" | "proposal" | "platformAddressMove" | "platformAddressSend" | "shield" | "platformAddressFund" | "shieldedSpend" | "shieldDrain" | "masternodeWithdraw" | "contactPayFromBalance" | "marketplaceTrade" | "tokenTransfer" | "appConnect" | "appDisconnect" | "appSign";
 
 export type FlowLockReport = {
 /**
@@ -2051,7 +2096,7 @@ export type GrantAction = { "kind": "sendRequest" } | { "kind": "acceptRequest" 
 /**
  * What a grant authorizes (E0-04 design §3.1).
  */
-export type GrantPurposeSpec = { "kind": "shieldPayment", maxDuffs: number, plan: string, } | { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "masternodeWithdraw", proTxHash: string, maxCredits: string, destinationHash: string | null, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, };
+export type GrantPurposeSpec = { "kind": "shieldPayment", maxDuffs: number, plan: string, } | { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "masternodeWithdraw", proTxHash: string, maxCredits: string, destinationHash: string | null, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, } | { "kind": "appSign", identity: string, transitionHash: string, keyId: number, };
 
 /**
  * The caps of the `PlatformOp` grant an action needs: what to ask the
@@ -2072,7 +2117,7 @@ maxCredits: string, };
  */
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -2367,6 +2412,19 @@ current: KeyBase | null, funder: boolean, };
 export type KeyCheckName = "matched" | "key_mismatch" | "unchecked";
 
 /**
+ * One imported key's result for one masternode: `line` is its line in the
+ * text, from 1; `proTxHash` only once it is a masternode's (a key written
+ * in its place is never repeated); `roles` are the roles `result` speaks
+ * of; `tracked`: the import started tracking the masternode. Never the key.
+ */
+export type KeyImportLine = { line: number, proTxHash: string | null, result: KeyImportResultName, roles: Array<AttachedKeyRoleName>, tracked: boolean, };
+
+/**
+ * What became of one imported key for one masternode (`mn_import_keys`).
+ */
+export type KeyImportResultName = "added" | "already_added" | "key_exists" | "invalid" | "not_found" | "unknown_masternode" | "no_role" | "unavailable" | "failed";
+
+/**
  * Raw key material for "Import from hdseed, xprv or listdescriptors". A
  * secret: it is wrapped in `Zeroizing` on conversion and never printed.
  */
@@ -2459,7 +2517,7 @@ export type LinkRejected = { "kind": "notALink" } | { "kind": "tooLong" } | { "k
 /**
  * Where a link sends the window.
  */
-export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | null, } | { "kind": "paymentRequest", request: PaymentRequestLink, } | { "kind": "scanQr" } | { "kind": "addContact", identity: string, username: string, } | { "kind": "invitation", linkId: string, } | { "kind": "appConnect", linkId: string, returnsTo: string | null, walletConnect?: WalletConnectOrigin, } | { "kind": "saved", link: StashedLinkInfo, } | { "kind": "unsupported", what: UnsupportedLink, } | { "kind": "rejected", reason: LinkRejected, };
+export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | null, } | { "kind": "paymentRequest", request: PaymentRequestLink, } | { "kind": "scanQr" } | { "kind": "addContact", identity: string, username: string, } | { "kind": "invitation", linkId: string, } | { "kind": "appConnect", linkId: string, returnsTo: string | null, walletConnect?: WalletConnectOrigin, } | { "kind": "appSign", linkId: string, returnsTo: string | null, } | { "kind": "saved", link: StashedLinkInfo, } | { "kind": "unsupported", what: UnsupportedLink, } | { "kind": "rejected", reason: LinkRejected, };
 
 export type ListFacts = { kind: MasternodeTypeName, valid: boolean, service: string | null, operatorPublicKey: string, votingAddress: string, platformNodeId: string | null, platformHttpPort: number | null, };
 
@@ -2473,7 +2531,7 @@ export type Located = { "kind": "found", at: GeoPoint,
  * The OS's last fix, a few minutes old at most, answered at once:
  * `device_locate(fresh)` brings a newer one.
  */
-recent: boolean, } | { "kind": "denied" } | { "kind": "dismissed" } | { "kind": "unavailable" };
+recent: boolean, } | { "kind": "denied" } | { "kind": "dismissed" } | { "kind": "off" } | { "kind": "unavailable" };
 
 /**
  * How finishing one transfer ended.
@@ -2556,7 +2614,13 @@ mixingContinues?: boolean,
  * data key recorded in `vault.dwv` because deleting it (or clearing the
  * record) did not finish yet. Absent when `false`.
  */
-osKeyRetirementPending?: boolean, };
+osKeyRetirementPending?: boolean,
+/**
+ * How many copies of an earlier vault a Forgot passphrase recovery
+ * left beside this one. Each holds that vault's secrets under the
+ * passphrase it had; deleting the vault keeps them. Absent when 0.
+ */
+replacedVaultCopies?: number, };
 
 /**
  * What `mn_shared_send_maintenance` handed off: a dissolution as a ProTx
@@ -2680,13 +2744,17 @@ export type MerchantQuery = {
  */
 text: string, scope: MerchantScope, payment: PaymentFilter,
 /**
- * Where distances are measured from. `nearby` needs it.
+ * Where distances are measured from. `nearby` needs it unless `bounds` is set.
  */
 at: Coord | null,
 /**
  * `nearby`: how far to look (kilometres, 1 to 500).
  */
 radiusKm: number | null,
+/**
+ * Map viewport to search within (degrees); replaces `radius_km` on `nearby` and `all`.
+ */
+bounds: Bounds | null,
 /**
  * Only this state, province or region (`all` and `online`).
  */
@@ -2698,11 +2766,12 @@ territory: string | null, sort: ExploreSort, offset: number, limit: number, };
 export type MerchantScope = "online" | "nearby" | "all";
 
 /**
- * One merchant (brand) in a list, with the location nearest the query's point.
+ * One merchant row in a list: a grouped brand (with its nearest location) when browsing, or a
+ * single physical location when searching `nearby` or within map `bounds`.
  */
 export type MerchantSummary = { merchantId: string,
 /**
- * One of the merchant's rows (the nearest location's when it has one): `explore_open` takes it.
+ * One of the merchant's rows (the nearest or returned location's when it has one): `explore_open` takes it.
  */
 rowId: number, name: string, kind: MerchantKind, payment: PaymentMethod,
 /**
@@ -2710,11 +2779,11 @@ rowId: number, name: string, kind: MerchantKind, payment: PaymentMethod,
  */
 discountBps: number,
 /**
- * Physical locations in the database.
+ * Physical locations represented by this row (the brand total when grouped, `1` for a per-location row).
  */
 locations: number,
 /**
- * The nearest location, when the merchant has a shop.
+ * The nearest location when grouped, or the row's own location in per-location mode.
  */
 nearest: ExploreLocation | null, hasLogo: boolean, };
 
@@ -2880,7 +2949,7 @@ export type MnWithdrawalKey = "owner" | "payout";
 
 export type MnWithdrawalMark = "received" | "not_received";
 
-export type MnWithdrawalQuote = { proTxHash: string, ownerKey: MnHeldKey | null, payoutKey: MnHeldKey | null, claimableCredits: string, expectedDuffs: number | null, minCredits: string, feeCredits: string, ownerDestination: MnDestination | null, ownerPayoutUnknown: boolean, payoutDestination: MnDestination | null, open: MnWithdrawal | null, };
+export type MnWithdrawalQuote = { proTxHash: string, ownerKey: MnHeldKey | null, payoutKey: MnHeldKey | null, claimableCredits: string, expectedDuffs: number | null, minCredits: string, feeCredits: string, ownerDestination: MnDestination | null, payoutDestination: MnDestination | null, open: MnWithdrawal | null, };
 
 export type MnWithdrawalRequest = { proTxHash: string, target: MnWithdrawalTarget, credits: string, feeCredits: string, };
 
@@ -2888,7 +2957,7 @@ export type MnWithdrawalReview = { purpose: GrantPurposeSpec, expectedDuffs: num
 
 export type MnWithdrawalState = "signed" | "sent" | "refused" | "superseded" | "couldnt_confirm" | "marked_received" | "marked_not_received" | "done" | "sibling_paid" | "not_executed";
 
-export type MnWithdrawalTarget = { "key": "owner", reviewedAddress: string, confirmedNotP2sh: boolean, } | { "key": "payout", destination: string, reviewedKey: MnHeldKey, };
+export type MnWithdrawalTarget = { "key": "owner", reviewedAddress: string, } | { "key": "payout", destination: string, reviewedKey: MnHeldKey, };
 
 /**
  * Word-by-word validation for the restore screen.
@@ -3357,7 +3426,12 @@ state: UnfinishedState, };
 /**
  * A Core → Shielded lock not applied yet.
  */
-export type PendingShield = { paymentPlan?: string, recipientUnavailable?: boolean, txid: string, recipient?: string, duffs: number, proved: boolean,
+export type PendingShield = { paymentPlan?: string, recipientUnavailable?: boolean, txid: string, recipient?: string,
+/**
+ * The username `recipient` was paid as, when Send paid a username's
+ * published address: the payment names them, never the address.
+ */
+recipientUser?: TxCounterparty, duffs: number, proved: boolean,
 /**
  * Broadcast evidence for this asset lock.
  */
@@ -3408,6 +3482,19 @@ export type PhraseBackupEntry = { walletId: string, state: PhraseBackup, };
  * A check to ask: the words at `positions` (0-based, ascending), answered with `ticket`.
  */
 export type PhraseCheck = { ticket: string, positions: Array<number>, };
+
+/**
+ * `deviceUnlockPinProbe`: whether this device can keep a new app PIN, as far as is known.
+ */
+export type PinProbeStatus = {
+/**
+ * It can't, for this lasting reason.
+ */
+pinReason?: DeviceUnavailableReason,
+/**
+ * The probe has not answered yet: ask again.
+ */
+pinUnknown: boolean, };
 
 /**
  * A city (or the area of a ZIP code) to measure distances from.
@@ -3653,16 +3740,17 @@ export type PlatformRegistrationQuote = {
  */
 fundingCredits: string,
 /**
- * The network fee, about: Platform meters it.
+ * The network fee's estimate (dpp's minimum).
  */
 feeCredits: string,
 /**
- * What stays on the first address for that fee.
+ * The most the fee can take, shown as "up to": a bound on the fee
+ * Platform meters for this create.
  */
 feeReserveCredits: string,
 /**
- * The planned debit (the funding and the reserve), which sizes the
- * grant; not shown, and not a bound: Platform meters the fee.
+ * The funding and `feeReserveCredits`: the grant's cap, shown as
+ * "Total, up to".
  */
 debitCredits: string, };
 
@@ -3701,9 +3789,8 @@ winnerKnown?: boolean, };
  */
 export type PlatformSendQuote = {
 /**
- * The planned debit, the grant's cap: the amount and, unless the
- * amount pays the fee, `feeSourceCredits`. Not a ceiling Platform
- * enforces.
+ * The grant's cap: the amount and, unless the amount pays the fee,
+ * `feeSourceCredits`, shown as "Total, up to".
  */
 credits: string,
 /**
@@ -3716,9 +3803,9 @@ amountCredits: string,
  */
 feeCredits: string,
 /**
- * What `feeSource` keeps after the send, as the quote read it: the
- * fee Platform meters may take all of it, and a later deposit to that
- * address too; `null` for Max, where it comes out of the amount.
+ * The most the fee can take: a bound on the fee Platform meters for
+ * this transfer, taken from `feeSource`; `null` for Max, where it comes
+ * out of the amount.
  */
 feeSourceCredits: string | null,
 /**
@@ -3906,10 +3993,12 @@ baseline?: ProfileBaselineArgs, };
 export type ProfileFieldName = "displayName" | "publicMessage";
 
 /**
- * The project pages Settings ▸ About links to. The renderer names one; the
- * URL is fixed here, so it cannot open anything else (`open_project_link`).
+ * The project pages Settings ▸ About links to, and the Play Store page the
+ * Android System WebView update screen opens (apps/desktop/public/webview-floor.js).
+ * The renderer names one; the URL is fixed here, so it cannot open anything
+ * else (`open_project_link`).
  */
-export type ProjectLinkName = "sourceCode" | "issues" | "website";
+export type ProjectLinkName = "sourceCode" | "issues" | "website" | "webViewUpdate";
 
 export type ProposalCounts = { passing: number, failing: number, unfunded: number, total: number,
 /**
@@ -4040,7 +4129,7 @@ externalSent: number | null,
  * The unsigned transaction's txid: the same for every copy of the
  * payment whatever its signatures or other PSBT fields (U-05 D40).
  */
-unsignedTxid: string, };
+unsignedTxid: string, finalizedTxid: string | null, };
 
 /**
  * `PsbtFailure`: a PSBT could not be read, signed or sent.
@@ -4292,12 +4381,21 @@ totalDuffs: number,
  */
 remainingCredits: string,
 /**
+ * What the registration's Platform writes take: the names and the
+ * profile (and, funded from the Dash wallet or an invitation, the
+ * identity create and the inviter's contact request). A Platform- or
+ * Shielded-funded identity pays them out of its funding.
+ */
+writesCredits: string,
+/**
  * What the funding can spend now (the set the start checks the total
  * against); 0 for funding that is not the Core balance.
  */
 availableDuffs: number,
 /**
- * The grant to ask for.
+ * The grant to ask for: from the Platform or Shielded balance, the
+ * funding alone (`platform.debitCredits`, the denomination), which
+ * pays the names and the profile too.
  */
 grant: GrantRequest,
 /**
@@ -4890,7 +4988,11 @@ export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", comma
 /**
  * With `Front` after `Away`: how long the user was away.
  */
-awayMs?: number, } | { "kind": "pasted", text: string, };
+awayMs?: number, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted", text: string,
+/**
+ * The `PasteBegan` this answers; absent from a shell that sends none.
+ */
+id?: number, };
 
 /**
  * What the native menus mirror from the renderer.
@@ -4947,6 +5049,17 @@ txid: string, state: ShieldState,
  * Broadcast evidence while the transfer is pending.
  */
 pendingDispatch?: PendingDispatch, };
+
+/**
+ * Who a payment from the Dash wallet to a Shielded address pays, as Send
+ * names them: the identity whose published address it is, and its
+ * username. Display only.
+ */
+export type ShieldPayee = {
+/**
+ * Base58 identity id.
+ */
+identity: string, username: string | null, };
 
 /**
  * What moving duffs of the Core balance into the pool costs and buys.
@@ -5007,7 +5120,8 @@ export type ShieldedActivity = { id: string, kind: ShieldedActivityKind, directi
 pendingDispatch?: PendingDispatch, createdAt: number | null,
 /**
  * The DashPay contact a withdrawal paid, when it was a contact
- * payment.
+ * payment; for a payment the Dash wallet made (`paidFromCore`), the
+ * username Send paid.
  */
 contact?: TxCounterparty,
 /**
@@ -5026,7 +5140,12 @@ notBefore?: number,
 /**
  * Latest possible time (UNIX seconds) for an undated scan-derived row.
  */
-notAfter?: number, };
+notAfter?: number,
+/**
+ * A payment the Dash wallet made to someone else's shielded address:
+ * its Core asset lock paid it, not the pool.
+ */
+paidFromCore?: boolean, };
 
 export type ShieldedActivityKind = "shield" | "shieldFromCore" | "received" | "sent" | "unshield" | "withdrawal" | "identityCreate" | "identityTopUp" | "spend";
 
@@ -5044,7 +5163,7 @@ export type ShieldedCheckName = "poolActive" | "featureOn" | "denomination" | "b
 
 export type ShieldedCheckState = { check: ShieldedCheckName, ready: boolean, };
 
-export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shielded.invalid_address" | "shielded.insufficient_funds" | "shielded.funding_insufficient" | "shielded.below_minimum" | "shielded.coins_locked" | "shielded.shield_pending" | "shielded.pool_too_small" | "shielded.too_many_inputs" | "shielded.too_many_notes" | "shielded.unrecorded_spend" | "shielded.tip_pending" | "shielded.spend_refused" | "shielded.mixing_active" | "shielded.nothing_to_move" | "shielded.coins_unconfirmed" | "shielded.move_running" | "shielded.coins_changed" | "shielded.store_closed";
+export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shielded.invalid_address" | "shielded.insufficient_funds" | "shielded.funding_insufficient" | "shielded.below_minimum" | "shielded.coins_locked" | "shielded.shield_pending" | "shielded.pool_too_small" | "shielded.too_many_inputs" | "shielded.too_many_notes" | "shielded.unrecorded_spend" | "shielded.tip_pending" | "shielded.spend_pending" | "shielded.spend_refused" | "shielded.mixing_active" | "shielded.nothing_to_move" | "shielded.coins_unconfirmed" | "shielded.move_running" | "shielded.coins_changed" | "shielded.store_closed";
 
 export type ShieldedDirection = "in" | "out" | "selfTransfer";
 
@@ -5052,6 +5171,114 @@ export type ShieldedDirection = "in" | "out" | "selfTransfer";
  * Why a wallet's removal is refused ([`ErrorData::ShieldedHold`]).
  */
 export type ShieldedHoldReason = "inFlight" | "carriedOver";
+
+/**
+ * The most a spend moves out of the Shielded balance now, fee out:
+ * `one` in one transition, `whole` in a move of several (to the wallet's
+ * own Dash wallet or Platform address); each `…Every` says it takes every
+ * spendable note.
+ */
+export type ShieldedMost = { one: string, oneEvery: boolean, whole: string, wholeEvery: boolean,
+/**
+ * What later moves would move after `whole`: 0 when `whole` takes
+ * every note that moves.
+ */
+rest: string, spendable: string, };
+
+/**
+ * What a move call did.
+ */
+export type ShieldedMoveOutcome = { view: ShieldedMoveView,
+/**
+ * The shielded balance after.
+ */
+balance: string,
+/**
+ * The code of the refusal that stopped the move, when one did.
+ */
+stopped: string | null,
+/**
+ * Broadcast evidence while a transition is pending.
+ */
+pendingDispatch?: PendingDispatch, unresolved: UnresolvedSpend | null, pendingReason: ShieldedPendingReason | null,
+/**
+ * A move of one transition to Platform: its `fromShielded` row.
+ */
+record: string | null, };
+
+/**
+ * Where a move out of Shielded stands. `pending`: a transition's result
+ * is not known yet and the wallet finishes it; `unfinished`: transitions
+ * are left that the wallet runs (`shieldedMoveFinish`); `stopped`: no more
+ * will run, and what did not move stays in Shielded; `unreadable`: a
+ * record another version of the app wrote, which this one never runs.
+ */
+export type ShieldedMoveState = "done" | "pending" | "unfinished" | "stopped" | "unreadable";
+
+/**
+ * Where a move out of Shielded goes: the wallet's own Dash wallet or its
+ * own Platform address.
+ */
+export type ShieldedMoveTo = "core" | "platform";
+
+/**
+ * A move out of Shielded, as one transfer however many transitions it
+ * takes.
+ */
+export type ShieldedMoveView = {
+/**
+ * `null` for a move of one transition.
+ */
+id: string | null, to: ShieldedMoveTo,
+/**
+ * The address every transition pays.
+ */
+address: string,
+/**
+ * What arrives once every transition is done.
+ */
+credits: string,
+/**
+ * The sum of every transition's fee.
+ */
+feeCredits: string,
+/**
+ * What the done transitions moved.
+ */
+movedCredits: string,
+/**
+ * What of the notes of the transitions not done is still in Shielded
+ * now, read from the notes.
+ */
+leftCredits: string,
+/**
+ * What is left to sign (amounts and fees) while `unfinished`; else 0.
+ */
+remainingCredits: string,
+/**
+ * For a move to the Dash wallet, what reaches it in all.
+ */
+expectedDuffs: number | null, transitions: number, doneTransitions: number, state: ShieldedMoveState, createdAt: number,
+/**
+ * Each transition's amount, in order.
+ */
+steps: string[],
+/**
+ * The ids of the activity rows of the transitions handed off: the rows
+ * that are this move's.
+ */
+activities: Array<string>,
+/**
+ * An unfinished move's next transition would sign now as reviewed; while
+ * it would not (a note received since takes its notes' place), Finish
+ * would only refuse.
+ */
+canFinish: boolean,
+/**
+ * An unfinished move waits for its address to be the wallet's again: a
+ * sync resolves it.
+ */
+resolving: boolean, };
 
 /**
  * Why a pending shielded spend was refused at broadcast while its signed
@@ -5100,6 +5327,11 @@ export type ShieldedRefusal = "held" | "released";
  */
 export type ShieldedScanProgress = { checked: number, total: number, };
 
+/**
+ * Which spend `shieldedMost` reads.
+ */
+export type ShieldedSpendKind = "send" | "core" | "platform";
+
 export type ShieldedSpendOutcome = { credits: string,
 /**
  * The shielded balance after.
@@ -5130,7 +5362,12 @@ export type ShieldedSpendQuote = { credits: string, feeCredits: string, totalCre
 /**
  * For an unshield, what reaches the Core address.
  */
-expectedDuffs: number | null, grant: GrantRequest, };
+expectedDuffs: number | null, grant: GrantRequest,
+/**
+ * How many transitions it takes, one after another: 1, or a move's
+ * plan (`shieldedMoveQuote`).
+ */
+transitions: number, };
 
 /**
  * Where a spend stands when the call returns. `pending`: the wallet
@@ -5265,7 +5502,41 @@ lastPassFailureReason?: string,
  */
 spendsAvailable: boolean, };
 
+export type SignCode = "sign.network" | "sign.unsupported" | "sign.invalid" | "sign.stale" | "sign.unknown_identity" | "sign.wrong_wallet" | "sign.no_eligible_key" | "sign.answered" | "sign.credits" | "sign.broadcast_failed" | "sign.outcome_unknown" | "sign.nothing_to_retry" | "sign.rejected";
+
+export type SignDone = { identity: string, keyId: number, transactionId: string, };
+
+export type SignField = { label: string, value: string, mono: boolean, };
+
+export type SignItem = { heading: string, fields: Array<SignField>, warning: string | null, };
+
+export type SignKeyInfo = { keyId: number, purpose: string, securityLevel: string, keyType: string, };
+
 export type SignRequest = { address: string, message: string, };
+
+/**
+ * Everything the approval sheet shows for a `dashpay://sign` request before
+ * the user decides, plus the exact `appSign` grant specification to request.
+ */
+export type SignSheet = { identity: string, username: string | null, transitionHash: string, signingKey: SignKeyInfo, appId: string | null, appOwner: string | null, returnsTo: string | null,
+/**
+ * UNIX seconds from `exp=`.
+ */
+expiresAtSecs: number,
+/**
+ * UNIX milliseconds: Platform's block time when read.
+ */
+blockTimeMs: number, kind: string, summary: string, summaryAmount: string | null, warnings: Array<SignWarning>, fields: Array<SignField>, items: Array<SignItem>, rawFieldsJson: string, descriptionComplete: boolean, userFeeIncrease: number, grant: GrantPurposeSpec, };
+
+/**
+ * High-visibility warning flags rendered on the `dashpay://sign` sheet.
+ */
+export type SignWarning = "masterKey" | "feeIncrease" | "movesFunds" | "partialDescription";
+
+/**
+ * Payload for `sign.wrong_wallet` (boxed inside [`ErrorData`] to keep [`AppError`] compact).
+ */
+export type SignWrongWalletData = { walletId: string, walletName: string, identity: string, username: string | null, };
 
 /**
  * The tallies of the signals besides funding (MG-02 D82), for Core's
@@ -5484,8 +5755,6 @@ export type TimedHistoryRows = { engineMicros: number, page: HistoryRows, };
 
 export type TipAddresses = { revision: string, core: string | null, platform: string | null, shielded: string | null, };
 
-export type TipBalance = { address: string, pending: boolean, spendable: string, quote: ShieldedSpendQuote | null, };
-
 export type TipBinding = { identity: string, username: string | null, };
 
 export type TipChange = { revision: string, kind: TipKindName, address: string | null, };
@@ -5506,7 +5775,7 @@ unreadable: TokenUnreadableName | null,
  * Proved, in the token's smallest unit; `null` when the token is
  * unreadable or Platform gave no proved answer.
  */
-balance: string | null, };
+balance: string | null, shieldedBalance: string | null, shieldedReserved: string, };
 
 export type TokenDirectionName = "received" | "sent";
 
@@ -5520,7 +5789,7 @@ export type TokenInfo = { tokenId: string, contractId: string, position: number,
 /**
  * The contract's English singular name; empty when it has none.
  */
-name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, source: TokenSourceName, };
+name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, hasShieldedPool: boolean, transferable: boolean, source: TokenSourceName, };
 
 export type TokenSourceName = "default" | "added";
 
@@ -5529,6 +5798,16 @@ export type TokenTransfer = { id: string, direction: TokenDirectionName,
  * The recipient of a send, the sender of a receipt.
  */
 counterparty: string, amount: string, createdAtMs: number | null, publicNote: string | null, };
+
+export type TokenTransferOutcome = {
+/**
+ * The proved transfer document id, empty when execution has not been proved.
+ */
+id: string, tokenId: string, amount: string, source: TokenTransferSource, recipient: string, state: TokenTransferState, };
+
+export type TokenTransferSource = "identity" | "shielded";
+
+export type TokenTransferState = "done" | "pending";
 
 /**
  * Why a listed token could not be read.
@@ -5580,11 +5859,12 @@ export type TopUpFromPlatformQuote = {
  */
 credits: string,
 /**
- * The fee estimate, taken from the first input.
+ * The fee estimate (dpp's minimum), taken from the first input.
  */
 feeCredits: string,
 /**
- * `credits` and what the first input keeps for the fee.
+ * `credits` and the most the fee can take (a bound on the fee
+ * Platform meters): the grant's cap, shown as "Total, up to".
  */
 debitCredits: string,
 /**
@@ -5619,6 +5899,8 @@ export type TopUpState = { "kind": "applied", creditsAdded: string | null, balan
 export type TransfersReport = { kind: LockKind, resumed: number, completed: number, stillPending: number, };
 
 export type TrezorAccount = { xpub: string, firstAddress: string, };
+
+export type TrezorPrompt = { "kind": "pin", promptId: string, } | { "kind": "passphrase", promptId: string, } | { "kind": "pairPassphrase", promptId: string, } | { "kind": "pairAddress", promptId: string, address: string, };
 
 /**
  * Why `abandon_transaction` or `resend_transaction` refused (QT-105).
@@ -5952,9 +6234,16 @@ bitrefillGiftCardsNetworks: Array<string>,
  */
 cardsrelayGiftCardsNetworks: Array<string>,
 /**
- * Networks on which the user enabled experimental WalletConnect.
+ * Networks on which the user enabled experimental WalletConnect
+ * (`mainnet`, `testnet`).
  */
 walletConnectNetworks: Array<string>,
+/**
+ * Per-network overrides for experimental and network-gated features:
+ * network dir name -> (feature key -> enabled). Absent entries follow
+ * the network's default.
+ */
+experimentalOverrides: { [key in string]: { [key in string]: boolean } },
 /**
  * Home's shortcut bar as each wallet's user arranged it: wallet id to
  * shortcut ids in order, at most 8. A wallet not listed shows the
@@ -6419,7 +6708,7 @@ dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
-loadOnStartup: boolean, watchOnly: boolean, };
+loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**
@@ -6433,7 +6722,7 @@ dpnsUsername: string | null,
 /**
  * No signing keys are available (the vault holds no seed for it).
  */
-watchOnly: boolean,
+watchOnly: boolean, trezor: boolean,
 /**
  * The vault holds the wallet's recovery phrase.
  */

@@ -4,7 +4,7 @@ import { errorMessage } from "../../api/backend";
 import type { Bip70Failure, CtxPaymentRequest, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { NotKept } from "../../app/KeptPage";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
@@ -15,6 +15,7 @@ import { requestSpec, useRequestDraft } from "../pay/PaymentRequestPay";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { confirmSheetVisible, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity } from "./ProviderIdentity";
+import { useShieldedFunding } from "./funding";
 import { OrderNextStep } from "./RedeemCard";
 
 type Order = { id: string; expiresAt: number; status: string; txid: string | null; paymentUnknown: boolean };
@@ -94,12 +95,16 @@ export function CtxRequestCheckout({
   });
   const request = opened.data?.kind === "ready" ? opened.data.request : null;
   const send = useCallback((id: string, d: number, p: number) => b.ctxGiftCardRequestBroadcast(order.id, id, d, p), [b, order.id]);
-  const draft = useRequestDraft(walletId, locked, request, send, t("giftCards.ctxName"));
+  const draft = useShieldedFunding(walletId, useRequestDraft(walletId, locked, request, send, t("giftCards.ctxName")), network, order.expiresAt);
   const sheets = usePaySheets(`ctxRequest:${network.dirName}:${walletId}:${order.id}`, walletId, draft, () => {
     setPaidHere(true);
     refresh();
   });
   const { phase, cancel, inFlight } = sheets;
+  const refused = phase.kind === "result" && phase.outcome.kind === "failed";
+  useEffect(() => {
+    if (refused) void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "account"] });
+  }, [refused, client, walletId]);
   const handledSent = useRef<string | null>(null);
   useEffect(() => {
     if (phase.kind !== "result" || !paymentSent(phase.outcome)) return;
@@ -137,7 +142,7 @@ export function CtxRequestCheckout({
         <div className="gift-checkout" data-testid="ctx-request-checkout">
           <div className="gift-quote">
             <p className="gift-quote-provider"><ProviderIdentity provider="ctx" context="paymentGoesTo" /></p>
-            <AmountText text={shown.full(quoted.duffs)} unitName={shown.name} />
+            <AmountText text={shown.exact(quoted.duffs)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.ctx.beforeFee")}</p>
             {openFailure && <p className="form-problem" role="alert" data-testid="ctx-request-failed">{openFailure}</p>}

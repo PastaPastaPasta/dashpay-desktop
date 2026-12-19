@@ -289,14 +289,16 @@ impl SyncTracker {
         if !changed && !filters_advanced {
             return false;
         }
+        let was_caught_up = caught_up(&self.readings);
+        let is_caught_up = caught_up(&new);
         let advanced = new
             .heights()
             .iter()
             .zip(self.readings.heights().iter())
             .any(|(n, o)| n > o);
         // A sync_status read can observe the stall before the next notice tick.
-        let was_stalled = self.last_progress.elapsed() >= STALL_AFTER;
-        if filters_advanced || advanced || caught_up(&new) {
+        let was_stalled = !was_caught_up && self.last_progress.elapsed() >= STALL_AFTER;
+        if was_caught_up || filters_advanced || advanced || is_caught_up {
             self.last_progress = Instant::now();
             self.stall_notified = false;
         }
@@ -896,5 +898,83 @@ mod tests {
 
         t.set_tip_time(101, Some(1_700_000_150));
         assert_eq!(t.snapshot().tip_time, Some(1_700_000_150));
+    }
+
+    fn filters(state: SyncState, committed: u32, target: u32) -> FiltersProgress {
+        let mut f = FiltersProgress::default();
+        f.update_target_height(target);
+        f.update_committed_height(committed);
+        f.set_state(state);
+        f
+    }
+
+    #[test]
+    fn leaving_caught_up_after_idle_resets_stall_clock() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 1000, 1000));
+        p.update_filter_headers(filter_headers(SyncState::Synced, 1000, 1000));
+        p.update_filters(filters(SyncState::Synced, 1000, 1000));
+        p.update_masternodes(masternodes(SyncState::Synced, 1000, 1000));
+        assert!(t.on_progress(&p));
+        assert!(t.caught_up());
+
+        t.last_progress = Instant::now() - STALL_AFTER;
+
+        p.update_filters(filters(SyncState::Syncing, 400, 1000));
+        assert!(t.on_progress(&p));
+        let s = t.snapshot();
+        assert!(!s.caught_up);
+        assert!(s.seconds_since_progress.unwrap() < STALL_AFTER.as_secs());
+        assert!(!t.check_stall());
+        assert_eq!(t.stalled_for(), None);
+
+        t.last_progress = Instant::now() - STALL_AFTER;
+        assert!(t.check_stall());
+        assert!(t.stalled_for().unwrap() >= STALL_AFTER.as_secs());
+    }
+
+    #[test]
+    fn target_bump_resets_clock_only_when_leaving_caught_up() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::WaitForEvents, 1000, 1000));
+        p.update_filter_headers(filter_headers(SyncState::WaitForEvents, 1000, 1000));
+        p.update_filters(filters(SyncState::WaitForEvents, 1000, 1000));
+        p.update_masternodes(masternodes(SyncState::WaitForEvents, 1000, 1000));
+        assert!(t.on_progress(&p));
+        assert!(t.caught_up());
+
+        t.last_progress = Instant::now() - STALL_AFTER;
+
+        p.update_filters(filters(SyncState::Syncing, 1000, 1002));
+        assert!(t.on_progress(&p));
+        assert!(!t.caught_up());
+        assert!(t.snapshot().seconds_since_progress.unwrap() < STALL_AFTER.as_secs());
+        assert!(!t.check_stall());
+
+        t.last_progress = Instant::now() - STALL_AFTER;
+        p.update_filters(filters(SyncState::Syncing, 1000, 1003));
+        assert!(t.on_progress(&p));
+        assert!(t.check_stall());
+    }
+
+    #[test]
+    fn verified_filters_while_caught_up_do_not_report_a_stall_clear() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 1000, 1000));
+        p.update_filter_headers(filter_headers(SyncState::Synced, 1000, 1000));
+        let mut f = filters(SyncState::Synced, 1000, 1000);
+        p.update_filters(f.clone());
+        p.update_masternodes(masternodes(SyncState::Synced, 1000, 1000));
+        assert!(t.on_progress(&p));
+        assert!(t.caught_up());
+
+        t.last_progress = Instant::now() - STALL_AFTER;
+        f.add_processed(1);
+        p.update_filters(f);
+        assert!(!t.on_progress(&p));
+        assert!(t.caught_up());
     }
 }

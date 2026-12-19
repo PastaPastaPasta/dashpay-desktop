@@ -335,6 +335,10 @@ export const masternodes = {
       ask: "Enter your passphrase to vote.",
       /** The ask, the chip and the votes: "1,500 Ð once · Passing about 400 net yes · needs 350". */
       summary: "{amount} {payments} · {chip} {votes}",
+      /** A phone's first header line, the ask: "1500.00 Ð × 3 payments". */
+      amountLine: "{amount} {payments}",
+      /** A phone's second header line, the standing: "Passing about 771 net yes · needs 357". */
+      standing: "{chip} {votes}",
       yourVote: "Your vote",
       with: "Vote with",
       weight: "Weight",
@@ -674,6 +678,44 @@ export const masternodes = {
       check: { matched: "matches", unchecked: "not checked", key_mismatch: "doesn't match" },
       line: "{role} · {check}",
     },
+    /** Import keys: many masternodes' keys at once, pasted or read from a file by the app itself. */
+    importKeys: {
+      menu: "Import keys",
+      title: "Import masternode keys",
+      intro: "Add the owner, voting or payout keys of many masternodes at once. Each masternode joins My masternodes.",
+      input: "Private keys, one per line",
+      inputHelp:
+        "Compressed WIF or 64 hex characters. If a key isn't found, add its masternode's ProTx hash after it: key:ProTx hash. Lines that start with # are skipped. Every wallet on this computer can use these keys. Backups don't include them: keep your own copy.",
+      "inputHelp@mobile":
+        "Compressed WIF or 64 hex characters. If a key isn't found, add its masternode's ProTx hash after it: key:ProTx hash. Lines that start with # are skipped. Every wallet on this device can use these keys. Backups don't include them: keep your own copy.",
+      file: "Choose a file",
+      /** Off: a line's ProTx hash is looked up only when it is a masternode the wallet already knows. */
+      unlisted: "Include masternodes that left the masternode list",
+      unlistedHelp: "Looks up the ProTx hash beside each WIF key on Platform. Tick this only if no line holds two keys. A line of two 64-hex values is never looked up this way.",
+      submit: "Import keys",
+      busy: "Checking each key…",
+      locked: "Unlock to import keys.",
+      empty: "Paste at least one private key.",
+      tooMany: "One import takes up to 500 keys. Import a longer list in parts.",
+      refused: "Couldn’t read keys from this file. It must be a text file of up to 500 keys, one per line.",
+      pasteRefused: "Couldn’t read these lines. Paste up to 500 keys, one per line.",
+      added: { one: "Keys added for {count} masternode.", other: "Keys added for {count} masternodes." },
+      already: { one: "{count} key was already added.", other: "{count} keys were already added." },
+      nothing: "No key was added.",
+      problems: "Not imported",
+      /** One line of the list that wasn't imported; `line` is its number in what was pasted. */
+      result: {
+        invalid: "Line {line}: not a private key for this network.",
+        not_found: "Line {line}: no masternode found for this key. Add its ProTx hash after the key.",
+        unknown_masternode: "Line {line}: no masternode found with this ProTx hash. For a masternode that left the masternode list, write the line as WIF key:ProTx hash and tick “Include masternodes that left the masternode list”.",
+        no_role: "Line {line}: not an active owner, voting or payout key of this masternode.",
+        unavailable: "Line {line}: couldn't check this key yet. Try again once the wallet has synced and Platform answers.",
+        key_exists: "Line {line}: another key is already added for this masternode. Remove it first.",
+        failed: "Line {line}: the key couldn't be saved. Try again.",
+      },
+      withdraw: "Withdraw rewards",
+      done: "Done",
+    },
     /** Stop tracking (MG-10 §1.2). */
     untrack: {
       menu: "Stop tracking",
@@ -742,6 +784,7 @@ export const masternodes = {
     continue: "Continue",
     register: "Register",
     registering: "Registering…",
+    tryAgain: "Try again",
     done: "Done",
     discardTitle: "Discard this registration?",
     discardText: "Nothing was sent.",
@@ -985,6 +1028,8 @@ export const masternodes = {
     empty: "No usernames are being voted on",
     emptyHelp: "A vote starts when a second identity asks for a name someone has asked for.",
     loading: "Reading the votes on usernames from Platform…",
+    loadingMore: "Loading more usernames…",
+    loadMoreFailed: "Could not load more usernames.",
     failed: "Couldn't read the votes on usernames",
     /** A later read failed: the tab keeps the last one it had. */
     stale: "These votes may be out of date.",
@@ -1737,6 +1782,8 @@ export const masternodes = {
     privateKey: "Private key",
     hidden: "Hidden",
     reveal: "Reveal…",
+    /** A phone's full-width Reveal: the step itself, without the window's "…". */
+    revealAction: "Reveal",
     revealShow: "Show private key",
     revealing: "Checking…",
     /** Under the private key before a reveal, per role. */
@@ -1767,6 +1814,83 @@ export const masternodes = {
     /** Above Reveal: the app can't keep every desktop's screen sharing out (Linux). */
     screenWarning: "Stop any screen sharing or recording, and make sure no one can see your screen.",
   },
+  /** Withdraw all: every evonode's Platform rewards this wallet holds a key for, in one go. */
+  withdrawAll: {
+    menu: "Withdraw all rewards",
+    title: "Withdraw all rewards",
+    loading: "Checking Platform for rewards… {done} of {total}",
+    none: "No evonode here has rewards this wallet can withdraw.",
+    noneHelp: "Add an evonode's owner or payout key to withdraw its rewards.",
+    to: "Send to",
+    toPayout: "Payout addresses",
+    "toPayout@mobile": "Payout",
+    toWallet: "This wallet",
+    toOther: "Another address",
+    "toOther@mobile": "Other",
+    address: "Dash address",
+    /** Evonodes whose only key here is the owner key: Platform pays their registered payout address. */
+    ownerFixed: {
+      one: "{count} evonode signs with its owner key. Platform pays its registered payout address instead of this destination.",
+      other: "{count} evonodes sign with their owner keys. Platform pays their registered payout addresses instead of this destination.",
+    },
+    /** Trailing status chip on an evonode whose registered payout address is known to be P2SH. */
+    p2shBadge: "Blocked",
+    p2shTitle: {
+      one: "Withdrawal blocked for {names}",
+      other: "Withdrawal blocked for {count} evonodes: {names}",
+    },
+    p2shMore: "{names} and {count} more",
+    p2shBlocked: {
+      one: "Its registered payout address is a P2SH address. Owner-key withdrawals always pay the registered payout address rather than a chosen withdrawal destination, and Platform can't pay a P2SH address with an owner key—it would send the rewards to a different, unspendable address. Your rewards are safe on Platform. Change its registered payout address to a regular Dash address first, then withdraw again.",
+      other: "Their registered payout addresses are P2SH addresses. Owner-key withdrawals always pay each evonode's registered payout address rather than a chosen withdrawal destination, and Platform can't pay a P2SH address with an owner key—it would send the rewards to different, unspendable addresses. Your rewards are safe on Platform. Change each registered payout address to a regular Dash address first, then withdraw again.",
+    },
+    /** After an evonode's address in the list: the key that signs. */
+    ownerKey: "owner key",
+    /** Under the review when an owner key signs: Platform, not the wallet, picks where it pays. */
+    ownerWarning: "The wallet checks each registered payout address again before signing. A later change to a registered payout can still redirect that payment before Platform processes it.",
+    /** Why an evonode with a key here is left out of this withdrawal. */
+    skip: {
+      below_minimum: "Not enough rewards yet",
+      open: "An earlier withdrawal is still being checked",
+      refused: "Its last withdrawal was refused. Open its Withdraw rewards to try again.",
+      checking: "Waiting for a verified payout address",
+      p2sh: "Owner key · registered payout address is P2SH",
+      unverified: "Can't check this evonode yet",
+      failed: "Couldn't read Platform",
+    },
+    select: "Withdraw from {name}",
+    total: "Total",
+    count: { one: "{count} evonode", other: "{count} evonodes" },
+    expected: "Expected after Core fees",
+    fee: "Platform fee reserves",
+    review: "Review",
+    edit: "Back",
+    confirm: "Withdraw all",
+    /** The review's summary above the PIN pad. */
+    action: "Withdraw {amount}",
+    tail: { one: "from {count} evonode", other: "from {count} evonodes" },
+    reviewTitle: "Review withdrawals",
+    changed: "Some details changed. Review the withdrawals again.",
+    sending: "Withdrawing… {done} of {total}",
+    stop: "Stop",
+    stopping: "Stopping…",
+    /** One evonode's result once the run reached it. */
+    row: {
+      waiting: "Waiting",
+      sending: "Sending…",
+      sent: "Sent. Checking the result…",
+      done: "Accepted by Platform",
+      refused: "Platform refused it",
+      changed: "Not sent: its details changed",
+      expired: "Not sent: the confirmation timed out",
+      stopped: "Not sent",
+    },
+    summary: { one: "{sent} of {count} withdrawal sent.", other: "{sent} of {count} withdrawals sent." },
+    timing: "Platform pays each withdrawal out in turn. Its daily limit can delay some by hours. Each evonode's Withdraw rewards shows its progress.",
+    again: "Continue with the rest",
+    done: "Done",
+    importKeys: "Import keys",
+  },
   withdraw: {
     title: "Withdraw rewards",
     review: "Review withdrawal",
@@ -1789,7 +1913,6 @@ export const masternodes = {
     invalid: "Enter a valid Dash address for this network.",
     amountLabel: "Withdrawal amount",
     fee: "Platform fee reserve",
-    acknowledged: "You confirmed this address isn’t P2SH. The wallet couldn’t verify its type.",
     passphrase: "Enter your passphrase to withdraw rewards.",
     expected: "Expected after the Core fee",
     signedWith: "Signing key",
@@ -1844,16 +1967,10 @@ export const masternodes = {
     /** The withdrawal refused over that change: first, wait for it. */
     payoutUnconfirmedWait:
       "This evonode's payout is changing. Withdraw once the change confirms, so rewards go to the new address.",
-    /** The owner key's destination while the evonode's payout is a P2SH address. */
+    /** The owner key's destination while the evonode's payout is known to be a P2SH address. */
+    ownerPayoutP2shTitle: "Withdrawal blocked: P2SH payout address",
     ownerPayoutP2sh:
-      "The owner key can't withdraw to this P2SH payout address: the rewards would be lost. Change the payout to a regular address first.",
-    /** Under the owner key's fixed destination when the wallets' history doesn't show the evonode's
-     * current payout (registered elsewhere, or changed elsewhere since), so the wallet can't see
-     * whether it is P2SH (Platform issue 5840). */
-    ownerPayoutUnknown:
-      "Can't check this evonode's payout address. If it's a P2SH address, don't withdraw with the owner key: the rewards would be lost.",
-    /** The checkbox under that note; the owner-key withdrawal goes only once it is ticked. */
-    ownerPayoutUnknownConfirm: "I checked that this evonode's payout address isn't a P2SH address",
+      "This evonode's registered payout address is a P2SH address. Owner-key withdrawals always pay the registered payout address, and Platform can't pay a P2SH address with an owner key—it would send the rewards to a different, unspendable address. Your rewards are safe on Platform. Change the registered payout address to a regular Dash address first, then withdraw again.",
     /** Then when abandoning it is safe, and when it is not. */
     payoutUnconfirmedAbandon:
       "If the change will never confirm, abandon it in History and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.",

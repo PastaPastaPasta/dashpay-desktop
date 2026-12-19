@@ -1,4 +1,4 @@
-// Settings ▸ General ▸ Local currency (MP-01, rates-engine §1–2): the one switch, the currency
+// Settings ▸ General ▸ Local currency, on a phone Settings ▸ Local currency (MP-01, rates-engine §1–2): the one switch, the currency
 // picker (CTX's local currencies with their names and prices) and the price status when it
 // matters (prices update by themselves). Prices are on by default (fiat/consent.tsx); where they
 // come from is behind the switch's ⓘ.
@@ -63,7 +63,7 @@ export function LocalCurrencyCard() {
         </InfoTip>
       </SwitchRow>
       {on && (
-        <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} icon="flag" tone="blue" testId="settings-currency-fold">
+        <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} icon="currency" tone="blue" testId="settings-currency-fold">
           {(close) => (
             <CurrencyPicker
               rows={currencies.data ?? []}

@@ -4,10 +4,12 @@
 // React state or the DOM, and are handed over once, when the last one is entered.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { device } from "../app/device";
 import { FEW_PIN_TRIES, PIN_LENGTH, triesLeftText, wrongPinText } from "../app/pin";
 import { useT, type Translate } from "../i18n";
 import { monotonicMs } from "../app/monotonic";
+import { untilGiveWay } from "./sheetExit";
 
 /** `false`: the PIN was wrong (the dots shake). */
 export type PinSubmit = (pin: string) => boolean | void | Promise<boolean | void>;
@@ -21,6 +23,16 @@ export interface PinEntry {
   refused: boolean;
   /** Refused and no key pressed since: the dots leave the saying to the status line. */
   quiet: boolean;
+  /** Dots drawn filled from the sixth digit while the entry is checked and, if it is refused, while it
+   * shakes; none once it is accepted. A count only, never the digits: those go at the sixth digit, and
+   * `count` goes where it always has, even while the dots stay drawn. The next key, `reset`, the shake's
+   * end or leaving the app drops it; a refusal whose dots were dropped while checked shakes them empty. */
+  kept: number;
+  /** A refusal's shake is running: from the refusal (none under reduced motion) to the shake's end, so a
+   * pad drawn again later (a sheet's next step) does not shake for a refusal it did not see. */
+  shaking: boolean;
+  /** The dots' shake has ended: the kept dots go. */
+  settle(): void;
   busy: boolean;
   /** The drawn pad, when `PinPadView` draws it: a covered pad takes no key. */
   root: { current: HTMLDivElement | null };
@@ -42,6 +54,59 @@ export function padCovered(pad: HTMLElement | null): boolean {
   return open[open.length - 1] !== own;
 }
 
+const CLIP_OVERFLOW = /auto|scroll|hidden|clip/;
+
+/** The visible box of `el` clipped to the viewport and every scrollable or clipping ancestor. */
+export function visibleClip(el: HTMLElement): { top: number; bottom: number; left: number; right: number; width: number; height: number } {
+  const win = el.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
+  const vv = win?.visualViewport;
+  let top = vv?.offsetTop ?? 0;
+  let left = vv?.offsetLeft ?? 0;
+  let right = left + (vv?.width ?? win?.innerWidth ?? 0);
+  let bottom = top + (vv?.height ?? win?.innerHeight ?? 0);
+  for (let p = el.parentElement; p && p !== el.ownerDocument?.documentElement; p = p.parentElement) {
+    const s = win?.getComputedStyle?.(p);
+    if (!s) continue;
+    const clipX = CLIP_OVERFLOW.test(s.overflowX);
+    const clipY = CLIP_OVERFLOW.test(s.overflowY);
+    if (!clipX && !clipY) continue;
+    const r = p.getBoundingClientRect();
+    if (clipX) {
+      left = Math.max(left, r.left);
+      right = Math.min(right, r.right);
+    }
+    if (clipY) {
+      top = Math.max(top, r.top);
+      bottom = Math.min(bottom, r.bottom);
+    }
+  }
+  return { top, bottom, left, right, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+}
+
+/** Whether `el` is meaningfully visible on screen (not scrolled past the viewport or a scroll container). */
+export function elementOnScreen(el: HTMLElement | null): boolean {
+  if (!el || el.getClientRects().length === 0) return false;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return false;
+  const clip = visibleClip(el);
+  const visW = Math.min(r.right, clip.right) - Math.max(r.left, clip.left);
+  const visH = Math.min(r.bottom, clip.bottom) - Math.max(r.top, clip.top);
+  if (visW <= 0 || visH <= 0) return false;
+  const needH = Math.min(r.height * 0.5, clip.height * 0.5, 44);
+  const needW = Math.min(r.width * 0.5, clip.width * 0.5, 44);
+  return visH >= needH && visW >= needW;
+}
+
+/** Whether `pad` (its dots and keys, when present) is visible on screen so hardware-keyboard digits never authorise blind. */
+export function padOnScreen(pad: HTMLElement | null): boolean {
+  if (!elementOnScreen(pad)) return false;
+  const dots = pad?.querySelector?.<HTMLElement>(".pin-dots-wrap");
+  if (dots && !elementOnScreen(dots)) return false;
+  const keys = pad?.querySelector?.<HTMLElement>(".pin-keys");
+  if (keys && !elementOnScreen(keys)) return false;
+  return true;
+}
+
 /** The entry behind a pad: `active` takes a hardware keyboard's digits (one pad at a time). */
 export function usePinEntry({
   onComplete,
@@ -50,6 +115,7 @@ export function usePinEntry({
   hold = false,
   onClear,
   onInput,
+  beforeKey,
 }: {
   onComplete: PinSubmit;
   disabled?: boolean;
@@ -60,12 +126,16 @@ export function usePinEntry({
   onClear?: () => void;
   /** A digit or Delete the pad took. */
   onInput?: () => void;
+  /** Called before a hardware-keyboard digit is accepted; return `false` to reject it (e.g. after scrolling required context into view). */
+  beforeKey?: (pad: HTMLDivElement) => boolean;
 }): PinEntry {
   const digits = useRef("");
   const [count, setCount] = useState(0);
   const [shake, setShake] = useState(0);
   const [refused, setRefused] = useState(false);
   const [quiet, setQuiet] = useState(false);
+  const [kept, setKept] = useState(0);
+  const [shaking, setShaking] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -81,6 +151,8 @@ export function usePinEntry({
   cleared.current = onClear;
   const input = useRef(onInput);
   input.current = onInput;
+  const guardKey = useRef(beforeKey);
+  guardKey.current = beforeKey;
   const held = useRef(false);
   const root = useRef<HTMLDivElement | null>(null);
   const blocked = disabled || busy;
@@ -89,6 +161,7 @@ export function usePinEntry({
     digits.current = "";
     held.current = false;
     setCount(0);
+    setKept(0);
     setRefused(false);
     setQuiet(false);
   }, []);
@@ -98,9 +171,19 @@ export function usePinEntry({
     held.current = false;
     setCount(0);
     setShake((n) => n + 1);
+    // The refused entry's dots, still drawn from its check, stay drawn while they shake, then go; with
+    // no shake they go at once.
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setShaking(!still);
+    setKept((drawn) => (still || !drawn ? 0 : PIN_LENGTH));
     setRefused(true);
     setQuiet(true);
     device.haptic("error");
+  }, []);
+
+  const settle = useCallback(() => {
+    setKept(0);
+    setShaking(false);
   }, []);
 
   const press = useCallback(
@@ -108,6 +191,8 @@ export function usePinEntry({
       if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
       input.current?.();
       setQuiet(false);
+      // A key during the shake starts the new entry: its own dot only, in this frame.
+      setKept(0);
       digits.current += digit;
       device.haptic("selection");
       if (digits.current.length < PIN_LENGTH) return setCount(digits.current.length);
@@ -120,6 +205,9 @@ export function usePinEntry({
         void complete.current(pin);
         return;
       }
+      // Six dots stay drawn while it is checked, even where the check disables the pad (which empties
+      // `count`): a refusal shakes them, an acceptance drops them with `count`.
+      setKept(PIN_LENGTH);
       setBusy(true);
       void Promise.resolve(complete.current(pin))
         .catch(() => false)
@@ -128,6 +216,7 @@ export function usePinEntry({
           setBusy(false);
           setCount(0);
           if (ok === false) refuse();
+          else setKept(0);
         });
     },
     [blocked, hold, refuse],
@@ -153,15 +242,40 @@ export function usePinEntry({
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
-      if (padCovered(root.current)) return;
-      if (/^\d$/.test(e.key)) press(e.key);
-      else if (e.key === "Backspace") remove();
-      else return;
+      // Only a pad that is drawn, on top, and on screen takes keys: with none drawn, under a sheet
+      // or inert, or scrolled out of view, a digit must not enter a PIN blind (#2486).
+      const pad = root.current;
+      if (!pad || pad.getClientRects().length === 0 || padCovered(pad)) return;
+      if (/^\d$/.test(e.key)) {
+        if (guardKey.current && !guardKey.current(pad)) {
+          e.preventDefault();
+          return;
+        }
+        if (!padOnScreen(pad)) {
+          pad.scrollIntoView?.({ block: "nearest" });
+          e.preventDefault();
+          return;
+        }
+        press(e.key);
+      } else if (e.key === "Backspace") {
+        if (!padOnScreen(pad)) return;
+        remove();
+      } else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active, blocked, press, remove]);
+
+  // Each refusal's shake (360 ms) ends by 400 ms even if its end never comes (a starved frame).
+  useEffect(() => {
+    if (!shaking) return;
+    const timer = window.setTimeout(settle, 400);
+    return () => window.clearTimeout(timer);
+  }, [shaking, shake, settle]);
+
+  // The kept dots go at once when the app is left, the wallet locks or a sheet opens over the pad (`giveWay`).
+  useEffect(() => (kept ? untilGiveWay(() => setKept(0)) : undefined), [kept]);
 
   // A wait or a lockout clears what was typed (a held PIN stays: the caller is about to use it).
   useEffect(() => {
@@ -170,18 +284,30 @@ export function usePinEntry({
     setCount(0);
   }, [disabled]);
 
-  return { count, shake, refused, quiet, busy, root, press, remove, refuse, reset };
+  return { count, shake, refused, quiet, kept, shaking, busy, root, press, remove, refuse, reset, settle };
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. Right after a refusal
  * the status line under them says it, so they say nothing until a key is pressed. */
-export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "quiet">; testId: string }) {
+export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "quiet" | "kept" | "shaking" | "settle">; testId: string }) {
   const t = useT();
+  // A refused entry's dots shake filled, then go (`kept`); `data-count` is always what is entered.
+  const drawn = entry.kept || entry.count;
   return (
     <div className="pin-dots-wrap">
-      <div key={entry.shake} className={`pin-dots${entry.shake > 0 ? " is-shaking" : ""}`} data-testid={`${testId}-dots`} data-count={entry.count} aria-hidden="true">
+      <div
+        key={entry.shake}
+        className={`pin-dots${entry.shaking ? " is-shaking" : ""}`}
+        data-testid={`${testId}-dots`}
+        data-count={entry.count}
+        aria-hidden="true"
+        onAnimationEnd={(e) => {
+          // In this frame: one more painted frame would show the full row at rest.
+          if (e.target === e.currentTarget) flushSync(entry.settle);
+        }}
+      >
         {Array.from({ length: PIN_LENGTH }, (_, i) => (
-          <span key={i} className={`pin-dot${i < entry.count ? " is-filled" : ""}`} />
+          <span key={i} className={`pin-dot${i < drawn ? " is-filled" : ""}`} />
         ))}
       </div>
       <span className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
@@ -208,7 +334,7 @@ export function PinKeys({ entry, disabled = false, biometric, testId }: { entry:
     </button>
   );
   return (
-    <div className="pin-keys" data-os={device.info.os === "ios" ? "ios" : "android"} data-testid={`${testId}-keys`} role="group" aria-label={t("components.pin.pad")}>
+    <div ref={entry.root} className="pin-keys" data-os={device.info.os === "ios" ? "ios" : "android"} data-testid={`${testId}-keys`} role="group" aria-label={t("components.pin.pad")}>
       {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key)}
       {biometric ? (
         <button
@@ -295,7 +421,7 @@ export function PinPadView({
     <div ref={entry.root} className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
       <PinDots entry={entry} testId={testId} />
-      <PinStatus testId={`${testId}-status`} status={status} attemptsLeft={attemptsLeft} waitSecs={waitSecs} wrong={verifying && entry.refused} />
+      <PinStatus testId={`${testId}-status`} status={status} attemptsLeft={attemptsLeft} waitSecs={waitSecs} wrong={verifying && entry.refused} refusal={entry.shake} />
       <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
     </div>
   );
@@ -351,10 +477,10 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
   );
 }
 
-/** The line under the dots, where the eye is after the dots shake, always one line: "Wrong PIN · 7
- * tries left" (the refusal's own line, else from the phone's `attemptsLeft`, so the count is there
- * before the next attempt too), the last few saying what the last try does, another refusal, or a
- * wait ("Try again in 5:59 · 6 tries left", the count in its short form). The wait
+/** The line under the dots, where the eye is after the dots shake, always one line: "Wrong PIN"
+ * (the refusal's own line, else from the phone's `attemptsLeft`), the last three saying what the
+ * last try does instead (before the next attempt too), another refusal, or a wait ("Try again in
+ * 5:59 · 6 tries left", the count in its short form). The wait
  * is a timer a screen reader does not read out each second: the same words are said when it starts
  * and again at coarse steps (each minute; each ten minutes above an hour). Its height is kept. */
 export function PinStatus({
@@ -363,12 +489,16 @@ export function PinStatus({
   attemptsLeft,
   waitSecs,
   wrong = false,
+  refusal = 0,
 }: {
   testId: string;
   status?: string | null;
   attemptsLeft?: number | null;
   waitSecs?: number | null;
   wrong?: boolean;
+  /** The pad's count of refusals (`PinEntry.shake`): each one is a new alert, so a screen reader says
+   * it again even when the words are the same as the last. */
+  refusal?: number;
 }) {
   const t = useT();
   // Before a try, only the last few are said (what the last one does); a wrong one says the count.
@@ -382,8 +512,8 @@ export function PinStatus({
     const step = waitSecs >= 3600 ? Math.floor(waitSecs / 600) : Math.floor(waitSecs / 60);
     if (said.current?.step !== step) said.current = { step, text: shown };
   }
-  // A wrong PIN says so with the count (the refusal's own line when it gave one); the last few say
-  // what the last try does instead.
+  // A wrong PIN says so (the refusal's own line when it gave one); the last three say what the last
+  // try does instead.
   const line = wrong ? (given ?? (attemptsLeft != null ? wrongPinText(t, attemptsLeft) : t("components.pin.wrong"))) : status;
   return (
     <>
@@ -394,7 +524,7 @@ export function PinStatus({
           {shown}
         </p>
       ) : (
-        <p className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined}>
+        <p key={refusal} className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined}>
           {line}
         </p>
       )}

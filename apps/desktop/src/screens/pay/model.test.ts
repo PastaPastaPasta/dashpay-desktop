@@ -10,12 +10,18 @@ import {
   coinSource,
   confirmActions,
   contactConfirmActions,
+  fundedPromise,
   contactDataText,
   contactsUpdatingNotice,
   estimateRefusal,
   failureText,
+  firstBroadcastNotSent,
+  NOT_SENT_KEY,
+  notSentOutcome,
+  contactPrepareNotSent,
   paysWithUnmixed,
   pendingRefusal,
+  pendingRefusalLine,
   PAY_CHECKING,
   PAY_INCOMPLETE,
   PAY_INCOMPLETE_CONTACT,
@@ -39,6 +45,9 @@ import {
   receivedAmounts,
   withSubtractFee,
 } from "./model";
+import { t } from "../../i18n";
+import { productName } from "../../i18n/deviceCopy";
+import { en } from "../../i18n/en";
 
 const err = (code: AppError["code"], data: AppError["data"] = null): AppError => ({ code, message: code, data });
 const lock = (over: Partial<LockStatus> = {}): LockStatus => ({
@@ -143,7 +152,7 @@ describe("the engine's refusals", () => {
     const finishingBeside = "Coins still being mixed can be spent that way once mixing finishes.";
     expect(sendErrorText(over, "test", "DASH")?.text).toBe(plain);
     expect(sendErrorText(over, "test", "DASH", none)?.text).toBe(plain);
-    expect(sendErrorText(over, "test", "DASH", { ...none, mixed: true })).toEqual({ text: `${base} ${where}`, field: "amount" });
+    expect(sendErrorText(over, "test", "DASH", { ...none, mixed: true })).toMatchObject({ text: `${base} ${where}`, field: "amount" });
     expect(sendErrorText(over, "test", "DASH", { ...none, mixed: true, mixing: true })?.text).toBe(`${base} ${where} ${finishingBeside}`);
     expect(sendErrorText(over, "test", "DASH", { ...none, mixing: true })?.text).toBe(`${base} ${finishingAlone}`);
     expect(sendErrorText(over, "test", "DASH", { ...none, stalled: true })?.text).toBe(`${base} ${stalledAlone}`);
@@ -198,18 +207,68 @@ describe("the engine's refusals", () => {
     expect(broadcastFailure(err("send.broadcast_unknown"), "test", held, true)).toMatchObject({ kind: "unknown", retry: true, ...held });
     expect(broadcastFailure(err("send.broadcast_rejected", { kind: "reason", reason: "bad-txns" }), "test", held, true)).toEqual({
       kind: "failed",
-      text: "The network rejected the transaction: bad-txns. The payment was not sent.",
+      text: "The Dash network refused this payment. You can change it and send again.",
+      error: "send.broadcast_rejected: bad-txns",
     });
     for (const code of ["send.no_peers", "send.prepared_tx_spent", "send.cancelled", "app.unknown_handle"] as const)
       expect(broadcastFailure(err(code), "test", held, true).kind).toBe("failed");
     // Its record not written: refused before the hand-off, and a retry would be refused too.
     expect(broadcastFailure(err("storage"), "test", held, true)).toEqual({
       kind: "failed",
-      text: "The payment could not be recorded in this wallet.",
+      text: "This wallet could not record the payment. Try again.",
+      error: "storage",
     });
     expect(broadcastFailure(err("storage"), "test", held, false)).toMatchObject({ kind: "unknown", retry: true });
     // A code the renderer does not know may come after the bytes left: unknown, never abandoned.
     expect(broadcastFailure(err("internal"), "test", held, true)).toMatchObject({ kind: "unknown", retry: true });
+  });
+
+  it("B-29: every code a payment is not sent with reads one sentence that never repeats the title, its code under Details", () => {
+    const held = { txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 5, fee: 1 };
+    const title = t("pay.result.title.failed");
+    const general = t("pay.result.notSent.general");
+    const repeats = /not sent|nothing was sent/i;
+    const notSent = Object.keys(NOT_SENT_KEY) as AppError["code"][];
+    // Every code the first broadcast classes as not sent has its own sentence.
+    for (const code of ["send.held_until_restart", "app.unknown_handle", "send.no_peers", "send.broadcast_rejected", "send.prepared_tx_spent", "send.cancelled", "storage", "contact.payment_locked"] as const) {
+      expect(firstBroadcastNotSent(err(code), true), code).toBe(true);
+      expect(notSent, code).toContain(code);
+    }
+    for (const code of notSent) {
+      const outcome = notSentOutcome(err(code));
+      expect(outcome.text, code).not.toBe(general);
+      expect(outcome.text, code).not.toMatch(repeats);
+      expect(outcome.text, code).not.toContain(title);
+      expect(outcome.text, code).toMatch(/^[A-Z].*\.$/);
+      expect(outcome.error, code).toBe(code);
+      if (firstBroadcastNotSent(err(code), true)) expect(broadcastFailure(err(code), "test", held, true, "DASH", true), code).toEqual({ kind: "failed", text: outcome.text, error: code });
+    }
+    // Another code reads the general sentence; the node's reason goes with its code; a non-error has no code.
+    expect(notSentOutcome(err("invalid_argument"))).toEqual({ kind: "failed", text: general, error: "invalid_argument" });
+    expect(notSentOutcome(err("send.broadcast_rejected", { kind: "reason", reason: "min relay fee not met" })).error).toBe("send.broadcast_rejected: min relay fee not met");
+    expect(notSentOutcome(new Error("x"))).toEqual({ kind: "failed", text: general });
+    // A contact payment's prepare that failed with no words of its own: no money was sent; a code with its
+    // own sentence keeps it (an earlier payment to the contact may have gone), and a broadcast never reads so.
+    const contactSaid = (e: AppError) => () => (failureText(e, "test", "DASH", true) === e.message ? null : failureText(e, "test", "DASH", true));
+    expect(notSentOutcome(err("internal"), contactSaid(err("internal")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
+    expect(notSentOutcome(err("invalid_argument"), contactSaid(err("invalid_argument")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
+    expect(notSentOutcome(err("contact.payment_locked"), contactSaid(err("contact.payment_locked")), contactPrepareNotSent()).text).toBe(
+      "Another payment to this contact may have been sent. Try again once it's settled.",
+    );
+    expect(broadcastFailure(err("send.broadcast_unknown"), "test", held, true, "DASH", true)).toMatchObject({ kind: "unknown", text: "The payment may have been sent: the network did not answer in time." });
+    // An internal error never headlines its engine message, even where the caller has words for others.
+    const internal = { ...err("internal"), message: "internal error: Invalid identity data: No DashpayExternalAccount found for contact abc" };
+    expect(notSentOutcome(internal, () => failureText(internal, "test", "DASH", true))).toEqual({ kind: "failed", text: general, error: `internal: ${internal.message}` });
+    // A refusal with no sentence of its own keeps its own words when the caller has them (a gift card's or a swap's).
+    const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
+    expect(notSentOutcome(started, () => failureText(started, "test"))).toEqual({ kind: "failed", text: started.message, error: "invalid_argument" });
+    expect(notSentOutcome(err("uri.payment_request_expired"), () => "unused").text).toBe("This payment request has expired.");
+    // A phone names the app as it is called there.
+    expect(productName(notSentOutcome(err("send.held_until_restart")).text, "en", true)).toBe(
+      "Its coins stay reserved until you restart DashPay. Then abandon it in Activity to get them back.",
+    );
+    // The review's line keeps its own words.
+    expect(failureText(err("send.no_peers"), "test")).toBe("No connection to the Dash network. The payment was not sent.");
   });
 
   it("reports a payment not sent even when its abandon is refused", async () => {
@@ -232,7 +291,8 @@ describe("the engine's refusals", () => {
     const text =
       "Not sent, but its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.";
     expect(sendErrorText(err("send.held_until_restart"), "test")).toEqual({ text, field: null });
-    for (const first of [true, false]) expect(broadcastFailure(err("send.held_until_restart"), "test", held, first)).toEqual({ kind: "failed", text });
+    const result = "Its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.";
+    for (const first of [true, false]) expect(broadcastFailure(err("send.held_until_restart"), "test", held, first)).toEqual({ kind: "failed", text: result, error: "send.held_until_restart" });
   });
 
   it("never turns an unknown payment into not sent on a retry", () => {
@@ -241,6 +301,45 @@ describe("the engine's refusals", () => {
     expect(broadcastFailure(err("send.broadcast_rejected"), "test", held, false)).toMatchObject({ kind: "unknown", retry: true });
     // The handle went with the draft (a lock closed it): still unknown, nothing to retry.
     expect(broadcastFailure(err("app.unknown_handle"), "test", held, false)).toMatchObject({ kind: "unknown", retry: false });
+  });
+});
+
+describe("a phone's amount line for each refusal of the amount (funds ruling)", () => {
+  const none = { mixed: false, mixing: false, stalled: false };
+  const lineOf = (e: unknown, mix?: typeof none) => sendErrorText(e, "test", "DASH", mix)?.line;
+  it("says each refusal in one short line, true by itself", () => {
+    // The engine also refuses an amount past the money supply: never "more than 0" for its code.
+    expect(lineOf(err("send.invalid_amount"))).toEqual({ line: "Not a valid amount" });
+    expect(lineOf(err("send.dust_amount"))).toEqual({ line: "Too small to send" });
+    expect(lineOf(err("send.amount_too_small_after_fee"))).toEqual({ line: "Too small to cover the fee" });
+    expect(lineOf(err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 1 }))).toEqual({ line: "More than you can send" });
+    expect(lineOf(err("send.amount_with_fee_exceeds_balance"))).toEqual({ line: "Not enough left for the fee" });
+    // The fee that refuses the amount is said on the line, as the window's sentence says it (funds review).
+    expect(lineOf(err("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 374, available: 1 }))).toEqual({ line: "Not enough left for the 0.00000374 tDASH fee" });
+    expect(sendErrorText(err("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 192, available: 100_000_000 }), "test", "mDASH")?.line).toEqual({ line: "Not enough left for the 0.00192 mtDASH fee" });
+    expect(lineOf(err("send.insufficient_mixed_funds", { kind: "duffs", needed: null, available: 65_276_809 }))).toEqual({ line: "Only 0.65276809 tDASH mixed" });
+  });
+
+  it("keeps a normal payment's figure on the line and its hints for under Options", () => {
+    const over = err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 65_276_809 });
+    const where = "To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
+    const beside = "Coins still being mixed can be spent that way once mixing finishes.";
+    const alone = "Coins still mixing can't be sent yet. Once mixed, send them with Fully mixed funds only.";
+    expect(lineOf(over, { ...none, mixed: true })).toEqual({ line: "At most 0.65276809 tDASH", hint: where });
+    expect(lineOf(over, { ...none, mixing: true })).toEqual({ line: "At most 0.65276809 tDASH", hint: alone });
+    expect(lineOf(over, { ...none, mixed: true, mixing: true })).toEqual({ line: "At most 0.65276809 tDASH", hint: `${where} ${beside}` });
+  });
+
+  it("says funds still pending with their figure, and when to try again", () => {
+    const over = err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 100 });
+    const format = (d: number) => `${d / 1e8} tDASH`;
+    expect(pendingRefusalLine(over, 150, 20_000_000, undefined, format)).toEqual({ line: "0.2 tDASH pending", hint: "Try again in a few minutes." });
+    expect(pendingRefusalLine(over, 150, 0, undefined, format)).toBeNull();
+  });
+
+  it("uses none of the words a phone's refusal must not", () => {
+    const lines = Object.values(en.pay.amountLine);
+    for (const line of lines) expect(line, line).not.toMatch(/costs|confirming|dust threshold|CoinJoin|Denominations/i);
   });
 });
 
@@ -356,6 +455,49 @@ describe("the payment policy (E0-13 D11, U-03 D3)", () => {
   });
 });
 
+describe("a payment another balance funded first", () => {
+  // The review: 50,000,000 with a fee of 226, the move's 275,191 and the 2,000 moved for the fee.
+  const shown = confirmedOf(recipient, { ...estimate, fee: 226 + 275_191 + 2_000, change: null, sizeBytes: 0 }, { kind: "auto" });
+  const fresh = { ...estimate, fee: 374, sizeBytes: 374, inputCount: 2, change: 1_852 };
+
+  it("is signed against the Dash wallet's own estimate of the reviewed payment", () => {
+    const kept = fundedPromise(shown, fresh, 275_191)!;
+    expect(kept.estimate).toEqual(fresh);
+    expect(kept.total).toBe(50_000_374);
+    expect([kept.recipient, kept.changeAddress, kept.more]).toEqual([shown.recipient, shown.changeAddress, shown.more]);
+    const input = summary().inputs[0];
+    const signed = summary({
+      fee: 374,
+      sizeBytes: 374,
+      inputs: [input, { ...input, outpoint: { ...input.outpoint, vout: 1 } }],
+      outputs: [summary().outputs[0], { ...summary().outputs[1], amount: 1_852 }],
+      totalDebit: 50_000_374,
+    });
+    expect(keepsPromise(kept, signed)).toBe(true);
+    // The review's own figures are no longer the promise: its fee held the move's cost.
+    expect(keepsPromise(shown, signed)).toBe(false);
+    expect(keepsPromise(kept, { ...signed, spendsFullyMixed: true })).toBe(false);
+  });
+
+  it("is not the reviewed payment with another amount, or a fee above the review's less the move's cost", () => {
+    expect(fundedPromise(shown, { ...fresh, totalSent: 50_000_001 }, 275_191)).toBeNull();
+    expect(fundedPromise(shown, { ...fresh, fee: 2_226 }, 275_191)).not.toBeNull();
+    // The move's cost is Shielded's to pay: the payment's fee may not take its place.
+    expect(fundedPromise(shown, { ...fresh, fee: 2_227 }, 275_191)).toBeNull();
+    expect(fundedPromise(shown, { ...fresh, fee: 277_417 }, 275_191)).toBeNull();
+  });
+
+  it("spends no fully mixed coin and waits for no incoming payment the review did not name", () => {
+    expect(fundedPromise(shown, { ...fresh, spendsFullyMixed: true }, 275_191)).toBeNull();
+    expect(fundedPromise(shown, { ...fresh, waitsForIncoming: true }, 275_191)).toBeNull();
+    const said = confirmedOf(recipient, { ...shown.estimate, spendsFullyMixed: true }, { kind: "auto" });
+    // The review's word stays the promise: a signed plan is judged against it, whatever the fresh estimate said.
+    expect(fundedPromise(said, fresh, 275_191)!.estimate.spendsFullyMixed).toBe(true);
+    expect(fundedPromise(said, { ...fresh, spendsFullyMixed: true }, 275_191)!.estimate.spendsFullyMixed).toBe(true);
+    expect(fundedPromise(shown, fresh, 275_191)!.estimate.spendsFullyMixed).toBe(false);
+  });
+});
+
 describe("the confirm sheet's promise (U-03 D2)", () => {
   it("is broken by a signed plan that waits for an incoming payment or spends fully mixed coins the review did not name", () => {
     expect(keepsPromise(confirmed, summary())).toBe(true);
@@ -456,6 +598,7 @@ describe("Create Unsigned keeps the sheet's promise (U-05 D37)", () => {
     status: "needsSignatures",
     signability: "canSign",
     externalSent: 50_000_000,
+    finalizedTxid: null,
     unsignedTxid: "cd".repeat(32),
     ...over,
   });
@@ -711,6 +854,7 @@ describe("a payment to several recipients (QT-052)", () => {
       status: "needsSignatures",
       signability: "canSign",
       externalSent: 74_999_700,
+      finalizedTxid: null,
       unsignedTxid: "cd".repeat(32),
     });
     const ok = outputs.map(({ address, amount, isMine }) => ({ address, amount, isMine }));
@@ -728,6 +872,7 @@ describe("a payment to several recipients (QT-052)", () => {
       status: "needsSignatures",
       signability: "canSign",
       externalSent: 0,
+      finalizedTxid: null,
       unsignedTxid: "cd".repeat(32),
     });
     // An estimate that says 0.9 is sent for a 1 DASH entry: a PSBT paying 1 DASH is not what the sheet showed.

@@ -16,9 +16,9 @@ use super::dashpay::DashPay;
 use super::errors::{PlatformError, ProfileError, ShieldedError};
 use super::profiles::{self, ProfileDocument, ProfileProperties, ProfileSchema};
 use super::requests::{RequestNet, SdkRequests};
-use super::shielded::{ShieldedSpendOutcome, ShieldedSpendQuote};
 use super::shielded_pool as pool;
 use super::{platform_moves, trust};
+use crate::bounded_read::{bounded_unaborted, interactive, read_budget};
 use crate::{NetworkSession, WalletId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,14 +52,6 @@ pub struct TipChange {
     pub revision: String,
     pub kind: TipKind,
     pub address: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TipBalance {
-    pub address: String,
-    pub spendable: u64,
-    pub pending: bool,
-    pub quote: Option<ShieldedSpendQuote>,
 }
 
 fn revision(current: Option<&ProfileDocument>) -> String {
@@ -121,6 +113,30 @@ pub(super) fn tip_key(
 }
 
 impl TipChange {
+    pub(super) async fn reserve(
+        &self,
+        session: &NetworkSession,
+        wallet: &PlatformWallet,
+        wallet_id: WalletId,
+    ) -> Result<(), PlatformError> {
+        let Some(address) = self.address.as_deref() else {
+            return Ok(());
+        };
+        let current = match self.kind {
+            TipKind::Core => session.core_tip_address(wallet_id, Some(address)).await?,
+            TipKind::Platform => {
+                platform_moves::platform_tip_address(session, wallet, Some(address)).await?
+            }
+            TipKind::Shielded => return Ok(()),
+        };
+        if current != address {
+            return Err(PlatformError::InvalidArgument {
+                detail: "receive address changed".into(),
+            });
+        }
+        Ok(())
+    }
+
     pub(super) async fn apply(
         &self,
         session: &Arc<NetworkSession>,
@@ -149,33 +165,17 @@ impl TipChange {
                         detail: "invalid tip address".into(),
                     }
                 })?;
-            let own = match self.kind {
-                TipKind::Core => {
-                    session
-                        .current_receiving_address(wallet_id, &Default::default())
-                        .await?
-                        .to_string()
-                        == *address
+            if self.kind == TipKind::Shielded {
+                pool::session_keyset_closed(session).map_err(|_| PlatformError::Unavailable)?;
+                let expected = tip_key(session, wallet_id, owner.0, owner.1)?;
+                let account = platform_wallet::shielded_identity_account_index(owner.0)?;
+                if bytes != expected
+                    || wallet.shielded_default_address(account).await != Some(expected)
+                {
+                    return Err(PlatformError::InvalidArgument {
+                        detail: "receive address changed".into(),
+                    });
                 }
-                TipKind::Platform => {
-                    platform_moves::address_sends_open(network)?;
-                    platform_moves::next_receive_address(session, wallet, network)
-                        .await?
-                        .address
-                        == *address
-                }
-                TipKind::Shielded => {
-                    pool::session_keyset_closed(session).map_err(|_| PlatformError::Unavailable)?;
-                    let expected = tip_key(session, wallet_id, owner.0, owner.1)?;
-                    let account = platform_wallet::shielded_identity_account_index(owner.0)?;
-                    bytes == expected
-                        && wallet.shielded_default_address(account).await == Some(expected)
-                }
-            };
-            if !own {
-                return Err(PlatformError::InvalidArgument {
-                    detail: "receive address changed".into(),
-                });
             }
             properties.insert(field.property_name().into(), Value::Bytes(bytes));
         } else {
@@ -218,12 +218,12 @@ impl DashPay {
         identity: String,
         username: Option<String>,
     ) -> Result<TipAddresses, PlatformError> {
-        self.on_wallet(move |session, manager, _| async move {
+        let read = self.on_wallet(move |session, manager, _| async move {
             TipBinding { identity, username }
                 .resolve(&session, &SdkRequests(manager.sdk_arc()))
                 .await
-        })
-        .await
+        });
+        interactive(read_budget(&self.session), read).await
     }
 
     pub async fn update_tip_address(
@@ -240,52 +240,35 @@ impl DashPay {
         .await
     }
 
-    /// The identity's dedicated tip address and what can be collected in one transfer.
-    pub async fn tip_balance(&self, identity: String) -> Result<TipBalance, ShieldedError> {
-        pool::on_pool_keyset(
-            &self.session,
-            self.wallet_id,
-            move |_, mut lib| async move {
-                let address = lib.select_tip_account(&identity).await?;
-                let (spendable, quote) = pool::collection_quote(&lib).await?;
-                let pending = lib.pending_spend().await?;
-                Ok(TipBalance {
-                    pending,
-                    address,
-                    spendable,
-                    quote,
-                })
-            },
-        )
-        .await
-    }
-
-    /// Sweep to account zero only. The destination never comes from the renderer.
-    pub async fn collect_tips(
+    pub async fn preview_tip_address(
         &self,
         identity: String,
-        credits: u64,
-        grant: String,
-        confirm_unrecorded: bool,
-    ) -> Result<ShieldedSpendOutcome, ShieldedError> {
-        let wallet = self.wallet_id();
-        pool::on_pool_signing_keyset(&self.session, wallet, move |session, mut lib| async move {
-            let to = pool::receive_address(&lib).await?.address;
-            lib.select_tip_account(&identity).await?;
-            pool::send(
-                &session,
-                wallet,
-                &lib,
-                (&to, credits),
-                None,
-                &grant,
-                crate::platform::ShieldedSendOptions {
-                    confirm_unrecorded,
-                    tip: false,
-                },
-            )
-            .await
-        })
-        .await
+        kind: TipKind,
+    ) -> Result<String, ShieldedError> {
+        let id = self.wallet_id();
+        match kind {
+            TipKind::Shielded => {
+                bounded_unaborted(
+                    read_budget(&self.session),
+                    pool::on_pool_keyset(&self.session, id, move |_, mut lib| async move {
+                        lib.tip_address(&identity).await
+                    }),
+                )
+                .await
+            }
+            TipKind::Core | TipKind::Platform => {
+                self.on_wallet(move |session, _manager, wallet| async move {
+                    if kind == TipKind::Core {
+                        Ok(session
+                            .core_tip_address(id, None)
+                            .await
+                            .map_err(PlatformError::from)?)
+                    } else {
+                        Ok(platform_moves::platform_tip_address(&session, &wallet, None).await?)
+                    }
+                })
+                .await
+            }
+        }
     }
 }

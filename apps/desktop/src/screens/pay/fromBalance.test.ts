@@ -23,6 +23,44 @@ const amount = (d: number) => `${d / 1e8} tDASH`;
 const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
 const base: FromInputs = { coreDuffs: 5e8, mixedDuffs: 1e8, mixedAvailable: 1e8, shielded: 2e8, platform: 3e8, amount, discreet: false, acceptsToo: false };
 
+describe("the From step for a payment to a username", () => {
+  const address = { ...base, directAddress: true };
+  const reasons = (i: FromInputs) => Object.fromEntries(fromRows(i).map((r) => [r.source, [r.reason, r.next ?? null]]));
+
+  it("every balance whose own kind of address they publish pays, whatever is picked now", () => {
+    const published = { core: "yCore", platform: "tdash1platform", shielded: "tdash1zshielded" };
+    for (const dest of ["core", "shielded", "platform"] as const)
+      expect(reasons({ ...address, dest, payUser: published })).toEqual({ core: [null, null], mixed: [null, null], shielded: [null, null], platform: [null, null] });
+  });
+
+  it("a balance that cannot pay them in one payment names the balance that does, and the move into it", () => {
+    const shieldedOnly = { core: null, platform: null, shielded: "tdash1zshielded" };
+    const why = "This username is paid from your Shielded balance. Move funds there first.";
+    expect(reasons({ ...address, dest: "shielded", payUser: shieldedOnly })).toEqual({
+      core: [null, null], mixed: [why, "mixedToShielded"], shielded: [null, null], platform: [why, "platformToShielded"],
+    });
+    const coreOnly = { core: "yCore", platform: null, shielded: null };
+    const toCore = "This username is paid from your Dash wallet. Move funds there first.";
+    expect(reasons({ ...address, dest: "core", payUser: coreOnly })).toEqual({
+      core: [null, null], mixed: [null, null], shielded: [toCore, "shieldedToCore"], platform: [toCore, "platformToCore"],
+    });
+  });
+
+  it("Mixed, which reaches Platform only through Shielded, says so", () => {
+    const platformOnly = { core: null, platform: "tdash1platform", shielded: null };
+    expect(reasons({ ...address, dest: "platform", payUser: platformOnly }).mixed).toEqual([
+      "Mixed funds can't go to Platform directly. Move them to Shielded first, then to Platform.", "mixedToShielded",
+    ]);
+  });
+
+  it("the Dash wallet pays their Shielded address when they publish no Dash one; Platform alone it cannot pay", () => {
+    expect(reasons({ ...address, dest: "shielded", payUser: { core: null, platform: null, shielded: "tdash1zshielded" } }).core).toEqual([null, null]);
+    expect(reasons({ ...address, dest: "platform", payUser: { core: null, platform: "tdash1platform", shielded: null } }).core).toEqual([
+      "This username is paid from your Platform balance. Move funds there first.", "coreToPlatform",
+    ]);
+  });
+});
+
 describe("the From step (C-funding P16)", () => {
   it("shows the hand-picked coins in the Dash wallet row under coin control, the plain pool otherwise", () => {
     expect(fromRows({ ...base, coreDuffs: coreRowDuffs(true, 1e8, 5e8) })[0]).toMatchObject({ source: "core", balance: "1 tDASH" });
@@ -303,6 +341,42 @@ describe("a payment from a balance's flow", () => {
     rows = Promise.resolve([payout({})]);
     expect(await flow.recheck()).toBe("sent");
     expect([flow.unresolved, flow.checking]).toEqual([null, false]);
+  });
+
+  it("a lost reply's result takes how it settled while it is still shown, from the same reads, and drops it with the sheet", async () => {
+    let rows: Promise<PlatformActivity[] | null> = Promise.reject(new Error("offline"));
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => rows);
+    await flow.pay(QUOTE, null, []);
+    expect([flow.step, flow.settled]).toEqual(["lost", null]);
+    expect(await flow.recheck()).toBeNull();
+    rows = Promise.resolve([payout({ state: "pending", mayLand: true })]);
+    expect(await flow.recheck()).toBeNull();
+    expect(flow.settled).toBeNull();
+    rows = Promise.resolve([payout({})]);
+    expect(await flow.recheck()).toBe("sent");
+    expect([flow.step, flow.settled]).toEqual(["lost", "sent"]);
+    flow.reset();
+    expect([flow.step, flow.settled]).toEqual(["confirm", null]);
+    const failed = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
+    await failed.pay(QUOTE, null, []);
+    expect(await failed.recheck()).toBe("notSent");
+    expect(failed.settled).toBe("notSent");
+    // Settled after its sheet closed: nothing is shown, so nothing is kept.
+    const later = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({})]));
+    await later.pay(QUOTE, null, []);
+    later.reset();
+    expect(await later.recheck()).toBe("sent");
+    expect(later.settled).toBeNull();
+  });
+
+  it("a reply lost again after an earlier one settled shows unknown, never the earlier settlement", async () => {
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
+    await flow.pay(QUOTE, null, []);
+    expect(await flow.recheck()).toBe("notSent");
+    expect([flow.step, flow.settled, flow.unresolved]).toEqual(["lost", "notSent", null]);
+    // Paid again from there, with no reset in between: this reply is lost too and nothing has settled it.
+    await flow.pay(QUOTE, null, []);
+    expect([flow.step, flow.settled, flow.unresolved !== null]).toEqual(["lost", null, true]);
   });
 
   it("no payment starts while a lost reply is unsettled", async () => {

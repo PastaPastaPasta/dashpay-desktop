@@ -254,7 +254,7 @@ test("a key pressed before a page's late landing frame keeps the focus it moved 
   // the page's frame came before Tab and the test proves nothing.
   await frames.late(true);
   const ran = await page.evaluate(async (c) => {
-    await window.__dwFixture!.shellCommand(c);
+    window.__dwFixture!.shellEvent({ kind: "command", command: c });
     return (window as unknown as { __lateRan: number }).__lateRan;
   }, { kind: "navigate", route: "receive" } as ShellCommand);
   await page.keyboard.press("Tab");
@@ -265,6 +265,68 @@ test("a key pressed before a page's late landing frame keeps the focus it moved 
   await frames.settled();
   await expect(page.getByTestId("page-receive").locator("h1")).not.toBeFocused();
   expect(await moved.evaluate((el) => el !== null && el === document.activeElement)).toBe(true);
+});
+
+async function focusBeforeLanding(page: Page) {
+  // Hold the landing until the field is focused. Unlike a timeout, this also works on a busy worker.
+  const release = await page.evaluateHandle(() => {
+    const raf = window.requestAnimationFrame;
+    let resume = () => {};
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    window.requestAnimationFrame = (callback) => raf.call(window, (time) => void gate.then(() => callback(time)));
+    const landed = window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" });
+    return async () => {
+      window.requestAnimationFrame = raf;
+      resume();
+      await landed;
+    };
+  });
+  try {
+    await page.waitForFunction(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-testid="pay-address"]:enabled');
+      if (!input) return false;
+      input.focus();
+      return input === document.activeElement;
+    }, undefined, { polling: 20 });
+  } finally {
+    await release.evaluate((land) => land());
+    await release.dispose();
+  }
+}
+
+test("#2359 direct focus before a late landing keeps the recipient ready for dictation", async ({ page }) => {
+  await open(page, "funded");
+  await focusBeforeLanding(page);
+  const address = page.getByTestId("pay-address");
+  await expect(address).toBeFocused();
+  await page.keyboard.insertText(ADDRESS);
+  await expect(address).toHaveValue(ADDRESS);
+});
+
+test("#2359 menu navigation still lands on Join and Tools headings", async ({ page }) => {
+  await open(page, "dashpay-waiting-for-sync");
+  await command(page, { kind: "navigate", route: "joinDashPay" });
+  await expect(page.getByTestId("page-joinDashPay").locator("h1")).toBeFocused();
+  await page.getByTestId("join-create").click();
+  await expect(page.getByTestId("registration-name-field")).toBeFocused();
+  await command(page, { kind: "tools", tab: "console" });
+  await expect(page.getByTestId("console-line")).toBeVisible();
+  await expect(page.getByTestId("page-tools").locator("h1")).toBeFocused();
+  await command(page, { kind: "navigate", route: "joinDashPay" });
+  await expect(page.getByTestId("page-joinDashPay").locator("h1")).toBeFocused();
+});
+
+test("a menu command settles once its page has the focus, so a field filled next keeps the focus and its text (#2340)", async ({ page }) => {
+  const frames = await lateFrames(page, 1500);
+  await open(page, "funded");
+  await frames.late(true);
+  await command(page, { kind: "navigate", route: "pay" });
+  expect(await page.getByTestId("page-pay").locator("h1").evaluate((h1) => h1 === document.activeElement)).toBe(true);
+  const address = page.getByTestId("pay-address");
+  await address.fill(ADDRESS);
+  await frames.settled();
+  await expect(address).toBeFocused();
+  await expect(address).toHaveValue(ADDRESS);
 });
 
 test("in a browser the menus' shortcuts work from the keyboard", async ({ page }) => {
@@ -281,7 +343,7 @@ test("in a browser the menus' shortcuts work from the keyboard", async ({ page }
   await expect(page.getByTestId("open-uri")).toBeVisible();
 });
 
-test("toolbar: single merged header control opens the wallet menu, My Profile and bell popover", async ({ page }) => {
+test("toolbar: single merged header control opens the wallet menu, My profile and bell popover", async ({ page }) => {
   await open(page, "dashpay-registered");
   // Only one control on the left side of the header (the separate identity chip is gone).
   await expect(page.getByTestId("toolbar-chip")).toHaveCount(0);

@@ -11,9 +11,9 @@ use dw_vault::LockState;
 use zeroize::Zeroizing;
 
 use super::ctx::{ACCESS_REFUSED, Ctx, GiftCardResponse, TokenPair};
-use super::store::{AccessToken, WalletStore};
+use super::store::{AccessToken, WalletScope, WalletStore};
 use super::{
-    CtxAccount, CtxMerchant, CtxOrder, CtxOrderDetails, CtxOrderStatus, GiftInvoice,
+    CtxAccount, CtxMerchant, CtxOrder, CtxOrderDetails, CtxOrderStatus, CtxPaymentRetry, GiftInvoice,
     INVOICE_WINDOW_SECS, checked_id, fail, logo_cache_dir, now, refuse_if_paid,
 };
 use crate::error::AppError;
@@ -332,6 +332,10 @@ impl<'a> CtxContext<'a> {
     }
 
     pub async fn save_ctx_order(&self, order: &CtxStoredOrder) -> Result<(), AppError> {
+        #[cfg(test)]
+        if self.state.gift_cards.ctx_saves_fail.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(fail("Could not save the CTX order."));
+        }
         let key = format!("{CTX_ORDER}{}", order.view.id);
         let sealed = self.store.seal_ctx(CTX_ORDER_PURPOSE, order)?;
         let writes = vec![(self.store.wallet(), key, Some(sealed))];
@@ -586,7 +590,7 @@ pub(super) async fn ctx_purchase(
         .await?;
     checked_id(&created.id)?;
     let network = context.session.network().core_network();
-    let payment_request = request::request_quote(&created, &request::requests(state, network))
+    let payment_request = request::request_quote(&created, &request::requests(state, context.session.network()))
         .ok()
         .flatten()
         .map(|(quoted, _)| quoted);
@@ -699,7 +703,7 @@ pub(super) async fn ctx_order_details(
         view.expires_at = 0;
     }
     let network = context.session.network().core_network();
-    let requests = request::requests(state, network);
+    let requests = request::requests(state, context.session.network());
     let derived_invoice = view.invoice.is_none()
         && view.request.is_none()
         && matches!(status, CtxOrderStatus::Unpaid)
@@ -884,7 +888,6 @@ pub(super) async fn ctx_orders(
         .collect();
     let payments = context.session.invoice_payments(&keys).await;
     let mut views = Vec::with_capacity(orders.len());
-    let mut due = Vec::new();
     let mut unsent = Vec::new();
     for o in &orders {
         let mut view = o.view.clone();
@@ -905,9 +908,6 @@ pub(super) async fn ctx_orders(
                 }
             }
         }
-        if view.txid.is_some() && o.pending_payment.as_ref().is_some_and(request::due) {
-            due.push(view.id.clone());
-        }
         if view.txid.is_none()
             && !view.payment_unknown
             && matches!(view.status, CtxOrderStatus::Unpaid)
@@ -926,19 +926,92 @@ pub(super) async fn ctx_orders(
             tracing::warn!(code = e.code_str(), "a CTX Payment that never left could not be dropped");
         }
     }
-    drop(context);
-    let posts = async {
-        for order_id in &due {
-            request::post_pending(state, wallet_id, order_id).await;
-        }
-    };
-    let _ = tokio::time::timeout(LIST_POSTS_WITHIN, posts).await;
     Ok(views)
 }
 
-/// How long the order list waits on posting due CTX `Payment`s; one cut
-/// short waits out its interval and goes on a later read.
-const LIST_POSTS_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+/// Posts the wallet's CTX `Payment`s that are due, then says when the next
+/// kept one is. Nothing is contacted unless one is due: the kept orders and
+/// the sign-in are read from the wallet only. CTX off for this network (the
+/// provider, in Settings) posts nothing. One run per wallet at a time,
+/// claimed before anything waits on the CTX lock: a call meanwhile returns
+/// at once, and a `Payment` claimed by a running post is not due
+/// (`request::post_pending`). A due one counts as handled only when the run
+/// changed what the order keeps (its `Payment` claimed, answered or
+/// forgotten, or its status); one left as it was (its claim not kept, a
+/// status CTX gave that the wallet does not read, a read that failed) is not
+/// handled, stays due, and the run reports a failure, so the caller backs off.
+/// Only the orders of the CTX account signed in now are posted for: another
+/// account's wait until it signs in again.
+pub(super) async fn ctx_post_due(state: &AppState, wallet_id: &str) -> Result<CtxPaymentRetry, AppError> {
+    let wallet = parse_wallet_id(wallet_id)?;
+    let (session, _) = state.session_and_epoch().await?;
+    let Some(_run) = PostingRun::claim(state, (session.network().clone(), wallet)) else {
+        return Ok(CtxPaymentRetry::new(0, None, true));
+    };
+    drop(session);
+    let (email, due) = {
+        let context = CtxContext::open_wallet(state, wallet).await?;
+        if check_ctx_enabled(state, &context.session).is_err() {
+            return Ok(CtxPaymentRetry::default());
+        }
+        let Some(signed_in) = context.read_session().await? else {
+            return Ok(CtxPaymentRetry::default());
+        };
+        let orders = context.read_ctx_orders().await?;
+        let due: Vec<(String, Option<request::PendingPayment>, CtxOrderStatus)> = (orders.iter())
+            .filter(|o| o.email == signed_in.email && retried(o) && o.pending_payment.as_ref().is_some_and(request::due))
+            .map(|o| (o.view.id.clone(), o.pending_payment.clone(), o.view.status.clone()))
+            .collect();
+        (signed_in.email, due)
+    };
+    let mut failed = false;
+    for (order_id, _, _) in &due {
+        failed |= ctx_order_details(state, wallet_id, order_id.clone()).await.is_err();
+    }
+    let context = CtxContext::open_wallet(state, wallet).await?;
+    let orders = context.read_ctx_orders().await?;
+    let changed = |(id, pending, status): &(String, Option<request::PendingPayment>, CtxOrderStatus)| {
+        (orders.iter())
+            .find(|o| &o.view.id == id)
+            .is_none_or(|o| &o.pending_payment != pending || &o.view.status != status)
+    };
+    let handled = due.iter().filter(|d| changed(d)).count() as u32;
+    let next_at = (orders.iter())
+        .filter(|o| o.email == email && retried(o))
+        .filter_map(|o| o.pending_payment.as_ref().map(|p| p.next_at))
+        .min();
+    let failed = failed || next_at.is_some_and(|at| at <= now());
+    Ok(CtxPaymentRetry::new(handled, next_at, failed))
+}
+
+/// A kept `Payment` that is posted again: posts left, on an order CTX last
+/// showed unpaid.
+fn retried(order: &CtxStoredOrder) -> bool {
+    matches!(order.view.status, CtxOrderStatus::Unpaid)
+        && order.pending_payment.as_ref().is_some_and(|p| p.posts < request::MAX_POSTS)
+}
+
+/// The claim of one wallet's posting run, given up when dropped.
+struct PostingRun<'a> {
+    state: &'a AppState,
+    scope: WalletScope,
+}
+
+impl<'a> PostingRun<'a> {
+    fn claim(state: &'a AppState, scope: WalletScope) -> Option<Self> {
+        let claimed = (state.gift_cards.ctx_posting.lock())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(scope.clone());
+        claimed.then(|| Self { state, scope })
+    }
+}
+
+impl Drop for PostingRun<'_> {
+    fn drop(&mut self) {
+        let mut running = self.state.gift_cards.ctx_posting.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        running.remove(&self.scope);
+    }
+}
 
 pub(super) async fn ctx_draft(
     state: &AppState,
@@ -1238,13 +1311,17 @@ mod tests {
     /// A wallet with CTX enabled on its network, signed in to CTX and
     /// holding one unpaid order with an open quote.
     fn ctx_wallet(base: Url) -> (Demo, WalletId, [u8; 32]) {
+        ctx_wallet_with(Ctx::at(base))
+    }
+
+    fn ctx_wallet_with(ctx: Result<Ctx, AppError>) -> (Demo, WalletId, [u8; 32]) {
         let demo = Demo::new();
         demo.open();
         demo.ok("create_vault", json!({ "passphrase": null }));
         let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
         let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
         let state = demo.state();
-        assert!(state.gift_cards.ctx_test.set(Ctx::at(base)).is_ok());
+        assert!(state.gift_cards.ctx_test.set(ctx).is_ok());
         let key = tauri::async_runtime::block_on(async {
             let (session, _) = state.session_and_epoch().await.unwrap();
             let mut ui = settings::read(&state.data_root);
@@ -2122,6 +2199,10 @@ mod tests {
         let ok: GiftCardResponse = serde_json::from_str(request_order_json("unpaid", "dash:?r=https://pay.ctx.com/i/1", "0.0015")).unwrap();
         let (quoted, _) = request::request_quote(&ok, &r).unwrap().unwrap();
         assert_eq!(quoted, super::super::CtxPaymentRequest { duffs: PRICE, host: "pay.ctx.com".into() });
+        let mainnet = request::Requests { network: dashcore::Network::Mainnet, transport: transport.clone(), paid: true };
+        assert_eq!(request::request_quote(&ok, &mainnet).unwrap().unwrap().0, quoted, "paid on mainnet too");
+        let off = request::Requests { network: dashcore::Network::Mainnet, transport: transport.clone(), paid: false };
+        assert!(matches!(request::request_quote(&ok, &off), Err(super::super::CtxInvoiceProblem::Unreadable)));
         // No DASH price, or a link that names another amount: not paid.
         let mut no_price = ok;
         no_price.payment_crypto_amount = None;
@@ -2203,8 +2284,6 @@ mod tests {
         vec!["127.0.0.1".parse().unwrap()]
     }
 
-    /// A listener that records whether anything connected, and what the
-    /// first line was.
     /// A listener keeping the first request line it is sent, stored before
     /// the connection closes: a client sees the close only once it is kept.
     fn watch() -> (u16, std::sync::Arc<std::sync::Mutex<Option<String>>>) {
@@ -2494,21 +2573,31 @@ mod tests {
         assert_eq!(stored_order(&demo, wallet).view.request.map(|r| r.duffs), Some(PRICE));
     }
 
-    /// Paying CTX requests is off on mainnet unless the owner turned it on,
-    /// and on everywhere else.
     #[test]
-    fn ctx_requests_are_paid_off_mainnet_or_once_the_owner_turns_them_on() {
-        use dashcore::Network::*;
-        assert!(!request::request_pay_allowed(Mainnet, false));
-        assert!(request::request_pay_allowed(Mainnet, true));
-        for network in [Testnet, Devnet, Regtest] {
-            assert!(request::request_pay_allowed(network, false), "{network:?}");
-        }
+    fn ctx_request_pay_honors_settings_override() {
+        let demo = crate::ipc_tests::Demo::new();
+        let state = demo.state();
+        assert!(request::requests(&state, &DashNetwork::Mainnet).paid);
+        assert!(request::requests(&state, &DashNetwork::Testnet).paid);
+
+        let mut ui = settings::read(&state.data_root);
+        ui.experimental_overrides.insert(
+            "mainnet".into(),
+            std::collections::BTreeMap::from([("ctxRequestPay".into(), false)]),
+        );
+        ui.experimental_overrides.insert(
+            "testnet".into(),
+            std::collections::BTreeMap::from([("ctxRequestPay".into(), false)]),
+        );
+        settings::write(&state.data_root, &ui).unwrap();
+
+        assert!(!request::requests(&state, &DashNetwork::Mainnet).paid);
+        assert!(!request::requests(&state, &DashNetwork::Testnet).paid);
     }
 
-    /// Turned off: a request order reads as one this wallet can't pay, is
-    /// not opened, a purchase keeps no request, and nothing is fetched from
-    /// the request's host.
+    /// Turned off in Settings: a request order reads as one this wallet can't
+    /// pay, is not opened, a purchase keeps no request, and nothing is fetched
+    /// from the request's host.
     #[test]
     fn with_ctx_requests_off_nothing_is_fetched_and_the_order_reads_unpayable() {
         let pki = TestPki::new("CTX");
@@ -2517,7 +2606,12 @@ mod tests {
         let (ctx, _server) = mock_ctx(vec![order, order, order]);
         let (demo, wallet, _) = request_wallet(ctx, &pki);
         let state = demo.state();
-        state.gift_cards.ctx_request_pay_off.store(true, std::sync::atomic::Ordering::SeqCst);
+        let mut ui = settings::read(&state.data_root);
+        ui.experimental_overrides.insert(
+            "regtest".into(),
+            std::collections::BTreeMap::from([("ctxRequestPay".into(), false)]),
+        );
+        settings::write(&state.data_root, &ui).unwrap();
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!(details["invoiceVerifiable"], false, "{details}");
         assert_eq!(details["invoiceProblem"], "unreadable", "{details}");
@@ -2527,7 +2621,6 @@ mod tests {
         assert!(bought.request.is_none() && bought.invoice.is_none());
         assert!(fetched.lock().unwrap().is_empty());
     }
-
     /// CTX answered for the request over `PROVIDER_FRESH` ago: before
     /// signing, the order is read again (unpaid, same price, the same
     /// request link); the request itself is not fetched again. CTX out of
@@ -2798,28 +2891,270 @@ mod tests {
         );
     }
 
-    /// A due `Payment` is posted on the order list's read too.
+    fn post_due(demo: &Demo, wallet: WalletId) -> CtxPaymentRetry {
+        tauri::async_runtime::block_on(ctx_post_due(&demo.state(), &wallet.to_string())).unwrap()
+    }
+
+    fn keep_payment(demo: &Demo, wallet: WalletId, url: &str, posts: u32, next_at: u64) {
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let mut stored = context.read_ctx_orders().await.unwrap().remove(0);
+            stored.pending_payment = Some(request::PendingPayment {
+                url: url.into(),
+                body: "00".into(),
+                txid: PAID_TXID.into(),
+                posts,
+                next_at,
+            });
+            context.save_ctx_order(&stored).await.unwrap();
+        });
+    }
+
+    /// A `Payment` CTX did not acknowledge is posted again once due by the
+    /// wallet's retry, with no order list read (the list does not post):
+    /// before that the retry only says when it is due.
     #[test]
-    fn the_order_list_posts_a_due_payment() {
+    fn a_payment_due_later_is_posted_by_the_retry_not_the_order_list() {
         let pki = TestPki::new("CTX");
         let refused = || Answer { content_type: "text/plain", body: b"down".to_vec(), status: 502, location: None };
         let (ack_base, posted) = serve(vec![refused(), Answer::ok(dw_bip70::ACK_MEDIA_TYPE, ack())]);
         let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(&format!("{ack_base}/ack")));
         let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
         let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
-        let (ctx, _server) = mock_ctx(vec![order, order]);
+        let (ctx, server) = mock_ctx(vec![order, order, order]);
         let (demo, wallet, _) = request_wallet(ctx, &pki);
         let id = open_request(&demo, wallet).unwrap()["request"]["id"].as_str().unwrap().to_owned();
         let (draft, prepared, _) = prepare(&demo, wallet, &id);
         broadcast(&demo, &id, draft, prepared).unwrap();
         let state = demo.state();
-        let list = || tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
-        list();
-        assert_eq!(posted.lock().unwrap().len(), 1, "not due yet");
+        let kept = stored_order(&demo, wallet).pending_payment.unwrap();
+        assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::new(0, Some(kept.next_at), false), "not due yet");
         due_now(&demo, wallet);
-        list();
+        tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert_eq!(posted.lock().unwrap().len(), 1, "the order list does not post");
+        assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::new(1, None, false));
         assert_eq!(posted.lock().unwrap().len(), 2);
         assert!(stored_order(&demo, wallet).pending_payment.is_none(), "acknowledged");
+        assert_eq!(server.join().unwrap().len(), 3, "the order read once for the retry");
+    }
+
+    /// Counts the lookups of the CTX API's test name, answering loopback.
+    #[derive(Default)]
+    struct CountedLookups(std::sync::atomic::AtomicUsize);
+
+    impl reqwest::dns::Resolve for CountedLookups {
+        fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async {
+                let loopback = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+                Ok(Box::new(std::iter::once(loopback)) as reqwest::dns::Addrs)
+            })
+        }
+    }
+
+    /// With no kept `Payment` due, the wallet's retry contacts nothing: no
+    /// lookup of CTX's API name, no connection to it (not for a sign-in
+    /// refresh either), nothing to a payment URL. Once one is due, the same
+    /// observers see CTX's API asked.
+    #[test]
+    fn unlock_contacts_nothing_unless_a_payment_is_due() {
+        let (ctx_port, ctx_seen) = watch();
+        let lookups = std::sync::Arc::new(CountedLookups::default());
+        let base = Url::parse(&format!("http://ctx-api.test:{ctx_port}/")).unwrap();
+        let (demo, wallet, key) = ctx_wallet_with(Ctx::at_resolving(base, std::sync::Arc::clone(&lookups)));
+        let (ack_base, posted) = serve(vec![]);
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let saved = context.read_session().await.unwrap().unwrap();
+            context.write_session(Some(&StoredSession { access: None, ..saved })).await.unwrap();
+        });
+        let asked = || {
+            let seen = watched(&ctx_seen);
+            (lookups.0.load(std::sync::atomic::Ordering::SeqCst), seen, posted.lock().unwrap().len())
+        };
+        assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::default(), "nothing kept");
+        record_payment(&demo, key);
+        let later = super::super::now() + 600;
+        keep_payment(&demo, wallet, &format!("{ack_base}/ack"), 1, later);
+        assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::new(0, Some(later), false), "kept, not due");
+        assert_eq!(asked(), (0, None, 0), "nothing looked up or connected to");
+        due_now(&demo, wallet);
+        assert!(post_due(&demo, wallet).failed, "CTX's API did not answer");
+        let (looked_up, seen, _) = asked();
+        assert!(looked_up > 0 && seen.is_some(), "the observers see a due one's read: {looked_up} {seen:?}");
+    }
+
+    /// One retry run per wallet: a call while another runs returns at once
+    /// (saying to try later), contacts nothing, and leaves the running
+    /// one's claim in place.
+    #[test]
+    fn a_retry_while_another_runs_does_nothing() {
+        let (ctx_port, ctx_seen) = watch();
+        let (demo, wallet, key) = ctx_wallet(Url::parse(&format!("http://127.0.0.1:{ctx_port}/")).unwrap());
+        let demo: &'static Demo = Box::leak(Box::new(demo));
+        let (ack_base, posted) = serve(vec![]);
+        record_payment(demo, key);
+        keep_payment(demo, wallet, &format!("{ack_base}/ack"), 1, 0);
+        let state = demo.state();
+        let scope = tauri::async_runtime::block_on(async { CtxContext::open_wallet(&state, wallet).await.unwrap().store.scope() });
+        let running = PostingRun::claim(&state, scope.clone()).unwrap();
+        let (answered, answer) = std::sync::mpsc::channel();
+        let again = scope.clone();
+        let shared: &'static crate::state::AppState = demo.state().inner();
+        thread::spawn(move || {
+            let claimed = PostingRun::claim(shared, again).is_some();
+            let retry = tauri::async_runtime::block_on(ctx_post_due(shared, &wallet.to_string())).unwrap();
+            answered.send((claimed, retry)).unwrap();
+        });
+        let Ok((claimed, answer)) = answer.recv_timeout(std::time::Duration::from_secs(10)) else {
+            std::mem::forget(running);
+            panic!("a retry while another runs returns at once, not waiting on the running one");
+        };
+        assert!(!claimed, "one claim per wallet");
+        assert_eq!(answer, CtxPaymentRetry::new(0, None, true));
+        assert!(PostingRun::claim(&state, scope.clone()).is_none(), "the running one's claim stays");
+        assert_eq!((watched(&ctx_seen), posted.lock().unwrap().len()), (None, 0));
+        drop(running);
+        assert!(PostingRun::claim(&state, scope).is_some(), "given up when dropped");
+    }
+
+    /// A due `Payment` the run leaves as it was is not handled, whatever left
+    /// it: its claim not kept (the wallet cannot save), a status CTX gives that
+    /// the wallet does not read, or an order read that fails (as one of the
+    /// engine's would). Nothing is posted, it stays due, and the run reports a
+    /// failure so the caller backs off instead of refreshing the list again.
+    #[test]
+    fn a_retry_that_changes_nothing_is_not_handled() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let unmapped = json!({ "id": ORDER, "status": "on_hold", "paymentUrls": { "DASH.DASH": uri } }).to_string();
+        for case in ["claim not kept", "status the wallet does not read", "order read fails", "post stops early"] {
+            let ctx = match case {
+                "claim not kept" => mock_ctx(vec![order_json("unpaid", &uri).leak()]).0,
+                "status the wallet does not read" => mock_ctx(vec![unmapped.clone().leak()]).0,
+                "post stops early" => mock_ctx(vec![order_json("unpaid", &uri).leak()]).0,
+                _ => {
+                    let refused = Answer { content_type: "application/json", body: br#"{"message":"down"}"#.to_vec(), status: 500, location: None };
+                    Url::parse(&format!("{}/", serve(vec![refused]).0)).unwrap()
+                }
+            };
+            let (demo, wallet, key) = ctx_wallet(ctx);
+            let (ack_base, posted) = serve(vec![]);
+            record_payment(&demo, key);
+            keep_payment(&demo, wallet, &format!("{ack_base}/ack"), 1, 0);
+            let state = demo.state();
+            if case == "post stops early" {
+                tauri::async_runtime::block_on(async {
+                    let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+                    let mut stored = context.read_ctx_orders().await.unwrap().remove(0);
+                    stored.pending_payment.as_mut().unwrap().txid = "cd".repeat(32);
+                    context.save_ctx_order(&stored).await.unwrap();
+                });
+            }
+            state.gift_cards.ctx_saves_fail.store(case == "claim not kept", std::sync::atomic::Ordering::SeqCst);
+            let retry = post_due(&demo, wallet);
+            state.gift_cards.ctx_saves_fail.store(false, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!((retry.handled, retry.failed), (0, true), "{case}: {retry:?}");
+            assert!(request::due(&stored_order(&demo, wallet).pending_payment.unwrap()), "{case}: still due");
+            assert_eq!(posted.lock().unwrap().len(), 0, "{case}: nothing posted");
+        }
+    }
+
+    /// Signed in to CTX as another account than the one that made the order,
+    /// its due `Payment` waits: nothing is read or posted under the other
+    /// account, and the retry does not wait for it.
+    #[test]
+    fn a_retry_posts_only_for_the_account_signed_in() {
+        let (ctx_port, ctx_seen) = watch();
+        let (demo, wallet, key) = ctx_wallet(Url::parse(&format!("http://127.0.0.1:{ctx_port}/")).unwrap());
+        let (ack_base, posted) = serve(vec![]);
+        record_payment(&demo, key);
+        keep_payment(&demo, wallet, &format!("{ack_base}/ack"), 1, 0);
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let saved = context.read_session().await.unwrap().unwrap();
+            context.write_session(Some(&StoredSession { email: "other@example.invalid".into(), ..saved })).await.unwrap();
+        });
+        assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::default());
+        assert_eq!((watched(&ctx_seen), posted.lock().unwrap().len()), (None, 0), "nothing under another account");
+        assert!(request::due(&stored_order(&demo, wallet).pending_payment.unwrap()), "kept for its own account");
+    }
+
+    /// A retry while another one waits on CTX (its order read stalled, the
+    /// CTX lock held) returns at once instead of queueing behind it.
+    #[test]
+    fn a_retry_while_another_waits_on_ctx_returns_at_once() {
+        let stall = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", stall.local_addr().unwrap())).unwrap();
+        let (accepted, reading) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        thread::spawn(move || {
+            if let Ok((stream, _)) = stall.accept() {
+                accepted.send(()).unwrap();
+                let _ = released.recv();
+                drop(stream);
+            }
+        });
+        let (demo, wallet, key) = ctx_wallet(base);
+        let demo: &'static Demo = Box::leak(Box::new(demo));
+        let (ack_base, _) = serve(vec![]);
+        record_payment(demo, key);
+        keep_payment(demo, wallet, &format!("{ack_base}/ack"), 1, 0);
+        let shared: &'static crate::state::AppState = demo.state().inner();
+        let first = thread::spawn(move || tauri::async_runtime::block_on(ctx_post_due(shared, &wallet.to_string())).unwrap());
+        reading.recv_timeout(std::time::Duration::from_secs(10)).expect("the first retry reads the order from CTX");
+        let (answered, answer) = std::sync::mpsc::channel();
+        thread::spawn(move || answered.send(tauri::async_runtime::block_on(ctx_post_due(shared, &wallet.to_string())).unwrap()).unwrap());
+        let second = answer.recv_timeout(std::time::Duration::from_secs(5));
+        release.send(()).unwrap();
+        let second = second.expect("a retry while another waits on CTX returns at once");
+        assert_eq!(second, CtxPaymentRetry::new(0, None, true));
+        assert!(first.join().unwrap().failed, "the first one's read was cut off");
+    }
+
+    /// A post is claimed and counted before it is sent: one cut short (the
+    /// caller gave up on it) is not due again until its interval passed.
+    #[test]
+    fn a_post_cut_short_still_counts() {
+        let (demo, wallet, key) = ctx_wallet(Url::parse("http://127.0.0.1:9/").unwrap());
+        let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        record_payment(&demo, key);
+        keep_payment(&demo, wallet, &format!("http://{}/ack", silent.local_addr().unwrap()), 1, 0);
+        let state = demo.state();
+        state.bip70.trust_for_tests(vec![TestPki::new("CTX").root_der().to_vec()]);
+        let wallet_id = wallet.to_string();
+        let cut = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(std::time::Duration::from_millis(500), request::post_pending(&state, &wallet_id, ORDER)).await
+        });
+        assert!(cut.is_err(), "the post was still waiting on its answer");
+        let kept = stored_order(&demo, wallet).pending_payment.unwrap();
+        assert_eq!(kept.posts, 2);
+        assert!(!request::due(&kept), "claimed: not due again yet");
+    }
+
+    /// A refusal of the order read before signing that is not a lost
+    /// connection comes as it was given (here: signed out), not as "Can't
+    /// reach CTX".
+    #[test]
+    fn a_refused_order_read_before_signing_is_not_called_unreachable() {
+        let pki = TestPki::new("CTX");
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(NOWHERE));
+        let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
+        let (ctx, _server) = mock_ctx(vec![order]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let id = open_request(&demo, wallet).unwrap()["request"]["id"].as_str().unwrap().to_owned();
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            CtxContext::open_wallet(&state, wallet).await.unwrap().write_session(None).await.unwrap();
+        });
+        state.bip70.answered_for_tests(&id, crate::api::bip70::PROVIDER_FRESH + std::time::Duration::from_secs(1));
+        let refused = try_prepare(&demo, wallet, &id).unwrap_err();
+        let message = refused["message"].as_str().unwrap();
+        assert!(message.contains("Sign in to CTX"), "{refused}");
+        assert!(!message.contains("reach CTX"), "{refused}");
     }
 
     /// A CTX request that names no payment URL is not opened: once paid,
@@ -2860,7 +3195,7 @@ mod tests {
         });
         details_json(&demo, wallet).unwrap();
         assert!(stored_order(&demo, wallet).pending_payment.is_none(), "forgotten once refunded");
-        tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::default());
         assert!(posted.lock().unwrap().is_empty());
     }
 

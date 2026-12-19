@@ -3,16 +3,34 @@ import type { Tree } from "../core";
 export const activity = {
   /** Activity on a phone: one search field, the filters in a sheet, the active ones as chips. */
   list: {
+    title: "Activity",
     search: "Search",
+    searchLabel: "Search address, transaction id or label",
     /** A phone's narrower field. */
     exportCsv: "Export CSV",
+    exporting: "Exporting…",
+    exportEmpty: "There are no transactions to export yet.",
+    exportRemoveRouteFilter: "Remove the masternode filter to export.",
+    exportShielded: "Shielded activity is not exported.",
+    shieldedHidden: "This view hides Shielded activity",
+    showShielded: "Show Shielded activity",
+    view: "View",
+    modeList: "List",
+    modeTable: "Table",
     filter: "Filters",
     /** The Filter button's name while filters are on. */
     filterOn: { one: "Filters, {count} on", other: "Filters, {count} on" },
     filterTitle: "Filters",
+    /** The filter sheet's row that shows the tax category and the minimum amount. */
+    moreFilters: "More filters",
+    /** Its name while it is closed over a set tax category or minimum. */
+    moreFiltersOn: { one: "More filters, {count} on", other: "More filters, {count} on" },
     type: "Type",
+    transactionType: "Transaction type",
     date: "Date",
     minAmount: "Minimum amount",
+    minAmountShort: "Min amount",
+    minAmountInvalid: "Not an amount in {unit}: ignored",
     /** The chip of the minimum-amount filter; {amount} as typed, with its unit. */
     minAmountChip: "At least {amount}",
     /** A chip's remove button; {name} is the chip's text. */
@@ -20,11 +38,32 @@ export const activity = {
     clearAll: "Clear all",
     /** The filter sheet's close button once the matches are counted. */
     show: { one: "Show {count} transaction", other: "Show {count} transactions" },
-    showNone: "No matches",
     done: "Done",
     /** The tax category filter (history/taxCategory.ts), in the sheet and the window's filter row. */
     taxCategory: "Tax category",
     allCategories: "All categories",
+    coinbaseIncome: "Coinbase income",
+    loadFailed: "Could not load transactions",
+    loading: "Loading transactions",
+    loadingMore: "Loading more transactions…",
+    loadMoreFailed: "Could not load more transactions.",
+    countFooter: { one: "{count} transaction", other: "{count} transactions" },
+    categories: {
+      all: "All",
+      sent: "Sent",
+      received: "Received",
+      shielded: "Shielded",
+      mixing: "CoinJoin",
+      rewards: "Rewards",
+    },
+    dateChoices: {
+      all: "All",
+      today: "Today",
+      thisWeek: "This week",
+      thisMonth: "This month",
+      lastMonth: "Last month",
+      thisYear: "This year",
+    },
   },
   /** A transaction's label (QT-093); a phone calls it its note. */
   label: {
@@ -153,6 +192,8 @@ export const activity = {
     /** The payment's details, under its status. */
     detail:
       "This payment to {recipient} used Dash from an incoming transaction that was never valid, so it couldn't go through. Nothing left your wallet. If {recipient} still needs paying, send it again.",
+    /** A phone's: the address is the To row's, right under it. */
+    "detail@mobile": "This payment used Dash from an incoming transaction that was never valid. Nothing left your wallet.",
   },
   /** Transaction details ▸ Details (QT-090, IOS-032). */
   detail: {
@@ -161,9 +202,15 @@ export const activity = {
     receivedWith: "Received with",
     /** After an address the wallet owns. */
     ownAddress: "(own address)",
+    /** A phone's mark after an output's address: one of this wallet's addresses, or its change. */
+    ownChip: "Yours",
+    changeChip: "Change",
     rawTransaction: "Raw transaction",
     /** The row's copy button. */
     copyRawTransaction: "Copy raw transaction",
+    /** Expands or collapses the full raw transaction hex under the row. */
+    showRawTransaction: "Show full",
+    hideRawTransaction: "Hide",
     /** A phone's OS share sheet for the transaction: its id and explorer link. */
     share: "Share",
     shareTitle: "Dash transaction",
@@ -207,5 +254,72 @@ export const activity = {
       /** After DashPay Desktop proved it can no longer go through. */
       released: "This payment can no longer go through. Its Shielded funds are spendable again.",
     },
+  },
+  /** Transaction titles, status chips, and Table mode labels (format/tx.ts). */
+  tx: {
+    received: "Received",
+    sent: "Sent",
+    sentToYourself: "Sent to yourself",
+    coinJoinSend: "CoinJoin Send",
+    masternodeReward: "Masternode reward",
+    mined: "Mined",
+    providerTransaction: "Provider transaction (ProTx)",
+    shield: "Shield",
+    unshield: "Unshield",
+    topUp: "Top Up",
+    withdraw: "Withdraw",
+    identityRegistration: "Identity created",
+    invitation: "Invitation",
+    usernameRegistration: "Username {username}",
+    chipPending: "Pending",
+    chipInstantSend: "InstantSend",
+    chipConflicted: "Conflicted",
+    chipAbandoned: "Abandoned",
+    chipNotAccepted: "Not accepted",
+    locked: "Locked",
+    today: "Today",
+    yesterday: "Yesterday",
+    contactTo: "to {name}",
+    contactFrom: "from {name}",
+    notAvailable: "(n/a)",
+    table: {
+      recvWithAddress: "Received with",
+      recvFromOther: "Received from",
+      recvWithCoinJoin: "Received via CoinJoin",
+      sendToAddress: "Sent to",
+      sendToSelf: "Payment to yourself",
+      generated: "Mined",
+      coinJoinMixing: "CoinJoin Mixing",
+      coinJoinCollateralPayment: "CoinJoin Collateral Payment",
+      coinJoinMakeCollaterals: "CoinJoin Make Collateral Inputs",
+      coinJoinCreateDenominations: "CoinJoin Create Denominations",
+      coinJoinSend: "CoinJoin Send",
+      platformTransfer: "Platform Transfer",
+      dustReceive: "Dust Receive",
+      dataTransaction: "Data",
+      masternodeRegistration: "Masternode Registration",
+      masternodeUpdate: "Masternode Update",
+      assetLock: "Asset Lock",
+      otherType: "Other",
+    },
+  },
+  /** Platform and Shielded activity row titles and status lines (history/sourceRows.ts). */
+  sourceRow: {
+    platformIncoming: "Received on Platform",
+    platformOutgoing: "Sent from Platform",
+    platformSend: "Sent to a Platform address",
+    recovered: "Recovered from an unfinished transfer",
+    registrationRefund: "Username payment refund",
+    replaced: "Replaced by a retry",
+    mayLand: "May still go through",
+    amountUnknown: "Amount not known",
+    shieldedSentToPlatform: "Sent to Platform",
+    shieldedReceived: "Received in Shielded",
+    shieldedSent: "Sent from Shielded",
+    shieldedPaid: "Paid from Shielded",
+    shieldedChange: "Shielded change",
+    contactPayment: "Paid from Platform",
+    cancelMove: "Cancel of an earlier move",
+    cancelPayment: "Cancel of an earlier payment",
   },
 } as const satisfies Tree;

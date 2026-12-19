@@ -110,6 +110,28 @@ test("MIX-SHIELD a lock that signed with no verdict reads possibly sent and poin
   expect(errors).toEqual([]);
 });
 
+test("MIX-SHIELD an unresumed earlier lock row points to restart, and a recorded step points to restart then Tools ▸ Repair", async ({ page }) => {
+  const rowErrors = await openSheet(page, "coinjoin-move-shield-will-be-sent", "light", "coinjoin-move-shield");
+  await expect(body(page)).toHaveAttribute("data-step", "confirm");
+  await authorize(page, page.getByTestId("move-mixed-confirm"));
+  await expect(body(page)).toHaveAttribute("data-step", "refused");
+  await expect(page.getByTestId("move-mixed-refusal")).toHaveText(
+    "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.",
+  );
+  await expect(page.getByTestId("move-mixed-again")).toHaveCount(0);
+  expect(rowErrors).toEqual([]);
+
+  const stepErrors = await openSheet(page, "coinjoin-move-shield-will-be-sent-step", "light", "coinjoin-move-shield");
+  await expect(body(page)).toHaveAttribute("data-step", "confirm");
+  await authorize(page, page.getByTestId("move-mixed-confirm"));
+  await expect(body(page)).toHaveAttribute("data-step", "refused");
+  await expect(page.getByTestId("move-mixed-refusal")).toHaveText(
+    "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop, then open Tools ▸ Repair.",
+  );
+  await expect(page.getByTestId("move-mixed-again")).toHaveCount(0);
+  expect(stepErrors).toEqual([]);
+});
+
 test("MIX-SHIELD Tools ▸ Repair lists the possibly sent move, sends its coins back at the fee it showed, and the next move runs", async ({ page }) => {
   const errors = await openSheet(page, "coinjoin-move", "light", "coinjoin-move-shield");
   await page.evaluate(() => void (window.__dwFixture!.world.coinjoin.drainUnknown = "next"));
@@ -154,6 +176,16 @@ test("MIX-SHIELD above 50 coins, combine first, then wait for them to confirm", 
   expect(errors).toEqual([]);
 });
 
+// A phone, or a tablet with a PIN, has no Move to Shielded: no PIN pad draws this round's step. What
+// its step would say is marked on its review all the same, from the coins and the fee it shows.
+test("MIX-SHIELD combine first: its review names the coins and the fee it shows for a PIN step", async ({ page }) => {
+  const errors = await openSheet(page, "coinjoin-move-many", "light", "coinjoin-move-shield");
+  await expect(body(page)).toHaveAttribute("data-step", "combine");
+  const fee = (await page.getByTestId("move-mixed-fee").innerText()).trim();
+  await expect(page.getByTestId("move-mixed-plan")).toHaveAttribute("data-step-summary", `Combine 60 coins, fee ${fee}`);
+  expect(errors).toEqual([]);
+});
+
 test("MIX-SHIELD no Move to Shielded where the network has no Shielded", async ({ page }) => {
   await page.goto(fixtureUrl("coinjoin-move-no-shielded", "light"));
   await page.getByTestId("toolbar").waitFor();
@@ -183,7 +215,7 @@ test("IOS-057 a chunk of unknown outcome keeps its coins held", async ({ page })
 });
 
 test("IOS-057 no move card for a wallet that holds no mixing coins", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", "light"));
+  await page.goto(fixtureUrl("coinjoin-enabled", "light"));
   await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
   await page.getByTestId("coinjoin-levels").locator("fieldset").waitFor();

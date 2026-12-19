@@ -37,6 +37,7 @@ async function seedMixing(page: Page) {
       coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
     ];
     w.coinjoin.settings.targetAmountDash = 0.01;
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
       stopReason: null,
@@ -62,6 +63,7 @@ async function seedEmptiedByPayment(page: Page) {
     const confirmed = 21_574_478_465 + 100_001_000;
     wallet.summary = { ...wallet.summary, balances: { ...b, confirmed, total: b.total - b.confirmed + confirmed } };
     w.coinjoin.settings.targetAmountDash = 0.01;
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
       stopReason: null,
@@ -473,7 +475,14 @@ test.describe("Pay", () => {
     await review(page);
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-    await expect(page.getByTestId("pay-result-text")).toContainText("The network rejected the transaction: bad-txns-inputs-missingorspent.");
+    // B-29: one sentence under the title, never the title again; the node's reason under Details.
+    await expect(page.getByTestId("pay-result-text")).toHaveText("The Dash network refused this payment. You can change it and send again.");
+    await page.getByTestId("pay-result-error-toggle").click();
+    await expect(page.getByTestId("pay-result-error-code")).toContainText("send.broadcast_rejected: bad-txns-inputs-missingorspent");
+    // Details open in place: the sentence that says what happened stays in view, nothing over it.
+    const [said, panel] = await Promise.all(["pay-result-text", "pay-result-error-panel"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
+    expect(said.y + said.height, "the reason above its Details").toBeLessThanOrEqual(panel.y);
+    await expect(page.getByTestId("pay-result-text")).toBeInViewport({ ratio: 1 });
     await page.getByTestId("pay-result-back").click();
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.5");
     // The result replaced the confirm sheet; closing it still returns focus to the form.
@@ -577,6 +586,7 @@ test.describe("Pay", () => {
         coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
       ];
       w.coinjoin.settings.targetAmountDash = 0.01;
+      w.coinjoin.settings.enabled = true;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: "mixing",
         stopReason: null,
@@ -645,6 +655,7 @@ test.describe("Pay", () => {
       wallet.summary.balances = { confirmed: 10_000_100, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 10_000_100, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
       w.coinjoin.restoredOutpoints = [`${single.outpoint.txid}:${single.outpoint.vout}`];
       w.coinjoin.settings.targetAmountDash = 0.01;
+      w.coinjoin.settings.enabled = true;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: "mixing",
         stopReason: null,
@@ -878,7 +889,7 @@ test.describe("Activity", () => {
     await expect(table.locator("th[aria-sort]")).toHaveAttribute("aria-sort", "descending");
     await expect(table.locator("tbody tr").first()).toContainText("+3.76941262");
     await page.getByTestId("tx-sort-amount").click();
-    await expect(table.locator("tbody tr").first()).toContainText("-");
+    await expect(table.locator("tbody tr").first()).toContainText("\u2212");
     await table.locator(".table-open").first().click();
     await expect(page.getByTestId("tx-detail-facts")).toBeVisible();
     expect(errors).toEqual([]);

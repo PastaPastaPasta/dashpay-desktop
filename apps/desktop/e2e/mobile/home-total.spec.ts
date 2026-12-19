@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { SCENARIO_NAMES } from "../../src/fixture/scenarios";
 import { openPhone, settle } from "./phone";
 
@@ -44,7 +44,7 @@ for (let start = 0; start < SCENARIO_NAMES.length; start += CHUNK) {
   });
 }
 
-test("a transfer to Shielded that goes late stays in Shielded's row, said as not finished, and the rows still add up", async ({ page }) => {
+test("a transfer to Shielded that goes late stays in Shielded's row, still said as pending, and the rows still add up", async ({ page }) => {
   await page.clock.install();
   await openPhone(page, "home-pending-shield-ask");
   await settle(page);
@@ -55,11 +55,23 @@ test("a transfer to Shielded that goes late stays in Shielded's row, said as not
       await page.clock.runFor(250);
       return shielded.locator(".breakdown-subtitle").textContent();
     })
-    .toBe("1.00 pending");
+    .toBe("1.00 tDASH pending");
   await page.clock.runFor(20 * 60_000 + 1_000);
-  await expect(shielded.locator(".breakdown-subtitle")).toHaveText("1.00 not finished");
+  await expect(shielded.locator(".breakdown-subtitle")).toHaveText("1.00 tDASH pending");
+  await expect(page.getByTestId("hero")).not.toContainText(/not finished|unfinished/i);
   await expect(shielded.locator(".breakdown-amount")).toContainText("2.25");
   const shown = (await figures(page))!;
   const places = Math.max(...[shown.total, ...shown.rows].map((d) => (d.split(".")[1] ?? "").length));
   expect(`${shown.rows.reduce((a, row) => a + steps(row, places), 0n)}`).toBe(`${steps(shown.total, places)}`);
+});
+
+test("a stopped Shield the wallet can try again stays pending: its History row says Pending and Shielded's row says pending, never not finished", async ({ page }) => {
+  await openPhone(page, "home-pending-failed");
+  await settle(page);
+  const row = page.locator(`.page-overview .tx-row[data-txid="${"c0ffee04".repeat(8)}"]`);
+  await expect(row).toContainText("Shield");
+  await expect(row).toContainText("Pending");
+  await expect(row).not.toContainText(/not finished|unfinished|didn't go through/i);
+  await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).toHaveText("1.00 tDASH pending");
+  await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle .glyph")).toHaveCount(1);
 });

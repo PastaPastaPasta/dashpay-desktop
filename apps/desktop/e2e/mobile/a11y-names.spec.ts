@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openActivity, openPhone, settle, tab } from "./phone";
 import { ROUTES, type Case } from "./routeCases";
 
@@ -36,6 +36,7 @@ const SHEETS: Case[] = [
     open: async (p) => {
       await openActivity(p);
       await p.getByTestId("tx-filter-open").tap();
+      await p.getByTestId("tx-filter-more").tap();
       await p.getByTestId("tx-filter-min").waitFor();
     },
   },
@@ -70,7 +71,7 @@ const SHEETS: Case[] = [
     open: async (p) => {
       await p.route(/tile|\.pbf|\.mvt/, (r) => r.fulfill({ status: 204 }));
       await ROUTES.find((r) => r.name === "explore")!.open(p);
-      await p.getByTestId("explore-set-place").tap();
+      await p.getByTestId("explore-location").tap();
       await p.getByTestId("explore-place-input").fill("New");
       await p.getByTestId("explore-place-results").getByRole("button").first().waitFor();
     },

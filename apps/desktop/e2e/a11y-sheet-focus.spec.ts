@@ -148,6 +148,31 @@ async function retryHeld(page: Page, result: Locator, answer: "noPeers" | "ok") 
   };
 }
 
+test("keyboard only: an Enter held from the review's passphrase sends once and presses nothing on an unknown result", async ({ page }) => {
+  const errors = await open(page, "funded");
+  await world(page, (w) => (w.send.broadcast = "unknown"));
+  await review(page);
+  await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+  await page.keyboard.type(FIXTURE_PASSPHRASE);
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
+  await page.keyboard.down("Enter");
+  const result = page.getByTestId("pay-result");
+  await result.waitFor();
+  const retry = page.getByTestId("pay-result-retry");
+  await expect(retry).toBeFocused();
+  for (const until = Date.now() + 1500; Date.now() < until; ) {
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  expect(await broadcasts(page), "broadcasts: the send, none from the held key").toBe(1);
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => broadcasts(page)).toBe(2);
+  expect(errors).toEqual([]);
+});
+
 test("keyboard only: Try again after an unknown outcome keeps focus in the sheet, gives it back to Try again, and leaves it where the user moved it", async ({ page }) => {
   const errors = await open(page, "funded");
   await world(page, (w) => (w.send.broadcast = "unknown"));
@@ -342,5 +367,26 @@ test("keyboard: Close that becomes a result's only action takes the focus its pr
   // Enter closes it.
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("return-to-core-sheet")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("keyboard: a focused control that goes disabled leaves focus on the sheet: Escape closes it, Tab stays in it", async ({ page }) => {
+  const errors = await open(page, "funded");
+  await page.getByTestId("sidebar-activity").click();
+  await page.locator("[data-txid]").first().click();
+  const sheet = page.getByTestId("tx-detail");
+  await expect(sheet).toBeVisible();
+  const button = sheet.getByTestId("tx-detail-explorer");
+  await button.focus();
+  await expect(button).toBeFocused();
+  // As a primary does while its action runs ("Checking…"): the browser drops focus to <body>.
+  await button.evaluate((el) => ((el as HTMLButtonElement).disabled = true));
+  await expect.poll(() => focusIn(sheet)).toBe("dialog");
+  await page.keyboard.press("Tab");
+  expect(await focusIn(sheet)).not.toMatch(/^outside/);
+  await page.keyboard.press("Shift+Tab");
+  expect(await focusIn(sheet)).not.toMatch(/^outside/);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone } from "./phone";
 
 // iOS's one-tap Paste: the system's Paste button (UIPasteControl) over the app's own, its text back as the
@@ -153,4 +153,42 @@ test("PSBT on a phone: Paste is its glyph's square beside Load", async ({ page }
   await iconOnly(page, "psbt-paste-button", 44);
   const box = (await page.getByTestId("psbt-paste-button").boundingBox())!;
   expect(box.width).toBeLessThan(box.height + 8);
+});
+
+// A page's slide cut short: Send's push held at its start (Paste still off the screen's edge) until the
+// app clears `data-nav`, which cancels it and jumps the page into place with no `animationend`. A first
+// render so late that the slide never ran, or a mark missed between frames, is tried again.
+test("a slide cut short still ends with the system Paste over Paste", async ({ page }) => {
+  await countReads(page);
+  let held = false;
+  for (let attempt = 0; attempt < 3 && !held; attempt++) {
+    await openPhone(page, "funded", "light", "&pasteButton=1");
+    await page.getByTestId("tab-money").tap();
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.nav ?? null)).toBeNull();
+    await page.evaluate(() => {
+      const w = window as unknown as { __held: Promise<boolean> };
+      w.__held = new Promise<boolean>((resolve) => {
+        let navSeen = false;
+        const since = performance.now();
+        const hold = () => {
+          const nav = document.documentElement.dataset.nav;
+          if (nav === "push") navSeen = true;
+          const push = document.getAnimations().find((a) => (a as CSSAnimation).animationName === "compact-push");
+          if (push) {
+            push.pause();
+            push.currentTime = 0;
+            return resolve(true);
+          }
+          if ((navSeen && !nav) || performance.now() - since > 3000) return resolve(false);
+          requestAnimationFrame(hold);
+        };
+        hold();
+      });
+    });
+    await page.getByTestId("money-send").tap();
+    held = await page.evaluate(() => (window as unknown as { __held: Promise<boolean> }).__held);
+  }
+  expect(held).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.nav ?? null)).toBeNull();
+  await over(page, "pay-paste");
 });

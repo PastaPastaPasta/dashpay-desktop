@@ -10,6 +10,7 @@ use super::errors::PlatformError;
 use super::profile::Profile;
 use super::registration_flow::parse_identity;
 use super::topup;
+use crate::bounded_read::{abortable, bounded, interactive, read_budget, read_handles};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdentitySummary {
@@ -189,9 +190,12 @@ impl DashPay {
         identity: String,
     ) -> Result<IdentityDetail, PlatformError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id());
-        self.session
-            .on_runtime(async move { Ok(session.refresh_identity_of(id, identity).await) })
-            .await?
+        let read = async {
+            (self.session)
+                .on_runtime(async move { Ok(session.refresh_identity_of(id, identity).await) })
+                .await?
+        };
+        interactive(read_budget(&self.session), read).await
     }
 
     /// `refresh_identity` for each of the wallet's identities in index
@@ -206,15 +210,22 @@ impl DashPay {
     /// Any identity by its Base58 id or a DPNS name (`alice` or
     /// `alice.dash`, any case), read-only (DP6-01): `None` if Platform has
     /// no such identity or name; neither form: `invalid_argument`.
-    /// Nothing is added to the wallet.
+    /// Nothing is added to the wallet. Ends within `READ_BUDGET`
+    /// (`platform.timeout`).
     pub async fn find_identity(
         &self,
         query: String,
     ) -> Result<Option<FoundIdentity>, PlatformError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id());
-        self.session
-            .on_runtime(async move { Ok(session.find_identity_of(id, query).await) })
-            .await?
+        let (cancel, start) = read_handles();
+        let read = async {
+            self.session
+                .on_runtime(async move {
+                    Ok(abortable(start, session.find_identity_of(id, query)).await)
+                })
+                .await?
+        };
+        bounded(read_budget(&self.session), &cancel, read).await
     }
 
     /// Platform's balance of one of the wallet's identities (DP1-06):
@@ -224,10 +235,10 @@ impl DashPay {
     /// Needs no key, so it runs with the vault locked.
     pub async fn refresh_balance(&self, identity: String) -> Result<Option<u64>, PlatformError> {
         let wallet = self.wallet_id;
-        topup::on_lib(&self.session, wallet, move |session, _| async move {
+        let read = topup::on_lib(&self.session, wallet, move |session, _| async move {
             (session.refresh_balance_of(wallet, parse_identity(&identity)?)).await
-        })
-        .await
+        });
+        interactive(read_budget(&self.session), read).await
     }
 
     /// Same-seed discovery past the highest identity index on file (DP1-05,

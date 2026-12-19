@@ -1,11 +1,12 @@
-// Pay ▸ To a contact: a user the username search found who is not in the picker. Their card says
-// what paying them takes, and offers it through Contacts' own actions: send a contact request,
-// accept theirs and pay, or pay a contact the search reached first.
+// Pay ▸ To a contact: a user the username search found who is not in the picker and publishes no
+// payment address (one who does is paid by username, in the form). Their card says what paying them
+// takes, and offers it through Contacts' own actions: send a contact request, accept theirs and pay,
+// or pay a contact the search reached first.
 
-import { TipButton } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState } from "react";
 import type { EligibilityName, NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
+import { Sheet } from "../../components/sheet";
 import type { ActionOutcome } from "../../contacts/actions";
 import { useContactActions, useEligibility } from "../../contacts/queries";
 import { useT } from "../../i18n";
@@ -22,6 +23,10 @@ export function FoundUser({
   identity,
   network,
   hit,
+  checking = false,
+  onRetry,
+  backLabel,
+  sendLine,
   onPay,
   onBack,
 }: {
@@ -29,7 +34,15 @@ export function FoundUser({
   identity: string;
   network: NetworkInfo;
   hit: FoundHit;
-  onPay: (payee: Payee) => void;
+  /** Whether they can be paid by username is still being read: the card says so and offers nothing yet. */
+  checking?: boolean;
+  /** That read failed: the card says so and offers to read again, before anything else. */
+  onRetry?: () => void;
+  /** The label of the button that leaves the card, when it is not Change. */
+  backLabel?: string;
+  /** What the card says beside Send contact request, when it is not that a payment waits on it. */
+  sendLine?: string;
+  onPay?: (payee: Payee) => void;
   onBack: () => void;
 }) {
   const t = useT();
@@ -42,7 +55,7 @@ export function FoundUser({
   // be stale: it shows Try again.
   const [requested, setRequested] = useState<{ answer: EligibilityName; at: number } | null>(null);
   const readSince = requested !== null && !eligibility.isError && eligibility.dataUpdatedAt > requested.at;
-  const line = foundLine(payee.name, hit.relation, {
+  const line = checking || onRetry ? undefined : foundLine(payee.name, hit.relation, {
     data: requested && !readSince ? requested.answer : eligibility.isError ? undefined : eligibility.data,
     failed: !requested && eligibility.isError && !eligibility.isFetching,
   });
@@ -69,7 +82,7 @@ export function FoundUser({
       break;
     case "pay":
     case "acceptAndPay":
-      button = (
+      button = onPay && (
         <DashButton key="pay" variant="filledBlue" size="small" data-testid="pay-found-pay" onClick={() => onPay(payee)}>
           {line.next === "pay" ? t.rich("pay.contact.pay", { name: <span className="verbatim">{payee.name}</span> }) : t("pay.contact.acceptAndPay")}
         </DashButton>
@@ -100,18 +113,32 @@ export function FoundUser({
           </span>
         </span>
         <DashButton variant="tintedBlue" size="small" data-testid="pay-found-back" onClick={onBack}>
-          {t("pay.contact.change")}
+          {backLabel ?? t("pay.contact.change")}
         </DashButton>
       </section>
       <div className="contacts-hint card-l1 pay-banner" role="status" ref={status} data-testid="pay-found-status">
-        <span data-testid="pay-found-line">{line === undefined ? t("pay.contact.checking") : line.text}</span>
-        {button}
-        <TipButton walletId={walletId} identity={hit.identity} username={hit.username} network={network} />
+        <span data-testid="pay-found-line">{onRetry ? t("dashpay.tips.failed") : line === undefined ? t("pay.contact.checking") : line.next === "send" && !requested && sendLine ? sendLine : line.text}</span>
+        {onRetry ? (
+          <DashButton variant="tintedBlue" size="small" data-testid="pay-found-reread" onClick={onRetry}>
+            {t("pay.contact.retry")}
+          </DashButton>
+        ) : button}
       </div>
       <Outcome ok={false} text={failed?.text ?? null} testId="pay-found-outcome" />
       <EnableFailure actions={actions} testId="pay-found-enable-outcome" />
       <GrantSheet grants={actions.grants} />
       <ContactActionTopUp actions={actions} network={network} />
     </div>
+  );
+}
+
+/** After a payment to a username who is no contact yet: the contact request that makes the next
+ * payment a contact's, on the found user's own card. */
+export function ContactOffer({ walletId, identity, network, hit, onClose }: { walletId: string; identity: string; network: NetworkInfo; hit: FoundHit; onClose: () => void }) {
+  const t = useT();
+  return (
+    <Sheet title={t("dashpay.tips.offer.title")} width="small" testId="pay-contact-offer" onClose={onClose}>
+      <FoundUser walletId={walletId} identity={identity} network={network} hit={hit} backLabel={t("dashpay.tips.offer.later")} sendLine={t("dashpay.tips.offer.text")} onBack={onClose} />
+    </Sheet>
   );
 }

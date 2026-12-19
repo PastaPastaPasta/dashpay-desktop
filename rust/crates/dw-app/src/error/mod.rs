@@ -40,7 +40,7 @@ pub use nested::{
 pub use platform::{
     AvatarCode, ConnectCode, ConnectFailureName, ConnectNetworkName, ContactCode, CreditsCode,
     IdentityCode, InvitationCode, NameCode, PlatformCode, ProfileCode, RegistrationCode,
-    ShieldedCode,
+    ShieldedCode, SignCode,
 };
 pub use rates::RatesCode;
 
@@ -81,6 +81,7 @@ pub enum ErrorCode {
     Contact(ContactCode),
     Invitation(InvitationCode),
     Connect(ConnectCode),
+    Sign(SignCode),
     Avatar(AvatarCode),
     Credits(CreditsCode),
     Shielded(ShieldedCode),
@@ -255,6 +256,9 @@ codes! {
         /// A vault write may have finished after it failed: only a new
         /// session, which reads the vault from disk, can tell. Restart the app.
         DeviceUnlockRestart = "app.device_unlock_restart",
+        /// An earlier recovery from the recovery phrase never finished saving
+        /// its new vault. Finish recovery before changing the unlock method.
+        DeviceUnlockRecoveryUnfinished = "app.device_unlock_recovery_unfinished",
         /// A device-protected wallet's backup file would open only on this
         /// phone: the recovery phrase is its backup. Nothing was written.
         DeviceProtectedBackup = "app.device_protected_backup",
@@ -367,6 +371,8 @@ pub enum UpdateBusyReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ErrorData {
+    /// A draft PSBT failed local checks before reaching the broadcaster.
+    NotDispatched,
     #[serde(rename = "hardware")]
     Hardware { reason: HardwareReason },
     /// The provider's input-amount bound for a DASH sell quote.
@@ -426,8 +432,12 @@ pub enum ErrorData {
     Duffs { needed: Option<u64>, available: u64 },
     /// `connect.failed`: where an approved login stopped.
     ConnectFailure { failure: ConnectFailureName },
-    /// `connect.network`: the network the request is for.
+    /// `connect.network` / `sign.network`: the network the request is for.
     ConnectNetwork { requested: ConnectNetworkName },
+    /// `sign.unknown_identity`: the identity (Base58) this wallet does not hold.
+    SignUnknownIdentity { identity: String },
+    /// `sign.wrong_wallet`: the identity is held by another wallet in this app.
+    SignWrongWallet(Box<SignWrongWalletData>),
     /// `platform.insufficient_credits`: a credit shortfall.
     Credits {
         #[ts(type = "string")]
@@ -438,6 +448,8 @@ pub enum ErrorData {
         available: u64,
     },
     /// `credits.withdrawal_out_of_range`: what a withdrawal may take, in credits.
+    /// `shielded.below_minimum` of a move out of Shielded: the least one
+    /// transition moves, and the most under the amount that moves.
     CreditRange {
         #[ts(type = "string")]
         #[serde(with = "crate::dto::credits")]
@@ -697,6 +709,16 @@ pub enum ErrorData {
     Io { retryable: bool },
 }
 
+/// Payload for `sign.wrong_wallet` (boxed inside [`ErrorData`] to keep [`AppError`] compact).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SignWrongWalletData {
+    pub wallet_id: String,
+    pub wallet_name: String,
+    pub identity: String,
+    pub username: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum HardwareReason {
@@ -706,6 +728,16 @@ pub enum HardwareReason {
     Usb,
     Transport,
     Firmware,
+    Model,
+    Version,
+    Backup,
+    Safety,
+    Universal,
+    NotReady,
+    WrongPin,
+    PinTimeout,
+    PassphraseMismatch,
+    InvalidInput,
     Refused,
     Cancelled,
     Protocol,
@@ -715,7 +747,8 @@ pub enum HardwareReason {
 }
 
 crate::dto::mirror_enum!(dw_engine::HardwareError => HardwareReason {
-    Missing, Multiple, Busy, Usb, Transport, Firmware, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
+    Missing, Multiple, Busy, Usb, Transport, Firmware, Model, Version, Backup, Safety, Universal,
+    NotReady, WrongPin, PinTimeout, PassphraseMismatch, InvalidInput, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
 });
 
 /// Where a restore that stopped the open stands (`storeUpgrade.restore.*`).
@@ -1024,6 +1057,7 @@ into_code!(
     Contact(ContactCode),
     Invitation(InvitationCode),
     Connect(ConnectCode),
+    Sign(SignCode),
     Avatar(AvatarCode),
     Credits(CreditsCode),
     Shielded(ShieldedCode),

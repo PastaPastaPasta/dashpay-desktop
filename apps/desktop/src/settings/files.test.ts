@@ -10,6 +10,7 @@ import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, type ScenarioName } from "../fixture/scenarios";
 import { CORE_WALLET_PASSPHRASE, FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../fixture/settings";
 import { WRONG_PASSPHRASE } from "../onboarding/model";
+import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { PassphraseText } from "../onboarding/passphrase";
 import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial } from "./files";
 
@@ -68,9 +69,11 @@ describe("back up", () => {
 
   it("QT116_automaticBackupsAndFolder", async () => {
     expect(await b.backupDirectory()).toBe(FIXTURE_BACKUP_DIR);
-    expect((await b.automaticBackups(null)).map((x) => x.automatic)).toEqual([true, true]);
+    const listed = await b.automaticBackups(null);
+    expect(listed.map((x) => x.automatic)).toEqual([true, true]);
     expect(await b.setBackupPolicy(0)).toEqual({ keep: 0, directory: FIXTURE_BACKUP_DIR });
-    expect(await b.automaticBackups(null)).toEqual([]);
+    // D47: turning automatic backups off deletes none.
+    expect(await b.automaticBackups(null)).toEqual(listed);
   });
 });
 
@@ -78,8 +81,10 @@ describe("import a wallet file (D21)", () => {
   it("QT110_restoringABackupAsksForItsPassphrase", async () => {
     const [auto] = await b.automaticBackups(A);
     // Restoring needs the wallet gone: a backup of a wallet already here is refused.
+    // A listed backup goes straight through without reopening the file dialog.
     const model = new ImportFileModel(b, "testnet");
     await model.inspect(auto.path);
+    expect(fixture.world.tools.files.dialogs).toEqual([]);
     expect(model.plan).toMatchObject({ kind: "dwBackup", refusal: null, passphrase: "Backup passphrase", named: false });
     await model.run(null, "");
     expect(model.error).toBe("Enter the backup passphrase.");
@@ -105,7 +110,13 @@ describe("import a wallet file (D21)", () => {
 
   it("QT107_dumpwalletImportReportsKeysNotImported", async () => {
     const model = new ImportFileModel(b, "testnet");
-    await model.inspect(` ${FIXTURE_FILES.dumpwallet} `);
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.dumpwallet, data: "" };
+    const release = fixture.hold("choose_file_path");
+    const inspecting = model.inspect(` ${FIXTURE_FILES.dumpwallet} `);
+    await vi.waitFor(() => expect(model.step).toBe("confirming"));
+    release();
+    await inspecting;
+    expect(fixture.world.tools.files.dialogs).toEqual([{ purpose: "walletFile", save: false, suggestedName: FIXTURE_FILES.dumpwallet }]);
     expect(model.plan).toMatchObject({ kind: "dumpWallet", named: true, passphrase: null });
     await model.run(null, "From Core");
     expect(model.done?.lines).toEqual([FilesText.imported(3), FilesText.keysNotImported(2)]);
@@ -114,6 +125,7 @@ describe("import a wallet file (D21)", () => {
 
   it("QT107_aFileOfAnotherNetworkIsRefusedBeforeAnyImport", async () => {
     const model = new ImportFileModel(b, "testnet");
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.mainnetDump, data: "" };
     await model.inspect(FIXTURE_FILES.mainnetDump);
     expect(model.plan?.refusal).toBe(FilesText.otherNetwork("mainnet"));
     await model.run(null, "");
@@ -122,6 +134,7 @@ describe("import a wallet file (D21)", () => {
 
   it("QT106_encryptedWalletDatAsksForItsPassphrase", async () => {
     const model = new ImportFileModel(b, "testnet");
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.walletDat, data: "" };
     await model.inspect(FIXTURE_FILES.walletDat);
     expect(model.plan).toMatchObject({ kind: "walletDatSqlite", passphrase: "wallet.dat passphrase", named: true });
     await model.run("nope", "");
@@ -132,6 +145,7 @@ describe("import a wallet file (D21)", () => {
 
   it("QT106_berkeleyDBImportsLikeASqliteWallet", async () => {
     const model = new ImportFileModel(b, "testnet");
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.walletDatBdb, data: "" };
     await model.inspect(FIXTURE_FILES.walletDatBdb);
     expect(model.plan).toMatchObject({ kind: "walletDatBdb", refusal: null, passphrase: null, named: true });
     await model.run(null, "From Berkeley");
@@ -139,6 +153,7 @@ describe("import a wallet file (D21)", () => {
     expect((await b.listWallets()).at(-1)?.name).toBe("From Berkeley");
 
     const locked = new ImportFileModel(b, "testnet");
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.walletDatBdbLocked, data: "" };
     await locked.inspect(FIXTURE_FILES.walletDatBdbLocked);
     expect(locked.plan).toMatchObject({ kind: "walletDatBdb", passphrase: "wallet.dat passphrase", refusal: null });
     await locked.run("nope", "");
@@ -149,22 +164,93 @@ describe("import a wallet file (D21)", () => {
 
   it("QT078_psbtFileIsHandedToThePSBTDialog", async () => {
     const model = new ImportFileModel(b, "testnet");
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.psbt, data: "" };
     await model.inspect(FIXTURE_FILES.psbt);
     expect(model.plan?.refusal).toBe(FilesText.psbtFile);
     await model.inspect(FIXTURE_FILES.unknown);
     // `inspect` runs from the path step only.
     model.back();
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.unknown, data: "" };
     await model.inspect(FIXTURE_FILES.unknown);
     expect(model.plan?.refusal).toBe(FilesText.unknownFile);
   });
 
-  it("a path that cannot be read stays on the path step", async () => {
+  it("a path that cannot be read stays on the path step, and cancelling confirmation explains why", async () => {
     const model = new ImportFileModel(b, "testnet");
     await model.inspect("   ");
     expect(model.error).toBe("Enter the file's full path.");
+    // Cancelling the confirmation dialog leaves the user on the path step without probing disk.
+    fixture.world.tools.files.open = null;
+    await model.inspect("/nowhere/wallet.dat");
+    expect(model.step).toBe("path");
+    expect(model.error).toBe("No file was chosen. Confirm the file in the file dialog to continue.");
+    // Confirming an unreadable file in the dialog shows the read failure.
+    fixture.world.tools.files.open = { name: "/nowhere/wallet.dat", data: "" };
     await model.inspect("/nowhere/wallet.dat");
     expect(model.step).toBe("path");
     expect(model.error).toBe("The file could not be read. Check the path.");
+  });
+
+  it("a dialog-chosen file whose name ends in a space is kept verbatim and not trimmed", async () => {
+    const spaced = "/home/user/Documents/core-export.txt ";
+    fixture.world.settings.files[spaced] = fixture.world.settings.files[FIXTURE_FILES.dumpwallet];
+    fixture.world.tools.files.open = { name: spaced, data: "" };
+    const chosen = await b.chooseFilePath("walletFile", false, null);
+    expect(chosen).toBe(spaced);
+    const model = new ImportFileModel(b, "testnet");
+    model.noteChosen(chosen!);
+    expect(await model.inspect(chosen!)).toBe(spaced);
+    expect(model.step).toBe("details");
+    expect(model.path).toBe(spaced);
+    // Going back and continuing again still preserves the trailing space without reopening the dialog.
+    const dialogsBefore = fixture.world.tools.files.dialogs.length;
+    model.back();
+    expect(await model.inspect(model.path)).toBe(spaced);
+    expect(fixture.world.tools.files.dialogs.length).toBe(dialogsBefore);
+    await model.run(null, "Spaced");
+    expect(model.step).toBe("done");
+  });
+
+  it("picking a file and then editing the path field opens the confirmation dialog instead of failing", async () => {
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.psbt, data: "" };
+    const picked = await b.chooseFilePath("walletFile", false, null);
+    const model = new ImportFileModel(b, "testnet");
+    model.noteChosen(picked!);
+    // User edits the path field to another file before clicking Continue.
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.dumpwallet, data: "" };
+    const confirmed = await model.inspect(FIXTURE_FILES.dumpwallet);
+    expect(confirmed).toBe(FIXTURE_FILES.dumpwallet);
+    expect(fixture.world.tools.files.dialogs.at(-1)).toEqual({
+      purpose: "walletFile",
+      save: false,
+      suggestedName: FIXTURE_FILES.dumpwallet,
+    });
+    expect(model.step).toBe("details");
+    expect(model.plan?.kind).toBe("dumpWallet");
+  });
+
+  it("never shows a raw invalid_argument error if a path refusal reaches the UI", async () => {
+    const noDialogApi = {
+      inspectWalletFile: b.inspectWalletFile.bind(b),
+      restoreBackup: b.restoreBackup.bind(b),
+      importDumpWallet: b.importDumpWallet.bind(b),
+      importWalletDat: b.importWalletDat.bind(b),
+    };
+    const model = new ImportFileModel(noDialogApi, "testnet");
+    await model.inspect(FIXTURE_FILES.dumpwallet);
+    expect(model.step).toBe("path");
+    expect(model.error).toBe("Choose the file with Choose File… to continue.");
+    expect(model.error).not.toContain("invalid_argument");
+
+    // If a chosen path is later rejected during run(), the message still points to Choose File…
+    const withDialog = new ImportFileModel(b, "testnet");
+    fixture.world.tools.files.open = { name: FIXTURE_FILES.dumpwallet, data: "" };
+    await withDialog.inspect(FIXTURE_FILES.dumpwallet);
+    fixture.world.tools.files.chosen = [];
+    await withDialog.run(null, "");
+    expect(withDialog.step).toBe("details");
+    expect(withDialog.error).toBe("Choose the file with Choose File… to continue.");
+    expect(withDialog.error).not.toContain("invalid_argument");
   });
 
   it("plans a backup of an unknown network as a refusal", () => {
@@ -203,6 +289,21 @@ describe("import keys", () => {
     expect(model.done?.lines).toEqual([FilesText.imported(0)]);
   });
 
+  it("an imported wallet is never treated as created here, even with an id Create marked (issue 2398)", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    noteCreatedWallet("seeded");
+    const report = { walletId: "seeded", labelsImported: 0, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 0 };
+    const model = new ImportKeysModel({ importKeyMaterial: async () => report } as unknown as ConstructorParameters<typeof ImportKeysModel>[0]);
+    await model.run("hdSeed", "0f".repeat(64), "");
+    expect(model.done?.walletIds).toEqual(["seeded"]);
+    expect(isCreatedWallet("seeded")).toBe(false);
+  });
+
   it("QT108_theEnginesRefusalIsShownByCode", async () => {
     const model = new ImportKeysModel(b);
     await model.run("descriptors", '{"not":"descriptors"}', "");
@@ -227,18 +328,30 @@ describe("backups to keep (D30)", () => {
   it("QT110_everyLowerCountAsksEvenWhenTheListShowsNothingToDelete", () => {
     // D42: by this list keeping 3 deletes nothing, but a backup written since may go.
     expect(deletedByKeep(list, 3)).toBe(0);
-    expect(keepAsks(5, 3)).toBe(true);
-    expect(keepAsks(5, 0)).toBe(true);
-    expect(keepAsks(5, 5)).toBe(false);
-    expect(keepAsks(5, 8)).toBe(false);
+    expect(keepAsks(5, 3, 0)).toBe(true);
+    expect(keepAsks(5, 1, null)).toBe(true);
+    expect(keepAsks(5, 5, 0)).toBe(false);
+    expect(keepAsks(5, 8, 0)).toBe(false);
+    // D47: off makes no backup, so it deletes none and asks nothing.
+    expect(keepAsks(5, 0, 4)).toBe(false);
+    expect(keepAsks(0, 0, 4)).toBe(false);
+  });
+
+  it("D47: a count chosen while backups are off asks when the backups kept meanwhile would go", () => {
+    expect(keepAsks(0, 1, deletedByKeep(list, 1))).toBe(true);
+    expect(keepAsks(0, 2, deletedByKeep(list, 2))).toBe(true);
+    // An unread list may hold backups the count prunes.
+    expect(keepAsks(0, 10, null)).toBe(true);
+    // Every listed backup stays: nothing to ask.
+    expect(keepAsks(0, 3, deletedByKeep(list, 3))).toBe(false);
+    expect(FilesText.keepTitle).toBe("Keep fewer automatic backups?");
+    expect(FilesText.keepConfirm(1)).toBe("Keep 1");
+    expect(FilesText.keepConfirm(3)).toBe("Keep 3");
   });
 
   it("QT110_theQuestionNamesWhatGoesAndWhatTheListMayMiss", () => {
-    expect(FilesText.keepDeletes(0, 4, "/b")).toBe(
-      "Turning automatic backups off deletes every automatic backup in /b now, and no new ones are made. The list shown counts 4 of them; there can be more.",
-    );
     expect(FilesText.keepDeletes(1, 1, "/b")).toBe(
-      "Keeping 1 for each wallet deletes all but each wallet's newest automatic backup in /b now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts 1 of them; there can be more.",
+      "Keeping 1 for each wallet deletes all but each wallet's newest automatic backup in /b at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts 1 of them; there can be more.",
     );
     // D46: no listed backup is promised to stay, even when the list counts none.
     const none = FilesText.keepDeletes(3, 0, "/b");

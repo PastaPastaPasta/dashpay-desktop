@@ -195,10 +195,13 @@ export function formatExternalAvailable(
   pricing: ExternalPricing,
   locale?: string,
 ): string {
-  const dashPart = `${shown.full(availableDuffs)} ${shown.name}`;
+  // A caption beside the field: the short form, as the pending amount beside it is.
+  const dashPart = shown.briefLine(availableDuffs);
   if (unit === "dash" || availableDuffs <= 0) return dashPart;
+  // The other figure is of the amount the short form shows, not of the whole balance.
+  const shownDuffs = shown.shownDuffs(availableDuffs);
   if (unit === "fiat" && pricing.fiatPrice) {
-    const minor = duffsToFiatFloorMinor(availableDuffs, pricing.fiatPrice, pricing.fiatCurrency);
+    const minor = duffsToFiatFloorMinor(shownDuffs, pricing.fiatPrice, pricing.fiatCurrency);
     if (minor !== null) {
       const fiatStr = minor === 0n
         ? `< ${formatMinor(1n, pricing.fiatCurrency, locale)}`
@@ -208,7 +211,7 @@ export function formatExternalAvailable(
   }
   if (unit === "asset" && pricing.dashPriceUsd !== null && pricing.assetPriceUsd !== null) {
     const assetStr = duffsToAssetText(
-      availableDuffs,
+      shownDuffs,
       pricing.dashPriceUsd,
       pricing.assetPriceUsd,
       pricing.assetDecimals,
@@ -230,7 +233,7 @@ export function formatExternalSecondary(
   if (typeof duffs !== "number" || !Number.isSafeInteger(duffs) || duffs <= 0) return null;
   const parts: string[] = [];
   if (unit !== "dash") {
-    parts.push(`≈ ${shown.full(duffs)} ${shown.name}`);
+    parts.push(`≈ ${shown.withUnit(duffs)}`);
   }
   if (unit !== "fiat" && pricing.fiatPrice) {
     const ft = fiatText(duffs, pricing.fiatPrice, pricing.fiatCurrency, locale);

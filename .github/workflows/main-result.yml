@@ -4,6 +4,9 @@
 # failed jobs and the pull requests merged since that workflow's last green run on main. The next
 # green run closes it. A main CI run is cancelled only by hand or when a newer pending run replaces it; a
 # cancelled run counts as red when one of its jobs had already failed or timed out, and otherwise reports nothing.
+# A green Release run whose SHA256SUMS job was skipped built nothing (decide deferred the nightly to a release tag's
+# run) and reports nothing either: it neither closes the issue nor counts as the last green run. A green release
+# tag's run at a commit on main counts as a green Release run on main (it is the run that deferred the nightly).
 name: Main result
 
 on:
@@ -22,11 +25,13 @@ jobs:
   report:
     name: Report ${{ github.event.workflow_run.name }} on main
     if: >-
-      ${{ github.event.workflow_run.head_branch == 'main'
-      && github.event.workflow_run.head_repository.full_name == github.repository
+      ${{ github.event.workflow_run.head_repository.full_name == github.repository
+      && ((github.event.workflow_run.head_branch == 'main'
       && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule')
       && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure'
-      || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled') }}
+      || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled'))
+      || (github.event.workflow_run.name == 'Release' && github.event.workflow_run.event == 'push'
+      && startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.conclusion == 'success')) }}
     # On the job, not the workflow: a pull request's completion is skipped by `if` before it can
     # take the group and replace a pending main report.
     concurrency:
@@ -58,11 +63,35 @@ jobs:
         run: |
           finished=$(gh api --paginate "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?branch=main&status=completed&per_page=100" \
             --jq '.workflow_runs[] | select((.event == "push" or .event == "schedule")
-              and (.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled"))' | jq -s 'sort_by(.created_at) | reverse')
+              and (.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled"))' | jq -s .)
+          # A green release tag's run at a commit on main counts as a green Release run on main: a tag's run
+          # defers the scheduled one, so on a day with a release candidate no scheduled run builds.
+          if [[ $NAME == Release ]]; then
+            tags=$(gh api --paginate "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?event=push&status=success&per_page=100" \
+              --jq '.workflow_runs[] | select(.head_branch | startswith("v"))' | jq -s .)
+            onmain=$(jq -r '.[].head_sha' <<<"$tags" | sort -u | while read -r s; do
+              if git merge-base --is-ancestor "$s" HEAD 2>/dev/null; then echo "$s"; fi
+            done | jq -R . | jq -s .)
+            finished=$(jq -s --argjson on "$onmain" '.[0] + [.[1][] | select(.head_sha as $s | $on | index($s))]' <<<"$finished $tags")
+          fi
+          finished=$(jq 'sort_by(.created_at) | reverse' <<<"$finished")
+          # built <run> <attempt>: false for a green Release run that skipped SHA256SUMS (a deferred nightly).
+          built() {
+            [[ $NAME == Release ]] || return 0
+            local n
+            n=$(gh api "repos/$GH_REPO/actions/runs/$1/attempts/$2/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "SHA256SUMS" and .conclusion != "skipped")] | length') ||
+              { echo "::error::could not list the jobs of $NAME run $1" >&2; exit 1; }
+            [[ $n -gt 0 ]]
+          }
           # The newest run with a result: a cancelled run counts as failed if a job had already failed or
-          # timed out, and is skipped if not (it was cancelled before finding anything).
+          # timed out, and is skipped if not (it was cancelled before finding anything); a deferred Release
+          # run is skipped too.
           run=
           while read -r r a s c u; do
+            if [[ $c == success ]] && ! built "$r" "$a"; then
+              continue
+            fi
             if [[ $c == cancelled ]]; then
               bad=$(gh api "repos/$GH_REPO/actions/runs/$r/attempts/$a/jobs?per_page=100" \
                 --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length') ||
@@ -82,7 +111,10 @@ jobs:
           failed=$(gh api "repos/$GH_REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
             --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [\(.name)](\(.html_url))"') ||
             failed="(the failed jobs could not be listed)"
-          green=$(jq -r '[.[] | select(.conclusion == "success")][0].head_sha // empty' <<<"$finished")
+          green=
+          while read -r r a s; do
+            if built "$r" "$a"; then green=$s; break; fi
+          done < <(jq -r '.[] | select(.conclusion == "success") | "\(.id) \(.run_attempt) \(.head_sha)"' <<<"$finished")
           if [[ -z $green ]]; then
             batch="(no green $NAME run on main found)"
           else

@@ -7,7 +7,9 @@ import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { isPinCredential, pinCredential } from "../app/pin";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
+import { dismissBackupReminder } from "../app/backupReminder";
 import { noteBip39Restore } from "../app/bip39Restore";
+import { forgetCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import type { LockStateName, NetworkInfo, PhraseCheck, TrezorAccount } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
@@ -66,7 +68,7 @@ export const OnboardingText = {
 };
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet"> &
-  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup" | "dropPhraseCheck">>;
+  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup" | "dropPhraseCheck" | "setHomePools">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
 
@@ -82,6 +84,10 @@ export class OnboardingModel extends Model {
 
   // Create.
   wordCount: CreateCount = 12;
+  /** Bumped each time a new create phrase is generated; lets the screen reset its local state. */
+  phraseGeneration = 0;
+  /** Error from regenerating the phrase when changing 12 ↔ 24 words on `showPhrase`. */
+  wordCountError: string | null = null;
   /** Display only: filled while the phrase step shows, cleared when it ends. */
   phraseWords: string[] = [];
   /** Phrase positions (0-based) to confirm, ascending. */
@@ -183,9 +189,40 @@ export class OnboardingModel extends Model {
     return this.verifyChallenge.length > 0 && this.verifiedCount === this.verifyChallenge.length;
   }
 
-  setWordCount(count: number) {
+  async setWordCount(count: number): Promise<void> {
     if (!CREATE_COUNTS.includes(count as CreateCount)) return;
-    this.wordCount = count as CreateCount;
+    const next = count as CreateCount;
+    if (next === this.wordCount) return;
+    if (this.step === "showPhrase" && this.flow === "create") {
+      await this.#exclusive(async () => {
+        if (this.step !== "showPhrase" || this.flow !== "create" || next === this.wordCount) return;
+        this.wordCountError = null;
+        let phrase: string;
+        try {
+          phrase = await this.api.generateMnemonic(next);
+        } catch (e) {
+          if (!this.#stale) this.wordCountError = failureText(e);
+          return;
+        }
+        if (this.#stale) return;
+        const check = (await this.api.checkNewPhrase?.(phrase).catch(() => null)) ?? null;
+        if (this.#stale) {
+          if (check) void this.api.dropPhraseCheck?.(check.ticket).catch(() => null);
+          return;
+        }
+        const prevCheck = this.#check;
+        this.wordCount = next;
+        this.#phrase = phrase;
+        this.#check = check;
+        this.phraseGeneration++;
+        this.phraseWords = wordsOf(phrase);
+        this.#resetVerify();
+        if (prevCheck) void this.api.dropPhraseCheck?.(prevCheck.ticket).catch(() => null);
+      });
+      return;
+    }
+    if (this.busy || this.flow !== null) return;
+    this.wordCount = next;
     this.changed();
   }
 
@@ -204,22 +241,12 @@ export class OnboardingModel extends Model {
       try {
         const account = await device.trezorAccount();
         if (this.#stale) return;
-        if (this.account && (this.account.xpub !== account.xpub || this.account.firstAddress !== account.firstAddress)) {
-          this.account = null;
-          this.failure = t("onboarding.hardware.errors.mismatch");
-          return;
-        }
         this.account = account;
       } catch (error) {
         this.account = null;
         if (!this.#stale) this.failure = failureText(error);
+        return;
       }
-    });
-  }
-
-  async confirmHardware() {
-    if (this.step !== "hardware" || !this.account) return;
-    await this.#exclusive(async () => {
       if (!(await this.#readVault())) return;
       if (this.#needsUnlock()) await this.#askUnlock("finish");
       else await this.#finish();
@@ -259,7 +286,8 @@ export class OnboardingModel extends Model {
 
   /** The user wrote the phrase down: hide it and draw the verify challenge (D4). */
   confirmWrittenDown() {
-    if (this.step !== "showPhrase" || !this.#phrase) return;
+    if (this.step !== "showPhrase" || this.busy || !this.#phrase) return;
+    this.wordCountError = null;
     const { challenge, chips } = drawChallenge(wordsOf(this.#phrase), this.#random, this.#check?.positions);
     this.verifyChallenge = challenge;
     this.verifyChips = chips;
@@ -515,6 +543,7 @@ export class OnboardingModel extends Model {
     switch (this.step) {
       case "hardware":
       case "showPhrase":
+        this.wordCountError = null;
         if (this.phone && this.flow === "create") {
           this.phraseWords = [];
           this.#go("backupOffer");
@@ -566,6 +595,7 @@ export class OnboardingModel extends Model {
   cancel() {
     if (this.busy) return;
     this.#clear();
+    this.wordCount = 12;
     this.flow = null;
     this.#go("welcome");
   }
@@ -640,9 +670,19 @@ export class OnboardingModel extends Model {
             lookahead: null,
           });
       if (withBip39) noteBip39Restore(id);
+      // A phrase typed in to restore is a phrase the user holds: Home asks for no backup of it.
+      if (this.flow === "restore") dismissBackupReminder(id, Math.floor(this.#now().getTime() / 1000));
+      // A wallet made here has no Shielded, Platform, or DashPay identity yet: Home counts pools as
+      // zero and goes straight to "Join DashPay" from its first frame. A restore or an import of the
+      // same seed gets the same id and looks its identity up, as any restore does.
+      if (this.flow === "create") {
+        noteCreatedWallet(id);
+        await this.api.setHomePools?.(id, { shielded: 0, platform: 0 }).catch(() => null);
+      } else forgetCreatedWallet(id);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();
+      this.wordCount = 12;
       this.walletId = id;
       this.withBip39Passphrase = withBip39Passphrase;
       this.#go("done");
@@ -717,9 +757,15 @@ export class OnboardingModel extends Model {
     try {
       const phrase = await this.api.generateMnemonic(this.wordCount);
       if (this.#stale) return;
+      const check = (await this.api.checkNewPhrase?.(phrase).catch(() => null)) ?? null;
+      if (this.#stale) {
+        if (check) void this.api.dropPhraseCheck?.(check.ticket).catch(() => null);
+        return;
+      }
+      if (this.#check) void this.api.dropPhraseCheck?.(this.#check.ticket).catch(() => null);
       this.#phrase = phrase;
-      this.#check = (await this.api.checkNewPhrase?.(phrase).catch(() => null)) ?? null;
-      if (this.#stale) return;
+      this.#check = check;
+      this.phraseGeneration++;
     } catch (e) {
       if (this.#stale) return;
       // Nothing will use the vault passphrase now (review r1-Sol minor 2).
@@ -748,6 +794,8 @@ export class OnboardingModel extends Model {
 
   #showPhrase() {
     if (!this.#phrase) return;
+    this.failure = null;
+    this.wordCountError = null;
     this.phraseWords = wordsOf(this.#phrase);
     this.#resetVerify();
     this.#go("showPhrase");
@@ -830,6 +878,7 @@ export class OnboardingModel extends Model {
     this.phraseWords = [];
     this.#resetVerify();
     this.entry.clear();
+    this.wordCountError = null;
     this.failure = null;
     this.walletId = null;
     this.withBip39Passphrase = false;

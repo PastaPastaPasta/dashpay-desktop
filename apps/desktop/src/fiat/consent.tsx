@@ -37,6 +37,12 @@ export function defaultPending(settings: RatesSettings, store: Store | null): bo
   }
 }
 
+/** Whether `settings` say what prices will be: not while the default is still to be saved on a
+ * network that shows prices by default (they read Off for that moment, then On). */
+export function pricesSettled(settings: RatesSettings, network: NetworkInfo): boolean {
+  return !(showsByDefault(network) && defaultPending(settings, localStore()));
+}
+
 /** A fresh install's state, for the fixture backend's new world on each load. */
 export function forgetPricesDefault() {
   try {

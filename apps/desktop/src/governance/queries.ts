@@ -3,7 +3,7 @@
 // `governance` event (MG-02 D96), so the tip-derived reads (clock, info, the wallet's own
 // proposals, whose states follow the fee's confirmations) also re-read on a timer.
 
-import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MasternodeOverview, MyProposal, ProTxOperation, ProposalScopeName } from "../api/generated/types";
 import { errorMessage } from "../api/backend";
@@ -193,7 +193,13 @@ const NAMES_REFRESH_MS = 60_000;
 
 export function useContestedNames(walletId: string) {
   const b = useBackend();
-  return useQuery({ queryKey: contestedNamesKey(walletId), queryFn: () => b.governanceContestedNames(walletId), refetchInterval: NAMES_REFRESH_MS });
+  return useInfiniteQuery({
+    queryKey: contestedNamesKey(walletId),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => b.governanceContestedNames(walletId, pageParam),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    refetchInterval: NAMES_REFRESH_MS,
+  });
 }
 
 /** Re-reads every governance query (after a vote, a create or a submit). */

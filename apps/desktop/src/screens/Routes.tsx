@@ -9,6 +9,7 @@ import type { NetworkInfo } from "../api/generated/types";
 import { useCompact } from "../app/layout";
 import { useUi, type Route } from "../app/ui";
 import { useT } from "../i18n";
+import { WalletTokens } from "./dashpay/TokensCard";
 import { Pay } from "./pay/Pay";
 import { PaymentRequestPay } from "./pay/PaymentRequestPay";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
@@ -83,6 +84,7 @@ export function Tabs<T extends string>({
   onSelect,
   testId,
   pushedOnPhone = false,
+  head,
   children,
 }: {
   label: string;
@@ -91,6 +93,8 @@ export function Tabs<T extends string>({
   onSelect: (t: T) => void;
   testId: string;
   pushedOnPhone?: boolean;
+  /** Between the strip and its panel: the open tab's own actions, read after the tabs. */
+  head?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -124,6 +128,7 @@ export function Tabs<T extends string>({
           </button>
         ))}
       </div>
+      {head}
       <section {...(pushed ? {} : { id: `${id}-panel`, role: "tabpanel", "aria-labelledby": `${id}-${current}` })} className="tab-panel">
         {children}
       </section>
@@ -136,8 +141,10 @@ export function PayPage({ walletId, network }: { walletId: string; network: Netw
   const links = useUi((s) => s.payLinks);
   const coins = useUi((s) => s.payCoins);
   const request = useUi((s) => s.payRequest);
+  // A phone's Send keeps tokens in its Options, not a row of their own over the form (B2-26).
+  const compact = useCompact();
   return (
-    <Page route="pay">
+    <Page route="pay" actions={!request && !coins && !compact && <WalletTokens walletId={walletId} network={network} />}>
       <UpgradeReplayNotice walletId={walletId} />
       {request ? (
         <PaymentRequestPay key={`${network.dirName}:${walletId}:${links}`} link={request} opened={links} walletId={walletId} network={network} />

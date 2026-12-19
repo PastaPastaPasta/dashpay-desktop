@@ -38,9 +38,18 @@ for (const theme of THEMES) {
     await openExplore(page, theme);
     await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Stores" })).toHaveAttribute("aria-selected", "true");
     await download(page);
+    await expect(page.getByTestId("explore-scope-all")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("explore-need-place")).toHaveCount(0);
     await page.getByTestId("explore-privacy").click();
-    await expect(page.getByTestId("explore-privacy-sheet")).toContainText("firebasestorage.googleapis.com");
+    // Who Spend & buy contacts, by name, and what they learn; no host names.
+    const privacy = page.getByTestId("explore-privacy-sheet");
+    for (const who of ["Google Firebase", "CTX", "PiggyCards", "Bitrefill", "CardsRelay", "NEAR Intents", "Maya Protocol", "OpenFreeMap", "IP address"]) await expect(privacy).toContainText(who);
+    await expect(privacy).not.toContainText("googleapis.com");
+    await expect(privacy.locator(".explore-privacy-lines > p")).toHaveCount(5);
+    // The directory's own logos come from three hosts whatever the gift card settings: all named first.
+    await expect(privacy.locator(".explore-privacy-lines > p").first()).toHaveText("Store list: Google Firebase. Logos: Google, CTX and PiggyCards. Each sees your IP address.");
     await page.keyboard.press("Escape");
+    await page.getByTestId("explore-scope-nearby").click();
     await expect(page.getByTestId("explore-need-place")).toBeVisible();
     await near(page, "Hobo", "Hoboken, New Jersey");
     await expect(page.getByTestId("explore-location")).toContainText("Hoboken, New Jersey");
@@ -129,14 +138,17 @@ test("one list: a provider's merchant joins Stores, a directory merchant gets th
   await expect(corner).toHaveCount(0);
 });
 
-test("a failed download says why and keeps a way to try again", async ({ page, context }) => {
+test("a failed download says why and keeps a way to try again", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
-  // Offline once the app's own chunks are in (app/lazyScreens.ts): only the directory is off.
-  await page.waitForLoadState("networkidle");
-  await context.setOffline(true);
-  await page.getByTestId("sidebar-explore").click();
+  const explore = page.getByTestId("sidebar-explore");
+  await expect(explore).toBeVisible();
+  // The directory fixture reads onLine. Keep the server reachable for lazy screen chunks.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+  });
+  await explore.click();
   await expect(page.getByTestId("explore-sync-failed")).toContainText("Can't reach the directory");
-  await context.setOffline(false);
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "onLine"));
   await page.getByTestId("explore-retry").click();
   await expect(page.getByTestId("explore-footer")).toBeVisible();
 });
@@ -241,16 +253,18 @@ for (const theme of THEMES) {
     };
     await openExplore(page, theme);
     await download(page);
+    await page.getByTestId("explore-scope-nearby").click();
     await shot("02-need-place");
-    await page.getByTestId("explore-set-place").click();
+    await page.getByTestId("explore-location").click();
     await page.getByTestId("explore-place-input").fill("New");
     await page.getByTestId("explore-place-results").getByRole("button").first().waitFor();
     await shot("03-place-sheet");
     await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).click();
     await expect(page.getByTestId("explore-detail")).toBeVisible();
     await shot("04-nearby");
+    await page.getByTestId("explore-scope-all").click();
     await page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" }).click();
-    await expect(page.getByTestId("explore-detail-name")).toHaveText("Hudson Market");
+    await expect(page.getByTestId("gift-purchase-pane")).toContainText("Hudson Market");
     await shot("05-merchant-gift-card");
     await page.getByTestId("explore-filters").click();
     await shot("06-filters");
@@ -295,4 +309,140 @@ test("a store's saving is one it sells; PiggyCards, before its sign-in, is offer
   await expect(sellers).toContainText("Sign in for its price");
   await expect(sellers).not.toContainText("%");
   await expect(sellers.locator(".is-best")).toHaveCount(0);
+});
+
+test("Stores defaults to All on desktop even in a compact viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("tab-money").click();
+  await page.getByTestId("money-stores").click();
+  await expect(page.getByTestId("page-explore")).toBeVisible();
+  await download(page);
+  await expect(page.getByTestId("explore-scope-all")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("explore-need-place")).toHaveCount(0);
+  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+});
+
+test("Stores defaults to Nearby on mobile even on a wide tablet", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet&device=ios"));
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("page-explore")).toBeVisible();
+  await download(page);
+  await expect(page.getByTestId("explore-scope-nearby")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("explore-need-place")).toBeVisible();
+});
+
+test("searching Nearby for a gift card merchant shows every nearby location and pin, not just the closest", async ({ page }) => {
+  await openExplore(page);
+  await download(page);
+  await page.getByTestId("explore-scope-nearby").click();
+  await near(page, "10012", "New York, New York");
+  await page.getByTestId("explore-search").fill("hudson");
+  const rows = page.getByTestId("explore-merchant-row");
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId("explore-location-count")).toHaveText("3 locations");
+  await expect(rows.nth(0)).toContainText("250 W 57th St");
+  await expect(rows.nth(1)).toContainText("405 Broadway");
+  await expect(rows.nth(2)).toContainText("1 Journal Sq");
+  await expect(page.getByTestId("explore-merchants")).not.toContainText("1600 Market St");
+  // Every nearby location is plotted on the map (as individual pins or counted inside a cluster).
+  await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
+  await expect
+    .poll(async () =>
+      page.getByTestId("explore-map").evaluate((el) => {
+        const singles = el.querySelectorAll('[data-testid="explore-map-pin"]').length;
+        const grouped = [...el.querySelectorAll('[data-testid="explore-map-group"]')].reduce((sum, g) => sum + Number(g.textContent || 0), 0);
+        return singles + grouped;
+      }),
+    )
+    .toBe(3);
+  // Picking a farther location opens the gift card purchase with that location first.
+  await rows.nth(1).click();
+  const buying = page.getByTestId("gift-purchase-pane");
+  await expect(buying).toContainText("Hudson Market");
+  await expect(buying.getByTestId("explore-locations").locator("li").first()).toContainText("405 Broadway");
+  await page.getByTestId("gift-back").click();
+  // Filtering Nearby by Gift card keeps all 3 matching locations.
+  await page.getByTestId("explore-filters").click();
+  await page.getByTestId("explore-filter-payment").getByRole("button", { name: "Gift card" }).click();
+  await page.getByTestId("explore-filter-apply").click();
+  await expect(rows).toHaveCount(3);
+  // Switching to All (without moving the map) groups back to one row per brand.
+  await page.getByTestId("explore-scope-all").click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByTestId("explore-location-count")).toHaveText("1 merchant");
+});
+
+/** Zooms the map out with real mouse wheel events so a wider region comes into view. */
+async function zoomMapOut(page: Page, testId: string, ticks = 8) {
+  const box = (await page.getByTestId(testId).boundingBox())!;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  for (let i = 0; i < ticks; i++) {
+    await page.mouse.wheel(0, 350);
+    await page.waitForTimeout(40);
+  }
+}
+
+/** Pans the map by dragging its canvas across `(dx, dy)` pixels. */
+async function dragMap(page: Page, testId: string, dx: number, dy: number) {
+  const box = (await page.getByTestId(testId).boundingBox())!;
+  const sx = box.x + box.width / 2;
+  const sy = box.y + box.height / 2;
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(sx + dx, sy + dy, { steps: 10 });
+  await page.mouse.up();
+}
+
+test("zooming out and panning the map explores other cities on Nearby, All and ATMs", async ({ page }) => {
+  await openExplore(page);
+  await download(page);
+  await page.getByTestId("explore-scope-nearby").click();
+  await near(page, "10012", "New York, New York");
+  await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
+  // Search Hudson Market: initially only the 3 NYC-area locations (Philadelphia is ~81 mi away).
+  await page.getByTestId("explore-search").fill("hudson");
+  const rows = page.getByTestId("explore-merchant-row");
+  await expect(rows).toHaveCount(3);
+  // Zoom out on Nearby so Philadelphia comes into the map viewport: all 4 locations now appear.
+  await zoomMapOut(page, "explore-map", 12);
+  await expect(page.getByTestId("explore-location")).toContainText("Map area");
+  await expect(rows).toHaveCount(4, { timeout: 10_000 });
+  await expect(page.getByTestId("explore-merchants")).toContainText("1600 Market St Ste 2036");
+  // Same on All: clicking All resets to New York (1 grouped brand), then zooming out explores the
+  // viewport and shows every matching location in it (excluding online-only brands).
+  await page.getByTestId("explore-scope-all").click();
+  await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
+  await expect(rows).toHaveCount(1);
+  await zoomMapOut(page, "explore-map", 12);
+  await expect(page.getByTestId("explore-location")).toContainText("Map area");
+  await expect(rows).toHaveCount(4, { timeout: 10_000 });
+  await page.getByTestId("explore-search").fill("");
+  await expect(rows.filter({ hasText: "Cloudline VPN" })).toHaveCount(0);
+  // Browsing Map area without search text keeps the viewport's location when opening a merchant.
+  await dragMap(page, "explore-map", 140, -100);
+  const hudsonRow = rows.filter({ hasText: "Hudson Market" });
+  await expect(hudsonRow).not.toContainText("250 W 57th St", { timeout: 10_000 });
+  const shownStreet = (await hudsonRow.locator(".explore-row-sub").textContent())!.split(",")[0].trim();
+  await hudsonRow.click();
+  await expect(page.getByTestId("gift-purchase-pane").getByTestId("explore-locations").locator("li").first()).toContainText(shownStreet);
+  await page.getByTestId("gift-back").click();
+  // Picking Nearby returns to the chosen place.
+  await page.getByTestId("explore-scope-nearby").click();
+  await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
+  // ATMs: starting in Philadelphia (0 nearby), zooming out discovers the NYC-area ATMs.
+  await page.getByTestId("explore-tabs").getByRole("tab", { name: "ATMs" }).click();
+  await page.getByTestId("explore-atm-location").click();
+  await page.getByTestId("explore-place-input").fill("Phil");
+  await page.getByTestId("explore-place-results").getByRole("button", { name: "Philadelphia, Pennsylvania" }).click();
+  await expect(page.getByTestId("explore-atm-map")).toHaveAttribute("data-state", "ready");
+  await expect(page.getByTestId("explore-atm-location")).toContainText("0 ATMs");
+  await zoomMapOut(page, "explore-atm-map", 16);
+  await dragMap(page, "explore-atm-map", -80, 60);
+  await expect(page.getByTestId("explore-atm-location")).toContainText("Map area");
+  await expect(page.getByTestId("explore-atm-location-count")).toHaveText("4 ATMs", { timeout: 10_000 });
+  await expect(page.getByTestId("explore-atm-row")).toHaveCount(4);
 });

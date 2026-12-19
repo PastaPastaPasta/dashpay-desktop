@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxCategoryName, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
-import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle, type TxIcon } from "./tx";
+import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, lockArrived, phoneChip, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle, type TxIcon } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -370,15 +370,23 @@ describe("purposeTitle of the engine's own moves", () => {
 });
 
 describe("one icon and sign per move, the same in the list and the details sheet (A-25)", () => {
-  type Case = [title: string, row: Pick<TxRow, "txid" | "txType" | "category" | "amount" | "label" | "purpose">, icon: TxIcon, signed: boolean];
-  const core = (txType: TxTypeName, amount: number, purpose?: TxPurpose) => ({ txid: "ab".repeat(32), txType, category: "platform" as const, amount, label: null, purpose });
+  type Case = [title: string, row: Pick<TxRow, "txid" | "txType" | "category" | "amount" | "label" | "purpose" | "ownMove"> & { platformFund?: unknown }, icon: TxIcon, signed: boolean];
+  const core = (txType: TxTypeName, amount: number, purpose?: TxPurpose, ownMove?: boolean) => ({ txid: "ab".repeat(32), txType, category: "platform" as const, amount, label: null, purpose, ownMove });
   const cases: Case[] = [
-    ["Shield", core("assetLock", -500, { kind: "shield" }), "internalTransfer", true],
-    ["Unshield", core("platformTransfer", 500, { kind: "fromShielded" }), "internalTransfer", false],
-    ["Withdraw", core("platformTransfer", 500, { kind: "fromPlatform" }), "internalTransfer", false],
-    ["Top Up", core("assetLock", -500, { kind: "platformTopUp" }), "sent", true],
-    ["Top Up", core("assetLock", -500, { kind: "identityTopUp", identityIndex: 0 }), "sent", true],
+    ["Shield", core("assetLock", -500, { kind: "shield" }, true), "internalTransfer", false],
+    ["Unshield", core("platformTransfer", 500, { kind: "fromShielded" }, true), "internalTransfer", false],
+    ["Withdraw", core("platformTransfer", 500, { kind: "fromPlatform" }, true), "internalTransfer", false],
+    ["Top Up", core("assetLock", -500, { kind: "platformTopUp" }, true), "internalTransfer", false],
+    ["Top Up", core("assetLock", -500, { kind: "identityTopUp", identityIndex: 0 }, true), "internalTransfer", false],
+    // Add to Platform: a lock with no purpose that pays one of the wallet's Platform fund records.
+    ["Top Up", { ...core("assetLock", -500), platformFund: {} }, "internalTransfer", false],
+    // A top-up bound to no identity of the wallet may fund someone else's, as the engine says
+    // (`ownMove: false`); a lock nothing names may be anything: both keep their sign, as on main.
+    ["Top Up", core("assetLock", -500, { kind: "identityTopUp", identityIndex: null }, false), "sent", true],
     ["Top Up", core("assetLock", -500), "sent", true],
+    // A lock that pays for something is a payment: it keeps its sign and the Send icon.
+    ["Username @alice", core("assetLock", -500, { kind: "usernameRegistration", username: "alice" }), "sent", true],
+    ["Invitation", core("assetLock", -500, { kind: "invitation" }), "sent", true],
     ["Received", core("platformTransfer", 500), "received", true],
     ["Sent to yourself", { ...core("sendToSelf", -226), category: "internalTransfer" }, "internalTransfer", true],
     ["a Platform row's move", { ...core("platformTransfer", 500), txid: "platform:fromShielded:a1" }, "internalTransfer", false],
@@ -389,7 +397,23 @@ describe("one icon and sign per move, the same in the list and the details sheet
     expect(txIcon(type, status(), row.amount, row.purpose)).toBe(icon);
     expect(shownAmount(row.amount, type).signed).toBe(signed);
   });
+  it("shows an own lock as what arrived: its Shielded add or Platform credit where known, else what it locked; the fee is apart", () => {
+    const fee = 226;
+    const left = 500_000_226;
+    expect(lockArrived({ amount: -left, fee })).toBe(500_000_000);
+    expect(lockArrived({ amount: -left, fee }) + fee).toBe(left);
+    expect(lockArrived({ amount: -left, fee, arrived: 499_990_000 })).toBe(499_990_000);
+    expect(lockArrived({ amount: -left, fee: null })).toBe(left);
+  });
   it("draws a Received unlock with a plus", () => {
     expect(shownAmount(99_999_981, figureType(core("platformTransfer", 99_999_981)))).toEqual({ duffs: 99_999_981, signed: true });
+  });
+});
+
+describe("a phone's chip (A-55)", () => {
+  it("drops InstantSend, which is final, and keeps every other word", () => {
+    expect(phoneChip(txChip(status({ kind: "unconfirmed", confirmations: 0, instantLocked: true })))).toBeNull();
+    expect(phoneChip(txChip(status({ kind: "unconfirmed", confirmations: 0 })))).toBe("Pending");
+    expect(phoneChip(txChip(status({ kind: "conflicted" })))).toBe("Conflicted");
   });
 });

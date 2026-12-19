@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 
 // The OS asks about notifications once, in context: the first time Receive opens, never at a

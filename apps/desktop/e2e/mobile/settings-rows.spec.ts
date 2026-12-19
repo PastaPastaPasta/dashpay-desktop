@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
 // Settings on a phone as the OS draws its own: grouped rows with a glyph, a value and a chevron,
@@ -79,7 +79,7 @@ test("the gift-card country opens over the cards: nothing moves, and a pick chan
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-bitrefill").check();
   await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-filters").tap();
   const country = page.getByTestId("gift-country-select");
   await expect(country).toContainText("United States (USD)");
@@ -97,18 +97,21 @@ test("the gift-card country opens over the cards: nothing moves, and a pick chan
   await expect(country).toContainText("Germany");
 });
 
-test("General keeps how amounts look; the wallet's behaviour, gift cards and the network are in Advanced", async ({ page }) => {
+test("General keeps the look and the language; Local currency is its own page; how amounts look, the wallet's behaviour, gift cards and the network are in Advanced", async ({ page }) => {
   await openPhone(page, "fiat");
   await fromMore(page, "settings-general");
   const general = page.getByTestId("page-settings");
-  for (const id of ["settings-theme-row", "settings-unit-row", "settings-decimals-row", "settings-language-row", "settings-currency-on"]) await expect(page.getByTestId(id)).toHaveCount(1);
-  for (const id of ["settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
+  for (const id of ["settings-theme-row", "settings-language-row"]) await expect(page.getByTestId(id)).toHaveCount(1);
+  for (const id of ["settings-unit-row", "settings-decimals-row", "settings-currency-on", "settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
     await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(general).not.toContainText("Update now");
   await expect(page.getByTestId("settings-currency-status")).toHaveCount(0);
   await page.getByTestId("compact-back").tap();
+  await fromMore(page, "settings-currency");
+  await expect(page.getByTestId("settings-currency-on")).toHaveCount(1);
+  await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-advanced");
-  for (const id of ["settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
+  for (const id of ["settings-unit-row", "settings-decimals-row", "settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
     await expect(page.getByTestId(id)).toHaveCount(1);
   const advanced = page.getByTestId("page-settings");
   await expect(advanced).not.toContainText("experimental");
@@ -116,15 +119,24 @@ test("General keeps how amounts look; the wallet's behaviour, gift cards and the
   await noSideways(page);
 });
 
-test("Reset options and CoinJoin's Restore defaults act at once: nothing irreversible to confirm", async ({ page }) => {
+test("Reset options asks first, as the window does, and leaves the user where they were; CoinJoin's Restore defaults acts at once", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-reset").tap();
+  // Nothing is reset until the sheet's Reset.
+  await expect(page.getByTestId("settings-reset-sheet")).toBeVisible();
+  await expect(page.getByTestId("settings-reset-done")).toHaveCount(0);
+  // A phone's sheet closes by its × (C2-14).
+  await page.getByTestId("settings-reset-sheet").getByRole("button", { name: "Close", exact: true }).tap();
+  await expect(page.getByTestId("settings-reset-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("settings-reset-done")).toHaveCount(0);
+  await page.getByTestId("settings-reset").tap();
+  await page.getByTestId("settings-reset-confirm").tap();
   await expect(page.getByTestId("settings-reset-sheet")).toHaveCount(0);
   await expect(page.getByTestId("settings-reset-done")).toBeVisible();
-  // The early-release notice is one of the options reset.
-  const notice = page.getByRole("button", { name: "I understand" });
-  if (await notice.isVisible()) await notice.tap();
+  // The early-release notice once acknowledged stays acknowledged: Settings stays on screen.
+  await expect(page.getByRole("button", { name: "I understand" })).toHaveCount(0);
+  await expect(page.getByTestId("page-settings")).toBeVisible();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-coinjoin");
   await page.getByTestId("settings-coinjoin-restore").tap();
@@ -189,7 +201,7 @@ test("the gift-card sign-up names a missing state at its menu, and goes on once 
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-my-cards").tap();
   await page.getByTestId("gift-accounts-toggle").tap();
   await page.getByLabel("First name").fill("Fixture");
@@ -207,6 +219,56 @@ test("the gift-card sign-up names a missing state at its menu, and goes on once 
   await expect(state).not.toHaveAttribute("aria-invalid", "true");
   await page.getByRole("button", { name: "Send email code" }).tap();
   await expect(page.getByLabel("Email code", { exact: true })).toBeVisible();
+});
+
+test("the gift-card sign-up state sheet scrolls to states at the bottom and picks one", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  const toggle = page.getByTestId("settings-gift-cards-piggycards");
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-my-cards").tap();
+  await page.getByTestId("gift-accounts-toggle").tap();
+  const state = page.getByTestId("gift-state");
+  await state.scrollIntoViewIfNeeded();
+  await state.tap();
+  const sheet = page.getByTestId("gift-state-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  const body = sheet.locator(":scope > .sheet-body");
+  const sizes = await body.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
+  expect(sizes.scroll).toBeGreaterThan(sizes.client);
+  await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const afterScroll = await sheet.evaluate((s) => {
+    const b = s.querySelector<HTMLElement>(":scope > .sheet-body")!;
+    const wy = s.querySelector<HTMLElement>('[data-testid="gift-state-WY"]')!;
+    const br = b.getBoundingClientRect();
+    const wyr = wy.getBoundingClientRect();
+    return { scrollTop: b.scrollTop, inView: wyr.top >= br.top - 1 && wyr.bottom <= br.bottom + 1 };
+  });
+  expect(afterScroll.scrollTop).toBeGreaterThan(0);
+  expect(afterScroll.inView).toBe(true);
+  await sheet.getByTestId("gift-state-WY").tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(state).toHaveAttribute("data-value", "WY");
+  await expect(state).toContainText("WY");
+  await state.tap();
+  await sheet.waitFor();
+  await settle(page);
+  const reopened = await sheet.evaluate((s) => {
+    const b = s.querySelector<HTMLElement>(":scope > .sheet-body")!;
+    const wy = s.querySelector<HTMLElement>('[data-testid="gift-state-WY"]')!;
+    const br = b.getBoundingClientRect();
+    const wyr = wy.getBoundingClientRect();
+    return {
+      checked: wy.getAttribute("aria-checked"),
+      inView: wyr.top >= br.top - 1 && wyr.bottom <= br.bottom + 1,
+    };
+  });
+  expect(reopened.checked).toBe("true");
+  expect(reopened.inView).toBe(true);
 });
 
 test("a date opens a calendar over the page: days after the last allowed are off, arrows move a day, the title jumps to a year", async ({ page }) => {
@@ -250,6 +312,7 @@ test("a date opens a calendar over the page: days after the last allowed are off
 test("a date sheet opens on today when the latest day allowed is today; an arrow past it moves nothing, focus included", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-date").tap();
   await page.getByTestId("repair-rescan-day").tap();
   const sheet = page.getByTestId("repair-rescan-day-sheet");
@@ -269,7 +332,7 @@ test("a date sheet opens on today when the latest day allowed is today; an arrow
 
 test("the currency sheet keeps its height while a search matches nothing", async ({ page }) => {
   await openPhone(page, "fiat");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-currency");
   await page.getByTestId("settings-currency-fold").tap();
   const sheet = page.getByTestId("settings-currency-fold-sheet");
   await sheet.waitFor();
@@ -283,7 +346,7 @@ test("the currency sheet keeps its height while a search matches nothing", async
 
 test("every currency in the picker has a name and a flag or its symbol, never its code twice or a stray letter", async ({ page }) => {
   await openPhone(page, "fiat-every-currency");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-currency");
   await page.getByTestId("settings-currency-fold").tap();
   const sheet = page.getByTestId("settings-currency-fold-sheet");
   await sheet.waitFor();
@@ -328,7 +391,7 @@ for (const [lang, edge] of [
 
 test("the currency list starts with the common ones, and a search finds a currency by any of its names", async ({ page }) => {
   await openPhone(page, "fiat-every-currency");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-currency");
   await page.getByTestId("settings-currency-fold").tap();
   const sheet = page.getByTestId("settings-currency-fold-sheet");
   const common = sheet.getByTestId("settings-currency-common").locator(".currency-choice-code");
@@ -373,4 +436,50 @@ test("More's search leaves the masternode keys out while Show Masternodes is Off
   await page.getByTestId("more-search").fill("masternode keys");
   await expect(page.getByTestId("more-results").or(page.getByTestId("more-no-results")).first()).toBeVisible();
   await expect(page.getByTestId("more-find-mn-keys")).toHaveCount(0);
+});
+
+test("Advanced exposes experimental feature overrides and Restore defaults without sideways overflow", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  const card = page.getByTestId("settings-experimental");
+  await expect(card).toBeVisible();
+  const protx = page.getByTestId("settings-experimental-protxSending");
+  const reset = page.getByTestId("settings-experimental-reset");
+  await expect(protx).not.toBeChecked();
+  await expect(reset).toBeDisabled();
+  await expect(page.getByTestId("settings-experimental-mainnet-warning")).toBeVisible();
+  await protx.click();
+  await expect(page.getByTestId("settings-experimental-confirm")).toBeVisible();
+  await page.getByTestId("settings-experimental-confirm-confirm").tap();
+  await expect(protx).toBeChecked();
+  await expect(page.getByTestId("settings-experimental-active-warning")).toBeVisible();
+  await expect(reset).toBeEnabled();
+  await noSideways(page);
+  await reset.tap();
+  await expect(protx).not.toBeChecked();
+  await expect(page.getByTestId("settings-experimental-active-warning")).toHaveCount(0);
+  await expect(reset).toBeDisabled();
+});
+
+test("Backups: Off asks nothing, and a count chosen after it that would prune the backups kept meanwhile asks first", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("page-settings").waitFor();
+  const keep = () => page.evaluate(() => window.__dwFixture!.world.settings.keep);
+  const pick = async (n: number) => {
+    await page.getByTestId("settings-backup-keep").tap();
+    await page.getByTestId(`settings-backup-keep-${n}`).tap();
+  };
+  const confirm = page.getByTestId("settings-backup-keep-confirm");
+  await pick(0);
+  await expect.poll(keep).toBe(0);
+  await settle(page);
+  await expect(confirm).toHaveCount(0);
+  await pick(1);
+  await expect(confirm).toHaveText("Keep 1");
+  await expect(page.getByTestId("settings-backup-keep-sheet").filter({ has: confirm })).toContainText("Keep fewer automatic backups?");
+  expect(await keep()).toBe(0);
+  await confirm.tap();
+  await expect.poll(keep).toBe(1);
+  await noSideways(page);
 });

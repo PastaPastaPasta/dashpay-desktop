@@ -4,6 +4,7 @@
 import { hasCode } from "../api/backend";
 import { t } from "../i18n";
 import { en } from "../i18n/en";
+import { SETTLE_BLOCKS } from "../format/sync";
 import type { EmptyArtId } from "./emptyArt";
 
 export interface EmptyAction {
@@ -20,7 +21,8 @@ export interface EmptyCopy {
   action: EmptyAction | null;
 }
 
-type EmptyText = Exclude<keyof typeof en.components.empty, "action">;
+/** Every empty-state text but the search one, whose title names the query (Transactions.tsx). */
+type EmptyText = Exclude<keyof typeof en.components.empty, "action" | "activitySearch">;
 type WithMessage = { [K in EmptyText]: (typeof en.components.empty)[K] extends { message: string } ? K : never }[EmptyText];
 
 interface Step {
@@ -114,6 +116,24 @@ export function catchUpArrival(input: {
   return "settled";
 }
 
+/** A new block reads the wallet's scan height again. While that read is out, a wallet that was
+ * settled stays settled if the smoothed sync status is caught up and its last checkpoint is at most
+ * `SETTLE_BLOCKS` short of the new tip: the read that lands decides. A failed read, a first read, or
+ * a wider gap is not held. */
+export function keepsSettled(input: {
+  wasSettled: boolean;
+  status?: { running: boolean; caughtUp: boolean; tipHeight: number | null } | null;
+  failed: boolean;
+  rereading: boolean;
+  scanHeight: number | null | undefined;
+}): boolean {
+  if (!input.wasSettled || !input.rereading) return false;
+  if (listArrival({ status: input.status, failed: input.failed }) !== "settled") return false;
+  const height = input.scanHeight ?? null;
+  const tip = input.status?.tipHeight ?? null;
+  return height != null && tip != null && tip - height <= SETTLE_BLOCKS;
+}
+
 /** One source on a list. Absent commands and unsupported features are omitted, not passed as sources. */
 export type ListSource = {
   pending: boolean;
@@ -134,7 +154,7 @@ export function isUnsupportedOptionalSource(error: unknown): boolean {
 }
 
 export function optionalHistorySource(
-  q: { isPending: boolean; isError: boolean; isSuccess: boolean; isFetching: boolean; fetchStatus?: "fetching" | "paused" | "idle"; data: unknown; error?: unknown },
+  q: { isPending: boolean; isError: boolean; isSuccess: boolean; isFetching: boolean; fetchStatus?: "fetching" | "paused" | "idle"; data: unknown; error?: unknown; backgroundPoll?: boolean },
   rowCount: number,
 ): ListSource | null {
   if (q.isPending && q.fetchStatus === "idle") return null;
@@ -145,7 +165,7 @@ export function optionalHistorySource(
     failed: q.isError,
     hasSnapshot: q.data !== undefined,
     rowCount: q.data == null ? 0 : rowCount,
-    refreshing: q.isFetching,
+    refreshing: q.isFetching && !q.backgroundPoll,
   };
 }
 
@@ -177,6 +197,9 @@ export function listDisplay(input: {
   hasSnapshot: boolean;
   refreshing?: boolean;
   arrival: ListArrival;
+  /** This wallet is caught up by the smoothed sync status (the status bar's), held across a new
+   * block's scan-height read (`keepsSettled`): an ordinary new block keeps a row list counted. */
+  settled?: boolean;
   /** Optional sources that are actually on this list. Omit a missing command (`null`). */
   extras?: ListSource[];
 }): ListDisplay {
@@ -191,7 +214,10 @@ export function listDisplay(input: {
   // Optional rows alone, before the first Core answer, would move under the pointer when Core's land.
   if (sourceWaiting(primary)) return { kind: "arriving", why: "pending" };
   const rows = sources.reduce((n, s) => n + (s.hasSnapshot ? s.rowCount : 0), 0);
-  if (rows > 0) return { kind: "rows", incomplete: input.arrival !== "settled" || sources.some((s) => !s.hasSnapshot || s.failed) };
+  if (rows > 0) {
+    const behind = input.arrival !== "settled" && !(input.arrival === "syncing" && input.settled === true);
+    return { kind: "rows", incomplete: behind || sources.some((s) => !s.hasSnapshot || s.failed) };
+  }
   if (sources.some(sourceGap)) return { kind: "failed" };
   if (sources.some(sourceWaiting) || input.arrival !== "settled") {
     const why = sources.some(sourceWaiting) && input.arrival === "settled" ? "syncing" : input.arrival;

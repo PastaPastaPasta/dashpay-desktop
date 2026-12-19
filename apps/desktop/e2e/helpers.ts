@@ -45,6 +45,18 @@ export async function show(page: Page, screen: Screen, theme: Theme) {
   await fontsReady(page);
 }
 
+/** Pauses the page's clock 100 ms past its own time. A loaded page can take longer than that to take the call, its
+ * clock already past the point ("Cannot fast-forward to the past"): then 100 ms past its time again. */
+export async function pauseSoon(page: Page) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+    } catch (e) {
+      if (attempt >= 5 || !String(e).includes("fast-forward to the past")) throw e;
+    }
+  }
+}
+
 /** The fixture build's URL for a scenario (src/fixture/index.ts `fixtureOptionsFromUrl`). */
 export function fixtureUrl(scenario: string, theme: Theme, extra = ""): string {
   return `/?scenario=${scenario}&theme=${theme}${extra}`;
@@ -101,6 +113,10 @@ export function writeJson(path: string, value: unknown) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(value, null, 2));
 }
+
+/** A focused control's own opacity and ring: a ring that dims with the control is hard to see. */
+export const focusRing = (control: Locator) =>
+  control.evaluate((el) => ({ opacity: Number(getComputedStyle(el).opacity), focusVisible: el.matches(":focus-visible"), outline: getComputedStyle(el).outlineStyle }));
 
 /** Whether `button` is there and enabled right now. A bare `isEnabled()` waits for a button that has
  * just gone (a step its biometric answered), past the poll that asked. */
@@ -332,6 +348,34 @@ export async function platformMoveWhy(page: Page): Promise<string | null> {
   return why;
 }
 
+export async function makeWalletWatchOnly(page: Page) {
+  await page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    const wallet = fixture.world.wallets[0];
+    wallet.summary = { ...wallet.summary, watchOnly: true };
+    fixture.emit({ kind: "walletLoadChanged", network: fixture.world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
+  });
+}
+
+export async function expectWatchOnlyPayment(page: Page) {
+  const sheet = page.getByTestId("pay-confirm");
+  const question = "Do you want to send this payment?";
+  const note = "This watch-only wallet cannot sign payments.";
+  await expect(sheet).toContainText(question);
+  await expect(sheet.getByTestId("pay-confirm-send")).toBeVisible();
+  await expect(sheet.getByTestId("pay-confirm-watch-only-status")).toHaveText("");
+  await makeWalletWatchOnly(page);
+  await expect(sheet.getByTestId("pay-confirm-watch-only")).toHaveText(note);
+  await expect(sheet.getByTestId("pay-confirm-watch-only-status")).toHaveText(note);
+  await expect(sheet).not.toContainText(question);
+  await expect(sheet.getByTestId("pay-confirm-total")).toBeVisible();
+  await expect(sheet.getByTestId("pay-confirm-send")).toHaveCount(0);
+  await expect(sheet.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
+  await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await sheet.getByTestId("pay-confirm-cancel").click();
+  await expect(sheet).toHaveCount(0);
+}
+
 /** Pay: opens one of the form's folded sections, "Add note" (`pay-add-note`) or "Advanced"
  * (`pay-more-options`), by its button in the options row, unless it is already open. */
 export async function openPaySection(page: Page, section: "pay-add-note" | "pay-more-options") {
@@ -391,3 +435,51 @@ export async function expectWhole(row: Locator, text?: string) {
   });
   expect(clipped).toEqual([]);
 }
+
+/** Where a notice row's buttons sit against its words as drawn: every line of its text (each text
+ * node's own boxes, cut to the boxes that clip them) any button overlaps, its focus ring included while
+ * it shows one, and how far each button's vertical centre is from the row's. */
+export const buttonsOverText = (row: Locator, text: string, buttons: string) =>
+  row.evaluate(
+    (el, [textSel, buttonSel]) => {
+      type Box = { left: number; top: number; right: number; bottom: number };
+      const meet = (a: Box, b: Box): Box => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+      const drawn = (b: Box) => b.right - b.left >= 2 && b.bottom - b.top >= 2;
+      const clipOf = (from: Element): Box => {
+        let box: Box = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+        for (let at: Element | null = from; at && at !== el; at = at.parentElement) {
+          const s = getComputedStyle(at);
+          if (s.overflowX !== "visible" || s.overflowY !== "visible") box = meet(box, at.getBoundingClientRect());
+        }
+        return box;
+      };
+      const words: (Box & { text: string })[] = [];
+      for (const root of el.querySelectorAll(textSel)) {
+        const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (!n.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const clip = clipOf(n.parentElement!);
+          for (const r of range.getClientRects()) {
+            const b = meet(r, clip);
+            if (drawn(b)) words.push({ ...b, text: n.textContent.trim() });
+          }
+        }
+      }
+      const row = el.getBoundingClientRect();
+      const centre = (b: Box) => (b.top + b.bottom) / 2;
+      return [...el.querySelectorAll(buttonSel)].map((button) => {
+        const b = button.getBoundingClientRect();
+        const s = getComputedStyle(button);
+        const ring = button.matches(":focus-visible") && s.outlineStyle !== "none" ? Number.parseFloat(s.outlineOffset) + Number.parseFloat(s.outlineWidth) : 0;
+        const drawnBox = { left: b.left - ring, top: b.top - ring, right: b.right + ring, bottom: b.bottom + ring };
+        const over = words.filter((w) => {
+          const m = meet(w, drawnBox);
+          return m.right - m.left > 0.5 && m.bottom - m.top > 0.5;
+        }).map((w) => w.text);
+        return { button: (button as HTMLElement).dataset.testid ?? button.className, over, ring, box: { top: b.top, bottom: b.bottom, left: b.left, right: b.right }, offCentre: Math.abs(centre(b) - centre(row)) };
+      });
+    },
+    [text, buttons] as const,
+  );

@@ -4,6 +4,7 @@
 // claim row's progress and result are the registration wizard's (Registration.tsx). The view model
 // is dashpay/claim.ts.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage, hasCode } from "../../api/backend";
@@ -11,6 +12,7 @@ import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui } from "../../app/ui";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { ActionBar } from "../../components/ActionBar";
 import { cameraSupported } from "../../components/cameraScan";
@@ -29,7 +31,7 @@ import { GrantSheet } from "../tools/common";
 import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
-import { ErrorLine, InstantConfirmation, StepHeader } from "./Registration";
+import { ErrorLine, InstantConfirmation, StepHeader, useFocusFallback } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
 function leaveClaim(entry: ClaimEntry) {
@@ -87,6 +89,9 @@ export function ClaimScreen({
   const [problem, setProblem] = useState<string | null>(null);
   const statusError = !read && rows.isError ? rows.error : status.isError ? status.error : null;
   const model = claimModel({ entry, hasIdentity, status: read ? status.data : undefined, statusError, network });
+  // A phone's invitation offers Accept and Not now; Home's own × dismisses it.
+  const compact = useCompact();
+  const actions = compact && model.state === "invited" ? model.actions.filter((a) => a.kind !== "dismiss") : model.actions;
   const onAction = async (kind: ClaimActionKind) => {
     switch (kind) {
       case "accept":
@@ -134,7 +139,7 @@ export function ClaimScreen({
         </p>
       )}
       <ActionBar className="registration-actions">
-        {model.actions.map((a, i) => (
+        {actions.map((a, i) => (
           <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "tintedBlue"} data-testid={`claim-${a.kind}`} disabled={busy} onClick={() => void onAction(a.kind)}>
             {a.label}
           </DashButton>
@@ -150,6 +155,8 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const tr = useT();
   useModel(wiz);
   const id = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  useFocusFallback(wiz, () => title.current);
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;
   const asking = wiz.requestInviter && inviter !== null;
@@ -162,8 +169,8 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null;
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
-      <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} />
-      <p className="registration-line verbatim">{REG_COPY.confirm.message(wiz.label)}</p>
+      <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
+      <p className="registration-line verbatim" {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)}>{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <p className="registration-line" data-testid="claim-paid">
         {CLAIM_COPY.paid}
@@ -346,6 +353,7 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
         onCodes={(texts) => void read("camera", () => Promise.resolve(texts))}
         onImage={() => void read("file", () => b.scanQrFile())}
         screen={picker ? { capturing: busy === "screen", onScan: () => void read("screen", () => b.scanQrScreen()), onCancel: cancelScreen } : null}
+        screenPending={scanMode.isPending}
       />
       {scanMode.data === "copyShortcut" && <p className="placeholder-note" data-testid="claim-qr-screen-shortcut">{tr("dashpay.claim.paste.qr.screenShortcut")}</p>}
       {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}

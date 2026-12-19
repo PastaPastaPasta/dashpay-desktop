@@ -49,12 +49,46 @@ test("#1703: a request row beside the pane keeps the sender's name and username 
   expect(errors).toEqual([]);
 });
 
+test("the own profile tops the list and opens My profile, where another username is added", async ({ page }) => {
+  const errors = await openContacts(page);
+  const me = page.getByTestId("contacts-me");
+  const main = await page.evaluate(() => {
+    const d = window.__dwFixture!.world.dashpay;
+    const id = d.identities.find((i) => i.identity === (d.status as { main: string }).main)!;
+    return { name: id.profile?.displayName?.trim() || id.mainName!, username: `@${id.mainName}` };
+  });
+  await expect(page.getByTestId("contacts-list").locator(":scope > *").first()).toHaveAttribute("data-testid", "contacts-me");
+  await expect(me.getByRole("heading", { level: 2 })).toHaveText("My profile");
+  await expect(page.getByTestId("contacts-me-name")).toHaveText(main.name);
+  await expect(page.getByTestId("contacts-me-username")).toHaveText(main.username);
+  await expect(page.getByTestId("contacts-me-action")).toHaveText("Manage usernames");
+  // A search lists who matches it: the own card leaves while the field holds text.
+  await search(page).fill("gr");
+  await expect(me).toHaveCount(0);
+  await search(page).fill("");
+  await expect(me).toBeVisible();
+  await page.getByTestId("contacts-me-open").click();
+  await expect(page.getByTestId("page-profile")).toBeVisible();
+  await expect(page.getByTestId("profile-add-username")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("an identity without a username is pointed to choose one on My profile", async ({ page }) => {
+  const errors = await openContacts(page, "dashpay-no-username");
+  await expect(page.getByTestId("contacts-me-action")).toHaveText("Choose a username");
+  await page.getByTestId("contacts-me-open").click();
+  await expect(page.getByTestId("page-profile")).toBeVisible();
+  await expect(page.getByTestId("profile-choose-name")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the rows' names, chips and notes", async ({ page }) => {
   const errors = await openContacts(page);
   await expect(page.getByTestId("page-contacts").locator("h2.contacts-group-title")).toHaveText([
-    "Contact Requests (2)",
-    "My Contacts",
-    "Pending Requests",
+    "My profile",
+    "Contact requests (2)",
+    "My contacts",
+    "Pending requests",
     "Hidden (2)",
   ]);
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
@@ -62,7 +96,8 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   await expect(names(page, "pending")).toHaveText(["Frank"]);
   await expect(group(page, "requests").locator(".contact-row-note")).toHaveText(["Request received", "Request received"]);
   await expect(group(page, "pending").locator(".contact-row-note")).toHaveText(["Request sent"]);
-  await expect(row(page, "Carol").getByTestId("contact-chip-settingUp")).toHaveText("Setting up");
+  // A contact still setting up draws no chip: a payment finishes the setup, nothing to act on.
+  await expect(row(page, "Carol").locator(".chip")).toHaveCount(0);
   await expect(row(page, "dave").getByTestId("contact-chip-unavailable")).toHaveText("Payments unavailable");
   await expect(row(page, "Erin").locator(".chip")).toHaveCount(0);
   await expect(row(page, "Bob Builder").locator(".contact-row-username")).toHaveText("@bob");
@@ -79,7 +114,7 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   expect(errors).toEqual([]);
 });
 
-test("AND-090 sorts My Contacts and Hidden by the chosen order, for the session; requests stay newest first", async ({ page }) => {
+test("AND-090 sorts My contacts and Hidden by the chosen order, for the session; requests stay newest first", async ({ page }) => {
   await openContacts(page);
   const sort = page.getByTestId("contacts-sort");
   const sortBy = async (order: string) => {
@@ -322,6 +357,8 @@ test("an answer of no one stops answering for a longer search once the search it
 
 test("the network card waits for the list's own answer, so it opens where it stays", async ({ page }) => {
   const errors = await openContacts(page);
+  // The whole list has answered first: the hold is for the next read, and that must be the search's.
+  await expect(page.getByTestId("contact-row")).toHaveCount(7);
   // The list's answer for "ma" is late; the network was asked meanwhile.
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_contacts"));
   await search(page).fill("ma");
@@ -413,10 +450,10 @@ test("selecting a row shows it in the detail slot; a search that filters it out 
   await expect(page.getByTestId("contact-detail-identity").locator("bdi[title]")).toHaveAttribute("title", IDENTITY.carol);
   await expect(page.getByTestId("contact-detail-relation")).toHaveText("Contact");
   await expect(page.getByTestId("contact-detail-channel")).toHaveText("Setting up");
-  // DP2-09 fills the rest of the slot: Carol's payments are still being set up; a payment
-  // finishes that (DP3-06 D15).
+  // DP2-09 fills the rest of the slot: Carol's channel is still being set up and a payment finishes
+  // that (DP3-06 D15), so Pay is on with no note.
   await expect(page.getByTestId("contact-pay")).toBeEnabled();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("Payments with this contact are still being set up.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveCount(0);
 
   await search(page).fill("grace");
   await expect(names(page, "requests")).toHaveText(["Grace Hopper"]);
@@ -520,7 +557,7 @@ test("Add contact opens in the slot, in place of a dashpay: link's card; a row r
   await openContacts(page);
   await page.getByTestId("contacts-add").click();
   const add = page.getByTestId("add-contact");
-  await expect(add.getByRole("heading", { level: 2 })).toHaveText("Add a New Contact");
+  await expect(add.getByRole("heading", { level: 2 })).toHaveText("Add a new contact");
   await add.getByRole("button", { name: "Close" }).click();
   await expect(page.getByTestId("contact-pane-empty")).toBeVisible();
 

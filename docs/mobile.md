@@ -66,13 +66,17 @@ adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>
     are ignored.
   - The manifest asks for INTERNET, CAMERA, USE_BIOMETRIC, VIBRATE,
     POST_NOTIFICATIONS (payments received in the background, asked at the
-    first one) and ACCESS_COARSE_LOCATION (Spend & buy's "Use my location",
-    asked when tapped), and removes the notification plugin's
+    first one) and ACCESS_COARSE_LOCATION / ACCESS_FINE_LOCATION (Spend &
+    buy's Nearby view, asked automatically once on iOS/Android when no place
+    is set, and on every "Use my location" tap), and removes the notification plugin's
     RECEIVE_BOOT_COMPLETED and WAKE_LOCK. The camera is optional hardware.
   - Backup is off: `allowBackup="false"`, and `res/xml` excludes every
     domain from Auto Backup and device-to-device transfer. A wallet moves
     by its recovery phrase.
   - The template's FileProvider and Android TV entries are removed.
+  - `app/proguard-rules.pro` keeps the component registrars' no-argument
+    constructors for the release build's R8; `ci/github/android-registrar-check.py`
+    fails the release job if one is missing.
 - `tauri.android.conf.json` and `tauri.ios.conf.json` set the product name
   "DashPay", the identifier `org.dash.wallet.mobile`, and a main window
   without the desktop's size limits.
@@ -100,10 +104,10 @@ The script needs macOS and:
 | node and pnpm | node 26.9, pnpm 12.26 | |
 | xcodegen | 2.47 | only to regenerate the project after editing `project.yml` |
 
-CI's release builds of the candidate IPA (`release.yml` `ios`, `macos-26`) cannot use Xcode 27 yet: the hosted image
-has Xcode 26.0 to 26.6 (December 2026). They build with its default, Xcode 26.6 and the iOS 26.5 SDK, which works
-(release run 49166982185), and warn. The job's `Xcode` step switches to the newest `/Applications/Xcode_27*.app`
-by itself once the image has one ([`docs/release/MOBILE-CANDIDATES.md`](release/MOBILE-CANDIDATES.md)).
+CI's release builds of the candidate IPA (`release.yml` `ios`, `macos-26`) use
+`/Applications/Xcode_26.6.app` with the iOS 26.5 SDK. The job fails if that Xcode
+installation is absent. To change versions, update the pin in `release.yml`
+([`docs/release/MOBILE-CANDIDATES.md`](release/MOBILE-CANDIDATES.md)).
 
 It installs the renderer's packages and runs `tauri ios build`, which builds
 the renderer, then the Xcode project, whose "Build Rust Code" phase builds
@@ -226,7 +230,21 @@ Tauri's config does not reach:
   keyboard. The page's visual viewport then says nothing, so the plugin marks
   `data-keyboard` on `<html>` while a keyboard is up, and the phone layout's
   keyboard rules (the tab bar stepping aside, the lock screen hiding its
-  logo) key on it as well as on `--keyboard-inset`. The web form accessory
+  logo) key on it as well as on `--keyboard-inset`. The shell is the one owner
+  of room for the system keyboard: iOS ends the web view at the keyboard, and
+  Android pads its content view by the IME inset (Android sets no
+  `data-keyboard`, so the rules above do not apply there). The page never
+  subtracts a keyboard of its own. As the window shrinks, `app/layout.ts` sets
+  the focused field's own scroller so that the field and its label show above
+  what is pinned over the scroller's foot (WebKit's `scrollIntoView` does not
+  move a scroller inside a fixed sheet), again when the keyboard changes height
+  or focus moves to another field. Once the window is back to its height with
+  no keyboard, those scrollers go back to where they were just before the
+  keyboard came, unless the user scrolled by hand meanwhile.
+  `--keyboard-inset` is the app's own amount keypad only. (A guess of the
+  keyboard's height on focus, subtracted on top of the shell's resize, left a
+  band of page under a sheet cut short and the field under its header.)
+  The web form accessory
   bar (⌃ ⌄ ✓) is removed (`Keyboard.swift`: the content view answers no input
   accessory view): a keyboard, a decimal pad included, closes with a tap
   outside the field (WebKit blurs it), a field's own return key where the page
@@ -306,6 +324,11 @@ one call into `cargo rustc --lib --crate-type cdylib` (Android) or
 Rust task (`buildSrc/…/BuildTask.kt`) puts it on `PATH` too, for builds that
 Android Studio starts. A build that misses it compiles only the rlib and
 packages whatever `libdw_app.so` is left in `target/`.
+With `DW_MOBILE_CARGO_ONCE` set to a file (`ci/github/android-release-build.sh`),
+the wrapper skips a library build that already succeeded in that run with the
+same arguments: `tauri android build` builds the library, then Gradle's Rust
+task asks for it again, and build scripts that rewrite the Kotlin files they
+watch would make cargo recompile and link it a second time.
 `android-check.sh` needs no library and calls cargo directly.
 
 Measured on strixbox (2026-12-11), `cargo build --release -p dw-app` after
@@ -348,11 +371,11 @@ in `ios/`, the same methods on both).
 | `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
 | `setShellTexts(texts)` (`app/shellTexts.ts`) | `device_set_texts` | `DevicePlugin.setShortcuts` (`ShortcutManagerCompat` dynamic shortcuts) | `DevicePlugin.setShortcuts` (`UIApplication.shortcutItems`) |
 | (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: an opaque cover in the launch colour while inactive, in the background or captured, so the app switcher's snapshot shows no secret (iOS cannot block a screenshot) |
-| Paste (`PasteButton`) | `device_paste_button(place \| null)` → shell event `pasted {text}`; `device_paste_text`, `device_paste_hint` | `DevicePlugin.pasteText` reads the clipboard's text on the tap (an Android web view refuses `navigator.clipboard`; Android 12+ shows its "pasted" toast); an image or file reads as nothing. `pasteHint` reads only the clip's description. No system button (flag `pasteButton` absent): the renderer's own button | `UIPasteControl` over the renderer's button at `place` (iOS 16+): one tap, no prompt. `device_paste_text` reads `UIPasteboard` (iOS 16+ asks "Allow Paste" each time unless allowed in Settings; iOS 15 shows a banner); `device_paste_hint` says whether it holds text without reading it |
+| Paste (`PasteButton`) | `device_paste_button(place \| null)` → shell events `pasteBegan {id}` on the tap and `pasted {text, id}` with its text (the renderer counts the tap as a press and takes only its newest press's text); `device_paste_text`, `device_paste_hint` | `DevicePlugin.pasteText` reads the clipboard's text on the tap (an Android web view refuses `navigator.clipboard`; Android 12+ shows its "pasted" toast); an image or file reads as nothing. `pasteHint` reads only the clip's description. No system button (flag `pasteButton` absent): the renderer's own button | `UIPasteControl` over the renderer's button at `place` (iOS 16+): one tap, no prompt. `device_paste_text` reads `UIPasteboard` (iOS 16+ asks "Allow Paste" each time unless allowed in Settings; iOS 15 shows a banner); `device_paste_hint` says whether it holds text without reading it |
 | `copySecret(text)` (a masternode operator or Platform node key; a gift card's number, PIN, extra fields or redemption code: `CopyValue secret`) | `device_copy_secret` | `DevicePlugin.copySecret`: the clip is marked sensitive (`android.content.extra.IS_SENSITIVE`, the name `ClipDescription.EXTRA_IS_SENSITIVE` has from API 33 and Android 13+ honours; older versions ignore it), so the clipboard notice and keyboards' clipboard strips hide it; cleared after 60 s if the clipboard still holds it, known by its description's timestamp (no item read, so no "pasted" toast), at the app's next focus when it is away then (Android 10+ lets only the app in focus read the clipboard) | `DevicePlugin.copySecret` (`SecretCopy.swift`): `UIPasteboard.general.setItems([[UTType.plainText.identifier: text]], options: [.localOnly: true, .expirationDate: clearAfterMs])`: off Universal Clipboard, and iOS clears it when due, also with the app away |
 | `openAppSettings()`: Settings for a refused permission (the camera on Scan, notifications, Spend & buy's location button once the OS asks no more) | `device_open_app_settings` | `DevicePlugin.openAppSettings`: `ACTION_APPLICATION_DETAILS_SETTINGS` for the app | `UIApplication.openSettingsURLString` |
 | `screenBright(on)`: a gift card's code at a till (`RedeemCard`) | `device_set_screen_bright(on)` | `DevicePlugin.setScreenBright`: the window's `BRIGHTNESS_OVERRIDE_FULL` and `FLAG_KEEP_SCREEN_ON`; the user's brightness is back whenever the app leaves, and full again on return while the code shows | `UIScreen.brightness` 1.0 and `isIdleTimerDisabled`; the user's brightness returns on off and on `away`, and comes back on `front` |
-| `locate(fresh)` (`bridge.locate`), asked again on every press of "Use my location" | `device_locate(fresh)` → `Located` | `DevicePlugin.locate`: approximate and precise asked together (Android 12+ offers the choice); with only approximate granted each press asks again (the system's upgrade dialog, which Android stops showing after two declines) and approximate is used if that stays; "Only this time" gone: asked again; refused once: `dismissed` (the next press asks again), refused twice ("Don't ask again"): `denied`. The last known fix at once when at most 2 minutes old (`recent`), then a new one (`fresh`, `LocationManagerCompat.getCurrentLocation`) replaces it; with none, a new fix, after 10 s the last known one; location off: `unavailable` | `CLLocationManager` when-in-use (`NSLocationWhenInUseUsageDescription` "To show stores near you."); Precise off: each press asks for it once (`requestTemporaryFullAccuracyAuthorization`, purpose key `StoresNearby` in `NSLocationTemporaryUsageDescriptionDictionary`, the same sentence), except right after the first prompt; declined, the approximate fix. The OS's last fix at once when at most 2 minutes old and good enough (`recent`: the place shows, then a `fresh` request replaces it with a fix newer than the press); with none, a fix newer than the press within 100 m (approximate: the first fix), after 10 s the best heard, else the last known. Refused, restricted or location off: `denied`, and the button becomes "Allow location in Settings" |
+| `locate(fresh)` (`bridge.locate`), asked automatically once when Nearby opens on a phone without a place, and again on every press of "Use my location" | `device_locate(fresh)` → `Located` | `DevicePlugin.locate`: approximate and precise asked together (Android 12+ offers the choice); with only approximate granted each press asks again (the system's upgrade dialog, which Android stops showing after two declines) and approximate is used if that stays; "Only this time" gone: asked again; refused once: `dismissed` (the next press asks again), refused twice ("Don't ask again"): `denied`. The last known fix at once when at most 2 minutes old (`recent`), then a new one (`fresh`, `LocationManagerCompat.getCurrentLocation`) replaces it; with none, a new fix, after 10 s the last known one; location off for the whole phone: `off` (checked before any prompt), as on iOS | `CLLocationManager` when-in-use (`NSLocationWhenInUseUsageDescription` "To show stores near you."); Precise off: each press asks for it once (`requestTemporaryFullAccuracyAuthorization`, purpose key `StoresNearby` in `NSLocationTemporaryUsageDescriptionDictionary`, the same sentence), except right after the first prompt; declined, the approximate fix. The OS's last fix at once when at most 2 minutes old and good enough (`recent`: the place shows, then a `fresh` request replaces it with a fix newer than the press); with none, a fix newer than the press within 100 m (approximate: the first fix), after 10 s the best heard, else the last known. Refused or restricted: `denied`, and the button becomes "Allow location in Settings"; Location Services off for the whole phone: `off`, and the sheet says so in one line ("Location is off on this phone.") above the city or ZIP code field, with no Settings button: the app's own page cannot turn it on |
 
 Adding a call: a method on `NativeDevice` (default `unsupported`), its
 implementation in `Phone`, a command in `api::device` with its `allow-` grant,

@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { GiftInvoice, GiftOrderDetails, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useLockStatus } from "../../api/queries";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
 import { duffsToMinor, formatMinor } from "../../format/fiat";
@@ -15,6 +15,7 @@ import { useDraft } from "../pay/useDraft";
 import { confirmSheetVisible, invoiceRecipient, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 import { NotKept } from "../../app/KeptPage";
+import { useShieldedFunding } from "./funding";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -47,7 +48,7 @@ export function Checkout({
   const [relayError, setRelayError] = useState<string | null>(null);
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useDraft(walletId, locked, order.id);
+  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id), network, order.expiresAt);
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -108,7 +109,7 @@ export function Checkout({
         <div className="gift-checkout">
           <div className="gift-quote">
             <p className="gift-quote-provider"><ProviderIdentity provider="piggy" context="paymentGoesTo" /></p>
-            <AmountText text={shown.full(invoice.duffs)} unitName={shown.name} />
+            <AmountText text={shown.exact(invoice.duffs)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.beforeFee")}</p>
             {marketCents !== null && <p className={overFaceValue ? "fee-warning" : "field-hint"} role={overFaceValue ? "alert" : undefined}>

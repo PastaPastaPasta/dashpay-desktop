@@ -1,7 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, type World } from "../../src/fixture/scenarios";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, longPress, openActivity, openPhone, settle, tapPin } from "./phone";
+import { fromMore, horizontalOverflow, leaveAndReturn, longPress, openActivity, openPhone, settle, tapPin } from "./phone";
 
 // Everyday use on a phone: Home's shortcuts (long press and the visible Edit button), the tax
 // category row and filter, the export sheet, and Scan to pay from the lock screen.
@@ -161,8 +161,9 @@ test.describe("Scan to pay from the lock screen", () => {
   });
 });
 
-// Reading a code needs the canvas camera's frames, which WebKit's iPhone emulation never plays (the
-// video stays empty); an iPhone build reads codes with the OS scanner. Chromium covers the reading.
+// Reading a code needs the canvas camera's frames, which WebKit's iPhone emulation never plays here (the
+// video stays empty), so Chromium covers the reading. A real iPhone build reads codes through this same
+// preview (the shell's `native_scan` is false on phones).
 test.describe("Scan to pay reads the code", () => {
   test.describe.configure({ timeout: 90_000 });
   test.skip(({ browserName }) => browserName === "webkit", "WebKit's emulated iPhone plays no canvas camera");
@@ -206,6 +207,29 @@ test.describe("Scan to pay reads the code", () => {
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
     await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESS);
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
+  });
+
+  test("a payment waiting on the PIN lock, the phone turned sideways: Discard goes back to the page before the scan", async ({ page }) => {
+    await stubCamera(page);
+    await openPhone(page, "funded", "light", "&prompt=cancel");
+    await openActivity(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await page.getByTestId("lock-screen").waitFor();
+    await leaveAndReturn(page);
+    await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+    await page.getByTestId("lock-scan-pay").tap();
+    await expect(page.getByTestId("lock-scan-camera-sheet-view")).toHaveAttribute("data-state", "live");
+    await page.evaluate((a) => window.__camera!.show([`dash:${a}?amount=0.25`]), ADDRESS);
+    await expect(page.getByTestId("lock-scan-ready")).toBeVisible({ timeout: FRAME_WAIT });
+    // Across the layouts: the wider lock screen draws its own Scan to pay.
+    await page.setViewportSize({ width: 932, height: 430 });
+    await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+    await page.getByTestId("lock-scan-discard").tap();
+    await expect(page.getByTestId("lock-scan-pay")).toBeVisible();
+    await tapPin(page, "lock-pin");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    await expect(page.getByTestId("tx-list")).toBeVisible();
+    await expect(page.getByTestId("pay-address")).toHaveCount(0);
   });
 
   test("on a PIN wallet a scan's answer replaces a plain Wrong PIN, and a wrong PIN after it says so again", async ({ page }) => {

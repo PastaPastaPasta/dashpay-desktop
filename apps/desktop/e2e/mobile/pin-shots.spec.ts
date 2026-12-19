@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { test, type Page } from "@playwright/test";
+import { test, type Page } from "./base";
 import { THEMES, type Theme } from "../helpers";
-import { fromMore, openPhone, settle } from "./phone";
+import { fromMore, leaveAndReturn, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // The app PIN's screens on a phone, light and dark (briefs/pin-unlock.md): DW_PIN_SHOTS=<dir>
@@ -20,9 +20,15 @@ const create = async (p: Page) => {
   await p.getByTestId("onboarding-pin-keys").waitFor();
 };
 
-const toLock = async (p: Page) => {
+/** Lock, then away and back: the lock screen asks by itself, as after an automatic lock. */
+const lockAndReturn = async (p: Page) => {
   await fromMore(p, "lock");
   await p.getByTestId("lock-screen").waitFor();
+  await leaveAndReturn(p);
+};
+
+const toLock = async (p: Page) => {
+  await lockAndReturn(p);
   await p.getByTestId("fixture-system-prompt").waitFor({ state: "detached" }).catch(() => undefined);
   await p.waitForTimeout(700);
 };
@@ -81,11 +87,11 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    name: "06-set-pin-advanced",
+    name: "06-set-pin-passphrase",
     scenario: "no-wallet",
     go: async (p) => {
       await create(p);
-      await p.getByTestId("onboarding-pin-advanced").tap();
+      await p.getByTestId("onboarding-use-passphrase").tap();
     },
   },
   {
@@ -154,12 +160,12 @@ const SHOTS: Shot[] = [
     name: "48-lock-device-prompt",
     extra: "&unlock=device&prompt=hold",
     go: async (p) => {
-      await fromMore(p, "lock");
+      await lockAndReturn(p);
       await p.getByTestId("fixture-system-prompt").waitFor();
     },
   },
   { name: "10-lock", extra: "&prompt=cancel", go: toLock },
-  { name: "11-lock-face-id", extra: "&prompt=hold", go: (p) => fromMore(p, "lock").then(() => p.getByTestId("fixture-system-prompt").waitFor()) },
+  { name: "11-lock-face-id", extra: "&prompt=hold", go: (p) => lockAndReturn(p).then(() => p.getByTestId("fixture-system-prompt").waitFor()) },
   {
     name: "12-lock-wrong",
     extra: "&prompt=cancel&pinFailed=4",
@@ -219,6 +225,9 @@ const SHOTS: Shot[] = [
       await p.getByTestId("proposal-row-dash-incubator-nov").tap();
       await p.getByTestId("proposal-vote").tap();
       await p.getByTestId("vote-sheet").waitFor();
+      await p.getByTestId("vote-outcome-yes").tap();
+      await p.getByTestId("vote-send").tap();
+      await p.getByTestId("vote-pin-keys").waitFor();
     },
   },
   {
@@ -272,7 +281,7 @@ const SHOTS: Shot[] = [
     name: "39-backup-verify",
     extra: "&backup=pending",
     go: async (p) => {
-      await p.getByTestId("home-phrase-backup-action").tap();
+      await p.getByTestId("shortcut-phrase-backup").tap();
       await enterPin(p, "recovery-passphrase-pin", FIXTURE_PIN_DIGITS);
       await p.getByTestId("recovery-continue").tap();
       await p.getByTestId("verify-slot").first().waitFor();

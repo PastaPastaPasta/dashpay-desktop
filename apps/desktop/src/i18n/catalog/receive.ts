@@ -4,6 +4,7 @@ export const receive = {
   copyAddress: "Copy address",
   /** A phone's address is a button that copies it. */
   copyAddressOf: "Copy the address {address}",
+  copyUsernameOf: "Copy the username {username}",
   /** The OS share sheet, on a phone. */
   share: "Share",
   /** A phone's one primary action on Receive: the share sheet, with the payment link. */
@@ -40,6 +41,7 @@ export const receive = {
   },
   shielded: {
     title: "Your Shielded address",
+    tokenHint: "Share this address to receive Shielded tokens. Add the token by ID so your wallet can find it.",
   },
   /** A payment to the code on show, said in its place on a phone. */
   moment: {

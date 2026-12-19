@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { THEMES } from "../helpers";
 import { fromMore, giftSignInOnPhone, horizontalOverflow, openGiftOnPhone, openPhone, settle } from "./phone";
@@ -56,7 +56,7 @@ async function buyAmount(p: Page) {
 
 async function giftSignIn(p: Page) {
   await turnOn(p, "settings-gift-cards-piggycards");
-  await fromMore(p, "explore");
+  await fromMore(p, "explore-spend");
   await giftSignInOnPhone(p);
   await openGiftOnPhone(p, "hudson market");
   await p.getByTestId("gift-amount-2500").waitFor();

@@ -252,6 +252,22 @@ test.describe("Address Book", () => {
     await expect(page.getByTestId(`address-book-entry-${PAYEE}`)).toHaveCount(0);
   });
 
+  test("a saved edit closes the editor and leaves a reload error on the Address Book tab", async ({ page }) => {
+    await open(page);
+    await tools(page, "addressBook");
+    await page.locator("[data-testid^=address-book-edit-]").first().click();
+    await page.getByTestId("address-book-label").fill("Alice B.");
+    await page.evaluate(() => window.__dwFixture!.fail("address_book", "none"));
+    await page.getByTestId("address-book-save").click();
+    await expect(page.getByTestId("address-book-editor")).toHaveCount(0);
+    await expect(page.getByTestId("address-book-problem")).toHaveText("Something went wrong (internal).");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "save_address_book_entry"))).toHaveLength(1);
+    await page.evaluate(() => window.__dwFixture!.fail("address_book", null));
+    await tools(page, "information");
+    await tools(page, "addressBook");
+    await expect(page.getByTestId("address-book-table")).toContainText("Alice B.");
+  });
+
   test("QT095_QT096: wildcard search, receiving entries without New or Delete, CSV export, QR", async ({ page }) => {
     await fakeClipboard(page);
     await open(page);
@@ -350,6 +366,26 @@ test.describe("Sign/Verify", () => {
     await page.getByTestId("verify-verify").click();
     await expect(page.getByTestId("verify-result")).toContainClass("form-problem");
     await expect(page.getByTestId("verify-result")).not.toContainClass("form-ok");
+
+    await page.getByTestId("verify-address").press("Tab");
+    const verifyChoose = page.getByTestId("verify-choose");
+    await expect(verifyChoose).toBeFocused();
+    await verifyChoose.press("Enter");
+    const picker = page.getByRole("dialog", { name: "Sending addresses" });
+    await expect(picker.getByRole("button", { name: "Choose Alice" })).toBeVisible();
+    await expect(picker.getByText("Payroll")).toHaveCount(0);
+    await picker.getByTestId("address-book-search").fill("Bob");
+    await expect(picker.getByRole("button", { name: "Choose Alice" })).toHaveCount(0);
+    const bob = picker.getByRole("button", { name: "Choose Bob's shop" });
+    const bobAddress = await world(page, (w) =>
+      w.tools.addressBook[w.wallets[0].summary.walletId].find((row) => row.label === "Bob's shop")?.address
+    );
+    expect(bobAddress).toBeTruthy();
+    await bob.click();
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByTestId("verify-address")).toHaveValue(bobAddress!);
+    await expect(page.getByTestId("sign-address")).toHaveValue(address);
+    await expect(page.getByTestId("verify-result")).toBeEmpty();
     await page.getByTestId("verify-clear").click();
     await expect(page.getByTestId("verify-result")).toBeEmpty();
   });
@@ -527,6 +563,8 @@ test.describe("PSBT", () => {
     await page.getByTestId("pay-amount").fill("0.5");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-confirm")).toContainText("this creates a PSBT to sign in the wallet that holds the keys.");
+    await expect(page.getByTestId("pay-confirm")).not.toContainText("Do you want to send this payment?");
     await expect(page.getByTestId("pay-confirm-unsigned")).toBeVisible();
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);

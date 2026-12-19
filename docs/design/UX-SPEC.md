@@ -30,8 +30,10 @@ Sources read for this spec (all claims below come from these files):
   Home, Send confirmation, Receive, Advanced Security, Seed phrase backup), `fastlane/metadata/en-US`.
 - DashUIKit `e8d9243` (`dashwallet-desktop-deps/dashuikit-src/…/docs/*.md` and sources) and our port
   `Sources/DashUIMac/DashUIKit` (`VENDORED.md`).
-- `Sources/DesignTokens` (+ generator `scripts/gen-tokens.swift`, manifest `scripts/icon-manifest.json`,
-  output `Resources/Tokens/tokens.json`, `Resources/Icons`).
+- `Resources/Tokens/*.json` (`tokens.json`, `roles.json`, `spacing.json`, `radii.json`, `layout.json`,
+  `component-metrics.json`), `Resources/Icons`, and generator `apps/desktop/scripts/gen-tokens.mjs`
+  (the retired Swift `Sources/DesignTokens`, `scripts/gen-tokens.swift`, and `scripts/icon-manifest.json`
+  are in git history).
 - Current app: `Sources/MacUI/**`, `Sources/DashUIMac/Desktop/**`, `Sources/CrossUI/**`, `Sources/DashUICross/**`,
   every PNG in the Tauri app's visual baselines (`apps/desktop/e2e/visual.spec.ts-snapshots/`); the earlier
   Swift app screenshots (`docs/screenshots/m1`, `m2`) are in git history before #1914.
@@ -73,13 +75,14 @@ Sources read for this spec (all claims below come from these files):
 
 ## 2. Tokens
 
-Tokens live in `Sources/DesignTokens`. Colours and icons are **generated** by `scripts/gen-tokens.swift`
-from the dashwallet-ios `Shared/Resources/SharedAssets.xcassets` (→ `DashColor.App.*`) and DashUIKit
-`Media.xcassets` (→ `DashColor.*`), with the curated icon list `scripts/icon-manifest.json`; output
-`Sources/DesignTokens/Generated/{Colors,Icons}.swift`, `Resources/Tokens/tokens.json`, `Resources/Icons/*`.
-Type scale, spacing, radii and button metrics are hand-written files transcribed from DashUIKit
-(`Typography.swift`, `Spacing.swift`, `Radii.swift`, `ComponentMetrics.swift`) and tested against
-`tokens.json`. **Never hand-copy a hex value** into UI code; add a token or an alias.
+Tokens live in `Resources/Tokens/` (`tokens.json` for the palette, type scale and icon list, plus
+`roles.json`, `spacing.json`, `radii.json`, `layout.json` and `component-metrics.json`), all kept by
+hand; the original palette and exported icon set in `Resources/Icons/` came from dashwallet-ios
+`Shared/Resources/SharedAssets.xcassets` (→ `DashColor.App.*`) and DashUIKit `Media.xcassets`
+(→ `DashColor.*`). Running `pnpm tokens` in `apps/desktop` (`apps/desktop/scripts/gen-tokens.mjs`)
+generates `apps/desktop/src/styles/tokens.generated.css` and `apps/desktop/src/styles/tokens.generated.ts`,
+and `pnpm tokens:check` (plus `apps/desktop/src/styles/tokens.test.ts`) keeps the generated files and
+`Resources/Icons/` in sync. **Never hand-copy a hex value** into UI code; add a token or an alias.
 
 ### 2.1 Semantic colour roles (use these; they map to generated tokens)
 
@@ -285,12 +288,13 @@ animation API worth using — state changes are instant.
 - **Cross**: PNG only (SwiftCrossUI `Image(URL)` supports png/jpg/webp, **not SVG**). `DashUICross` gets a
   resource bundle with the exported set (same as `DashUIMac`) and a `DashIcon(_ token:)` view that picks the
   `-dark` file by appearance. Icon always next to text (A1).
-- **Add to `icon-manifest.json`** (regenerate; do not hand-copy):
-  - `shortcut-bar-receive`, `-send`, `-scan-qr`, `-send-address`, `-backup`, `shortcut_getTestDash`,
-    `shortcut_switchNetwork`, `shortcut_syncNow` (iOS `AppAssets/Shortcuts`) → group `shortcut`;
-  - `dash_logo_template`, `logo` (white-on-blue wordmark for the hero and lock screen);
-  - DashUIKit `Menu/dash-logo-square` (QR centre badge, see §4.8);
-  - rasterise `settings-wallets.svg` to PNG (it is the only SVG in the set; Cross cannot load it).
+- **Adding icons**: `Resources/Icons/` and `Resources/Tokens/tokens.json` (`icons`) are kept by hand
+  (checked 1:1 by `apps/desktop/src/styles/tokens.test.ts`). Add the asset file(s) to `Resources/Icons/`,
+  add the matching entry to `Resources/Tokens/tokens.json`, run `pnpm tokens` in `apps/desktop`
+  (`apps/desktop/scripts/gen-tokens.mjs`) to regenerate `tokens.generated.ts`, and import it in
+  `apps/desktop/src/components/icons.ts` (compact-layout vector icons live in
+  `apps/desktop/src/components/icons/vector.tsx`). The earlier M3 additions (`shortcut-*`,
+  `brand-dash-logo`, `dash-logo-square`, and rasterised `settings-wallets`) are already in `Resources/Icons/`.
 - Sizes: tx/menu icons 30 pt; shortcut icons 46 pt frame (asset ~40); sidebar/toolbar symbols 16–18 pt;
   status bar 14 pt; illustrations 90 pt.
 
@@ -341,7 +345,7 @@ Names are the same in `DashUIMac` and `DashUICross`. "Port" = vendored DashUIKit
 | C2 | `MainToolbar` | iOS nav bar | leading: none; trailing: wallet picker (≥2 wallets), discreet toggle, lock | — | system | `ToolbarItemGroup`; **no network/demo badges** (§4.1) | header row above the page (icon+text buttons) |
 | C3 | `WalletStatusBar` | dash-qt status bar | left: sync text + 120 pt progress bar; right: unit menu, HD, lock, proxy, peers, gov clock, sync | syncing / synced / stalled / offline | 28 | `DashUIMac/Desktop/StatusBar` restyled: `caption1`, 14 pt symbols, tooltips verbatim from research 02 §2.3 | text items only (A1), same order; network/demo text **removed** (shown elsewhere) |
 | C4 | `BalanceHero` | `HomeBalanceView` | network capsule · syncing caption · amount (`largeTitle`, glyph ×0.7) · fiat (`subhead`) · "Known balance"/hint · breakdown strip | shown, hidden (discreet), syncing, unknown ("—" + "Balance unavailable"), partial | band 236 / 180 | New (replaces `BalanceHeader`) | same; pulse → static caption |
-| C5 | `BalanceBreakdownStrip` | `HomeBalanceView.breakdownCard` | cells: icon? + title `footnoteMedium` + sub `caption2` @70% + amount right (`footnote` medium) separated by `heroDivider` | a pool's cell shows "…" (read "loading") while its balance loads and "—" (read "not available") when it cannot be read, so the hero, which adds only known amounts, is never short without saying why; a pool the wallet does not have, or one known to be empty, has no cell; when Core would be the only cell there is no strip, unless Core has something pending, immature or locked, which its cell then says; discreet mode shows Core and every pool the wallet has, masked, even when empty | as wide as Home's content column (`contentMaxWidth`); cells equal | New | same (no translucency issue: `Color.opacity` exists) |
+| C5 | `BalanceBreakdownStrip` | `HomeBalanceView.breakdownCard` | cells: icon? + title `footnoteMedium` + sub `caption2` @70% + amount right (`footnote` medium) separated by `heroDivider` | a pool's cell shows "…" (read "loading") while its balance loads and "—" (read "not available") when it cannot be read, so the hero, which adds only known amounts, is never short without saying why; a pool the wallet does not have, or one known to be empty, has no cell; when Core would be the only cell there is no strip, unless Core has something pending, immature or locked, which its cell then says. Discreet mode on a phone shows the same cells as with the balances shown, masked, with their captions' figures masked too, and empties the price lines (as before) keeping their room: hiding changes figures only, never a cell, a caption or a line, so nothing moves up or down (the owner's no-layout-shift rule outranks the old every-pool rule); where the strip is folded into one row (a screen 720 px tall or less) its cells are as wide as their figures, so what follows a figure moves sideways once a toggle (up to about 9.5 px measured: dividers, icons and cell edges; the old rule moved it the same in the states where its hidden cells already equalled the shown ones, and more where they did not, 17.3 px for a funded wallet), and holding it exactly still is an open decision for the owner; a cell's presence while hidden says that pool holds or awaits something, but no amount shows. The balances sheet opened from the card lists the same balances the card shows, hidden or not. A window's discreet mode shows Core and every pool the wallet has, masked, even when empty | as wide as Home's content column (`contentMaxWidth`); cells equal | New | same (no translucency issue: `Color.opacity` exists) |
 | C6 | `ShortcutCard` / `ShortcutItem` | `ShortcutsBarView`, `ShortcutItemView` | one card r20, padding 4, 4 equal items; item = 46 pt icon + `caption2` semibold 2 lines | normal, hover (tint), pressed (0.93), disabled (40 %) | card as wide as Home's content column (`contentMaxWidth`), straddles the hero edge | New (replace 4 separate cards in `HomeShortcuts.swift`) | items as `Button` with image+text, hover tint |
 | C7 | `HistoryHeader` | `SyncingHeaderView` | "History" `subhead` secondary · spacer · "Syncing 47.0%" (button → sync overlay) · "Filter" plain blue small button + filter icon | synced / syncing | full content width | New | same |
 | C8 | `TransactionGroupCard` | `HomeView` section | header (day `footnoteMedium` left, weekday `footnote` tertiary right, height 38) + rows; card r10, `card` fill, shadow L1 | — | content width | New | border instead of shadow |

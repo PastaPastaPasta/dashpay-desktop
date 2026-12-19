@@ -1,9 +1,9 @@
 // Tools ▸ Repair (QT-117, QT-148, IOS-034, IOS-113, E0-04 C9): the Swift `RepairViewModel`,
 // ported. Rescan from the wallet's birth, genesis or a height with progress and Cancel (U-05 D10);
 // reset chain data, which asks first and stops and restarts sync around it (D11); remove
-// unconfirmed transactions; the birth height; and "send all coins to yourself" for a registration
-// or a credits top-up whose funding is unknown (D12, DP1-10 D16), and sending a move into Shielded's
-// coins back to the wallet at a fee shown first; Finish transfers (DP1-09 D10).
+// unconfirmed transactions; the birth height; self-payments for stuck registration and top-up
+// funding (D12, DP1-10 D16); returning a stuck Shielded move’s coins after showing the fee;
+// and Finish transfers (DP1-09 D10).
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import { resetSyncProgress } from "../api/syncDisplay";
@@ -16,7 +16,7 @@ import { REG_COPY } from "../dashpay/registration";
 import { forgetTopUp } from "../dashpay/topup";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { finishGrant } from "../dashpay/wizard";
-import type { GrantModel } from "./grant";
+import { nothingReviewed, type GrantModel } from "./grant";
 
 export const RepairText = {
   get resetChainData() {
@@ -148,7 +148,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
   }
 }
 
-/** Why "send all coins to yourself" was refused (E0-04 §6.5). */
+/** Why Repair refused to send coins to this wallet (E0-04 §6.5). */
 export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean): string {
   if (r.kind === "lockAbandoned") return t("tools.repair.stuckFunding.abandonedRetryLater");
   if (r.kind === "spendUnsettled") return t("tools.repair.stuckRefusal.spendUnsettled", { txid: r.txid });
@@ -219,8 +219,7 @@ const ORPHAN_STEP = /^registration\/[^/]+\/funding$/;
  * (f1, Sol r1 P1). */
 export const fundingStep = (r: RegistrationStatus) => (ORPHAN_STEP.test(r.draft) ? r.draft : `registration/${r.draft}/funding`);
 
-/** What "send all coins to yourself" settles: a registration's funding, a top-up's (D3), or a move
- * into Shielded's. */
+/** Funding for a registration, top-up, or move into Shielded that Repair can settle. */
 export type StuckTarget = RegistrationStatus | StuckTopUpFunding | StuckShieldFunding;
 
 export const isTopUp = (t: StuckTarget): t is StuckTopUpFunding => "identityIndex" in t;
@@ -450,6 +449,8 @@ export class RepairModel extends Model {
         this.walletId,
         (grant) => this.api.resolveStuckFunding(this.walletId, "step" in t ? t.step : fundingStep(t), grant.id),
         since,
+        undefined,
+        nothingReviewed("repair-stuck"),
       );
       if (!sent) return { kind: "idle" };
       if (isShield(t)) return { kind: "done", text: RepairText.resolvedShield(sent.value.txid, this.spendsOff()) };
@@ -471,6 +472,8 @@ export class RepairModel extends Model {
         this.walletId,
         (grant) => this.api.finishAssetLocks(this.walletId, grant.id),
         since,
+        undefined,
+        nothingReviewed("repair-finish-transfers"),
       );
       return report ? { kind: "done", text: REG_COPY.finished(report.value) } : { kind: "idle" };
     });

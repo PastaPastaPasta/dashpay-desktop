@@ -3,6 +3,7 @@ import type { Tree } from "../core";
 export const settings = {
   tabs: {
     general: "General",
+    currency: "Local currency",
     security: "Security",
     wallets: "Wallets",
     coinjoin: "CoinJoin",
@@ -14,6 +15,7 @@ export const settings = {
   general: {
     display: "Display",
     retainFilters: "Keep downloaded block filters",
+    "retainFilters@mobile": "Keep block filters",
     retainFiltersHint: "When you add an older wallet, DashPay reuses saved filters and downloads only the missing ones. A full mainnet cache takes about 1.3 GB and grows over time.",
     appearance: "Appearance",
     themeSystem: "System",
@@ -25,6 +27,8 @@ export const settings = {
     },
     unit: "Unit",
     decimals: "Decimal places",
+    /** A phone's Settings ▸ Advanced card that holds Unit and Decimal places. */
+    amounts: "Amounts",
     subtractFee: "Subtract fee from amount",
     language: "Language",
     languageSystem: "System default ({language})",
@@ -32,7 +36,7 @@ export const settings = {
     languageSystemShort: "System ({language})",
     /** A saved language this build does not ship; the app follows the system instead. */
     languageUnavailable: "{tag} (not available, using System default)",
-    showMasternodes: "Show Masternodes",
+    showMasternodes: "Show masternodes",
     masternodesAuto: "Auto",
     masternodesOn: "On",
     masternodesOff: "Off",
@@ -49,6 +53,7 @@ export const settings = {
     resetDone: "The options were reset.",
     wallet: "Wallet",
     spendUnconfirmedChange: "Spend unconfirmed funds",
+    "spendUnconfirmedChange@mobile": "Spend unconfirmed change",
     dust: "Dust attack protection",
     dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",
@@ -63,6 +68,7 @@ export const settings = {
   },
   currency: {
     title: "Local currency",
+    off: "Off",
     switchLabel: "Show values",
     emptyList: "The list of currencies fills after the first update.",
     noMatch: "No currency matches the search.",
@@ -156,6 +162,136 @@ export const settings = {
     showFolderFailed: "The backup folder couldn't be opened. Copy its path and open it in your file manager.",
     /** Import a wallet file: the system's open dialog fills the path. */
     browse: "Choose File…",
+    cardBackupTitle: "Back up",
+    cardExportTitle: "Dash Core",
+    cardImportTitle: "Import",
+    cardAutomaticTitle: "Automatic backups",
+    noWalletToBackUp: "No wallet on this network has keys to back up.",
+    noWalletToExport: "No wallet on this network has keys to export.",
+    keepForEachWallet: "Backups to keep for each wallet",
+    keepNoneOff: "None (off)",
+    folder: "Folder",
+    file: "File",
+    copyFolder: "Copy backup folder",
+    copyBackupPath: "Copy backup path",
+    copyExportPath: "Copy export path",
+    noAutomaticYet: "No automatic backup yet.",
+    sheetTitle: "Back up {wallet}",
+    exportSheetTitle: "Export {wallet} for Dash Core",
+    done: "Done",
+    writeBackup: "Write backup",
+    importFileTitle: "Import a wallet file",
+    filePathLabel: "The file's full path",
+    continue: "Continue",
+    confirmingFile: "Confirm in file dialog…",
+    confirmInDialog: "Confirm this file in the file dialog to continue.",
+    confirmCancelled: "No file was chosen. Confirm the file in the file dialog to continue.",
+    chooseFileRequired: "Choose the file with Choose File… to continue.",
+    walletNameOptional: "Wallet name (optional)",
+    back: "Back",
+    restore: "Restore",
+    importAction: "Import",
+    importKeysTitle: "Import keys",
+    keyKindGroup: "Kind of key",
+    hdSeedHexField: "HD seed (128 hex digits)",
+    keyKinds: {
+      hdSeed: "HD seed (hex)",
+      xprv: "Extended private key",
+      descriptors: "listdescriptors true",
+    },
+    checking: "Checking…",
+    fileFormat: "File format",
+    formats: {
+      dumpWallet: "dumpwallet file",
+      descriptors: "importdescriptors JSON",
+      walletDat: "wallet.dat",
+    },
+    exportAction: "Export",
+    files: {
+      backupPassphraseHint: "You need this passphrase to restore the backup.",
+      backupUnlocked: "The backup is protected with your wallet passphrase.",
+      psbtFile: "This is a partially signed transaction. Open it in Tools ▸ PSBT.",
+      unknownFile: "DashPay Desktop does not recognise this file. It reads DashPay Desktop backups, dumpwallet files and wallet.dat files.",
+      unknownNetwork: "a network this version does not know",
+      emptyBackup: "This backup holds no wallet.",
+      backupPassphrase: "Backup passphrase",
+      walletDatPassphrase: "wallet.dat passphrase",
+      summaryBackup: {
+        one: "A DashPay Desktop backup of {count} wallet.",
+        other: "A DashPay Desktop backup of {count} wallets.",
+      },
+      summaryDumpWallet: "A Dash Core dumpwallet file.",
+      summaryWalletDatEncrypted: "An encrypted Dash Core wallet.dat.",
+      summaryWalletDat: "A Dash Core wallet.dat.",
+      summaryPsbt: "A partially signed transaction.",
+      summaryUnknown: "An unknown file.",
+      restored: {
+        one: "The wallet was restored.",
+        other: "{count} wallets were restored.",
+      },
+      imported: {
+        one: "The wallet was imported with {count} label.",
+        other: "The wallet was imported with {count} labels.",
+      },
+      keysNotImported: {
+        one: "{count} key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core.",
+        other: "{count} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.",
+      },
+      labelsNotImported: {
+        one: "{count} address-book label was not imported.",
+        other: "{count} address-book labels were not imported.",
+      },
+      scriptsNotImported: {
+        one: "{count} script was not imported.",
+        other: "{count} scripts were not imported.",
+      },
+      invalidSeedHex: "Enter a 64-byte HD seed (128 hexadecimal digits).",
+      invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",
+      invalidDescriptors: "Paste the whole output of listdescriptors true.",
+      exportedFile: "{keys} keys were written to {path}. Keep this file safe: it holds your private keys.",
+      exportedShare: "{keys} keys were offered to the share sheet; the app keeps no copy. Keep any copy you made safe: it holds your private keys.",
+      exportWarning: "This file holds your private keys. Anyone who gets it can take your Dash.",
+      keepTitle: "Keep fewer automatic backups?",
+      keepConfirm: { one: "Keep {count}", other: "Keep {count}" },
+      keepCount: {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in {dir} at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in {dir} at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
+      },
+      keepCountDefault: {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in the backup folder at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in the backup folder at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
+      },
+      "keepCountDefault@mobile": {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup on this device at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups on this device at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
+      },
+      keepCountShown: {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in {dir} at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in {dir} at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
+      },
+      keepCountShownNone: {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in {dir} at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in {dir} at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
+      },
+      keepCountDefaultShown: {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in the backup folder at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in the backup folder at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
+      },
+      "keepCountDefaultShown@mobile": {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup on this device at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups on this device at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
+      },
+      keepCountDefaultShownNone: {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in the backup folder at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in the backup folder at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
+      },
+      "keepCountDefaultShownNone@mobile": {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup on this device at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups on this device at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
+      },
+      warningMnemonicNotCoreCompatible: "Dash Core cannot rebuild this wallet from its recovery phrase. The exported keys still work, but keep this wallet's phrase for DashPay Desktop.",
+      warningCoinJoinLegacy: "Dash Core before v20 does not scan the CoinJoin account: mixed coins may not show there.",
+    },
     automaticFailed: {
       title: "The latest automatic backup failed",
       body: "Couldn't back up {wallet} automatically on {date}. Your funds are safe. Make a backup now with Back up wallet…, and check the backup folder has free space.",
@@ -167,7 +303,7 @@ export const settings = {
     title: "DashPay",
     joined: "Your DashPay account",
     notJoined: "Not joined",
-    profile: "My Profile",
+    profile: "My profile",
     join: "Join DashPay",
   },
   coinjoin: {
@@ -206,14 +342,17 @@ export const settings = {
     removeConfirm: "Remove wallet",
     removeQuestion:
       "Remove {name} from this computer? To restore it you'll need its recovery phrase (and BIP39 passphrase, if set) or a backup.",
-    "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase (and BIP39 passphrase, if set) or a backup.",
+    "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase (and extra recovery word, if you added one) or a backup.",
     removeBackupQuestion:
       "Remove {name} from this computer? Only a backup made before removal can restore it.",
     "removeBackupQuestion@mobile": "Remove {name} from this device? Only a backup made before removal can restore it.",
     removeWatchOnlyQuestion: "Remove the watch-only wallet {name} from this computer? You can add it again with its extended public key.",
     "removeWatchOnlyQuestion@mobile": "Remove the watch-only wallet {name} from this device? You can add it again with its extended public key.",
+    removeTrezorQuestion: "Remove {name} from this computer? Its local history and settings will be deleted. You can add the account again with your Trezor.",
+    removeFundedTrezor: "The {amount} in {name} will stay accessible with your Trezor.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
+    "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase (and extra recovery word, if you added one) or a backup can bring it back.",
     removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup or export made beforehand can bring these funds back.",
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
@@ -391,7 +530,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       screenLock: "Protected by your phone's screen lock",
       "screenLock@ios": "Protected by your iPhone passcode",
       passphrase: "Protected by your passphrase",
-      pin: "Protected by your PIN",
       nothing: "Not protected: anyone who can use this phone can spend",
     },
     /** A phone's app PIN (briefs/pin-unlock.md). */
@@ -487,15 +625,15 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     turnOnText: "Turn on: confirm every payment.",
     turnOffText: "Turn off: payments up to the spending limit won't ask again for 5 minutes after you unlock with your passphrase.",
     "turnOffText@mobile": "Turn off: payments up to the spending limit won't ask again until you lock or leave the app.",
-    /** Under a phone's spending limit (a phone shows it only), the one rule: the limit is the total
-     * from an unlock, and it lasts until the wallet locks or the user leaves the app. */
-    limitRule: "In total, until you lock or leave the app.",
+    /** The spending limit's ⓘ sheet (a phone's limit sheet): what the limit is checked against, how long
+     * it lasts, and what 0 means. */
+    limitInfo: "Payments up to this amount in total don't ask you to confirm for 5 minutes after you unlock. 0 asks every time.",
+    "limitInfo@mobile": "Payments up to this amount in total don't ask you to confirm until you lock or leave the app. 0 asks every time.",
     turnOn: "Turn on",
     turnOff: "Turn off",
     spendLimit: "Spending limit",
-    /** A spending limit: `amount` is a number of DASH. */
-    dash: "{amount} DASH",
-    duffs: "{amount} duffs",
+    /** A spending limit: `amount` is a number and `unit` is the network's unit name. */
+    amountWithUnit: "{amount} {unit}",
     /** The engine reports the sealed spending limit as unreadable (issue 173, item 10). MG's words. */
     spendLimitUnreadable: "Your spending limit couldn't be read, so every payment asks for your passphrase. Set it again.",
     spendLimitSetAgain: "Set limit again…",
@@ -516,7 +654,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeTitle: "Delete all wallet data?",
     wipeMessage:
       "Every wallet on this network is removed from this computer: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
-    "wipeMessage@mobile": "Every wallet on this network is removed from this device: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
+    "wipeMessage@mobile": "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase or a backup brings them back.",
     /** iOS's sentence, which the user types exactly, in the app's language. */
     wipeAcceptPhrase: "I accept that I will lose my coins if I no longer possess the recovery phrase",
     wipeType: "Type: {sentence}",
@@ -529,6 +667,18 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** Backups and exports are files the user chose to keep: the wipe leaves them (D27). */
     wipeKeeps:
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
+    /** A phone shows no folder: its backups live inside the app. */
+    "wipeKeeps@mobile": "Backups and exports on this device are kept.",
+    /** `replacedVaultCopies`: a recovery with a recovery phrase kept the vault it replaced, and
+     * deleting the vault keeps those copies. Shown only when there is one. */
+    wipeKeepsCopies: {
+      one: "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this computer. The vault's old passphrase protects its keys.",
+      other: "{count} earlier copies of the vault, left by resets with a recovery phrase, stay on this computer. The vault's old passphrases protect their keys.",
+    },
+    "wipeKeepsCopies@mobile": {
+      one: "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this device. The vault's old passphrase protects its keys.",
+      other: "{count} earlier copies of the vault, left by resets with a recovery phrase, stay on this device. The vault's old passphrases protect their keys.",
+    },
     /** The folder, while its path is not known yet. */
     backupFolder: "the backup folder",
     "backupFolder@mobile": "the app's backups",
@@ -544,6 +694,51 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeStopped: {
       one: "{name} could not be removed: {reason} The wallet before it was removed; the others and the vault were kept.",
       other: "{name} could not be removed: {reason} The {count} wallets before it were removed; the others and the vault were kept.",
+    },
+  },
+  experimental: {
+    title: "Experimental features",
+    hint: "Override feature defaults for this network. Changes apply to this network only.",
+    mainnetWarning: "Features that are off by default on mainnet have known funds or privacy risks, or have not completed a mainnet funds review.",
+    mainnetActiveWarning: "Experimental mainnet overrides are active. Restore defaults when you finish testing.",
+    walletConnectMainnetWarning: "WalletConnect is enabled on mainnet. Turn it off when you finish testing.",
+    confirmTitle: "Enable {feature} on mainnet?",
+    confirmAction: "Enable on mainnet",
+    defaultOn: "Default: on",
+    defaultOff: "Default: off",
+    overridden: "Overridden",
+    restoreDefaults: "Restore defaults",
+    disabledInSettings: "Disabled in Settings for this network.",
+    disabledShort: "Disabled in Settings",
+    notes: {
+      coinjoinConversions: "Privacy risk: a coordinator can link mixed inputs.",
+      identityToPlatformAddresses: "Known defect (issue 1068): nonce race after an unconfirmed App Connect approval.",
+    },
+    risks: {
+      default: "This feature is experimental and has not completed a mainnet funds review. Real Dash on mainnet may be at risk.",
+      protxSending: "Not yet cleared for mainnet (issue 438): ProRegTx and ProUpRegTx sends lock and spend masternode collateral (1,000+ DASH) and have not completed mainnet safety checks.",
+      sharedMasternodeSends: "Not yet cleared for mainnet (issue 438): shared masternode sends lock collateral across participants and have not completed mainnet safety checks.",
+      coinjoinConversions: "Known privacy risk: CoinJoin promotion checks denomination cover from counts rather than foreign prevout values, so a coordinator can link your mixed inputs on mainnet.",
+      identityToPlatformAddresses: "Known defect (issue 1068): after an unconfirmed App Connect approval, an identity transfer can reuse its nonce and be falsely reported as landed.",
+      platformRegistration: "Not yet reviewed for mainnet: funding DashPay registration from Platform balance has not completed a mainnet funds review.",
+      shieldedRegistration: "Known safety limit: if a Shielded registration payment stays unknown, there is no recovery path yet and funds can remain unresolved.",
+      platformContactPayment: "Not yet reviewed for mainnet: paying contacts from Platform balance has not completed a mainnet funds review.",
+      shieldedRemainderRecover: "Not yet reviewed for mainnet: recovering remaining funds from refused Shielded transfers has not completed a mainnet funds review.",
+      ctxRequestPay: "Not yet reviewed for mainnet: CTX payment requests have not completed a mainnet funds review.",
+      walletConnect: "Experimental on mainnet: WalletConnect opens another path for App Connect approvals, which can interact with open issue 1068 and has not completed a mainnet funds review.",
+    },
+    features: {
+      protxSending: "Masternode registration and key-change sends",
+      sharedMasternodeSends: "Shared masternode transactions",
+      coinjoinConversions: "CoinJoin denomination conversions",
+      platformAddressSends: "Platform address transfers",
+      identityToPlatformAddresses: "Identity balance to Platform addresses",
+      platformRegistration: "DashPay registration from Platform balance",
+      shieldedRegistration: "DashPay registration from Shielded balance",
+      platformContactPayment: "Contact payments from Platform balance",
+      shieldedRemainderRecover: "Shielded remainder recovery",
+      shieldedSpends: "Shielded pool spends",
+      ctxRequestPay: "CTX payment requests",
     },
   },
 } as const satisfies Tree;

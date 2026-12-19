@@ -221,14 +221,14 @@ where
 {
     let session = Arc::clone(session);
     let rt = session.rt.clone();
-    rt.spawn(async move {
+    rt.spawn(super::trust::WaitBound::carry(async move {
         let _op = session.enter().await.map_err(PlatformError::from)?;
         session
             .require_wallet(&wallet_id)
             .map_err(PlatformError::from)?;
         let (_, lib) = PwLib::open(&session, wallet_id).await?;
         body(Arc::clone(&session), Arc::new(lib)).await
-    })
+    }))
     .await
     .map_err(|e| PlatformError::from(EngineError::from(e)))?
 }

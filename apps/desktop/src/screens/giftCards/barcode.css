@@ -181,3 +181,88 @@
   font-size: var(--dw-type-footnote-size);
   text-align: center;
 }
+
+/* The number and the PIN under the code: a window keeps its two boxes (the group adds no box). */
+.gift-cashier-rows {
+  display: contents;
+}
+
+/* A code or PIN wraps whole, never cut: a cashier reads it or types it. */
+.gift-redeem-row .copy-value > .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ a phone */
+
+/* The number and the PIN: one group, each label and its value on one baseline; a long value wraps
+   under its label, whole. */
+[data-layout="compact"] .gift-cashier-rows {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+}
+
+[data-layout="compact"] .gift-cashier-rows > .gift-cashier-line {
+  border-radius: 0;
+  background: none;
+}
+
+[data-layout="compact"] .gift-cashier-line + .gift-cashier-line {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .gift-cashier-line code {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: end;
+}
+
+/* The card's facts: every label in one column and every value starting at one x after it, the copy
+   icon at the end; a long value wraps there, whole. One row height, a divider under every row. Where
+   the web view has no subgrid, each label stands over its value, whole. The label column takes at
+   most two fifths of the row: a long label (a provider's own field) wraps there, and the values
+   keep their room. */
+[data-layout="compact"] .gift-redeem-rows {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  column-gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .gift-redeem-rows .gift-redeem-label {
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .gift-redeem-rows > .gift-redeem-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  box-sizing: border-box;
+  /* A tap tall at least, so the copy icons of two rows each keep a whole tap. */
+  min-height: var(--ph-tap);
+}
+
+[data-layout="compact"] .gift-redeem-rows > .gift-redeem-row.is-link {
+  align-items: center;
+}
+
+[data-layout="compact"] .gift-redeem-rows > .gift-redeem-row.is-link > .gift-redeem-chevron {
+  justify-self: end;
+}
+
+/* Details continues the card's rows: the divider over it, no gap before it. */
+[data-layout="compact"] :is(.gift-redeem, .gift-bitrefill-card) + .gift-order-details {
+  margin-top: calc(-1 * var(--dw-space-m));
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .gift-redeem-row .copy-value {
+  display: flex;
+  justify-content: space-between;
+}
+
+[data-layout="compact"] .gift-redeem-row .copy-value > .mono {
+  font-size: var(--dw-type-subhead-size);
+}

@@ -264,13 +264,15 @@ pub struct WithdrawToPlatformQuote {
 pub struct TopUpFromPlatformQuote {
     /// What the identity gains: the claims of the inputs.
     pub credits: u64,
-    /// dpp's minimum fee for the plan's inputs, an estimate ("about"):
-    /// Platform meters the fee at execution and takes it from input 0's
-    /// remainder, with no cap.
+    /// dpp's minimum fee for the plan's inputs, an estimate: Platform
+    /// meters the fee at execution and takes it from input 0's remainder.
     pub fee_credits: u64,
-    /// `credits` plus all that input 0 keeps (at least three times the
-    /// estimate), which the fee can take: the most it debits, the grant's
-    /// cap; not what the copy shows.
+    /// `credits` plus the most the fee can take (#2276): a bound on the fee
+    /// Platform meters for the plan's inputs
+    /// (`credit_costs::top_up_metered_bound`). Platform takes only the fee
+    /// it meters, from what input 0 keeps when the top-up executes, so while
+    /// the bound holds this is the most the top-up takes. The grant's cap,
+    /// shown as "Total, up to".
     pub debit_credits: u64,
     /// Each address (bech32m) with its claim, input 0 (the fee source)
     /// first, in `PlatformAddress` order.

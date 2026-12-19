@@ -45,12 +45,12 @@
   color: var(--dw-role-text-secondary);
 }
 
-.review-summary-rows > .review-summary-total {
+.review-summary-rows > :is(.review-summary-total, .review-summary-sum, .review-fee-parts-total) {
   border-top-color: var(--dw-role-text-tertiary);
 }
 
-.review-summary-total > .detail-label,
-.review-summary-total > .detail-value {
+.review-summary-rows > :is(.review-summary-total, .review-summary-sum, .review-fee-parts-total) > .detail-label,
+.review-summary-rows > :is(.review-summary-total, .review-summary-sum, .review-fee-parts-total) > .detail-value {
   color: var(--dw-role-text-primary);
   font-weight: var(--dw-type-subhead-medium-weight);
 }

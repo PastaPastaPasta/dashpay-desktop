@@ -1,8 +1,8 @@
 // ATMs: machines that sell Dash for cash, buy it for cash, or both, nearest first.
 
 import { addressLines } from "../../format/addressLines";
-import { useDeferredValue, useMemo, useState } from "react";
-import type { AtmFilter, AtmSummary } from "../../api/generated/types";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import type { AtmFilter, AtmSummary, Bounds } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
@@ -10,7 +10,8 @@ import { atmQuery, distanceUnit, nearRadiusKm } from "../../explore/model";
 import { useAtms } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
-import { AtmBadge, EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
+import { placeLines, PlaceRow } from "./MerchantDetail";
+import { AtmBadge, EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreLocating, useExploreSpot } from "./parts";
 
 let lastFilter: AtmFilter = "any";
 
@@ -18,24 +19,30 @@ export function AtmsTab({ net }: { net: string }) {
   const t = useT();
   const compact = useCompact();
   const spot = useExploreSpot();
+  const locating = useExploreLocating();
   const [filter, setFilterState] = useState<AtmFilter>(lastFilter);
   const [text, setText] = useState("");
   const query = useDeferredValue(text);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [chosen, setChosen] = useState<number | null>(null);
+  const [mapBounds, setMapBounds] = useState<Bounds | null>(null);
   const distance = useDistance();
   const [radiusKm] = useState(() => nearRadiusKm(distanceUnit()));
+  const spotKey = spot ? `${spot.at.lat},${spot.at.lon}` : "";
+  useEffect(() => {
+    setMapBounds(null);
+  }, [spotKey]);
   // Near the chosen place: the list, the count and the map all within the same reach of it; with
-  // none there, the nearest few beyond, said as such.
-  const list = useAtms(net, atmQuery(query, filter, spot?.at ?? null, 0, radiusKm), true);
+  // none there, the nearest few beyond, said as such. Panning/zooming the map explores that region.
+  const list = useAtms(net, atmQuery(query, filter, spot?.at ?? null, 0, radiusKm, mapBounds), true);
   const near = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const total = list.data?.pages[0]?.total ?? 0;
-  const noneNear = !!spot && !list.isPending && !list.isPlaceholderData && total === 0 && !query.trim();
+  const noneNear = !!spot && !mapBounds && !list.isPending && !list.isPlaceholderData && total === 0 && !query.trim();
   const beyond = useAtms(net, atmQuery("", filter, spot?.at ?? null, 0), noneNear);
   const nearest = useMemo(() => (noneNear ? (beyond.data?.pages[0]?.items ?? []).slice(0, 3) : []), [noneNear, beyond.data]);
   const items = near.length > 0 ? near : nearest;
   const split = !compact;
-  const selectedId = chosen ?? (split ? (near[0]?.id ?? null) : null);
+  const selectedId = (chosen !== null && items.some((a) => a.id === chosen) ? chosen : null) ?? (split ? (near[0]?.id ?? null) : null);
   const selected = items.find((a) => a.id === selectedId) ?? null;
   const points = useMemo(
     (): MapPoint[] => items.map((a) => ({ id: String(a.id), at: a.coord, kind: "atm", label: a.name, text: "", tone: null, logo: null })),
@@ -43,7 +50,9 @@ export function AtmsTab({ net }: { net: string }) {
   );
   const pick = (id: string) => setChosen(Number(id));
   const at = spot?.at ?? null;
-  const map = at && mapSupported() && <MapBox points={points} center={at} selected={selectedId === null ? null : String(selectedId)} onSelect={pick} testId="explore-atm-map" />;
+  const map = at && mapSupported() && (
+    <MapBox points={points} center={at} selected={selectedId === null ? null : String(selectedId)} onSelect={pick} bounds={mapBounds} onBoundsChange={setMapBounds} testId="explore-atm-map" />
+  );
   const setFilter = (f: AtmFilter) => {
     lastFilter = f;
     setFilterState(f);
@@ -55,8 +64,12 @@ export function AtmsTab({ net }: { net: string }) {
         <Glyph20>{EXPLORE_ICONS.atm}</Glyph20>
       </span>
       <span className="explore-row-text">
-        <span className="explore-row-title">{a.name}</span>
-        <span className="explore-row-sub">{[addressLines(a.address)[0], a.city].filter(Boolean).join(", ")}</span>
+        <span className="explore-row-title">
+          <bdi>{a.name}</bdi>
+        </span>
+        <span className="explore-row-sub">
+          <bdi>{[addressLines(a.address)[0], a.city].filter(Boolean).join(", ")}</bdi>
+        </span>
         <span className="explore-badges">
           <AtmBadge kind={a.kind} />
           {a.manufacturer && <span className="explore-row-maker">{a.manufacturer}</span>}
@@ -84,7 +97,7 @@ export function AtmsTab({ net }: { net: string }) {
     body = (
       <>
         <div className="explore-empty card-l1" data-testid="explore-atms-empty">
-          <p className="explore-muted">{noneNear ? t("explore.list.emptyAtmsNear", { distance: distance(radiusKm) ?? "" }) : t("explore.list.emptyAtms")}</p>
+          <p className="explore-muted">{mapBounds && !query.trim() ? t("explore.list.emptyAtmsArea") : noneNear ? t("explore.list.emptyAtmsNear", { distance: distance(radiusKm) ?? "" }) : t("explore.list.emptyAtms")}</p>
         </div>
         {nearest.length > 0 && (
           <section aria-labelledby="explore-atms-nearest">
@@ -140,7 +153,7 @@ export function AtmsTab({ net }: { net: string }) {
               </button>
             ))}
           </div>
-          <LocationBar current={spot} count={list.isPending ? null : t("explore.list.atmResults", { count: total })} onChange={() => setPlaceOpen(true)} testId="explore-atm-location" />
+          <LocationBar current={spot} area={mapBounds !== null} locating={locating} count={list.isPending ? null : t("explore.list.atmResults", { count: total })} onChange={() => setPlaceOpen(true)} testId="explore-atm-location" />
         </div>
         {split && map}
         {body}
@@ -162,13 +175,14 @@ export function AtmsTab({ net }: { net: string }) {
           <AtmDetail atm={selected} distance={distance(selected.distanceKm)} inSheet />
         </Sheet>
       )}
-      {placeOpen && <PlaceSheet net={net} onClose={() => setPlaceOpen(false)} />}
+      {placeOpen && <PlaceSheet net={net} onPick={() => setMapBounds(null)} onClose={() => setPlaceOpen(false)} />}
     </div>
   );
 }
 
 function AtmDetail({ atm, distance, inSheet = false }: { atm: AtmSummary; distance: string | null; inSheet?: boolean }) {
   const t = useT();
+  const [street, place] = placeLines(atm, atm.name, true);
   return (
     <div className="explore-detail" data-testid="explore-atm-detail">
       <header className="explore-detail-head">
@@ -185,12 +199,9 @@ function AtmDetail({ atm, distance, inSheet = false }: { atm: AtmSummary; distan
       </header>
       <RowActions kind="atm" id={atm.id} coord={atm.coord} label={atm.name} website={atm.hasWebsite} phone={atm.phone !== null} testId="explore-atm-actions" />
       <section className="explore-detail-section">
-        <address className="explore-address">
-          {addressLines(atm.address).map((line) => (
-            <span key={line}>{line}</span>
-          ))}
-          {atm.city && !atm.address.some((l) => l.includes(atm.city!)) && <span>{[atm.city, atm.territory].filter(Boolean).join(", ")}</span>}
-        </address>
+        <ul className="explore-locations" role="list" data-testid="explore-atm-place">
+          <PlaceRow street={street} place={place} />
+        </ul>
       </section>
     </div>
   );

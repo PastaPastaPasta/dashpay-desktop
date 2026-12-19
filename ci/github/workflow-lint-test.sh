@@ -146,6 +146,14 @@ expect fail "setup-uv default enable-cache" "$rel" "      - uses: astral-sh/setu
 expect pass "setup-uv with enable-cache false" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: false}"
 expect fail "setup-uv auto cache" "$rel" \
   "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: auto}"
+tree
+printf '%s\n' 'on: release' 'jobs:' '  build:' '    steps:' \
+  "      - uses: astral-sh/setup-uv@$sha" "        with: {enable-cache: auto}" > "$work/t/$rel"
+if python3 -I "$lint" --root "$work/t" > "$work/err" 2>&1 || ! grep -q 'auto depends on' "$work/err"; then
+  echo "FAIL: setup-uv auto needs a reason even on release events"; cat "$work/err"; fail=1
+else
+  echo "ok: setup-uv auto explains the release policy"
+fi
 expect fail "setup-node package-manager-cache" "$rel" "      - uses: actions/setup-node@$sha" "        with: {node-version: 24, package-manager-cache: true}"
 expect fail "RUSTC_WORKSPACE_WRAPPER in env" "$rel" "    env: {RUSTC_WORKSPACE_WRAPPER: sccache}"
 expect fail "ccache through CC in env" "$rel" "    env: {CC: 'ccache gcc'}"
@@ -162,6 +170,33 @@ expect fail "ccache in sh -c export" "$rel" \
   "      - run: sh -c \"export CC='ccache gcc'; make\""
 expect fail "ccache in bash -c assignment" "$rel" \
   "      - run: bash -c \"cd x && CC=ccache make\""
+expect fail "ccache by absolute path" "$rel" '      - run: export CC=/usr/bin/ccache'
+expect fail "ccache compiler directory" "$rel" '      - run: CC=/usr/lib/ccache/gcc make'
+expect fail "ccache compiler directory after CC" "$rel" '      - run: make CC=gcc CXX=/usr/lib/ccache/g++'
+expect fail "exported ccache compiler directory" "$rel" '      - run: export CC=/usr/lib/ccache/gcc'
+expect fail "quoted ccache path" "$rel" '      - run: export CC="/usr/bin/ccache gcc"'
+expect fail "exported ccache lookup" "$rel" '      - run: export CC="$(command -v ccache) gcc"'
+expect fail "ccache lookup after make" "$rel" '      - run: make CC="$(command -v ccache) gcc"'
+expect fail "empty double quotes before ccache" "$rel" '      - run: export CC=""ccache'
+expect fail "empty single quotes before ccache" "$rel" "      - run: export CC=''ccache"
+expect fail "adjacent quotes around ccache" "$rel" '      - run: export CC="""ccache gcc"""'
+expect fail "mixed quotes before ccache" "$rel" "      - run: make CC=\"\"'ccache gcc'"
+expect fail "space inside the quote before ccache" "$rel" '      - run: export CC=" ccache gcc"'
+expect fail "space inside adjacent quotes before ccache" "$rel" '      - run: export CXX=""" ccache g++"'
+expect pass "ordinary compiler path" "$rel" '      - run: export CC=/usr/bin/gcc'
+expect fail "appended ccache" "$rel" '      - run: CC+=ccache'
+expect fail "backtick compiler lookup" "$rel" '      - run: CC="`command -v ccache` gcc"'
+expect fail "ANSI-C quoted compiler" "$rel" "      - run: CC=\$'ccache'"
+expect fail "escaped compiler name" "$rel" '      - run: CC=\ccache'
+expect fail "compiler split across quotes" "$rel" '      - run: CC=c""cache'
+expect fail "compiler fallback" "$rel" '      - run: CC="${X:-ccache} gcc"'
+expect fail "space before compiler lookup" "$rel" '      - run: CC=" $(command -v ccache) gcc"'
+expect fail "newline inside the compiler value" "$rel" '      - run: |' '          CC="' '          ccache gcc"'
+expect fail "CMake C launcher" "$rel" '      - run: cmake -DCMAKE_C_COMPILER_LAUNCHER=ccache .'
+expect fail "typed CMake CXX launcher" "$rel" '      - run: cmake -D CMAKE_CXX_COMPILER_LAUNCHER:FILEPATH=/usr/bin/ccache .'
+expect fail "CMake launcher in env" "$rel" '    env: {CMAKE_CXX_COMPILER_LAUNCHER: ccache}'
+expect pass "plain compiler fallback" "$rel" '      - run: CC="${X:-gcc}"'
+expect pass "unrelated launcher" "$rel" '      - run: cmake -DCMAKE_C_COMPILER_LAUNCHER=distcc .'
 expect pass "diagnostic text mentioning ccache" "$rel" \
   "      - run: echo \"CC=gcc compiles without ccache\""
 expect pass "matrix axis named env" "$rel" \
@@ -189,10 +224,66 @@ expect fail "a keyed job that installs packages" "$rel" "${sign[@]}" "      - ru
 expect fail "a keyed job that runs xcodebuild" "$rel" "${sign[@]}" "      - run: xcodebuild archive"
 expect fail "a keyed job with another action" "$rel" "${sign[@]}" "      - uses: actions/setup-node@$sha"
 expect fail "a reusable workflow handed every secret" "$rel" "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets: inherit"
-expect fail "a reusable workflow handed one secret" "$rel" "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets:" "      K: \${{ secrets.K }}"
+# A mapping whose value names no `secrets.` fails ONLY for the job-level `secrets:` rule, not the older secret-outside-env check.
+tree
+printf '%s\n' "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets:" "      K: literal" >> "$work/t/$rel"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
+  echo "FAIL: a reusable workflow with a secrets mapping: expected fail"; fail=1
+elif grep -q 'hands secrets to a reusable workflow' "$work/err" && ! grep -q 'names a secret outside' "$work/err"; then
+  echo "ok: a reusable workflow with a secrets mapping"
+else
+  echo "FAIL: a reusable workflow with a secrets mapping: wrong error"; cat "$work/err"; fail=1
+fi
 expect fail "a build job that writes" "$rel" "    permissions:" "      contents: write"
 expect pass "the publish job writes" "$rel" "  publish:" "    permissions:" "      contents: write" "    steps:" \
   "      - uses: actions/checkout@$sha"
 expect fail "the workflow writes" "$rel" "permissions: write-all"
+pre=("  preempt:" "    permissions:" "      actions: write" "      contents: read" "    steps:" "      - uses: actions/checkout@$sha")
+expect pass "preempt cancels runs with actions: write" "$rel" "${pre[@]}" "      - run: ci/github/release-preempt.sh cancel"
+expect fail "preempt writes contents too" "$rel" "  preempt:" "    permissions:" "      actions: write" "      contents: write"
+expect fail "preempt with write-all" "$rel" "  preempt:" "    permissions: write-all"
+expect fail "another job with actions: write" "$rel" "  other:" "    permissions:" "      actions: write"
+expect fail "preempt runs cargo" "$rel" "${pre[@]}" "      - run: cargo build --release"
+expect fail "preempt with another action" "$rel" "${pre[@]}" "      - uses: actions/setup-node@$sha"
+expect fail "preempt in an environment" "$rel" "  preempt:" "    environment: release-signing" "    permissions:" "      actions: write"
+expect fail "a secret in preempt" "$rel" "${pre[@]}" "      - run: x" "        env:" "          K: \${{ secrets.K }}"
+
+# release.yml publish gate: script-tests-macos must gate publish when defined.
+macos_tests=("  script-tests-macos:" "    runs-on: macos-15" "    steps:" "      - uses: actions/checkout@$sha")
+expect pass "publish gated on script-tests-macos" "$rel" "${macos_tests[@]}" \
+  "  publish:" "    needs: [script-tests-macos]" \
+  "    if: \${{ needs.script-tests-macos.result == 'success' }}" \
+  "    permissions:" "      contents: write" "    steps:" "      - uses: actions/checkout@$sha"
+expect fail "publish missing script-tests-macos in needs" "$rel" "${macos_tests[@]}" \
+  "  publish:" "    needs: [b]" \
+  "    if: \${{ needs.script-tests-macos.result == 'success' }}" \
+  "    permissions:" "      contents: write" "    steps:" "      - uses: actions/checkout@$sha"
+expect fail "publish missing script-tests-macos success check in if" "$rel" "${macos_tests[@]}" \
+  "  publish:" "    needs: [script-tests-macos]" \
+  "    if: \${{ !cancelled() }}" \
+  "    permissions:" "      contents: write" "    steps:" "      - uses: actions/checkout@$sha"
+
+# nightly.yml release-check: must run invite_create_gate --ignored when the test file exists.
+tree
+mkdir -p "$work/t/rust/bin/dwcli/tests"
+: > "$work/t/rust/bin/dwcli/tests/invite_create_gate.rs"
+printf '%s\n' "on: schedule" "jobs:" "  release-check:" "    steps:" \
+  "      - uses: actions/checkout@$sha" \
+  "      - run: cargo test -p dwcli --test invite_create_gate --locked -- --ignored" \
+  > "$work/t/.github/workflows/nightly.yml"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
+  echo "ok: nightly release-check runs invite_create_gate"
+else
+  echo "FAIL: nightly release-check runs invite_create_gate: expected pass"; cat "$work/err"; fail=1
+fi
+printf '%s\n' "on: schedule" "jobs:" "  release-check:" "    steps:" \
+  "      - uses: actions/checkout@$sha" \
+  "      - run: cargo test --release -p dw-engine --features test-support --test mg04b_release_check --locked" \
+  > "$work/t/.github/workflows/nightly.yml"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
+  echo "FAIL: nightly release-check omits invite_create_gate: expected fail"; fail=1
+else
+  echo "ok: nightly release-check omits invite_create_gate"
+fi
 
 exit "$fail"

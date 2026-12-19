@@ -89,6 +89,7 @@ fn value_type(cmd: &str, arg: &str) -> Option<Ty> {
         (_, "txid") => Ty::Txid,
         (_, "past_unknown_funding") => Ty::Blocker,
         ("send", "to") => Ty::ShieldedAddress,
+        ("move", "to") => Ty::Enum(&["core", "platform"]),
         (_, "to") => Ty::Address,
         (_, "cursor" | "up_to" | "max_duffs" | "max_credits" | "duffs" | "credits" | "amount") => {
             Ty::U64

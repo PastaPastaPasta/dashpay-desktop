@@ -1,9 +1,10 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
-import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount } from "../api/generated/types";
+import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, ShieldedMost } from "../api/generated/types";
 import { HUDSON_MARKET_LOGO } from "./explore";
-import type { Handlers } from "./handlers";
-import { isProviderRequest, openProviderRequest, paymentRequestHandlers } from "./paymentRequests";
+import type { Ctx, Handlers } from "./handlers";
+import { isProviderRequest, openProviderRequest, paymentRequestHandlers, providerOrderOfDraft } from "./paymentRequests";
 import type { World } from "./scenarios";
+import { SHIELDED_HANDLERS } from "./shielded";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const VALUES = [2500, 5000, 10000];
@@ -162,11 +163,22 @@ const fail = (message: string): AppError => ({ code: "invalid_argument", message
 /** The network fee the fixture's Pay step would add to a gift card payment, in duffs. */
 const PAY_FEE = 226;
 
-/** dw-app's refusal of a quote the wallet can't pay with its fee: the order is not kept. */
-function checkAffordable(world: World, walletId: string, duffs: number): void {
-  const coins = world.wallets.find((w) => w.summary.walletId === walletId)?.coins ?? [];
+/** What a move from Shielded brings to the Dash wallet at most, in duffs (dw-app reads the engine's `shielded_most`). */
+function shieldedReach(ctx: Ctx, walletId: string): number {
+  try {
+    const most = SHIELDED_HANDLERS.shielded_most({ walletId, kind: "core" } as never, ctx) as ShieldedMost;
+    return Number(BigInt(most.whole) / 1000n);
+  } catch {
+    return 0;
+  }
+}
+
+/** dw-app's refusal of a quote the wallet can't pay with its fee, from the Dash wallet or with what the
+ * Shielded balance brings on top (the payment's fee room, 2,000 duffs, with it): the order is not kept. */
+function checkAffordable(ctx: Ctx, walletId: string, duffs: number): void {
+  const coins = ctx.world.wallets.find((w) => w.summary.walletId === walletId)?.coins ?? [];
   const available = coins.filter((c) => c.spendable && !c.reserved && !c.userLocked).reduce((n, c) => n + c.amount, 0);
-  if (available >= duffs + PAY_FEE) return;
+  if (available >= duffs + PAY_FEE || shieldedReach(ctx, walletId) >= duffs + PAY_FEE - available + 2_000) return;
   throw { code: "send.amount_exceeds_balance", message: "fixture: amount exceeds balance", data: { kind: "duffs", needed: duffs + PAY_FEE, available } } satisfies AppError;
 }
 const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";
@@ -264,10 +276,11 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     gift_card_orders: ({ walletId }, { world }) =>
       signedIn(world, walletId).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),
-    gift_card_create_order: ({ walletId, brand, productId, cents }, { world }) => {
+    gift_card_create_order: ({ walletId, brand, productId, cents }, ctx) => {
+      const { world } = ctx;
       const state = signedIn(world, walletId);
       if (brand !== IN_STOCK.id || productId !== 21 || !VALUES.includes(cents)) throw fail("This gift card value is unavailable.");
-      checkAffordable(world, walletId, 12_345_678);
+      checkAffordable(ctx, walletId, 12_345_678);
       const expiresAt = Math.floor(Date.now() / 1000) + 120;
       const order = {
         id: `fixture-order-${state.nextOrderId++}`, name: IN_STOCK.name, cents, expiresAt, txid: null,
@@ -299,7 +312,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
           ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid", barcode: null, extras: [] }
           : world.giftCardLongCode
             ? { name: order.name, code: "6006491234567890123456789012345678", pin: "84210975316420", claimHost: null, barcode: null, extras: [] }
-            : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" }, extras: [] }] : [],
+            : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" }, extras: world.giftCardExtras ?? [] }] : [],
       };
     },
     gift_card_resend: ({ walletId, orderId }, { world }) => {
@@ -392,7 +405,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     ctx_gift_card_merchants: (_args, { world }) => {
       ctxState(world);
-      return CTX_MERCHANTS;
+      return ctxMerchants(world);
     },
     ctx_gift_card_logo: ({ merchantId }, { world }) => {
       ctxState(world);
@@ -401,7 +414,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     ctx_gift_card_merchant: ({ merchantId }, { world }) => {
       ctxSignedIn(world);
-      const m = CTX_MERCHANTS.find((m) => m.id === merchantId);
+      const m = ctxMerchants(world).find((m) => m.id === merchantId);
       if (!m) throw fail("CTX merchant unavailable.");
       return m;
     },
@@ -492,6 +505,23 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         order.unacknowledged = true;
       }
       return payment;
+    },
+    draft_prepare: (args, ctx) => {
+      const refusal = ctx.world.ctxPrepareRefusal;
+      if (refusal && providerOrderOfDraft(ctx.world, args.draft)?.startsWith("ctx:")) throw fail(refusal);
+      return send.draft_prepare!(args, ctx);
+    },
+    ctx_gift_card_post_due: ({ walletId }, { world }) => {
+      world.ctxRetryCalls = (world.ctxRetryCalls ?? 0) + 1;
+      if (ctxState(world).account.kind !== "signedIn") return { handled: 0, nextAt: null, failed: false };
+      const untold = ctxState(world).orders.filter((o) => o.walletId === walletId && o.txid !== null && !o.paid && !o.unacknowledged && o.status === "unpaid");
+      if (untold.length === 0) return { handled: 0, nextAt: null, failed: false };
+      if (!world.ctxRetryAcknowledges) return { handled: 0, nextAt: Math.floor(Date.now() / 1000) + 30, failed: false };
+      for (const order of untold) {
+        order.paid = true;
+        order.status = "paid";
+      }
+      return { handled: untold.length, nextAt: null, failed: false };
     },
     ctx_gift_card_orders: ({ walletId }, { world }) =>
       ctxSignedIn(world).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),
@@ -843,6 +873,10 @@ function cardsrelaySignedIn(world: World): CardsRelayState {
   if (s.account.kind !== "signedIn") throw fail("Sign in to CardsRelay first.");
   return s;
 }
+
+/** CTX's merchants, each under the name a test gave it (`world.ctxMerchantNames`), if any. */
+const ctxMerchants = (world: World): CtxMerchant[] =>
+  CTX_MERCHANTS.map((m) => (world.ctxMerchantNames?.[m.id] ? { ...m, name: world.ctxMerchantNames[m.id] } : m));
 
 function ctxState(world: World): CtxState {
   if (!world.settings.ui.ctxGiftCardsNetworks.includes(world.launch.network.dirName)) {

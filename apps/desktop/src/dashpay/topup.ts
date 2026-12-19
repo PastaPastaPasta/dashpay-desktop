@@ -9,7 +9,8 @@ import { RESCAN_TEXT } from "../app/rescan";
 import type { AuthGrant, CostTable, GrantRequest, PendingTopUp, ShieldedSpendOutcome, TopUpFromPlatformOutcome, TopUpFromPlatformQuote, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { failureText, Model } from "../onboarding/model";
-import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT } from "../tools/grant";
+import type { StepSummary } from "../components/stepSummary";
 import { messageTable, t } from "../i18n";
 import { platformAmount as formatPlatformAmount } from "./profile";
 import { COPY, withTable } from "./status";
@@ -42,7 +43,7 @@ const MIN_TOP_UP = 1_000_000;
 export const minTopUp = (costs: Pick<CostTable, "topUpMinDuffs"> | undefined) => Math.max(MIN_TOP_UP, costs?.topUpMinDuffs ?? 0);
 
 export function identityShortfall(error: unknown): bigint | null {
-  if ((!hasCode(error, "platform.insufficient_credits") && !hasCode(error, "connect.credits")) || error.data?.kind !== "credits") return null;
+  if ((!hasCode(error, "platform.insufficient_credits") && !hasCode(error, "connect.credits") && !hasCode(error, "sign.credits")) || error.data?.kind !== "credits") return null;
   const { needed, available } = error.data;
   const shortfall = BigInt(needed) - BigInt(available);
   return shortfall > 0n ? shortfall : null;
@@ -81,8 +82,9 @@ export const TOPUP_COPY = withTable(messageTable("dashpay.topUp", ["title", "don
     /** The chosen source holds less than the amount; `null` in discreet mode. */
     over: (available: string | null) => (available === null ? t("dashpay.topUp.amount.overHidden") : t("dashpay.topUp.amount.over", { available })),
   }),
-  confirm: withTable(top("confirm", ["message", "amount", "fee", "total", "quoting", "back", "pay"]), {
-    adds: (amount: string, estimate: string) => t("dashpay.topUp.confirm.adds", { amount, estimate }),
+  confirm: withTable(top("confirm", ["from", "amount", "fee", "total", "quoting", "back", "pay"]), {
+    /** What the credits buy follows it, in its own span. */
+    adds: (amount: string) => t("dashpay.topUp.confirm.adds", { amount }),
   }),
   running: top("running", ["title", "text"]),
   get repair() {
@@ -210,6 +212,8 @@ export class TopUpFlow extends Model {
   /** The identity the flow tops up. */
   identity: string | null = null;
   choice: AmountChoice = { kind: "preset", duffs: PRESETS[0] };
+  /** The choice before "Other amount": a phone's Back from the custom step returns to it, after Confirm too. */
+  beforeOther: Exclude<AmountChoice, { kind: "other" }> = { kind: "preset", duffs: PRESETS[0] };
   /** "Pay with": the Dash wallet every time the sheet opens, never kept (C3-8). */
   source: TopUpSource = "core";
   /** The amount the confirm step quotes; `null` with `source` Platform is Max. */
@@ -263,6 +267,7 @@ export class TopUpFlow extends Model {
     this.identity = identity;
     this.step = "amount";
     this.choice = { kind: "preset", duffs: PRESETS[0] };
+    this.beforeOther = { kind: "preset", duffs: PRESETS[0] };
     this.source = "core";
     this.duffs = null;
     this.outcome = null;
@@ -274,6 +279,7 @@ export class TopUpFlow extends Model {
   }
 
   choose(choice: AmountChoice) {
+    if (choice.kind === "other" && this.choice.kind !== "other") this.beforeOther = this.choice;
     this.choice = choice;
     this.changed();
   }
@@ -283,6 +289,7 @@ export class TopUpFlow extends Model {
     if (this.running) return;
     this.source = source;
     if (source !== "platform" && this.choice.kind === "max") this.choice = { kind: "preset", duffs: PRESETS[0] };
+    if (source !== "platform" && this.beforeOther.kind === "max") this.beforeOther = { kind: "preset", duffs: PRESETS[0] };
     this.shieldedPhase = null;
     this.unshieldOutcome = null;
     this.changed();
@@ -339,6 +346,8 @@ export class TopUpFlow extends Model {
 
   /** Confirm & pay: the quote's grant, then `top_up` (one call at a time, D14). */
   async pay(grant: GrantRequest): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { identity, duffs } = this;
     if (this.running || this.rowRunning !== null || identity === null || duffs === null || this.source !== "core") return;
     let ran = false;
@@ -352,7 +361,7 @@ export class TopUpFlow extends Model {
         this.step = "running";
         this.changed();
         return this.api.creditsTopUp(this.walletId, identity, duffs, g.id);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;
         this.step = "done";
@@ -371,6 +380,8 @@ export class TopUpFlow extends Model {
   /** Confirm & pay from Shielded: step 1 unshields to Platform, step 2 tops up from
    * Platform. The two steps each need a grant. The sheet can close between them. */
   async payFromShielded(grant: GrantRequest): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { identity, duffs } = this;
     if (this.running || this.rowRunning !== null || identity === null || duffs === null || this.source !== "shielded") return;
     let ran = false;
@@ -385,7 +396,7 @@ export class TopUpFlow extends Model {
         this.step = "running";
         this.changed();
         return outsideShieldedSpend(this.walletId, () => this.api.unshieldToPlatform(this.walletId, credits, null, g.id, false));
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.unshieldOutcome = got.value;
         await this.api.platformAddressesSync(this.walletId).catch(() => {});
@@ -409,6 +420,8 @@ export class TopUpFlow extends Model {
    * credits, Max included, with the quote's input 0 (the fee source and its claim), so the engine
    * credits what Confirm showed and takes the fee as it showed, or refuses. */
   async payFromPlatform({ credits, grant, inputs }: Pick<TopUpFromPlatformQuote, "credits" | "grant" | "inputs">): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { identity } = this;
     if (this.running || this.rowRunning !== null || identity === null || (this.source !== "platform" && this.shieldedPhase !== "platformTopUp")) return;
     let ran = false;
@@ -422,7 +435,7 @@ export class TopUpFlow extends Model {
         this.step = "running";
         this.changed();
         return this.api.creditsTopUpFromPlatform(this.walletId, identity, { kind: "credits", credits }, inputs[0] ?? null, g.id);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.platformOutcome = got.value;
         this.step = "done";
@@ -438,10 +451,11 @@ export class TopUpFlow extends Model {
     }
   }
 
-  /** Finish (D15): `resume_top_up` under a one-duff funding budget. */
-  async finish(row: PendingTopUp): Promise<void> {
+  /** Finish (D15): `resume_top_up` under a one-duff funding budget. `said`: what its PIN step names,
+   * in the row's words (no review hosts this request). */
+  async finish(row: PendingTopUp, said?: StepSummary): Promise<void> {
     await this.#row(row.txid, async () => {
-      const got = await this.grants.withGrant(platformOp(FINISH_GRANT), this.walletId, (g) => this.api.creditsResumeTopUp(this.walletId, row.txid, g.id));
+      const got = await this.grants.withGrant(platformOp(FINISH_GRANT), this.walletId, (g) => this.api.creditsResumeTopUp(this.walletId, row.txid, g.id), undefined, undefined, said && namedElsewhere(said));
       return got ? got.value : null;
     });
   }

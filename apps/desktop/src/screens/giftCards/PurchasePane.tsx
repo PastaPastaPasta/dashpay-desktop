@@ -2,16 +2,20 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
 import { useBackend, usePlainSpendable } from "../../api/queries";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
+import { useSheetDrag } from "../../components/sheetDrag";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
+import { MINUS } from "../../format/amount";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { FavoriteStar } from "./FavoriteStar";
+import { comingCovers, coveredWith, useShieldedReach } from "./funding";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
@@ -23,7 +27,6 @@ import {
   estimateDuffs,
   formatDiscountBps,
   formatMoney,
-  formatMoneyWithCode,
   formatPlainAmount,
   parseCents,
   pickOffersForAmount,
@@ -135,8 +138,17 @@ export function PurchasePane({
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
+  const compact = useCompact();
+  const pane = useRef<HTMLElement>(null);
   // On a phone the merchant covers the list as a page of its own: back returns to the merchants.
   useBackHandler(true, onClose, { page: true });
+  // The purchase page behaves like a phone sheet at its scroll origin: a downward swipe dismisses
+  // it, while fields and content that has been scrolled down keep their own touch gestures.
+  useSheetDrag(pane, compact, true, onClose, {
+    backdrop: false,
+    scrollRootSelector: ".page",
+    transformChildren: true,
+  });
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -383,7 +395,7 @@ export function PurchasePane({
 
   const needsBitrefillGuestEmail = chosen?.provider === "bitrefill" && !chosen.accountSignedIn;
   useEffect(() => setQuotedShort(null), [cents, chosen?.provider]);
-  const estimatedShort =
+  const dashShort =
     chosen && !wallet.watchOnly
       ? shortfall(
           estimateDuffs(chosen.paymentCents, chosen.provider === "bitrefill" ? chosen.currency : "USD", rates, Date.now()),
@@ -391,6 +403,10 @@ export function PurchasePane({
           false,
         )
       : null;
+  // What the Dash wallet lacks the Shielded balance may pay (funding.ts): the card is short only of both,
+  // and of neither while the Shielded balance is still being read.
+  const shielded = useShieldedReach(wallet.walletId, dashShort !== null);
+  const estimatedShort = dashShort && shielded !== undefined && !coveredWith(dashShort, shielded) && !comingCovers(wallet.walletId, dashShort) ? dashShort : null;
   const short = estimatedShort ?? quotedShort;
   const blocker = quoteBlocker(chosen, {
     busy,
@@ -454,7 +470,7 @@ export function PurchasePane({
       ? options.bestDiscountBps
       : Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
   const activeDiscountBps = chosen && chosen.discountBps !== null && chosen.discountBps > 0 ? chosen.discountBps : 0;
-  const headerDiscountBps = activeDiscountBps > 0 ? activeDiscountBps : maxDiscountBps;
+  const headerDiscountBps = Math.max(activeDiscountBps, maxDiscountBps);
   const loadError =
     piggyFailed && ctxOffers.length === 0 && effectiveBitrefill === null
       ? problem(piggyProducts.error, t("giftCards.providerError"))
@@ -491,7 +507,7 @@ export function PurchasePane({
     (merchant.piggy === null || piggySignedIn);
 
   return (
-    <aside className="gift-detail-pane" aria-label={merchant.name} data-testid="gift-purchase-pane">
+    <aside ref={pane} className="gift-detail-pane gift-detail-pane--drag-children" aria-label={merchant.name} data-testid="gift-purchase-pane">
       <DashButton variant="tintedGray" size="small" className="gift-back" onClick={onClose} data-testid="gift-back">
         ← {t("giftCards.backToMerchants")}
       </DashButton>
@@ -515,9 +531,9 @@ export function PurchasePane({
           )}
           {headerDiscountBps > 0 && (
             <span className="gift-discount-pill" data-testid="gift-detail-discount">
-              {t(activeDiscountBps > 0 ? "giftCards.saveBadge" : "giftCards.saveUpTo", {
-                percent: formatDiscountBps(headerDiscountBps),
-              })}
+              {/* The merchant's best saving, the same before and after a value is picked: the summary
+                  states the chosen value's own. */}
+              {t("giftCards.saveUpTo", { percent: formatDiscountBps(headerDiscountBps) })}
             </span>
           )}
         </div>
@@ -720,7 +736,7 @@ export function PurchasePane({
                 {chosen.discountBps !== null && chosen.discountBps > 0 && (
                   <div className="gift-summary-row is-discount">
                     <dt>{t("giftCards.discountRow", { percent: formatDiscountBps(chosen.discountBps) })}</dt>
-                    <dd>-{formatMoney(chosen.paymentCents !== null ? Math.max(0, cents - chosen.paymentCents) : savingsCents(cents, chosen.discountBps), currency)}</dd>
+                    <dd>{MINUS}{formatMoney(chosen.paymentCents !== null ? Math.max(0, cents - chosen.paymentCents) : savingsCents(cents, chosen.discountBps), currency)}</dd>
                   </div>
                 )}
                 {chosen.discountBps !== null && chosen.discountBps < 0 && chosen.paymentCents !== null && chosen.paymentCents > cents && (
@@ -732,7 +748,7 @@ export function PurchasePane({
                 {chosen.paymentCents !== null ? (
                   <div className="gift-summary-row is-total">
                     <dt>{t("giftCards.youPayApprox")}</dt>
-                    <dd>{formatMoneyWithCode(chosen.paymentCents, currency)}</dd>
+                    <dd>{formatMoney(chosen.paymentCents, currency)}</dd>
                   </div>
                 ) : (
                   <div className="gift-summary-row" data-testid="gift-estimate-unavailable">
@@ -853,12 +869,12 @@ export function PurchasePane({
               {altBitrefillOffer.accountSignedIn
                 ? altBitrefillOffer.paymentCents !== null
                   ? t("giftCards.bitrefill.buyAccountAt", {
-                      total: formatMoneyWithCode(altBitrefillOffer.paymentCents, altBitrefillOffer.currency),
+                      total: formatMoney(altBitrefillOffer.paymentCents, altBitrefillOffer.currency),
                     })
                   : t("giftCards.bitrefill.buyAccount")
                 : altBitrefillOffer.paymentCents !== null
                   ? t("giftCards.bitrefill.buyGuestAt", {
-                      total: formatMoneyWithCode(altBitrefillOffer.paymentCents, altBitrefillOffer.currency),
+                      total: formatMoney(altBitrefillOffer.paymentCents, altBitrefillOffer.currency),
                     })
                   : t("giftCards.bitrefill.buyGuest")}
             </DashButton>

@@ -29,6 +29,27 @@ export const pay = {
     stalledWithMixing: "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.",
     stalled: "Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.",
   },
+  /** A phone's amount row says a refusal of the amount in one line, true by itself (the window and a
+   * screen reader keep the full sentence); what else there is to say goes under Options. */
+  amountLine: {
+    moreThanCanSend: "More than you can send",
+    tooSmall: "Too small to send",
+    tooSmallForFee: "Too small to cover the fee",
+    enterMoreThanZero: "Enter more than 0",
+    notValid: "Not a valid amount",
+    atMost: "At most {spendable}",
+    notEnoughForFee: "Not enough left for the fee",
+    /** The same, with the fee the engine gave: the figure and its unit are one, never split. */
+    notEnoughForFeeAmount: "Not enough left for the {fee} fee",
+    onlyMixed: "Only {available} mixed",
+    noDash: "No Dash to send",
+    /** Max from a balance the engine would not quote; why goes under Options. */
+    maxRefused: "Max can't be sent",
+    enterInCurrency: "Enter an amount in {currency}",
+    enterInUnit: "Enter an amount in {unit}",
+    tooLargeToConvert: "Too large to convert",
+    tryAgainSoon: "Try again in a few minutes.",
+  },
   /** The engine's send refusals, by code (dash-qt's send-dialog texts). */
   error: {
     noRecipients: "Enter an address and an amount.",
@@ -79,7 +100,6 @@ export const pay = {
     leaseRevoked: "The wallet locked during the payment.",
     unlockAndRetry: "Unlock the wallet and try again.",
     storage: "The payment could not be recorded in this wallet.",
-    lockedBeforeSend: "The wallet locked before the payment was sent. Nothing was sent.",
     noRetryHere: "The payment may have been sent, and it can no longer be retried here.",
   },
   /** Notices on the Pay form: the payment waits on the wallet, nothing went wrong. */
@@ -147,7 +167,7 @@ export const pay = {
     /** `number`: its place in the payment, 2 for the first added one. */
     recipient: "Recipient {number}",
     remove: "Remove",
-    clearAll: "Clear All",
+    clearAll: "Clear all",
     platform: "A Dash Platform address can't be added to a payment. Send to it on its own.",
     shielded: "A shielded address can't be one of several recipients. Send to it on its own.",
   },
@@ -167,11 +187,19 @@ export const pay = {
     },
     /** Any address: a Dash one pays here, another coin's continues in Swap. */
     placeholder: "Username, any address",
+    /** Shown when the app has another open wallet to send to directly. */
+    placeholderWithWallets: "Name or any address",
     contacts: "Contacts",
+    wallets: "My wallets",
+    myWallet: "My wallet",
+    watchOnly: "Watch-only",
+    walletClosed: "This wallet is no longer open.",
+    /** The note on a payment to another open wallet: it is copied to that wallet too. */
+    walletNoteHint: "Kept with the transaction in this wallet and the wallet it pays.",
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
     /** The phone's suggestion rows, under the field on focus. */
-    myselfLong: "Myself: move between my balances",
+    myselfLong: "Move between my balances",
     addressBookRow: "Address book",
     suggestions: "Recipient suggestions",
     recent: "Recent contacts",
@@ -186,7 +214,7 @@ export const pay = {
     linkUsername: "The link names the payee {username}. The name is not verified.",
     payTo: "Send to",
     placeholder: "Dash address",
-    addressBook: "Address Book…",
+    addressBook: "Address book…",
     label: "Label",
     labelHint: "Saved to your address book with the address.",
     message: "Message",
@@ -208,7 +236,7 @@ export const pay = {
   psbt: {
     summary: "Unsigned transaction (PSBT)",
     watchOnly:
-      "This wallet can't sign. Create an unsigned transaction, then sign it on your Trezor Model T or in the wallet that holds the keys.",
+      "Export this payment to sign it in another wallet. To pay directly with a Trezor, connect it once through Settings → Wallets → Add wallet.",
     note: "Nothing is signed or sent. Copy or save the PSBT and sign it in another wallet.",
     create: "Create unsigned transaction (PSBT)",
   },
@@ -246,6 +274,8 @@ export const pay = {
     chosen: { one: "{count} coin · {amount}", other: "{count} coins · {amount}" },
     /** A phone's Advanced rows: the chosen coins, the fee and its value at a custom rate. */
     coinsRow: "Coins",
+    /** The Coins row while the wallet picks them (Send with: any available funds). */
+    coinsAutomatic: "Automatic",
     feeRow: "Fee",
     feeCustom: "{rate} {unit}/kB",
     /** A phone's Change address row value without a custom address. */
@@ -262,6 +292,20 @@ export const pay = {
     selectedCoins: { one: "{count} selected coin", other: "{count} selected coins" },
     needPassphrase: "Enter your passphrase to send this payment.",
     title: "Confirm payment",
+    trezor: {
+      review: "Check the address, amount and fee on your Trezor. Approving on the device sends the payment.",
+      address: "Use a Dash address. Trezor can’t send to Shielded or Platform addresses.",
+      swap: "Trezor can’t sign swaps. Choose a software wallet to swap Dash.",
+      passphrase: "DashPay passphrase",
+      send: "Confirm on Trezor",
+      preparing: "Preparing payment…",
+      signing: "Waiting for approval on your Trezor…",
+      checking: "Checking the signed payment…",
+      unsupported: "Your Trezor can’t sign this payment. Check the available coins and fee, then review it again.",
+      unknown: "We couldn’t confirm whether the payment was sent.",
+      earlier: "This payment may already have been sent. Check Activity before paying again.",
+      incomplete: "Your Trezor didn’t finish signing. Nothing was sent.",
+    },
     titleUnsigned: "Unsigned transaction",
     acceptQuestion: "Accept {name}'s contact request and send this payment?",
     unsignedQuestion:
@@ -302,11 +346,15 @@ export const pay = {
     wait: "Too many attempts. Try again in {secs} s.",
     waitAfterError: "Try again in {secs} s.",
     walletUnknown: "This wallet could not be read, so it cannot send now.",
-    walletUnknownUnsigned: "This wallet couldn't be read, so it can't send now. Create Unsigned still works.",
-    createUnsigned: "Create Unsigned",
+    walletUnknownUnsigned: "This wallet couldn't be read, so it can't send now. Create unsigned still works.",
+    createUnsigned: "Create unsigned",
     waitMoment: "Wait a moment before trying again.",
     checkingNetwork: "Checking the network’s requirements…",
     sending: "Sending…",
+    /** A payment another of the wallet's balances funds first: its send takes longer than a moment. */
+    sendingFunded: "Sending… This can take a minute.",
+    /** Its Dash arrived after the authorization ran out, and only a new one signs the payment. */
+    fundedAgain: "The DASH for this payment is in your Dash wallet now, and the payment needs to be confirmed again.",
     /** Send's label while a contact payment waits for the contact's data to be checked (H-09). */
     checkingContact: "Checking contact…",
     /** While Create Unsigned works: nothing is signed or sent. */
@@ -412,6 +460,28 @@ export const pay = {
     reviewAgain: "Review again",
     sendingTitle: "Sending payment",
     sendingText: "The payment is being sent. Its result shows here.",
+    /** Under "Payment not sent", by the engine's reason (B-29): what happened and what to do. */
+    notSent: {
+      noPeers: "No connection to the Dash network. Try again once connected.",
+      rejected: "The Dash network refused this payment. You can change it and send again.",
+      preparedSpent: "Its coins were spent meanwhile. Review the payment again.",
+      cancelled: "The payment was cancelled. Review it and send it again.",
+      heldUntilRestart: "Its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.",
+      /** The payment's handle was closed before it was sent (a lock or a network switch). */
+      closed: "The wallet closed this payment. Send it again.",
+      storage: "This wallet could not record the payment. Try again.",
+      contactLocked: "Another payment to this contact may have been sent. Try again once it's settled.",
+      locked: "The wallet locked first. Unlock it and try again.",
+      requestExpired: "This payment request has expired.",
+      requestPaid: "A payment for this request was already started from this wallet. Check Activity.",
+      requestChanged: "The payment request is no longer open. Open its link again.",
+      general: "Go back and try again.",
+      /** A contact payment's prepare step failed, with no sentence of its own (an Accept and pay's accept may have gone out). */
+      contactPrepare: "No money was sent. Try again.",
+    },
+    /** The engine's code for a payment that was not sent, under Details. */
+    errorCode: "Error code",
+    copyError: "Copy error code",
   },
   contact: {
     watchOnly: "A watch-only wallet cannot pay contacts.",
@@ -425,8 +495,8 @@ export const pay = {
       createUsername: "This wallet hasn't joined DashPay. Join to pay by username.",
     },
     groups: {
-      contacts: "My Contacts",
-      requests: "Contact Requests",
+      contacts: "My contacts",
+      requests: "Contact requests",
     },
     noOneFound: "No one found",
     searchFailed: "Could not search",
@@ -530,7 +600,7 @@ export const pay = {
     title: "Send from Shielded",
     /** Only for a Shielded address: a Dash address takes no memo. */
     memo: "Memo (optional)",
-    memoHint: "Up to 36 bytes, visible to the recipient only.",
+    memoHint: "Up to 36 bytes. DashPay Desktop doesn't show incoming memos.",
     memoTooLong: "The memo is too long.",
     oneRecipient: "Shielded sends to one recipient at a time. Remove the others to send from Shielded.",
   },
@@ -551,13 +621,12 @@ export const pay = {
       amount: "Amount",
       amountEverything: "{amount}, everything",
       fee: "Platform fee",
-      total: "Taken from Platform, about",
       feeSource: "Fee taken from",
       totalExact: "Taken from Platform",
       recipientGets: "Recipient gets, about",
     },
     feeValue: "usually about {fee}",
-    feeSource: 'The fee is taken from the "Fee taken from" address. It\'s usually about {fee}, but can be up to what that address holds ({keeps} after this payment, plus anything sent to it later).',
+    feeSource: 'The fee is taken from the "Fee taken from" address. It\'s usually about {fee}, and at most {keeps}.',
     feeFromAmountNote: "The fee comes out of the amount, so the recipient gets a little less.",
     confirmText: "Dash Platform pays the address below. This cannot be undone.",
     go: "Confirm & send",
@@ -640,10 +709,14 @@ export const pay = {
       toPlatform: "{source} can't send to a Platform address directly. Move funds to your Platform balance, then send from there.",
       mixedToPlatform: "Mixed funds can't go to Platform directly. Move them to Shielded first, then to Platform.",
       actionShielded: "Move to Shielded",
+      actionCore: "Move to Dash wallet",
       actionPlatform: "Move to Platform",
     },
     memo: "Use your Shielded balance to include a memo, or clear the memo to pay from your Dash wallet.",
-    selectedCoins: "Clear your coin selection to pay a Shielded address.",
+    /** The Dash wallet pays a Shielded address from coins the user chose: they hold too little. */
+    coinsShort: "Your selected coins hold {available}. This payment takes {needed} with the fee.",
+    /** One of the chosen coins cannot pay a Shielded address. */
+    coinsUnusable: "A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.",
     unknown: "Check Activity before sending again.",
     pendingTitle: "Payment pending",
     pendingNote: "Check Pending transfers on Home before sending again.",
@@ -659,6 +732,8 @@ export const pay = {
       amount: "Amount",
       from: "From",
       back: "Back",
+      /** What a payment from chosen coins uses: none but these, and not always all of them. */
+      onlyCoins: { one: "Only your selected coin", other: "Only your {count} selected coins" },
     },
     sheet: {
       sendingTo: "Sending to {recipient}",

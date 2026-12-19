@@ -40,8 +40,8 @@ export const lock = {
   },
   forgot: "Forgot passphrase?",
   quickReceive: {
-    button: "Quick Receive",
-    title: "Quick Receive",
+    button: "Quick receive",
+    title: "Quick receive",
     addressLabel: "Dash receive address",
     loadingQr: "Loading receive QR",
     address: "Address",
@@ -77,7 +77,7 @@ export const lock = {
     waitAnd: "{wait} · {left}",
     /** A wait of an hour or more, as a person reads it. */
     waitHours: "{hours} h {minutes} min",
-    /** The tries left before the PIN goes, from the first wrong one: one short line. */
+    /** The tries left before the PIN goes, beside a wait: one short line. */
     triesLeft: { one: "{count} try left", other: "{count} tries left" },
     /** The last few: what the last one does (the PIN goes, docs/design/MOBILE-UNLOCK.md). One line. */
     lastTries: { one: "Last try, then you need your phrase", other: "{count} tries, then you need your phrase" },
@@ -97,6 +97,7 @@ export const lock = {
     confirm: "Confirm with fingerprint or screen lock",
     confirmHint: "This wallet is protected by this phone's lock.",
     keyLost: "Restore this wallet with its recovery phrase to open it again.",
+    unsupported: "This phone can't unlock this wallet right now. Restore it with your recovery phrase.",
     restore: "Restore with recovery phrase",
     /** A phone's lock screen over a wallet its biometric or passcode opens. */
     welcome: "Welcome back",
@@ -201,7 +202,9 @@ export const lock = {
     shieldDrain: "Moving mixed coins to Shielded",
     contactPayFromBalance: "Contact payment",
     marketplaceTrade: "Username marketplace trade",
+    tokenTransfer: "Token transfer",
     appConnect: "App sign-in",
     appDisconnect: "Disconnecting an app",
+    appSign: "Signing a transition",
   },
 } as const satisfies Tree;

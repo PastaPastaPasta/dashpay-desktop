@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Bip70Failure } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
+import { expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
@@ -140,8 +140,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("gift-mode-fixed").click();
     await page.getByTestId("gift-amount-2500").click();
     await expect(page.getByTestId("gift-summary")).toContainText("5%");
-    await expect(page.getByTestId("gift-summary")).toContainText("-$1.25");
-    await expect(page.getByTestId("gift-summary")).toContainText("$23.75 USD");
+    await expect(page.getByTestId("gift-summary")).toContainText("−$1.25");
+    await expect(page.getByTestId("gift-summary")).toContainText("$23.75");
     await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
 
     // Clicking Continue to payment prompts inline CTX sign-in when not yet signed in.
@@ -223,12 +223,12 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("gift-mode-fixed").click();
     await page.getByTestId("gift-amount-2500").click();
     await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "ctx");
-    await expect(page.getByTestId("gift-summary")).toContainText("$23.75 USD");
+    await expect(page.getByTestId("gift-summary")).toContainText("$23.75");
 
     await offers.getByRole("radio", { name: /PiggyCards/ }).check();
     await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "piggy");
     await expect(page.getByTestId("gift-summary")).toContainText("Pay to");
-    await expect(page.getByTestId("gift-summary")).toContainText("$24.13 USD");
+    await expect(page.getByTestId("gift-summary")).toContainText("$24.13");
 
     await page.getByTestId("gift-quote-submit").click();
     const order = page.getByTestId("gift-order-pane");
@@ -251,6 +251,12 @@ async function openConfirmation(page: Page) {
   expect(calls).not.toContain("draft_prepare");
   expect(calls).not.toContain("gift_card_broadcast");
 }
+
+test("#2377 a gift card stops asking to send when the wallet becomes watch-only", async ({ page }) => {
+  await quote(page, "light");
+  await openConfirmation(page);
+  await expectWatchOnlyPayment(page);
+});
 
 async function send(page: Page) {
   const passphrase = page.getByTestId("pay-confirm-passphrase");
@@ -364,6 +370,12 @@ for (const theme of FUNCTIONAL_THEMES) {
 test("without a price, a quote the Dash wallet can't pay with its fee is not kept and says so", async ({ page }) => {
   await signIn(page, "light");
   await lowBalance(page);
+  // Nothing in Shielded to pay with either: gift-shielded.spec.ts buys with the balance that can.
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.balance = "0";
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+  });
   await pickGroceries(page, 10000);
   await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();
@@ -711,6 +723,53 @@ test("a CTX request payment CTX has not acknowledged yet reads as sent, never as
   await expect(page.getByTestId("gift-order-delete")).toHaveCount(0);
 });
 
+test("a CTX sign-in gone before signing reads as a sign-in, not as CTX out of reach, and nothing is paid", async ({ page }) => {
+  await ctxRequestOrder(page, "acknowledged");
+  await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await page.evaluate(() => {
+    const world = window.__dwFixture!.world;
+    world.ctxPrepareRefusal = "Sign in to CTX first.";
+    world.ctxGiftCards!.account = { kind: "signedOut" };
+  });
+  await send(page);
+  // The account is read again: signed out, the order closes and CTX's sign-in is what is offered.
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByText("Can't reach CTX")).toHaveCount(0);
+  await openAccounts(page);
+  await expect(page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true })).toBeVisible();
+  const order = await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0]);
+  expect([order.status, order.txid]).toEqual(["unpaid", null]);
+});
+
+test("a sent CTX order CTX was not told of yet moves on when My gift cards is read: the retry, not the list, tells CTX", async ({ page }) => {
+  await page.clock.install();
+  await ctxRequestOrder(page, "notYetAcknowledged");
+  await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
+  await send(page);
+  await page.clock.runFor(31_000);
+  await expect(async () => {
+    await page.clock.runFor(200);
+    await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted", { timeout: 200 });
+  }).toPass({ timeout: 10_000 });
+  const before = await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0);
+  await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
+  // Back to My gift cards from the order, well before the next timed retry (30 s): showing the list
+  // runs the retry once, which alone moves the order on.
+  await openMyCards(page);
+  const row = page.getByTestId("gift-order-ctx-order-1");
+  await expect(row).not.toContainText("Awaiting payment");
+  const start = await page.evaluate(() => Date.now());
+  await expect(async () => {
+    await page.clock.runFor(200);
+    await expect(row).toContainText("Processing", { timeout: 200 });
+  }).toPass({ timeout: 15_000 });
+  expect(await page.evaluate((t) => Date.now() - t, start)).toBeLessThan(25_000);
+  await expect(row).not.toContainText("Awaiting payment");
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0)).toBeGreaterThan(before);
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
+});
+
 test("a CTX request that expires before it is paid needs a new price", async ({ page }) => {
   await page.clock.install();
   await signIn(page, "light");
@@ -841,8 +900,9 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   // Select €25 — shows €26.25 total (+5% provider fee) and guest receipt email field.
   await page.getByTestId("gift-amount-2500").click();
   await expect(page.getByTestId("gift-fee-row")).toContainText("+5%");
-  await expect(page.getByTestId("gift-summary")).toContainText("26.25");
-  await expect(page.getByTestId("gift-summary")).toContainText("EUR");
+  await expect(page.getByTestId("gift-summary")).toContainText("€26.25");
+  // The currency once, as the locale writes it: "€26.25", never "€26.25 EUR".
+  await expect(page.getByTestId("gift-summary")).not.toContainText("EUR");
   await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
 
   await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
@@ -866,7 +926,8 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
 
   // Unified My gift cards tab displays the EUR order cleanly.
   await openMyCards(page);
-  await expect(page.getByTestId("gift-order-br-order-1")).toContainText("EUR");
+  await expect(page.getByTestId("gift-order-br-order-1")).toContainText("€25.00");
+  await expect(page.getByTestId("gift-order-br-order-1")).not.toContainText("EUR");
 });
 
 test("a Bitrefill order whose payment request contradicts its quote says so and offers a new price", async ({ page }) => {
@@ -931,7 +992,7 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await openGift(page, "hudson market");
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-5000").click();
-  await expect(page.getByTestId("gift-switch-bitrefill-guest")).toContainText("Or buy with Bitrefill ($52.50 USD)");
+  await expect(page.getByTestId("gift-switch-bitrefill-guest")).toContainText("Or buy with Bitrefill ($52.50)");
   await expect(page.getByTestId("gift-switch-bitrefill-guest")).not.toContainText("guest");
   await page.getByTestId("gift-switch-bitrefill-guest").click();
   await expect(page.getByTestId("bitrefill-guest-email")).toHaveCount(0);
@@ -1098,3 +1159,38 @@ for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", S
     await page.getByTestId("gift-order-details").click();
     await expectWhole(page.getByTestId("gift-order-details-sheet").getByTestId("gift-order-id"), "fixture-order-1");
   });
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`opening Accounts recovers CTX stuck in canSignIn after a transient load failure (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await expect(page.getByTestId("sidebar-settings")).toBeVisible();
+
+    // Seed a transient-failure canSignIn state before CTX is enabled so ctxState adopts it.
+    await page.evaluate(() => {
+      window.__dwFixture!.world.ctxGiftCards = {
+        account: { kind: "canSignIn", email: "ctx@example.invalid" },
+        pendingEmail: null,
+        orders: [],
+        nextOrderId: 1,
+      };
+    });
+
+    await page.getByTestId("sidebar-settings").click();
+    await ctxToggle(page).check({ timeout: 3000 });
+
+    await toStores(page);
+    await openMyCards(page);
+    await expect.poll(() =>
+      page.evaluate(() => window.__dwFixture!.calls.includes("ctx_gift_card_account")),
+    ).toBe(true);
+
+    // Backend recovers; opening Accounts should refetch and show CTX signed in.
+    await page.evaluate(() => {
+      window.__dwFixture!.world.ctxGiftCards!.account = { kind: "signedIn", email: "ctx@example.invalid" };
+    });
+
+    await page.getByTestId("gift-accounts-toggle").click();
+    await expect(page.getByTestId("gift-accounts-drawer")).toBeVisible();
+    await expect(page.getByTestId("ctx-account-panel").getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  });
+}

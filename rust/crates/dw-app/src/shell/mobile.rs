@@ -477,13 +477,22 @@ fn presence(app: &AppHandle<Wry>) {
         Err(e) => eprintln!("dw-lifecycle: presence not followed: {e}"),
     }
     let handle = app.clone();
-    let heard = app.dw_device().on_pasted(move |text| {
+    let heard = app.dw_device().on_pasted(move |text, id| {
         if let Some(shell) = super::shell(&handle) {
-            shell.send(super::ShellEvent::Pasted { text });
+            shell.send(super::ShellEvent::Pasted { text, id });
         }
     });
     if let Err(e) = heard {
         eprintln!("dw-device: paste button not followed: {e}");
+    }
+    let handle = app.clone();
+    let heard = app.dw_device().on_paste_began(move |id| {
+        if let Some(shell) = super::shell(&handle) {
+            shell.send(super::ShellEvent::PasteBegan { id });
+        }
+    });
+    if let Err(e) = heard {
+        eprintln!("dw-device: paste button taps not followed: {e}");
     }
 }
 
@@ -782,6 +791,8 @@ impl NativeDevice for Phone {
                 // iOS only: Android reads the clipboard without asking.
                 paste_button: cfg!(target_os = "ios").then_some(true),
                 app_settings: Some(true),
+                // iOS has no public way to its Location Services page.
+                location_settings: cfg!(target_os = "android").then_some(true),
                 screen_bright: Some(true),
                 locate: Some(true),
                 ..DeviceCapabilities::default()
@@ -899,6 +910,14 @@ impl NativeDevice for Phone {
         }
     }
 
+    fn open_location_settings(&self) -> DeviceResult<()> {
+        match self.app.dw_device().open_location_settings() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(failed("the settings did not open")),
+            Err(e) => Err(failed(e)),
+        }
+    }
+
     fn set_screen_bright(&self, on: bool) -> DeviceResult<()> {
         self.app.dw_device().set_screen_bright(on).map_err(failed)
     }
@@ -912,6 +931,7 @@ impl NativeDevice for Phone {
             },
             Native::Denied => Located::Denied,
             Native::Dismissed => Located::Dismissed,
+            Native::Off => Located::Off,
             Native::Unavailable => Located::Unavailable,
         })
     }

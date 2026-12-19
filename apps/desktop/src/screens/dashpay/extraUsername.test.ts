@@ -35,7 +35,7 @@ const details = (main: IdentitySummary, contest: string | null = null) =>
     createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileDetails, { walletId: "w", main, contest })),
   );
 
-describe("Add extra username and primary-name chooser on My Profile", () => {
+describe("Add extra username and primary-name chooser on My profile", () => {
   beforeEach(() => {
     resetWizards();
     ui.set({ route: "profile" });
@@ -66,6 +66,13 @@ describe("Add extra username and primary-name chooser on My Profile", () => {
     expect(html).toContain('data-testid="profile-set-primary"');
     expect(html).toContain('aria-label="Set @alice2 as primary"');
     expect(html).toContain('data-testid="profile-add-username"');
+  });
+
+  it("offers Transfer on every username, the primary and an only one included, named for a screen reader", () => {
+    const transfers = (html: string) => [...html.matchAll(/data-testid="profile-transfer-name"[^>]*aria-label="([^"]+)"|aria-label="([^"]+)"[^>]*data-testid="profile-transfer-name"/g)].map((m) => m[1] ?? m[2]);
+    expect(transfers(details(identity({ names: ["alice", "alice2"], mainName: "alice" })))).toEqual(["Transfer @alice", "Transfer @alice2"]);
+    expect(transfers(details(identity({ names: ["alice"], mainName: "alice" })))).toEqual(["Transfer @alice"]);
+    expect(details(identity({ names: [] }))).not.toContain('data-testid="profile-transfer-name"');
   });
 
   it("opens the credits wizard directly on the name step with no asset lock or source step", () => {

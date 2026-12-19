@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { THEMES } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
@@ -29,6 +29,8 @@ const SHOTS: Shot[] = [
   { name: "01b-more-joined", scenario: "fiat-contacts", go: more },
   {
     name: "01c-more-advanced",
+    // Advanced is a list only when it holds more than Tools: masternodes shown without one of the wallet's own.
+    scenario: "mn-empty",
     go: async (p) => {
       await more(p);
       await p.getByTestId("more-advanced").tap();

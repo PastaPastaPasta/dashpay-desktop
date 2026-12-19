@@ -554,6 +554,7 @@ fn clear_signing_window(inner: &mut Inner) {
     inner.window_generation = inner.window_generation.wrapping_add(1);
     inner.signing_window = None;
     inner.window_charged = 0;
+    inner.window_redeemed.clear();
     inner.sleep_sample = None;
     inner.grants.retain(|_, grant| !grant.from_window);
 }
@@ -656,8 +657,13 @@ struct Inner {
     /// from now on has no deadline.
     window_until_locked: bool,
     /// Duff already authorized from this window, across every credential-free
-    /// grant. Not refunded when a grant goes unused. Cleared with the window.
+    /// grant: given back for a grant revoked unredeemed, or for what a
+    /// redeemed one's ended lease left unused. Cleared with the window.
     window_charged: u64,
+    /// What each window grant redeemed in this window was charged, by grant
+    /// id: the most [`Vault::return_window_charge`] gives back for it, once.
+    /// Cleared with the window.
+    window_redeemed: HashMap<String, u64>,
     /// Clocks at the last look, for [`observe_sleep`].
     sleep_sample: Option<SleepSample>,
     /// The vault id the host said uses the signing window. Any other vault,
@@ -673,6 +679,8 @@ struct Inner {
     heartbeat_required: bool,
     /// [`Vault::attach_policy_commitments`]; none in tests and tools.
     commitments: Option<Arc<dyn PolicyCommitments>>,
+    /// `vault.dwv.replaced-*` copies beside the vault ([`VaultStatus`]).
+    replaced_copies: u32,
     /// The policy generation committed there for the vault in memory.
     policy_floor: Option<u64>,
     #[cfg(test)]
@@ -800,6 +808,7 @@ impl Vault {
     ) -> Result<Self, VaultError> {
         let dir = dir.into();
         let file = file::read(&dir)?;
+        let replaced_copies = file::replaced_copies(&dir);
         if let Some(f) = &file
             && f.network != network_tag
         {
@@ -832,6 +841,7 @@ impl Vault {
                     signing_window: None,
                     window_until_locked: false,
                     window_charged: 0,
+                    window_redeemed: HashMap::new(),
                     sleep_sample: None,
                     window_vault: None,
                     window_generation: 0,
@@ -839,6 +849,7 @@ impl Vault {
                     heartbeat_required: false,
                     commitments: None,
                     policy_floor: None,
+                    replaced_copies,
                     #[cfg(test)]
                     gate_log: None,
                 }),
@@ -1076,6 +1087,7 @@ impl Vault {
                 unsealed_links: false,
                 mixing_continues: false,
                 os_key_retirement_pending: false,
+                replaced_vault_copies: inner.replaced_copies,
             };
         };
         VaultStatus {
@@ -1094,6 +1106,7 @@ impl Vault {
             unsealed_links: self.links_unsealed(),
             mixing_continues: inner.mixing_dek.is_some(),
             os_key_retirement_pending: f.slot_p.is_some() && f.slot_o.is_some(),
+            replaced_vault_copies: inner.replaced_copies,
         }
     }
 
@@ -1868,7 +1881,8 @@ impl Vault {
                     // Fails when the OS store cannot produce the data key.
                     self.full_dek()?;
                 };
-                if inner.device_unlocked {
+                let scan_only = purposes.iter().all(|p| *p == GrantPurpose::IdentityScan);
+                if inner.device_unlocked && !scan_only {
                     return Err(VaultError::CredentialRequired);
                 }
                 match Self::state_of(&inner) {
@@ -2004,7 +2018,16 @@ impl Vault {
 
     /// Invalidates a grant. Unknown ids are ignored.
     pub fn revoke_grant(&self, grant_id: &str) {
-        self.inner().grants.remove(grant_id);
+        let mut inner = self.inner();
+        // Revoked before its redemption, a window grant signed nothing: what
+        // it was charged to the window is given back. Grants are dropped
+        // when their window ends, so it is this window's charge.
+        if let Some(issued) = inner.grants.remove(grant_id)
+            && issued.from_window
+            && let Some(value) = issued.grant.purpose.quick_unlock_value()
+        {
+            inner.window_charged = inner.window_charged.saturating_sub(value);
+        }
     }
 
     /// Checks that `grant_id` is live, of kind `expected` and bound to
@@ -2025,6 +2048,28 @@ impl Vault {
             return Err(VaultError::GrantPurposeMismatch);
         }
         Ok(issued)
+    }
+
+    /// Gives back to the signing window `unused` of what the window grant
+    /// `grant_id`, redeemed in this window, was charged: at most that charge,
+    /// and once. The caller ended the lease the grant became first, so the
+    /// unused part can sign nothing. Nothing for any other grant.
+    pub fn return_window_charge(&self, grant_id: &str, unused: u64) {
+        let mut inner = self.inner();
+        if let Some(charged) = inner.window_redeemed.remove(grant_id) {
+            inner.window_charged = inner.window_charged.saturating_sub(unused.min(charged));
+        }
+    }
+
+    /// Whether the live grant `grant_id` holds its own copy of the data key
+    /// (a credential authorised it while the vault held no full-scope key),
+    /// so its redemption makes a lease that lapses with that key; `None` for
+    /// a grant that is not live. Consumes nothing.
+    pub fn grant_holds_key(&self, grant_id: &str) -> Option<bool> {
+        let now = self.now();
+        let mut inner = self.inner();
+        inner.drop_expired_grants(now);
+        inner.grants.get(grant_id).map(|g| g.key.is_some())
     }
 
     /// Checks a grant without consuming it: it exists, has not expired, is of
@@ -2086,6 +2131,11 @@ impl Vault {
             .grants
             .remove(grant_id)
             .ok_or(VaultError::GrantInvalid)?;
+        if issued.from_window
+            && let Some(value) = issued.grant.purpose.quick_unlock_value()
+        {
+            inner.window_redeemed.insert(grant_id.to_owned(), value);
+        }
         Ok(GrantToken {
             purpose: issued.grant.purpose,
             wallet: issued.grant.wallet,
@@ -2165,7 +2215,8 @@ impl Vault {
     }
 
     /// The kind and credit cap of a grant that issues a `PlatformIdentity`
-    /// signer: a `PlatformOp`, `AppConnect` or `AppDisconnect` grant of `wallet`.
+    /// signer: a `PlatformOp`, `AppConnect`, `AppDisconnect` or `AppSign` grant
+    /// of `wallet`.
     fn identity_grant(
         &self,
         grant_id: &str,
@@ -2176,6 +2227,7 @@ impl Vault {
             GrantKind::PlatformOp,
             GrantKind::AppConnect,
             GrantKind::AppDisconnect,
+            GrantKind::AppSign,
         ] {
             match self.grant_purpose(grant_id, kind, Some(wallet)) {
                 Ok(GrantPurpose::PlatformOp { max_credits, .. }) => {
@@ -2186,6 +2238,9 @@ impl Vault {
                 }
                 Ok(GrantPurpose::AppDisconnect { max_credits, .. }) => {
                     return Ok((GrantKind::AppDisconnect, max_credits));
+                }
+                Ok(GrantPurpose::AppSign { .. }) => {
+                    return Ok((GrantKind::AppSign, 1));
                 }
                 Ok(_) => return Err(VaultError::GrantPurposeMismatch),
                 Err(VaultError::GrantPurposeMismatch) => last = VaultError::GrantPurposeMismatch,
@@ -3014,6 +3069,7 @@ impl Vault {
             (GrantPurpose::AppDisconnect { max_credits, .. }, SignerScope::PlatformIdentity) => {
                 max_credits != 0
             }
+            (GrantPurpose::AppSign { .. }, SignerScope::PlatformIdentity) => true,
             _ => false,
         };
         if !granted {
@@ -3619,8 +3675,10 @@ impl Vault {
     /// Forgot passphrase (IOS-014, DESIGN-opus §1.8).
     ///
     /// 1. Checks that `phrase` + `bip39_passphrase` derive `wallet` on this
-    ///    network, with standard BIP39 or else Dash Core's derivation
-    ///    (`RecoveryMismatch` when neither does, or the phrase is invalid).
+    ///    network, with standard BIP39 or else Dash Core's derivation, and
+    ///    that the current vault holds a seed for `wallet`
+    ///    (`RecoveryMismatch` when neither derives it, the phrase is invalid
+    ///    or the vault holds no seed for it).
     /// 2. Keeps a copy of the current file as `vault.dwv.replaced-<now>`:
     ///    the old secrets stay readable with the old passphrase.
     /// 3. Replaces the vault with a new one (new data key and vault id)
@@ -3652,6 +3710,9 @@ impl Vault {
         let old = self.file_copy(&writer)?;
         if old.slot_p.is_none() {
             return Err(VaultError::NotEncrypted);
+        }
+        if !old.records.contains_key(&record_id(wallet, REC_SEED)) {
+            return Err(VaultError::RecoveryMismatch);
         }
         let lost: Vec<WalletId> = old
             .records
@@ -3734,6 +3795,7 @@ impl Vault {
         // (DP2-02, Sol r3), as `wipe_wallet_secret`.
         let ops = self.drain_ops(&writer);
         file::keep_replaced_copy(&self.shared.dir, now)?;
+        self.inner().replaced_copies = file::replaced_copies(&self.shared.dir);
         file::write(&self.shared.dir, &next)?;
         // From here the old vault is replaced on disk; memory follows even
         // if the read-back check below fails, so nothing keeps using the
@@ -3790,7 +3852,8 @@ impl Vault {
     }
 
     /// Deletes the vault (IOS-009 "Delete All", IOS-109 wipe): the vault
-    /// file, its replaced copies and the slot O key in the OS store. The
+    /// file and the slot O key in the OS store. Replaced copies are kept:
+    /// they hold other wallets' seeds under an older passphrase. The
     /// host deletes its slot B item. Refused while the vault holds any
     /// record (`NotEmpty`): remove every wallet first. An encrypted vault
     /// needs the passphrase (`CredentialRequired` for any other credential;

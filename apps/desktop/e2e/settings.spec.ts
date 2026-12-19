@@ -101,6 +101,8 @@ test.describe("General", () => {
     await expect(page.getByTestId("settings-reset-sheet")).toContainText("Confirm options reset");
     await page.getByTestId("settings-reset-confirm").click();
     await expect(page.getByTestId("settings-reset-done")).toBeVisible();
+    // The early-release notice already acknowledged is not asked again.
+    await expect(page.getByTestId("pre-release-notice")).toHaveCount(0);
     await expect(page.getByTestId("settings-unit-dash")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("settings-show-masternodes-on")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
@@ -229,13 +231,28 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-autohide")).toBeChecked();
   });
 
+  test("the spending limit says what it counts and what 0 does, behind its ⓘ", async ({ page }) => {
+    await settings(page, "security");
+    const label = await page.locator('label[for$="-spend-limit"]').boundingBox();
+    const tip = await page.getByTestId("settings-spend-limit-info").boundingBox();
+    const gap = tip!.x - (label!.x + label!.width);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(12);
+    await page.getByTestId("settings-spend-limit-info").click();
+    await expect(page.getByTestId("settings-spend-limit-info-sheet")).toContainText("Payments up to this amount in total don't ask you to confirm for 5 minutes after you unlock. 0 asks every time.");
+  });
+
   test("IOS009_deleteAllWithTypedSentence", async ({ page }) => {
     const errors = await settings(page, "security", "two-wallets");
     await page.getByTestId("settings-wipe").click();
+    // Continue stays off until the sentence is typed as shown.
+    await expect(page.getByTestId("settings-wipe-continue")).toBeDisabled();
     await page.getByTestId("settings-wipe-sentence").fill("I accept");
-    await page.getByTestId("settings-wipe-continue").click();
-    await expect(page.getByTestId("settings-wipe-error")).toBeVisible();
+    await expect(page.getByTestId("settings-wipe-continue")).toBeDisabled();
+    await page.getByTestId("settings-wipe-sentence").press("Enter");
+    await expect(page.getByTestId("settings-wipe-passphrase-field")).toHaveCount(0);
     await page.getByTestId("settings-wipe-sentence").fill(SecurityText.wipeAcceptPhrase);
+    await expect(page.getByTestId("settings-wipe-continue")).toBeEnabled();
     await page.getByTestId("settings-wipe-continue").click();
     await page.getByTestId("settings-wipe-passphrase-field").fill(PASS);
     await page.getByTestId("settings-wipe-passphrase-submit").click();
@@ -245,6 +262,24 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-wipe-sheet")).toHaveCount(0);
     expect(await world(page, (w) => [w.wallets.length, w.lock.state])).toEqual([0, "noVault"]);
     expect(errors).toEqual([]);
+  });
+
+  test("IOS009_deleteAllSaysAnEarlierVaultCopyStays", async ({ page }) => {
+    // No copy: the sheet says only that backups and exports stay.
+    await settings(page, "security");
+    await page.getByTestId("settings-wipe").click();
+    await expect(page.getByTestId("settings-wipe-keeps")).toBeVisible();
+    await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveCount(0);
+    // A copy a recovery left: deleting the vault keeps it, and the sheet says so (D47).
+    await page.goto(fixtureUrl("funded", "light", "&replacedVault=1"));
+    await page.getByTestId("toolbar").waitFor();
+    await command(page, { kind: "navigate", route: "settings" });
+    await page.getByTestId("settings-tabs-security").click();
+    await page.getByTestId("settings-wipe").click();
+    await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveText(
+      "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this computer. The vault's old passphrase protects its keys.",
+    );
+    expect(await seriousAxeViolations(page)).toEqual([]);
   });
 
   test("IOS009_aVaultThatCannotBeDeletedIsSaidNotCoveredByOnboarding", async ({ page }) => {
@@ -374,6 +409,8 @@ test.describe("Wallets", () => {
     await settings(page, "wallets", "two-wallets");
     await page.getByTestId(`${A}-remove`).click();
     await expect(page.getByTestId("settings-remove-funded")).toContainText(/ holds \d[\d.,\s]*tDASH\. Once it is removed, only its recovery phrase/);
+    // One warning: the question that says the same is not shown under it.
+    await expect(page.getByTestId("settings-remove-sheet")).not.toContainText("To restore it");
     await page.getByTestId("settings-remove-sheet").getByRole("button", { name: "Close" }).click();
     await page.getByTestId(`${B}-remove`).click();
     await expect(page.getByTestId("settings-remove-passphrase-field")).toBeVisible();
@@ -503,18 +540,37 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-backup-folder")).toContainText(FIXTURE_BACKUP_DIR);
     const keep = await world(page, (w) => w.settings.keep);
     // D30: a count that deletes files asks first, and says how many and where.
-    await page.getByTestId("settings-backup-keep").selectOption("0");
-    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText(`deletes every automatic backup in ${FIXTURE_BACKUP_DIR} now`);
-    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText("The list shown counts 2 of them; there can be more.");
+    await page.getByTestId("settings-backup-keep").selectOption("1");
+    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText(`newest automatic backup in ${FIXTURE_BACKUP_DIR} at that wallet's next automatic backup`);
+    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText("The list shown counts 1 of them; there can be more.");
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByTestId("settings-backup-keep-sheet")).toHaveCount(0);
     expect(await world(page, (w) => w.settings.keep)).toBe(keep);
     await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(2);
     await expect(page.getByTestId("settings-backup-keep")).toHaveValue(String(keep));
+    // D47: off deletes no backup, so it is saved without a question and the list stays.
     await page.getByTestId("settings-backup-keep").selectOption("0");
-    await page.getByTestId("settings-backup-keep-confirm").click();
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
-    await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(0);
+    await expect(page.getByTestId("settings-backup-keep-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(2);
+    // From Off, a count that prunes the backups kept meanwhile asks first; Cancel keeps Off.
+    await page.getByTestId("settings-backup-keep").selectOption("1");
+    const sheet = page.getByTestId("settings-backup-keep-sheet");
+    await expect(sheet).toContainText("Keep fewer automatic backups?");
+    await expect(sheet).toContainText("The list shown counts 1 of them; there can be more.");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+    await page.getByTestId("settings-backup-keep").selectOption("1");
+    await expect(page.getByTestId("settings-backup-keep-confirm")).toHaveText("Keep 1");
+    await page.getByTestId("settings-backup-keep-confirm").click();
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(1);
+    // A count every listed backup fits under is saved at once.
+    await page.getByTestId("settings-backup-keep").selectOption("0");
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
+    await page.getByTestId("settings-backup-keep").selectOption("3");
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(3);
+    await expect(sheet).toHaveCount(0);
   });
 
   // Issue 340: the engine's failed automatic backup shows as a toast at once and stays in the card,
@@ -545,7 +601,6 @@ test.describe("Backups", () => {
     await page.getByTestId("settings-tabs-backups").click();
     await expect(row).toHaveCount(1);
     await page.getByTestId("settings-backup-keep").selectOption("0");
-    await page.getByTestId("settings-backup-keep-confirm").click();
     await expect(row).toHaveCount(0);
   });
 
@@ -568,13 +623,14 @@ test.describe("Backups", () => {
     await expect(sheet).toContainText("so backups shown here can go too. The list shown counts none of them; there can be more.");
     await page.getByRole("button", { name: "Cancel" }).click();
     expect(await world(page, (w) => [w.settings.keep, w.settings.backups.length])).toEqual([5, 3]);
-    // D46: confirmed, the prune takes a backup the list shows, as the question warned.
+    // D46: the oldest the list shows is among those the next automatic backup would take.
     expect(listed.some((t) => t.includes(oldest))).toBe(true);
+    // D47: confirmed, the count is saved and nothing goes until that backup.
     await page.getByTestId("settings-backup-keep").selectOption("2");
     await page.getByTestId("settings-backup-keep-confirm").click();
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(2);
-    expect(await world(page, (w) => w.settings.backups.map((b) => b.path))).not.toContain(oldest);
-    expect(await world(page, (w) => w.settings.backups.some((b) => b.path.endsWith(".new")))).toBe(true);
+    expect(await world(page, (w) => w.settings.backups.map((b) => b.path))).toContain(oldest);
+    expect(await world(page, (w) => w.settings.backups.length)).toBe(3);
   });
 
   test("QT116_aListStillBeingReadAsksBeforeALowerCount", async ({ page }) => {
@@ -638,14 +694,26 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-import-error")).toHaveCount(0);
     const dialogs = await page.evaluate(() => window.__dwFixture!.world.tools.files.dialogs.map((d) => [d.purpose, d.save]));
     expect(dialogs).toEqual([["walletFile", false], ["walletFile", false], ["walletFile", false]]);
+    // Picking a file and then editing the field goes through the confirmation dialog rather than hitting a dead end.
+    await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatBdb);
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatBdb);
+    await page.getByTestId("settings-import-inspect").click();
+    await expect(page.getByTestId("settings-import-kind")).toContainText("wallet.dat");
+    expect(await page.evaluate(() => window.__dwFixture!.world.tools.files.dialogs.at(-1))).toEqual({
+      purpose: "walletFile",
+      save: false,
+      suggestedName: FIXTURE_FILES.walletDatBdb,
+    });
   });
 
   test("a legacy wallet.dat refused on purpose says why and what to do instead", async ({ page }) => {
     await settings(page, "backups");
     await page.getByTestId("settings-import-file").click();
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatTooLarge);
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatTooLarge);
     await page.getByTestId("settings-import-inspect").click();
     await expect(page.getByTestId("settings-import-error")).toHaveText(/more than 100,000 addresses in a row.*send its funds to an address from Receive in DashPay Desktop/);
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatTwoAccounts);
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatTwoAccounts);
     await page.getByTestId("settings-import-inspect").click();
     // A file whose only account is not the first: the advice names no destination inside the file.
@@ -657,10 +725,20 @@ test.describe("Backups", () => {
   test("QT107_importADumpwalletFile", async ({ page }) => {
     await settings(page, "backups");
     await page.getByTestId("settings-import-file").click();
+    // Typing an unchosen path opens the confirmation dialog; cancelling stays on the path step.
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.mainnetDump);
+    await page.getByTestId("settings-import-inspect").click();
+    await expect(page.getByTestId("settings-import-error")).toContainText("No file was chosen");
+    expect(await page.evaluate(() => window.__dwFixture!.world.tools.files.dialogs.at(-1))).toEqual({
+      purpose: "walletFile",
+      save: false,
+      suggestedName: FIXTURE_FILES.mainnetDump,
+    });
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.mainnetDump);
     await page.getByTestId("settings-import-inspect").click();
     await expect(page.getByTestId("settings-import-refusal")).toContainText("mainnet");
     await page.getByTestId("settings-import-back").click();
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.dumpwallet);
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.dumpwallet);
     await page.getByTestId("settings-import-inspect").click();
     await page.getByTestId("settings-import-name").fill("From Core");

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Receive ▸ Request an amount on a phone: the amount on the app's keypad, up as the sheet opens; one
@@ -33,11 +33,15 @@ test("the keypad is up as the sheet opens, Create sits above it, and typing move
   const create = (await page.getByTestId("request-create").boundingBox())!;
   const keypad = (await page.getByTestId("amount-keypad").boundingBox())!;
   expect(create.y + create.height).toBeLessThanOrEqual(keypad.y);
-  const ids = ["request-amount-toggle", "request-note", "request-create"];
+  const ids = ["request-note", "request-create"];
   const before = await boxes(page, ids);
+  // The other currency's line holds its line while its words change (the switch, then the figure).
+  const line = async () => (({ y, height }) => ({ y, height }))((await page.getByTestId("request-amount-line").boundingBox())!);
+  const lineBefore = await line();
   await key(page, "0.5");
   await expect(page.getByTestId("request-amount-other")).toBeVisible();
   expect(await boxes(page, ids)).toEqual(before);
+  expect(await line()).toEqual(lineBefore);
 });
 
 test("the note is one row and its own sheet, and the request carries it", async ({ page }) => {

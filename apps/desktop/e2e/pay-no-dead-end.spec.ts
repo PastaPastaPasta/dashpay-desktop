@@ -163,8 +163,8 @@ test("PAY-6 a refused Enable on the found user's card says why", async ({ page }
   await page.goto(fixtureUrl("dashpay-no-keys", "light", "&fail=dashpay_enable_keys:none"));
   await page.getByTestId("toolbar").waitFor();
   await goToPay(page);
-  await searchFor(page, "mal");
-  await networkRow(page, "Mallory").click();
+  await searchFor(page, "mar");
+  await networkRow(page, "Marta").click();
   await expect(page.getByTestId("pay-found-line")).toHaveText("Enable DashPay to send contact requests.");
   await authorize(page, page.getByTestId("pay-found-enable"));
   await expect(page.getByTestId("pay-found-enable-outcome")).toBeVisible();
@@ -253,8 +253,8 @@ test("PAY-6 a contact or request that matches stays in the picker; strangers sho
   await expect(page.getByTestId("network-row")).toHaveCount(0);
   // A stranger whose name shares the prefix is found on the network beside the contacts.
   await searchFor(page, "ma");
-  await networkRow(page, "Mallory").click();
-  await expect(page.getByTestId("pay-found-send")).toHaveText("Send Contact Request");
+  await networkRow(page, "Marta").click();
+  await expect(page.getByTestId("pay-found-send")).toHaveText("Send contact request");
 });
 
 test("PAY-6 the username search still answers when the picker's own contacts cannot be read", async ({ page }) => {

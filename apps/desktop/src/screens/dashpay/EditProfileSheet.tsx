@@ -2,10 +2,14 @@
 // its picture's sources, the crop step and the discard question; the model is
 // dashpay/editProfile.ts, one per wallet (D1).
 
+import { summaryMark } from "../../components/stepSummary";
 import { useId, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { navigate } from "../../app/ui";
+import { generalMoreTab } from "../settings/General";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
+import { RowIcon } from "../../components/adaptive";
+import type { VectorName } from "../../components/icons/vector";
 import { MAX_ZOOM, MIN_ZOOM, PAN_STEP, ZOOM_STEP, cropRect, panBy, placement, zoomTo } from "../../dashpay/crop";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
@@ -109,11 +113,13 @@ function PictureMenu({ m, letters, take }: { m: EditProfileModel; letters: strin
   const [open, setOpen] = useState(false);
   const busy = m.saving !== null;
   const close = () => setOpen(false);
-  const row = (testId: string, label: string, onSelect: () => void, danger = false) => (
+  // The Settings sheets' action rows (the shared grouped row): a glyph and the action's name; Remove
+  // in red, with neither.
+  const row = (testId: string, label: string, onSelect: () => void, icon: VectorName | null) => (
     <li>
       <button
         type="button"
-        className={danger ? "overflow-row is-danger" : "overflow-row"}
+        className={icon ? "overflow-row ph-item ph-row" : "overflow-row is-danger ph-item ph-row is-destructive"}
         data-testid={testId}
         onClick={() => {
           device.haptic("selection");
@@ -121,7 +127,8 @@ function PictureMenu({ m, letters, take }: { m: EditProfileModel; letters: strin
           onSelect();
         }}
       >
-        <span className="overflow-row-label">{label}</span>
+        {icon && <RowIcon name={icon} />}
+        <span className="overflow-row-label ph-item-title">{label}</span>
       </button>
     </li>
   );
@@ -137,10 +144,10 @@ function PictureMenu({ m, letters, take }: { m: EditProfileModel; letters: strin
       </button>
       {open && (
         <Sheet title={C.picture.change} width="small" testId="edit-profile-change-sheet" onClose={close}>
-          <ul className="overflow-list" role="list">
+          <ul className="overflow-list ph-group" role="list">
             {m.canUse("file") && (
               <li>
-                <label className="overflow-row" data-testid="edit-profile-file">
+                <label className="overflow-row ph-item ph-row" data-testid="edit-profile-file">
                   <input
                     type="file"
                     onClick={ownSurfaceUntilReturn}
@@ -151,13 +158,14 @@ function PictureMenu({ m, letters, take }: { m: EditProfileModel; letters: strin
                       close();
                     }}
                   />
-                  <span className="overflow-row-label">{C.picture.chooseFile}</span>
+                  <RowIcon name="fileIn" />
+                  <span className="overflow-row-label ph-item-title">{C.picture.chooseFile}</span>
                 </label>
               </li>
             )}
-            {m.canUse("url") && row("edit-profile-url", C.picture.url, () => m.openStep("url"))}
-            {m.canUse("gravatar") && row("edit-profile-gravatar", C.picture.gravatar, () => m.openStep("gravatar"))}
-            {m.hasPicture && m.picture.kind === "keep" && row("edit-profile-remove", C.picture.remove, () => m.removePicture(), true)}
+            {m.canUse("url") && row("edit-profile-url", C.picture.url, () => m.openStep("url"), "globe")}
+            {m.canUse("gravatar") && row("edit-profile-gravatar", C.picture.gravatar, () => m.openStep("gravatar"), "person")}
+            {m.hasPicture && m.picture.kind === "keep" && row("edit-profile-remove", C.picture.remove, () => m.removePicture(), null)}
           </ul>
         </Sheet>
       )}
@@ -224,7 +232,11 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
         ) : (
           <p className="field-hint" data-testid="edit-profile-pictures-off">
             {C.picture.off}{" "}
-            <DashButton variant="tintedBlue" size="small" data-testid="edit-profile-open-settings" onClick={() => navigate("settings", { settingsTab: "general" })}>
+            <DashButton variant="tintedBlue" size="small" data-testid="edit-profile-open-settings" onClick={() => {
+                const tab = generalMoreTab();
+                // A phone's Advanced is long: it opens at the setting asked for (settings/settingsFocus.ts).
+                navigate("settings", { settingsTab: tab, ...(tab === "advanced" ? { settingsFocus: "settings-privacy" } : {}) });
+              }}>
               {C.picture.openSettings}
             </DashButton>
           </p>
@@ -250,10 +262,12 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
 }
 
 function Form({ m, letters, username }: { m: EditProfileModel; letters: string; username: string | null }) {
-  useT();
+  const t = useT();
   const busy = m.saving !== null;
   return (
     <>
+      {/* What a PIN step for Save approves: the profile, by the name it will show. */}
+      <span hidden {...summaryMark(t("components.pinStep.saveProfile"), m.displayName.trim() || username || "")} />
       <Picture m={m} letters={letters} />
       <Counted
         label={C.displayName}
@@ -286,8 +300,8 @@ function Form({ m, letters, username }: { m: EditProfileModel; letters: string; 
           {m.error}
         </p>
       )}
-      <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" data-testid="edit-profile-cancel" disabled={busy} onClick={() => m.requestClose()}>
+      <div className="sheet-actions ph-footer">
+        <DashButton variant="tintedGray" size="large" data-testid="edit-profile-cancel" data-dismiss disabled={busy} onClick={() => m.requestClose()}>
           {C.cancel}
         </DashButton>
         <DashButton variant="filledBlue" size="large" data-testid="edit-profile-save" arm disabled={!m.canSave} onClick={() => void m.save()}>

@@ -4,7 +4,7 @@
 // browser reports offline fails it as `offline`, as the app does with no network.
 
 import type { AppError } from "../api/generated/commands";
-import type { AtmKind, AtmPage, AtmQuery, AtmSummary, Coord, ExploreLocation, ExploreStatus, Installed, MerchantDetail, MerchantKind, MerchantPage, MerchantQuery, MerchantSummary, PaymentMethod, Place, ProviderOffer, SyncError } from "../api/generated/types";
+import type { AtmKind, AtmPage, AtmQuery, AtmSummary, Bounds, Coord, ExploreLocation, ExploreStatus, Installed, MerchantDetail, MerchantKind, MerchantPage, MerchantQuery, MerchantSummary, PaymentMethod, Place, ProviderOffer, SyncError } from "../api/generated/types";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 
@@ -205,12 +205,17 @@ const BRANDS: Brand[] = [
   },
 ];
 
+/** Each brand's name and the words of its places' addresses: the directory's own text, not the app's. */
+export const FIXTURE_MERCHANT_TEXT = BRANDS.map((b) => ({ name: b.name, places: b.rows.flatMap((r) => [...r.address, r.city, r.territory]) }));
+
 interface Atm {
   id: number;
   name: string;
   manufacturer: string;
   kind: AtmKind;
   street: string;
+  /** A second address line (a kiosk, a suite), as dw-explore keeps one that holds a number. */
+  street2?: string;
   city: string;
   territory: string;
   postcode: string;
@@ -223,7 +228,7 @@ const ATMS: Atm[] = [
   { id: 900, name: "Corner News & Deli", manufacturer: "General Bytes", kind: "buyAndSell", street: "302 Washington St", city: "Hoboken", territory: "New Jersey", postcode: "07030", coord: { lat: 40.7406, lon: -74.0297 }, phone: "+1 201 555 0302", website: "atm-operator.example" },
   { id: 901, name: "Bleecker Smoke Shop", manufacturer: "Genesis Coin", kind: "buy", street: "155 Bleecker St", city: "New York", territory: "New York", postcode: "10012", coord: { lat: 40.7287, lon: -74.0004 }, phone: null, website: null },
   { id: 902, name: "Atlantic Laundromat", manufacturer: "General Bytes", kind: "buy", street: "640 Atlantic Ave", city: "Brooklyn", territory: "New York", postcode: "11217", coord: { lat: 40.6835, lon: -73.9757 }, phone: "+1 718 555 0640", website: null },
-  { id: 903, name: "Journal Square Market", manufacturer: "Lamassu", kind: "sell", street: "2 Journal Sq", city: "Jersey City", territory: "New Jersey", postcode: "07306", coord: { lat: 40.7327, lon: -74.0633 }, phone: null, website: "atm-operator.example" },
+  { id: 903, name: "Journal Square Market", manufacturer: "Lamassu", kind: "sell", street: "2 Journal Sq", street2: "Kiosk 4", city: "Jersey City", territory: "New Jersey", postcode: "07306", coord: { lat: 40.7327, lon: -74.0633 }, phone: null, website: "atm-operator.example" },
 ];
 
 /** The row an online-only brand's website is opened through. */
@@ -252,7 +257,11 @@ interface ExploreWorld {
 const worlds = new WeakMap<World, ExploreWorld>();
 const exploreOf = (w: World): ExploreWorld => {
   let e = worlds.get(w);
-  if (!e) worlds.set(w, (e = { consented: false, installed: null, checkedAt: null, lastError: null }));
+  if (!e) {
+    const before = w.exploreDownloadedAt;
+    e = { consented: before !== undefined, installed: before === undefined ? null : { ...installedOf(), timestamp: before }, checkedAt: null, lastError: null };
+    worlds.set(w, e);
+  }
   return e;
 };
 
@@ -297,13 +306,44 @@ function checkPage(offset: number, limit: number, radiusKm: number | null, at: C
   if (at && !(Math.abs(at.lat) <= 90 && Math.abs(at.lon) <= 180)) throw fail("bad coordinate");
 }
 
+function checkBounds(b: Bounds | null | undefined) {
+  if (!b) return;
+  const ok =
+    Number.isFinite(b.south) &&
+    Number.isFinite(b.north) &&
+    Number.isFinite(b.west) &&
+    Number.isFinite(b.east) &&
+    Math.abs(b.south) <= 90 &&
+    Math.abs(b.north) <= 90 &&
+    b.south <= b.north &&
+    Math.abs(b.west) <= 180 &&
+    Math.abs(b.east) <= 180;
+  if (!ok) throw fail("bad bounds");
+}
+
+function validCoord(c: Coord): boolean {
+  return c.lat !== 0 || c.lon !== 0;
+}
+
+function inBounds(c: Coord, b: Bounds): boolean {
+  if (!validCoord(c) || c.lat < b.south || c.lat > b.north) return false;
+  return b.west <= b.east ? c.lon >= b.west && c.lon <= b.east : c.lon >= b.west || c.lon <= b.east;
+}
+
+function boundsCenter(b: Bounds): Coord {
+  const lat = (b.south + b.north) / 2;
+  let lon = b.west <= b.east ? (b.west + b.east) / 2 : (b.west + b.east + 360) / 2;
+  if (lon > 180) lon -= 360;
+  return { lat, lon };
+}
+
 function location(r: Row, at: Coord | null): ExploreLocation {
   return { id: r.id, address: r.address, city: r.city, territory: r.territory, coord: r.coord, distanceKm: at ? kmBetween(at, r.coord) : null, phone: r.phone };
 }
 
-function summaryOf(b: Brand, at: Coord | null, rows: Row[] = b.rows): MerchantSummary {
-  const located = rows.map((r) => location(r, at));
-  const nearest = at ? [...located].sort((x, y) => x.distanceKm! - y.distanceKm!)[0] ?? null : located[0] ?? null;
+function summaryOf(b: Brand, at: Coord | null, rows: Row[] = b.rows, anchor: Coord | null = at, locationsCount: number = b.rows.length): MerchantSummary {
+  const pick = anchor ? [...rows].sort((x, y) => kmBetween(anchor, x.coord) - kmBetween(anchor, y.coord))[0] ?? null : rows[0] ?? null;
+  const nearest = pick ? location(pick, at) : null;
   const kind: MerchantKind = b.rows.length === 0 ? "online" : b.online ? "both" : "physical";
   return {
     merchantId: b.merchantId,
@@ -312,7 +352,7 @@ function summaryOf(b: Brand, at: Coord | null, rows: Row[] = b.rows): MerchantSu
     kind,
     payment: b.payment,
     discountBps: b.discountBps,
-    locations: b.rows.length,
+    locations: locationsCount,
     nearest,
     hasLogo: b.logo,
   };
@@ -324,45 +364,60 @@ function page<T>(items: T[], offset: number, limit: number): { items: T[]; total
 
 function merchants(q: MerchantQuery): MerchantPage {
   checkPage(q.offset, q.limit, q.radiusKm, q.at);
-  if (q.scope === "nearby" && !q.at) throw fail("Nearby needs a place.");
+  checkBounds(q.bounds);
+  const activeBounds = q.scope === "online" ? null : (q.bounds ?? null);
+  if (q.scope === "nearby" && !q.at && !activeBounds) throw fail("Nearby needs a place.");
   const radius = q.radiusKm ?? 32;
+  const hasSearch = q.text.trim() !== "";
+  const perLocation = hasSearch && (q.scope === "nearby" || activeBounds !== null);
+  const anchor = activeBounds ? boundsCenter(activeBounds) : q.at;
   const found: MerchantSummary[] = [];
   for (const b of BRANDS) {
-    if (q.text.trim() && !matches(b.name, q.text)) continue;
+    if (hasSearch && !matches(b.name, q.text)) continue;
     if (q.payment !== "any" && b.payment !== q.payment) continue;
     let rows = b.rows;
     if (q.territory) rows = rows.filter((r) => r.territory === q.territory);
     if (q.scope === "online" && !b.online) continue;
-    if (q.scope === "nearby") {
-      rows = rows.filter((r) => kmBetween(q.at!, r.coord) <= radius);
+    if (activeBounds) {
+      rows = rows.filter((r) => inBounds(r.coord, activeBounds));
+      if (!rows.length) continue;
+    } else if (q.scope === "nearby") {
+      rows = rows.filter((r) => validCoord(r.coord) && kmBetween(q.at!, r.coord) <= radius);
       if (!rows.length) continue;
     }
     if (q.scope === "all" && q.territory && !rows.length) continue;
-    found.push(summaryOf(b, q.at, q.scope === "online" ? b.rows : rows));
+    if (perLocation) {
+      for (const r of rows) found.push(summaryOf(b, q.at, [r], anchor, 1));
+    } else {
+      found.push(summaryOf(b, q.at, q.scope === "online" ? b.rows : rows, anchor));
+    }
   }
   const far = Number.MAX_VALUE;
   const byName = (a: MerchantSummary, b: MerchantSummary) => a.name.localeCompare(b.name);
-  const dist = (m: MerchantSummary) => (m.kind === "online" || q.scope === "online" ? far : m.nearest?.distanceKm ?? far);
-  if (q.sort === "name" || !q.at) found.sort(q.sort === "discount" ? (a, b) => b.discountBps - a.discountBps || byName(a, b) : byName);
-  else if (q.sort === "discount") found.sort((a, b) => b.discountBps - a.discountBps || dist(a) - dist(b));
-  else found.sort((a, b) => dist(a) - dist(b) || byName(a, b));
+  const dist = (m: MerchantSummary) => (m.kind === "online" || q.scope === "online" || !anchor || !m.nearest ? far : kmBetween(anchor, m.nearest.coord));
+  if (q.sort === "name" || !anchor) found.sort(q.sort === "discount" ? (a, b) => b.discountBps - a.discountBps || byName(a, b) || a.rowId - b.rowId : (a, b) => byName(a, b) || dist(a) - dist(b) || a.rowId - b.rowId);
+  else if (q.sort === "discount") found.sort((a, b) => b.discountBps - a.discountBps || byName(a, b) || dist(a) - dist(b) || a.rowId - b.rowId);
+  else found.sort((a, b) => dist(a) - dist(b) || byName(a, b) || a.rowId - b.rowId);
   return page(found, q.offset, q.limit);
 }
 
-function merchant(id: string, at: Coord | null): MerchantDetail | null {
+function merchant(id: string, at: Coord | null, placeless = false): MerchantDetail | null {
   const b = BRANDS.find((x) => x.merchantId === id);
   if (!b) return null;
-  const locations = b.rows.map((r) => location(r, at)).sort((x, y) => (x.distanceKm ?? 0) - (y.distanceKm ?? 0)).slice(0, 30);
+  const locations = (placeless ? [] : b.rows).map((r) => location(r, at)).sort((x, y) => (x.distanceKm ?? 0) - (y.distanceKm ?? 0)).slice(0, 30);
   return { summary: summaryOf(b, at), website: b.website, phone: b.rows[0]?.phone ?? null, providers: b.providers, locations };
 }
 
 function atms(q: AtmQuery): AtmPage {
   checkPage(q.offset, q.limit, q.radiusKm, q.at);
-  // As dw-explore: no radius, no bound (every ATM, nearest first).
+  checkBounds(q.bounds);
+  const anchor = q.bounds ? boundsCenter(q.bounds) : q.at;
+  // As dw-explore: no radius and no bounds means every ATM, nearest first.
   const found = ATMS.filter((a) => {
     if (q.text.trim() && !matches(`${a.name} ${a.manufacturer}`, q.text)) return false;
     if (q.filter === "buy" && a.kind === "sell") return false;
     if (q.filter === "sell" && a.kind === "buy") return false;
+    if (q.bounds) return inBounds(a.coord, q.bounds);
     return !q.at || q.radiusKm === null || kmBetween(q.at, a.coord) <= q.radiusKm;
   }).map(
     (a): AtmSummary => ({
@@ -370,7 +425,7 @@ function atms(q: AtmQuery): AtmPage {
       name: a.name,
       manufacturer: a.manufacturer,
       kind: a.kind,
-      address: [a.street],
+      address: a.street2 ? [a.street, a.street2] : [a.street],
       city: a.city,
       territory: a.territory,
       postcode: a.postcode,
@@ -380,8 +435,8 @@ function atms(q: AtmQuery): AtmPage {
       hasWebsite: a.website !== null,
     }),
   );
-  if (q.at && q.sort !== "name") found.sort((a, b) => a.distanceKm! - b.distanceKm!);
-  else found.sort((a, b) => a.name.localeCompare(b.name));
+  if (anchor && q.sort !== "name") found.sort((a, b) => kmBetween(anchor, a.coord) - kmBetween(anchor, b.coord) || a.id - b.id);
+  else found.sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
   return page(found, q.offset, q.limit);
 }
 
@@ -429,12 +484,12 @@ export function exploreHandlers(): Handlers {
       if (offline()) e.lastError = "offline";
       else {
         e.lastError = null;
-        if (!e.installed) e.installed = installedOf();
+        if (e.installed?.timestamp !== PUBLISHED) e.installed = installedOf();
       }
       return status(e);
     },
     explore_merchants: ({ query }, { world }) => (installedOrThrow(world), merchants(query)),
-    explore_merchant: ({ merchantId, at }, { world }) => (installedOrThrow(world), merchant(merchantId, at)),
+    explore_merchant: ({ merchantId, at }, { world }) => (installedOrThrow(world), merchant(merchantId, at, world.explorePlaceless?.includes(merchantId) ?? false)),
     explore_atms: ({ query }, { world }) => (installedOrThrow(world), atms(query)),
     explore_places: ({ text }, { world }) => (installedOrThrow(world), places(text)),
     explore_territories: (_a, { world }) => (installedOrThrow(world), [...new Set(BRANDS.flatMap((b) => b.rows.map((r) => r.territory)))].sort()),

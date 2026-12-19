@@ -11,6 +11,7 @@ import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, Con
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { mainUsername } from "./dashpay";
+import { EXP, experimentalOverride } from "../settings/experimental";
 import { abandonFee } from "./shared";
 import { BASE58, FIXTURE_NOW, makeIds, prng, secs, TIP, txDetails, type HistoryVariant } from "./wallet";
 
@@ -46,6 +47,7 @@ interface Draft {
   fee: FeeMode;
   change: ChangePolicy;
   swapMemo?: string;
+  payment?: { tx: string; recipients: Recipient[] };
   /** dw-engine `TxDraft::require_instant_send`: a BIP70 payment request's draft. */
   instantSend?: boolean;
 }
@@ -163,6 +165,7 @@ export function contactAddress(walletId: string, r: Pick<ContactRecipient, "iden
  * "Include my username in payment requests" (DP3-03b). */
 export interface ReceiveWorld {
   firstUnused: number;
+  tipIndices?: number[];
   issued: number;
   requests: ReceiveRequest[];
   nextRequest: number;
@@ -615,7 +618,7 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
   ];
   // Only the engine's current address moves it on; an address issued by "New address" does not.
   if (address === current) {
-    w.receive.firstUnused += 1;
+    do { w.receive.firstUnused++; } while (w.receive.tipIndices?.includes(w.receive.firstUnused));
     w.receive.issued = Math.max(w.receive.issued, w.receive.firstUnused);
   }
   const network = ctx.world.launch.network.dirName;
@@ -750,6 +753,64 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     moveBalance(w, -s.totalDebit);
     ctx.world.send.sent[s.txid] = { walletId: prep.walletId, spent, change };
     changed(ctx, w, [s.txid]);
+    // Credit any other open wallet in the session that owns a paid non-change output,
+    // and rotate its current receive address so repeated wallet-to-wallet sends use fresh addresses.
+    for (const [vout, out] of s.outputs.entries()) {
+      if (out.isChange || !out.address) continue;
+      const dest = out.address;
+      const recv = ctx.world.wallets.find(
+        (other) =>
+          other.summary.walletId !== prep.walletId &&
+          (receiveAddress(other, other.receive.firstUnused, null).address === dest || owns(other, dest)),
+      );
+      if (!recv) continue;
+      recv.coins.push({
+        outpoint: { txid: s.txid, vout },
+        address: dest,
+        amount: out.amount,
+        confirmations: 0,
+        blockHeight: null,
+        timestamp: secs(FIXTURE_NOW),
+        instantLocked: true,
+        chainLocked: false,
+        isCoinbase: false,
+        isChange: false,
+        coinjoinDenominated: false,
+        coinjoinRounds: 0,
+        userLocked: false,
+        reserved: false,
+        label: null,
+        spendable: true,
+        assetLockSpendable: true,
+        excluded: null,
+        pendingUnproven: false,
+        receivedUnconfirmed: false,
+      });
+      recv.rows = [
+        {
+          txid: s.txid,
+          recordIndex: 0,
+          txType: "recvWithAddress",
+          category: "received",
+          status: { kind: "unconfirmed", confirmations: 0, instantLocked: false, chainLocked: false, maturesIn: null },
+          timestamp: secs(FIXTURE_NOW),
+          blockHeight: null,
+          amount: out.amount,
+          fee: null,
+          address: dest,
+          label: null,
+          countsTowardBalance: true,
+          involvesWatchOnly: recv.summary.watchOnly,
+        },
+        ...recv.rows,
+      ];
+      if (receiveAddress(recv, recv.receive.firstUnused, null).address === dest) {
+        recv.receive.firstUnused += 1;
+        recv.receive.issued = Math.max(recv.receive.issued, recv.receive.firstUnused);
+      }
+      moveBalance(recv, out.amount);
+      changed(ctx, recv, [s.txid]);
+    }
   };
   const set = (w: World, h: number, patch: Partial<Draft>) => {
     w.send.drafts[h] = { ...draftOf(w, h), ...patch };
@@ -865,13 +926,15 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         ...d.recipients.map((r, i) => ({ address: r.address, amount: built.amounts[i], isMine: owns(w, r.address) })),
         ...(built.change === null ? [] : [{ address: change, amount: built.change, isMine: d.change.kind === "auto" || owns(w, change) }]),
       ];
+      const tx = JSON.stringify([built.inputs, outputs.map((o) => [o.address, o.amount])]);
+      d.payment = { tx, recipients: d.recipients };
       world.tools.psbts[psbt] = {
         outputs,
         fee: built.fee,
         inputs: built.inputs.length,
         signedInputs: 0,
         signer: d.walletId,
-        tx: JSON.stringify([built.inputs, outputs.map((o) => [o.address, o.amount])]),
+        tx,
       };
       return psbt;
     },
@@ -1128,9 +1191,13 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     create_receive_request: ({ walletId, amount, label, message, includeUsername, pool }, { world }) => {
       const w = wallet(world, walletId);
       const { platform, shielded } = world.pending;
+      const platformOverride = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.platformAddressSends);
+      const platformOff = platformOverride !== undefined ? !platformOverride : world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+      const shieldedOverride = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.shieldedSpends);
+      const shieldedSpendsOn = shieldedOverride !== undefined ? shieldedOverride : shielded?.spendsAvailable !== false;
       const available = {
-        platform: !(world.launch.network.kind === "mainnet" && world.addressSendsOff) && platform?.receive.address,
-        shielded: shielded?.active && shielded.spendsAvailable !== false && (shielded.account ?? "bound") === "bound" && shielded.address,
+        platform: !platformOff && platform?.receive.address,
+        shielded: shielded?.active && shieldedSpendsOn && (shielded.account ?? "bound") === "bound" && shielded.address,
       };
       const address = pool === "dash" ? issueAddress(w, label).address : available[pool];
       if (!address) throw fail("platform.unavailable", "Receive address unavailable");

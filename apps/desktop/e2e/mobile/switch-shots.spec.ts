@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 
 // The phone's one switch at device scale: Settings ▸ Advanced's gift-card rows set off, on,

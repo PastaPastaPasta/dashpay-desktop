@@ -5,8 +5,8 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
-import { errorMessage } from "../../api/backend";
-import { useBackend, useDashPayShell, useLockStatus } from "../../api/queries";
+import { errorMessage, hasCode } from "../../api/backend";
+import { useBackend, useLockStatus } from "../../api/queries";
 import { navigate, ui, useUi, type AddContactIntent } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { DashButton, Icon, VisuallyHidden } from "../../components/basics";
@@ -35,14 +35,12 @@ import { GrantSheet } from "../tools/common";
 import { ContactGroups, NetworkResults } from "./ContactList";
 import { AddContact } from "./AddContact";
 import { ContactPane } from "./ContactPane";
-import { dropDetailFocusUnless, useActionToast, useRefocus } from "./afterAction";
+import { MyCard } from "./MyCard";
+import { dropDetailFocusUnless, staying, useActionToast, useRefocus } from "./afterAction";
 import { RequestButtons } from "./RequestButtons";
 import { ContactActionTopUp } from "./RequestButton";
 import { useDisplay } from "../../format/display";
-import { CompactOnly } from "../../components/adaptive";
-import { headerModel } from "../../dashpay/profile";
-import { profileAvatarKey } from "../../dashpay/profileQueries";
-import { Avatar } from "./Avatar";
+import { CompactOnly, RegularOnly } from "../../components/adaptive";
 import { SelectMenu } from "../../components/SelectMenu";
 import { currentPage } from "../../app/currentPage";
 
@@ -237,7 +235,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   const pageHeading = () => currentPage()?.querySelector<HTMLElement>("h1") ?? null;
   const arm = useRefocus(
     (contact) => requests.some((c) => c.contact === contact),
-    (i) => document.querySelectorAll<HTMLElement>('[data-testid="contacts-groups"] .contact-row-item.has-actions > .contact-row')[i] ?? pageHeading(),
+    (i) => staying(document.querySelectorAll<HTMLElement>('[data-testid="contacts-groups"] .contact-row-item.has-actions > .contact-row'))[i] ?? pageHeading(),
   );
   const rowDone = (c: ContactSummaryInfo) => (o: ActionOutcome | null) => {
     toast(o, false);
@@ -337,9 +335,6 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   const solo = (display.kind === "empty" || display.kind === "search") && !prefill && !add && !selected;
   return (
     <>
-      <CompactOnly>
-        <OwnProfileRow walletId={walletId} />
-      </CompactOnly>
       <div className="tx-filter-bar">
         <label className="search-field" data-testid="contacts-search">
           <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
@@ -391,11 +386,17 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
       </div>
       <div className={solo ? "contacts-split is-solo" : "contacts-split"} data-testid="contacts-split">
         <div className="contacts-list" data-testid="contacts-list">
+          {shownText.current === "" && (
+            <RegularOnly>
+              <MyCard walletId={walletId} identity={identity} />
+            </RegularOnly>
+          )}
           {body}
           {/* Others on DashPay shows while it searches, fails or finds someone; it says nothing of finding no one. */}
           {found !== "off" && !nobody && !(found === "done" && hits.count === 0) && (
             <NetworkResults
               state={found}
+              slow={hasCode(net.error, "platform.timeout")}
               shown={hits.shown}
               more={hits.more}
               onRetry={() => void net.refetch()}
@@ -433,34 +434,13 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   );
 }
 
-/** The user's own profile over their contacts, as iOS has it: a tap opens My Profile. */
-function OwnProfileRow({ walletId }: { walletId: string }) {
-  const t = useT();
-  const { main } = useDashPayShell(walletId);
-  if (!main) return null;
-  const h = headerModel(main);
-  return (
-    <button type="button" className="contacts-own card-l1" data-testid="contacts-own-profile" aria-label={`${h.title}, ${t("contacts.ownProfile")}`} onClick={() => navigate("profile")}>
-      <Avatar letters={h.initials} identity={main.identity} own avatarKey={profileAvatarKey(main.profile)} />
-      <span className="contacts-own-text">
-        <span className="contacts-own-name verbatim">{h.title}</span>
-        {h.names === "named" && h.title !== h.username && (
-          <span className="contacts-own-sub">
-            <bdi dir="ltr">{h.username}</bdi>
-          </span>
-        )}
-      </span>
-    </button>
-  );
-}
-
 /** "Enable DashPay" (DP2-09 D10): the main identity lacks its DashPay keys, so it cannot accept
  * requests nor pay contacts until it adds them. Success removes the banner, so a toast says it. */
 function EnableDashPay({ banner, network, actions, onDone }: { banner: EnableBanner; network: NetworkInfo; actions: ContactActions; onDone: (o: ActionOutcome | null) => void }) {
   useModel(actions);
   const t = useT();
   const shown = useDisplay(network);
-  const fee = banner.fee === null ? null : `${shown.compact(banner.fee)} ${shown.name}`;
+  const fee = banner.fee === null ? null : shown.briefWithUnit(banner.fee);
   return (
     <div className="contacts-hint contacts-enable card-l1" data-testid="contacts-enable-banner">
       <span className="contacts-enable-text">

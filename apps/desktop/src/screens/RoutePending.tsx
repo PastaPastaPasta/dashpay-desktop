@@ -2,6 +2,7 @@
 // recipient, its own sheet (Finish where only the user can, Cancel, Dismiss once it ended), the Dash
 // balance sheet's Finish for one waiting on the user, and Home's one line for one in trouble.
 
+import { summaryMark } from "../components/stepSummary";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../api/generated/types";
@@ -17,9 +18,10 @@ import type { ActivityRow } from "../history/sourceRows";
 import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { routeAttention, routeIdOf, routeLateAt, routeNeedsUser, type RouteAttention } from "../transfer/routePending";
-import { autoRefusalText, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
 import { useFormats } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
+import type { ReactNode } from "react";
 
 const ATTENTION_TEXT: Record<RouteAttention, (amount: string) => string> = {
   notMoved: (amount) => t("pay.route.pending.notMoved", { amount }),
@@ -120,7 +122,8 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
             disabled={flow.busy !== null}
             onClick={() => {
               onFinishing();
-              void flow.finish(v).then((done) => {
+              // This row is not the flow's review: its PIN step says what the row does.
+              void flow.finish(v, { head: tr("components.pinStep.action.send", { amount: fmt.duffs(v.amountDuffs) }), tail: tr("components.pinStep.tail.send", { who: v.recipient }) }).then((done) => {
                 if (done) device.haptic("success");
                 return client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
               });
@@ -169,6 +172,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const tr = useT();
   const client = useQueryClient();
   const fmt = useFormats(network, "compact");
+  const exact = useFormats(network, "exact");
   const [asking, setAsking] = useState(false);
   const encrypted = useLockStatus().data?.encrypted !== false;
   const format = { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
@@ -189,29 +193,40 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
     // A result the user has now seen is put away: a payment sent, or cancelled by them.
     if (refusal === null && (v.state.kind === "sent" || v.state.kind === "cancelled")) void flow.dismiss(v).then(after);
   };
+  const asReview = (facts: ReactNode) => (compact ? <div className="review-rows">{facts}</div> : facts);
   return (
     <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" grants={flow.grants} onClose={close}>
-      <dl className="detail-list" data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind}>
+      {/* A phone draws it as every review: one card of rows, Pending as history's chip (B2-24). */}
+      {asReview(<>
+      <dl className={compact ? "detail-list card-l1" : "detail-list"} data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind} {...summaryMark(tr("components.pinStep.action.send", { amount: fmt.duffs(v.amountDuffs) }), tr("components.pinStep.tail.send", { who: v.recipient }))}>
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.to")}</dt>
           <dd className={compact ? "detail-value" : "detail-value withdraw-to"} data-testid="route-sheet-to">
-            {compact ? <AddressLine address={v.recipient} /> : v.recipient}
+            {compact ? <span className="address-full"><AddressLine address={v.recipient} /></span> : v.recipient}
           </dd>
         </div>
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.amount")}</dt>
           <dd className="detail-value" data-testid="route-sheet-amount">
-            <bdi dir="ltr">{fmt.duffs(v.amountDuffs)}</bdi>
+            <bdi dir="ltr" data-headline="">{fmt.duffs(v.amountDuffs)}</bdi>
             {onItsWay && (
               <>
                 {" "}
-                <span className="chip" data-testid="route-sheet-pending">
+                <span className={compact ? "chip chip-info" : "chip"} data-testid="route-sheet-pending">
                   {tr("pay.route.pending.chip")}
                 </span>
               </>
             )}
           </dd>
         </div>
+        {v.state.kind === "ready" && v.auto.kind !== "armed" && (
+          <div className="detail-row review-summary-total">
+            <dt className="detail-label">{tr("transfer.review.rows.totalAtMost")}</dt>
+            <dd className="detail-value" data-testid="route-sheet-total">
+              <bdi dir="ltr">{exact.duffs(finishCap(v))}</bdi>
+            </dd>
+          </div>
+        )}
       </dl>
       {text && (
         <p className="sheet-text" data-testid="route-sheet-text" role="status">
@@ -223,6 +238,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
           {refusal}
         </p>
       )}
+      </>)}
       <div className="sheet-actions">
         {routeOpen(v) && (
           <DashButton variant="tintedGray" size="large" data-testid="route-sheet-cancel" disabled={flow.busy !== null} onClick={() => setAsking(true)}>
@@ -257,6 +273,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
           text={tr("pay.route.cancelAsk.text")}
           confirm={tr("pay.route.cancelAsk.confirm")}
           testId="pay-route-cancel-ask"
+          destructive
           confirmTestId="pay-route-cancel-yes"
           onConfirm={() => {
             setAsking(false);

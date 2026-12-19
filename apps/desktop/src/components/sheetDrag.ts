@@ -44,7 +44,22 @@ function inScrolledContent(target: Element, sheet: Element): boolean {
   return false;
 }
 
-export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: boolean, closable: boolean, onClose: () => void) {
+export interface SheetDragOptions {
+  /** A selector for an ancestor scroll root that sits outside the sheet. */
+  scrollRootSelector?: string;
+  /** Transform the sheet's direct children so fixed descendants stay viewport-fixed. */
+  transformChildren?: boolean;
+  /** Skip backdrop styles when the sheet parent is not a backdrop. */
+  backdrop?: boolean;
+}
+
+export function useSheetDrag(
+  panel: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  closable: boolean,
+  onClose: () => void,
+  options: SheetDragOptions = {},
+) {
   const close = useRef(onClose);
   close.current = onClose;
   const canClose = useRef(closable);
@@ -53,36 +68,86 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
     const sheet = panel.current;
     if (!enabled || !sheet) return;
     const scrim = sheet.parentElement;
+    const scrollRoot = options.scrollRootSelector ? sheet.closest(options.scrollRootSelector) : null;
     let start: { x: number; y: number; header: boolean } | null = null;
     let dragging = false;
     let offset = 0;
     let last = { y: 0, t: 0 };
     let velocity = 0;
+    let draggingTimer: ReturnType<typeof setTimeout> | null = null;
+    let dismissTimer: ReturnType<typeof setTimeout> | null = null;
+    let settleFrame1: number | null = null;
+    let settleFrame2: number | null = null;
+    const clearDraggingTimer = () => {
+      if (draggingTimer !== null) {
+        clearTimeout(draggingTimer);
+        draggingTimer = null;
+      }
+    };
+    const scheduleDraggingClear = () => {
+      clearDraggingTimer();
+      draggingTimer = setTimeout(() => {
+        sheet.removeAttribute("data-sheet-dragging");
+        draggingTimer = null;
+      }, BACK_MS);
+    };
+    const clearDismissTimer = () => {
+      if (dismissTimer !== null) {
+        clearTimeout(dismissTimer);
+        dismissTimer = null;
+      }
+      if (settleFrame1 !== null) {
+        cancelAnimationFrame(settleFrame1);
+        settleFrame1 = null;
+      }
+      if (settleFrame2 !== null) {
+        cancelAnimationFrame(settleFrame2);
+        settleFrame2 = null;
+      }
+    };
 
     const place = (y: number, ms = 0, ease = EASE_OUT) => {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) ms = 0;
       sheet.style.transition = ms ? `transform ${ms}ms ${ease}` : "none";
-      sheet.style.transform = y ? `translateY(${y}px)` : "";
-      if (scrim) {
+      if (options.transformChildren) {
+        sheet.style.transform = "";
+        sheet.style.setProperty("--sheet-drag-offset", `${y}px`);
+        sheet.style.setProperty("--sheet-drag-transition", ms ? `transform ${ms}ms ${ease}` : "none");
+      } else {
+        sheet.style.transform = y ? `translateY(${y}px)` : "";
+      }
+      if (options.backdrop !== false && scrim) {
         const shown = Math.max(0, Math.min(1, 1 - y / Math.max(1, sheet.offsetHeight)));
         scrim.style.transition = ms ? `background-color ${ms}ms ${ease}` : "none";
         if (y > 0) scrim.style.setProperty("--sheet-shown", String(shown));
         else scrim.style.removeProperty("--sheet-shown");
       }
     };
+    // The sheet's own height controls when a drag is a dismissal. A sheet mounted in a page
+    // must travel the viewport height on exit, even when its loading or error content is short.
+    const dismissHeight = () => sheet.offsetHeight;
+    const exitHeight = () => scrollRoot instanceof HTMLElement ? scrollRoot.clientHeight : sheet.offsetHeight;
 
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) {
         // A second finger ends the drag where it is: the sheet goes back.
-        if (dragging) place(0, BACK_MS);
+        if (dragging) {
+          place(0, BACK_MS);
+          if (options.transformChildren) scheduleDraggingClear();
+        }
         dragging = false;
         offset = 0;
         return void (start = null);
       }
+      // A sheet that has just taken another's place ignores a touch begun before it is armed (sheetMorph.ts).
+      if (sheet.hasAttribute("data-unarmed")) return void (start = null);
       const target = e.target as Element;
       if (ownsDrag(target, sheet)) return void (start = null);
+      if (options.transformChildren && target.closest(".action-bar")) return void (start = null);
       const header = target.closest(".sheet-header") !== null && target.closest("button, a") === null;
-      if (!header && inScrolledContent(target, sheet)) return void (start = null);
+      if (!header && ((scrollRoot instanceof HTMLElement && scrollRoot.scrollTop > 0) || inScrolledContent(target, sheet))) {
+        return void (start = null);
+      }
       const touch = e.touches[0];
       start = { x: touch.clientX, y: touch.clientY, header };
       dragging = false;
@@ -100,7 +165,9 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
         // Sideways is the content's; from the body only a downward pull is the sheet's.
         if (Math.abs(dx) > Math.abs(dy) || (!start.header && dy < 0)) return void (start = null);
         dragging = true;
+        clearDraggingTimer();
         sheet.style.animation = "none";
+        if (options.transformChildren) sheet.setAttribute("data-sheet-dragging", "true");
       }
       e.preventDefault();
       const dt = Math.max(1, e.timeStamp - last.t);
@@ -117,15 +184,31 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
       start = null;
       dragging = false;
       if (!was) return;
-      if (canClose.current && dismissed(offset, velocity, sheet.offsetHeight)) {
-        place(sheet.offsetHeight, OUT_MS, "ease-in");
-        setTimeout(() => {
+      const height = dismissHeight();
+      if (canClose.current && dismissed(offset, velocity, height)) {
+        place(exitHeight(), OUT_MS, "ease-in");
+        clearDismissTimer();
+        dismissTimer = setTimeout(() => {
+          dismissTimer = null;
+          if (!sheet.isConnected || panel.current !== sheet) return;
           close.current();
           // A sheet may refuse (a busy step, a question first): still there a frame later, it comes back.
-          requestAnimationFrame(() => requestAnimationFrame(() => sheet.isConnected && place(0, BACK_MS)));
+          settleFrame1 = requestAnimationFrame(() => {
+            settleFrame1 = null;
+            settleFrame2 = requestAnimationFrame(() => {
+              settleFrame2 = null;
+              if (sheet.isConnected) {
+                place(0, BACK_MS);
+                scheduleDraggingClear();
+              } else {
+                sheet.removeAttribute("data-sheet-dragging");
+              }
+            });
+          });
         }, OUT_MS);
       } else {
         place(0, BACK_MS);
+        if (options.transformChildren) scheduleDraggingClear();
       }
       offset = 0;
     };
@@ -139,6 +222,18 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
       sheet.removeEventListener("touchmove", onMove);
       sheet.removeEventListener("touchend", onEnd);
       sheet.removeEventListener("touchcancel", onEnd);
+      clearDraggingTimer();
+      // A covered sheet briefly disables this effect. Let a dismissal already in flight finish,
+      // while the connected-panel guard above prevents a stale close after unmount.
+      const keepDismiss = dismissTimer !== null && sheet.isConnected && panel.current === sheet;
+      if (!keepDismiss) {
+        sheet.style.removeProperty("--sheet-drag-offset");
+        sheet.style.removeProperty("--sheet-drag-transition");
+        sheet.style.removeProperty("transform");
+        sheet.style.removeProperty("transition");
+        sheet.removeAttribute("data-sheet-dragging");
+        clearDismissTimer();
+      }
     };
-  }, [panel, enabled]);
+  }, [panel, enabled, options.backdrop, options.scrollRootSelector, options.transformChildren]);
 }

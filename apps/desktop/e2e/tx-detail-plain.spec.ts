@@ -3,6 +3,9 @@ import type { NetworkKind } from "../src/api/generated/types";
 import { shortAddress } from "../src/format/tx";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { failOnResizeLoops } from "./resizeLoops";
+
+failOnResizeLoops();
 
 // A transaction's sheet says who, what, how much and when in the activity row's words, opens
 // Insight on mainnet and testnet through the app, and keeps the txid, fee and inputs folded until asked.
@@ -46,7 +49,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const sent = await openKind(page, "sent", theme);
     await expect(page.getByTestId("tx-detail-who")).toHaveText("Alice");
     await expect(page.getByTestId("tx-detail-title")).toHaveText("Sent");
-    await expect(page.getByTestId("tx-detail-amount")).toContainText("-");
+    await expect(page.getByTestId("tx-detail-amount")).toContainText("\u2212");
     await expect(page.getByTestId("tx-detail-when")).toContainText(" at ");
     await expect(page.getByTestId("tx-detail-status")).toHaveText("Confirmed");
     await expect(page.getByTestId("tx-detail")).not.toContainText("0/unconfirmed");

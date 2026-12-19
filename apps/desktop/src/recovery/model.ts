@@ -15,7 +15,8 @@ import { messageTable, t } from "../i18n";
 import { en } from "../i18n/en";
 import { Model } from "../onboarding/model";
 import { onMoveSettledNotify } from "../platform/move";
-import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
+import type { StepSummary } from "../components/stepSummary";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT } from "../tools/grant";
 import { Preparing } from "../transfer/preparing";
 
 export type RecoveryApi = Pick<
@@ -144,7 +145,7 @@ export type RecoverNote = { kind: "tooSmall"; credits: string } | { kind: "below
 const FEATURE_OFF = "platform.feature_off";
 
 /** A recover note as the card and the sheet say it. */
-export function recoverNoteText(note: RecoverNote, duffs: (d: number) => string): string {
+export function recoverNoteText(note: RecoverNote, duffs: (d: number) => string, mainnet = true): string {
   switch (note.kind) {
     case "tooSmall":
       return RECOVERY_COPY.sheet.recoverTooSmall(duffs(creditsToDuffs(note.credits)));
@@ -153,7 +154,7 @@ export function recoverNoteText(note: RecoverNote, duffs: (d: number) => string)
     case "checking":
       return RECOVERY_COPY.sheet.recoverChecking;
     case "off":
-      return RECOVERY_COPY.sheet.recoverOff;
+      return mainnet ? RECOVERY_COPY.sheet.recoverOff : t("settings.experimental.disabledInSettings");
     case "failed":
       return RECOVERY_COPY.sheet.recoverFailed;
   }
@@ -288,13 +289,16 @@ export interface SheetLine {
   text: string;
 }
 
-export function sheetCopy(locks: readonly UnfinishedLock[], mainnet: boolean): { intros: SheetLine[]; footers: SheetLine[] } {
+export function sheetCopy(locks: readonly UnfinishedLock[], off: boolean, mainnet = true): { intros: SheetLine[]; footers: SheetLine[] } {
   const refused = locks.filter(partlyUsed);
   const intros: SheetLine[] = [];
   const footers: SheetLine[] = [];
   if (refused.length > 0) {
-    intros.push({ kind: "recover", text: mainnet ? RECOVERY_COPY.sheet.introRecoverOff : RECOVERY_COPY.sheet.introRecover });
-    if (!mainnet) footers.push({ kind: "recover", text: RECOVERY_COPY.sheet.footerRecover });
+    intros.push({
+      kind: "recover",
+      text: off ? (mainnet ? RECOVERY_COPY.sheet.introRecoverOff : t("settings.experimental.disabledInSettings")) : RECOVERY_COPY.sheet.introRecover,
+    });
+    if (!off) footers.push({ kind: "recover", text: RECOVERY_COPY.sheet.footerRecover });
   }
   return { intros, footers };
 }
@@ -349,9 +353,15 @@ export class RecoveryModel extends Model {
   notes = new Map<string, RecoverNote>();
   /** The recover waiting for the user's confirmation. */
   asking: RecoverAsk | null = null;
+  #recoverMainnet = true;
   readonly grants: GrantModel;
   /** A Finish's call has been pending for a second. */
   readonly preparing = new Preparing(() => this.changed());
+  /** What each request's PIN step says it approves, in the screen's words and amounts: one lock's
+   * finish or recover at a time, so each step names what its own PIN approves. */
+  describe:
+    | ((ask: { kind: "finish"; lock: UnfinishedLock } | { kind: "recover"; lock: UnfinishedLock; credits: string } | { kind: "all"; cap: { maxDuffs: number; maxCredits: string } }) => StepSummary)
+    | null = null;
 
   constructor(
     private readonly api: RecoveryApi,
@@ -388,8 +398,9 @@ export class RecoveryModel extends Model {
 
   /** Reads what is left on a partly used lock from Platform's proved state now; enough to move asks
    * the user to confirm (`asking`). `duffs` formats an amount for the card's line. */
-  async askRecover(lock: UnfinishedLock, duffs: (d: number) => string): Promise<void> {
+  async askRecover(lock: UnfinishedLock, duffs: (d: number) => string, mainnet = true): Promise<void> {
     if (this.running) return;
+    this.#recoverMainnet = mainnet;
     const key = lockKey(lock);
     this.notes.delete(key);
     this.#set({ kind: "running" });
@@ -411,7 +422,7 @@ export class RecoveryModel extends Model {
     this.notes.set(key, note);
     // The quote may have changed what is listed (a fresh too-small value).
     if (note.kind === "tooSmall") notifySettled();
-    this.#set({ kind: "done", text: recoverNoteText(note, duffs), recover: true });
+    this.#set({ kind: "done", text: recoverNoteText(note, duffs, mainnet), recover: true });
   }
 
   /** The user confirmed: the recover runs under a grant of exactly the quoted credits. */
@@ -457,11 +468,14 @@ export class RecoveryModel extends Model {
   async #do(action: Action, since: number, started: () => void, touchedPlatform: () => void): Promise<RecoveryState> {
     if (action.kind === "all") {
       const caps = await finishGrant(this.api, this.walletId);
+      const said = this.describe?.({ kind: "all", cap: caps });
       const report = await this.grants.withGrant(
         { kind: "platformOp", maxDuffs: caps.maxDuffs, maxCredits: caps.maxCredits },
         this.walletId,
         (grant) => (started(), this.preparing.start(), this.api.finishAssetLocks(this.walletId, grant.id)),
         since,
+        undefined,
+        said ? namedElsewhere(said) : undefined,
       );
       if (report?.value.byKind.some((k) => k.kind === "platformAddress")) touchedPlatform();
       return report ? { kind: "done", text: REG_COPY.finished(report.value) } : { kind: "idle" };
@@ -470,11 +484,14 @@ export class RecoveryModel extends Model {
     const locks = action.kind === "finish" ? [action.lock] : action.locks;
     for (const lock of locks) {
       if (lock.kind === "platformAddress") touchedPlatform();
+      const said = this.describe?.({ kind: "finish", lock });
       const got = await this.grants.withGrant(
         lock.recoveryPlan ? { kind: "shieldPayment", maxDuffs: 1, plan: lock.recoveryPlan } : platformOp({ maxDuffs: 1, maxCredits: "0" }),
         this.walletId,
         (grant) => (started(), this.preparing.start(), this.api.finishTransfer(this.walletId, lock.kind, lock.txid, lock.vout, grant.id)),
         since,
+        undefined,
+        said ? namedElsewhere(said) : undefined,
       );
       this.preparing.stop();
       if (!got) return { kind: "idle" };
@@ -489,11 +506,14 @@ export class RecoveryModel extends Model {
   async #recover({ lock, credits }: RecoverAsk, since: number, started: () => void, touchedPlatform: () => void): Promise<RecoveryState> {
     const key = lockKey(lock);
     try {
+      const said = this.describe?.({ kind: "recover", lock, credits });
       const got = await this.grants.withGrant(
         platformOp({ maxDuffs: 1, maxCredits: credits }),
         this.walletId,
         (grant) => (started(), touchedPlatform(), this.api.recoverTransfer(this.walletId, lock.txid, lock.vout, grant.id)),
         since,
+        undefined,
+        said ? namedElsewhere(said) : undefined,
       );
       if (!got) return { kind: "idle" };
       if (got.value.kind === "applied" || got.value.kind === "reportedUsed") {
@@ -503,11 +523,11 @@ export class RecoveryModel extends Model {
       // Checking may have gone through; a refusal before the signature did not.
       const note: RecoverNote = got.value.kind === "notApplied" ? refusalNote(got.value.error) : { kind: "checking" };
       this.notes.set(key, note);
-      return { kind: "done", text: recoverNoteText(note, String), recover: true };
+      return { kind: "done", text: recoverNoteText(note, String, this.#recoverMainnet), recover: true };
     } catch (error) {
       const note: RecoverNote = isAppError(error) ? refusalNote(error.code) : { kind: "failed" };
       this.notes.set(key, note);
-      return { kind: "done", text: recoverNoteText(note, String), recover: true };
+      return { kind: "done", text: recoverNoteText(note, String, this.#recoverMainnet), recover: true };
     }
   }
 

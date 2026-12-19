@@ -9,9 +9,12 @@ import { errorMessage, hasCode } from "../../api/backend";
 import type { AddressBookEntry, AddressPurposeName, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useQrMatrix } from "../../api/queries";
 import { fileErrorText, saveText } from "../../app/files";
+import { useCompact } from "../../app/layout";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DataList } from "../../components/DataList";
+import { markRemoved, unmarkRemoved } from "../../components/leavingRows";
+import { SearchField } from "../../components/SearchField";
 import { AddressLine } from "../../components/AddressLine";
 import { CopyValue } from "../../components/detail";
 import { addressBookEmpty, type AddressBookStep } from "../../components/emptyStates";
@@ -28,6 +31,9 @@ const PURPOSES: { id: AddressPurposeName; key: "sending" | "receiving" }[] = [
   { id: "send", key: "sending" },
   { id: "receive", key: "receiving" },
 ];
+
+/** The list an entry the user deleted is marked in, for its row to collapse (components/leavingRows.tsx). */
+const REMOVED_ENTRIES = "address-book";
 
 function AddressBookEmpty({ model, actions }: { model: AddressBookModel; actions: Partial<Record<AddressBookStep, () => void>> }) {
   const copy = addressBookEmpty({ search: model.search, purpose: model.purpose, count: 0 });
@@ -63,6 +69,7 @@ function AddressList({
   emptyActions: Partial<Record<AddressBookStep, () => void>>;
 }) {
   const t = useT();
+  const compact = useCompact();
   const id = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const entries = model.entries;
@@ -75,19 +82,26 @@ function AddressList({
   };
   return (
     <>
-      <label className="sr-only" htmlFor={`${id}-search`}>
-        {t("tools.addressBook.search")}
-      </label>
-      <input
-        ref={searchRef}
-        id={`${id}-search`}
-        className="tool-field verbatim"
-        type="search"
-        data-testid="address-book-search"
-        placeholder={AddressBookText.searchPlaceholder}
-        value={model.search}
-        onChange={(e) => model.setSearch(e.target.value)}
-      />
+      {compact ? (
+        // A phone's one search field (audit C-08).
+        <SearchField ref={searchRef} className="verbatim" testId="address-book-search" label={t("tools.addressBook.search")} value={model.search} onChange={(v) => model.setSearch(v)} />
+      ) : (
+        <>
+          <label className="sr-only" htmlFor={`${id}-search`}>
+            {t("tools.addressBook.search")}
+          </label>
+          <input
+            ref={searchRef}
+            id={`${id}-search`}
+            className="tool-field verbatim"
+            type="search"
+            data-testid="address-book-search"
+            placeholder={AddressBookText.searchPlaceholder}
+            value={model.search}
+            onChange={(e) => model.setSearch(e.target.value)}
+          />
+        </>
+      )}
       {model.all === null ? (
         !model.error && <LoadingState testId="address-book-loading" text={t("tools.addressBook.loading")} />
       ) : entries.length === 0 ? (
@@ -101,6 +115,7 @@ function AddressList({
             rows={entries}
             rowKey={(e) => e.address}
             rowTestId={(e) => `address-book-entry-${e.address}`}
+            removed={REMOVED_ENTRIES}
             rowProps={(e) => ({ onDoubleClick: onOpen && (() => onOpen(e)) })}
             onOpen={onOpen}
             detailActions={(e) => actions(e)}
@@ -137,7 +152,7 @@ function PurposeSwitch({ model }: { model: AddressBookModel }) {
 }
 
 /** New (an address and a label) or Edit (the label; the address read-only, D14). */
-function EntrySheet({ model, entry, onClose }: { model: AddressBookModel; entry: AddressBookEntry | null; onClose: () => void }) {
+function EntrySheet({ model, entry, onClose, onSaved }: { model: AddressBookModel; entry: AddressBookEntry | null; onClose: () => void; onSaved: () => void }) {
   const t = useT();
   const [address, setAddress] = useState(entry?.address ?? "");
   const [label, setLabel] = useState(entry?.label ?? "");
@@ -151,7 +166,7 @@ function EntrySheet({ model, entry, onClose }: { model: AddressBookModel; entry:
         onSubmit={(e) => {
           e.preventDefault();
           setBusy(true);
-          void model.save(address, label, entry !== null).then((saved) => (saved ? onClose() : setBusy(false)));
+          void model.save(address, label, entry !== null).then((saved) => (saved ? onSaved() : setBusy(false)));
         }}
       >
         <div className="form-field">
@@ -242,6 +257,10 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
     }
   };
 
+  const removeEntry = async (address: string) => {
+    markRemoved(REMOVED_ENTRIES, address);
+    await model.delete(address, () => unmarkRemoved(REMOVED_ENTRIES, address));
+  };
   const edit = (entry: AddressBookEntry | null | undefined) => {
     model.clearError();
     setEditing(entry);
@@ -285,14 +304,14 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
               {t("tools.addressBook.edit")}
             </DashButton>
             {model.canDelete && (
-              <DashButton variant="plainRed" size="small" data-testid={`address-book-delete-${e.address}`} aria-label={t("tools.addressBook.deleteEntry", { label: model.labelText(e) })} onClick={() => void model.delete(e.address)}>
+              <DashButton variant="plainRed" size="small" data-testid={`address-book-delete-${e.address}`} aria-label={t("tools.addressBook.deleteEntry", { label: model.labelText(e) })} onClick={() => void removeEntry(e.address)}>
                 {t("tools.addressBook.delete")}
               </DashButton>
             )}
           </span>
         )}
       />
-      {editing !== undefined && <EntrySheet model={model} entry={editing} onClose={() => edit(undefined)} />}
+      {editing !== undefined && <EntrySheet model={model} entry={editing} onClose={() => edit(undefined)} onSaved={() => setEditing(undefined)} />}
       {model.qrEntry && <QrSheet entry={model.qrEntry} onClose={() => model.showQr(null)} />}
     </div>
   );
@@ -303,25 +322,29 @@ export function AddressBookPicker({
   walletId,
   network,
   purpose,
+  title,
   onChoose,
   onClose,
 }: {
   walletId: string;
   network: NetworkInfo;
   purpose: AddressPurposeName;
+  title?: string;
   onChoose: (address: string, label: string) => void;
   onClose: () => void;
 }) {
   const t = useT();
   const b = useBackend();
+  const compact = useCompact();
   const [model] = useState(() => new AddressBookModel(b, walletId, network.dirName, purpose, true));
   useModel(model);
   useEffect(() => void model.load(), [model]);
   useEffect(() => {
     if (model.chosen) onChoose(model.chosen.address, model.chosen.label);
   }, [model.chosen, onChoose]);
+  const heading = title ?? (compact && purpose === "send" ? t("pay.recipient.addressBookRow") : purpose === "send" ? t("tools.addressBook.chooseSend") : t("tools.addressBook.chooseSign"));
   return (
-    <Sheet title={purpose === "send" ? t("tools.addressBook.chooseSend") : t("tools.addressBook.chooseSign")} width="medium" testId="address-book-picker" onClose={onClose}>
+    <Sheet title={heading} width="medium" testId="address-book-picker" onClose={onClose}>
       <div className="tool-stack">
         <Outcome ok={false} text={model.error} testId="address-book-problem" />
         <AddressList

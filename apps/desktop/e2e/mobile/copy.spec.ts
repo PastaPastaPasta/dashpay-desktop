@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { fromMore, openPhone } from "./phone";
 
 // Who sees what sits behind an ⓘ, one tap away, not as a paragraph under the control; rows that
@@ -6,7 +6,7 @@ import { fromMore, openPhone } from "./phone";
 
 test("Settings: the price lookups' privacy is one tap away, and the switch keeps its own name", async ({ page }) => {
   await openPhone(page);
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-currency");
   const card = page.getByTestId("settings-currency");
   await expect(card).not.toContainText("rates.ctx.com");
   const on = page.getByTestId("settings-currency-on");
@@ -19,7 +19,7 @@ test("Settings: the price lookups' privacy is one tap away, and the switch keeps
 
 test("Explore: the directory downloads unasked, and its privacy note opens from the footer's ⓘ", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   const footer = page.getByTestId("explore-footer");
   await expect(footer).toBeVisible();
   await expect(page.getByTestId("explore-agree")).toHaveCount(0);

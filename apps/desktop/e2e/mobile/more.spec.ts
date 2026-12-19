@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { armed, trackPageErrors } from "../helpers";
 import { fromMore, giftSignInOnPhone, horizontalOverflow, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 
@@ -17,13 +17,12 @@ test("More rows are titles, a line only where the title would mislead; search fi
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
   await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
   await expect(page.getByTestId("more-settings-security").locator(".more-row-hint")).toHaveCount(0);
-  await expect(page.getByTestId("more-advanced").locator(".more-row-hint")).toHaveCount(0);
-  await page.getByTestId("more-advanced").tap();
+  // Advanced would hold Tools alone here: Tools is on the hub.
+  await expect(page.getByTestId("more-tools").locator(".more-row-hint")).toHaveCount(0);
   await page.getByTestId("more-tools").tap();
   await expect(page.getByTestId("more-tools-psbt").locator(".more-row-hint")).toHaveCount(0);
   await page.goBack();
-  await expect(page.getByTestId("more-list-advanced")).toBeVisible();
-  await page.goBack();
+  await expect(page.getByTestId("more-search")).toBeVisible();
   await page.getByTestId("more-search").fill("ATM");
   await expect(page.getByTestId("more-results").getByTestId("more-explore-atms")).toHaveText("ATMs");
   await page.getByTestId("more-search").fill("privacy");
@@ -155,18 +154,18 @@ test("CoinJoin leads with its status and pins its Mix button above the tab bar",
   await noSideways(page);
 });
 
-test("CoinJoin off says what mixing is in one line, and its one button says what it will mix", async ({ page }) => {
+test("CoinJoin off says only that mixing is off; its one button is Mix, what it may take said once under the amount", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "disabled");
   await expect(page.getByTestId("coinjoin-status-title")).toHaveText("Mixing is off");
-  await expect(page.getByTestId("coinjoin-what")).toHaveText("Mixing makes your payments harder to trace. Each round pays a small network fee.");
-  await expect(page.getByTestId("mix-amount-start")).toHaveText(/^Mix up to \d[\d.,]* tDASH$/);
-  await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveText("Stopping leaves coins already in CoinJoin where they are.");
+  expect(await page.getByTestId("coinjoin-status").innerText()).toBe("Mixing is off");
+  await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Mixes until \d[\d.,]* tDASH is mixed\. Moves up to \d[\d.,]* tDASH into CoinJoin, plus fees\.$/);
   await expect(page.getByTestId("coinjoin-action")).toHaveCount(0);
   await expect(page.getByText("Open Settings")).toHaveCount(0);
   await page.getByTestId("mix-amount-amount").fill("3");
-  await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix 3.00 tDASH");
+  await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
   await noSideways(page);
 });
 
@@ -175,7 +174,7 @@ test("a gift card merchant opens as its own page; back returns to the merchants"
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await giftSignInOnPhone(page);
   await openGiftOnPhone(page, "hudson market");
   await expect(page.getByTestId("explore-merchants")).toBeHidden();
@@ -246,7 +245,8 @@ test("Governance: tabs fit, the summary stacks, a proposal opens in a sheet with
 test("a wallet holding a masternode's voting key finds Username voting on More, one tap from the DashPay group; a wallet without has no row", async ({ page }) => {
   await openPhone(page, "mn-list");
   await tab(page, "more");
-  const row = page.getByTestId("more-group-profile").getByTestId("more-usernameVoting");
+  // The username rows open the everyday group, under the profile's own card.
+  const row = page.getByTestId("more-group-everyday").getByTestId("more-usernameVoting");
   await expect(row).toHaveText(/Username voting/);
   await row.tap();
   await expect(page.getByTestId("page-masternodes")).toBeVisible();

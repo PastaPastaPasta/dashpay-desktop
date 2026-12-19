@@ -175,7 +175,8 @@ const setCore = async (page: Page, over: Record<string, number>) => {
   }, over);
 };
 
-test("the balance explanation stays clear of the total and open on pointer crossing", async ({ page }) => {
+test("the balance explanation stays open on pointer crossing with reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(fixtureUrl("funded", "light"));
   const core = page.getByTestId("breakdown-core");
   await core.hover();
@@ -184,7 +185,12 @@ test("the balance explanation stays clear of the total and open on pointer cross
   const total = (await page.getByTestId("hero-amount").boundingBox())!;
   const box = (await tooltip.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(total.x + total.width);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 30 });
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+  await page.mouse.move(0, 0);
+  await core.hover();
   await expect(tooltip).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(tooltip).toBeHidden();
@@ -194,6 +200,27 @@ test("the balance explanation stays clear of the total and open on pointer cross
   await page.getByTestId("shortcut-receive").hover();
   await page.keyboard.press("Escape");
   await expect(tooltip).toBeHidden();
+});
+
+test("the balance explanation clears a large total and fiat at minimum width", async ({ page }) => {
+  await page.setViewportSize(SHELL_WIDTHS.narrow);
+  await page.goto(fixtureUrl("fiat", "dark", "&lang=en-XA"));
+  const fiat = page.getByTestId("hero-fiat-row");
+  await expect(fiat).toBeVisible();
+  await setCore(page, { confirmed: 1_234_567_812_345_678, unconfirmed: 20_000_000, withheld: 5_000_000, locked: 25_000_000 });
+  const balance = page.getByTestId("hero-amount");
+  await expect(balance.locator(".amount-number")).toHaveText(/12\D?345\D?6/);
+  await fontsReady(page);
+  const core = page.getByTestId("breakdown-core");
+  await core.focus();
+  const tooltip = core.getByRole("tooltip");
+  await expect(tooltip).toBeInViewport({ ratio: 1 });
+  const box = (await tooltip.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual((await page.getByTestId("page-home").boundingBox())!.y);
+  for (const element of [balance, fiat]) {
+    const bounds = (await element.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(bounds.x + bounds.width);
+  }
 });
 
 test("Home keeps Core alone while it has funds pending, masks them in discreet mode, and drops the strip when they clear", async ({ page }) => {
@@ -253,6 +280,15 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
     await expect(shielded.locator("[role=tooltip]")).toHaveCount(1);
     await expect(shielded.getByRole("tooltip")).toBeHidden();
+    await core.blur();
+    await core.hover();
+    const explanation = core.getByRole("tooltip");
+    const box = (await explanation.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 30 });
+    await expect(explanation).toBeVisible();
+    await shielded.hover();
+    await expect(shielded.getByRole("tooltip")).toBeVisible();
+    await page.mouse.move(0, 0);
     await shielded.focus();
     await expect(shielded.getByRole("tooltip")).toHaveText("Pending history (in + out): 0.4960919 tDASH");
     await page.keyboard.press("Escape");
@@ -281,8 +317,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(row).toContainText("—");
     await expect(row).toContainText("not available");
     await expect(page.getByTestId("breakdown-platform-fiat")).toHaveCount(0);
-    // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25.
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.64698287 tDASH");
+    // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25, and
+    // says it is not final while Platform is not in it.
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(/^31\.64698287 tDASH\s*syncing$/);
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   });
 
@@ -469,3 +506,52 @@ for (const [pool, scenario, route, go, resume] of [
     expect(await page.evaluate((c) => window.__dwFixture!.calls.filter((x) => x === c).length, resume)).toBe(1);
   });
 }
+
+for (const theme of FUNCTIONAL_THEMES)
+  test(`a balance whose first read failed leaves the window's total not final, with the treatment a catching-up total has (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&fail=platform_addresses:none"));
+    await expect(page.getByTestId("breakdown-platform")).toContainText("—");
+    await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-provisional", "true");
+    await expect(page.getByTestId("hero-amount")).toContainText("syncing");
+    await expect(page.getByText("Not in the total yet")).toHaveCount(0);
+  });
+
+test("a window narrowed to the phone layout, scrolled until its balance fades, then widened keeps the balance whole and pressable, and narrowed again fades it again", async ({ page }) => {
+  const hero = page.getByTestId("hero-amount");
+  const faded = () => hero.evaluate((el) => ({ opacity: el.style.opacity, events: el.style.pointerEvents }));
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto(fixtureUrl("funded", "light"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await hero.waitFor();
+  await page.locator(".page-overview .tx-row").first().waitFor();
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await expect.poll(faded).toEqual({ opacity: "", events: "" });
+  const shown = (await hero.textContent()) ?? "";
+  await hero.click();
+  await expect(hero).not.toHaveText(shown);
+  await hero.click();
+  await expect(hero).toHaveText(shown);
+  await page.setViewportSize({ width: 400, height: 820 });
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
+});
+
+test("the toolbar's eye reads the setting when pressed: two presses in one task end shown", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  const eye = page.getByTestId("toolbar-discreet");
+  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  await page.getByTestId("hero-amount").waitFor();
+  await page.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="toolbar-discreet"]')!;
+    button.click();
+    button.click();
+  });
+  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("hero-amount")).toContainText(/\d/);
+  await eye.click();
+  await expect(eye).toHaveAttribute("aria-pressed", "true");
+});

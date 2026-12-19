@@ -3,6 +3,7 @@
 // `ContactActions.send` (D5); its other next steps select the contact, where DP2-09's pane acts.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
+import { hasCode } from "../../api/backend";
 import type { ContactSummaryInfo } from "../../api/generated/types";
 import { useBackend, useDashPayShell, useQrMatrix } from "../../api/queries";
 import { Sheet } from "../../components/sheet";
@@ -121,8 +122,10 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
   const candidate = stale ? null : model.candidate;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (candidate) focusInView(heading.current);
-  }, [candidate]);
+    if (candidate && !compact) focusInView(heading.current);
+  }, [candidate, compact]);
+  // A phone shows the one picked as a sheet: its action is in reach, not under the list.
+  const sheet = compact && identity !== null && candidate !== null;
 
   const result = candidate ? (
     <CandidateCard key={candidate.identity} ctx={ctx} candidate={candidate} heading={heading} />
@@ -160,7 +163,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
             text={text}
             onText={setText}
             onPick={(h) => pickHit(h, text)}
-            result={result}
+            result={sheet ? null : result}
             onCode={({ file, text: code }) => void (file ? model.imageFile(file) : model.verifyText(code, "link"))}
             ways={
               <div className="add-contact-ways" data-testid="add-contact-ways">
@@ -185,6 +188,11 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
           )}
           {scan.kind === "failed" && (scan.source === "scan" || (scan.source === "link" && !link)) && <ScanProblem text={scan.text} retry={scan.retry ? () => void model.retry() : null} testId="add-contact-scan-error" />}
           {showCode && <MyCodeSheet walletId={ctx.walletId} onClose={() => setShowCode(false)} />}
+          {sheet && (
+            <Sheet title={candidateName(candidate)} width="small" testId="add-contact-candidate-sheet" onClose={() => model.clear()}>
+              {result}
+            </Sheet>
+          )}
         </div>
       ) : (
         <Tabs label={t("contacts.addContact.tabsLabel")} tabs={ADD_TABS} current={tab} onSelect={setTab} testId="add-contact-tabs">
@@ -406,7 +414,7 @@ function SearchTab({
     if (search.isError)
       return (
         <p className="contacts-network-note" role="alert" data-testid="add-contact-search-error">
-          {t("contacts.searchFailed")}{" "}
+          {hasCode(search.error, "platform.timeout") ? t("common.tookTooLong") : t("contacts.searchFailed")}{" "}
           <DashButton variant="tintedBlue" size="small" onClick={() => void search.refetch()}>
             {t("contacts.tryAgain")}
           </DashButton>
@@ -480,6 +488,19 @@ function SearchTab({
             onCode(got);
           }}
         />
+        {/* A phone's clear: the one mark every search field has (the engine's own is hidden). */}
+        {compact && text !== "" && (
+          <button
+            type="button"
+            className="search-clear"
+            data-testid="add-contact-search-clear"
+            aria-label={t("contacts.clearSearch")}
+            onClick={() => {
+              onText("");
+              input.current?.focus();
+            }}
+          />
+        )}
       </label>
       {ways}
       <div className={typed !== null || result ? "add-contact-search-results has-space" : "add-contact-search-results"}>{results()}</div>
@@ -541,6 +562,7 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
           onCodes={(texts) => void model.codes(texts)}
           onImage={() => void model.openImage()}
           screen={mode.data === "picker" ? { capturing: scan.kind === "capturing", onScan: () => void model.screen(), onCancel: () => model.cancelScreen() } : null}
+          screenPending={mode.isPending}
         />
         {mode.data === "copyShortcut" && (
           <p className="placeholder-note" data-testid="add-contact-screen-shortcut">

@@ -135,3 +135,68 @@ describe("fixture two-step payment", () => {
     expect(await backend.sendRouteCancel(W, v.id)).toMatchObject({ state: { kind: "cancelled", moved: true } });
   });
 });
+
+describe("fixture coin control to a Shielded address", () => {
+  const TO = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
+  const AMOUNT = 1_000_000;
+  const spendable = async () => (await backend.utxos(W, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null })).filter((u) => u.spendable && u.confirmations > 0 && !u.coinjoinDenominated);
+
+  it("quotes from the chosen coins alone and binds the plan to them", async () => {
+    install("shielded-empty");
+    const [first, second] = await spendable();
+    const any = await backend.shieldPaymentQuote(W, TO, AMOUNT, null);
+    const one = await backend.shieldPaymentQuote(W, TO, AMOUNT, [first.outpoint]);
+    const other = await backend.shieldPaymentQuote(W, TO, AMOUNT, [second.outpoint]);
+    const both = await backend.shieldPaymentQuote(W, TO, AMOUNT, [second.outpoint, first.outpoint, second.outpoint]);
+    expect(new Set([any.paymentPlan, one.paymentPlan, other.paymentPlan, both.paymentPlan]).size).toBe(4);
+    expect(both.paymentPlan).toBe((await backend.shieldPaymentQuote(W, TO, AMOUNT, [first.outpoint, second.outpoint])).paymentPlan);
+    expect(one.duffs).toBe(any.duffs);
+    expect(both.feeDuffs).toBeGreaterThan(one.feeDuffs);
+    expect(one.totalDuffs).toBe(one.duffs + one.feeDuffs);
+  });
+
+  it("refuses chosen coins that hold too little or cannot fund a lock, whatever else the wallet holds", async () => {
+    install("shielded-empty");
+    const [first] = await spendable();
+    await expect(backend.shieldPaymentQuote(W, TO, first.amount, [first.outpoint])).rejects.toMatchObject({
+      code: "shielded.funding_insufficient",
+      data: { kind: "duffs", available: first.amount },
+    });
+    await expect(backend.shieldPaymentQuote(W, TO, AMOUNT, [first.outpoint, { txid: "00".repeat(32), vout: 0 }])).rejects.toMatchObject({ code: "shielded.coins_locked" });
+    await backend.lockOutpoints(W, [first.outpoint]);
+    await expect(backend.shieldPaymentQuote(W, TO, AMOUNT, [first.outpoint])).rejects.toMatchObject({ code: "shielded.coins_locked" });
+  });
+
+  it("pays under the grant of the chosen quote, and not under another choice's", async () => {
+    install("shielded-empty");
+    const [first, second] = await spendable();
+    const quote = await backend.shieldPaymentQuote(W, TO, AMOUNT, [first.outpoint]);
+    const grant = async () => (await backend.authorize({ kind: "shieldPayment", maxDuffs: quote.totalDuffs, plan: quote.paymentPlan! }, W, passphrase)).id;
+    await expect(backend.shieldPayment(W, TO, AMOUNT, await grant(), [second.outpoint], null)).rejects.toMatchObject({ code: "platform.grant_invalid" });
+    await expect(backend.shieldPayment(W, TO, AMOUNT, await grant(), null, null)).rejects.toMatchObject({ code: "platform.grant_invalid" });
+    expect((await backend.shieldPayment(W, TO, AMOUNT, await grant(), [first.outpoint], null)).state.kind).toBe("applied");
+  });
+
+  it("keeps the username a payment was sent to beside its pending lock and on its finished row, and refuses a malformed one", async () => {
+    install("shielded-empty");
+    const alice = { identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF", username: "alice" };
+    const pay = async (payee: typeof alice | null) => {
+      const quote = await backend.shieldPaymentQuote(W, TO, AMOUNT, null);
+      const grant = (await backend.authorize({ kind: "shieldPayment", maxDuffs: quote.totalDuffs, plan: quote.paymentPlan! }, W, passphrase)).id;
+      return backend.shieldPayment(W, TO, AMOUNT, grant, null, payee);
+    };
+    const pool = fixture.world.pending.shielded!;
+    pool.shield = "checking";
+    const pending = await pay(alice);
+    const named = { ...alice, displayName: null, avatarUrl: null };
+    expect((await backend.shieldedStatus(W))?.pendingShields.find((p) => p.txid === pending.txid)).toMatchObject({ recipient: TO, recipientUser: named });
+    const plain = await pay(null);
+    expect((await backend.shieldedStatus(W))?.pendingShields.find((p) => p.txid === plain.txid)?.recipientUser).toBeUndefined();
+    await expect(pay({ ...alice, username: "a".repeat(64) })).rejects.toMatchObject({ code: "invalid_argument" });
+    await expect(pay({ ...alice, identity: "not an identity" })).rejects.toMatchObject({ code: "invalid_argument" });
+    pool.shield = "applied";
+    expect((await pay(alice)).state.kind).toBe("applied");
+    const row = (await backend.shieldedHistory(W, 0, 50))?.find((r) => r.paidFromCore && r.contact);
+    expect(row).toMatchObject({ kind: "sent", paidFromCore: true, counterparty: TO, contact: named });
+  });
+});

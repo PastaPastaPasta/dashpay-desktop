@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { confirmSend, openPhone } from "./phone";
 
 // Send to a username while DashPay starts (the masternode list is still syncing): the recipient list says so

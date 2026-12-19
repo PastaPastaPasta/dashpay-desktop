@@ -3,12 +3,14 @@
 // their words.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ShieldedSpendOutcome, ShieldOutcome, FundAmount } from "../api/generated/types";
+import { installDeviceBridge, webDeviceInfo } from "../app/device";
+import type { ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendOutcome, ShieldOutcome, FundAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
 import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
-import { endShieldedRefresh, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
+import { moveThrough, moveView } from "./testNotes";
+import { endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -37,6 +39,13 @@ function setup(lock = { encrypted: false }) {
     unshieldToCore: vi.fn(async (_w: string, c: string, to: string | null, grant: string, _confirm: boolean, _progressId?: number) => (calls.push(`out ${c} ${to} ${grant}`), SPEND)),
     unshieldToPlatform: vi.fn(async (_w: string, c: string, to: string | null, grant: string, confirm: boolean, _progressId?: number) => (calls.push(`toPlatform ${c} ${to} ${grant} ${confirm}`), SPEND)),
     platformAddressesSync: vi.fn(async (_w: string) => (calls.push("platformSync"), { credits: "0", movableCredits: "0", duffs: 0, addresses: [], syncedAt: null, syncing: false, sendsActive: true, sendsOff: null })),
+    // A move of one transition is the ordinary spend (dw-engine `shielded_move::start`).
+    shieldedMove: vi.fn((w: string, to: ShieldedMoveTo, c: string, grant: string, confirm: boolean, progressId?: number) => moveThrough(api)(w, to, c, grant, confirm, progressId)),
+    shieldedMoveFinish: vi.fn(async (_w: string, id: string, grant: string): Promise<ShieldedMoveOutcome> => {
+      calls.push(`finishMove ${id} ${grant}`);
+      return { view: moveView({ id, state: "done" }), balance: "0", stopped: null, unresolved: null, pendingReason: null, record: null };
+    }),
+    shieldedMoveDismiss: vi.fn(async (_w: string, id: string) => (calls.push(`dismissMove ${id}`), moveView({ id, state: "stopped" }))),
   };
   const flow = new ShieldedFlow(api, WALLET_A);
   return { flow, api, vault, calls, answer: (o: ShieldedSpendOutcome) => answer!(o) };
@@ -382,6 +391,12 @@ describe("shielded refusal copy", () => {
     // In duffs for a shield, in credits for a spend.
     expect(minimum("add", 20_000)).toBe("Too small to add: the smallest amount is 0.0002 tDASH.");
     expect(minimum("send", 2_000_000_000)).toBe("Too small: the smallest amount is 0.02 tDASH.");
+    // A phone's two held lines: the shortfall and the most one move takes say only what to do.
+    const brief = (code: string, data: unknown) => shieldedErrorText(appError(code as never, data as never), credits, duffs, "out", false, false, false, true);
+    expect(brief("shielded.insufficient_funds", { kind: "credits", needed: "2000000", available: "1000000" })).toBe("Not enough in Shielded.");
+    expect(brief("shielded.too_many_notes", { kind: "spendNotes", notes: 60, max: 48, most: "599625240000" })).toBe("Move up to 5.9962524 tDASH.");
+    // A move whose last transition would fall under the minimum: the most under it that moves.
+    expect(text("shielded.below_minimum", { kind: "creditRange", min: "1190000", max: "599625240000" })).toBe("Move up to 5.9962524 tDASH.");
     expect(text("shielded.invalid_address", { kind: "reason", reason: "x" })).toBe("Enter a Shielded address of this network.");
     expect(text("shielded.shield_pending", { kind: "txid", txid: "t" })).toBe("An earlier move into Shielded is still pending.");
     expect(text("platform.unavailable")).toBe("Dash Platform did not answer. Try again.");
@@ -404,13 +419,39 @@ describe("shielded refusal copy", () => {
     for (const kind of ["send", "out"] as const) expect(shieldedErrorText(unknown, credits, duffs, kind)).toBe("It may have been sent. Check Activity before trying again.");
   });
 
-  it("says an add to Shielded waits for an earlier transfer still being sent, never the bare code", () => {
-    const pending = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
-    const text = shieldedErrorText(pending, credits, duffs, "add");
-    expect(text).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, open Tools ▸ Repair.");
-    expect(text).toBe(SHIELDED_COPY.fundingWillBeSent);
-    expect(text).not.toContain("platform.will_be_sent");
-    expect(shieldedErrorText(appError("platform.will_be_sent"), credits, duffs, "add")).toBe(text);
+  it("says an add to Shielded waits for an earlier transfer still being sent, pointing a step or unknown artifact to Repair and a txid row to restart only", () => {
+    const rowTxid = "9f".repeat(32);
+    const row = appError("platform.will_be_sent", { kind: "artifact", artifact: rowTxid });
+    const rowText = shieldedErrorText(row, credits, duffs, "add");
+    expect(rowText).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.");
+    expect(rowText).toBe(SHIELDED_COPY.fundingWillBeSentRow);
+    expect(rowText).not.toContain("platform.will_be_sent");
+    expect(rowText).not.toContain("Repair");
+
+    const step = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
+    const payStep = appError("platform.will_be_sent", { kind: "artifact", artifact: `shield/pay-${"ab".repeat(32)}/funding` });
+    const stepText = shieldedErrorText(step, credits, duffs, "add");
+    expect(stepText).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop, then open Tools ▸ Repair.");
+    expect(stepText).toBe(SHIELDED_COPY.fundingWillBeSent);
+    expect(stepText).not.toContain("platform.will_be_sent");
+    expect(shieldedErrorText(payStep, credits, duffs, "add")).toBe(stepText);
+
+    // Unknown or missing artifact falls back to the step copy so no user loses the Repair pointer.
+    expect(shieldedErrorText(appError("platform.will_be_sent"), credits, duffs, "add")).toBe(stepText);
+    expect(shieldedErrorText(appError("platform.will_be_sent", { kind: "artifact", artifact: "unknown-artifact" }), credits, duffs, "add")).toBe(stepText);
+    expect(shieldedErrorText(appError("platform.will_be_sent", { kind: "artifact", artifact: "g".repeat(64) }), credits, duffs, "add")).toBe(stepText);
+
+    try {
+      installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", "") });
+      expect(shieldedErrorText(row, credits, duffs, "add")).toBe(
+        "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay.",
+      );
+      expect(shieldedErrorText(step, credits, duffs, "add")).toBe(
+        "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay, then open Tools ▸ Repair.",
+      );
+    } finally {
+      installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)", "") });
+    }
   });
 
   it("never invites a second move after an unshield to Platform that may be out", async () => {
@@ -688,5 +729,89 @@ describe("the wallet's own finish of a lock (finishQuietly)", () => {
     expect(await flow.finishQuietly("lock1")).toEqual({ kind: "refused", error: refusal, ran: true });
     expect(vault.calls.revoked).toEqual(["grant-1"]);
     expect([flow.step, flow.unseen]).toEqual(["form", false]);
+  });
+});
+
+describe("a move of several transitions", () => {
+  const several = (v: Partial<ShieldedMoveView>, stopped: string | null = null): ShieldedMoveOutcome => ({
+    view: moveView({ address: TO, id: "m1", credits: "749000000000", transitions: 2, steps: ["599000000000", "150000000000"], ...v }),
+    balance: "0",
+    stopped,
+    unresolved: null,
+    pendingReason: null,
+    record: null,
+  });
+
+  it("reads as one transfer: done when every transition is, pending while the wallet finishes it", () => {
+    expect(moveSpend(several({ state: "done", movedCredits: "749000000000", doneTransitions: 2 }))).toMatchObject({ credits: "749000000000", state: "done" });
+    for (const state of ["pending", "unfinished"] as const) {
+      const got = moveSpend(several({ state, movedCredits: "599000000000", doneTransitions: 1 }));
+      expect(got).toMatchObject({ credits: "749000000000", state: "pending", pendingDispatch: "queued" });
+    }
+  });
+
+  it("a stop after a part says what moved and what stays; a stop before anything is its refusal", () => {
+    let caught: unknown = null;
+    try {
+      moveSpend(several({ state: "stopped", movedCredits: "599000000000", leftCredits: "150000000000", doneTransitions: 1 }, "shielded.coins_changed"));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(ShieldedMoveStopped);
+    expect(shieldedErrorText(caught, (c) => `${Number(c) / 1e11}`, duffs)).toBe("5.99 moved. 1.5 is still in Shielded.");
+    expect(() => moveSpend(several({ state: "stopped", movedCredits: "0", doneTransitions: 0 }, "shielded.coins_changed"))).toThrow(expect.objectContaining({ code: "shielded.coins_changed" }));
+    // What is left is read from the notes: spent elsewhere, nothing is said to stay.
+    let gone: unknown = null;
+    try {
+      moveSpend(several({ state: "stopped", movedCredits: "599000000000", leftCredits: "0", doneTransitions: 1 }, "shielded.coins_changed"));
+    } catch (e) {
+      gone = e;
+    }
+    expect(shieldedErrorText(gone, (c) => `${Number(c) / 1e11}`, duffs)).toBe("5.99 moved.");
+  });
+
+  it("Transfer's move to the Dash wallet goes through the move; Pay's send to an address stays one transition", async () => {
+    const { flow, api } = setup();
+    flow.begin("out");
+    flow.next({ kind: "out", credits: "10000000000" });
+    await flow.run(GRANT);
+    expect(api.shieldedMove).toHaveBeenCalledWith(WALLET_A, "core", "10000000000", expect.any(String), false, expect.any(Number));
+    flow.close();
+    flow.begin("send");
+    flow.next({ kind: "out", credits: "10000000000", to: "yPayee" });
+    await flow.run(GRANT);
+    expect(api.shieldedMove).toHaveBeenCalledTimes(1);
+    expect(api.unshieldToCore.mock.calls.at(-1)?.slice(1, 3)).toEqual(["10000000000", "yPayee"]);
+  });
+
+  it("finishes the rest under a grant of exactly what is left, quietly where the vault needs no credential", async () => {
+    const { flow, api, vault } = setup();
+    const got = await flow.finishMove("m1", "150020000000", true);
+    expect(got.kind).toBe("ran");
+    expect(api.shieldedMoveFinish).toHaveBeenCalledTimes(1);
+    expect(vault.api.authorize).toHaveBeenCalledWith(expect.objectContaining({ kind: "platformOp", maxDuffs: 0, maxCredits: "150020000000" }), WALLET_A, expect.anything());
+  });
+
+  it("reads the Platform address balance after a Finish that moved credits there, quiet or the user's, as a done move does", async () => {
+    const finished = (to: ShieldedMoveTo, partWay = false) => async (_w: string, id: string): Promise<ShieldedMoveOutcome> => ({
+      view: moveView({ id, to, state: partWay ? "stopped" : "done", movedCredits: "150000000000" }),
+      balance: "0",
+      // A Finish that moved part and was then refused answers the move, stopped with the refusal's code.
+      stopped: partWay ? "shielded.coins_changed" : null,
+      unresolved: null,
+      pendingReason: null,
+      record: null,
+    });
+    for (const quiet of [true, false])
+      for (const partWay of [false, true]) {
+        const { flow, api } = setup();
+        api.shieldedMoveFinish.mockImplementationOnce(finished("platform", partWay));
+        expect((await flow.finishMove("m1", "150020000000", quiet)).kind).toBe("ran");
+        await vi.waitFor(() => expect(api.platformAddressesSync).toHaveBeenCalledWith(WALLET_A));
+      }
+    const { flow, api } = setup();
+    api.shieldedMoveFinish.mockImplementationOnce(finished("core"));
+    expect((await flow.finishMove("m1", "150020000000", true)).kind).toBe("ran");
+    expect(api.platformAddressesSync).not.toHaveBeenCalled();
   });
 });

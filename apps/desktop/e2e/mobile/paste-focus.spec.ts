@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone } from "./phone";
 
 // Paste on a phone asks for no keyboard: an address pasted into Send's recipient resolves and the amount's own
@@ -96,8 +96,8 @@ test("Connect an app: a link pasted leaves the field unfocused on a phone", asyn
   test.skip(info.project.name !== "android-chromium");
   await clipboard(page, "dashpay://connect?x=1");
   await openPhone(page, "dashpay-registered", "light", "", "android");
-  await fromMore(page, "profile");
-  await page.getByTestId("profile-connect-app").tap();
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("connected-apps-connect").tap();
   const before = (await focusLog(page)).length;
   await page.getByTestId("connect-app-paste").tap();
   await expect(page.getByTestId("connect-app-input")).toHaveValue(/dashpay:\/\/connect/);

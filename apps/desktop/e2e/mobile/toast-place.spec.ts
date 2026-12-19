@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
+import { deliverConnect, quoted } from "../connect";
 import { openPhone, tab } from "./phone";
 
 // A toast covers nothing the user is reading or pressing: not the header's logo, title or buttons, not the
@@ -6,7 +7,6 @@ import { openPhone, tab } from "./phone";
 // clear of the home indicator, with the notch / Dynamic Island inset at the top left alone.
 
 const ISLAND = "&safeTop=59&safeBottom=34";
-const SHIELDED = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 
 async function receive(page: Page) {
   await page.evaluate(() => window.__dwFixture!.receivePayment(150_000_000));
@@ -107,16 +107,14 @@ for (const os of ["ios", "android"] as const)
       if (size === "se") test.use({ viewport: { width: 375, height: 667 } });
       test(`over Send's back and title and a sheet at its full height, the banner covers the header whole and the grabber at most (${os}, ${size})`, async ({ page }, info) => {
         test.skip(info.project.name !== (os === "ios" ? "iphone-webkit" : "android-chromium"));
-        await openPhone(page, "funded", "dark", `${size === "se" ? "&safeTop=20&safeBottom=0" : ISLAND}&prompt=cancel`, os);
-        await page.getByTestId("shortcut-send").tap();
-        await page.getByTestId("pay-address").fill(SHIELDED);
-        await page.getByTestId("compact-title").tap();
-        await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
-        await expect(page.getByTestId("pay-from-fold")).toContainText("Shielded");
-        await page.getByTestId("pay-amount").tap();
-        for (const k of "0.2") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
-        await page.getByTestId("pay-continue").tap();
-        await page.getByTestId("shielded-go").tap();
+        await openPhone(page, "dashpay-registered", "dark", `${size === "se" ? "&safeTop=20&safeBottom=0" : ISLAND}&prompt=cancel`, os);
+        // App Connect's PIN step: its review sheet is at the screen's full height. (Send from Shielded's
+        // step no longer is: its pad takes the review's place in a sheet of the review's height.)
+        await deliverConnect(page, "ok");
+        await page.getByTestId("connect-sheet").waitFor();
+        await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+        await quoted(page);
+        await page.getByTestId("connect-approve").tap();
         await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
         await receive(page);
         const { toast, sheet } = await bannerOverHeader(page);

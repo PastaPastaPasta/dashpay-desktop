@@ -71,6 +71,10 @@ export function VisuallyHidden({ children }: { children: ReactNode }) {
   return <span className="sr-only">{children}</span>;
 }
 
+/** The glyph stands for a whole Dash only: any smaller unit is written out by its name. */
+const GLYPH_UNITS: ReadonlySet<string> = new Set(["DASH", "tDASH"]);
+export const drawsGlyph = (unitName: string) => GLYPH_UNITS.has(unitName);
+
 /**
  * `[sign][number]` then the Dash glyph (DASH/tDASH) or a space and the unit name. The view
  * never formats numbers; callers pass the formatted string. The unit name is always spoken
@@ -103,7 +107,7 @@ export function AmountText({
         {text}
         {minor && <span className="amount-minor">{minor}</span>}
       </span>
-      {glyph ? (
+      {glyph && drawsGlyph(unitName) ? (
         <>
           <Glyph factor={glyphFactor} />
           <VisuallyHidden> {unitName}</VisuallyHidden>
@@ -122,4 +126,4 @@ export function Chip({ tone = "info", quiet = false, children }: { tone?: Tone; 
   return <span className={`chip chip-${tone}${quiet ? " chip-quiet" : ""}`}>{children}</span>;
 }
 
-export { DashButton, type ButtonSize, type ButtonStyle } from "./button";
+export { DashButton, SlotLabel, type ButtonSize, type ButtonStyle } from "./button";

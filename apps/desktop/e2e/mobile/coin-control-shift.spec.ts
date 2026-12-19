@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Send ▸ Options ▸ Advanced on a phone: three rows (Send with, Fee, Change address), each opening its

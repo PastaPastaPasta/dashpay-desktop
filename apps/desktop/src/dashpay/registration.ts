@@ -76,7 +76,7 @@ export const REG_COPY = {
       },
     },
   }),
-  progress: withTable(reg("progress", ["title", "close", "home", "ok", "readFailed", "finish"]), {
+  progress: withTable(reg("progress", ["title", "close", "home", "readFailed", "finish"]), {
     authorize: (label: string) => t("dashpay.registration.progress.authorize", username(label)),
     unlock: (label: string) => t("dashpay.registration.progress.unlock", username(label)),
     get continue() {
@@ -94,6 +94,9 @@ export const REG_COPY = {
   }),
   get recovery() {
     return t("dashpay.registration.recovery");
+  },
+  get recoveryBesideRepair() {
+    return t("dashpay.registration.recoveryBesideRepair");
   },
   failed: reg("failed", ["title", "another", "startNew", "reviewCost"]),
   stopped: reg("stopped", ["title"]),
@@ -169,8 +172,14 @@ export function canChoose(check: UsernameCheck | undefined, availability: NameAv
 // Step 2: the cost (IOS-067)
 
 export interface ConfirmModel {
-  /** The fee line's amount: the quote's total (lock and fee). */
+  /** The fee line's amount: the quote's total (lock and fee); from the Platform balance, what the grant
+   * binds (the funding and the fee bound), rounded up to the duff. */
   cost: string;
+  /** The fee line's label when it is not the username fee: from the Platform balance, "Total, up to". */
+  label?: string;
+  /** What a PIN step for this registration repeats as the grant's cap ("Total, up to"): the cost of a
+   * Platform quote, whose grant binds exactly that. */
+  cap?: string;
   lines: string[];
   /** D5: the quote's total above what the funding can spend now. */
   shortfall: string | null;
@@ -179,12 +188,12 @@ export interface ConfirmModel {
 /** A Shielded quote's lines (C-funding F20): the denomination that leaves the balance, the fee,
  * what the identity starts with and what stays after the names and the profile (that clause only
  * above zero), the change when there is some, and a note when the denomination is the whole
- * balance. The quote's grant is the denomination plus the names and the profile; its remaining
- * credits the denomination less the fee, the names and the profile. */
+ * balance. The quote's grant is the denomination, which pays the names and the profile too; its
+ * remaining credits the denomination less the fee, the names and the profile. */
 function shieldedLines(quote: RegistrationQuote, denomination: string, change: string | null, amount: (duffs: number) => string, balanceDuffs: number | null, discreet: boolean): string[] {
   const d = BigInt(denomination);
   const left = BigInt(quote.remainingCredits);
-  const start = left + (BigInt(quote.grant.maxCredits) - d);
+  const start = left + BigInt(quote.writesCredits);
   const c = REG_COPY.confirm.shielded;
   const initial = amount(creditsToDuffs(String(start)));
   const balance = start === left ? t("dashpay.identityOnly.starts", { amount: initial }) : c.starts(initial, left > 0n ? amount(creditsToDuffs(String(left))) : null);
@@ -218,9 +227,9 @@ export function phoneOffer(quote: RegistrationQuote, contactRequestCredits: stri
   };
 }
 
-/** The progress screen's way out: "OK" on a phone that cannot notify when `newIdentity`'s run
- * ends (alerts.ts). */
-const homeLabel = (newIdentity: boolean) => (progressOffer(newIdentity) === "ok" ? REG_COPY.progress.ok : REG_COPY.progress.home);
+/** The progress screen's way out where it does more than leave (a window, or a phone that notifies
+ * when `newIdentity`'s run ends, alerts.ts); a phone that can't notify leaves by its tab bar. */
+const homeActions = (newIdentity: boolean) => (progressOffer(newIdentity) === "ok" ? [] : [act("home", REG_COPY.progress.home)]);
 
 /** The quote's cost: from the Dash wallet, its total and what the funding can spend; from the
  * Platform balance (C-funding F9), what leaves it, the identity's funding and the fee; from the
@@ -241,11 +250,12 @@ export function confirmModel(
     return { cost: amount(creditsToDuffs(r.denomination)), lines, shortfall: null };
   }
   const p = quote.platform;
-  const cost = amount(p ? creditsToDuffsUp(BigInt(p.fundingCredits) + BigInt(p.feeCredits)) : quote.totalDuffs);
-  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeCredits)))] : [];
+  const cost = amount(p ? creditsToDuffsUp(p.debitCredits) : quote.totalDuffs);
+  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeReserveCredits)))] : [];
   if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
   return {
     cost,
+    ...(p ? { label: t("transfer.review.rows.totalAtMost"), cap: cost } : {}),
     lines,
     shortfall: !p && quote.availableDuffs < quote.totalDuffs ? REG_COPY.confirm.shortfall(amount(quote.totalDuffs)) : null,
   };
@@ -410,9 +420,9 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
 
   // Unknown funding first: a failed row may still wait on it (m4 §2.2 `waiting`).
   if (row.waiting === "fundingUnknown")
-    return base("repair", progressTitle, [COPY.repair.unknown, REG_COPY.recovery], [act("repair", REG_COPY.progress.repair)]);
+    return base("repair", progressTitle, [COPY.repair.unknown, REG_COPY.recoveryBesideRepair], [act("repair", REG_COPY.progress.repair)]);
   if (row.waiting === "needsFinish")
-    return base("repair", progressTitle, [COPY.repair.finish, REG_COPY.recovery], [act("finish", REG_COPY.progress.finish), act("repair", REG_COPY.progress.repair)]);
+    return base("repair", progressTitle, [COPY.repair.finish, REG_COPY.recoveryBesideRepair], [act("finish", REG_COPY.progress.finish), act("repair", REG_COPY.progress.repair)]);
 
   const f = row.failure;
   if (f) {
@@ -429,7 +439,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
     // D27: the engine may take a new start past it (its lock settled), so a new name is offered;
     // a refusal shows this row again (`registration.in_progress`).
     if (row.fundsCommitted)
-      return base("stopped", REG_COPY.stopped.title, [why, REG_COPY.recovery], [act("repair", REG_COPY.progress.repair), act("another", anotherLabel)]);
+      return base("stopped", REG_COPY.stopped.title, [why, REG_COPY.recoveryBesideRepair], [act("repair", REG_COPY.progress.repair), act("another", anotherLabel)]);
     // F22: a run whose plan changed goes back to Confirm with a new quote.
     if (row.fromPlatform && f.code === "registration.quote_changed")
       return base("failed", REG_COPY.failed.title, [why], [act("reconfirm", REG_COPY.failed.reviewCost)], { step: null });
@@ -446,7 +456,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
   if (row.waiting === "unlock") return base("unlock", progressTitle, [row.identityOnly ? t("dashpay.identityOnly.unlock") : REG_COPY.progress.unlock(label)], [act("unlock", REG_COPY.progress.unlockAction)]);
 
   const wait = waitLine(row);
-  return base("progress", progressTitle, [...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", homeLabel(!existing))], {
+  return base("progress", progressTitle, [...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], homeActions(!existing), {
     busy: true,
   });
 }
@@ -461,7 +471,7 @@ export function pendingModel(readFailed = false, identityOnly = false): ScreenMo
     lines: readFailed ? [REG_COPY.progress.readFailed] : [],
     step: null,
     busy: !readFailed,
-    actions: [act("home", homeLabel(false))],
+    actions: homeActions(false),
   };
 }
 

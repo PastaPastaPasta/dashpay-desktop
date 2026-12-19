@@ -1,7 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
-import { MAIN_PHRASE } from "../../src/fixture/vault";
+import { expect, test, type Page } from "./base";
+import { FIXTURE_PASSPHRASE, SECOND_WALLET_ID } from "../../src/fixture/scenarios";
+import { FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE } from "../../src/fixture/settings";
+import { MAIN_PHRASE, SECOND_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
-import { backUpNow, fromMore, openPhone, protectWallet, pickDate } from "./phone";
+import { backUpNow, fromMore, leaveAndReturn, openPhone, protectWallet, pickDate } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): wallets the phone's
 // lock protects (`unlock=device`, made before the app PIN, still open as they did), passphrase
@@ -26,9 +29,22 @@ async function controllableVisibility(page: Page) {
 }
 const setHidden = (page: Page, hidden: boolean) => page.evaluate((h) => (window as unknown as { __setHidden: (h: boolean) => void }).__setHidden(h), hidden);
 
+/** Locks, then leaves the app and comes back: the lock screen asks by itself (lock-waits.spec.ts
+ * has Lock wallet alone, which waits for a tap). */
 async function lock(page: Page) {
   await fromMore(page, "lock");
   await page.getByTestId("lock-screen").waitFor();
+  await leaveAndReturn(page);
+}
+
+async function refuseSecureHardware(page: Page, command: "unlock_with_device" | "unlock_with_biometrics" | "enroll_biometric_unlock") {
+  await page.evaluate((commandToRefuse) => {
+    const ipc = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = (command, args, options) => command === commandToRefuse
+      ? Promise.reject({ code: "app.device_unlock_unsupported", message: "No secure hardware", data: null })
+      : invoke(command, args, options);
+  }, command);
 }
 
 test.describe.configure({ timeout: 120_000 });
@@ -62,6 +78,17 @@ test("a cancelled prompt leaves the wallet locked, says nothing and is not asked
   await answerOk(page);
   await unlock.tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+});
+
+test("when secure hardware is unavailable, a device-lock wallet explains recovery in the chosen language", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=device&lang=es");
+  await refuseSecureHardware(page, "unlock_with_device");
+  await lock(page);
+  await expect(page.getByTestId("lock-error")).toHaveText(
+    "Este teléfono no puede desbloquear esta billetera ahora mismo. Restáurala con tu frase de recuperación.",
+  );
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+  expect(await lockState(page)).toBe("locked");
 });
 
 test("a timed-out prompt's line goes after a few seconds and nothing moves", async ({ page }) => {
@@ -180,6 +207,36 @@ test("biometric unlock of a passphrase wallet: asked by itself; its own Use pass
   await answerOk(page);
   await page.getByTestId("lock-biometric").tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a passphrase wallet can still unlock when secure hardware is unavailable", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=biometric&lang=en");
+  await refuseSecureHardware(page, "unlock_with_biometrics");
+  await lock(page);
+  const field = page.getByTestId("lock-field");
+  await expect(field).toBeVisible();
+  await expect(page.getByTestId("lock-error")).toHaveText("");
+  await field.fill(FIXTURE_PASSPHRASE);
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  expect(await lockState(page)).toBe("unlocked");
+});
+
+test("a PIN wallet stays usable after biometric enrollment finds secure hardware unavailable", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&lang=en");
+  await fromMore(page, "settings-security");
+  await refuseSecureHardware(page, "enroll_biometric_unlock");
+  const toggle = page.getByTestId("settings-biometric-unlock");
+  await toggle.tap();
+  await enterPin(page, "settings-biometric-passphrase-pin", FIXTURE_PIN_DIGITS);
+  await expect(page.getByTestId("settings-biometric-passphrase-pin-status")).toHaveText("Biometric unlock didn't change. Try again.");
+  expect(await lockState(page)).toBe("unlocked");
+  await page.getByTestId("settings-biometric-sheet").getByRole("button", { name: "Close", exact: true }).tap();
+  await expect(toggle).not.toBeChecked();
+  await lock(page);
+  await enterPin(page, "lock-pin", FIXTURE_PIN_DIGITS);
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  expect(await lockState(page)).toBe("unlocked");
 });
 
 test("Android's passphrase field waits for a tap too: no phone raises a keyboard unasked", async ({ page }) => {
@@ -324,6 +381,66 @@ test("a phone's Backups offers no file import until its shell picks files, and t
   await page.getByTestId("settings-import-file").tap();
   await expect(page.getByTestId("settings-import-browse")).toBeVisible();
   await expect(page.getByTestId("settings-import-path")).toHaveCount(0);
+  // Choosing a file through the picker authorizes inspecting and importing it on phone.
+  await page.evaluate(() => (window.__dwFixture!.world.tools.files.open = { name: "dash-core-dumpwallet.txt", data: "" }));
+  await page.getByTestId("settings-import-browse").tap();
+  await expect(page.getByTestId("settings-import-browse")).toHaveText("dash-core-dumpwallet.txt");
+  await page.getByTestId("settings-import-inspect").tap();
+  await expect(page.getByTestId("settings-import-kind")).toContainText("dumpwallet");
+  await page.getByTestId("settings-import-run").tap();
+  await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
+});
+
+test("phone Forgot PIN -> restore a backup file refuses unchosen paths and succeeds via the picker", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&filePicker=1");
+  await lock(page);
+  await page.getByTestId("lock-forgot").tap();
+  await page.getByTestId("forgot-passphrase").waitFor();
+  await page.locator('[data-testid="forgot-wallet"], [data-testid="forgot-accept"], [data-testid="forgot-phrase-input"]').first().waitFor();
+  if (await page.getByTestId("forgot-wallet").count()) await page.getByTestId("forgot-wallet").first().tap();
+  if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
+  await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
+  await page.getByTestId("forgot-continue").tap();
+  await enterPin(page, "forgot-pin", "246810");
+  await enterPin(page, "forgot-pin", "246810");
+  await page.getByTestId("forgot-done").waitFor({ timeout: 15_000 });
+  await page.getByTestId("forgot-close").tap();
+  await expect(page.getByTestId("forgot-passphrase")).toHaveCount(0);
+
+  // Seed a backup of a second wallet; calling inspect/restore before picking must be refused.
+  const refusedCode = await page.evaluate(
+    async ([path, pass, wid, phrase]) => {
+      const s = window.__dwFixture!.world.settings;
+      s.files[path] = {
+        info: { kind: "dwBackup", network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" }, walletCount: 1, createdAt: 1_760_000_000, formatVersion: 1 },
+        passphrase: pass,
+        wallets: [{ walletId: wid, name: "Savings", phrase }],
+        automatic: false,
+      };
+      const ipc = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+      try {
+        await ipc.invoke("inspect_wallet_file", { path });
+        return "unexpected-ok";
+      } catch (e) {
+        return (e as { code?: string })?.code ?? "unknown";
+      }
+    },
+    [FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE, SECOND_WALLET_ID, SECOND_PHRASE],
+  );
+  expect(refusedCode).toBe("invalid_argument");
+
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-import-file").tap();
+  await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_RESTORE_BACKUP);
+  await page.getByTestId("settings-import-browse").tap();
+  await expect(page.getByTestId("settings-import-browse")).toHaveText("Main and Savings.dwbackup");
+  await page.getByTestId("settings-import-inspect").tap();
+  await expect(page.getByTestId("settings-import-kind")).toContainText("backup of 1 wallet");
+  await page.getByTestId("settings-import-passphrase").fill(FIXTURE_RESTORE_BACKUP_PASSPHRASE);
+  await page.getByTestId("settings-import-run").tap();
+  await expect(page.getByTestId("settings-import-done-0")).toContainText("restored");
+  const ids = await page.evaluate(() => window.__dwFixture!.world.wallets.map((w) => w.summary.walletId));
+  expect(ids).toContain(SECOND_WALLET_ID);
 });
 
 // A build without app PINs (the app until its PIN commands land: `pin=unsupported`) keeps the
@@ -476,3 +593,18 @@ async function protectWalletAndVerify(page: Page) {
     await page.getByTestId("verify-chip").filter({ hasText: new RegExp(`^${words[n - 1].trim()}$`) }).first().tap();
   }
 }
+
+test("a typed passphrase the engine refuses as device-protected turns the lock screen to the phone's prompt, counting nothing", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase&prompt=cancel");
+  await lock(page);
+  const field = page.getByTestId("lock-field");
+  await expect(field).toBeVisible();
+  // The wallet became device-protected after the screen read its status.
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.protected = true));
+  await field.tap();
+  await field.fill("anything");
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("lock-device")).toBeVisible({ timeout: 15_000 });
+  await expect(field).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.world.lock.failedAttempts)).toBe(0);
+});

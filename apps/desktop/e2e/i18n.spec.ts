@@ -153,7 +153,8 @@ for (const mode of ["list", "table"] as const) {
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "activity" }));
     if (mode === "table") await page.getByTestId("tx-mode-table").click();
-    const debit = mode === "list" ? page.locator(".tx-row-amount .amount-number", { hasText: /^-/ }).first() : page.locator("td.num", { hasText: /^-/ }).first();
+    // A debit draws the real minus (U+2212), not a hyphen.
+    const debit = mode === "list" ? page.locator(".tx-row-amount .amount-number", { hasText: /^\u2212/ }).first() : page.locator("td.num", { hasText: /^\u2212/ }).first();
     await expect(debit).toBeVisible();
     // The drawn order, not the DOM's: the sign's box is left of the first digit's.
     const [sign, digit] = await debit.evaluate(firstTwo);

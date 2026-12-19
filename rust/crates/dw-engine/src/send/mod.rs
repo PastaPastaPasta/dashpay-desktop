@@ -211,9 +211,11 @@ pub enum SendFailure {
     /// `send.cancelled`).
     #[error("cancelled before anything was sent")]
     Cancelled,
-    /// Not sent, but its saved copy could not be removed: its coins stay
-    /// reserved until a restart lists it pending, to be abandoned.
-    #[error("not sent; its coins stay reserved until a restart")]
+    /// The saved copy could not be removed. A payment already holds its
+    /// coins. A rejected PSBT only holds them from the next start.
+    #[error(
+        "not sent. After restart, abandon the pending transaction in Activity to release its coins."
+    )]
     HeldUntilRestart,
     /// A stored payment's record could not be read, or the sent marks could
     /// not. Its coins stay set aside until DashPay Desktop is opened again (#1221).
@@ -429,6 +431,12 @@ pub(crate) enum SpendOwner {
     Mixing(u64),
     /// A claim from a fork store whose repair failed. Held until close.
     LegacyRepair,
+    /// A payment a hardware wallet signed, by its unsigned txid
+    /// ([`dw_psbt::unsigned_txid`]): held from the signature until the
+    /// wallet sees the coin spent (this payment broadcast, here or
+    /// elsewhere, or a rival) or the session closes. Signing or
+    /// broadcasting the same payment again is not held back by it.
+    Device(dashcore::Txid),
 }
 
 static NEXT_MIXING_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -460,13 +468,80 @@ impl SpendOwner {
 pub(crate) struct PendingSpends {
     inner: Mutex<WalletClaims>,
     generation: AtomicU64,
+    /// Per wallet, the dropped payments whose release still runs
+    /// ([`ReleaseClaim::running`]), and the signal that one ended.
+    releasing: Mutex<HashMap<WalletId, usize>>,
+    released: tokio::sync::Notify,
+    /// Tests: the coin reads that found a release running.
+    #[cfg(test)]
+    pub(crate) release_waits: AtomicU64,
+    /// Tests: how long a coin read waits for them, instead of
+    /// [`RELEASE_WAIT`].
+    #[cfg(test)]
+    pub(crate) release_wait: Mutex<Option<std::time::Duration>>,
 }
+
+/// How long a coin read waits for the releases of the wallet's dropped
+/// payments ([`PendingSpends::releases_settled`]): one task hop and a
+/// key-wallet write normally; past it the coins read as still held. Under a
+/// network switch's drain (2 s), and not waited while a switch pauses the
+/// gate ([`NetworkSession::coin_snapshot`]): a release waits for a paused
+/// gate, and the read it holds up must not make the switch refuse as busy.
+const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 type WalletClaims = HashMap<WalletId, HashMap<OutPoint, HashMap<SpendOwner, u64>>>;
 
 impl PendingSpends {
     fn map(&self) -> std::sync::MutexGuard<'_, WalletClaims> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn releasing(&self) -> std::sync::MutexGuard<'_, HashMap<WalletId, usize>> {
+        self.releasing.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn release_started(&self, wallet: WalletId) {
+        *self.releasing().entry(wallet).or_default() += 1;
+    }
+
+    fn release_ended(&self, wallet: &WalletId) {
+        {
+            let mut releasing = self.releasing();
+            if let Some(n) = releasing.get_mut(wallet) {
+                *n -= 1;
+                if *n == 0 {
+                    releasing.remove(wallet);
+                }
+            }
+        }
+        self.released.notify_waiters();
+    }
+
+    /// Waits up to [`RELEASE_WAIT`] for the releases of `wallet`'s dropped
+    /// payments that still run (#2329): a dropped payment keeps its coins
+    /// claimed until key-wallet abandons its signed copy on a spawned task,
+    /// so a read in between saw a funded wallet's coins held, and Max or a
+    /// payment prepared right after read a balance of 0.
+    pub(crate) async fn releases_settled(&self, wallet: &WalletId) {
+        #[cfg(test)]
+        let bound =
+            (*self.release_wait.lock().unwrap_or_else(|p| p.into_inner())).unwrap_or(RELEASE_WAIT);
+        #[cfg(not(test))]
+        let bound = RELEASE_WAIT;
+        let settled = async {
+            loop {
+                let notified = self.released.notified();
+                let mut notified = std::pin::pin!(notified);
+                notified.as_mut().enable();
+                if !self.releasing().contains_key(wallet) {
+                    return;
+                }
+                #[cfg(test)]
+                self.release_waits.fetch_add(1, Ordering::SeqCst);
+                notified.await;
+            }
+        };
+        let _ = tokio::time::timeout(bound, settled).await;
     }
 
     /// The coins any owner holds.
@@ -477,10 +552,11 @@ impl PendingSpends {
             .unwrap_or_default()
     }
 
-    /// The coins any owner holds, and the subset held only by CoinJoin mixing sessions.
+    /// The coins any owner but `exempt` holds, and the subset held only by CoinJoin mixing sessions.
     pub(crate) fn snapshot_by_kind(
         &self,
         wallet: &WalletId,
+        exempt: Option<SpendOwner>,
     ) -> (HashSet<OutPoint>, HashSet<OutPoint>) {
         let map = self.map();
         let Some(claims) = map.get(wallet) else {
@@ -489,6 +565,9 @@ impl PendingSpends {
         let mut all = HashSet::with_capacity(claims.len());
         let mut mixing_only = HashSet::new();
         for (o, owners) in claims {
+            if owners.keys().all(|w| Some(*w) == exempt) {
+                continue;
+            }
             all.insert(*o);
             if !owners.is_empty() && owners.keys().all(|w| matches!(w, SpendOwner::Mixing(_))) {
                 mixing_only.insert(*o);
@@ -506,6 +585,29 @@ impl PendingSpends {
                 claims
                     .iter()
                     .filter(|(_, owners)| owners.keys().any(|o| *o != owner))
+                    .map(|(o, _)| *o)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The coins a hardware wallet's payment other than `owner` holds
+    /// ([`SpendOwner::Device`]).
+    pub(crate) fn held_by_other_devices(
+        &self,
+        wallet: &WalletId,
+        owner: SpendOwner,
+    ) -> HashSet<OutPoint> {
+        self.map()
+            .get(wallet)
+            .map(|claims| {
+                claims
+                    .iter()
+                    .filter(|(_, owners)| {
+                        owners
+                            .keys()
+                            .any(|o| *o != owner && matches!(o, SpendOwner::Device(_)))
+                    })
                     .map(|(o, _)| *o)
                     .collect()
             })
@@ -775,6 +877,7 @@ pub struct TxDraft {
     /// Binds the drafts's `PreparedTx`s to it.
     id: u64,
     state: Mutex<DraftState>,
+    psbt_payment: Mutex<Option<psbt::DraftPayment>>,
     /// Coins coin control may spend although a tracked asset lock reserves
     /// them: only Repair's self-spend sets any (E0-04 §6.5,
     /// [`crate::coins::WalletCoin::self_spend_selectable`]).
@@ -857,7 +960,21 @@ struct Resolved {
     address_book: bool,
 }
 
+type RecipientRecord = (String, Option<String>, Option<String>);
+
+struct MetadataPolicy {
+    address_book: bool,
+    coinjoin_send: bool,
+}
+
 impl Resolved {
+    fn recipient_records(&self) -> Vec<RecipientRecord> {
+        self.recipients
+            .iter()
+            .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
+            .collect()
+    }
+
     fn check_invoice(
         &self,
         invoice: Option<&(String, u64, tokio::time::Instant)>,
@@ -1052,6 +1169,7 @@ impl NetworkSession {
             session: Arc::clone(self),
             wallet_id,
             id: NEXT_DRAFT_ID.fetch_add(1, Ordering::Relaxed),
+            psbt_payment: Mutex::new(None),
             state: Mutex::new(DraftState {
                 recipients: Vec::new(),
                 source: CoinSource::Any,
@@ -2099,9 +2217,7 @@ impl TxDraft {
                 .sign_coinjoin_payment(wallet_id, &r.plan.inputs, outputs, &signer)
                 .await?;
             check_swap_deposit_outputs(&tx, &vault_script, vault_value, &op_return, &vin0_script)?;
-            let records = (r.recipients.iter())
-                .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
-                .collect();
+            let records = r.recipient_records();
             Some((tx, change_script, records))
         } else if r.no_change {
             let outputs: Vec<TxOut> = r
@@ -2119,9 +2235,7 @@ impl TxDraft {
             let tx = session
                 .sign_coinjoin_payment(wallet_id, &r.plan.inputs, outputs, &signer)
                 .await?;
-            let records = (r.recipients.iter())
-                .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
-                .collect();
+            let records = r.recipient_records();
             Some((tx, r.plan.inputs[0].address.script_pubkey(), records))
         } else if r.pooled {
             let mut outputs: Vec<TxOut> = (r.recipients.iter().zip(&r.plan.amounts))
@@ -2259,11 +2373,7 @@ impl TxDraft {
             wallet_id,
             draft_id: self.id,
             summary,
-            records: r
-                .recipients
-                .iter()
-                .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
-                .collect(),
+            records: r.recipient_records(),
             owner,
             generation,
             signed: Mutex::new(Some(Arc::new(signed))),
@@ -3164,7 +3274,7 @@ pub struct PreparedTx {
     draft_id: u64,
     summary: PreparedSummary,
     /// (address, label, message) per recipient, written at broadcast.
-    records: Vec<(String, Option<String>, Option<String>)>,
+    records: Vec<RecipientRecord>,
     /// Its claim on its inputs in the engine's reservations: released by
     /// this owner only, never by outpoint (DEC-179).
     owner: SpendOwner,
@@ -3279,6 +3389,7 @@ impl PreparedTx {
             wallet_id: self.wallet_id,
             owner: self.owner,
             generation: self.generation,
+            running: false,
         }
     }
 
@@ -3301,11 +3412,13 @@ impl Drop for PreparedTx {
         if *self.phase() != Phase::Pending {
             return;
         }
-        let claim = self.release_claim();
+        let mut claim = self.release_claim();
         self.refund_unadmitted();
         let Some(signed) = self.signed().take() else {
             return;
         };
+        self.session.spends.release_started(self.wallet_id);
+        claim.running = true;
         let session = Arc::clone(&self.session);
         self.session.rt.spawn(async move {
             if let Ok(_op) = session.enter().await {
@@ -3320,6 +3433,9 @@ struct ReleaseClaim {
     wallet_id: WalletId,
     owner: SpendOwner,
     generation: u64,
+    /// A dropped payment's release ([`PendingSpends::releases_settled`]):
+    /// counted as running until the claim is gone.
+    running: bool,
 }
 
 impl ReleaseClaim {
@@ -3351,6 +3467,9 @@ impl Drop for ReleaseClaim {
             .release_instance(&self.wallet_id, self.owner, self.generation)
         {
             self.session.hub.pump.mark_balances(self.wallet_id);
+        }
+        if self.running {
+            self.session.spends.release_ended(&self.wallet_id);
         }
     }
 }
@@ -3512,8 +3631,26 @@ impl NetworkSession {
         wallet_id: WalletId,
         prepared: &PreparedTx,
     ) -> Result<(), EngineError> {
-        let messages: Vec<&str> = prepared
-            .records
+        self.save_send_metadata(
+            wallet_id,
+            prepared.summary.txid.clone(),
+            &prepared.records,
+            MetadataPolicy {
+                address_book: prepared.contact.is_none() && prepared.address_book,
+                coinjoin_send: prepared.coinjoin_send,
+            },
+        )
+        .await
+    }
+
+    async fn save_send_metadata(
+        &self,
+        wallet_id: WalletId,
+        txid: String,
+        records: &[RecipientRecord],
+        policy: MetadataPolicy,
+    ) -> Result<(), EngineError> {
+        let messages: Vec<&str> = records
             .iter()
             .filter_map(|(_, _, m)| m.as_deref())
             .collect();
@@ -3521,10 +3658,7 @@ impl NetworkSession {
         // A contact payment's address changes with every payment: the
         // contacts list names its payee, the address book does not (D10).
         // Nor does it name a one-time address such as a swap deposit.
-        let records = match prepared.contact {
-            None if prepared.address_book => &prepared.records[..],
-            _ => &[][..],
-        };
+        let records = if policy.address_book { records } else { &[] };
         // After the hand-off: a wallet closed meanwhile keeps the payment
         // sent and skips what only it would show.
         let skipped = || {
@@ -3536,37 +3670,59 @@ impl NetworkSession {
         };
         #[cfg(test)]
         crate::coins::pause_at(&self.hub.pause_metadata).await;
+        let parsed_addrs: Vec<Option<Address>> = records
+            .iter()
+            .map(|(a, _, _)| Address::from_str(a).ok().map(|a| a.assume_checked()))
+            .collect();
         let owned: Vec<bool> = {
             let Ok(state) = crate::wallet_read::info_of(&wallet).await else {
                 return skipped();
             };
-            records
+            parsed_addrs
                 .iter()
-                .map(|(a, _, _)| {
-                    Address::from_str(a)
-                        .ok()
-                        .map(|a| a.assume_checked())
-                        .is_some_and(|a| crate::coins::wallet_funds_address(&state.core_wallet, &a))
+                .map(|a| {
+                    a.as_ref()
+                        .is_some_and(|a| crate::coins::wallet_funds_address(&state.core_wallet, a))
                 })
                 .collect()
         };
-        let entries: Vec<(String, Option<String>, bool)> = records
+        // Sending directly to another open wallet rotates its receive address on every payment,
+        // so an unlabelled send to one of our own wallets adds no blank address-book entry.
+        let other_wallet_owned: Vec<bool> = if let Ok(manager) = self.manager() {
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            parsed_addrs
+                .iter()
+                .map(|addr| {
+                    addr.as_ref().is_some_and(|a| {
+                        wm.list_wallets().iter().any(|other_id| {
+                            **other_id != wallet_id.0
+                                && wm.get_wallet_info(other_id).is_some_and(|info| {
+                                    crate::coins::wallet_funds_address(&info.core_wallet, a)
+                                })
+                        })
+                    })
+                })
+                .collect()
+        } else {
+            vec![false; records.len()]
+        };
+        let entries: Vec<(String, Option<String>, bool, bool)> = records
             .iter()
             .zip(owned)
-            .map(|((a, l, _), mine)| (a.clone(), l.clone(), mine))
+            .zip(other_wallet_owned)
+            .map(|(((a, l, _), mine), other)| (a.clone(), l.clone(), mine, other))
             .collect();
-        let txid = prepared.summary.txid.clone();
-        let coinjoin_send = prepared.coinjoin_send;
         let id = wallet_id.to_string();
         self.appdb_op(move |db| {
             let now = now_secs();
-            if coinjoin_send {
+            if policy.coinjoin_send {
                 db.set_setting(&id, &format!("{COINJOIN_SEND_PREFIX}{txid}"), Some("1"))?;
             }
             if let Some(m) = &message {
                 db.set_tx_message(&id, &txid, Some(m), now)?;
             }
-            for (address, label, mine) in &entries {
+            for (address, label, mine, other_wallet) in &entries {
                 // The address's current label, whether or not it is listed.
                 let current = db
                     .label(&id, dw_appdb::LabelKind::Address, address)?
@@ -3578,6 +3734,9 @@ impl NetworkSession {
                         }
                     }
                     None => {
+                        if *other_wallet && label.is_none() && current.is_none() {
+                            continue;
+                        }
                         let purpose = if *mine {
                             dw_appdb::BookPurpose::Receive
                         } else {

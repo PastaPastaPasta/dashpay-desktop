@@ -1515,7 +1515,6 @@ fn a_finish_without_platform_holds_platform_funds_until_platform_is_checked() {
                 "22".repeat(32),
                 WithdrawalReview::Owner {
                     address: String::new(),
-                    confirmed_not_p2sh: false,
                 },
                 WithdrawAmount::Credits { credits: 100_000 },
                 None,
@@ -1945,7 +1944,6 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
         "22".repeat(32),
         WithdrawalReview::Owner {
             address: String::new(),
-            confirmed_not_p2sh: false,
         },
         amount(),
         None,
@@ -2160,6 +2158,44 @@ fn watch_only_xpub() -> key_wallet::bip32::ExtendedPubKey {
     ExtendedPubKey::from_priv(&master.derive_priv(&path).unwrap())
 }
 
+#[test]
+fn trezor_pairing_upgrades_a_matching_xpub_in_place_and_survives_restart() {
+    let (_dir, engine) = engine_without_network();
+    let open = || {
+        engine
+            .block_on(engine.open_network(crate::DashNetwork::Testnet, super::offline()))
+            .unwrap()
+    };
+    let session = open();
+    engine
+        .block_on(session.vault_op(|vault| vault.create(None)))
+        .unwrap();
+    let mut key = watch_only_xpub();
+    key.network = dashcore::Network::Testnet;
+    let id = engine
+        .block_on(session.import_watch_only(key.to_string(), Default::default()))
+        .unwrap();
+    assert!(!session.wallet_info(&id).unwrap().trezor);
+    *session.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
+    assert_eq!(
+        engine
+            .block_on(session.import_trezor_account(key.to_string()))
+            .unwrap(),
+        id
+    );
+    drop(session);
+    assert!(
+        engine
+            .block_on(engine.close_network(crate::DashNetwork::Testnet))
+            .unwrap()
+    );
+    let session = open();
+    let info = session.wallet_info(&id).unwrap();
+    assert!(session.wallet_load_states().unwrap()[0].trezor);
+    assert!(info.trezor && info.watch_only && !info.has_mnemonic);
+    assert_eq!(session.wallet_infos().unwrap().len(), 1);
+}
+
 fn trezor_recovery() -> (
     tempfile::TempDir,
     Engine,
@@ -2229,6 +2265,7 @@ fn trezor_recovery_requires_the_paired_key_and_builds_holds_before_clearing() {
     let id = import(key.to_string()).unwrap();
     expired(import(key.to_string()));
     assert!(session.wallet_info(&id).unwrap().watch_only);
+    assert!(session.wallet_info(&id).unwrap().trezor);
     assert_eq!(session.wallet_info(&id).unwrap().name, "Wallet 1");
     assert!(mark_present(&session));
     assert!(session.refuse_while_restored().is_err());

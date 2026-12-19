@@ -49,7 +49,7 @@ const STATES: Record<string, { scenario: string; extra?: string; ready: (page: P
 
 for (const theme of FUNCTIONAL_THEMES) {
   for (const [state, { scenario, extra, ready }] of Object.entries(STATES)) {
-    test(`IOS-068 / IOS-069 My Profile ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
+    test(`IOS-068 / IOS-069 My profile ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
       const errors = await openProfile(page, scenario, theme, extra);
       await ready(page);
       await fontsReady(page);
@@ -61,7 +61,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     });
   }
 
-  test(`My Profile DashPay balance tooltip ${theme}: opens on hover and focus, dismisses on Escape`, async ({ page }) => {
+  test(`My profile DashPay balance tooltip ${theme}: opens on hover and focus, dismisses on Escape`, async ({ page }) => {
     const errors = await openProfile(page, "dashpay-registered", theme);
     await expect(credits(page)).toContainText("DashPay balance");
     const trigger = page.getByTestId("profile-credits-tip-trigger");
@@ -329,6 +329,22 @@ test("C8 / D7: discreet mode masks the credit figure and the estimate", async ({
   await expect(page.getByTestId("profile-credits-estimate")).not.toContainText("1,961");
 });
 
+test("a custom amount is checked again against the source picked after it was typed", async ({ page }) => {
+  await openProfile(page, "dashpay-registered");
+  await page.getByTestId("profile-top-up").click();
+  await page.getByTestId("topup-other").click();
+  await page.getByTestId("topup-other-field").fill("1");
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+  await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
+  // Platform holds 0.40: the same 1 is more than it has.
+  await page.getByTestId("topup-source-platform").click();
+  await expect(page.getByTestId("topup-amount-problem")).toHaveText(/^Not enough here: .+ available\.$/);
+  await expect(page.getByTestId("topup-next")).toBeDisabled();
+  await page.getByTestId("topup-source-core").click();
+  await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+});
+
 test("IOS-069 D5: a custom amount below the floor is refused before Continue; a preset tops up and the balance moves", async ({ page }) => {
   await openProfile(page, "dashpay-registered");
   await page.getByTestId("profile-top-up").click();
@@ -346,12 +362,21 @@ test("IOS-069 D5: a custom amount below the floor is refused before Continue; a 
   await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
   await page.getByTestId("topup-next").click();
   await expect(page.getByTestId("topup-quote")).toContainText("Top-up fee");
-  await expect(sheet(page)).toContainText("This amount is taken from your balance.");
+  await expect(page.getByTestId("topup-from")).toHaveText("FromDash");
+  await expect(page.getByTestId("topup-adds")).toHaveText(/^Adds about .+: ≈ .+ contact requests · .+ profile updates$/);
   await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("topup-sheet")).toHaveCount(0);
   await expect(page.getByTestId("profile-credits-figure")).toHaveText(/^1\.94/);
+});
+
+test("a pending top-up's Finish on a PIN wallet: its PIN step names that transfer", async ({ page }) => {
+  const errors = await openProfile(page, "dashpay-top-up-pending", "light", "&device=ios&unlock=pin-nobio");
+  await page.getByTestId("profile-pending-finish").click();
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("grant-sheet-summary")).toContainText(/^Finish this transfer of 0\.05 tDASH/);
+  expect(errors).toEqual([]);
 });
 
 test("IOS-069 D15: a pending top-up holds Top up; Finish applies it", async ({ page }) => {
@@ -379,9 +404,9 @@ test("D16: a stuck top-up funding routes to Tools ▸ Repair, which resolves it"
   const row = page.getByTestId("repair-stuck-topup/0-1/funding");
   await expect(row).toContainText("A top-up of @alice's DashPay balance");
   await page.getByTestId("repair-resolve-topup/0-1/funding").click();
-  await expect(page.getByTestId("repair-confirm")).toContainText("It settles the top-up's payment");
+  await expect(page.getByTestId("repair-confirm")).toContainText("Send coins to yourself to settle this top-up’s payment?");
   await authorize(page, page.getByTestId("repair-confirm-ok"));
-  await expect(page.getByTestId("repair-outcome")).toContainText("You can top up again once it confirms.");
+  await expect(page.getByTestId("repair-outcome")).toHaveText(/^Coins were sent to yourself .*You can top up again once it confirms\.$/);
   await expect(row).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
   await expect(page.getByTestId("profile-top-up")).toBeEnabled();
@@ -466,13 +491,13 @@ test("R6: a failed contest read keeps the card and Try again reads it", async ({
   await expect(page.getByTestId("profile-tally")).toContainText("Votes for you12");
 });
 
-test("D21: the contested menu item opens My Profile", async ({ page }) => {
+test("D21: the contested menu item opens My profile", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-contest-pending", "light"));
   await openProfileFromHeader(page);
   await expect(page.getByTestId("page-profile")).toBeVisible();
 });
 
-test("S19 / D8: Home's low-credit card buys credits: My Profile with the top-up sheet open", async ({ page }) => {
+test("S19 / D8: Home's low-credit card buys credits: My profile with the top-up sheet open", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-credits-low", "light"));
   const card = page.getByTestId("dashpay-card");
   await expect(card).toHaveAttribute("data-state", "lowCredits");
@@ -481,9 +506,9 @@ test("S19 / D8: Home's low-credit card buys credits: My Profile with the top-up 
   await expect(sheet(page)).toHaveAttribute("data-step", "amount");
 });
 
-test("D20: Settings ▸ General's DashPay card opens My Profile, or Join without an identity", async ({ page }) => {
+test("D20: Settings ▸ General's DashPay card opens My profile, or Join without an identity", async ({ page }) => {
   for (const [scenario, label, route] of [
-    ["dashpay-registered", "My Profile", "profile"],
+    ["dashpay-registered", "My profile", "profile"],
     ["dashpay-no-identity", "Join DashPay", "joinDashPay"],
   ] as const) {
     await page.goto(fixtureUrl(scenario, "light"));
@@ -496,7 +521,7 @@ test("D20: Settings ▸ General's DashPay card opens My Profile, or Join without
   }
 });
 
-test("D2: My Profile without an identity is DP1-08's card with its action", async ({ page }) => {
+test("D2: My profile without an identity is DP1-08's card with its action", async ({ page }) => {
   await openProfile(page, "dashpay-no-identity");
   await expect(page.getByTestId("profile-body")).toContainText("You have no DashPay profile yet");
   await page.getByTestId("dashpay-card-action").click();

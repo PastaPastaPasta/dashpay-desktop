@@ -3,6 +3,7 @@
 // WebGL shows no box at all (`mapSupported`, asked before the first paint).
 
 import { lazy, Suspense, useEffect, useState } from "react";
+import type { Bounds } from "../../../api/generated/types";
 import type { GeoPoint } from "../../../app/device";
 import { useAppearance } from "../../../app/theme";
 import { useT } from "../../../i18n";
@@ -52,7 +53,25 @@ export function mapSupported(): boolean {
   return webgl;
 }
 
-export function MapBox({ points, center, selected, onSelect, testId }: { points: readonly MapPoint[]; center: GeoPoint; selected: string | null; onSelect: (id: string) => void; testId: string }) {
+export function MapBox({
+  points,
+  center,
+  selected,
+  onSelect,
+  bounds = null,
+  onBoundsChange,
+  resetKey,
+  testId,
+}: {
+  points: readonly MapPoint[];
+  center: GeoPoint;
+  selected: string | null;
+  onSelect: (id: string) => void;
+  bounds?: Bounds | null;
+  onBoundsChange?: (bounds: Bounds) => void;
+  resetKey?: string | number;
+  testId: string;
+}) {
   const t = useT();
   const dark = useAppearance() === "dark";
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
@@ -73,6 +92,9 @@ export function MapBox({ points, center, selected, onSelect, testId }: { points:
             center={center}
             selected={selected}
             onSelect={onSelect}
+            bounds={bounds}
+            onBoundsChange={onBoundsChange}
+            resetKey={resetKey}
             dark={dark}
             label={t("explore.map.label")}
             groupLabel={(count) => t("explore.map.group", { count })}

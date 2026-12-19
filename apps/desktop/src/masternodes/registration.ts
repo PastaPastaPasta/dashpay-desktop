@@ -3,8 +3,10 @@
 
 import { isAppError, type Backend } from "../api/backend";
 import type { AppError } from "../api/generated/commands";
-import type { CollateralCoin, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, NetworkKind, ProTxKeys } from "../api/generated/types";
+import type { CollateralCoin, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, NetworkKind, ProTxKeys, UiSettings } from "../api/generated/types";
+import { ui } from "../app/ui";
 import { t } from "../i18n";
+import { isExperimentalEnabled } from "../settings/experimental";
 import { DUP_NODE, DUP_SERVICE, PAYEE_REUSE } from "./protxReasons";
 
 const P = "masternodes.register";
@@ -14,10 +16,13 @@ export type Step = (typeof STEPS)[number] | "prove" | "done";
 
 export type Runner = "hosted" | "self";
 
-/** A registration may be prepared and sent on testnet, regtest and devnet. Mainnet stays off until
- * a registration's locked coins can always come back (D14). Still loading: off. */
-export const registrationSends = (network: { kind: string } | null | undefined): boolean =>
-  network != null && network.kind !== "mainnet";
+/** A registration may be prepared and sent on testnet, regtest and devnet by default, or wherever
+ * Settings overrides `protxSending`. Still loading: off. */
+export const registrationSends = (
+  network: { kind: string; dirName?: string } | null | undefined,
+  prefs: Pick<UiSettings, "experimentalOverrides"> = ui.get().prefs,
+): boolean =>
+  network != null && isExperimentalEnabled(prefs, { kind: network.kind as NetworkKind, dirName: network.dirName }, "protxSending");
 
 /** The calls a held wizard may make: they read, and lock no coin. */
 export const HELD_CALLS = ["mnRegistrationKeys", "mnPreviewRegistration"] as const;

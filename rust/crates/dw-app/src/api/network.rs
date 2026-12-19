@@ -36,6 +36,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ("NetworkSession::avatars_dir", "internal: avatars cross as bytes"),
     ("NetworkSession::is_open", "internal: the binding drops a session it closes"),
     ("NetworkSession::platform_context_ready", "internal: `warnings` reports it (`platformContextUnavailable`), with the engine's notice"),
+    ("NetworkSession::feature_enabled", "internal: commands check active experimental feature overrides on the open session"),
 ];
 
 /// How to reach a network. Every field may be left out of the JSON; the
@@ -316,7 +317,6 @@ commands! {
     #[facade(
         "Engine::open_network",
         "Engine::close_network",
-        "Engine::clear_gift_card_sessions",
         "NetworkSession::upgrade_notice"
     )]
     fn open_network(
@@ -350,7 +350,6 @@ commands! {
     ///
     /// [`Engine::close_network_unless_busy`]: dw_engine::Engine::close_network_unless_busy
     #[facade(
-        "Engine::clear_gift_card_sessions",
         "Engine::close_network_unless_busy",
         "NetworkSession::leases",
         "NetworkSession::mixing_busy"
@@ -382,7 +381,6 @@ commands! {
                 s
             }
             active => {
-                let previous = active.as_ref().map(|s| s.network().clone());
                 if let Some(s) = active {
                     let old = s.network().clone();
                     drop(s);
@@ -418,17 +416,7 @@ commands! {
                     }
                     state.walletconnect.on_network_closed().await;
                 }
-                let opened = async {
-                    let session = open_window_network(&state, &target, SessionSettings::default(), true).await?;
-                    if let Some(old) = previous.as_ref()
-                        && let Err(error) = engine.clear_gift_card_sessions(old).await
-                    {
-                        engine.close_network(target.clone()).await?;
-                        return Err(AppError::from(error));
-                    }
-                    Ok(session)
-                }.await;
-                match opened {
+                match open_window_network(&state, &target, SessionSettings::default(), true).await {
                     Ok(s) => {
                         *slot = Some(Arc::clone(&s));
                         s
@@ -734,6 +722,13 @@ fn restore_network(state: &AppState, network: Option<String>) -> Result<DashNetw
     })
 }
 
+fn apply_session_settings(state: &AppState, s: &Arc<NetworkSession>) {
+    let ui = crate::settings::read(&state.data_root);
+    s.set_retain_block_filters(ui.retain_block_filters);
+    s.set_experimental_overrides(ui.engine_experimental_overrides(s.network()));
+    crate::shell::sleep::require_beats(s);
+}
+
 /// Opens `network`: as the window's ([`open_window_network`]) when it is
 /// the window's network, otherwise with `settings` over the launch flags
 /// and SPV not started.
@@ -750,8 +745,7 @@ async fn open_any_network(
     let s = (engines.wait().await?)
         .open_network(network.clone(), settings.over(&state.launch))
         .await?;
-    s.set_retain_block_filters(crate::settings::read(&state.data_root).retain_block_filters);
-    crate::shell::sleep::require_beats(&s);
+    apply_session_settings(state, &s);
     Ok(s)
 }
 
@@ -779,17 +773,12 @@ pub(crate) async fn open_network_for(
     let session = match &*slot {
         Some(s) if *s.network() == network => Arc::clone(s),
         active => {
-            let previous = active.as_ref().map(|s| s.network().clone());
-            if let Some(old) = &previous {
-                close_active(state, &mut slot, engine.close_network(old.clone()).await)?;
+            if let Some(old) = active {
+                let old = old.network().clone();
+                close_active(state, &mut slot, engine.close_network(old).await)?;
             }
             let s = open_any_network(state, &network, settings).await?;
-            if let Some(old) = &previous
-                && let Err(error) = engine.clear_gift_card_sessions(old).await
-            {
-                engine.close_network(network.clone()).await?;
-                return Err(AppError::from(error));
-            }
+            crate::api::vault::forget_stale_set_aside(state, &s).await;
             *slot = Some(Arc::clone(&s));
             s
         }
@@ -845,8 +834,7 @@ async fn open_window_network(
         .await?
         .open_network(network.clone(), settings.over(&state.launch))
         .await?;
-    s.set_retain_block_filters(crate::settings::read(&state.data_root).retain_block_filters);
-    crate::shell::sleep::require_beats(&s);
+    apply_session_settings(state, &s);
     if chosen {
         start_window_spv(state, &s, network).await;
     }

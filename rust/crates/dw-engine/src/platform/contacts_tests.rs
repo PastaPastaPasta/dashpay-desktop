@@ -1500,12 +1500,33 @@ fn usernames_land_in_the_background_and_signal_contacts() {
             .collect()
     };
 
+    let marks = &f.s.hub.pump.platform_marks;
+    *guard(marks) = Some(Vec::new());
+    let contacts = PlatformChange::Contacts { identity: b58(ME) };
+    let contact_marks = || {
+        guard(marks)
+            .as_ref()
+            .unwrap()
+            .iter()
+            .filter(|(wallet, changes)| *wallet == f.wallet && changes.contains(&contacts))
+            .count()
+    };
+    let wait_for_reads = || {
+        wait_for("the contact name reads", Duration::from_secs(10), || {
+            f.s.platform.contacts.idle()
+        });
+    };
+
     assert_eq!(f.contacts_signals(), 0);
     let first = f.page();
     assert_eq!(
         usernames(&first),
         BTreeMap::from([(b58(BOB), None), (b58(CAROL), None)])
     );
+    wait_for_reads();
+    assert!(f.s.platform.contacts.names.failed(&id(CAROL)));
+    // The chosen names and Bob's name each mark Contacts. The pump may deliver them together.
+    assert_eq!(contact_marks(), 2);
     wait_for("a Contacts signal", Duration::from_secs(10), || {
         f.contacts_signals() > 0
     });
@@ -1513,15 +1534,13 @@ fn usernames_land_in_the_background_and_signal_contacts() {
         usernames(&f.page()),
         BTreeMap::from([(b58(BOB), Some("bob".to_owned())), (b58(CAROL), None)])
     );
+
+    // The second page read should neither fetch nor mark either name again.
+    wait_for_reads();
     let mut asked = guard(&fake.asked).clone();
     asked.sort();
     assert_eq!(asked, [id(BOB), id(CAROL)]);
-
-    // Bob's is fresh and Carol's failed a moment ago: nothing to ask.
-    f.page();
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(guard(&fake.asked).len(), 2);
-    assert_eq!(f.contacts_signals(), 1);
+    assert_eq!(contact_marks(), 2);
 }
 
 /// Session close cancels a name fetch in flight: it never answers or lands,
@@ -1541,18 +1560,30 @@ fn closing_the_session_cancels_name_fetches() {
     wait_for("the fetch", Duration::from_secs(10), || {
         !guard(&fake.asked).is_empty()
     });
+    wait_for("the chosen names", Duration::from_secs(10), || {
+        f.contacts_signals() > 0
+    });
     let names = f.s.platform.contacts.names.clone();
     assert!(names.in_flight(&id(BOB)));
+    // The chosen names have already signalled. Record only new marks during close.
+    let marks = &f.s.hub.pump.platform_marks;
+    *guard(marks) = Some(Vec::new());
 
     (f.engine)
         .block_on(f.engine.close_network(DashNetwork::Regtest))
         .unwrap();
     (fake.hold.as_ref().unwrap()).add_permits(1);
-    std::thread::sleep(Duration::from_millis(200));
     assert_eq!(fake.answered.load(Ordering::SeqCst), 0);
     assert!(!names.in_flight(&id(BOB)));
     assert_eq!(names.label(&id(BOB)), None);
-    assert_eq!(f.contacts_signals(), 0);
+    let contacts = PlatformChange::Contacts { identity: b58(ME) };
+    assert!(
+        guard(marks)
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|(wallet, changes)| *wallet != f.wallet || !changes.contains(&contacts))
+    );
 }
 
 /// The library keeps no contact usernames, so each one a read shows is

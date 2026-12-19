@@ -1221,7 +1221,8 @@ test.describe("Shielded", () => {
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
     await expect(page.locator('[data-txid^="shielded:withdrawal:"] .tx-row-title')).toHaveText("Unshield");
-    await expect(page.locator('[data-txid^="shielded:withdrawal:"]')).toContainText("Shielded");
+    // An own move carries no pool chip: "Unshield" says where the money went.
+    await expect(page.locator('[data-txid^="shielded:withdrawal:"] .chip', { hasText: /Shielded|Platform/ })).toHaveCount(0);
   });
 
   test("Move to Dash wallet says when the pool is too small", async ({ page }) => {

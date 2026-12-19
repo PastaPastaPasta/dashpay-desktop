@@ -1,8 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { authorize, trackPageErrors } from "../helpers";
 import { IDENTITY } from "../../src/fixture/dashpay";
+import { WORK_IDENTITY } from "../../src/fixture/identities";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { expectInViewport, fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // DashPay on a phone: a contact and Add contact as pages of their own over the list, requests
 // answered from their row, Join DashPay's pitch, wizard and progress, the identity card and the
@@ -29,7 +30,7 @@ test("a contact opens as a page over the list; back, and the system's back, retu
   await noOverflow(page);
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
   await expect(page.locator(".pushed-pane")).toBeVisible();
-  // The page names the person once, in its header; the top bar keeps only back.
+  // The page names the person once, in its header; the top bar keeps back and the page's ⋯.
   await expect(page.getByTestId("compact-title")).toHaveText("");
   await expect(page.locator("#contact-detail-name")).toHaveText("Bob Builder");
   await expect(page.getByTestId("contact-pay")).toBeVisible();
@@ -37,7 +38,7 @@ test("a contact opens as a page over the list; back, and the system's back, retu
   await noOverflow(page);
   await page.getByTestId("compact-back").tap();
   await expect(page.locator(".pushed-pane")).toHaveCount(0);
-  await expect(page.getByTestId("compact-bell")).toBeVisible();
+  await expect(page.getByTestId("compact-profile")).toBeVisible();
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
   await expect(page.locator(".pushed-pane")).toBeVisible();
   await page.goBack();
@@ -59,7 +60,7 @@ test("Add contact is a page: the search field, then Scan and My QR side by side;
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");
   await page.getByTestId("contacts-add").tap();
-  await expect(page.getByTestId("compact-title")).toHaveText("Add a New Contact");
+  await expect(page.getByTestId("compact-title")).toHaveText("Add a new contact");
   await expect(page.getByTestId("add-contact-close")).toBeHidden();
   await expect(page.getByTestId("add-contact-tabs")).toHaveCount(0);
   const field = page.getByTestId("add-contact-search").locator("input");
@@ -159,11 +160,11 @@ for (const [w, h] of [[390, 844], [360, 780], [375, 667]] as const)
     const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
     const title = await box('[data-testid="page-header"]');
     const intro = await box('[data-testid="join-intro"]');
-    const about = await box('[data-testid="join-faq"]');
+    const links = await box(".join-links");
     const actions = await box(".join-actions.action-bar");
     const above = intro.y - (title.y + title.height);
-    const below = actions.y - (about.y + about.height);
-    // About DashPay is above the pinned actions, and the space is shared, not one band under it.
+    const below = actions.y - (links.y + links.height);
+    // About DashPay and Advanced are above the pinned actions, and the space is shared, not one band under them.
     expect(below).toBeGreaterThanOrEqual(0);
     expect(Math.abs(above - below)).toBeLessThan(48);
     await noOverflow(page);
@@ -233,19 +234,75 @@ test("a registration under way shows its steps again after leaving and coming ba
   await expect(page.getByTestId("registration-stepper").locator('[aria-current="step"]')).toBeVisible();
 });
 
-test("My Profile is one identity block (the code, Share, a quiet Edit) and one list of rows", async ({ page }) => {
+test("My profile is one identity block (the code, Share, a quiet Edit) and one list of rows", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await fromMore(page, "profile");
   await expect(page.getByTestId("profile-header").getByTestId("add-contact-qr")).toBeVisible();
-  await expect(page.getByTestId("profile-rows").locator(":scope > .fold-row")).toHaveCount(6);
-  for (const id of ["profile-edit", "my-code-copy", "profile-usernames-row", "profile-balance-row", "profile-connect-app", "profile-tips", "profile-tokens-row", "profile-details-more"]) {
+  await expect(page.getByTestId("profile-rows").locator(":scope > .fold-row")).toHaveCount(5);
+  for (const id of ["profile-edit", "my-code-copy", "profile-usernames-row", "profile-balance-row", "profile-tips", "profile-tokens-row", "profile-details-more"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.height, id).toBeGreaterThanOrEqual(44);
   }
   await noOverflow(page);
 });
 
-test("a phone with the OS share sheet: Share is the primary and Copy the small icon beside it, on My Profile and My QR", async ({ page }) => {
+test("the Usernames sheet transfers a username in a sheet over it, and the name leaves the list", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-identities");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-usernames-row").tap();
+  const names = page.getByTestId("profile-usernames-row-sheet").getByTestId("profile-name-row");
+  await expect(names).toHaveCount(2);
+  await noOverflow(page);
+  await names.filter({ hasText: "@aliceatwork" }).getByTestId("profile-transfer-name").tap();
+  const sheet = page.getByTestId("marketplace-transfer-sheet");
+  await expectInViewport(page, sheet, "sheet");
+  await page.getByTestId("marketplace-transfer-recipient").fill("@marta");
+  await page.getByTestId("marketplace-transfer-next").tap();
+  await expect(sheet).toContainText("Give aliceatwork to @marta?");
+  await expectInViewport(page, sheet, "sheet");
+  await noOverflow(page);
+  await authorize(page, page.getByTestId("marketplace-transfer-confirm"));
+  await expect(sheet).toHaveCount(0);
+  await expect(names).toHaveText([/@alicework/]);
+  expect(errors).toEqual([]);
+});
+
+test("an identity's detail keeps a long username's buttons on the screen", async ({ page }) => {
+  const long = "averylongusernamewithoutanyplacetobreakit0123456789abcdefghijkm";
+  await openPhone(page, "dashpay-identities", "light", "&textScale=1.3");
+  await page.evaluate(([identity, name]) => {
+    const f = window.__dwFixture!;
+    const work = f.world.dashpay.identities.find((i) => i.identity === identity)!;
+    work.names = [work.names[0], name];
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "identities" } });
+  }, [WORK_IDENTITY, long]);
+  await fromMore(page, "settings-advanced");
+  await page.locator(`[data-testid=identity-row][data-identity="${WORK_IDENTITY}"]`).getByTestId("identity-keys").tap();
+  const detail = page.getByTestId("identity-detail");
+  await expect(detail.getByTestId("identity-name")).toHaveCount(2);
+  await expect(detail.getByTestId("identity-name").last()).toContainText(long);
+  await settle(page);
+  const width = page.viewportSize()!.width;
+  for (const button of await detail.getByTestId("identity-name").getByRole("button").all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.x, await button.textContent() ?? "").toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, await button.textContent() ?? "").toBeLessThanOrEqual(width);
+    // Its words on one line: a button squeezed beside the name breaks them letter by letter.
+    const lines = await button.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+    });
+    expect(lines, await button.textContent() ?? "").toBe(1);
+  }
+  // The buttons go under a name they would squeeze into a column of single letters.
+  const row = detail.getByTestId("identity-name").last();
+  expect((await row.locator("bdi").boundingBox())!.width).toBeGreaterThan((await row.boundingBox())!.width / 2);
+  expect((await horizontalOverflow(page)).filter((line) => line.includes("sheet"))).toEqual([]);
+});
+
+test("a phone with the OS share sheet: Share is the primary and Copy the small icon beside it, on My profile and My QR", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { __shared: unknown[] };
     w.__shared = [];

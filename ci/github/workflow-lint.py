@@ -20,7 +20,9 @@
    hands secrets to a reusable workflow (`secrets:`, `inherit` included); such a job
    uses no action but checkout and the artifact actions, and runs no build or package tool (cargo, rustup, pnpm, npm,
    node, gradle, tauri, xcodebuild, make, pip, apt-get, brew, …); and only the `publish` job may grant a write
-   permission.
+   permission. The one exception is `preempt`, which may grant `actions: write` and no other write, to cancel scheduled
+   builds a release tag's run would wait behind; it is in no environment and, like a job in one, uses no action but
+   checkout and the artifact actions and runs no build or package tool.
 
 The files are parsed as YAML (PyYAML, part of the hosted Ubuntu runner's Python), so flow style, quoting
 and anchors read as GitHub reads them. Exits 1 and prints every break.
@@ -42,8 +44,12 @@ RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
-CCACHE_ASSIGNMENT = re.compile(r"\b(?:CC|CXX)\s*=", re.I)
-CCACHE_WORD = re.compile(r"\bccache\b", re.I)
+COMPILER = r"(?:CC|CXX|CMAKE_C(?:XX)?_COMPILER_LAUNCHER)"
+CCACHE_ASSIGNMENT = re.compile(
+    rf"(?:\b|-D\s*){COMPILER}(?::\w+)?\s*\+?=\s*"
+    r"(?:[^\s;&|]*/ccache\b|ccache\b|\$\([^)]*\bccache\b|\$\{[^}]*\bccache\b|`[^`]*\bccache\b)",
+    re.I,
+)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 SECRETS = re.compile(r"\bsecrets\s*(?:\.|\[|\))")
 KEY_JOB_ACTIONS = ("actions/checkout", "actions/download-artifact", "actions/upload-artifact")
@@ -97,33 +103,10 @@ def uses_sites(doc):
 
 
 def has_ccache_command(script: str) -> bool:
-    """Find compiler-cache assignments while ignoring ordinary quoted text."""
-    script = script.replace("\\\n", " ")
-    for line in script.splitlines():
-        for match in CCACHE_ASSIGNMENT.finditer(line):
-            before = line[:match.start()]
-            quote = None
-            escaped = False
-            for char in before:
-                if escaped:
-                    escaped = False
-                elif char == "\\":
-                    escaped = True
-                elif quote and char == quote:
-                    quote = None
-                elif not quote and char in "'\"":
-                    quote = char
-            tail = line[match.end():]
-            if not CCACHE_WORD.search(tail.split(";", 1)[0].split("|", 1)[0].split("&", 1)[0]):
-                continue
-            # Check the assignment value after optional shell quotes. This catches
-            # assignments nested inside `sh -c` and `bash -c` strings while ignoring
-            # diagnostic text whose value is another compiler.
-            value = tail.lstrip("\"'").split(None, 1)[0]
-            if not value.lower().startswith("ccache"):
-                continue
-            return True
-    return False
+    """Match the compiler word or its expansion, leaving later diagnostic prose alone."""
+    # Shell quotes and escapes can split a single word, including the compiler name.
+    joined = script.replace("\\\n", "").replace("$'", "'")
+    return CCACHE_ASSIGNMENT.search(joined.translate(str.maketrans("", "", "'\"\\"))) is not None
 
 
 def env_nodes(doc):
@@ -238,7 +221,7 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
         elif action == "astral-sh/setup-uv":
             uv_cache = str(with_.get("enable-cache", "true")).strip().lower()
             if uv_cache != "false":
-                errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
+                errors.append(f"{rel}: {where}: setup-uv auto depends on the action and event. Release builds require an explicit `enable-cache: false`")
         elif action in CACHE_ACTIONS:
             if not (composite and guarded(str(site.get("if") or ""))):
                 errors.append(f"{rel}: {where}: an Actions cache ({ref}) in a release build"
@@ -268,7 +251,7 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             key_s = str(key)
             if COMPILER_CACHE.search(key_s):
                 errors.append(f"{rel}: env {key_s}: a compiler cache in a release build")
-            elif key_s.upper() in ("CC", "CXX") and re.search(r"\bccache\b", str(val or ""), re.I):
+            elif re.fullmatch(COMPILER, key_s, re.I) and re.search(r"\bccache\b", str(val or ""), re.I):
                 errors.append(f"{rel}: env {key_s}: ccache in a release build")
     for where, script in run_scripts(doc):
         if COMPILER_CACHE.search(script) or has_ccache_command(script):
@@ -291,14 +274,22 @@ def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
             return perms.strip() == "write-all"
         return isinstance(perms, dict) and any(str(v).strip() == "write" for v in perms.values())
 
+    def writes_only_actions(perms) -> bool:
+        return isinstance(perms, dict) and [k for k, v in perms.items() if str(v).strip() == "write"] == ["actions"]
+
     if writes(doc.get("permissions")):
         errors.append(f"{rel}: permissions: the workflow grants a write permission; only the publish job may")
     for name, job in (doc.get("jobs") or {}).items():
         if not isinstance(job, dict):
             continue
-        if writes(job.get("permissions")) and name != "publish":
-            errors.append(f"{rel}: jobs.{name}: grants a write permission; only the publish job may")
+        perms = job.get("permissions")
+        if writes(perms) and name != "publish" and not (name == "preempt" and writes_only_actions(perms)):
+            errors.append(f"{rel}: jobs.{name}: grants a write permission; only the publish job may "
+                          "(and preempt only actions: write)")
         keyed = "environment" in job
+        restricted = keyed or name == "preempt"
+        if name == "preempt" and keyed:
+            errors.append(f"{rel}: jobs.preempt: holds actions: write, so it runs in no environment")
         if "secrets" in job:  # a reusable-workflow call: `secrets: inherit` or a mapping hands the callee secrets
             errors.append(f"{rel}: jobs.{name}.secrets: hands secrets to a reusable workflow; only a step's env in a "
                           "job in an environment may name one")
@@ -312,14 +303,72 @@ def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
             for key, val in step.items():
                 if SECRETS.search(yaml.safe_dump(val)) and (key != "env" or not keyed):
                     errors.append(f"{where}: names a secret " + ("outside its env" if keyed else "in a job outside the release-signing environment"))
-            if not keyed:
+            if not restricted:
                 continue
             if "uses" in step:
                 action = str(step["uses"]).split("@", 1)[0].rstrip("/").lower()
                 if action not in KEY_JOB_ACTIONS:
-                    errors.append(f"{where}: {step['uses']}: a job in an environment uses only checkout and the artifact actions")
+                    errors.append(f"{where}: {step['uses']}: a job in an environment, or preempt, uses only checkout and "
+                                  "the artifact actions")
             if "run" in step and BUILD_TOOLS.search(str(step["run"]).replace("\\\n", " ")):
-                errors.append(f"{where}: a job in an environment builds nothing: {BUILD_TOOLS.search(str(step['run'])).group(0).strip()}")
+                errors.append(f"{where}: a job in an environment, or preempt, builds nothing: "
+                              f"{BUILD_TOOLS.search(str(step['run'])).group(0).strip()}")
+    return errors
+
+
+def release_publish_gate_breaks(rel: pathlib.PurePath, doc) -> list[str]:
+    """In release.yml, script-tests-macos must gate publish whenever both jobs are defined."""
+    errors = []
+    if not isinstance(doc, dict):
+        return errors
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        return errors
+    publish = jobs.get("publish")
+    if not isinstance(publish, dict) or "script-tests-macos" not in jobs:
+        return errors
+    needs = publish.get("needs")
+    if isinstance(needs, str):
+        needs_list = [needs]
+    elif isinstance(needs, list):
+        needs_list = [str(n) for n in needs]
+    else:
+        needs_list = []
+    if "script-tests-macos" not in needs_list:
+        errors.append(f"{rel}: jobs.publish.needs: must include script-tests-macos")
+    cond = str(publish.get("if") or "")
+    if not re.search(r"\bneeds\.script-tests-macos\.result\s*==\s*'success'", cond):
+        errors.append(
+            f"{rel}: jobs.publish.if: must require needs.script-tests-macos.result == 'success'"
+        )
+    return errors
+
+
+def nightly_release_check_breaks(root: pathlib.Path, rel: pathlib.PurePath, doc) -> list[str]:
+    """In nightly.yml, release-check must run invite_create_gate (--ignored) when that test exists."""
+    errors = []
+    if not isinstance(doc, dict):
+        return errors
+    if not (root / "rust/bin/dwcli/tests/invite_create_gate.rs").is_file():
+        return errors
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        return errors
+    rc = jobs.get("release-check")
+    if not isinstance(rc, dict):
+        return errors
+    runs = [
+        str(step["run"])
+        for step in (rc.get("steps") or [])
+        if isinstance(step, dict) and "run" in step
+    ]
+    if not any(
+        re.search(r"(?:^|\s)--test\s+invite_create_gate\b", r) and re.search(r"(?:^|\s)--ignored\b", r)
+        for r in runs
+    ):
+        errors.append(
+            f"{rel}: jobs.release-check: must run dwcli's invite_create_gate release check (--ignored)"
+        )
     return errors
 
 
@@ -361,6 +410,7 @@ def lint(root: pathlib.Path) -> list[str]:
         errors += release_breaks(root, path, docs[path])
         if path.name == "release.yml" and path.parent.name == "workflows":
             errors += key_job_breaks(path.relative_to(root), docs[path])
+            errors += release_publish_gate_breaks(path.relative_to(root), docs[path])
         for where, ref, site in uses_sites(docs[path]):
             ref = str(ref).strip()
             if ref.startswith("./"):
@@ -372,6 +422,9 @@ def lint(root: pathlib.Path) -> list[str]:
                     errors.append(f"{path.relative_to(root)}: {where}: {ref} has Actions cache steps: "
                                   "call it with `cache: 'false'`")
                 todo.append(target)
+    nightly = github / "workflows" / "nightly.yml"
+    if nightly in docs:
+        errors += nightly_release_check_breaks(root, nightly.relative_to(root), docs[nightly])
     return errors
 
 

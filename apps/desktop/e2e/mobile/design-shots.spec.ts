@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fixtureUrl, type Theme } from "../helpers";
 import { backUpNow, fromMore, openShortcutEditor, protectWallet, settle, tab } from "./phone";
 
@@ -136,9 +136,10 @@ const SHOTS: Shot[] = [
     name: "24-toast",
     scenario: "fiat",
     instant: true,
+    // Copying the address says so on its line (D-17): a payment arriving is the toast here.
     go: async (p) => {
-      await p.getByTestId("shortcut-receive").tap();
-      await p.getByTestId("receive-copy-address").tap();
+      await p.getByTestId("hero").waitFor();
+      await p.evaluate(() => window.__dwFixture!.receivePayment(150_000_000));
       await p.getByTestId("toast").first().waitFor();
     },
   },
@@ -209,7 +210,7 @@ const SHOTS: Shot[] = [
     name: "38-spend-buy",
     scenario: "funded",
     extra: "&network=mainnet",
-    go: async (p) => void (await fromMore(p, "explore"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)),
+    go: async (p) => void (await fromMore(p, "explore-spend"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)),
   },
   { name: "39-home-shielded-sync", scenario: "shielded-scanning", go: home },
   {
@@ -231,7 +232,7 @@ const SHOTS: Shot[] = [
     },
   },
   { name: "42-home-pending", scenario: "home-pending-shield", go: home },
-  { name: "43-home-attention", scenario: "home-pending-failed", go: async (p) => void (await home(p), await p.getByTestId("transfer-attention").waitFor()) },
+  { name: "43-home-attention", scenario: "home-pending-failed", go: async (p) => void (await home(p), await p.getByTestId("pending-failed").waitFor()) },
   { name: "44-home-mixing", scenario: "coinjoin-resume", extra: "&coinjoin=on", go: home },
   { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-pin-keys").waitFor()) },
 ];

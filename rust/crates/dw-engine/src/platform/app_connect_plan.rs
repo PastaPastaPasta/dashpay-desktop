@@ -483,31 +483,6 @@ pub(crate) fn groups_digest(groups: &BTreeMap<Identifier, Option<GroupFacts>>) -
     Some(h.finalize().into())
 }
 
-const MAX_TOKEN_NAME_CHARS: usize = 64;
-
-/// Rejects empty, overly long, control, or bidi-override strings from untrusted
-/// on-chain token conventions before displaying them inside a funds warning.
-fn clean_token_name(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > MAX_TOKEN_NAME_CHARS {
-        return None;
-    }
-    if trimmed.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{061C}'
-                    | '\u{200E}'
-                    | '\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
-            )
-    }) {
-        return None;
-    }
-    Some(trimmed.to_owned())
-}
-
 fn token_display_from_config(cfg: &TokenConfiguration) -> TokenDisplayFacts {
     let conventions = cfg.conventions();
     let localizations = conventions.localizations();
@@ -515,8 +490,8 @@ fn token_display_from_config(cfg: &TokenConfiguration) -> TokenDisplayFacts {
         .get("en")
         .or_else(|| localizations.values().next());
     TokenDisplayFacts {
-        singular: loc.and_then(|l| clean_token_name(l.singular_form())),
-        plural: loc.and_then(|l| clean_token_name(l.plural_form())),
+        singular: loc.and_then(|l| dw_uri::text::clean_untrusted_text(l.singular_form())),
+        plural: loc.and_then(|l| dw_uri::text::clean_untrusted_text(l.plural_form())),
         decimals: conventions.decimals(),
     }
 }

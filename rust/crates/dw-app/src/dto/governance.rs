@@ -778,6 +778,7 @@ pub struct ContestedNames {
     pub contests: Vec<ContestedName>,
     pub voters: Vec<NameVoter>,
     pub votes_allowed: u32,
+    pub next_cursor: Option<String>,
 }
 
 impl From<engine::ContestedNames> for ContestedNames {
@@ -786,11 +787,13 @@ impl From<engine::ContestedNames> for ContestedNames {
             contests,
             voters,
             votes_allowed,
+            next_cursor,
         } = n;
         ContestedNames {
             contests: contests.into_iter().map(Into::into).collect(),
             voters: voters.into_iter().map(Into::into).collect(),
             votes_allowed,
+            next_cursor,
         }
     }
 }

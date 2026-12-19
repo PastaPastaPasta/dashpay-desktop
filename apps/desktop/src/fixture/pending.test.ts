@@ -166,20 +166,22 @@ describe("fixture pending commands", () => {
   });
 
   it("quotes a send with its fee source and what it keeps, Max with the fee from the amount, and refuses what the engine refuses", async () => {
-    // The largest address (30,000,000,000) gives 1,000,000,000 and keeps 29,000,000,000, all of which the fee may take.
+    // The largest address (30,000,000,000) gives 1,000,000,000 and pays the fee; the grant covers the transfer's
+    // fee bound for one input (71,500,000), not the 29,000,000,000 it keeps.
     expect(await backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "1000000000" }, null)).toMatchObject({
-      credits: "30000000000",
+      credits: "1071500000",
       amountCredits: "1000000000",
       feeCredits: "6500000",
-      feeSourceCredits: "29000000000",
+      feeSourceCredits: "71500000",
       feeSource: fixture.world.pending.platform!.addresses.reduce((a, b) => (BigInt(b.credits) > BigInt(a.credits) ? b : a)).address,
       feeFromAmount: false,
       to: PLATFORM_PAYEE,
-      grant: { maxDuffs: 0, maxCredits: "30000000000" },
+      grant: { maxDuffs: 0, maxCredits: "1071500000" },
       retryOf: null,
     });
-    // More than the largest address holds: the fee source is the next address that keeps enough.
-    expect(await backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "32000000000" }, null)).toMatchObject({ credits: "40000000000", feeSourceCredits: "8000000000" });
+    // More than the largest address holds: the fee source is the next address that keeps enough, and the grant
+    // covers the fee bound for two inputs (103,000,000).
+    expect(await backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "32000000000" }, null)).toMatchObject({ credits: "32103000000", feeSourceCredits: "103000000" });
     expect(await backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "all" }, null)).toMatchObject({ credits: "40000000000", amountCredits: "40000000000", feeSourceCredits: null, feeSource: null, feeFromAmount: true, retryOf: null });
     const reason = (to: string) => backend.platformSendQuote(W, to, { kind: "all" }, null).catch((e: { code: string; data: { reason: string } }) => `${e.code} ${e.data.reason}`);
     expect(await reason("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf")).toBe("credits.recipient_invalid core");
@@ -299,7 +301,7 @@ describe("fixture pending commands", () => {
     const other = "tdash1sq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
     for (const attempt of [backend.platformSendQuote(W, other, credits("1000000000"), null), backend.platformSendQuote(W, PLATFORM_PAYEE, credits("2000000000"), null), backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "all" }, null)])
       await expect(attempt).rejects.toMatchObject({ code: "credits.move_pending", data: { kind: "artifact", artifact: outcome.id } });
-    expect(await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("1000000000"), null)).toMatchObject({ retryOf: outcome.id, credits: "30000000000", amountCredits: "1000000000" });
+    expect(await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("1000000000"), null)).toMatchObject({ retryOf: outcome.id, credits: "1071500000", amountCredits: "1000000000" });
   });
 
   it("refuses a new send whose hold appeared after its quote", async () => {

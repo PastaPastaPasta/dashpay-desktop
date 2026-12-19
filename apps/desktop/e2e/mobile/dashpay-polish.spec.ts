@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { authorize, trackPageErrors } from "../helpers";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { deliverConnect, quoted } from "../connect";
@@ -18,9 +18,9 @@ async function toFee(page: Page, label: string) {
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").tap();
   const decline = page.getByTestId("instant-offer-decline");
-  await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
+  await expect(decline.or(page.getByTestId("registration-cost-details"))).toBeVisible();
   if (await decline.isVisible()) await decline.tap();
-  await expect(page.getByTestId("registration-fee")).toBeVisible();
+  await expect(page.getByTestId("registration-cost-details")).toBeVisible();
 }
 
 test.describe("joining", () => {
@@ -89,7 +89,7 @@ test.describe("joining", () => {
 });
 
 test.describe("profiles", () => {
-  test("My Profile's balance sheet has no hover bubble on a phone", async ({ page }) => {
+  test("My profile's balance sheet has no hover bubble on a phone", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
     await page.getByTestId("profile-balance-row").tap();
@@ -99,7 +99,7 @@ test.describe("profiles", () => {
     await expect(sheet.getByTestId("profile-credits-tooltip")).toBeHidden();
   });
 
-  test("My Profile: no link under the code and no ID; the balance short; Details opens the ID on one line", async ({ page }) => {
+  test("My profile: no link under the code and no ID; the balance short; Details opens the ID on one line", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
     await expect(page.getByTestId("profile-header").getByTestId("add-contact-qr")).toBeVisible();
@@ -125,7 +125,7 @@ test.describe("profiles", () => {
     await expect(sheet.getByTestId("my-code-share").or(sheet.getByTestId("my-code-copy"))).toBeVisible();
   });
 
-  test("Edit Profile: a field's count shows only near its limit", async ({ page }) => {
+  test("Edit profile: a field's count shows only near its limit", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
     await page.getByTestId("profile-edit").tap();
@@ -135,7 +135,7 @@ test.describe("profiles", () => {
     await expect(count).toBeVisible();
   });
 
-  test("Edit Profile with an upload host: the picture's sheet picks a photo with the OS picker", async ({ page }) => {
+  test("Edit profile with an upload host: the picture's sheet picks a photo with the OS picker", async ({ page }) => {
     await openPhone(page, "dashpay-avatar-upload");
     await fromMore(page, "profile");
     await page.getByTestId("profile-edit").tap();
@@ -146,7 +146,7 @@ test.describe("profiles", () => {
   });
 });
 
-test("Edit Profile's zoom is the app's own slider on a phone: no browser range, its track filled to the value", async ({ page }) => {
+test("Edit profile's zoom is the app's own slider on a phone: no browser range, its track filled to the value", async ({ page }) => {
   await openPhone(page, "dashpay-avatar-upload");
   await fromMore(page, "profile");
   await page.getByTestId("profile-edit").tap();
@@ -248,7 +248,7 @@ test.describe("accepting a request", () => {
     });
 
   for (const motion of ["no-preference", "reduce"] as const)
-    test(`the control turns into a ring in its own box, closes into a check, then the row moves to My Contacts (${motion})`, async ({ page }) => {
+    test(`the control turns into a ring in its own box, closes into a check, then the row moves to My contacts (${motion})`, async ({ page }) => {
       await page.emulateMedia({ reducedMotion: motion });
       await openPhone(page, "dashpay-registered");
       await tab(page, "contacts");
@@ -273,7 +273,7 @@ test.describe("accepting a request", () => {
       await expect(page.getByTestId("contacts-group-contacts").getByTestId("contact-row").filter({ hasText: "Grace Hopper" })).toBeVisible();
     });
 
-  test("the last request takes its section with it: Contact Requests shrinks away, it does not vanish at once", async ({ page }) => {
+  test("the last request takes its section with it: Contact requests shrinks away, it does not vanish at once", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");
     const requests = page.getByTestId("contacts-group-requests");
@@ -312,7 +312,7 @@ test.describe("accepting a request", () => {
     await expect(row).toBeVisible();
   });
 
-  test("two accepts in a row both land, and Contact Requests leaves once both have", async ({ page }) => {
+  test("two accepts in a row both land, and Contact requests leaves once both have", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");
     const requests = page.getByTestId("contacts-group-requests");
@@ -341,7 +341,7 @@ const OVERLAYS: { name: string; scenario: string; open: (page: Page) => Promise<
     overlay: `profile-${row}-row-sheet`,
   })),
   { name: "profile details sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-details-more").tap()), overlay: "profile-details-more-sheet" },
-  { name: "connect an app sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-connect-app").tap()), overlay: "connect-app-sheet" },
+  { name: "connect an app sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "settings-advanced"), await p.getByTestId("connected-apps-connect").tap()), overlay: "connect-app-sheet" },
   { name: "edit profile sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-edit").tap()), overlay: "edit-profile-sheet" },
   {
     name: "change picture sheet",

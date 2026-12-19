@@ -118,6 +118,20 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
   const compact = useCompact();
   const [kind, setKind] = useState<"issue" | "feature">("issue");
   const kindId = useId();
+  const kindMenu = (
+    <SelectMenu
+      label={t("settings.about.support.type")}
+      labelledBy={`${kindId}-label`}
+      value={kind}
+      options={[
+        { value: "issue", label: t("settings.about.support.issue") },
+        { value: "feature", label: t("settings.about.support.feature") },
+      ]}
+      onChange={setKind}
+      testId="contact-support-kind"
+      align={compact ? "end" : undefined}
+    />
+  );
   const [copied, setCopied] = useState(false);
   const report = supportReport({
     kind,
@@ -139,20 +153,22 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title={t("settings.about.support.title")} width="small" testId="contact-support" onClose={onClose}>
       <p className="sheet-text">{t("settings.about.support.intro")}</p>
-      <div className="form-field">
-        <span id={`${kindId}-label`}>{t("settings.about.support.type")}</span>
-        <SelectMenu
-          label={t("settings.about.support.type")}
-          labelledBy={`${kindId}-label`}
-          value={kind}
-          options={[
-            { value: "issue", label: t("settings.about.support.issue") },
-            { value: "feature", label: t("settings.about.support.feature") },
-          ]}
-          onChange={setKind}
-          testId="contact-support-kind"
-        />
-      </div>
+      {compact ? (
+        // A phone draws the choice as a row of a group; its menu still drops over the sheet.
+        <div className="ph-group">
+          <div className="ph-item ph-row ph-select-row">
+            <span id={`${kindId}-label`} className="ph-item-title">
+              {t("settings.about.support.type")}
+            </span>
+            {kindMenu}
+          </div>
+        </div>
+      ) : (
+        <div className="form-field">
+          <span id={`${kindId}-label`}>{t("settings.about.support.type")}</span>
+          {kindMenu}
+        </div>
+      )}
       <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
       <div className="sheet-actions">
         {device.info.capabilities.share ? (
@@ -218,11 +234,12 @@ function VersionRow() {
 }
 
 /** A phone's licenses: a page pushed over About, in the app's own type (no nested scroll box). */
-function Licenses({ onBack }: { onBack: () => void }) {
+function Licenses({ open, onBack }: { open: boolean; onBack: () => void }) {
   const t = useT();
-  const pane = usePushedPane<HTMLElement>(true, t("settings.about.license.open"), onBack);
+  const pane = usePushedPane<HTMLElement>(open, t("settings.about.license.open"), onBack);
+  if (!open && !pane.closing) return null;
   return (
-    <section ref={pane.ref} className={`licenses-page${pane.className}`} data-testid="settings-licenses" aria-label={t("settings.about.license.open")}>
+    <section ref={pane.ref} className={`licenses-page${pane.className}`} data-testid="settings-licenses" aria-label={t("settings.about.license.open")} {...pane.props}>
       <div className="licenses-text" data-testid="settings-about-license-text">
         {t("settings.about.license.text")
           .split("\n\n")
@@ -314,11 +331,9 @@ export function AboutTab() {
           </CompactOnly>
         </div>
       </SettingsCard>
-      {licenses && (
-        <CompactOnly>
-          <Licenses onBack={() => setLicenses(false)} />
-        </CompactOnly>
-      )}
+      <CompactOnly>
+        <Licenses open={licenses} onBack={() => setLicenses(false)} />
+      </CompactOnly>
       {/* A phone has these in Help & support. */}
       <RegularOnly>
         <ProjectLinksCard />

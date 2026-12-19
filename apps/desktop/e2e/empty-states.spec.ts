@@ -286,7 +286,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`clearing Activity's filters focuses the search (${theme})`, async ({ page }) => {
     await open(page, "funded", theme);
     await page.getByTestId("sidebar-activity").click();
-    await page.getByTestId("tx-search").locator("input").fill("zzzz-no-such-tx");
+    await fillSearch(page.getByTestId("tx-search").locator("input"), "zzzz-no-such-tx");
     await expect(page.getByTestId("tx-empty")).toContainText("Nothing matches these filters");
     await page.getByTestId("tx-empty-clear").click();
     await expect(page.getByTestId("tx-search").locator("input")).toBeFocused();
@@ -296,6 +296,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`clearing a contact search focuses the search (${theme})`, async ({ page }) => {
     await open(page, "dashpay-registered", theme);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await expect(page.getByTestId("contact-row").first()).toBeVisible();
     await fillSearch(page.getByTestId("contacts-search").locator("input"), "zzz");
     await expect(page.getByTestId("contacts-no-match")).toBeVisible();
     await page.getByTestId("contacts-no-match-clear").click();
@@ -326,7 +327,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`clearing an address-book search focuses the search (${theme})`, async ({ page }) => {
     await open(page, "funded", theme);
     await tools(page, "addressBook");
-    await page.getByTestId("address-book-search").fill("zzzz-no-such");
+    await fillSearch(page.getByTestId("address-book-search"), "zzzz-no-such");
     await expect(page.getByTestId("address-book-none")).toContainText("No entry matches the search");
     await page.getByTestId("address-book-empty-clear").click();
     await expect(page.getByTestId("address-book-search")).toBeFocused();
@@ -429,6 +430,20 @@ for (const theme of FUNCTIONAL_THEMES) {
       f.emit({ kind: "sync", network: f.world.launch.network.dirName, status: f.world.sync });
     });
     await expectUnsettled(page, "Syncing has stopped", "Syncing has stopped");
+    expect(errors).toEqual([]);
+  });
+
+  test(`a failed history read says so in one sentence, on Home and Activity, never what the read answered (${theme})`, async ({ page }) => {
+    const errors = await open(page, "funded", theme, "&fail=history_page:rpc");
+    const failed = page.getByTestId("history-error");
+    await expect(failed).toContainText("Could not load transactions");
+    await expect(failed.locator(".empty-state-message")).toHaveCount(0);
+    await expect(failed).not.toContainText(/rpc|fixture/i);
+    await page.getByTestId("sidebar-activity").click();
+    const tx = page.getByTestId("tx-error");
+    await expect(tx).toContainText("Could not load transactions");
+    await expect(tx.locator(".empty-state-message")).toHaveCount(0);
+    await expect(tx).not.toContainText(/rpc|fixture/i);
     expect(errors).toEqual([]);
   });
 
@@ -721,6 +736,8 @@ for (const theme of FUNCTIONAL_THEMES) {
 test("activity shows no rows before Core history answers, so the first row opens its detail", async ({ page }) => {
   const errors = await open(page, "funded", "light");
   await page.getByTestId("hero").waitFor();
+  // Home has read its own recent history first: the hold is for the next read, and that must be Activity's.
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("history_page"))).toBe(true);
   await page.evaluate(() => void ((window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold("history_page")));
   const asked = await page.evaluate(() => window.__dwFixture!.calls.length);
   await page.getByTestId("sidebar-activity").click();
@@ -781,4 +798,53 @@ test("removing a wallet and restoring the same phrase forgets its cached scan he
 
   await expectUnsettled(page, "The wallet is still starting", "The wallet is still starting");
   expect(errors).toEqual([]);
+});
+
+test("each failed read of the next page of Activity is announced: two failures in a row are two alerts, and a read that answers clears it", async ({ page }) => {
+  const errors = await open(page, "large", "light");
+  await page.getByTestId("sidebar-activity").click();
+  await page.locator('[data-testid="page-activity"] .tx-row').first().waitFor();
+  await page.evaluate(() => {
+    const w = window as unknown as { __alerts?: number };
+    w.__alerts = 0;
+    new MutationObserver((changes) => {
+      for (const c of changes) for (const n of c.addedNodes) if (n instanceof HTMLElement && n.matches('.tx-more-error[role="alert"]')) w.__alerts! += 1;
+    }).observe(document.body, { childList: true, subtree: true });
+    window.__dwFixture!.fail("history_page", "rpc");
+  });
+  const alerts = () => page.evaluate(() => (window as unknown as { __alerts?: number }).__alerts ?? 0);
+  const failed = page.locator(".tx-more-error");
+  await page.locator(".tx-sentinel").scrollIntoViewIfNeeded();
+  await expect(failed).toHaveText(/Could not load more transactions/);
+  await expect.poll(alerts).toBe(1);
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(alerts).toBe(2);
+  await expect(failed).toHaveCount(1);
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", null));
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(page.locator('[data-testid="page-activity"] .tx-row').nth(200)).toBeAttached();
+  expect(errors).toEqual([]);
+});
+
+test("a failed History read is logged on Activity as on Home, and not at all while the balance is hidden", async ({ page }) => {
+  const logged: string[] = [];
+  page.on("console", (m) => m.text().startsWith("history read failed:") && logged.push(m.text()));
+  await open(page, "large", "light");
+  await page.getByTestId("toolbar-discreet").click();
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", "rpc"));
+  await page.getByTestId("sidebar-activity").click();
+  await expect(page.getByTestId("tx-error")).toBeVisible();
+  // The next page fails too: still nothing.
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", null));
+  await page.getByTestId("tx-error").getByRole("button", { name: "Try again" }).click();
+  await page.locator('[data-testid="page-activity"] .tx-row').first().waitFor();
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", "rpc"));
+  await page.locator(".tx-sentinel").scrollIntoViewIfNeeded();
+  await expect(page.locator(".tx-more-error")).toBeVisible();
+  expect(logged).toEqual([]);
+  // Shown again, the balance's failures are logged as before.
+  await page.getByTestId("toolbar-discreet").click();
+  await page.locator(".tx-more-error").getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => logged.length).toBeGreaterThan(0);
 });

@@ -43,13 +43,13 @@ export function useCompact(): boolean {
   return useSyncExternalStore(subscribeLayout, () => layoutClass() === "compact", () => false);
 }
 
-/** The on-screen keyboard's height as `--keyboard-inset` on <html> (0 when closed), from the visual
- * viewport: the compact shell shrinks by it, so a pinned action and the focused field stay above the
- * keyboard on iOS too, whose web view lays out under it. A field that gains focus scrolls into view
- * once the keyboard has opened. The app's own amount keypad (components/AmountInput.tsx) is a
- * keyboard too: its height adds in through `setKeypadInset`, so the shell makes room for it the
- * same way. */
-let systemInset = 0;
+/** Room for a keyboard. The system keyboard is the shell's: on iOS (DevicePlugin.swift pins the web
+ * view to the keyboard's top and says so with `data-keyboard` on <html>) and on Android (the window
+ * resizes) the page ends at the keyboard, so the page itself never subtracts one; a field that has
+ * focus is brought into view inside its own scroller as the window shrinks, and that scroller goes
+ * back where it was when the keyboard leaves. The app's own amount keypad (components/AmountInput.tsx)
+ * covers the page instead: its height is `--keyboard-inset` on <html> through `setKeypadInset`, and
+ * the compact shell shrinks by it. */
 let keypadInset = 0;
 let keypadOwner: object | null = null;
 let applyInset: (() => void) | null = null;
@@ -80,85 +80,266 @@ function raisesKeyboard(target: EventTarget | null): target is HTMLElement {
   return target.isContentEditable;
 }
 
-/** iOS lays its web view out under the keyboard and tells the visual viewport only as the keyboard finishes rising:
- * a field near a sheet's foot stays under it for that time. On iOS the app's shell (not the fixture's pretend phone,
- * unless `?keyboardGuess=1`) makes room for the keyboard's last height, or an estimate, as such a field gains focus;
- * the real height replaces it, and the guess goes if no keyboard comes. */
-const GUESS_MS = 1500;
-function guessesKeyboard(win: Window): boolean {
-  const search = win.location?.search ?? "";
-  return win.document.documentElement.dataset.os === "ios" && (!search.includes("device=") || search.includes("keyboardGuess=1"));
-}
-
 export function installKeyboardInset(win: Window = window) {
-  const viewport = win.visualViewport;
   const root = win.document.documentElement;
   let inset = 0;
-  let lastKeyboard = 0;
-  let guessUntil = 0;
-  let dropGuess: ReturnType<typeof setTimeout> | null = null;
   applyInset = () => {
-    const value = systemInset + keypadInset;
+    const value = keypadInset;
     if (value === inset) return;
     inset = value;
     if (value) root.style.setProperty("--keyboard-inset", `${value}px`);
     else root.style.removeProperty("--keyboard-inset");
     if (value) revealFocus(win.document);
   };
-  if (!viewport) return;
-  const update = () => {
-    // Under 80 px is a browser bar or rounding, not a keyboard.
-    const next = Math.max(0, Math.round(win.innerHeight - viewport.height - viewport.offsetTop));
-    // A pinch zoom shrinks the visual viewport too: only an unzoomed one has a keyboard under it.
-    const real = next > 80 && Math.abs(viewport.scale - 1) < 0.01 && layoutClass() === "compact" ? next : 0;
-    if (real) {
-      lastKeyboard = real;
-      guessUntil = 0;
-    }
-    // While a guess waits for the keyboard, a viewport event before it rises does not drop the guess.
-    if (real || Date.now() >= guessUntil) systemInset = real;
-    applyInset?.();
-  };
-  viewport.addEventListener("resize", update);
-  viewport.addEventListener("scroll", update);
-  // Android's keyboard shrinks the window instead: the focused field comes back into view.
+  // The keyboard shrinks the window (both phones' shells): the focused field comes into view, and
+  // again as it changes height while up (its suggestion bar, a type change) or focus moves to another
+  // field. Back at the height the window has with no keyboard, every scroller around the field goes
+  // back to where it was just before the keyboard came (whoever moved it since: this, or the browser
+  // keeping the field in view), unless the user scrolled by hand meanwhile. Phones only: a desktop
+  // window that gets shorter has no keyboard.
+  const phone = () => root.dataset.os === "ios" || root.dataset.os === "android";
   let height = win.innerHeight;
+  let width = win.innerWidth;
+  /** The window's height with no keyboard, for each width it has had (turned, split). */
+  const full = new Map<number, number>([[width, height]]);
+  // iOS's `data-keyboard` can come before the resize, and the layout it brings may clamp a
+  // scroller: the keyboard is coming, so that is no longer where things go back to. Android marks
+  // nothing, and its inset can go a frame before the resize: a scroller the shorter layout pulled up
+  // to its end keeps the place it had. Every box around the field is kept, a scroller yet or not: a
+  // sheet still filling in when the field took focus overflows only later, and goes back to its top.
+  const remember = (field: Element | null) => {
+    if (keyboardUp || root.hasAttribute("data-keyboard") || !raisesKeyboard(field)) return;
+    const had = saved?.field === field ? new Map(saved.at.map(({ el, top }) => [el, top])) : null;
+    saved = {
+      field,
+      at: boxesAround(field).map((el) => {
+        const was = had?.get(el);
+        const clamped = was !== undefined && el.scrollTop < was && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+        return { el, top: clamped ? was : el.scrollTop };
+      }),
+    };
+  };
   win.addEventListener("resize", () => {
-    const shrank = win.innerHeight < height;
+    if (!phone() || (win.innerHeight === height && win.innerWidth === width)) return;
+    const turned = win.innerWidth !== width;
     height = win.innerHeight;
-    if (shrank) win.requestAnimationFrame(() => revealFocus(win.document));
+    width = win.innerWidth;
+    // No field to type in has focus: no keyboard, whatever the size.
+    const typing = raisesKeyboard(win.document.activeElement);
+    if (turned) {
+      // Turned: what was saved fits another layout; start over in this one.
+      keyboardUp = false;
+      saved = null;
+      restoring = null;
+    }
+    if (!typing || height > (full.get(width) ?? 0)) full.set(width, height);
+    if (!typing || height >= full.get(width)! - 1) {
+      if (!turned) win.requestAnimationFrame(restoreScrollers);
+      else keyboardUp = false;
+    } else {
+      if (!keyboardUp) handScrolled = false;
+      keyboardUp = true;
+      revealSettling(win);
+    }
   });
   win.document.addEventListener("focusin", (event) => {
     plainSearch(event.target);
+    if (!phone()) return;
+    if (!keyboardUp) handScrolled = false;
+    remember(event.target as Element);
     if (inset) win.requestAnimationFrame(() => revealFocus(win.document));
-    // The guess is for the system keyboard: the app's keypad (its own inset) closes as the text field takes focus.
-    if (systemInset === 0 && layoutClass() === "compact" && raisesKeyboard(event.target) && guessesKeyboard(win)) {
-      systemInset = lastKeyboard || (win.innerHeight >= 700 ? 336 : 260);
-      guessUntil = Date.now() + GUESS_MS;
-      applyInset?.();
-      if (dropGuess) clearTimeout(dropGuess);
-      dropGuess = setTimeout(() => {
-        if (guessUntil && Date.now() >= guessUntil) {
-          guessUntil = 0;
-          systemInset = 0;
-          applyInset?.();
-        }
-      }, GUESS_MS);
-    }
+    else if (keyboardUp) revealSettling(win);
   });
-  // Focus that leaves for no text field takes a guess with it (a keyboard that came is measured instead).
+  // Focus left for no field with no keyboard up (none came: a hardware keyboard): nothing to put back.
   win.document.addEventListener("focusout", (event) => {
-    if (!guessUntil || raisesKeyboard(event.relatedTarget)) return;
-    guessUntil = 0;
-    systemInset = 0;
-    applyInset?.();
+    if (!raisesKeyboard(event.relatedTarget) && !keyboardUp) saved = null;
   });
+  // Scrolled with no keyboard up (focusing scrolls the field into view; the user scrolls): that is
+  // where things go back to.
+  // Remembering walks every scroller above the field: on the first scroll of a frame, then once as the
+  // frame ends for any that followed.
+  let scrollFrame = 0;
+  let scrolledSince = false;
+  win.addEventListener(
+    "scroll",
+    () => {
+      if (!phone()) return;
+      if (scrollFrame) return void (scrolledSince = true);
+      remember(win.document.activeElement);
+      scrollFrame = win.requestAnimationFrame(() => {
+        scrollFrame = 0;
+        if (scrolledSince && phone()) remember(win.document.activeElement);
+        scrolledSince = false;
+      });
+    },
+    { capture: true, passive: true },
+  );
+  // A finger that moves (more than a tap's wobble) or a wheel is the user's scroll: nothing is put
+  // back over it, and a putting back under way stops.
+  let touchY = 0;
+  const byHand = () => {
+    if (keyboardUp) handScrolled = true;
+    restoring = null;
+  };
+  win.addEventListener("touchstart", (e) => (touchY = e.touches[0]?.clientY ?? 0), { capture: true, passive: true });
+  win.addEventListener(
+    "touchmove",
+    (e) => {
+      if (Math.abs((e.touches[0]?.clientY ?? touchY) - touchY) > 10) byHand();
+    },
+    { capture: true, passive: true },
+  );
+  win.addEventListener("wheel", byHand, { capture: true, passive: true });
 }
 
+/** Brings the focused field into view on each frame for a moment: the sheet around it lays out
+ * again over a few frames as the keyboard comes (its actions share a row, its foot moves), and a
+ * scroller that does not overflow yet has nothing to move. Stops at a hand scroll. */
+function revealSettling(win: Window) {
+  const until = win.performance.now() + 400;
+  const step = () => {
+    if (!keyboardUp || handScrolled) return;
+    revealFocus(win.document);
+    if (win.performance.now() < until) win.requestAnimationFrame(step);
+  };
+  win.requestAnimationFrame(step);
+}
+
+/** Whether the system keyboard is up (the window shrank with a field to type in focused). */
+let keyboardUp = false;
+
+/** The focused field, and its scrollers and where they were last with no keyboard up. */
+let saved: { field: Element; at: { el: Element; top: number }[] } | null = null;
+let handScrolled = false;
+/** The scrollers being put back, while it lasts. */
+let restoring: { el: Element; top: number }[] | null = null;
+
+function boxesAround(el: Element): Element[] {
+  const out: Element[] = [];
+  for (let p = el.parentElement; p; p = p.parentElement) out.push(p);
+  return out;
+}
+
+function scrollersOf(el: Element): Element[] {
+  return boxesAround(el).filter((p) => p.scrollHeight > p.clientHeight);
+}
+
+/** The keyboard went: the scrollers go back where they were, unless the user scrolled meanwhile or
+ * the field is gone (a form that sent, a page left). The layout settles over a few frames (iOS's
+ * `data-keyboard` goes apart from the resize, and the pinned actions stack again), and a scroller too
+ * short for its old place yet clamps it: each is set again on every frame for 0.4 s. */
+function restoreScrollers() {
+  const back = keyboardUp && saved && !handScrolled && saved.field.isConnected ? saved.at.filter(({ el }) => el.isConnected) : [];
+  keyboardUp = false;
+  if (!back.length || typeof window === "undefined") return;
+  restoring = back;
+  const until = performance.now() + 400;
+  const apply = () => {
+    if (restoring !== back) return;
+    for (const { el, top } of back) if (Math.abs(el.scrollTop - top) >= 1) el.scrollTop = top;
+    if (performance.now() < until) window.requestAnimationFrame(apply);
+    else restoring = null;
+  };
+  apply();
+}
+
+/** The bars a reveal keeps the field above: those stuck to the scroller's foot (read once and shared by the frames of
+ * one reveal) and, outside a sheet, the page's action bar, fixed above the keyboard outside the page's scroller.
+ * A new list each time: the shared one is never added to. */
+export function pinnedBars(feet: readonly Element[], actionBars: Iterable<Element>, inSheet: boolean): Element[] {
+  return inSheet ? [...feet] : [...feet, ...actionBars];
+}
+
+/** What is pinned over a scroller's foot after the focused field: every bar stuck to the foot (computed `position:
+ * sticky` with a bottom offset) whose own scroller is this one, whatever its class (a sheet's actions, a form's
+ * submit, a masternode sheet's footer). Read once for the frames of one reveal. */
+const feetRead = new WeakMap<Element, { until: number; field: Element; bars: readonly Element[] }>();
+function stickyFeet(s: Element, field: Element, view: Window): readonly Element[] {
+  const now = view.performance.now();
+  const read = feetRead.get(s);
+  if (read && read.field === field && read.until > now) return read.bars;
+  const bars: Element[] = [];
+  for (const p of s.querySelectorAll("*")) {
+    const style = view.getComputedStyle(p);
+    if (style.position !== "sticky" || !style.bottom.endsWith("px")) continue;
+    if (!(field.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+    let up = p.parentElement;
+    while (up && up !== s && !/(auto|scroll)/.test(view.getComputedStyle(up).overflowY)) up = up.parentElement;
+    if (up === s) bars.push(p);
+  }
+  feetRead.set(s, { until: now + 500, field, bars });
+  return bars;
+}
+
+/** Scrolls a row of a phone's sheet into view, the least, past what is pinned over its scroller's foot
+ * (the row's scroll-margin); nothing when it shows. An amount row on the app's own keypad, also as a
+ * sheet's form lays out, before it is painted, so the row never jumps into view after the first frame;
+ * a fee line's reason as it lands. */
+export function revealRow(row: Element) {
+  if (layoutClass() !== "compact") return;
+  const view = row.ownerDocument.defaultView!;
+  const s = scrollersOf(row).find((p) => /(auto|scroll)/.test(view.getComputedStyle(p).overflowY));
+  if (!s) return;
+  const box = s.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  const bottom = box.bottom - (parseFloat(view.getComputedStyle(row).scrollMarginBlockEnd) || 0);
+  const delta = r.bottom > bottom ? Math.min(r.bottom - bottom, r.top - box.top) : r.top < box.top ? r.top - box.top : 0;
+  if (Math.abs(delta) >= 1) s.scrollTo({ top: s.scrollTop + delta, behavior: "instant" });
+}
+
+/** Brings the focused field and its label (its `.form-field`) into view by the least scrolling of
+ * the scrollers around it, inside what each shows less what is pinned over its foot (a form sheet's
+ * actions, a page's action bar) or its scroll padding; the field alone when both do not fit. An amount
+ * row on the app's own keypad is the one case apart (above). The scrollers are set directly: WebKit's
+ * `scrollIntoView` does not reach one inside a fixed sheet. */
 function revealFocus(doc: Document) {
   if (layoutClass() !== "compact") return;
   const el = doc.activeElement;
-  if (el instanceof HTMLElement && el.matches("input, textarea, select, [contenteditable]")) el.scrollIntoView({ block: "center", behavior: "auto" });
+  if (!(el instanceof HTMLElement) || !el.matches("input, textarea, select, [contenteditable]")) return;
+  const view = doc.defaultView!;
+  // An amount row on the app's own keypad (no system keyboard) sits where its sheet put it: scrolled only when
+  // hidden, the least, past what is pinned over its scroller's foot (the row's scroll-margin), so the fields above
+  // it stay; at once, and a frame later while it keeps focus, once every engine has taken the keypad's inset.
+  const row = el.getAttribute("inputmode") === "none" ? el.closest(".ph-amount-row") : null;
+  if (row) {
+    // Now, before the frame that shows the keypad is painted (the inset was just set), and again a frame
+    // later where an engine takes the inset late.
+    revealRow(row);
+    view.requestAnimationFrame(() => {
+      if (doc.activeElement === el) revealRow(row);
+    });
+    return;
+  }
+  const label = el.closest(".form-field") ?? el;
+  const inSheet = el.closest(".sheet") !== null;
+  for (const s of scrollersOf(el)) {
+    if (s === doc.body || s === doc.documentElement) continue;
+    const style = view.getComputedStyle(s);
+    if (!/(auto|scroll)/.test(style.overflowY)) continue;
+    const box = s.getBoundingClientRect();
+    const pad = (v: string) => (v.endsWith("px") ? parseFloat(v) : 0);
+    let foot = box.bottom - pad(style.scrollPaddingBottom);
+    const pinned = pinnedBars(stickyFeet(s, el, view), doc.querySelectorAll(".action-bar"), inSheet);
+    for (const p of pinned) {
+      if (p.contains(el)) continue;
+      const r = p.getBoundingClientRect();
+      if (r.height <= 0) continue;
+      // WebKit keeps a bar stuck to the scroller's foot where it was before the scroller shrank until a
+      // frame later: it sits no lower than where it sticks, so the field comes into view in one step.
+      const ps = view.getComputedStyle(p);
+      const sticks = ps.position === "sticky" && ps.bottom.endsWith("px") ? box.bottom - pad(style.borderBottomWidth) - pad(style.paddingBottom) - parseFloat(ps.bottom) - r.height : Infinity;
+      const at = Math.min(r.top, sticks);
+      if (at < foot) foot = Math.min(foot, at - 8);
+    }
+    const top = Math.max(box.top + pad(style.scrollPaddingTop), 0);
+    const bottom = Math.min(foot, view.innerHeight);
+    const field = el.getBoundingClientRect();
+    const whole = label.getBoundingClientRect();
+    // The field's foot in view, then its label too if both fit, else the field's top.
+    let delta = field.bottom > bottom ? field.bottom - bottom : 0;
+    if (whole.top - delta < top) delta = field.bottom - (whole.top - top) <= bottom ? whole.top - top : Math.max(delta, field.top - top);
+    if (Math.abs(delta) >= 1) s.scrollTop += delta;
+  }
 }
 
 /** On a phone a search field takes addresses, ids and usernames: unless the field says otherwise, the

@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
 // Every Settings page and the app's pickers on a phone, written as PNGs for review:
@@ -35,7 +35,7 @@ async function giftCards(p: Page) {
   }
   await toggle.check();
   await p.getByTestId("compact-back").tap();
-  await fromMore(p, "explore");
+  await fromMore(p, "explore-spend");
   await p.getByTestId("page-explore").waitFor();
   await p.getByTestId("explore-filters").tap();
   await p.getByTestId("gift-country-select").waitFor();
@@ -52,12 +52,12 @@ const SHOTS: Shot[] = [
   },
   { name: "02-general", scenario: "fiat", go: settings("general") },
   { name: "03-general-language", scenario: "fiat", go: open("general", "settings-language-row", "settings-language-row-sheet") },
-  { name: "03b-general-currency", scenario: "fiat", go: open("general", "settings-currency-fold", "settings-currency-fold-sheet") },
+  { name: "03b-general-currency", scenario: "fiat", go: open("currency", "settings-currency-fold", "settings-currency-fold-sheet") },
   {
     name: "03c-general-currency-search",
     scenario: "fiat",
     go: async (p) => {
-      await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
+      await open("currency", "settings-currency-fold", "settings-currency-fold-sheet")(p);
       await p.getByTestId("settings-currency-search").fill("eur");
     },
   },
@@ -65,7 +65,7 @@ const SHOTS: Shot[] = [
     name: "03d-currency-every",
     scenario: "fiat-every-currency",
     go: async (p) => {
-      await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
+      await open("currency", "settings-currency-fold", "settings-currency-fold-sheet")(p);
       await p.getByTestId("settings-currency-AWG").scrollIntoViewIfNeeded();
     },
   },
@@ -73,7 +73,7 @@ const SHOTS: Shot[] = [
     name: "03e-currency-shared",
     scenario: "fiat-every-currency",
     go: async (p) => {
-      await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
+      await open("currency", "settings-currency-fold", "settings-currency-fold-sheet")(p);
       await p.getByTestId("settings-currency-search").fill("cfa");
     },
   },
@@ -90,7 +90,7 @@ const SHOTS: Shot[] = [
     scenario: "fiat-every-currency",
     trimmedIcu: true,
     go: async (p) => {
-      await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
+      await open("currency", "settings-currency-fold", "settings-currency-fold-sheet")(p);
       await p.getByTestId("settings-currency-AWG").scrollIntoViewIfNeeded();
     },
   },

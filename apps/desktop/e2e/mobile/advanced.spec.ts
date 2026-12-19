@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { armed, trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, pickDate, settle } from "./phone";
@@ -26,6 +26,31 @@ async function governance(page: Page) {
   await page.getByTestId("governance-clock").waitFor();
 }
 
+// A date picker's month arrows are meant to repeat: an Enter held on one pages month after month (its arrows carry
+// `data-enter-repeats`, so the sheet's hold on a held Enter leaves them alone).
+test("an Enter held on a date picker's month arrow pages month after month", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-from").tap();
+  await page.getByTestId("repair-from-date").tap();
+  await page.getByTestId("repair-rescan-day").tap();
+  const title = page.getByTestId("repair-rescan-day-title");
+  const month = async () => {
+    const d = new Date(`1 ${(await title.textContent())!.trim()}`);
+    return d.getFullYear() * 12 + d.getMonth();
+  };
+  const from = await month();
+  expect(Number.isNaN(from), "the heading reads as a month").toBe(false);
+  await page.getByTestId("repair-rescan-day-prev").focus();
+  await page.keyboard.down("Enter");
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  expect(from - (await month()), "months paged by one held Enter").toBeGreaterThanOrEqual(5);
+});
+
 test("Governance keeps its top bar, its tabs on one line, and its rows whole", async ({ page }) => {
   const errors = trackPageErrors(page);
   await governance(page);
@@ -34,9 +59,9 @@ test("Governance keeps its top bar, its tabs on one line, and its rows whole", a
   await expect(page.getByTestId("compact-back")).toBeInViewport();
   for (const id of ["myMasternodes", "governance", "names"]) expect((await page.getByTestId(`masternodes-tabs-${id}`).boundingBox())!.height).toBeLessThan(48);
   const row = page.getByTestId("proposal-row-translations-2027");
-  const sub = row.locator(".mg-row-sub");
-  await expect(sub).toContainText("seen voting");
-  expect(await sub.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  // The ask and your vote share the second line, each whole (audit C-34).
+  await expect(row.locator(".mg-row-you")).toContainText("seen voting");
+  for (const part of [row.locator(".mg-row-sub"), row.locator(".mg-row-you")]) expect(await part.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   const bars = await page.getByTestId("proposal-list").locator(".mg-votebar").evaluateAll((els) => els.map((el) => {
     const r = el.getBoundingClientRect();
     return [Math.round(r.left), Math.round(r.right)].join();
@@ -82,8 +107,10 @@ test("Repair rescans from a plain choice and shows the block it starts at", asyn
   await fromMore(page, "tools-repair");
   await page.getByTestId("repair-rescan-choices").waitFor();
   await expect(page.getByTestId("repair-rescan-height")).toHaveCount(0);
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-month").tap();
   await expect(page.getByTestId("repair-rescan-start")).toContainText(/Starts at block [\d,]+/);
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-date").tap();
   await expect(page.getByTestId("repair-rescan-start-button")).toBeDisabled();
   await pickDate(page, "repair-rescan-day", "2026-09-01");

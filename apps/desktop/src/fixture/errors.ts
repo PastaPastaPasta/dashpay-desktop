@@ -81,6 +81,7 @@ const refusedScreen = (folder: string, cause: string, detail: Detail, wayOut: Wa
 type Samples = { [K in ErrorData["kind"]]: { code: AppError["code"]; data: Extract<ErrorData, { kind: K }> } };
 
 const SAMPLES: Samples = {
+  notDispatched: { code: "storage", data: { kind: "notDispatched" } },
   hardware: { code: "hardware", data: { kind: "hardware", reason: "mismatch" } },
   dexSellLimit: { code: "invalid_argument", data: { kind: "dexSellLimit", duffs: 200_000, minimum: true } },
   sharedMessage: { code: "masternodes.shared_message", data: { kind: "sharedMessage", reason: "bad_signature", share: 2 } },
@@ -101,6 +102,17 @@ const SAMPLES: Samples = {
   duffs: { code: "send.amount_exceeds_balance", data: { kind: "duffs", needed: 5_000_000_000, available: 3_019_698_287 } },
   connectFailure: { code: "connect.failed", data: { kind: "connectFailure", failure: "keyConflict" } },
   connectNetwork: { code: "connect.network", data: { kind: "connectNetwork", requested: "mainnet" } },
+  signUnknownIdentity: { code: "sign.unknown_identity", data: { kind: "signUnknownIdentity", identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF" } },
+  signWrongWallet: {
+    code: "sign.wrong_wallet",
+    data: {
+      kind: "signWrongWallet",
+      walletId: W,
+      walletName: "Savings",
+      identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF",
+      username: "alice",
+    },
+  },
   credits: { code: "platform.insufficient_credits", data: { kind: "credits", needed: "120000000", available: "4000000" } },
   creditRange: { code: "credits.withdrawal_out_of_range", data: { kind: "creditRange", min: "1190000", max: "50000000000000" } },
   creditMinimum: { code: "credits.send_out_of_range", data: { kind: "creditMinimum", min: "500000" } },

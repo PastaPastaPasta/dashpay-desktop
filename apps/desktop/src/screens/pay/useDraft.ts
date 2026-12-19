@@ -21,7 +21,7 @@ import { ui } from "../../app/ui";
 import { useBackend } from "../../api/queries";
 import { showToast } from "../../components/toast";
 import type { Recipient } from "../../api/generated/types";
-import { isContact, type PayRecipient } from "./model";
+import { isContact, type PayFunding, type PayRecipient } from "./model";
 import type { RequestFacts } from "./paymentRequest";
 
 export interface DraftSpec {
@@ -32,6 +32,11 @@ export interface DraftSpec {
   source: CoinSource;
   fee: FeeMode;
   change: ChangePolicy;
+}
+
+export interface UnsignedPayment {
+  psbt: string;
+  broadcast(signed: string): Promise<string>;
 }
 
 export interface DraftApi {
@@ -49,11 +54,14 @@ export interface DraftApi {
   sentNote?: (prepared: number) => string | undefined;
   /** Writes `spec` into the draft and estimates it. */
   estimate(spec: DraftSpec): Promise<TxEstimate>;
+  /** What `estimate` (this draft's, of `spec`) counted on from another balance, to be moved before the
+   * payment is signed (a gift card paid with the Shielded balance); `null`: the Dash wallet pays alone. */
+  funding?(estimate: TxEstimate, spec: DraftSpec): PayFunding | null;
   /** Writes `spec` into the draft and signs it with `grantId` (nothing is sent). */
   prepare(spec: DraftSpec, grantId: string): Promise<{ draft: number; prepared: PreparedTxHandle }>;
   /** Writes `spec` into the draft and returns it as an unsigned PSBT, base64 (Create Unsigned,
    * QT-077): nothing is signed or reserved. */
-  createUnsigned(spec: DraftSpec): Promise<string>;
+  createUnsigned(spec: DraftSpec): Promise<UnsignedPayment>;
   /** `draftBroadcast`, counted as running until it settles (DEC-67's line on close). */
   broadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
   /** Releases a prepared transaction that will not be sent. */
@@ -177,12 +185,21 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     [b, serial, write],
   );
 
+  const trackBroadcast = useCallback(<T,>(run: Promise<T>) => {
+    broadcasts.current.add(run);
+    void run.catch(() => undefined).finally(() => broadcasts.current.delete(run));
+    return run;
+  }, []);
+
   const createUnsigned = useCallback(
     (spec: DraftSpec) => {
       const gen = generation.current;
-      return serial(() => write(gen, spec, (d) => b.draftCreateUnsigned(d), false));
+      return serial(() => write(gen, spec, async (d): Promise<UnsignedPayment> => ({
+        psbt: await b.draftCreateUnsigned(d),
+        broadcast: (signed) => trackBroadcast(b.broadcastPsbt(signed, d)),
+      }), false));
     },
-    [b, serial, write],
+    [b, serial, trackBroadcast, write],
   );
 
   const broadcast = useCallback(
@@ -196,11 +213,9 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
               ? b.cardsrelayGiftCardBroadcast(giftOrderId, d, prepared)
               : b.giftCardBroadcast(giftOrderId, d, prepared))
         : b.draftBroadcast(d, prepared);
-      broadcasts.current.add(run);
-      void run.catch(() => undefined).finally(() => broadcasts.current.delete(run));
-      return run;
+      return trackBroadcast(run);
     },
-    [b, giftOrderId, giftProvider],
+    [b, giftOrderId, giftProvider, trackBroadcast],
   );
 
   const abandon = useCallback(async (d: number, prepared: number) => void (await b.draftAbandon(d, prepared).catch(() => null)), [b]);

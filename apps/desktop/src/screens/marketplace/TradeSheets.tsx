@@ -1,10 +1,12 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { summaryMark } from "../../components/stepSummary";
 import type { MarketplaceName, NetworkInfo } from "../../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../../api/pending";
 import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
+import { useStillOpen } from "../../app/stillOpen";
 import { BASE58_ID } from "../../dashpay/identities";
 import type { MarketplaceTrade, TradeKind } from "../../dashpay/marketplaceTrade";
 import { useDisplay } from "../../format/display";
@@ -46,7 +48,7 @@ export function BuySheet({ trade, name, network, onClose }: SheetProps) {
   const price = `${fmt.compact(creditsToDuffsUp(name.price ?? "0"))} ${fmt.name}`;
   return (
     <Sheet title={<span className="verbatim">{t("marketplace.buy.title", { name: name.label })}</span>} width="small" testId="marketplace-buy-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose}>
-      <p className="sheet-text verbatim">{t("marketplace.buy.text", { name: name.label, price })}</p>
+      <p className="sheet-text verbatim" {...summaryMark(t("components.pinStep.buy", { amount: price }), name.label)}>{t("marketplace.buy.text", { name: name.label, price })}</p>
       <p className="sheet-text">{t("marketplace.buy.fee")}</p>
       <Problem trade={trade} kind="buy" id={problem} />
       <div className="sheet-actions">
@@ -69,13 +71,25 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
   const id = useId();
   const [text, setText] = useState("");
   const [invalid, setInvalid] = useState(false);
+  // The price as submitted, held until its listing settles: the field takes no edit meanwhile, and
+  // the PIN step names that price, never one typed after it.
+  const [sent, setSent] = useState<string | null>(null);
   const listed = name.price !== null;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const duffs = await b.parseAmount(text.trim(), fmt.unit).catch(() => null);
-    if (typeof duffs !== "number" || duffs <= 0) return setInvalid(true);
-    const credits = (BigInt(duffs) * CREDITS_PER_DUFF).toString();
-    await run(() => trade.list(name, credits));
+    if (sent !== null) return;
+    const price = text.trim();
+    setSent(price);
+    // What this press named, taken before the price is read.
+    const named = trade.grants.pressed();
+    try {
+      const duffs = await b.parseAmount(price, fmt.unit).catch(() => null);
+      if (typeof duffs !== "number" || duffs <= 0) return setInvalid(true);
+      const credits = (BigInt(duffs) * CREDITS_PER_DUFF).toString();
+      await run(() => trade.list(name, credits, named));
+    } finally {
+      setSent(null);
+    }
   };
   return (
     <Sheet
@@ -87,7 +101,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
       onClose={onClose}
     >
       <form className="pay-form" onSubmit={(e) => void submit(e)}>
-        <p className="sheet-text">{t("marketplace.list.text")}</p>
+        <p className="sheet-text" {...summaryMark(t("components.pinStep.list", { amount: `${sent ?? text.trim()} ${fmt.name}` }), name.label)}>{t("marketplace.list.text")}</p>
         {listed && (
           <p className="sheet-text" data-testid="marketplace-list-current">
             {t("marketplace.list.current", { price: `${fmt.compact(creditsToDuffs(name.price!))} ${fmt.name}` })}
@@ -101,6 +115,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
             data-testid="marketplace-list-price"
             data-autofocus
             value={text}
+            readOnly={sent !== null}
             aria-invalid={invalid ? true : undefined}
             aria-describedby={invalid ? `${id}-invalid` : `${id}-problem`}
             onChange={(e) => {
@@ -134,7 +149,7 @@ export function DelistSheet({ trade, name, onClose }: SheetProps) {
   const problem = useId();
   return (
     <Sheet title={<span className="verbatim">{t("marketplace.delist.title", { name: name.label })}</span>} width="small" testId="marketplace-delist-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose}>
-      <p className="sheet-text verbatim">{t("marketplace.delist.text", { name: name.label })}</p>
+      <p className="sheet-text verbatim" {...summaryMark(t("components.pinStep.delist"), name.label)}>{t("marketplace.delist.text", { name: name.label })}</p>
       <Problem trade={trade} kind="delist" id={problem} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" onClick={onClose} disabled={trade.busy}>
@@ -153,15 +168,32 @@ interface Recipient {
   username: string | null;
 }
 
-export function TransferSheet({ trade, name, onClose, walletId, identity }: SheetProps & { walletId: string; identity: string }) {
+/** `last`: the name is the identity's only one, and the confirmation says what giving it away leaves.
+ * `after`: where focus goes once the name is given, for an opener that leaves with the name (its row). */
+export function TransferSheet({
+  trade,
+  name,
+  onClose,
+  walletId,
+  identity,
+  last = false,
+  after,
+}: Pick<SheetProps, "trade" | "onClose"> & { name: Pick<MarketplaceName, "label">; walletId: string; identity: string; last?: boolean; after?: () => HTMLElement | null }) {
   const t = useT();
   const b = useBackend();
-  const run = useRun(trade, onClose);
+  const given = useRef(false);
+  const run = useRun(trade, () => {
+    given.current = true;
+    onClose();
+  });
+  const returnFocus = () => (given.current ? (after?.() ?? null) : null);
   const id = useId();
   const [text, setText] = useState("");
   const [finding, setFinding] = useState(false);
   const [notFound, setNotFound] = useState<string | null>(null);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
+  // A read the user left behind (the sheet closed) starts nothing more.
+  const open = useStillOpen();
 
   // Platform checks neither that a recipient exists nor who a username points at now, and a
   // transfer cannot be taken back: the recipient must be an identity Platform proves, and a
@@ -172,17 +204,19 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
     setFinding(true);
     try {
       const found = await b.identityFind(walletId, typed);
+      if (!open.current) return;
       if (!found) return setNotFound(t(BASE58_ID.test(typed) ? "marketplace.transfer.idNotFound" : "marketplace.transfer.notFound", { name: typed }));
       if (found.unverified) return setNotFound(t("marketplace.transfer.unverified"));
       if (found.identity === identity) return setNotFound(t("marketplace.transfer.self"));
       const label = found.foundBy.kind === "name" ? found.foundBy.label : null;
       if (label !== null) {
         const owner = (await b.marketplaceNameState(walletId, label))?.ownerId;
+        if (!open.current) return;
         if (owner !== found.identity) return setNotFound(t("marketplace.transfer.changedHands", { name: label }));
       }
       setRecipient({ identity: found.identity, username: label });
     } catch (err) {
-      setNotFound(hasCode(err, "invalid_argument") ? t("marketplace.transfer.notFound", { name: typed }) : t("marketplace.errors.platform"));
+      setNotFound(hasCode(err, "invalid_argument") ? t("marketplace.transfer.notFound", { name: typed }) : hasCode(err, "platform.timeout") ? t("common.tookTooLong") : t("marketplace.errors.platform"));
     } finally {
       setFinding(false);
     }
@@ -191,14 +225,17 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
   if (recipient) {
     const who = recipient.username ? `@${recipient.username}` : recipient.identity;
     return (
-      <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose} focusKey="confirm">
-        <p className="sheet-text verbatim">{t("marketplace.transfer.confirm", { name: name.label, who })}</p>
+      <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose} returnFocus={returnFocus} focusKey="confirm">
+        <p className="sheet-text verbatim" {...summaryMark(t("components.pinStep.transferName"), t("components.pinStep.nameTo", { name: name.label, who }))}>{t("marketplace.transfer.confirm", { name: name.label, who })}</p>
         {recipient.username && (
           <p className="sheet-text mono" data-testid="marketplace-transfer-recipient-id">
             {recipient.identity}
           </p>
         )}
-        <p className="sheet-warning">{t("marketplace.transfer.final")}</p>
+        <p className="sheet-warning">
+          {last && <span data-testid="marketplace-transfer-last">{t("marketplace.transfer.last")} </span>}
+          {t("marketplace.transfer.final")}
+        </p>
         <Problem trade={trade} kind="transfer" id={`${id}-problem`} />
         <div className="sheet-actions">
           <DashButton
@@ -219,7 +256,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
     );
   }
   return (
-    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" closable={!finding} onClose={onClose}>
+    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" onClose={onClose} returnFocus={returnFocus}>
       <form className="pay-form" onSubmit={(e) => void find(e)}>
         <p className="sheet-text">{t("marketplace.transfer.text")}</p>
         <div className="form-field">
@@ -246,7 +283,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
           </p>
         )}
         <div className="sheet-actions">
-          <DashButton variant="tintedGray" type="button" onClick={onClose} disabled={finding}>
+          <DashButton variant="tintedGray" type="button" onClick={onClose}>
             {t("marketplace.cancel")}
           </DashButton>
           <DashButton variant="filledBlue" type="submit" data-testid="marketplace-transfer-next" disabled={finding || !text.trim()}>

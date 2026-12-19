@@ -10,6 +10,14 @@ export const transfer = {
   swap: "Swap From and To",
   pools: { core: "Dash", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
   unknownBalance: "—",
+  /** What a move can take of the balance, when not all of it: "14.80 of 17.04 DASH". */
+  ofBalance: "{amount} of {balance}",
+  /** Under the amount, when a move from Shielded can't take the whole balance at once: the most it can. */
+  limitPerMove: "Up to {amount} per move",
+  /** The same line's name for a screen reader: a tap fills the amount with that figure. */
+  limitFill: "Fill up to {amount} per move",
+  /** The same line once the amount holds what one move takes: what later moves would take of the rest. */
+  limitRest: "Later moves: {amount}",
   /** A phone's ⓘ beside a route's one-line intro: how the move works. */
   how: {
     label: "How this works",
@@ -19,7 +27,6 @@ export const transfer = {
   },
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
   endLabel: "{end}: {pool}, {balance}. {pick}",
-  endLabelWithoutAmount: "{end}: {pool}. {pick}",
   balanceNotKnown: "balance not known",
   mixedIntro: "Transfer the coins this wallet can move from CoinJoin.",
   mixedToPlatform: "Move your CoinJoin funds to your Dash wallet before transferring to Platform.",
@@ -30,7 +37,8 @@ export const transfer = {
   platformToCoreIntro: "Your Platform balance moves to your Dash wallet.",
   fee: "Fee about {fee} · You receive about {receive}",
   /** A phone's: `fee` is "< $0.01", "$0.05" or "about 0.0011 DASH". */
-  feePhone: "Fee {fee} · You receive about {receive}",
+  /** A phone's fee line: the fee alone; what arrives is on To's second line. */
+  feePhone: "Fee {fee}",
   quoting: "Working out the fee…",
   /** Under a transfer's progress once its call has run for a second (it may wait for the wallet's start-up). */
   preparing: "Preparing the transfer…",
@@ -76,7 +84,11 @@ export const transfer = {
       total: "Total",
       totalAbout: "Total, about",
       totalAtMost: "Total, up to",
+      /** A move out of Shielded in several steps, run one after another: how many. */
+      steps: "Moves in",
     },
+    /** The steps row's figure. */
+    stepsCount: { one: "{count} step", other: "{count} steps" },
     /** A phone's short figure for an estimate, or one that drops digits: the exact one is a tap away. */
     approx: "≈ {amount}",
     /** The fees line's name for a screen reader: its label, then the fees. */
@@ -93,7 +105,8 @@ export const transfer = {
   },
   feeOnNextStep: "Fee shown on the next step",
   invalidAmount: "Enter an amount.",
-  notEnoughSpendable: "Not enough spendable Dash: {amount} available.",
+  /** More than the source holds: its name ("Dash", "Shielded", "Platform") and its balance as From shows it. */
+  moreThanBalance: "More than your {pool} balance ({amount})",
   why: { amount: "Enter an amount first.", max: "Working out the most you can move…" },
   /** Max from the Dash wallet (one lock of every coin it can spend, payments from contacts included, the fee out
    * of it): what it leaves there, before Confirm. */
@@ -154,6 +167,10 @@ export const transfer = {
     mainnetHeldExitSeveral: "{count} payments or moves you made earlier from your Platform balance haven't finished, and DashPay Desktop can't tell yet whether they will go through. You can move what's on those Platform addresses to your Dash wallet instead. If one of them goes through first, its recipient is paid and this move fails. If this move goes through, none of them do, so whatever they paid for stays unpaid.",
     /** After `mainnetHeldExit` while the addresses outside the hold hold credits. */
     mainnetHeldExitRest: "The rest of your Platform balance, {rest}, is still yours. This version can only move it on test networks.",
+    /** In place of `mainnetHeld` when Platform address transfers are disabled in Settings on a non-mainnet network. */
+    settingsHeld: "{amount} is on Platform. It's still yours, but Platform address transfers are disabled in Settings for this network.",
+    /** In place of `mainnetHeldExitRest` when Platform address transfers are disabled in Settings on a non-mainnet network. */
+    settingsHeldExitRest: "The rest of your Platform balance, {rest}, is still yours. Platform address transfers are disabled in Settings for this network.",
   },
   none: {
     absent: "Shielded and Platform aren't available in this version.",
@@ -357,6 +374,12 @@ export const transfer = {
 
   /** Dash wallet ⇄ Shielded and Pay's sends from Shielded (shielded/flow.ts, ShieldedSheet.tsx). */
   shielded: {
+    /** A move out of Shielded of several transitions: where the rest goes, on Home's line and in Finish's prompt. */
+    move: {
+      to: "To {address}",
+      /** Home's line for a move that moved part of its amount: what is still in Shielded. */
+      left: "{left} still in Shielded",
+    },
     /** While Shielded's account is not established (shielded/syncing.ts). */
     sync: {
       syncing: "Shielded is still syncing. Try again when it finishes.",
@@ -415,6 +438,8 @@ export const transfer = {
       to: "To",
       memo: "Memo",
       slow: "This takes up to a minute. Keep DashPay Desktop open.",
+      /** A move of more steps than fit in a minute: about how many minutes they take, one after another. */
+      slowSteps: { one: "This takes about a minute. Keep DashPay Desktop open.", other: "This takes about {count} minutes. Keep DashPay Desktop open." },
       slowFirst: "The first Shielded payment takes a little longer.",
       back: "Back",
       go: "Confirm",
@@ -483,7 +508,10 @@ export const transfer = {
       refused: "A shielded payment from before the restart may still go through. Confirm to send anyway.",
     },
     fundingUnknown: "This may have been sent. Open Tools ▸ Repair to settle it before moving into Shielded again.",
-    fundingWillBeSent: "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, open Tools ▸ Repair.",
+    /** `platform.will_be_sent` with a recorded step artifact (or an unknown/missing artifact): Tools ▸ Repair lists this step. */
+    fundingWillBeSent: "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop, then open Tools ▸ Repair.",
+    /** `platform.will_be_sent` with a txid artifact (an unresumed lock row, e.g. from a restore): Tools ▸ Repair has no record for it. */
+    fundingWillBeSentRow: "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.",
     close: "Close",
     show: "Show",
     unseen: "Your Shielded move has an update.",
@@ -527,6 +555,10 @@ export const transfer = {
       tooManyInputs: "That uses too many coins at once. Try a smaller amount.",
       tooManyNotes: "That's too many Shielded amounts for one move. Move up to {amount} first, then the rest.",
       tooManyNotesShort: "That takes too many separate Shielded amounts for one move. Try a smaller amount.",
+      moveUpTo: "Move up to {amount}.",
+      movedPart: "{moved} moved. {left} is still in Shielded.",
+      movedOnly: "{moved} moved.",
+      unreadable: "Another version of this app started a move out of Shielded. This version won't finish it.",
       pending: "An earlier move into Shielded is still pending.",
       contextUnavailable: "Waiting for the network to sync before Shielded can be used. Try again shortly.",
       trustMismatch: "Your Shielded account could not be verified against the network. Nothing was moved.",

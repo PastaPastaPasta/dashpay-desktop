@@ -11,7 +11,7 @@ import type { CSSProperties, ReactNode } from "react";
 const dot = (x: number, y: number) => <circle className="is-fill" cx={x} cy={y} r="1.15" />;
 const tile = (x: number, y: number, fill?: boolean) => <rect className={fill ? "is-fill" : undefined} x={x} y={y} width="6.5" height="6.5" rx="1.75" />;
 
-const GEAR =
+export const GEAR =
   "M12.82 4.75 14.08 2.83 17.01 4.05 16.55 6.29 17.71 7.45 19.95 6.99 21.17 9.92 19.25 11.18 19.25 12.82 21.17 14.08 19.95 17.01 17.71 16.55 16.55 17.71 17.01 19.95 14.08 21.17 12.82 19.25 11.18 19.25 9.92 21.17 6.99 19.95 7.45 17.71 6.29 16.55 4.05 17.01 2.83 14.08 4.75 12.82 4.75 11.18 2.83 9.92 4.05 6.99 6.29 7.45 7.45 6.29 6.99 4.05 9.92 2.83 11.18 4.75Z";
 const HOUSE = "M4 10.6 12 4l8 6.6v8.4a1.5 1.5 0 0 1-1.5 1.5H15v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5H5.5A1.5 1.5 0 0 1 4 19Z";
 const PERSON_BODY = "M5 20c.7-3.7 3.4-5.6 7-5.6s6.3 1.9 7 5.6";
@@ -76,8 +76,8 @@ export const GLYPHS = {
   ),
   // money
   payments: <path d="M8.5 4.5V19m0 0L5 15.5M8.5 19l3.5-3.5M15.5 19.5V5m0 0L12 8.5M15.5 5 19 8.5" />,
-  send: <path d="M12 19.5v-15m0 0-6 6m6-6 6 6" />,
-  receive: <path d="M12 4.5v15m0 0-6-6m6 6 6-6" />,
+  send: <path d="M12 21v-15m0 0-6 6m6-6 6 6" />,
+  receive: <path d="M12 3v15m0 0-6-6m6 6 6-6" />,
   scan: <path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9m6 0h2.5A2.5 2.5 0 0 1 20 6.5V9m0 6v2.5a2.5 2.5 0 0 1-2.5 2.5H15m-6 0H6.5A2.5 2.5 0 0 1 4 17.5V15m3.5-3h9" />,
   transfer: <path d="M8 19V5m0 0L4.5 8.5M8 5l3.5 3.5M16 5v14m0 0 3.5-3.5M16 19l-3.5-3.5" />,
   swap: <path d="M4.5 8h15m0 0L16 4.5M19.5 8 16 11.5M19.5 16h-15m0 0L8 12.5M4.5 16 8 19.5" />,
@@ -122,6 +122,13 @@ export const GLYPHS = {
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   close: <path d="M6.5 6.5l11 11m0-11-11 11" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  more: (
+    <>
+      <circle cx="5.5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="18.5" cy="12" r="1" />
+    </>
+  ),
   search: (
     <>
       <circle cx="10.5" cy="10.5" r="6" />
@@ -284,6 +291,20 @@ export const GLYPHS = {
     <>
       <ellipse cx="12" cy="7" rx="6.5" ry="2.5" />
       <path d="M5.5 7v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V7M5.5 12v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" />
+    </>
+  ),
+  /** The generic currency sign (¤): Settings ▸ Currency. */
+  currency: (
+    <>
+      <circle cx="12" cy="12" r="5" />
+      <path d="M5.5 5.5l2.9 2.9m7.2 7.2 2.9 2.9M18.5 5.5l-2.9 2.9m-7.2 7.2-2.9 2.9" />
+    </>
+  ),
+  /** An adhesive bandage: Tools ▸ Repair, apart from Tools' wrench. */
+  bandage: (
+    <>
+      <path d="M3.9 15.3 15.3 3.9a3.3 3.3 0 0 1 4.8 4.8L8.7 20.1a3.3 3.3 0 0 1-4.8-4.8Z" />
+      <path d="M10.5 12h.01M12 10.5h.01M13.5 12h.01M12 13.5h.01" />
     </>
   ),
 } satisfies Record<string, ReactNode>;

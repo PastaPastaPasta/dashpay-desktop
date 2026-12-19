@@ -49,7 +49,7 @@ export const giftCards = {
   gettingQuote: "Getting quote…",
   watchOnly: "Choose a wallet that can send DASH to buy a gift card.",
   myCards: "My gift cards",
-  noOrders: "Your orders will appear here.",
+  noCards: "No gift cards yet",
   order: "Order",
   orderNote: "PiggyCards order {id}",
   continue: "Continue to Pay",
@@ -65,6 +65,11 @@ export const giftCards = {
     order: "{needed} needed with the network fee; you have {available}.",
     add: "Add about {missing} to your Dash wallet, then get a quote.",
     addQuoted: "Add {missing} to your Dash wallet, then get a new quote.",
+  },
+  /** A card paid with the Shielded balance whose payment did not go out (funding.ts). */
+  funding: {
+    late: "The payment could not be sent in time.",
+    moved: "Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.",
   },
   expired: "This price expired.",
   sentPending: "Your payment may have been sent and could still reach PiggyCards. Check Activity or contact support@piggy.cards with order {id}.",

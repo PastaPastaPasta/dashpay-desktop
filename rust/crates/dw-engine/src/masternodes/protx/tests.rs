@@ -32,6 +32,7 @@ use crate::{DashNetwork, Engine, EngineConfig, ImportOptions, NetworkSession, Wa
 
 mod abandon;
 mod barriers;
+mod psbt;
 
 const PHRASE: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -172,6 +173,7 @@ fn seam_for(session: &NetworkSession, lib: &Arc<FakeLibrary>) -> Arc<Seam> {
         shared_mined: Mutex::default(),
         shared_locked: Mutex::default(),
         spv: Mutex::default(),
+        prevouts: Mutex::default(),
     });
     session.masternodes.set_protx_seam(Some(seam.clone()));
     seam
@@ -5509,4 +5511,34 @@ fn mainnet_refuses_masternode_registration_and_update_sends_first() {
     let registered = results[0].1.as_ref().expect("testnet registers");
     assert_eq!(registered.state, ProTxOperationState::Sent);
     assert_eq!(f.lib.sent().len(), 1, "the registration was handed off");
+}
+
+/// Register's re-read of the figures (`preview_registration`) against a
+/// read that never comes back (the session slot it waits for is held): it
+/// ends `platform.timeout` at the read budget, not when the read would.
+#[test]
+fn the_registration_preview_ends_at_the_read_budget_against_a_stuck_read() {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    let f = fx(Library::Accept);
+    *f.session.platform.read_budget.lock().unwrap() = Some(Duration::from_millis(300));
+    let holds = Arc::new(crate::coins::GateHolds::default());
+    let stuck = Arc::new(crate::coins::TestPause::default());
+    *holds.entering.lock().unwrap() = Some(Arc::clone(&stuck));
+    let started = Instant::now();
+    let mn = f.mn();
+    let preview = crate::coins::GATE_HOLDS.scope(
+        holds,
+        mn.preview_registration(f.wallet, request(CollateralChoice::FundNew)),
+    );
+    let ended = f
+        .engine
+        .block_on(async { tokio::time::timeout(Duration::from_secs(20), preview).await });
+    let took = started.elapsed();
+    let reached = stuck.reached.load(Ordering::SeqCst);
+    stuck.release.notify_one();
+    let ended = ended.expect("the preview waited for the stuck read");
+    assert_eq!(ended.unwrap_err().code(), "platform.timeout");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(reached, "the read was stuck");
 }

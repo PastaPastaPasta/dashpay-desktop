@@ -21,7 +21,7 @@ use super::errors::ShieldedError;
 use super::flows::{DispatchState, GrantRequest, PendingDispatch};
 use super::payments::Counterparty;
 use super::shielded_pool::{
-    self as pool, on_pool, on_pool_keyset, on_pool_signing, on_pool_signing_keyset,
+    self as pool, on_pool, on_pool_keyset, on_pool_notes, on_pool_signing, on_pool_signing_keyset,
 };
 use crate::EngineError;
 
@@ -297,6 +297,11 @@ pub struct PendingShield {
     pub recipient_unavailable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipient: Option<String>,
+    /// The username `recipient` was paid as, when Send paid a username's
+    /// published address ([`ShieldPayee`]); `None` for a payment to an
+    /// address alone and for one made before the payee was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_user: Option<Counterparty>,
     /// The asset lock's txid (hex, display order).
     pub txid: String,
     pub duffs: u64,
@@ -310,6 +315,36 @@ pub struct PendingShield {
     /// balance, unconfirmed. `resume_shield` checks again; only a proved
     /// apply clears it. It blocks no new shield.
     pub consumption_unknown: bool,
+}
+
+/// Who a payment from the Core balance to a Shielded address paid, as Send
+/// named them: the DashPay identity whose published address it is, and its
+/// username. Kept beside the payment's dispatch mark, display only: the
+/// address alone is what the lock pays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShieldPayee {
+    /// Base58 identity id.
+    pub identity: String,
+    pub username: Option<String>,
+}
+
+impl ShieldPayee {
+    /// A base58 identity id and, when given, a valid DPNS username.
+    pub(crate) fn valid(&self) -> bool {
+        use dpp::platform_value::string_encoding::Encoding;
+        dpp::prelude::Identifier::from_string(&self.identity, Encoding::Base58).is_ok()
+            && (self.username.as_deref())
+                .is_none_or(dash_sdk::platform::dpns_usernames::is_valid_username)
+    }
+
+    pub(crate) fn counterparty(self) -> Counterparty {
+        Counterparty {
+            identity: self.identity,
+            username: self.username,
+            display_name: None,
+            avatar_url: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -332,6 +367,9 @@ pub struct ShieldedSpendQuote {
     pub expected_duffs: Option<u64>,
     /// `max_credits` = `total_credits`, `max_duffs` 0.
     pub grant: GrantRequest,
+    /// How many transitions it takes: 1, or a move's plan
+    /// (`shielded_move_quote`), each run one after another.
+    pub transitions: u32,
 }
 
 /// Where a shielded spend stands when the call returns (E0-04 Q15, ruling
@@ -637,6 +675,12 @@ pub struct ShieldedActivity {
     /// anchor exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_after: Option<u64>,
+    /// A payment the Dash wallet made to someone else's shielded address,
+    /// paid by its Core asset lock, not the pool: set when this install kept
+    /// the payment's link as it made it (its dispatch mark). A payment whose
+    /// mark this install never wrote reads as an ordinary send. Display only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paid_from_core: bool,
 }
 
 /// Whether a spend's outcome is held open (`Held`: the wallet cannot rule
@@ -728,30 +772,50 @@ impl DashPay {
         .await
     }
 
+    /// What paying `amount_duffs` to the Shielded address `to` from the
+    /// Core balance costs. With `coins` (coin control), from those coins
+    /// alone: the quote is bound to them, and refused when one cannot fund
+    /// an asset lock (`coins_locked`) or they do not cover it.
     pub async fn shield_payment_quote(
         &self,
         to: String,
         amount_duffs: u64,
+        coins: Option<Vec<dashcore::OutPoint>>,
     ) -> Result<ShieldQuote, ShieldedError> {
-        on_pool_keyset(
-            &self.session,
-            self.wallet_id,
-            move |session, lib| async move {
-                pool::payment_quote(&session, &lib, &to, amount_duffs).await
-            },
-        )
+        let wallet = self.wallet_id;
+        on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            match coins {
+                None => pool::payment_quote(&session, &lib, &to, amount_duffs).await,
+                Some(coins) => {
+                    pool::chosen_payment_quote(&session, wallet, &lib, &to, amount_duffs, &coins)
+                        .await
+                }
+            }
+        })
         .await
     }
 
+    /// Pays `amount_duffs` to the Shielded address `to` under `grant`, with
+    /// `coins` from those coins alone, as quoted. `payee`: the username whose
+    /// published address `to` is, kept with the payment so its pending lock
+    /// and its history name them (an invalid one is `invalid_argument`).
     pub async fn shield_payment(
         &self,
         to: String,
         amount_duffs: u64,
         grant: String,
+        coins: Option<Vec<dashcore::OutPoint>>,
+        payee: Option<ShieldPayee>,
     ) -> Result<ShieldOutcome, ShieldedError> {
+        if payee.as_ref().is_some_and(|p| !p.valid()) {
+            return Err(super::PlatformError::InvalidArgument {
+                detail: "payee is not a valid identity and username".into(),
+            }
+            .into());
+        }
         let wallet = self.wallet_id;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            pool::shield_to(
+            pool::shield_from(
                 &session,
                 wallet,
                 &lib,
@@ -760,6 +824,8 @@ impl DashPay {
                 },
                 &grant,
                 Some(&to),
+                coins.as_deref(),
+                payee.as_ref(),
             )
             .await
         })
@@ -869,7 +935,7 @@ impl DashPay {
         to: String,
         credits: u64,
     ) -> Result<ShieldedSpendQuote, ShieldedError> {
-        on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
+        on_pool_notes(&self.session, self.wallet_id, move |_, lib| async move {
             pool::send_quote(&lib, &to, credits).await
         })
         .await
@@ -912,7 +978,7 @@ impl DashPay {
         credits: u64,
         to: Option<String>,
     ) -> Result<ShieldedSpendQuote, ShieldedError> {
-        on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
+        on_pool_notes(&self.session, self.wallet_id, move |_, lib| async move {
             pool::unshield_quote(&lib, credits, to.as_deref()).await
         })
         .await
@@ -979,6 +1045,123 @@ impl DashPay {
         .await
     }
 
+    /// What moving `credits` from Shielded to the wallet's own Dash wallet
+    /// or Platform address costs, in as many transitions as it takes (up to
+    /// [`super::MAX_TRANSITIONS`], or [`super::MAX_TRANSITIONS_OWN_KEY`] while
+    /// a payment would be authorised by a lease's own key): the amount, the
+    /// sum of their fees, and
+    /// what reaches Core ([`super::shielded_move`]).
+    pub async fn shielded_move_quote(
+        &self,
+        to: super::ShieldedMoveTo,
+        credits: u64,
+    ) -> Result<ShieldedSpendQuote, ShieldedError> {
+        on_pool_notes(
+            &self.session,
+            self.wallet_id,
+            move |session, lib| async move {
+                let ceiling = super::shielded_move::ceiling(&session);
+                super::shielded_move::move_quote(&lib, to, credits, ceiling).await
+            },
+        )
+        .await
+    }
+
+    /// The most a spend of `kind` moves out of Shielded now, in one
+    /// transition and (to Core or Platform) in a move of several.
+    pub async fn shielded_most(
+        &self,
+        kind: super::ShieldedSpendKind,
+    ) -> Result<super::ShieldedMost, ShieldedError> {
+        on_pool_keyset(
+            &self.session,
+            self.wallet_id,
+            move |session, lib| async move {
+                let ceiling = super::shielded_move::ceiling(&session);
+                super::shielded_move::most(&lib, kind, ceiling).await
+            },
+        )
+        .await
+    }
+
+    /// Shielded → the wallet's own Dash wallet or Platform address: moves
+    /// `credits` in the transitions [`Self::shielded_move_quote`] quoted,
+    /// under one `ShieldedSpend` lease begun from `grant`;
+    /// `confirm_unrecorded` as for [`Self::shielded_send`].
+    pub async fn shielded_move(
+        &self,
+        to: super::ShieldedMoveTo,
+        credits: u64,
+        grant: String,
+        confirm_unrecorded: bool,
+        progress_id: Option<u32>,
+    ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
+        let wallet = self.wallet_id;
+        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+            super::shielded_move::start(
+                &session,
+                wallet,
+                &lib,
+                to,
+                credits,
+                &grant,
+                confirm_unrecorded,
+            )
+            .await
+        });
+        move_progress::report_move(
+            &self.session,
+            wallet,
+            progress_id,
+            call,
+            move_progress::move_outcome,
+        )
+        .await
+    }
+
+    /// Runs the rest of the unfinished move `id` under `grant`, which covers
+    /// what is left of its reviewed total.
+    pub async fn shielded_move_finish(
+        &self,
+        id: String,
+        grant: String,
+        progress_id: Option<u32>,
+    ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
+        let wallet = self.wallet_id;
+        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+            super::shielded_move::finish(&session, wallet, &lib, &id, &grant).await
+        });
+        move_progress::report_move(
+            &self.session,
+            wallet,
+            progress_id,
+            call,
+            move_progress::move_outcome,
+        )
+        .await
+    }
+
+    /// Gives up the rest of the move `id`.
+    pub async fn shielded_move_dismiss(
+        &self,
+        id: String,
+    ) -> Result<super::ShieldedMoveView, ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, lib| async move {
+            super::shielded_move::dismiss(&session, wallet, &lib, &id).await
+        })
+        .await
+    }
+
+    /// The wallet's moves of several transitions, oldest first.
+    pub async fn shielded_moves(&self) -> Result<Vec<super::ShieldedMoveView>, ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, lib| async move {
+            super::shielded_move::views(&session, wallet, &lib).await
+        })
+        .await
+    }
+
     /// The wallet's shielded history for Activity, pending rows first, then
     /// newest first; `limit` at most 500.
     pub async fn shielded_history(
@@ -995,6 +1178,7 @@ impl DashPay {
                 .await;
             session.name_shielded_payouts(wallet, &mut rows).await;
             session.mark_own_withdrawals(wallet, &mut rows).await;
+            session.mark_core_payments(wallet, &mut rows).await;
             Ok(rows)
         })
         .await

@@ -55,6 +55,7 @@ use super::identity_writes::{IdentityLocks, identity_locks};
 use super::lease::{CallQuote, Lease};
 use super::recovery::{MAIN_NAME_PREF, owned_names, row_owned};
 use super::signers::VaultIdentitySigner;
+use crate::bounded_read::{interactive, read_budget};
 use crate::session::Manager;
 use crate::{DashNetwork, EngineError, NetworkSession, WalletId};
 
@@ -924,12 +925,14 @@ impl DashPay {
         let engine = |e: EngineError| E::from(PlatformError::from(e));
         self.session
             .rt
-            .spawn(super::shielded::move_progress::inherit(async move {
-                let _op = session.enter().await.map_err(engine)?;
-                let manager = session.manager().map_err(engine)?;
-                let wallet = platform_wallet(&manager, wallet_id).await?;
-                body(Arc::clone(&session), manager, wallet).await
-            }))
+            .spawn(super::shielded::move_progress::inherit(
+                super::trust::WaitBound::carry(async move {
+                    let _op = session.enter().await.map_err(engine)?;
+                    let manager = session.manager().map_err(engine)?;
+                    let wallet = platform_wallet(&manager, wallet_id).await?;
+                    body(Arc::clone(&session), manager, wallet).await
+                }),
+            ))
             .await
             .map_err(|e| engine(e.into()))?
     }
@@ -974,7 +977,7 @@ impl DashPay {
             });
         }
         let network = self.session.network().clone();
-        self.on_wallet(move |_, manager, _| async move {
+        let read = self.on_wallet(move |_, manager, _| async move {
             let mut a = lookup(&manager.sdk_arc(), &check).await?.availability;
             if let NameAvailability::Available {
                 contested: true,
@@ -987,8 +990,8 @@ impl DashPay {
                     .map(|v| vote_poll_ms(&network, v));
             }
             Ok(a)
-        })
-        .await
+        });
+        interactive(read_budget(&self.session), read).await
     }
 
     /// Registers `label` for `identity`, paid from its credits: an extra
@@ -1660,24 +1663,28 @@ impl DashPay {
         limit: u32,
     ) -> Result<Vec<UserHit>, NameError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id);
-        let found = self
-            .session
-            .on_runtime(async move { Ok(session.search_users_of(id, prefix, limit).await) })
-            .await
-            .map_err(engine)?;
-        Ok(found?)
+        let read = async {
+            let found = (self.session)
+                .on_runtime(async move { Ok(session.search_users_of(id, prefix, limit).await) })
+                .await
+                .map_err(engine)?;
+            Ok(found?)
+        };
+        interactive(read_budget(&self.session), read).await
     }
 
     /// The user who owns `username` (`alice` or `alice.dash`, any case);
     /// `None` if no one does (DP2-03).
     pub async fn resolve_user(&self, username: String) -> Result<Option<UserHit>, NameError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id);
-        let found = self
-            .session
-            .on_runtime(async move { Ok(session.resolve_user_of(id, username).await) })
-            .await
-            .map_err(engine)?;
-        Ok(found?)
+        let read = async {
+            let found = (self.session)
+                .on_runtime(async move { Ok(session.resolve_user_of(id, username).await) })
+                .await
+                .map_err(engine)?;
+            Ok(found?)
+        };
+        interactive(read_budget(&self.session), read).await
     }
 }
 

@@ -9,7 +9,7 @@ import { checkArea, PSEUDO, untranslated } from "./pseudo";
 
 /** Amounts, addresses, the fixture's withdrawal document, the engine's codes and a row's date. */
 const DATA = [
-  /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^[+\u2212-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
   /^[Xy][1-9A-HJ-NP-Za-km-z]{25,34}$/,
   /^tdash1[0-9a-z]+$/,
   /^Wd0001x+$/,
@@ -349,7 +349,8 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`the top-up confirmation's ${row.slice(4)}: the amount comes before its unit`, async ({ page }) => {
       await open(page);
       await topUpQuote(page);
-      await inOrder(page.getByTestId("topup-quote").locator(".detail-value").nth(n), row);
+      // The From row names the balance; the figures follow it.
+      await inOrder(page.getByTestId("topup-quote").locator('.detail-row:not([data-testid="topup-from"]) .detail-value').nth(n), row);
     });
 
   for (const [id, row] of [["duffs", "the Dash received"], ["fees-total", "the fees"], ["fee", "the fee"], ["core-fee", "the network fee"], ["total", "the total"]])

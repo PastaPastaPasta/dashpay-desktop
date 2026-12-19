@@ -54,7 +54,9 @@ Android build choices:
   its candidates, and every later version installs over every earlier one. The version name is the full version
   (`1.0.0-rc.3`). A store build later must use the same scheme or a higher one, because Android refuses a lower
   version code.
-- **16 KB pages.** `zipalign -P 16` aligns the native library for Android 15+ devices with 16 KB pages.
+- **16 KB pages.** `dw-app/build.rs` links `libdw_app.so` with `-Wl,-z,max-page-size=16384` (NDK r27 still defaults to
+  4 KB), `zipalign -P 16` aligns the native libraries in the APK, and `android-apk-check.sh` verifies every 64-bit
+  `.so`'s ELF `PT_LOAD` segments.
 
 ## What is pinned
 
@@ -64,8 +66,8 @@ Android build choices:
 | Gradle wrapper jar | `gradle/wrapper/gradle-wrapper.jar` must be Gradle 9.6.1's official wrapper jar (SHA-256 in `android-release-build.sh`). |
 | Gradle distribution | 9.9.2, `distributionSha256Sum` written into this checkout's `gradle-wrapper.properties` before the wrapper runs. |
 | Every Gradle dependency | `ci/android/verification-metadata.xml` (Gradle dependency verification, SHA-256), copied into the project for the CI build only. It covers the Android Gradle plugin, Kotlin, aapt2, lint, the AndroidX and Material libraries, and the Tauri plugins' Android dependencies. |
-| Swift packages | The only remote one is `swift-rs`, which Tauri's iOS API package requires (`from: "1.0.9"`). Every `Package.resolved` the build writes must pin it to `207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8` (tag 1.0.9; `SWIFT_PINS` in `ios-release-build.sh`). |
-| JDK 17, Xcode | The runner's own, like `codesign` and GnuPG for the desktop. `docs/mobile.md` tests Xcode 27.0, but the `macos-26` image has Xcode 26.0 to 26.6 (December 2026), so `ios` builds with the image's default, Xcode 26.6 with the iOS 26.5 SDK, and warns. It switches to the newest Xcode 27 once the image has one. |
+| Swift packages | The only remote one is `swift-rs`, which Tauri's iOS API package requires (`from: "1.0.9"`). `ios-release-build.sh` seeds the iOS package lockfiles before Xcode starts and verifies the build resolves revision `207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8` (tag 1.0.9). |
+| JDK 17, Xcode | The runner supplies JDK 17. The iOS job pins `/Applications/Xcode_26.6.app` on `macos-26` and fails if it is absent. |
 | Rust, protoc, Tenderdash sources, npm packages | As for the desktop: `rust-toolchain.toml`, `pinned-sources`, `pnpm install --frozen-lockfile`. |
 
 **After a Gradle dependency changes** (a new AGP, Kotlin, AndroidX version, or a Tauri plugin bump that changes its
@@ -177,6 +179,12 @@ own Apple ID in AltStore or SideStore, Sideloadly, or Xcode (Devices and Simulat
   depend on the identifier.
 - **Not yet run on a device.** The project has built and run the app on the iOS simulator only. The candidate IPA has
   not been installed on an iPhone by the project. Expect launch problems on a device, and report them.
+
+**A wallet from a candidate before the #2296 fix.** On those builds, a "Set a PIN" that failed part-way, then "Use a
+passphrase", could leave a wallet that still asks for the PIN and refuses the new passphrase. While more than one PIN
+attempt is left, enter the right PIN once: the wallet then asks for the passphrase, which opens it. Once the last
+attempt is reached it can't be told apart from a destroyed PIN wallet, and later builds do not repair it: restore it
+with its recovery phrase.
 
 ## Signed iOS builds (later: TestFlight)
 

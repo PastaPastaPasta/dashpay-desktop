@@ -1,0 +1,1640 @@
+//! Unit and scripted-Platform integration tests for `dashpay://sign`
+//! (DIP pasta-app-connect "Transition Signing").
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use dpp::data_contract::DataContract;
+use dpp::identity::accessors::IdentityGettersV0;
+use dpp::identity::contract_bounds::ContractBounds;
+use dpp::identity::identity_public_key::accessors::v0::{
+    IdentityPublicKeyGettersV0, IdentityPublicKeySettersV0,
+};
+use dpp::identity::identity_public_key::v1::IdentityPublicKeyV1;
+use dpp::identity::{Identity, IdentityPublicKey, KeyType, Purpose, SecurityLevel};
+use dpp::platform_value::BinaryData;
+use dpp::prelude::Identifier;
+use dpp::serialization::{PlatformDeserializableTrusted, PlatformSerializable, Signable};
+use dpp::state_transition::StateTransition;
+use dpp::state_transition::batch_transition::BatchTransition;
+use dpp::state_transition::batch_transition::BatchTransitionV1;
+use dpp::state_transition::batch_transition::batched_transition::BatchedTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_base_transition::DocumentBaseTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_base_transition::v0::DocumentBaseTransitionV0;
+use dpp::state_transition::batch_transition::batched_transition::document_create_transition::DocumentCreateTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_create_transition::v0::DocumentCreateTransitionV0;
+use dpp::state_transition::batch_transition::batched_transition::document_transition::DocumentTransition;
+use dpp::state_transition::identity_credit_transfer_transition::IdentityCreditTransferTransition;
+use dpp::state_transition::identity_credit_transfer_transition::v0::IdentityCreditTransferTransitionV0;
+use dpp::state_transition::identity_topup_transition::IdentityTopUpTransition;
+use dpp::state_transition::identity_update_transition::IdentityUpdateTransition;
+use dpp::state_transition::identity_update_transition::v0::IdentityUpdateTransitionV0;
+use dpp::state_transition::public_key_in_creation::IdentityPublicKeyInCreation;
+use dpp::state_transition::public_key_in_creation::v0::IdentityPublicKeyInCreationV0;
+use dw_uri::connect::{NetworkSel, Status};
+use dw_uri::sign::SignUri;
+use dw_vault::{Credential, GrantKind, GrantPurpose};
+use platform_wallet::DpnsNameInfo;
+
+use super::super::app_sign_describe::{SignWarning, describe_transition};
+use super::super::app_sign_net::{SignBroadcastError, SignNet};
+use super::super::errors::{PlatformError, SignError};
+use super::super::journal_tests::{engine, id, session};
+use super::super::requests::tests::{identity, keys, vault_keys};
+use super::*;
+use crate::{DashNetwork, Engine, EventSink, NetworkSession, WalletId};
+
+const ME: u8 = 1;
+const RECIPIENT: u8 = 2;
+const NOW_SECS: u64 = 1_800_000_000;
+const BALANCE: u64 = 20_000_000_000;
+
+struct FakeSignNet {
+    protocol: AtomicU32,
+    now_secs: Mutex<u64>,
+    block_time_ms: Mutex<u64>,
+    identities: Mutex<HashMap<Identifier, Identity>>,
+    contracts: Mutex<HashMap<Identifier, DataContract>>,
+    registered: Mutex<Vec<Identifier>>,
+    /// How many contracts were registered when each broadcast began.
+    registered_at_broadcast: Mutex<Vec<usize>>,
+    reads: Mutex<Vec<&'static str>>,
+    broadcasts: Mutex<Vec<Vec<u8>>>,
+    next_broadcast: Mutex<Vec<Result<(), SignBroadcastError>>>,
+    next_wait: Mutex<Vec<Result<(), SignBroadcastError>>>,
+}
+
+impl FakeSignNet {
+    fn new(me: Identity) -> Self {
+        let mut identities = HashMap::new();
+        identities.insert(me.id(), me);
+        Self {
+            protocol: AtomicU32::new(14),
+            now_secs: Mutex::new(NOW_SECS),
+            block_time_ms: Mutex::new(NOW_SECS * 1000),
+            identities: Mutex::new(identities),
+            contracts: Mutex::new(HashMap::new()),
+            registered: Mutex::new(Vec::new()),
+            registered_at_broadcast: Mutex::new(Vec::new()),
+            reads: Mutex::new(Vec::new()),
+            broadcasts: Mutex::new(Vec::new()),
+            next_broadcast: Mutex::new(Vec::new()),
+            next_wait: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn queue_broadcast(&self, result: Result<(), SignBroadcastError>) {
+        self.next_broadcast.lock().unwrap().push(result);
+    }
+
+    fn queue_wait(&self, result: Result<(), SignBroadcastError>) {
+        self.next_wait.lock().unwrap().push(result);
+    }
+
+    fn broadcasts(&self) -> Vec<Vec<u8>> {
+        self.broadcasts.lock().unwrap().clone()
+    }
+
+    fn reads(&self) -> Vec<&'static str> {
+        self.reads.lock().unwrap().clone()
+    }
+}
+
+impl SignNet for FakeSignNet {
+    async fn protocol_version(&self) -> Result<u32, PlatformError> {
+        self.reads.lock().unwrap().push("protocol_version");
+        Ok(self.protocol.load(Ordering::SeqCst))
+    }
+
+    async fn identity(
+        &self,
+        id: Identifier,
+    ) -> Result<(Option<Identity>, u64, u64), PlatformError> {
+        self.reads.lock().unwrap().push("identity");
+        let found = self.identities.lock().unwrap().get(&id).cloned();
+        let time = *self.block_time_ms.lock().unwrap();
+        Ok((found, time, 100))
+    }
+
+    async fn data_contract(&self, id: Identifier) -> Result<Option<DataContract>, PlatformError> {
+        self.reads.lock().unwrap().push("data_contract");
+        Ok(self.contracts.lock().unwrap().get(&id).cloned())
+    }
+
+    fn register_contracts(&self, contracts: &BTreeMap<Identifier, DataContract>) {
+        self.registered
+            .lock()
+            .unwrap()
+            .extend(contracts.keys().copied());
+    }
+
+    fn wallet_now_secs(&self) -> Option<u64> {
+        Some(*self.now_secs.lock().unwrap())
+    }
+
+    async fn broadcast_signed(
+        &self,
+        _owner: Identifier,
+        signed_bytes: &[u8],
+    ) -> Result<(), SignBroadcastError> {
+        let registered = self.registered.lock().unwrap().len();
+        self.registered_at_broadcast
+            .lock()
+            .unwrap()
+            .push(registered);
+        self.broadcasts.lock().unwrap().push(signed_bytes.to_vec());
+        let mut queue = self.next_broadcast.lock().unwrap();
+        if queue.is_empty() {
+            Ok(())
+        } else {
+            queue.remove(0)
+        }
+    }
+
+    async fn wait_signed(
+        &self,
+        _owner: Identifier,
+        _signed_bytes: &[u8],
+    ) -> Result<(), SignBroadcastError> {
+        let mut queue = self.next_wait.lock().unwrap();
+        if queue.is_empty() {
+            Err(SignBroadcastError::Retryable(PlatformError::Timeout))
+        } else {
+            queue.remove(0)
+        }
+    }
+}
+
+struct SignFixture {
+    engine: Engine,
+    s: Arc<NetworkSession>,
+    wallet: WalletId,
+    net: Arc<FakeSignNet>,
+    _dir: tempfile::TempDir,
+}
+
+impl SignFixture {
+    fn new() -> Self {
+        let dir = dw_testutil::private_tempdir();
+        let rec = Arc::new(super::super::journal_tests::Recorder::default());
+        let engine = engine(dir.path(), Arc::clone(&rec) as Arc<dyn EventSink>);
+        let (s, wallet) = session(&engine, true);
+        let mine = vault_keys(&engine, &s, wallet, keys(true));
+        let me = identity(ME, mine, BALANCE);
+        let manager = s.manager().unwrap();
+        let added = me.clone();
+        engine.block_on(async move {
+            let wallet = manager.get_wallet(&wallet.0).await.unwrap();
+            let mut state = wallet.state_mut().await;
+            let persister = wallet.persister();
+            state
+                .identity_manager
+                .add_identity(added, 0, wallet.wallet_id(), persister)
+                .unwrap();
+            let names = vec![DpnsNameInfo {
+                label: "alice".into(),
+                acquired_at: Some(1),
+            }];
+            state
+                .identity_manager
+                .managed_identity_mut(&id(ME))
+                .unwrap()
+                .set_dpns_names(names, persister);
+        });
+        let net = Arc::new(FakeSignNet::new(me));
+        Self {
+            engine,
+            s,
+            wallet,
+            net,
+            _dir: dir,
+        }
+    }
+
+    fn sign_uri(&self, st: &StateTransition, exp: u64, network: NetworkSel) -> SignUri {
+        SignUri {
+            network,
+            expires_at_secs: exp,
+            transition_bytes: st.serialize_to_bytes().unwrap(),
+            app_id: Some(id(40).to_buffer()),
+            callback: None,
+        }
+    }
+
+    fn sheet(&self, link: &SignUri) -> Result<SignSheet, SignError> {
+        let (net, s, w, link) = (
+            Arc::clone(&self.net),
+            Arc::clone(&self.s),
+            self.wallet,
+            link.clone(),
+        );
+        self.engine
+            .block_on(async move { sheet_with_net(&*net, &s, w, &link).await })
+    }
+
+    fn grant_for(&self, sheet: &SignSheet) -> String {
+        self.grant(
+            sheet.identity_id,
+            sheet.transition_hash_bytes,
+            sheet.signing_key.key_id,
+        )
+    }
+
+    fn grant(&self, identity_id: [u8; 32], transition_hash: [u8; 32], key_id: u32) -> String {
+        let purpose = GrantPurpose::AppSign {
+            identity: identity_id,
+            transition_hash,
+            key_id,
+        };
+        self.s
+            .vault
+            .authorize(purpose, Some(&self.wallet.0), Credential::None)
+            .unwrap()
+            .id
+    }
+
+    fn approve(&self, link: &SignUri, grant: String) -> Result<SignDone, SignError> {
+        let (net, s, w, link) = (
+            Arc::clone(&self.net),
+            Arc::clone(&self.s),
+            self.wallet,
+            link.clone(),
+        );
+        self.engine
+            .block_on(async move { approve_with_net(&*net, &s, w, &link, grant).await })
+    }
+
+    fn retry(&self, link: &SignUri) -> Result<SignDone, SignError> {
+        let (net, s, w, link) = (
+            Arc::clone(&self.net),
+            Arc::clone(&self.s),
+            self.wallet,
+            link.clone(),
+        );
+        self.engine
+            .block_on(async move { retry_broadcast_with_net(&*net, &s, w, &link).await })
+    }
+}
+
+fn credit_transfer_st(owner: Identifier, amount: u64, user_fee_increase: u16) -> StateTransition {
+    StateTransition::IdentityCreditTransfer(IdentityCreditTransferTransition::V0(
+        IdentityCreditTransferTransitionV0 {
+            identity_id: owner,
+            recipient_id: id(RECIPIENT),
+            amount,
+            nonce: 7,
+            user_fee_increase,
+            signature_public_key_id: 0,
+            signature: BinaryData::default(),
+        },
+    ))
+}
+
+fn identity_update_st(owner: Identifier) -> StateTransition {
+    let added = IdentityPublicKeyInCreation::V0(IdentityPublicKeyInCreationV0 {
+        id: 10,
+        key_type: KeyType::ECDSA_SECP256K1,
+        purpose: Purpose::AUTHENTICATION,
+        security_level: SecurityLevel::HIGH,
+        contract_bounds: Some(ContractBounds::SingleContract { id: id(40) }),
+        read_only: false,
+        data: BinaryData::new(vec![0x02; 33]),
+        // Proof-of-possession signature for an added key is NOT the transition's
+        // own signature and MUST be allowed.
+        signature: BinaryData::new(vec![0xab; 65]),
+    });
+    StateTransition::IdentityUpdate(IdentityUpdateTransition::V0(IdentityUpdateTransitionV0 {
+        identity_id: owner,
+        revision: 2,
+        nonce: 8,
+        add_public_keys: vec![added],
+        disable_public_keys: vec![2],
+        user_fee_increase: 0,
+        signature_public_key_id: 0,
+        signature: BinaryData::default(),
+    }))
+}
+
+#[test]
+fn credit_transfer_sheet_signs_with_transfer_key_and_verifies_signature() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 500_000_000, 10);
+    let unsigned_signable = st.signable_bytes().unwrap();
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.username.as_deref(), Some("alice"));
+    assert_eq!(sheet.signing_key.key_id, 3);
+    assert_eq!(sheet.signing_key.purpose, "TRANSFER");
+    assert_eq!(sheet.signing_key.security_level, "CRITICAL");
+    assert_eq!(sheet.kind, "identity_credit_transfer");
+    assert!(sheet.warnings.contains(&SignWarning::MovesFunds));
+    assert!(sheet.warnings.contains(&SignWarning::FeeIncrease));
+    assert!(!sheet.warnings.contains(&SignWarning::MasterKey));
+    assert!(sheet.description_complete);
+    assert!(sheet.raw_fields_json.contains("500000000"));
+
+    let grant = f.grant_for(&sheet);
+    let done = f.approve(&link, grant).unwrap();
+    assert_eq!(done.key_id, 3);
+    assert_eq!(done.identity, b58(&id(ME)));
+
+    let sent = f.net.broadcasts();
+    assert_eq!(sent.len(), 1);
+    let signed = StateTransition::deserialize_from_bytes_trusted(&sent[0]).unwrap();
+    // Sign as given: signable bytes are byte-identical, only signature and key id set.
+    assert_eq!(signed.signable_bytes().unwrap(), unsigned_signable);
+    assert_eq!(signed.signature_public_key_id(), Some(3));
+    assert!(!signed.signature().unwrap().is_empty());
+
+    // Cryptographically verify the signature against the on-chain key #3.
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key3 = me.public_keys().get(&3).unwrap();
+    let sig_bytes = signed.signature().unwrap().as_slice();
+    dashcore::signer::verify_data_signature(&unsigned_signable, sig_bytes, key3.data().as_slice())
+        .unwrap();
+}
+
+#[test]
+fn identity_update_selects_master_warns_and_allows_key_in_creation_signatures() {
+    let f = SignFixture::new();
+    let st = identity_update_st(id(ME));
+    let link = f.sign_uri(&st, NOW_SECS + 300, NetworkSel::Devnet);
+
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.signing_key.key_id, 0);
+    assert_eq!(sheet.signing_key.security_level, "MASTER");
+    assert!(sheet.warnings.contains(&SignWarning::MasterKey));
+    assert_eq!(sheet.items.len(), 2);
+    assert!(sheet.items[0].heading.contains("Add key #10"));
+    assert!(sheet.items[1].heading.contains("Disable key #2"));
+
+    let grant = f.grant_for(&sheet);
+    let done = f.approve(&link, grant).unwrap();
+    assert_eq!(done.key_id, 0);
+}
+
+#[test]
+fn refuses_already_signed_and_non_identity_signed_transitions() {
+    let f = SignFixture::new();
+
+    // Already signed -> Invalid (`ac=invalid`)
+    let mut signed_st = credit_transfer_st(id(ME), 1_000, 0);
+    signed_st.set_signature(BinaryData::new(vec![0x11; 65]));
+    let link_signed = f.sign_uri(&signed_st, NOW_SECS + 300, NetworkSel::Devnet);
+    let err = f.sheet(&link_signed).unwrap_err();
+    assert_eq!(err, SignError::Invalid);
+    assert_eq!(err.status(), Some(Status::Invalid));
+
+    // Non-identity-signed (IdentityTopUp) -> Unsupported (`ac=unsupported`)
+    let topup = StateTransition::IdentityTopUp(
+        IdentityTopUpTransition::default_versioned(dpp::version::PlatformVersion::latest())
+            .unwrap(),
+    );
+    let link_topup = f.sign_uri(&topup, NOW_SECS + 300, NetworkSel::Devnet);
+    let err = f.sheet(&link_topup).unwrap_err();
+    assert_eq!(err, SignError::Unsupported);
+    assert_eq!(err.status(), Some(Status::Unsupported));
+
+    // Garbage bytes -> Invalid
+    let garbage = SignUri {
+        network: NetworkSel::Devnet,
+        expires_at_secs: NOW_SECS + 300,
+        transition_bytes: vec![0xff, 0x00, 0xde, 0xad],
+        app_id: None,
+        callback: None,
+    };
+    assert_eq!(f.sheet(&garbage).unwrap_err(), SignError::Invalid);
+}
+
+#[test]
+fn wrong_network_refuses_before_any_network_read() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 1_000, 0);
+    // Session is Regtest (matches Devnet), request asks for Mainnet.
+    let link = f.sign_uri(&st, NOW_SECS + 300, NetworkSel::Mainnet);
+    let err = f.sheet(&link).unwrap_err();
+    assert_eq!(err, SignError::Network);
+    assert_eq!(err.status(), Some(Status::Failed));
+    assert!(
+        f.net.reads().is_empty(),
+        "must not hit network on wrong network"
+    );
+}
+
+#[test]
+fn stale_exp_is_refused_at_sheet_and_again_right_before_signing() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 1_000, 0);
+
+    // Already expired
+    let expired = f.sign_uri(&st, NOW_SECS, NetworkSel::Devnet);
+    assert_eq!(f.sheet(&expired).unwrap_err(), SignError::Stale);
+    assert_eq!(SignError::Stale.status(), Some(Status::Stale));
+
+    // Too far ahead (> 1h + 2m)
+    let too_far = f.sign_uri(&st, NOW_SECS + 3721, NetworkSel::Devnet);
+    assert_eq!(f.sheet(&too_far).unwrap_err(), SignError::Stale);
+
+    // Fresh at sheet time, then clock advances past exp right before signing!
+    let fresh = f.sign_uri(&st, NOW_SECS + 60, NetworkSel::Devnet);
+    let sheet = f.sheet(&fresh).unwrap();
+    let grant = f.grant_for(&sheet);
+    *f.net.now_secs.lock().unwrap() = NOW_SECS + 61;
+    assert_eq!(
+        f.approve(&fresh, grant.clone()).unwrap_err(),
+        SignError::Stale
+    );
+    assert!(f.net.broadcasts().is_empty());
+    // Grant remains unused because expiry failed before redemption.
+    assert!(
+        f.s.vault
+            .check_grant(&grant, GrantKind::AppSign, Some(&f.wallet.0))
+            .is_ok()
+    );
+}
+
+#[test]
+fn key_selection_skips_disabled_bounded_and_limited_keys_and_prefers_lowest_level() {
+    let f = SignFixture::new();
+    let pv = dpp::version::PlatformVersion::latest();
+    let dpns = dpp::system_data_contracts::load_system_data_contract(
+        dpp::system_data_contracts::SystemDataContract::DPNS,
+        pv,
+    )
+    .unwrap();
+    let st = StateTransition::DataContractCreate(
+        dpp::state_transition::data_contract_create_transition::DataContractCreateTransition::V0(
+            dpp::state_transition::data_contract_create_transition::DataContractCreateTransitionV0 {
+                data_contract: dpp::version::TryIntoPlatformVersioned::try_into_platform_versioned(
+                    dpns, pv,
+                )
+                .unwrap(),
+                identity_nonce: 1,
+                user_fee_increase: 0,
+                signature_public_key_id: 0,
+                signature: BinaryData::default(),
+            },
+        ),
+    );
+    // DataContractCreate accepts AUTHENTICATION at [CRITICAL, HIGH].
+    // Construct an identity with:
+    // - key 1: AUTH/CRITICAL (unbound)
+    // - key 2: AUTH/HIGH (contract-bounded -> MUST be skipped!)
+    // - key 4: AUTH/HIGH (V1 with budget -> MUST be skipped!)
+    // - key 5: AUTH/HIGH (disabled -> MUST be skipped!)
+    // - key 6: AUTH/HIGH (unbound, unlimited -> MUST win over CRITICAL key 1!)
+    // - key 7: AUTH/HIGH (unbound, unlimited -> higher id than 6, loses tie)
+    let mut base = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let pub_bytes = base.public_keys().get(&1).unwrap().data().clone();
+    let keys_map = base.public_keys_mut();
+    keys_map.clear();
+
+    let make_v0 =
+        |kid: u32, level: SecurityLevel, bounds: Option<ContractBounds>, disabled: bool| {
+            let mut k = IdentityPublicKey::V0(
+                dpp::identity::identity_public_key::v0::IdentityPublicKeyV0 {
+                    id: kid,
+                    purpose: Purpose::AUTHENTICATION,
+                    security_level: level,
+                    contract_bounds: bounds,
+                    key_type: KeyType::ECDSA_SECP256K1,
+                    read_only: false,
+                    data: pub_bytes.clone(),
+                    disabled_at: disabled.then_some(100),
+                },
+            );
+            if disabled {
+                k.set_disabled_at(100);
+            }
+            k
+        };
+    keys_map.insert(1, make_v0(1, SecurityLevel::CRITICAL, None, false));
+    keys_map.insert(
+        2,
+        make_v0(
+            2,
+            SecurityLevel::HIGH,
+            Some(ContractBounds::SingleContract { id: id(40) }),
+            false,
+        ),
+    );
+    keys_map.insert(
+        4,
+        IdentityPublicKey::V1(IdentityPublicKeyV1 {
+            id: 4,
+            purpose: Purpose::AUTHENTICATION,
+            security_level: SecurityLevel::HIGH,
+            contract_bounds: None,
+            key_type: KeyType::ECDSA_SECP256K1,
+            read_only: false,
+            data: pub_bytes.clone(),
+            disabled_at: None,
+            total_budget: Some(100_000),
+            expires_at: None,
+        }),
+    );
+    keys_map.insert(5, make_v0(5, SecurityLevel::HIGH, None, true));
+    keys_map.insert(6, make_v0(6, SecurityLevel::HIGH, None, false));
+    keys_map.insert(7, make_v0(7, SecurityLevel::HIGH, None, false));
+
+    let chosen = select_signing_key(&st, &base, &BTreeMap::new()).unwrap();
+    assert_eq!(
+        chosen.id(),
+        6,
+        "must skip bounded/limited/disabled and prefer HIGH over CRITICAL, then lowest id"
+    );
+
+    // If only bounded/limited/disabled keys remain -> NoEligibleKey.
+    let keys_map = base.public_keys_mut();
+    keys_map.remove(&1);
+    keys_map.remove(&6);
+    keys_map.remove(&7);
+    assert_eq!(
+        select_signing_key(&st, &base, &BTreeMap::new()).unwrap_err(),
+        SignError::NoEligibleKey
+    );
+}
+
+#[test]
+fn grant_binding_refuses_mismatched_hash_or_identity() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 500_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+
+    // Grant bound to a different transition hash is refused and left unredeemed.
+    let bad_hash = f.grant(sheet.identity_id, [0x99; 32], sheet.signing_key.key_id);
+    assert_eq!(
+        f.approve(&link, bad_hash.clone()).unwrap_err(),
+        SignError::Platform(PlatformError::GrantInvalid)
+    );
+    assert!(
+        f.s.vault
+            .check_grant(&bad_hash, GrantKind::AppSign, Some(&f.wallet.0))
+            .is_ok()
+    );
+
+    // Grant bound to a wrong key_id (not eligible for TRANSFER) is refused.
+    let wrong_key = f.grant(sheet.identity_id, sheet.transition_hash_bytes, 2);
+    assert_eq!(
+        f.approve(&link, wrong_key).unwrap_err(),
+        SignError::NoEligibleKey
+    );
+}
+
+#[test]
+fn retry_broadcast_resends_byte_identical_signed_transition_and_maps_stale_nonce() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 250_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+    let grant = f.grant_for(&sheet);
+
+    // First broadcast fails with a transient network error; second succeeds.
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    f.net.queue_broadcast(Ok(()));
+
+    assert_eq!(
+        f.approve(&link, grant).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+    let done = f.retry(&link).unwrap();
+    assert_eq!(done.key_id, 3);
+
+    let sent = f.net.broadcasts();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        sent[0], sent[1],
+        "retry MUST re-broadcast the exact identical signed bytes"
+    );
+
+    // A stale nonce error from Platform maps to SignError::Stale (`ac=stale`).
+    let st2 = credit_transfer_st(id(ME), 300_000_000, 0);
+    let link2 = f.sign_uri(&st2, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet2 = f.sheet(&link2).unwrap();
+    let grant2 = f.grant_for(&sheet2);
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    let err = f.approve(&link2, grant2).unwrap_err();
+    assert_eq!(err, SignError::Stale);
+    assert_eq!(err.status(), Some(Status::Stale));
+}
+
+#[test]
+fn unknown_identity_is_refused_with_failed_status() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(99), 1_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let err = f.sheet(&link).unwrap_err();
+    assert!(matches!(err, SignError::UnknownIdentity { .. }));
+    assert_eq!(err.status(), Some(Status::Failed));
+}
+
+#[test]
+fn wrong_wallet_names_holding_wallet_and_never_signs_silently() {
+    let f = SignFixture::new();
+    // Add a second wallet in the same network session; ME lives in `f.wallet`,
+    // not in `other_wallet`.
+    let other_phrase = b"zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong";
+    let other_wallet = f
+        .engine
+        .block_on(f.s.import_wallet(
+            zeroize::Zeroizing::new(other_phrase.to_vec()),
+            zeroize::Zeroizing::new(Vec::new()),
+            crate::ImportOptions {
+                name: Some("Savings".into()),
+                ..crate::ImportOptions::default()
+            },
+        ))
+        .unwrap();
+
+    let st = credit_transfer_st(id(ME), 1_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+
+    let err = f
+        .engine
+        .block_on(sheet_with_net(&*f.net, &f.s, other_wallet, &link))
+        .unwrap_err();
+    assert_eq!(
+        err.status(),
+        None,
+        "wrong wallet must keep the request open"
+    );
+    assert!(err.keeps_open());
+    match err {
+        SignError::WrongWallet {
+            wallet_id,
+            identity,
+            username,
+            ..
+        } => {
+            assert_eq!(wallet_id, hex::encode(f.wallet.0));
+            assert_eq!(identity, b58(&id(ME)));
+            assert_eq!(username.as_deref(), Some("alice"));
+        }
+        other => panic!("expected WrongWallet, got {other:?}"),
+    }
+
+    // Switching to `f.wallet` succeeds cleanly on the exact same link.
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.identity, b58(&id(ME)));
+}
+
+#[test]
+fn retry_after_ambiguous_broadcast_resolves_landed_transition_even_past_exp() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 250_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+    let grant = f.grant_for(&sheet);
+
+    // Initial broadcast ends unconfirmed (ambiguous: may have landed).
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(
+        f.approve(&link, grant).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+
+    // Advance past `exp`: retry must still work for already-approved parked bytes.
+    *f.net.now_secs.lock().unwrap() = NOW_SECS + 1_200;
+    *f.net.block_time_ms.lock().unwrap() = (NOW_SECS + 1_200) * 1000;
+
+    // Retry hits a node that rejects with Stale, but wait_signed finds the
+    // committed proof on Platform -> resolves cleanly to Ok(SignDone).
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net.queue_wait(Ok(()));
+    let done = f.retry(&link).unwrap();
+    assert_eq!(done.key_id, 3);
+}
+
+#[test]
+fn retry_after_ambiguous_broadcast_never_returns_stale_or_rejected_when_unproved() {
+    let f = SignFixture::new();
+    for retry_err in [SignBroadcastError::Stale, SignBroadcastError::Rejected] {
+        let st = credit_transfer_st(id(ME), 123_000_000, 0);
+        let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+        let sheet = f.sheet(&link).unwrap();
+        let grant = f.grant_for(&sheet);
+
+        f.net
+            .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+        assert_eq!(
+            f.approve(&link, grant).unwrap_err(),
+            SignError::BroadcastFailed
+        );
+
+        // Retry returns Stale/Rejected and wait_signed cannot prove confirmation:
+        // must return OutcomeUnknown (never Stale or Rejected) with no ac= status.
+        f.net.queue_broadcast(Err(retry_err));
+        f.net
+            .queue_wait(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+        let err = f.retry(&link).unwrap_err();
+        assert_eq!(err, SignError::OutcomeUnknown);
+        assert_eq!(err.status(), None);
+        assert!(!err.keeps_open());
+    }
+}
+
+#[test]
+fn reapproving_same_transition_after_ambiguous_broadcast_or_outcome_unknown_never_returns_stale() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 456_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+
+    // 1. Link A: initial broadcast times out -> parked with may_have_landed = true.
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(
+        f.approve(&link, f.grant_for(&sheet)).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+
+    // 2. User closes Link A and approves the identical URI re-sent as Link B.
+    // Broadcast hits a node that rejects with Stale; must reuse parked bytes,
+    // probe wait_signed, and return OutcomeUnknown (NEVER Stale).
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net
+        .queue_wait(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    let err_b = f.approve(&link, f.grant_for(&sheet)).unwrap_err();
+    assert_eq!(err_b, SignError::OutcomeUnknown);
+    assert_eq!(err_b.status(), None);
+    let sent = f.net.broadcasts();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        sent[0], sent[1],
+        "re-approving a parked transition must reuse identical signed bytes"
+    );
+
+    // 3. Even after OutcomeUnknown removed the parked bytes, the ambiguous marker
+    // stays so a third identical Link C STILL never returns Stale.
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net
+        .queue_wait(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    let err_c = f.approve(&link, f.grant_for(&sheet)).unwrap_err();
+    assert_eq!(err_c, SignError::OutcomeUnknown);
+    assert_eq!(err_c.status(), None);
+
+    // 4. If a subsequent attempt probes wait_signed and finds the proof -> Ok(SignDone)
+    // and clears the ambiguous marker.
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net.queue_wait(Ok(()));
+    let done = f.approve(&link, f.grant_for(&sheet)).unwrap();
+    assert_eq!(done.key_id, 3);
+    assert!(
+        !f.s.platform
+            .app_sign
+            .is_ambiguous(f.wallet, sheet.transition_hash_bytes)
+    );
+}
+
+#[test]
+fn expired_resent_link_after_ambiguous_broadcast_or_outcome_unknown_never_returns_stale() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 789_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+
+    // 1. Link A hits Retryable -> parked + ambiguous marker set.
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(
+        f.approve(&link, f.grant_for(&sheet)).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+
+    // 2. Clock moves past `exp` (both wallet clock and Platform block time).
+    *f.net.now_secs.lock().unwrap() = NOW_SECS + 1_200;
+    *f.net.block_time_ms.lock().unwrap() = (NOW_SECS + 1_200) * 1000;
+
+    // Sheet for the expired identical URI must return OutcomeUnknown, NEVER Stale.
+    let sheet_err = f.sheet(&link).unwrap_err();
+    assert_eq!(sheet_err, SignError::OutcomeUnknown);
+    assert_eq!(sheet_err.status(), None);
+
+    // Approve for the expired identical URI while bytes are parked resolves the
+    // parked bytes without signing: if wait_signed proves it landed -> Ok(SignDone).
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net.queue_wait(Ok(()));
+    let done = f.approve(&link, f.grant_for(&sheet)).unwrap();
+    assert_eq!(done.key_id, 3);
+
+    // 3. OutcomeUnknown case (nothing parked, only ambiguous marker remains) past exp:
+    let st2 = credit_transfer_st(id(ME), 790_000_000, 0);
+    let link2 = f.sign_uri(&st2, NOW_SECS + 2_000, NetworkSel::Devnet);
+    let sheet2 = f.sheet(&link2).unwrap();
+
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(
+        f.approve(&link2, f.grant_for(&sheet2)).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net
+        .queue_wait(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(f.retry(&link2).unwrap_err(), SignError::OutcomeUnknown);
+
+    // Advance past link2's exp: both sheet and approve must return OutcomeUnknown, never Stale.
+    *f.net.now_secs.lock().unwrap() = NOW_SECS + 3_000;
+    *f.net.block_time_ms.lock().unwrap() = (NOW_SECS + 3_000) * 1000;
+    assert_eq!(f.sheet(&link2).unwrap_err(), SignError::OutcomeUnknown);
+    assert_eq!(
+        f.approve(&link2, f.grant_for(&sheet2)).unwrap_err(),
+        SignError::OutcomeUnknown
+    );
+}
+
+fn document_create_st(owner: Identifier, deposit: Option<u64>) -> StateTransition {
+    use dpp::platform_value::Value;
+    let data = [
+        ("members", Value::Array(vec![Value::Bytes32([7; 32])])),
+        ("targetContractId", Value::Bytes32([8; 32])),
+        ("submittedCharterId", Value::Bytes32([9; 32])),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    let create = DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+        base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+            id: id(50),
+            identity_contract_nonce: 3,
+            document_type_name: "electedCharter".into(),
+            data_contract_id: charters().id(),
+        }),
+        entropy: [7; 32],
+        data,
+        prefunded_voting_balance: deposit.map(|credits| ("byTeam".to_owned(), credits)),
+    });
+    StateTransition::Batch(BatchTransition::V1(BatchTransitionV1 {
+        owner_id: owner,
+        transitions: vec![BatchedTransition::Document(DocumentTransition::Create(
+            create,
+        ))],
+        user_fee_increase: 0,
+        signature_public_key_id: 0,
+        signature: BinaryData::default(),
+    }))
+}
+
+#[test]
+fn document_create_shows_its_prefunded_contest_deposit() {
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key = me.public_keys().get(&2).unwrap().clone();
+    let contracts = BTreeMap::from([(charters().id(), charters())]);
+    let describe =
+        |st: &StateTransition| describe_transition(st, &me, &key, &contracts, DashNetwork::Testnet);
+
+    let desc = describe(&document_create_st(id(ME), Some(50_000_000_000)));
+    let deposit = "0.5 DASH (50000000000 credits)";
+    assert!(desc.warnings.contains(&SignWarning::MovesFunds));
+    assert!(desc.summary.contains(deposit), "{}", desc.summary);
+    let item = &desc.items[0];
+    assert!(item.warning.as_deref().is_some_and(|w| w.contains(deposit)));
+    assert!(
+        item.fields
+            .iter()
+            .any(|f| f.label == "Contest deposit" && f.value == deposit)
+    );
+    assert!(
+        item.fields
+            .iter()
+            .any(|f| f.label == "Contested index" && f.value == "byTeam")
+    );
+
+    let row = |label: &str| {
+        item.fields
+            .iter()
+            .find(|f| f.label == label)
+            .map(|f| f.value.clone())
+    };
+    assert_eq!(
+        row("members"),
+        Some(format!("[{}]", b58(&Identifier::new([7; 32]))))
+    );
+    assert_eq!(
+        row("targetContractId"),
+        Some(b58(&Identifier::new([8; 32])))
+    );
+    assert_eq!(
+        row("submittedCharterId"),
+        Some(b58(&Identifier::new([9; 32])))
+    );
+
+    let plain = describe(&document_create_st(id(ME), None));
+    assert!(!plain.warnings.contains(&SignWarning::MovesFunds));
+    assert_eq!(plain.summary, "#1: Create electedCharter document");
+    assert_eq!(plain.items[0].warning, None);
+}
+
+fn charters() -> DataContract {
+    dpp::system_data_contracts::load_system_data_contract(
+        dpp::system_data_contracts::SystemDataContract::ModerationCharters,
+        dpp::version::PlatformVersion::latest(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn decodes_and_describes_yappr_sign_vector() {
+    use dpp::state_transition::identity_update_transition::accessors::IdentityUpdateTransitionAccessorsV0;
+    use dpp::state_transition::public_key_in_creation::accessors::IdentityPublicKeyInCreationV0Getters;
+    // `transition` of Yappr's `dashpay://sign` vector (APP_CONNECT_PROFILE.md).
+    let bytes = hex::decode("060012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e01010100060002030101c506e6486ac65281fd872b56b9b61170a47f60056bb99c2e0e0a6ded4de4f881107375626d6974746564436861727465720021027b68c749e9f223a40fe727a548c55d88e8e024740a96940e8b394390b4b30be2412059349334ec9b6003180982cd1434bee9709a4fd3ed8095b946e8ba71c81b879705a6b4cde9a14e51ed0cd9b9f22f53e9c4ea16cdf4a1730caf2561196348768900000000").unwrap();
+    let (st, owner, _) = decode_unsigned_identity_transition(&bytes).unwrap();
+    assert_eq!(b58(&owner), "2GbdAouQuca93htg2Vd1baGfTvD5rrHYH9grazrk1s65");
+    let StateTransition::IdentityUpdate(update) = &st else {
+        panic!("not an IdentityUpdate");
+    };
+    assert_eq!((update.revision(), update.nonce()), (1, 1));
+    let [added] = update.public_keys_to_add() else {
+        panic!("one added key");
+    };
+    assert_eq!(added.id(), 6);
+    assert_eq!(added.purpose(), Purpose::DECRYPTION);
+    assert_eq!(added.security_level(), SecurityLevel::MEDIUM);
+    assert_eq!(
+        added.contract_bounds(),
+        Some(&ContractBounds::SingleContractDocumentType {
+            id: charters().id(),
+            document_type_name: "submittedCharter".into(),
+        })
+    );
+    // The added key's proof of possession signs the same bytes the wallet signs.
+    dashcore::signer::verify_data_signature(
+        &st.signable_bytes().unwrap(),
+        added.signature().as_slice(),
+        added.data().as_slice(),
+    )
+    .unwrap();
+
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let master = me.public_keys().get(&0).unwrap().clone();
+    let desc = describe_transition(&st, &me, &master, &BTreeMap::new(), DashNetwork::Testnet);
+    assert!(desc.description_complete);
+    assert_eq!(desc.warnings, vec![SignWarning::MasterKey]);
+    assert!(desc.items[0].fields.iter().any(|f| f.label == "Bounds"
+        && f.value
+            == format!(
+                "Document type submittedCharter in contract {}",
+                b58(&charters().id())
+            )));
+}
+
+#[test]
+fn document_batch_registers_its_contract_before_broadcast_and_signs_with_high_key() {
+    let f = SignFixture::new();
+    f.net
+        .contracts
+        .lock()
+        .unwrap()
+        .insert(charters().id(), charters());
+    let link = f.sign_uri(
+        &document_create_st(id(ME), Some(50_000_000_000)),
+        NOW_SECS + 300,
+        NetworkSel::Devnet,
+    );
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.signing_key.security_level, "HIGH");
+    assert!(
+        f.net.registered.lock().unwrap().is_empty(),
+        "a sheet registers nothing"
+    );
+
+    let done = f.approve(&link, f.grant_for(&sheet)).unwrap();
+    assert_eq!(done.key_id, sheet.signing_key.key_id);
+    assert_eq!(*f.net.registered.lock().unwrap(), vec![charters().id()]);
+    assert_eq!(*f.net.registered_at_broadcast.lock().unwrap(), vec![1]);
+}
+
+#[test]
+fn document_text_arrays_keep_their_element_boundaries() {
+    use super::super::app_sign_describe::document_value_text;
+    use dpp::platform_value::Value;
+    let text = |items: &[&str]| {
+        document_value_text(
+            &Value::Array(items.iter().map(|t| Value::Text((*t).into())).collect()),
+            false,
+        )
+    };
+    assert_eq!(text(&["a, b"]), r#"["a, b"]"#);
+    assert_eq!(text(&["a", "b"]), r#"["a", "b"]"#);
+    assert_eq!(text(&[]), "[]");
+    assert_eq!(
+        document_value_text(&Value::Text("plain".into()), false),
+        "plain"
+    );
+}
+
+fn make_test_token_contract(contract_id: Identifier, singular: &str, decimals: u8) -> DataContract {
+    use dpp::data_contract::associated_token::token_configuration::TokenConfiguration;
+    use dpp::data_contract::associated_token::token_configuration::v0::TokenConfigurationV0;
+    use dpp::data_contract::associated_token::token_configuration_convention::TokenConfigurationConvention;
+    use dpp::data_contract::associated_token::token_configuration_convention::v0::TokenConfigurationConventionV0;
+    use dpp::data_contract::associated_token::token_configuration_localization::TokenConfigurationLocalization;
+    use dpp::data_contract::associated_token::token_configuration_localization::v0::TokenConfigurationLocalizationV0;
+    use dpp::data_contract::config::DataContractConfig;
+    use dpp::data_contract::config::v1::DataContractConfigV1;
+    use dpp::data_contract::v1::DataContractV1;
+
+    let mut localizations = BTreeMap::new();
+    localizations.insert(
+        "en".to_string(),
+        TokenConfigurationLocalization::V0(TokenConfigurationLocalizationV0 {
+            should_capitalize: true,
+            singular_form: singular.to_string(),
+            plural_form: format!("{singular}s"),
+        }),
+    );
+    let mut cfg = TokenConfigurationV0::default_most_restrictive();
+    cfg.conventions = TokenConfigurationConvention::V0(TokenConfigurationConventionV0 {
+        localizations,
+        decimals,
+    });
+    let tokens = BTreeMap::from([(0u16, TokenConfiguration::V0(cfg))]);
+    DataContract::V1(DataContractV1 {
+        id: contract_id,
+        config: DataContractConfig::V1(DataContractConfigV1::default()),
+        version: 1,
+        owner_id: id(40),
+        document_types: BTreeMap::new(),
+        schema_defs: None,
+        created_at: None,
+        updated_at: None,
+        created_at_block_height: None,
+        updated_at_block_height: None,
+        created_at_epoch: None,
+        updated_at_epoch: None,
+        groups: BTreeMap::new(),
+        tokens,
+        keywords: Vec::new(),
+        description: None,
+    })
+}
+
+fn batch_st(
+    owner: Identifier,
+    transitions: Vec<
+        dpp::state_transition::batch_transition::batched_transition::BatchedTransition,
+    >,
+) -> StateTransition {
+    use dpp::state_transition::batch_transition::{BatchTransition, BatchTransitionV1};
+    StateTransition::Batch(BatchTransition::V1(BatchTransitionV1 {
+        owner_id: owner,
+        transitions,
+        user_fee_increase: 0,
+        signature_public_key_id: 0,
+        signature: BinaryData::default(),
+    }))
+}
+
+fn token_base(contract_id: Identifier) -> dpp::state_transition::batch_transition::batched_transition::token_base_transition::TokenBaseTransition{
+    use dpp::state_transition::batch_transition::batched_transition::token_base_transition::{
+        TokenBaseTransition, v0::TokenBaseTransitionV0,
+    };
+    TokenBaseTransition::V0(TokenBaseTransitionV0 {
+        identity_contract_nonce: 1,
+        token_contract_position: 0,
+        data_contract_id: contract_id,
+        token_id: id(41),
+        using_group_info: None,
+    })
+}
+
+#[test]
+fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() {
+    use dpp::state_transition::batch_transition::batched_transition::BatchedTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_base_transition::{
+        DocumentBaseTransition, v0::DocumentBaseTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::document_create_transition::{
+        DocumentCreateTransition, v0::DocumentCreateTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::document_transition::DocumentTransition;
+    use dpp::state_transition::batch_transition::batched_transition::token_burn_transition::{
+        TokenBurnTransition, v0::TokenBurnTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_direct_purchase_transition::{
+        TokenDirectPurchaseTransition, v0::TokenDirectPurchaseTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_mint_transition::{
+        TokenMintTransition, v0::TokenMintTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transfer_transition::{
+        TokenTransferTransition, v0::TokenTransferTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
+
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key = me.public_keys().get(&1).unwrap();
+    let contract_id = id(50);
+
+    let has_forbidden = |s: &str| {
+        s.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{061C}'
+                        | '\u{200B}'
+                        | '\u{200E}'
+                        | '\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                        | '\u{FEFF}'
+                )
+        })
+    };
+
+    // 1. Crafted token names (bidi, control, format, >64 chars) are refused -> base units only.
+    let buy = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::DirectPurchase(
+            TokenDirectPurchaseTransition::V0(TokenDirectPurchaseTransitionV0 {
+                base: token_base(contract_id),
+                token_count: 1,
+                total_agreed_price: 10_000_000_000_000,
+            }),
+        ))],
+    );
+    for crafted in [
+        "Coin\u{202E}0.01",
+        "Coin\nFake",
+        "Coin\u{200B}Zero",
+        &"T".repeat(65),
+    ] {
+        let contracts = BTreeMap::from([(
+            contract_id,
+            make_test_token_contract(contract_id, crafted, 0),
+        )]);
+        let desc = describe_transition(&buy, &me, key, &contracts, DashNetwork::Regtest);
+        assert!(
+            !has_forbidden(&desc.summary),
+            "summary leaked control/bidi for {crafted:?}: {}",
+            desc.summary
+        );
+        assert!(
+            desc.summary.contains("1 base units"),
+            "expected base-units fallback for {crafted:?}, got {}",
+            desc.summary
+        );
+        assert!(
+            !desc.summary.contains("Coin"),
+            "crafted token name must not appear: {}",
+            desc.summary
+        );
+        for item in &desc.items {
+            assert!(!has_forbidden(&item.heading));
+            for field in &item.fields {
+                assert!(
+                    !has_forbidden(&field.value),
+                    "field {} leaked control/bidi",
+                    field.label
+                );
+            }
+        }
+    }
+
+    // Legitimate token name stays intact.
+    let good_contracts = BTreeMap::from([(
+        contract_id,
+        make_test_token_contract(contract_id, "Dash Dollar", 0),
+    )]);
+    let good_desc = describe_transition(&buy, &me, key, &good_contracts, DashNetwork::Regtest);
+    assert!(good_desc.summary.contains("1 Dash Dollar (1 base units)"));
+
+    // 2. Crafted document_type_name in Batch document transition and in format_bounds.
+    let crafted_doc = "order\u{202E}0.01\n\u{2066}\u{061C}";
+    let doc_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(60),
+                    identity_contract_nonce: 1,
+                    document_type_name: crafted_doc.to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: None,
+            }),
+        ))],
+    );
+    let doc_desc = describe_transition(&doc_st, &me, key, &BTreeMap::new(), DashNetwork::Regtest);
+    assert!(
+        !has_forbidden(&doc_desc.summary),
+        "doc summary leaked: {}",
+        doc_desc.summary
+    );
+    assert!(
+        doc_desc.summary.contains("Create order0.01 document"),
+        "got {}",
+        doc_desc.summary
+    );
+    let doc_type_field = doc_desc.items[0]
+        .fields
+        .iter()
+        .find(|f| f.label == "Document type")
+        .unwrap();
+    assert_eq!(doc_type_field.value, "order0.01");
+
+    let bounded_key = IdentityPublicKeyInCreation::V0(IdentityPublicKeyInCreationV0 {
+        id: 11,
+        key_type: KeyType::ECDSA_SECP256K1,
+        purpose: Purpose::AUTHENTICATION,
+        security_level: SecurityLevel::HIGH,
+        contract_bounds: Some(ContractBounds::SingleContractDocumentType {
+            id: contract_id,
+            document_type_name: crafted_doc.to_owned(),
+        }),
+        read_only: false,
+        data: BinaryData::new(vec![0x02; 33]),
+        signature: BinaryData::default(),
+    });
+    let upd_st =
+        StateTransition::IdentityUpdate(IdentityUpdateTransition::V0(IdentityUpdateTransitionV0 {
+            identity_id: id(ME),
+            revision: 2,
+            nonce: 9,
+            add_public_keys: vec![bounded_key],
+            disable_public_keys: vec![],
+            user_fee_increase: 0,
+            signature_public_key_id: 0,
+            signature: BinaryData::default(),
+        }));
+    let upd_desc = describe_transition(&upd_st, &me, key, &BTreeMap::new(), DashNetwork::Regtest);
+    let bounds_field = upd_desc.items[0]
+        .fields
+        .iter()
+        .find(|f| f.label == "Bounds")
+        .unwrap();
+    assert!(
+        !has_forbidden(&bounds_field.value),
+        "bounds leaked: {}",
+        bounds_field.value
+    );
+    assert!(
+        bounds_field
+            .value
+            .starts_with("Document type order0.01 in contract ")
+    );
+
+    // 3. Crafted public_note on Transfer, Mint, and Burn.
+    let crafted_note = Some("Pay\u{202E}0.01\n\u{200F}\u{200B}now".to_owned());
+    let note_transitions = [
+        batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::Transfer(
+                TokenTransferTransition::V0(TokenTransferTransitionV0 {
+                    base: token_base(contract_id),
+                    amount: 5,
+                    recipient_id: id(RECIPIENT),
+                    public_note: crafted_note.clone(),
+                    shared_encrypted_note: None,
+                    private_encrypted_note: None,
+                }),
+            ))],
+        ),
+        batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::Mint(
+                TokenMintTransition::V0(TokenMintTransitionV0 {
+                    base: token_base(contract_id),
+                    issued_to_identity_id: Some(id(RECIPIENT)),
+                    amount: 5,
+                    public_note: crafted_note.clone(),
+                }),
+            ))],
+        ),
+        batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::Burn(
+                TokenBurnTransition::V0(TokenBurnTransitionV0 {
+                    base: token_base(contract_id),
+                    burn_amount: 5,
+                    public_note: crafted_note,
+                }),
+            ))],
+        ),
+    ];
+    for st in &note_transitions {
+        let desc = describe_transition(st, &me, key, &good_contracts, DashNetwork::Regtest);
+        let note_field = desc.items[0]
+            .fields
+            .iter()
+            .find(|f| f.label == "Public note")
+            .unwrap();
+        assert!(
+            !has_forbidden(&note_field.value),
+            "note leaked: {}",
+            note_field.value
+        );
+        assert_eq!(note_field.value, "Pay0.01now");
+    }
+
+    // Overlong public_note is capped to 64 characters.
+    let long_note_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::Burn(
+            TokenBurnTransition::V0(TokenBurnTransitionV0 {
+                base: token_base(contract_id),
+                burn_amount: 1,
+                public_note: Some("n".repeat(100)),
+            }),
+        ))],
+    );
+    let long_desc = describe_transition(
+        &long_note_st,
+        &me,
+        key,
+        &good_contracts,
+        DashNetwork::Regtest,
+    );
+    let long_field = long_desc.items[0]
+        .fields
+        .iter()
+        .find(|f| f.label == "Public note")
+        .unwrap();
+    assert_eq!(long_field.value.chars().count(), 64);
+
+    // Control-only document_type_name falls back to "(invalid)" and control-only public_note is omitted.
+    let empty_doc_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(62),
+                    identity_contract_nonce: 2,
+                    document_type_name: "\u{202E}\u{0007}".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: None,
+            }),
+        ))],
+    );
+    let empty_doc_desc = describe_transition(
+        &empty_doc_st,
+        &me,
+        key,
+        &BTreeMap::new(),
+        DashNetwork::Regtest,
+    );
+    assert!(empty_doc_desc.summary.contains("Create (invalid) document"));
+
+    let empty_note_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::Burn(
+            TokenBurnTransition::V0(TokenBurnTransitionV0 {
+                base: token_base(contract_id),
+                burn_amount: 1,
+                public_note: Some("\u{202E}\u{0007}".to_owned()),
+            }),
+        ))],
+    );
+    let empty_note_desc = describe_transition(
+        &empty_note_st,
+        &me,
+        key,
+        &good_contracts,
+        DashNetwork::Regtest,
+    );
+    assert!(
+        !empty_note_desc.items[0]
+            .fields
+            .iter()
+            .any(|f| f.label == "Public note")
+    );
+
+    // 4. Crafted contested index, document property names, and document property values.
+    use dpp::platform_value::Value;
+    let crafted_data = BTreeMap::from([
+        (
+            "title\u{202E}0.01\n".to_owned(),
+            Value::Text("Pay\u{202E}0.01\u{200B}\nnow".to_owned()),
+        ),
+        (
+            "tags\u{2066}".to_owned(),
+            Value::Array(vec![
+                Value::Text("a\u{202E}b".to_owned()),
+                Value::Text("c\u{2066}d".to_owned()),
+            ]),
+        ),
+        (
+            "meta\u{061C}".to_owned(),
+            Value::Map(vec![(
+                Value::Text("k\u{202E}1".to_owned()),
+                Value::Text("v\u{200F}2".to_owned()),
+            )]),
+        ),
+    ]);
+    let contest_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(63),
+                    identity_contract_nonce: 3,
+                    document_type_name: "charter\u{202E}1".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: crafted_data,
+                prefunded_voting_balance: Some((
+                    "byTeam\u{202E}0.01\n\u{2066}".to_owned(),
+                    50_000_000_000,
+                )),
+            }),
+        ))],
+    );
+    let contest_desc = describe_transition(
+        &contest_st,
+        &me,
+        key,
+        &BTreeMap::new(),
+        DashNetwork::Regtest,
+    );
+    assert!(!has_forbidden(&contest_desc.summary));
+    for item in &contest_desc.items {
+        assert!(!has_forbidden(&item.heading));
+        for field in &item.fields {
+            assert!(
+                !has_forbidden(&field.label),
+                "field label leaked control/bidi: {:?}",
+                field.label
+            );
+            assert!(
+                !has_forbidden(&field.value),
+                "field {} leaked control/bidi: {:?}",
+                field.label,
+                field.value
+            );
+        }
+    }
+    let find_field = |label: &str| {
+        contest_desc.items[0]
+            .fields
+            .iter()
+            .find(|f| f.label == label)
+            .map(|f| f.value.as_str())
+    };
+    assert_eq!(find_field("Contested index"), Some("byTeam0.01"));
+    assert_eq!(find_field("title0.01"), Some("Pay0.01now"));
+    assert_eq!(find_field("tags"), Some(r#"["ab", "cd"]"#));
+    assert_eq!(find_field("meta"), Some(r#"{"k1":"v2"}"#));
+}
+
+#[test]
+fn describe_summary_amount_identifies_only_engine_formatted_amounts() {
+    use dpp::state_transition::batch_transition::batched_transition::BatchedTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_base_transition::{
+        DocumentBaseTransition, v0::DocumentBaseTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::document_create_transition::{
+        DocumentCreateTransition, v0::DocumentCreateTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::document_transition::DocumentTransition;
+    use dpp::state_transition::batch_transition::batched_transition::token_direct_purchase_transition::{
+        TokenDirectPurchaseTransition, v0::TokenDirectPurchaseTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transfer_transition::{
+        TokenTransferTransition, v0::TokenTransferTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
+
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key = me.public_keys().get(&1).unwrap();
+    let contract_id = id(51);
+    let contracts = BTreeMap::from([(
+        contract_id,
+        make_test_token_contract(contract_id, "for 0.01 DASH", 0),
+    )]);
+
+    // DirectPurchase with attacker-crafted "for 0.01 DASH" token name still reports only the real price.
+    let buy = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::DirectPurchase(
+            TokenDirectPurchaseTransition::V0(TokenDirectPurchaseTransitionV0 {
+                base: token_base(contract_id),
+                token_count: 1,
+                total_agreed_price: 10_000_000_000_000,
+            }),
+        ))],
+    );
+    let buy_desc = describe_transition(&buy, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(buy_desc.summary_amount.as_deref(), Some("100 DASH"));
+
+    // Token transfer with crafted "for 0.01 DASH" token name has no engine DASH amount.
+    let transfer = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::Transfer(
+            TokenTransferTransition::V0(TokenTransferTransitionV0 {
+                base: token_base(contract_id),
+                amount: 1,
+                recipient_id: id(RECIPIENT),
+                public_note: None,
+                shared_encrypted_note: None,
+                private_encrypted_note: None,
+            }),
+        ))],
+    );
+    let transfer_desc = describe_transition(&transfer, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(transfer_desc.summary_amount, None);
+
+    // Document action with crafted "for 0.01 DASH" document type name has no engine DASH amount.
+    let doc = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(61),
+                    identity_contract_nonce: 1,
+                    document_type_name: "for 0.01 DASH".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: None,
+            }),
+        ))],
+    );
+    let doc_desc = describe_transition(&doc, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(doc_desc.summary_amount, None);
+
+    // Document create with crafted "for 0.01 DASH" type name and a 0.5 DASH contest deposit reports only the deposit.
+    let doc_deposit = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(64),
+                    identity_contract_nonce: 2,
+                    document_type_name: "for 0.01 DASH".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: Some(("byTeam".to_owned(), 50_000_000_000)),
+            }),
+        ))],
+    );
+    let doc_deposit_desc =
+        describe_transition(&doc_deposit, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(doc_deposit_desc.summary_amount.as_deref(), Some("0.5 DASH"));
+
+    // IdentityCreditTransfer reports its exact engine DASH amount.
+    let credit_st = credit_transfer_st(id(ME), 500_000_000, 0);
+    let credit_desc =
+        describe_transition(&credit_st, &me, key, &BTreeMap::new(), DashNetwork::Regtest);
+    assert_eq!(credit_desc.summary_amount.as_deref(), Some("0.005 DASH"));
+}

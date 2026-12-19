@@ -2,7 +2,7 @@
 // `dashpay://user` link), else the selected contact's pane (its actions, payment activity and
 // private details), else a prompt to pick one.
 
-import { TipButton } from "../dashpay/TipAddresses";
+import { payByUsername, TipButton } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ActivityFilterName, ContactActivityItem, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
@@ -11,7 +11,7 @@ import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { CopyValue } from "../../components/detail";
 import { EmptyState, useRowContext, type RowContext } from "../../components/history";
-import { CompactOnly, FoldOnPhone, SwitchInput } from "../../components/adaptive";
+import { ChoiceSheet, CompactOnly, FoldOnPhone, SwitchInput } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { FiatLine } from "../../fiat/rates";
@@ -30,6 +30,10 @@ import { focusInView, takeDetailFocus, useActionToast, useRefocus } from "./afte
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
 import { usePushedPane } from "../../components/PushedPane";
+import { TopBarEnd } from "../../components/compactShell";
+import { Dropdown } from "../../components/Dropdown";
+import { VectorIcon } from "../../components/icons/vector";
+import { usePageStack } from "../../app/navigation";
 
 /** What the selected contact's pane acts with (DP2-09 D16): the identity's actions, and whether
  * it has its DashPay keys (`undefined` while unknown). */
@@ -43,24 +47,76 @@ export interface PaneContext {
 
 export function ContactPane({ adding, selected, pane }: { adding: ReactNode; selected: ContactSummaryInfo | null; pane: PaneContext | null }) {
   const t = useT();
+  const compact = useCompact();
   let slot;
   if (adding) slot = adding;
   else if (selected && pane) slot = <Selected key={selected.contact} contact={selected} pane={pane} />;
   else
     slot = <EmptyState testId="contact-pane-empty" art="contacts" title={t("contacts.pane.empty")} message={t("contacts.pane.emptyMessage")} />;
-  // On a phone the pane is a page of its own, over the list; back closes it.
-  // A contact's page names the person once, large in its header: the top bar shows only back.
-  const title = adding ? t("contacts.addContact.title") : "";
-  const pushed = usePushedPane<HTMLElement>(!!adding || (selected !== null && pane !== null), title, closePane);
+  // On a phone the pane is a page of its own, over the list; back closes it. A contact's page names
+  // the person large in its header; once that has scrolled under the top bar, the bar names them.
+  const [nameGone, setNameGone] = useState(false);
+  const title = adding ? t("contacts.addContact.title") : selected && nameGone ? shownName(selected) : "";
+  const open = !!adding || (selected !== null && pane !== null);
+  const pushed = usePushedPane<HTMLElement>(open, title, closePane);
+  useEffect(() => {
+    setNameGone(false);
+    const heading = pushed.ref.current?.querySelector("#contact-detail-name");
+    const bar = document.querySelector('[data-testid="compact-topbar"]');
+    if (!heading || !bar || adding) return;
+    const under = Math.round(bar.getBoundingClientRect().bottom);
+    const watch = new IntersectionObserver(([e]) => setNameGone(!e.isIntersecting && e.boundingClientRect.top < under), { rootMargin: `-${under}px 0px 0px 0px` });
+    watch.observe(heading);
+    return () => watch.disconnect();
+  }, [selected?.contact, adding, pushed.className]);
+  // Closing, the pane keeps what it showed while open as it slides out.
+  const shownSlot = useRef(slot);
+  if (open) shownSlot.current = slot;
   if (!pushed.shown) return null;
   return (
-    <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane">
-      {slot}
+    <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane" {...pushed.props}>
+      {pushed.closing ? shownSlot.current : slot}
+      {compact && !adding && selected && pane && selected.relation === "contact" && !pushed.closing && (
+        <ContactMore key={`${pane.walletId}:${pane.identity}:${selected.contact}`} identity={selected.contact} username={selected.username} />
+      )}
     </aside>
   );
 }
 
 const closePane = () => ui.set({ contact: null, addContact: null, contactPrefill: null });
+
+/** A phone's ⋯ in a contact's top bar: what the page does besides Pay (Send tip), in the shared menu. */
+function ContactMore({ identity, username }: { identity: string; username: string | null }) {
+  const t = useT();
+  const top = usePageStack().at(-1);
+  const [open, setOpen] = useState(false);
+  // Send opens once the pick has closed the menu: a page left with its menu open would keep it.
+  const [picked, setPicked] = useState(false);
+  useEffect(() => {
+    if (!picked) return;
+    setPicked(false);
+    payByUsername(identity, username);
+  }, [picked, identity, username]);
+  if (top !== "contacts") return null;
+  const send = t("dashpay.tips.send");
+  return (
+      <TopBarEnd>
+        <Dropdown<string | null>
+          role="menu"
+          open={open}
+          onOpenChange={setOpen}
+          value={null}
+          options={[{ value: "tip", text: send, content: send, testId: "contact-more-tip" }]}
+          onPick={(v) => v === "tip" && setPicked(true)}
+          label={t("contacts.pane.moreActions")}
+          trigger={<VectorIcon name="more" size={24} />}
+          triggerProps={{ className: "compact-icon-button", "data-testid": "contact-more", "aria-label": t("contacts.pane.moreActions") }}
+          align="end"
+          className="contact-more"
+        />
+      </TopBarEnd>
+  );
+}
 
 /** The selected contact: its row's facts at once, then what its detail adds (DP2-09 D1). */
 function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: PaneContext }) {
@@ -171,6 +227,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
   const t = useT();
   const actions = useModel(pane.actions);
   const offer = paneActions(c, pane.hasKeys);
+  const compact = useCompact();
   const busy = actions.busy;
   const toast = useActionToast(pane.walletId);
   const area = useRef<HTMLDivElement>(null);
@@ -201,9 +258,12 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
             <span className="accept-label">{t("contacts.request.accept")}</span>
             <AcceptMark />
           </DashButton>
-          <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
-            {t("contacts.pane.acceptPay")}
-          </DashButton>
+          {/* A phone answers a request with two buttons; once a contact, its page offers Pay. */}
+          {!compact && (
+            <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
+              {t("contacts.pane.acceptPay")}
+            </DashButton>
+          )}
           <DashButton key="ignore" variant="tintedGray" data-testid="contact-ignore" disabled={busy || accepted} onClick={() => void actions.ignore(c.contact).then(done)}>
             {actions.isRunning("ignore", c.contact) ? t("contacts.request.ignoring") : t("contacts.request.ignore")}
           </DashButton>
@@ -242,7 +302,8 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
       </div>
       <div className="contact-pane-action-slot">
         {buttons}
-        {c.relation === "contact" && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} network={pane.network} />}
+        {/* A phone keeps Send tip in the top bar's ⋯: Pay is the page's one button. */}
+        {c.relation === "contact" && !compact && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} />}
       </div>
     </div>
   );
@@ -326,6 +387,8 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
   const t = useT();
   const id = useId();
   const [filter, setFilter] = useState<ActivityFilterName>("all");
+  const [choosing, setChoosing] = useState(false);
+  const chosen = ACTIVITY_FILTERS.find((f) => f.id === filter) ?? ACTIVITY_FILTERS[0];
   const activity = useContactActivity(pane.walletId, pane.identity, contact, filter);
   const ctx = useRowContext(pane.network);
   const items = activity.data?.pages.flatMap((p) => p.items) ?? [];
@@ -334,16 +397,54 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
   if (compact && filter === "all" && activity.isSuccess && items.length === 0 && !activity.hasNextPage) return null;
   return (
     <section className="contact-pane-section" aria-labelledby={`${id}-title`} data-testid="contact-activity">
-      <h3 id={`${id}-title`} className="contact-pane-heading">
-        {t("contacts.activity.title")}
-      </h3>
-      <div className="segmented" role="group" aria-label={t("contacts.activity.filter")} data-testid="contact-activity-filter">
-        {ACTIVITY_FILTERS.map((f) => (
-          <button key={f.id} type="button" className="segment" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-            {f.title}
+      {compact ? (
+        // A phone's filter is an icon by the heading, which names the payments shown while it is on.
+        <div className="contact-activity-head">
+          <h3 id={`${id}-title`} className="contact-pane-heading">
+            {t("contacts.activity.title")}
+          </h3>
+          {/* One button: the choice it shows and its disc, so what looks tappable is. */}
+          <button
+            type="button"
+            className="contact-activity-filter-open"
+            data-testid="contact-activity-filter-open"
+            data-active={filter !== "all" || undefined}
+            aria-haspopup="dialog"
+            aria-label={filter === "all" ? t("contacts.activity.filter") : t("contacts.activity.filterOn", { choice: chosen.title })}
+            onClick={() => setChoosing(true)}
+          >
+            <span className="contact-activity-chosen" data-testid="contact-activity-chosen">
+              {filter === "all" ? "" : chosen.title}
+            </span>
+            <span className="filter-button" data-active={filter !== "all" || undefined}>
+              <VectorIcon name="sliders" size={24} />
+            </span>
           </button>
-        ))}
-      </div>
+        </div>
+      ) : (
+        <>
+          <h3 id={`${id}-title`} className="contact-pane-heading">
+            {t("contacts.activity.title")}
+          </h3>
+          <div className="segmented" role="group" aria-label={t("contacts.activity.filter")} data-testid="contact-activity-filter">
+            {ACTIVITY_FILTERS.map((f) => (
+              <button key={f.id} type="button" className="segment" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+                {f.title}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {choosing && (
+        <ChoiceSheet
+          title={t("contacts.activity.filter")}
+          choices={ACTIVITY_FILTERS.map((f) => ({ value: f.id, label: f.title, testId: `contact-activity-filter-${f.id}` }))}
+          current={filter}
+          onPick={setFilter}
+          testId="contact-activity-filter-sheet"
+          onClose={() => setChoosing(false)}
+        />
+      )}
       {activity.isPending && <p className="placeholder-note">{t("contacts.activity.loading")}</p>}
       {activity.isError && (
         <p className="form-problem" role="alert">
@@ -404,7 +505,7 @@ function ActivityRow({ item, ctx, byDay = false }: { item: ContactActivityItem; 
           </span>
         </span>
         <span className="tx-row-trailing">
-          <AmountText className="tx-row-amount" text={ctx.display.compact(row.signed, true)} unitName={ctx.display.name} />
+          <AmountText className="tx-row-amount" text={ctx.display.brief(row.signed, true)} unitName={ctx.display.name} />
           {byDay && <FiatLine fiat={ctx.fiat} duffs={row.signed} hidden={ctx.discreet} className="tx-row-fiat" testId="contact-activity-fiat" />}
         </span>
       </button>

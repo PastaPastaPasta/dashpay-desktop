@@ -124,7 +124,7 @@ fn write_shared(
 }
 
 /// A file for the share sheet.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ShareFile {
     /// The name the target app sees; only its last component is used.
     pub name: String,
@@ -135,6 +135,18 @@ pub struct ShareFile {
     /// file (iOS leaves out copy, print, contact and the like; Android shares
     /// it as an opaque file in a clip marked sensitive).
     pub holds_keys: bool,
+}
+
+/// Its bytes may be a plaintext key export: never in a log.
+impl std::fmt::Debug for ShareFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShareFile")
+            .field("name", &self.name)
+            .field("mime_type", &self.mime_type)
+            .field("data", &format_args!("<{} bytes>", self.data.len()))
+            .field("holds_keys", &self.holds_keys)
+            .finish()
+    }
 }
 
 /// What [`DwDevice::share`] hands the share sheet.
@@ -224,6 +236,9 @@ pub enum Located {
     /// The user said no this time; the OS asks again on the next call
     /// (Android before "Don't ask again").
     Dismissed,
+    /// Location is off for the whole phone (iOS Location Services, Android's
+    /// Location): the app's own Settings page cannot turn it on.
+    Off,
     /// No fix (location services off, no signal, timed out).
     Unavailable,
 }
@@ -330,14 +345,31 @@ impl<R: Runtime> DwDevice<R> {
     }
 
     /// Calls `pasted` with the text each time the system Paste button
-    /// ([`Self::paste_button`]) pastes.
+    /// ([`Self::paste_button`]) pastes, and the id of the tap it answers
+    /// (`None` from a shell that sends none).
     #[cfg(mobile)]
-    pub fn on_pasted(&self, pasted: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
+    pub fn on_pasted(
+        &self,
+        pasted: impl Fn(String, Option<u64>) + Send + Sync + 'static,
+    ) -> Result<()> {
         #[derive(Deserialize)]
         struct Event {
             text: String,
+            #[serde(default)]
+            id: Option<u64>,
         }
-        self.listen("pasted", move |e: Event| pasted(e.text))
+        self.listen("pasted", move |e: Event| pasted(e.text, e.id))
+    }
+
+    /// Calls `began` with a new id each time the system Paste button is
+    /// tapped, before its text is read; `on_pasted` answers with that id.
+    #[cfg(mobile)]
+    pub fn on_paste_began(&self, began: impl Fn(u64) + Send + Sync + 'static) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Event {
+            id: u64,
+        }
+        self.listen("pasteBegan", move |e: Event| began(e.id))
     }
 
     #[cfg(mobile)]
@@ -428,6 +460,16 @@ impl<R: Runtime> DwDevice<R> {
             opened: bool,
         }
         self.call::<Reply>("openAppSettings", ()).map(|r| r.opened)
+    }
+
+    /// Opens the system's location switch (Android). `true` when it opened.
+    pub fn open_location_settings(&self) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Reply {
+            opened: bool,
+        }
+        self.call::<Reply>("openLocationSettings", ())
+            .map(|r| r.opened)
     }
 
     /// Full screen brightness and no screen auto-lock while `on`; the
@@ -570,6 +612,20 @@ fn native<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::{NativeBiometric, NativeInfo};
+
+    #[test]
+    fn a_share_file_s_debug_leaves_its_bytes_out() {
+        let file = super::ShareFile {
+            name: "keys.txt".into(),
+            mime_type: "text/plain".into(),
+            data: b"not a key".to_vec(),
+            holds_keys: true,
+        };
+        assert_eq!(
+            format!("{file:?}"),
+            r#"ShareFile { name: "keys.txt", mime_type: "text/plain", data: <9 bytes>, holds_keys: true }"#
+        );
+    }
 
     #[test]
     fn native_info_reads_the_biometric_kind_and_survives_an_unknown_one() {
