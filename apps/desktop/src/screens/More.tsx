@@ -347,7 +347,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...(restoreOnly
           ? []
           : [{ id: "find-import-keys", title: t("settings.backups.importKeys"), about: t("shell.mobile.more.hints.importKeys"), icon: "fileIn" as const, tone: "gray" as const, run: () => navigate("settings", { settingsTab: "backups" }) }]),
-        { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !discreet }) },
+        { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !ui.get().discreet }) },
       ],
     },
     {

@@ -328,6 +328,29 @@ test("opening More filters moves focus to the tax category's choice: by touch wi
   await expect(page.getByTestId("tx-filter-tax-income")).toBeFocused();
 });
 
+for (const how of ["a script's click", "an assistive click"] as const)
+  test(`opened by ${how}, the groups open from their top in every frame drawn`, async ({ page }) => {
+    await openPhone(page);
+    await openActivity(page);
+    await openSheet(page);
+    // Read as each frame is about to be drawn: a size observer runs after layout, before paint.
+    const tops = await page.evaluate(async (how) => {
+      const g = document.querySelector<HTMLElement>('[data-testid="tx-filter-more-groups"]')!;
+      const row = document.querySelector<HTMLButtonElement>('[data-testid="tx-filter-more"]')!;
+      const seen: number[] = [];
+      const sizes = new ResizeObserver(() => seen.push(g.scrollTop));
+      sizes.observe(g);
+      if (how === "a script's click") row.click();
+      else row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+      await new Promise((done) => setTimeout(done, 600));
+      sizes.disconnect();
+      return seen;
+    }, how);
+    expect(tops.length).toBeGreaterThan(1);
+    expect(Math.max(...tops), JSON.stringify(tops)).toBe(0);
+    await expect(page.getByTestId("tx-filter-tax-all")).toBeFocused();
+  });
+
 test("two presses in one task open and close More filters", async ({ page }) => {
   await openPhone(page);
   await openActivity(page);
