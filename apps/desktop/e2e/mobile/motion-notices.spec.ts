@@ -587,6 +587,84 @@ for (const ms of [0, 60, 150])
     await expect(page.locator(OFFER)).toHaveCount(0);
   });
 
+/** From now: whether the join offer is drawn again after `since` (a resize it reports with a box, or a frame that
+ * reads one), and React's warnings in the console. */
+function watchOffer(page: Page) {
+  const warnings: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning") warnings.push(m.text());
+  });
+  const drawn = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __offer: { since: number; drawn: number[] } };
+      return w.__offer.drawn.filter((t) => t > w.__offer.since);
+    });
+  const start = () =>
+    page.evaluate((sel) => {
+      const w = window as unknown as { __offer: { since: number; drawn: number[] } };
+      w.__offer = { since: Infinity, drawn: [] };
+      const offer = document.querySelector<HTMLElement>(sel)!;
+      new ResizeObserver((entries) => {
+        for (const e of entries) if (e.contentRect.width > 0 && offer.isConnected && offer.getClientRects().length > 0) w.__offer.drawn.push(performance.now());
+      }).observe(offer);
+      const read = () => {
+        if (offer.isConnected && offer.getClientRects().length > 0) w.__offer.drawn.push(performance.now());
+        if (offer.isConnected) requestAnimationFrame(() => setTimeout(read, 0));
+      };
+      requestAnimationFrame(() => setTimeout(read, 0));
+    }, OFFER);
+  return { warnings, drawn, start };
+}
+
+for (const ms of [0, 8, 40, 80])
+  test(`the join offer's ×, a notice arriving 60 ms later and put away ${ms} ms after its insertion, drawn or not: the offer is never drawn again`, async ({ page }) => {
+    await OFFER_ROW.open(page);
+    const offer = watchOffer(page);
+    await offer.start();
+    await page.evaluate(
+      ({ ms, detail }) => {
+        const w = window as unknown as { __offer: { since: number } };
+        const tray = document.querySelector<HTMLElement>('[data-testid="home-notices"]')!;
+        const arrived = new MutationObserver(() => {
+          const notice = tray.querySelector<HTMLElement>('[data-testid="export-staging-banner"]');
+          if (!notice) return;
+          arrived.disconnect();
+          setTimeout(() => {
+            w.__offer.since = performance.now();
+            notice.querySelector<HTMLElement>('[data-testid="export-staging-dismiss"]')!.click();
+          }, ms);
+        });
+        arrived.observe(tray, { childList: true });
+        document.querySelector<HTMLElement>('[data-testid="home-join-dismiss"]')!.click();
+        setTimeout(() => window.__dwFixture!.emit({ kind: "notice", network: null, code: "exportStagingNotDeleted", detail }), 60);
+      },
+      { ms, detail: STUCK },
+    );
+    await expect(page.locator(TRAY)).toBeEmpty();
+    await page.waitForTimeout(400);
+    expect(await offer.drawn(), "the offer drawn again after the notice's Dismiss").toEqual([]);
+    await expect(page.locator(OFFER)).toHaveCount(0);
+    expect(offer.warnings.filter((w) => /flushSync|lifecycle/i.test(w))).toEqual([]);
+  });
+
+test("the join offer's × and a notice arriving in the same task: the offer is gone, and is never drawn again when the notice goes", async ({ page }) => {
+  await OFFER_ROW.open(page);
+  const offer = watchOffer(page);
+  await offer.start();
+  await page.evaluate((detail) => {
+    document.querySelector<HTMLElement>('[data-testid="home-join-dismiss"]')!.click();
+    window.__dwFixture!.emit({ kind: "notice", network: null, code: "exportStagingNotDeleted", detail });
+  }, STUCK);
+  await page.getByTestId("export-staging-banner").waitFor();
+  await expect(page.locator(OFFER)).toHaveCount(0);
+  await page.evaluate(() => void ((window as unknown as { __offer: { since: number } }).__offer.since = performance.now()));
+  await page.getByTestId("export-staging-dismiss").tap();
+  await expect(page.locator(TRAY)).toBeEmpty();
+  await page.waitForTimeout(400);
+  expect(await offer.drawn(), "the offer drawn again after the notice's Dismiss").toEqual([]);
+  expect(offer.warnings.filter((w) => /flushSync|lifecycle/i.test(w))).toEqual([]);
+});
+
 test("the join offer's × with no See all (an empty History): focus rests on Home, not on nothing", async ({ page }) => {
   await home(page, "empty-activity");
   await expect(page.getByTestId("history-see-all")).toHaveCount(0);

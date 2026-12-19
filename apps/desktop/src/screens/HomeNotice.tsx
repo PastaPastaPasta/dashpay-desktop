@@ -202,11 +202,11 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
 /** Notices the user can put away: one whose removal was marked (`markRemoved(list, key)`) collapses where it
  * was once it goes, on a phone (components/leavingRows.tsx); one gone any other way goes at once. `children`
  * draws a notice from its row, giving its root the collapse's props. */
-export function LeavingNotices<T>({ list, rows, keyOf, when, children }: { list: string; rows: readonly T[]; keyOf: (row: T) => string; when?: (row: T) => boolean; children: (row: T, leave: LeavingProps) => ReactNode }) {
+export function LeavingNotices<T>({ list, rows, keyOf, when, children }: { list: string; rows: readonly T[]; keyOf: (row: T) => string; when?: (row: T) => boolean; children: (row: T, leave: LeavingProps, gone: () => void) => ReactNode }) {
   const leaving = useLeavingRows(list, rows, keyOf, { when });
   return leaving.shown.map(({ row, key, leaving: going }) => (
     <Leaving key={key} leaving={going} onGone={() => leaving.done(key)}>
-      {(leave) => children(row, leave)}
+      {(leave) => children(row, leave, () => leaving.done(key))}
     </Leaving>
   ));
 }
