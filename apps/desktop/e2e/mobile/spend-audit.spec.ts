@@ -778,7 +778,7 @@ for (const [unit, name, typed, said] of [
   for (const textScale of ["1", "1.3"])
     test(`B2-09: in ${name} Mix's amount writes its unit, never the Dash glyph; the line states the figure typed in it; the row keeps its box (text size ${textScale})`, async ({ page }) => {
       await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
-      await fromMore(page, "settings-general");
+      await fromMore(page, "settings-advanced");
       await page.getByTestId("settings-unit-row").tap();
       await page.getByTestId(`settings-unit-${unit}`).tap();
       await page.getByTestId("compact-back").tap();
@@ -818,7 +818,7 @@ for (const [unit, longest, largest] of [
       test(`B2-09: Mix's amount in ${unit}, its longest figure and its placeholder, is never cut by the written unit (${place}, text size ${textScale})`, async ({ page }) => {
         await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
         if (unit !== "dash") {
-          await fromMore(page, "settings-general");
+          await fromMore(page, "settings-advanced");
           await page.getByTestId("settings-unit-row").tap();
           await page.getByTestId(`settings-unit-${unit}`).tap();
           await page.getByTestId("compact-back").tap();
@@ -929,7 +929,7 @@ test("B-24: while mixing, the line's cell keeps its room and says nothing", asyn
 test("B2-09: Mix's amount re-fits when its room narrows after it is drawn (Transfer, μDASH, text size 1.3)", async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 800 });
   await openPhone(page, "funded", "light", "&coinjoin=on&textScale=1.3", os());
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId("settings-unit-microDash").tap();
   await page.getByTestId("compact-back").tap();
@@ -954,7 +954,7 @@ test("B2-09: Mix's amount re-fits when its room narrows after it is drawn (Trans
 test("B2-09: in Transfer's sheet Mix's amount keeps main's size as the room narrows and widens (Transfer, μDASH, text size 1.3)", async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 800 });
   await openPhone(page, "funded", "light", "&coinjoin=on&textScale=1.3", os());
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId("settings-unit-microDash").tap();
   await page.getByTestId("compact-back").tap();
@@ -1029,7 +1029,7 @@ for (const [typed, counted] of [["30196982.8", "s"]] as const)
   test(`B2-09: Mix's amount ${typed} resting in the field returns to its own size when the room widens again, three times, whole in every frame (CoinJoin, μDASH, text size 1.3)`, async ({ page }) => {
     await page.setViewportSize({ width: 412, height: 800 });
     await openPhone(page, "funded", "light", "&coinjoin=on&textScale=1.3", os());
-    await fromMore(page, "settings-general");
+    await fromMore(page, "settings-advanced");
     await page.getByTestId("settings-unit-row").tap();
     await page.getByTestId("settings-unit-microDash").tap();
     await page.getByTestId("compact-back").tap();
@@ -1149,7 +1149,7 @@ async function phoneCheckout(page: Page, kind: CheckoutKind, unit: Unit) {
   await page.setViewportSize({ width: 360, height: 740 });
   await openPhone(page, "funded", "light", "&network=mainnet&textScale=1.3", os());
   if (unit !== "dash") {
-    await fromMore(page, "settings-general");
+    await fromMore(page, "settings-advanced");
     await page.getByTestId("settings-unit-row").tap();
     await page.getByTestId(`settings-unit-${unit}`).tap();
     await page.getByTestId("compact-back").tap();

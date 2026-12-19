@@ -64,7 +64,7 @@ const CASES: Case[] = [
 ];
 
 async function setUnit(page: Page, unit: "milliDash" | "duffs") {
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId(`settings-unit-${unit}`).tap();
   await page.getByTestId("tab-home").tap();

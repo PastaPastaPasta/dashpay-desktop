@@ -232,7 +232,7 @@ const UNITS = [
 ] as const;
 
 async function showUnit(page: Page, unit: string) {
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId(`settings-unit-${unit}`).tap();
   await expect(page.getByTestId("settings-unit-row")).toContainText(/m|μ|duffs/);

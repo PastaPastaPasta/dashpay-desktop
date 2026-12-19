@@ -196,7 +196,7 @@ test("General: each choice is a row with its value that opens a sheet, and the p
   await expect(row).toContainText("Dark");
   const language = page.getByTestId("settings-language-row");
   await expect(language).toContainText("System (English)");
-  // General keeps how amounts look; Show Masternodes is in Advanced.
+  // General keeps the look and the language; Show Masternodes is in Advanced.
   await expect(page.getByTestId("settings-show-masternodes-row")).toHaveCount(0);
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-advanced");
