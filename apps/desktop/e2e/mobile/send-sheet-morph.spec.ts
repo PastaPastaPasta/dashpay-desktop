@@ -458,6 +458,37 @@ test("a press made while the result was new that clicked nothing drops no fresh 
   await expect(result).toHaveCount(0);
 });
 
+// A finger held from while the result was new keeps its click dropped when it lifts, even if another finger pressed
+// after the guard meanwhile: the fresh press forgets only presses that lifted. Synthetic, as above.
+test("a finger held from while the result was new still presses nothing when it lifts after another finger's press", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toHaveAttribute("data-unarmed");
+  await page.waitForTimeout(300);
+  await page.evaluate(async () => {
+    const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
+    const close = panel.querySelector<HTMLElement>('[data-testid="pay-result-close"]')!;
+    close.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 7, bubbles: true }));
+    const armed = new Promise<void>((done) => {
+      const check = () => !panel.hasAttribute("data-unarmed") && (done(), true);
+      if (!check()) new MutationObserver((_, o) => check() && o.disconnect()).observe(panel, { attributes: true, attributeFilter: ["data-unarmed"] });
+    });
+    for (const a of panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a))) a.finish();
+    await armed;
+    // Another finger, down and up on the panel's background after the guard: it clicks nothing.
+    panel.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 8, bubbles: true }));
+    document.dispatchEvent(new PointerEvent("pointerup", { pointerId: 8, bubbles: true }));
+    // The first finger lifts on Close, and its click comes.
+    document.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7, bubbles: true }));
+    close.click();
+  });
+  await page.waitForTimeout(400);
+  await expect(result, "the result after the held finger's click").toBeVisible();
+  await expectDoneWorks(page);
+});
+
 // A held Enter: the first press went down on the review's Send; the result opens with focus on its primary
 // (Try again, Back to payment), and the key's repeats press nothing there. A fresh Enter presses it once.
 for (const broadcast of ["unknown", "rejected"] as const)
