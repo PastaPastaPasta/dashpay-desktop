@@ -4,6 +4,7 @@
 // what the file is (D21). Passphrases and key material stay in the call that uses them.
 
 import { hasCode, type Backend } from "../api/backend";
+import { chooseFilePath, fileErrorText } from "../app/files";
 import { device } from "../app/device";
 import type { BackupSummary, CoreExportFormatName, CoreExportReport, CoreExportWarningName, CoreImportReport, ImportOptions, KeyMaterialInput, WalletFileInfo } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
@@ -191,7 +192,7 @@ export class BackupModel extends Model {
 
 // ---------------------------------------------------------------------- import a wallet file (D21)
 
-export type ImportStep = "path" | "inspecting" | "details" | "working" | "done";
+export type ImportStep = "path" | "confirming" | "inspecting" | "details" | "working" | "done";
 
 /** What a detected file asks for before its import, or why it cannot be imported. */
 export interface ImportPlan {
@@ -258,13 +259,18 @@ export function importLines(report: CoreImportReport): string[] {
   return lines;
 }
 
-export type ImportApi = Pick<Backend, "inspectWalletFile" | "restoreBackup" | "importDumpWallet" | "importWalletDat">;
+export type ImportApi = Pick<Backend, "inspectWalletFile" | "restoreBackup" | "importDumpWallet" | "importWalletDat"> &
+  Partial<Pick<Backend, "chooseFilePath">>;
 
 const options = (name: string | null): ImportOptions => ({ name, birthHeight: null, coreCompat: false, lookahead: null });
+
+const importFailureText = (e: unknown): string =>
+  hasCode(e, "invalid_argument") ? t("settings.backups.chooseFileRequired") : failureText(e);
 
 export class ImportFileModel extends Model {
   step: ImportStep = "path";
   path = "";
+  #chosenPath: string | null = null;
   plan: ImportPlan | null = null;
   /** What `inspect` detected. */
   info: WalletFileInfo | null = null;
@@ -283,6 +289,15 @@ export class ImportFileModel extends Model {
   /** Bumped whenever the selection is dropped (Back, reset): a reply for an older one is ignored. */
   generation = 0;
 
+  /** Records a path returned by the native open dialog so `inspect` keeps it verbatim (including any trailing space). */
+  noteChosen(path: string) {
+    this.#chosenPath = path;
+  }
+
+  isChosen(path: string): boolean {
+    return this.#chosenPath !== null && path === this.#chosenPath;
+  }
+
   /** A new path is being chosen: the last one's problem no longer applies. */
   clearError() {
     if (this.step !== "path" || this.error === null) return;
@@ -290,24 +305,64 @@ export class ImportFileModel extends Model {
     this.changed();
   }
 
-  async inspect(path: string) {
-    if (this.step !== "path") return;
+  async inspect(path: string): Promise<string | null> {
+    if (this.step !== "path") return null;
     const generation = this.generation;
-    const p = path.trim();
-    if (!p) return this.#fail("Enter the file's full path.");
+    const fromDialog = this.isChosen(path);
+    const p = fromDialog ? path : path.trim();
+    if (!p) {
+      this.#fail("Enter the file's full path.");
+      return null;
+    }
     this.path = p;
     this.error = null;
     this.#go("inspecting");
     try {
       const info = await this.api.inspectWalletFile(p);
-      if (generation !== this.generation) return;
+      if (generation !== this.generation) return null;
       this.info = info;
       this.plan = importPlan(info, this.network);
       this.#go("details");
+      return p;
     } catch (e) {
-      if (generation !== this.generation) return;
-      this.error = failureText(e);
+      if (generation !== this.generation) return null;
+      if (!fromDialog && hasCode(e, "invalid_argument") && this.api.chooseFilePath) {
+        this.#go("confirming");
+        let confirmed: string | null;
+        try {
+          confirmed = await chooseFilePath({ chooseFilePath: this.api.chooseFilePath }, "walletFile", false, p);
+        } catch (dialogErr) {
+          if (generation !== this.generation) return null;
+          this.error = fileErrorText(dialogErr);
+          this.#go("path");
+          return null;
+        }
+        if (generation !== this.generation) return null;
+        if (confirmed === null) {
+          this.error = t("settings.backups.confirmCancelled");
+          this.#go("path");
+          return null;
+        }
+        this.#chosenPath = confirmed;
+        this.path = confirmed;
+        this.#go("inspecting");
+        try {
+          const info = await this.api.inspectWalletFile(confirmed);
+          if (generation !== this.generation) return null;
+          this.info = info;
+          this.plan = importPlan(info, this.network);
+          this.#go("details");
+          return confirmed;
+        } catch (inspectErr) {
+          if (generation !== this.generation) return null;
+          this.error = importFailureText(inspectErr);
+          this.#go("path");
+          return confirmed;
+        }
+      }
+      this.error = importFailureText(e);
       this.#go("path");
+      return null;
     }
   }
 
@@ -344,6 +399,7 @@ export class ImportFileModel extends Model {
   reset() {
     this.generation++;
     this.path = "";
+    this.#chosenPath = null;
     this.plan = null;
     this.info = null;
     this.error = null;
@@ -377,7 +433,7 @@ export class ImportFileModel extends Model {
       this.#go("done");
     } catch (e) {
       this.failure = e;
-      this.error = failureText(e);
+      this.error = importFailureText(e);
       this.#go("details");
     }
   }

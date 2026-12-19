@@ -4454,3 +4454,71 @@ fn backup_and_import_commands_open_only_dialog_chosen_or_listed_paths() {
         );
     }
 }
+
+#[test]
+fn choose_file_path_passes_open_dialog_hint_and_accepts_trailing_space_name() {
+    let demo = Demo::new();
+    let seen = Arc::new(std::sync::Mutex::new(
+        Vec::<crate::shell::files::FileRequest>::new(),
+    ));
+    let next_choice = Arc::new(std::sync::Mutex::new(None::<std::path::PathBuf>));
+    {
+        let seen = seen.clone();
+        let next_choice = next_choice.clone();
+        let shell = demo.app.state::<crate::state::AppState>().shell.clone();
+        shell.on_choose(Box::new(move |req| {
+            seen.lock().unwrap().push(req);
+            let chosen = next_choice.lock().unwrap().take();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let _ = tx.send(chosen);
+            rx
+        }));
+    }
+
+    let hint = "/home/user/Documents/wallet.dat ";
+    let dir = dw_testutil::private_tempdir();
+    let chosen_target = dir.path().join("picked.dwbackup");
+    *next_choice.lock().unwrap() = Some(chosen_target.clone());
+    let picked = demo.ok(
+        "choose_file_path",
+        json!({ "purpose": "walletFile", "save": false, "suggestedName": hint }),
+    );
+    assert_eq!(picked, json!(chosen_target.to_str().unwrap()));
+
+    // Save dialogs still strip directory components from suggestedName.
+    *next_choice.lock().unwrap() = Some(chosen_target.clone());
+    demo.ok(
+        "choose_file_path",
+        json!({ "purpose": "walletBackup", "save": true, "suggestedName": hint }),
+    );
+
+    let requests = seen.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[0].start_directory,
+        Some(std::path::PathBuf::from("/home/user/Documents"))
+    );
+    assert_eq!(requests[0].suggested_name.as_deref(), Some("wallet.dat "));
+    assert_eq!(requests[1].start_directory, None);
+    assert_eq!(requests[1].suggested_name.as_deref(), Some("wallet.dat"));
+    drop(requests);
+
+    #[cfg(unix)]
+    {
+        let spaced = dir.path().join("spaced.dwbackup ");
+        std::fs::write(&spaced, b"not a backup").unwrap();
+        *next_choice.lock().unwrap() = Some(spaced.clone());
+        let picked_spaced = demo.ok(
+            "choose_file_path",
+            json!({ "purpose": "walletFile", "save": false, "suggestedName": null }),
+        );
+        assert_eq!(picked_spaced, json!(spaced.to_str().unwrap()));
+        assert_eq!(
+            demo.ok(
+                "inspect_wallet_file",
+                json!({ "path": spaced.to_str().unwrap() })
+            )["kind"],
+            "unknown"
+        );
+    }
+}

@@ -203,10 +203,23 @@ async fn choose(
     save: bool,
     suggested_name: Option<String>,
 ) -> Result<Option<PathBuf>, AppError> {
+    let (start_directory, suggested_name) = if !save
+        && matches!(
+            purpose,
+            FilePurpose::WalletFile | FilePurpose::WalletBackup
+        ) {
+        suggested_name
+            .as_deref()
+            .map(open_dialog_hint)
+            .unwrap_or((None, None))
+    } else {
+        (None, suggested_name.and_then(|n| bare_file_name(&n)))
+    };
     let request = FileRequest {
         purpose,
         save,
-        suggested_name: suggested_name.and_then(|n| bare_file_name(&n)),
+        start_directory,
+        suggested_name,
     };
     let chosen = state
         .shell
@@ -249,6 +262,40 @@ fn collapse_doubled_extension(path: PathBuf, extensions: &[&str]) -> PathBuf {
         }
     }
     path
+}
+
+/// Splits a typed path hint for a wallet open dialog into a starting folder
+/// and optional file name without trimming trailing spaces in the file name.
+fn open_dialog_hint(raw: &str) -> (Option<PathBuf>, Option<String>) {
+    if raw.trim().is_empty() || raw.chars().any(char::is_control) {
+        return (None, None);
+    }
+    if let Some(sep) = raw.rfind(['/', '\\']) {
+        let dir_part = &raw[..sep];
+        let name_part = &raw[sep + 1..];
+        let dir = if dir_part.is_empty()
+            || (dir_part.len() == 2
+                && dir_part.as_bytes()[0].is_ascii_alphabetic()
+                && dir_part.as_bytes()[1] == b':')
+        {
+            PathBuf::from(&raw[..=sep])
+        } else {
+            PathBuf::from(dir_part)
+        };
+        (Some(dir), open_file_name(name_part))
+    } else if raw == "~" {
+        (Some(PathBuf::from("~")), None)
+    } else {
+        (None, open_file_name(raw))
+    }
+}
+
+fn open_file_name(name: &str) -> Option<String> {
+    if name.trim().is_empty() || name == "." || name == ".." || name.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(name.chars().take(200).collect())
 }
 
 /// The renderer's suggestion as a bare file name: no directory part (either
@@ -399,6 +446,50 @@ mod tests {
         assert_eq!(bare_file_name("dir/").as_deref(), None);
         assert_eq!(bare_file_name("..").as_deref(), None);
         assert_eq!(bare_file_name(&"x".repeat(300)).map(|n| n.len()), Some(200));
+    }
+
+    #[test]
+    fn open_dialog_hint_splits_folder_and_preserves_trailing_space_name() {
+        assert_eq!(
+            open_dialog_hint("/home/user/Documents/wallet.dat"),
+            (
+                Some(PathBuf::from("/home/user/Documents")),
+                Some("wallet.dat".to_owned())
+            )
+        );
+        assert_eq!(
+            open_dialog_hint("/home/user/Documents/backup.dwbackup "),
+            (
+                Some(PathBuf::from("/home/user/Documents")),
+                Some("backup.dwbackup ".to_owned())
+            )
+        );
+        assert_eq!(
+            open_dialog_hint("/home/user/Documents/"),
+            (Some(PathBuf::from("/home/user/Documents")), None)
+        );
+        assert_eq!(
+            open_dialog_hint("/wallet.dat"),
+            (Some(PathBuf::from("/")), Some("wallet.dat".to_owned()))
+        );
+        assert_eq!(
+            open_dialog_hint("C:\\wallet.dat"),
+            (Some(PathBuf::from("C:\\")), Some("wallet.dat".to_owned()))
+        );
+        assert_eq!(
+            open_dialog_hint("~/Documents/dump.txt"),
+            (
+                Some(PathBuf::from("~/Documents")),
+                Some("dump.txt".to_owned())
+            )
+        );
+        assert_eq!(open_dialog_hint("~"), (Some(PathBuf::from("~")), None));
+        assert_eq!(
+            open_dialog_hint("wallet.dat"),
+            (None, Some("wallet.dat".to_owned()))
+        );
+        assert_eq!(open_dialog_hint("/home/user/\0evil"), (None, None));
+        assert_eq!(open_dialog_hint("   "), (None, None));
     }
 
     #[test]
