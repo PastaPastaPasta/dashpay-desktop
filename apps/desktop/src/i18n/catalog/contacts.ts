@@ -49,6 +49,12 @@ export const contacts = {
   hint: {
     unlock: { one: "Unlock to finish setting up {count} contact", other: "Unlock to finish setting up {count} contacts" },
   },
+  /** The own profile's card at the top of the list: it opens My profile, where usernames are added. */
+  me: {
+    title: "My profile",
+    manage: "Manage usernames",
+    chooseName: "Choose a username",
+  },
   groups: {
     requests: "Contact requests ({count})",
     contacts: "My contacts",

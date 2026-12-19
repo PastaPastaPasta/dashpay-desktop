@@ -68,6 +68,13 @@ describe("Add extra username and primary-name chooser on My profile", () => {
     expect(html).toContain('data-testid="profile-add-username"');
   });
 
+  it("offers Transfer on every username, the primary and an only one included, named for a screen reader", () => {
+    const transfers = (html: string) => [...html.matchAll(/data-testid="profile-transfer-name"[^>]*aria-label="([^"]+)"|aria-label="([^"]+)"[^>]*data-testid="profile-transfer-name"/g)].map((m) => m[1] ?? m[2]);
+    expect(transfers(details(identity({ names: ["alice", "alice2"], mainName: "alice" })))).toEqual(["Transfer @alice", "Transfer @alice2"]);
+    expect(transfers(details(identity({ names: ["alice"], mainName: "alice" })))).toEqual(["Transfer @alice"]);
+    expect(details(identity({ names: [] }))).not.toContain('data-testid="profile-transfer-name"');
+  });
+
   it("opens the credits wizard directly on the name step with no asset lock or source step", () => {
     const api = {
       authorize: vi.fn(),
