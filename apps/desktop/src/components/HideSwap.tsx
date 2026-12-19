@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { useClosing } from "./sheetExit";
 
 /** A phone's figures as its balances are hidden or shown (Home's card): the one leaving fades out over
- * the one arriving, both in one box as wide as the wider, so nothing beside them moves. The leaving
- * one is out of the accessibility tree and gone at its end; one drawn hidden from the start never
- * draws the other. Lock, leaving the app, reduced motion and a page change swap at once (`useClosing`).
+ * the one arriving, both in one box as wide as the wider, so nothing moves while they cross. Once the
+ * fade ends the box is the arriving figure's own: a folded strip's cell, sized by its figure, follows
+ * it. The leaving one is out of the accessibility tree and gone at its end; one drawn hidden from the
+ * start never draws the other. Lock, leaving the app, reduced motion and a page change swap at once (`useClosing`).
  * `layer` is each layer's own class, for the layout its parent gives its content. */
 export function HideSwap({ hidden, shown, masked, layer }: { hidden: boolean; shown: ReactNode; masked: ReactNode; layer?: string }) {
   const figures = useClosing(!hidden, true);

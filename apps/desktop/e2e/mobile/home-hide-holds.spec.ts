@@ -1,17 +1,24 @@
 import { expect, test, type Page } from "./base";
 import { openPhone, settle, tab, tapPin } from "./phone";
 
-// Hiding a phone's balances changes figures only: the card lists the rows it lists with them shown,
-// keeps every caption and line with its figures masked, and moves nothing in it or under it in any
-// frame. Each figure leaving fades out over the one arriving (120 ms); the leaving copy is out of the
-// accessibility tree and gone at its end, and lock, leaving the app or reduced motion swap at once.
+// Hiding a phone's balances changes figures only: the card lists the rows it lists with them shown and
+// keeps every caption and line with its figures masked, so no row, caption or line comes or goes and
+// nothing moves up or down in any frame. Where the strip is folded into one row (a screen 720 px tall
+// or less) its cells still follow their figures' widths: what comes after a figure moves sideways once
+// a toggle (measured 0.8-7.1 px; main 11.7-42 px), under the ceiling below. Each figure leaving fades
+// out over the one arriving (120 ms); the leaving copy is out of the accessibility tree and gone at its
+// fade's end, and lock, leaving the app or reduced motion swap at once.
 
 const eye = (page: Page) => page.getByTestId("compact-discreet");
 
 /** Where the parts of a phone's figures sit: no digit may be in them while hidden. */
 const FIGURES = ".hero-amount, .hero-sub, .breakdown-amounts, .breakdown-subtitle";
 
-type Frame = { t: number; rows: string; boxes: number[]; leaving: number; digits: boolean };
+type Frame = { t: number; rows: string; boxes: number[]; strip: number[]; leaving: number; digits: boolean };
+
+/** How far a folded strip's cells may move sideways in a toggle: its cells are as wide as their figures
+ * (measured 0.8-7.1 px at 360 × 640 and 375 × 667; main moves them 11.7-42 px). */
+const FOLDED_SIDEWAYS = 8;
 
 /** One record per painted frame (read in a task after it), from now until `stopFrames`: the card's
  * rows, the boxes of the card, its rows and everything on Home after it, the copies leaving, and
@@ -19,7 +26,7 @@ type Frame = { t: number; rows: string; boxes: number[]; leaving: number; digits
 async function startFrames(page: Page) {
   await page.evaluate((figures) => {
     const w = window as unknown as { __frames: Frame[]; __on: boolean; __leavingSeen: boolean };
-    type Frame = { t: number; rows: string; boxes: number[]; leaving: number; digits: boolean };
+    type Frame = { t: number; rows: string; boxes: number[]; strip: number[]; leaving: number; digits: boolean };
     w.__frames = [];
     w.__on = true;
     w.__leavingSeen = false;
@@ -32,12 +39,14 @@ async function startFrames(page: Page) {
       const cells = [...hero.querySelectorAll<HTMLElement>(".breakdown-cell")];
       const page = hero.closest<HTMLElement>(".page-overview") ?? document.body;
       const after = [...page.querySelectorAll<HTMLElement>(":scope > *, .hero-band > *")].filter((el) => hero.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !hero.contains(el));
-      const boxes = [hero, ...cells, ...after].flatMap((el) => {
+      const box = (el: Element) => {
         const r = el.getBoundingClientRect();
-        return [r.top, r.height];
-      });
+        return [r.top, r.height, r.left, r.width];
+      };
+      const boxes = [hero, ...after].flatMap(box);
+      const strip = [...hero.querySelectorAll<HTMLElement>(".hero-breakdown > *")].flatMap(box);
       const digits = [...hero.querySelectorAll<HTMLElement>(figures)].some((el) => /\d/.test(el.textContent ?? ""));
-      w.__frames.push({ t: performance.now(), rows: cells.map((c) => c.dataset.testid).join(","), boxes, leaving: hero.querySelectorAll('[data-testid="hide-leaving"]').length, digits });
+      w.__frames.push({ t: performance.now(), rows: cells.map((c) => c.dataset.testid).join(","), boxes, strip, leaving: hero.querySelectorAll('[data-testid="hide-leaving"]').length, digits });
     };
     const tick = () =>
       requestAnimationFrame(() =>
@@ -63,13 +72,20 @@ async function stopFrames(page: Page) {
   });
 }
 
-/** Every frame: the same rows, and the card, each row and everything after the card where they were. */
-function holdsStill(frames: Frame[]) {
+/** Every frame: the same rows; the card and everything after it where they were, in all four
+ * directions; the strip's cells where they were vertically, and sideways too unless it is folded,
+ * where they may move up to `FOLDED_SIDEWAYS`. */
+function holdsStill(frames: Frame[], folded: boolean) {
   const first = frames[0];
   for (const f of frames) {
     expect(f.rows, JSON.stringify(frames.map((x) => x.rows))).toBe(first.rows);
     expect(f.boxes.length).toBe(first.boxes.length);
+    expect(f.strip.length).toBe(first.strip.length);
     f.boxes.forEach((v, i) => expect(Math.abs(v - first.boxes[i]), `box ${i}: ${JSON.stringify(frames.map((x) => x.boxes[i]))}`).toBeLessThanOrEqual(0.5));
+    f.strip.forEach((v, i) => {
+      const say = `strip ${Math.floor(i / 4)} ${["top", "height", "left", "width"][i % 4]}: ${JSON.stringify(frames.map((x) => x.strip[i]))}`;
+      expect(Math.abs(v - first.strip[i]), say).toBeLessThanOrEqual(i % 4 < 2 || !folded ? 0.5 : FOLDED_SIDEWAYS);
+    });
   }
 }
 
@@ -112,12 +128,16 @@ const shownFigures = (page: Page) =>
       .filter((x) => x.length >= 3);
   });
 
+/** Whether Home's strip is folded into one row (a screen 720 px tall or less). */
+const foldedStrip = (page: Page) => page.evaluate(() => matchMedia("(max-height: 720px)").matches);
+
 async function toggleAndHold(page: Page, hide: boolean) {
+  const folded = await foldedStrip(page);
   await startFrames(page);
   await eye(page).tap();
   const run = await stopFrames(page);
   await expect(eye(page)).toHaveAttribute("aria-pressed", String(hide));
-  holdsStill(run.frames);
+  holdsStill(run.frames, folded);
   expect(run.leavingSeen, "a figure faded").toBe(true);
   return run;
 }
@@ -125,10 +145,11 @@ async function toggleAndHold(page: Page, hide: boolean) {
 for (const [name, size, extra] of [
   ["360 × 640", { width: 360, height: 640 }, ""],
   ["360 × 640, text ×1.3", { width: 360, height: 640 }, "&textScale=1.3"],
+  ["375 × 667", { width: 375, height: 667 }, ""],
   ["390 × 844", { width: 390, height: 844 }, ""],
 ] as const)
   for (const theme of ["light", "dark"] as const)
-    test(`${name}, ${theme}: hiding and showing the balances moves nothing in any frame; hidden, no figure is left`, async ({ page }) => {
+    test(`${name}, ${theme}: hiding and showing the balances moves nothing up or down in any frame, and sideways only within a folded strip; hidden, no figure is left`, async ({ page }) => {
       await page.setViewportSize(size);
       await openPhone(page, "shielded-syncing-pending", theme, extra);
       await ready(page);
@@ -140,6 +161,31 @@ for (const [name, size, extra] of [
       await expect(page.getByTestId("breakdown-core")).toContainText("pending");
       await toggleAndHold(page, false);
       await expect(page.getByTestId("hero-amount")).toContainText(figures[0]);
+    });
+
+// A folded strip's sideways hop, on its own: under the ceiling here, over it on main (its hidden strip
+// lists other cells and drops captions, 11.7-42 px).
+for (const scenario of ["funded", "fiat-testnet-home-rows"])
+  for (const [name, size] of [
+    ["360 × 640", { width: 360, height: 640 }],
+    ["375 × 667", { width: 375, height: 667 }],
+  ] as const)
+    test(`${scenario}, ${name}: a folded strip's cells move sideways at most ${FOLDED_SIDEWAYS} px as the balances hide and show`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await openPhone(page, scenario);
+      await ready(page);
+      expect(await foldedStrip(page)).toBe(true);
+      for (const hide of [true, false]) {
+        await startFrames(page);
+        await eye(page).tap();
+        const { frames } = await stopFrames(page);
+        await expect(eye(page)).toHaveAttribute("aria-pressed", String(hide));
+        const lefts = (f: Frame) => f.strip.filter((_, i) => i % 4 === 2);
+        let moved = 0;
+        for (const f of frames) lefts(f).forEach((v, i) => (moved = Math.max(moved, Math.abs(v - (lefts(frames[0])[i] ?? v)))));
+        console.log(`${scenario} ${name} ${hide ? "hide" : "show"}: sideways ${moved.toFixed(1)} px`);
+        expect(moved).toBeLessThanOrEqual(FOLDED_SIDEWAYS);
+      }
     });
 
 // Each state of the card, on every kind of wallet: the rows hidden are the rows shown.
@@ -241,7 +287,7 @@ test("Home drawn again hidden (a tab away and back, a lock and unlock, another w
   await expect(eye(page)).toHaveAttribute("aria-pressed", "true");
 });
 
-test("the names follow at once; reduced motion swaps at once; two presses in one task end shown", async ({ page }) => {
+test("the names follow in the microtask after the press; reduced motion swaps at once; two presses in one task end shown", async ({ page }) => {
   await openPhone(page, "shielded-syncing-pending");
   await ready(page);
   const figures = await shownFigures(page);
@@ -261,7 +307,7 @@ test("the names follow at once; reduced motion swaps at once; two presses in one
   await page.emulateMedia({ reducedMotion: "reduce" });
   const reduced = await stopAfter(page, () => eye(page).tap());
   expect(reduced.leavingSeen).toBe(false);
-  holdsStill(reduced.frames);
+  holdsStill(reduced.frames, await foldedStrip(page));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(eye(page)).toHaveAttribute("aria-pressed", "true");
   await eye(page).tap();
@@ -275,6 +321,34 @@ test("the names follow at once; reduced motion swaps at once; two presses in one
   await expect(page.locator('[data-testid="hide-leaving"]')).toHaveCount(0);
   await expect(page.getByTestId("hero-amount")).toContainText(figures[0]);
   await expect(page.locator(".hero-amount .hide-layer")).toHaveCount(1);
+});
+
+test("the leaving figures go at their own fade's end, in the task that ends it", async ({ page }) => {
+  await openPhone(page, "shielded-syncing-pending");
+  await ready(page);
+  const ends = await page.evaluate(async () => {
+    const results: { connected: boolean; since: number }[] = [];
+    const t0 = performance.now();
+    const seen = new Set<Element>();
+    const watch = new MutationObserver(() => {
+      for (const layer of document.querySelectorAll('[data-testid="hide-leaving"]')) {
+        if (seen.has(layer)) continue;
+        seen.add(layer);
+        layer.addEventListener("animationend", (e) => {
+          if (e.target !== layer) return;
+          setTimeout(() => results.push({ connected: layer.isConnected, since: performance.now() - t0 }), 0);
+        });
+      }
+    });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true });
+    document.querySelector<HTMLButtonElement>('[data-testid="compact-discreet"]')!.click();
+    await new Promise((done) => setTimeout(done, 700));
+    watch.disconnect();
+    return { results, layers: seen.size };
+  });
+  expect(ends.layers).toBeGreaterThan(0);
+  expect(ends.results.length, JSON.stringify(ends)).toBe(ends.layers);
+  for (const r of ends.results) expect(r.connected, JSON.stringify(ends)).toBe(false);
 });
 
 async function stopAfter(page: Page, act: () => Promise<void>) {
