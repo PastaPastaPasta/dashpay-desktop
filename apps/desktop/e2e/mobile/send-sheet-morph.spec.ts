@@ -512,16 +512,23 @@ test("a real touch held from inside the guard to 600 ms past it still presses no
   await expect(result).toBeVisible();
 });
 
-/** A real downward flick on the result: a touch at its header, 12 moves of 30 px, the lift. With `between`, run
- * after the first move. Returns whether the result was guarded when the touch went down. */
-async function flick(page: Page, between?: () => Promise<void>) {
+/** A real downward flick: a touch 24 px below the top of `on` (the result, or the review it will open over), 12
+ * moves of 30 px, the lift; `between` runs after the first move. Returns whether the result was in the page and
+ * guarded when the touch went down. */
+async function flick(page: Page, { on = "pay-result", between }: { on?: string; between?: () => Promise<void> } = {}) {
   const cdp = await page.context().newCDPSession(page);
-  const box = (await page.getByTestId("pay-result").boundingBox())!;
+  const box = (await page.getByTestId(on).boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + 24];
   await page.evaluate(() => {
     const w = window as unknown as { __guardedAtStart?: boolean };
     delete w.__guardedAtStart;
-    addEventListener("touchstart", () => (w.__guardedAtStart ??= document.querySelector('[data-testid="pay-result"]')?.hasAttribute("data-unarmed")), { capture: true, once: true });
+    const seen = () => {
+      const result = document.querySelector('[data-testid="pay-result"]');
+      if (!result) return;
+      w.__guardedAtStart = result.hasAttribute("data-unarmed");
+      removeEventListener("touchstart", seen, true);
+    };
+    addEventListener("touchstart", seen, true);
   });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
   for (let i = 1; i <= 12; i++) {
@@ -540,9 +547,11 @@ test("a flick begun while the result's travel is held is dropped, even past the 
   const result = page.getByTestId("pay-result");
   await expect(result).toHaveAttribute("data-unarmed");
   const sent = await broadcasts(page);
-  const guarded = await flick(page, async () => {
-    await resume(page);
-    await expect(result).not.toHaveAttribute("data-unarmed");
+  const guarded = await flick(page, {
+    between: async () => {
+      await resume(page);
+      await expect(result).not.toHaveAttribute("data-unarmed");
+    },
   });
   expect(guarded, "the touch went down while guarded").toBe(true);
   await page.waitForTimeout(600);
@@ -551,23 +560,29 @@ test("a flick begun while the result's travel is held is dropped, even past the 
   await expectDoneWorks(page);
 });
 
-test("a flick begun as the result arrives is dropped; one begun after the guard closes it", async ({ page }, info) => {
+// A flick that lands inside the guard without a held travel is out of reach here: the protocol's touch comes about
+// 300 ms after the result is in the page. The test above holds the travel for it.
+test("a drag begun on the review before the swap leaves the result open; a flick begun after the guard closes it", async ({ page }, info) => {
   test.skip(info.project.name === "iphone-webkit", "a real touch sequence needs Chromium's protocol");
   await review(page, { width: 360, height: 640, scale: "1.3" }, "address", "unknown");
+  await page.evaluate(() => void ((window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold("draft_broadcast" as never)));
   await confirmSend(page);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(true);
   const result = page.getByTestId("pay-result");
-  await result.waitFor();
-  const sent = await broadcasts(page);
-  const guarded = await flick(page);
+  const guarded = await flick(page, {
+    on: "pay-confirm",
+    between: async () => {
+      await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+      await result.waitFor();
+    },
+  });
+  expect(guarded, "the touch went down on the review").toBe(false);
   await page.waitForTimeout(600);
-  if (guarded) await expect(result, "the result after a flick begun while guarded").toBeVisible();
-  else test.info().annotations.push({ type: "no check", description: "the guard had ended before the touch went down: only the later flick was tested in this run" });
-  expect(await broadcasts(page), "broadcasts after the early flick").toBe(sent);
-  if (await result.isVisible()) {
-    await expect(result).not.toHaveAttribute("data-unarmed");
-    expect(await flick(page)).toBe(false);
-    await expect(result).toHaveCount(0);
-  }
+  await expect(result, "the result after a drag begun on the review").toBeVisible();
+  const sent = await broadcasts(page);
+  await expect(result).not.toHaveAttribute("data-unarmed");
+  expect(await flick(page)).toBe(false);
+  await expect(result).toHaveCount(0);
   expect(await broadcasts(page), "broadcasts after the later flick").toBe(sent);
 });
 
