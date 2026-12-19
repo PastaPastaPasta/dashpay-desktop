@@ -11615,10 +11615,20 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* A voting row's masternode: its name wraps anywhere, its service (an IPv6 address and port) stays whole, so the
- * name's side is never narrower than the service. */
+ * name's side is never narrower than the service. When that and the vote's status don't fit side by side, the
+ * status takes a line of its own, at the end. */
+.mg-roles-votes .mg-roles-pair {
+  flex-wrap: wrap;
+  row-gap: var(--dw-space-xxxs);
+}
+
 .mg-roles-votes .mg-roles-pair > span:first-child {
   min-width: min-content;
   overflow-wrap: anywhere;
+}
+
+.mg-roles-votes .mg-roles-pair > span:last-child {
+  margin-inline-start: auto;
 }
 
 .mg-voter-service {

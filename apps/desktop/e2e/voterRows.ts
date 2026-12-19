@@ -62,7 +62,8 @@ export async function openPane(w: Where, pane: Pane) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** Each row's name side holds the 64-character name whole inside its box, and its service sits whole on one line. */
+/** Each row's name side holds the 64-character name whole inside its box, its service sits whole on one line, and
+ * the vote's status beside them is not squeezed. */
 export async function votersFit(w: Where, pane: Pane) {
   await lineFits(w.page, `${pane} pane: the node name`, `${ROWS[pane]} > span:first-child`, LONG_WALLET);
   const lines = await w.page.evaluate(([rows, service]) => {
@@ -84,6 +85,15 @@ export async function votersFit(w: Where, pane: Pane) {
         for (const r of rects) if (r.left < box.left - 1 || r.right > box.right + 1) out.push(`the service past its row (${r.left.toFixed(0)}..${r.right.toFixed(0)} in ${box.left.toFixed(0)}..${box.right.toFixed(0)})`);
       }
       if (!found) out.push("no service whole in one run of text");
+      // The vote's status beside it is never squeezed: as wide as it is on one line, or as the row.
+      const status = li.querySelector<HTMLElement>(":scope > span:last-child")!;
+      const probe = status.cloneNode(true) as HTMLElement;
+      probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;width:max-content";
+      li.append(probe);
+      const own = probe.getBoundingClientRect().width;
+      probe.remove();
+      const width = status.getBoundingClientRect().width;
+      if (width < Math.min(own, li.getBoundingClientRect().width) - 1) out.push(`the status squeezed (${width.toFixed(0)} of its ${own.toFixed(0)} px)`);
     }
     return out;
   }, [ROWS[pane], IPV6] as const);
