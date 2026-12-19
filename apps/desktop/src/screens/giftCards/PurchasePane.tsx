@@ -2,11 +2,13 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
 import { useBackend, usePlainSpendable } from "../../api/queries";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
+import { useSheetDrag } from "../../components/sheetDrag";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { MINUS } from "../../format/amount";
 import { useT } from "../../i18n";
@@ -135,8 +137,17 @@ export function PurchasePane({
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
+  const compact = useCompact();
+  const pane = useRef<HTMLElement>(null);
   // On a phone the merchant covers the list as a page of its own: back returns to the merchants.
   useBackHandler(true, onClose, { page: true });
+  // The purchase page behaves like a phone sheet at its scroll origin: a downward swipe dismisses
+  // it, while fields and content that has been scrolled down keep their own touch gestures.
+  useSheetDrag(pane, compact, true, onClose, {
+    backdrop: false,
+    scrollRootSelector: ".page",
+    transformChildren: true,
+  });
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -491,7 +502,7 @@ export function PurchasePane({
     (merchant.piggy === null || piggySignedIn);
 
   return (
-    <aside className="gift-detail-pane" aria-label={merchant.name} data-testid="gift-purchase-pane">
+    <aside ref={pane} className="gift-detail-pane gift-detail-pane--drag-children" aria-label={merchant.name} data-testid="gift-purchase-pane">
       <DashButton variant="tintedGray" size="small" className="gift-back" onClick={onClose} data-testid="gift-back">
         ← {t("giftCards.backToMerchants")}
       </DashButton>
