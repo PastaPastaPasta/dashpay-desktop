@@ -540,6 +540,16 @@ pub struct LockStatus {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub os_key_retirement_pending: bool,
+    /// How many copies of an earlier vault a Forgot passphrase recovery
+    /// left beside this one. Each holds that vault's secrets under the
+    /// passphrase it had; deleting the vault keeps them. Absent when 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[ts(optional, as = "Option<u32>")]
+    pub replaced_vault_copies: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl From<VaultStatus> for LockStatus {
@@ -556,6 +566,7 @@ impl From<VaultStatus> for LockStatus {
             unsealed_links,
             mixing_continues,
             os_key_retirement_pending,
+            replaced_vault_copies,
         } = s;
         LockStatus {
             state: state.into(),
@@ -569,6 +580,7 @@ impl From<VaultStatus> for LockStatus {
             unsealed_links,
             mixing_continues,
             os_key_retirement_pending,
+            replaced_vault_copies,
         }
     }
 }
@@ -816,9 +828,17 @@ mod tests {
             unsealed_links: false,
             mixing_continues: false,
             os_key_retirement_pending: false,
+            replaced_vault_copies: 0,
         };
         let clean = serde_json::to_value(LockStatus::from(base.clone())).unwrap();
         assert!(clean.get("osKeyRetirementPending").is_none(), "{clean}");
+        assert!(clean.get("replacedVaultCopies").is_none(), "{clean}");
+        let copies = serde_json::to_value(LockStatus::from(VaultStatus {
+            replaced_vault_copies: 2,
+            ..base.clone()
+        }))
+        .unwrap();
+        assert_eq!(copies["replacedVaultCopies"], 2, "{copies}");
         let pending = serde_json::to_value(LockStatus::from(VaultStatus {
             os_key_retirement_pending: true,
             ..base

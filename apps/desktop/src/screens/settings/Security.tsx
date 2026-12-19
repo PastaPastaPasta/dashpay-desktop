@@ -741,6 +741,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   const [sentence, setSentence] = useState("");
   const id = useId();
   const backupDir = useBackupDirectory();
+  const copies = useLockStatus().data?.replacedVaultCopies ?? 0;
   return (
     <Sheet title={SecurityText.wipeTitle} width="medium" testId="settings-wipe-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>
       {model.step === "sentence" && (
@@ -757,6 +758,11 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
           <p className="field-hint" data-testid="settings-wipe-keeps">
             {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
           </p>
+          {copies > 0 && (
+            <p className="field-hint" data-testid="settings-wipe-keeps-copies">
+              {SecurityText.wipeKeepsCopies(copies)}
+            </p>
+          )}
           <div className="form-field">
             <label className="settings-wipe-label" htmlFor={`${id}-sentence`}>{t.rich("settings.security.wipeType", { sentence: <bdi data-testid="settings-wipe-phrase">{SecurityText.wipeAcceptPhrase}</bdi> })}</label>
             <input

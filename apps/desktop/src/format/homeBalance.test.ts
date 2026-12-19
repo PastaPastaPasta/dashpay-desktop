@@ -193,7 +193,7 @@ describe("Home's balance", () => {
 
 describe("Home's breakdown rows", () => {
   const empty: Balances = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
-  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }, discreet = false) => breakdownRows(homeBalance(c, shielded, platform).pools, busy, discreet).map((row) => row.pool);
+  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }, discreet = false, phone = false) => breakdownRows(homeBalance(c, shielded, platform).pools, busy, discreet, phone).map((row) => row.pool);
 
   it("shows only the pools that hold funds", () => {
     expect(rows(5 * COIN, COIN / 2)).toEqual(["core", "shielded", "platform"]);
@@ -224,10 +224,25 @@ describe("Home's breakdown rows", () => {
     expect(rows("absent", "loading")).toEqual(["core", "platform"]);
   });
 
-  it("shows every pool the wallet has in discreet mode, empty or not", () => {
+  it("shows every pool the wallet has in a window's discreet mode, empty or not", () => {
     expect(rows(0, 0, {}, empty, true)).toEqual(["core", "shielded", "platform"]);
     expect(rows("absent", 0, {}, empty, true)).toEqual(["core", "platform"]);
     expect(rows("absent", "absent", {}, empty, true)).toEqual(["core"]);
+  });
+
+  it("shows a phone's hidden balances in exactly the rows it shows them in", () => {
+    const cases: [PoolReading, PoolReading, Partial<Record<"core" | "shielded" | "platform", boolean>>, Balances][] = [
+      [5 * COIN, COIN / 2, {}, { ...core, coinjoin: 0 }],
+      [0, COIN / 2, {}, { ...core, coinjoin: 0 }],
+      [0, 0, {}, empty],
+      [0, 0, {}, { ...core, coinjoin: 0 }],
+      [0, 0, { core: true }, { ...core, coinjoin: 0 }],
+      [0, 0, { platform: true }, { ...core, coinjoin: 0 }],
+      ["loading", "failed", {}, { ...core, coinjoin: 0 }],
+      ["absent", "absent", {}, empty],
+    ];
+    for (const [shielded, platform, busy, c] of cases) expect(rows(shielded, platform, busy, c, true, true)).toEqual(rows(shielded, platform, busy, c, false, true));
+    expect(rows(0, 0, {}, empty, true, true)).toEqual([]);
   });
 
   it("counts a Platform move pending in or out, or a failed activity read, as busy", () => {

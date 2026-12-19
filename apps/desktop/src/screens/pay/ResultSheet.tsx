@@ -116,7 +116,7 @@ export function ResultSheet({
     </dl>
   );
   return (
-    <Sheet title={TITLE[outcome.kind]} width="small" testId="pay-result" returnFocus={returnFocus} onClose={() => !busy && onDone(false)}>
+    <Sheet title={TITLE[outcome.kind]} width="small" testId="pay-result" takesPlaceOf={["pay-confirm", "pay-sending"]} returnFocus={returnFocus} onClose={() => !busy && onDone(false)}>
       <div className={`result result-${outcome.kind}`} data-testid={`pay-result-${outcome.kind}`} data-retries={tries} data-result-success={outcome.kind === "sent" || undefined}>
         {/* One mark size for every outcome on a phone, the sent ring's (B-28). */}
         <Icon id={ICON[outcome.kind]} size={compact ? 64 : 50} />
@@ -227,7 +227,7 @@ export function SendingSheet({ sending, network, onClose }: { sending: Sending; 
   const t = useT();
   const shown = useDisplay(network);
   return (
-    <Sheet title={t("pay.result.sendingTitle")} width="small" testId="pay-sending" onClose={onClose}>
+    <Sheet title={t("pay.result.sendingTitle")} width="small" testId="pay-sending" takesPlaceOf="pay-confirm" onClose={onClose}>
       <div className="result" role="status">
         <span className="spinner" aria-hidden="true" />
         <AmountText className="result-amount" text={shown.exact(sending.amount)} unitName={shown.name} glyphFactor={0.8} />

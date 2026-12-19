@@ -29,6 +29,10 @@ export interface FilesWorld {
   dialogs: { purpose: FilePurpose; save: boolean; suggestedName: string | null }[];
   /** Every file written, in order (data base64). */
   saved: { purpose: FilePurpose; path: string; data: string }[];
+  /** Paths the user chose in an OS open dialog (`choose_file_path` with `!save`), matching dw-app's `ChosenFiles`. */
+  chosen: { path: string; purpose: FilePurpose }[];
+  /** Backup paths listed by `automatic_backups` or written by `backup_wallet`. */
+  listedBackups: string[];
 }
 
 /** A PSBT the fixture knows, by its base64. Outputs' `isMine` is the signer's view. */
@@ -109,7 +113,7 @@ export function newToolsWorld(main: FixtureWallet): ToolsWorld {
   const walletId = main.summary.walletId;
   const change = main.coins[0]?.address ?? PAYEE;
   return {
-    files: { open: null, saveDir: "/home/user/Documents", dialogs: [], saved: [] },
+    files: { open: null, saveDir: "/home/user/Documents", dialogs: [], saved: [], chosen: [], listedBackups: [] },
     warnings: [],
     peers: newPeers(),
     rescan: null,
@@ -665,7 +669,15 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
         files.dialogFails = false;
         throw fail("app.file_dialog", "fixture: the dialog failed");
       }
-      return save ? savePath(files, suggestedName) : files.open && `${files.saveDir ?? "/home/user"}/${files.open.name}`;
+      if (save) return savePath(files, suggestedName);
+      if (!files.open) return null;
+      const chosen = /^(?:\/|[A-Za-z]:[\\/])/.test(files.open.name)
+        ? files.open.name
+        : `${files.saveDir ?? "/home/user"}/${files.open.name}`;
+      if (purpose === "walletFile" || purpose === "walletBackup") {
+        files.chosen = [...files.chosen.filter((c) => !(c.path === chosen && c.purpose === purpose)), { path: chosen, purpose }];
+      }
+      return chosen;
     },
   };
 }

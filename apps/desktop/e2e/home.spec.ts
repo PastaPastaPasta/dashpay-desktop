@@ -539,3 +539,19 @@ test("a window narrowed to the phone layout, scrolled until its balance fades, t
   await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
 });
+
+test("the toolbar's eye reads the setting when pressed: two presses in one task end shown", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  const eye = page.getByTestId("toolbar-discreet");
+  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  await page.getByTestId("hero-amount").waitFor();
+  await page.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="toolbar-discreet"]')!;
+    button.click();
+    button.click();
+  });
+  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("hero-amount")).toContainText(/\d/);
+  await eye.click();
+  await expect(eye).toHaveAttribute("aria-pressed", "true");
+});

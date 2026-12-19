@@ -2138,9 +2138,9 @@ pub(crate) struct Limits {
     /// What the fee source keeps, as a multiple of the estimate: 1 for a
     /// withdrawal, [`TRANSFER_FEE_BAND`] for a transfer.
     pub(crate) band: u64,
-    /// A bound on the fee Platform meters, `(base, per input)`: a
-    /// withdrawal's fee source keeps at least it (#467); 0 for a transfer
-    /// and a top-up, whose fee source keeps the band.
+    /// A bound on the fee Platform meters, `(base, per input)`, which the
+    /// fee source keeps at least: a withdrawal's (#467), a transfer's and a
+    /// top-up's, as the band alone is below what Platform meters.
     pub(crate) metered: (u64, u64),
     /// The fee bound a grant covers, `(base, per input)` (#2276): a
     /// transfer's and a top-up's ([`credit_costs::transfer_metered_bound`],
@@ -2189,7 +2189,7 @@ impl Limits {
             fee_base: fees.address_funds_transfer_output_cost,
             fee_per_input: fees.address_funds_transfer_input_cost,
             band: TRANSFER_FEE_BAND,
-            metered: (0, 0),
+            metered: credit_costs::transfer_metered_bound(version),
             bound: credit_costs::transfer_metered_bound(version),
         }
     }
@@ -2197,8 +2197,9 @@ impl Limits {
     /// An identity top-up from addresses' (C-routes C3-3): dpp's
     /// `calculate_min_required_fee` is the top-up's base cost and the
     /// per-input cost (no output), input 0 keeps [`TRANSFER_FEE_BAND`]
-    /// times it, every claim is at least the input minimum and they total
-    /// at least `min_identity_funding_amount`.
+    /// times it and at least the top-up's metered bound, every claim is at
+    /// least the input minimum and they total at least
+    /// `min_identity_funding_amount`.
     pub(crate) fn top_up_at(version: &PlatformVersion) -> Self {
         let funds = &version.dpp.state_transitions;
         let fees = &version.fee_version.state_transition_min_fees;
@@ -2210,7 +2211,7 @@ impl Limits {
             fee_base: fees.identity_topup_base_cost,
             fee_per_input: fees.address_funds_transfer_input_cost,
             band: TRANSFER_FEE_BAND,
-            metered: (0, 0),
+            metered: credit_costs::top_up_metered_bound(version),
             bound: credit_costs::top_up_metered_bound(version),
         }
     }
@@ -2467,16 +2468,16 @@ fn plan_from(
 /// An amount is [`plan`]'s with the fee source chosen to bound the fee:
 /// `DeductFromInput` takes Platform's metered fee from what the fee source
 /// keeps (dpp `deduct_fee_from_inputs_and_outputs/v0/mod.rs:38-49`), so of
-/// the addresses that can keep the band the plan takes the one left with
-/// the least, and [`Plan::reserve`] is the transfer's fee bound
+/// the addresses that can keep [`Limits::keep`] the plan takes the one left
+/// with the least, and [`Plan::reserve`] is the transfer's fee bound
 /// ([`Limits::fee_bound`], #2276). It is refused only when no address can
-/// carry the amount and the band.
+/// carry the amount and what it keeps.
 ///
 /// `All` (Max) moves every input `plan` would take, in full, to the one
 /// output, which pays the fee (`ReduceOutput`): the inputs give exactly
 /// their balances, and the fee comes out of the output, as much as it
-/// meters. The output must carry the band. Dust below the input minimum,
-/// and inputs past the most one transition takes, stay (a second Max takes
+/// meters. The output must carry [`Limits::keep`]. Dust below the input
+/// minimum, and inputs past the most one transition takes, stay (a second Max takes
 /// the rest).
 pub(crate) fn transfer_plan(
     balances: &BTreeMap<PlatformAddress, u64>,
@@ -2527,9 +2528,9 @@ pub(crate) fn transfer_plan(
 }
 
 /// A top-up's plan (`limits`: [`Limits::top_up_at`]; C-routes C3-3): the
-/// input-0 planner (C1-4), input 0 keeping the band for the plan's inputs
-/// unclaimed, the claims totalling the amount (a short last claim borrows
-/// from the one before). The reserve grows with the inputs, so it plans
+/// input-0 planner (C1-4), input 0 keeping [`Limits::keep`] of the plan's
+/// inputs unclaimed, the claims totalling the amount (a short last claim
+/// borrows from the one before). The reserve grows with the inputs, so it plans
 /// again with the count a plan took until that count holds.
 pub(crate) fn top_up_plan(
     balances: &BTreeMap<PlatformAddress, u64>,

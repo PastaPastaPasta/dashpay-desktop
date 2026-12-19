@@ -139,6 +139,8 @@ export function useSheetDrag(
         offset = 0;
         return void (start = null);
       }
+      // A sheet that has just taken another's place ignores a touch begun before it is armed (sheetMorph.ts).
+      if (sheet.hasAttribute("data-unarmed")) return void (start = null);
       const target = e.target as Element;
       if (ownsDrag(target, sheet)) return void (start = null);
       if (options.transformChildren && target.closest(".action-bar")) return void (start = null);
