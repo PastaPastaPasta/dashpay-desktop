@@ -615,7 +615,10 @@ fn searching_nearby_lists_every_matching_location_not_just_the_closest() {
     q.radius_km = Some(2.0);
     let tight = store.merchants(&q).unwrap();
     assert_eq!(tight.total, 1);
-    assert_eq!(tight.items[0].nearest.as_ref().unwrap().city.as_deref(), Some("New York"));
+    assert_eq!(
+        tight.items[0].nearest.as_ref().unwrap().city.as_deref(),
+        Some("New York")
+    );
     // Searching All without map bounds stays grouped by brand (1 row).
     let mut all_q = query(MerchantScope::All, Some(TIMES_SQ));
     all_q.text = "bean".into();

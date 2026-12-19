@@ -373,7 +373,15 @@ impl Sql {
             }
             (w, e)
         };
-        self.bounds(table, Bounds { south, north, west, east });
+        self.bounds(
+            table,
+            Bounds {
+                south,
+                north,
+                west,
+                east,
+            },
+        );
     }
 
     fn bounds(&mut self, table: &str, b: Bounds) {
@@ -553,14 +561,23 @@ impl Store {
         } else {
             false
         };
-        let per_location = has_search && (q.scope == MerchantScope::Nearby || active_bounds.is_some());
+        let per_location =
+            has_search && (q.scope == MerchantScope::Nearby || active_bounds.is_some());
         let d2 = d2_sql("m");
         let order = match (q.sort, anchor, per_location) {
-            (ExploreSort::Distance, Some(_), true) => "d2, m.name COLLATE NOCASE, m.merchantId, m.id",
+            (ExploreSort::Distance, Some(_), true) => {
+                "d2, m.name COLLATE NOCASE, m.merchantId, m.id"
+            }
             (ExploreSort::Distance, Some(_), false) => "d2, m.name COLLATE NOCASE, m.merchantId",
-            (ExploreSort::Discount, Some(_), true) => "discount DESC, m.name COLLATE NOCASE, d2, m.merchantId, m.id",
-            (ExploreSort::Discount, _, true) => "discount DESC, m.name COLLATE NOCASE, m.merchantId, m.id",
-            (ExploreSort::Discount, _, false) => "discount DESC, m.name COLLATE NOCASE, m.merchantId",
+            (ExploreSort::Discount, Some(_), true) => {
+                "discount DESC, m.name COLLATE NOCASE, d2, m.merchantId, m.id"
+            }
+            (ExploreSort::Discount, _, true) => {
+                "discount DESC, m.name COLLATE NOCASE, m.merchantId, m.id"
+            }
+            (ExploreSort::Discount, _, false) => {
+                "discount DESC, m.name COLLATE NOCASE, m.merchantId"
+            }
             (_, Some(_), true) => "m.name COLLATE NOCASE, d2, m.merchantId, m.id",
             (_, _, true) => "m.name COLLATE NOCASE, m.merchantId, m.id",
             (_, _, false) => "m.name COLLATE NOCASE, m.merchantId",
