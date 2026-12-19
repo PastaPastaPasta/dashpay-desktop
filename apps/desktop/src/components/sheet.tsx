@@ -407,6 +407,15 @@ export function enterOnResult(e: Pick<KeyboardEvent, "key" | "repeat" | "target"
   holdEnterRepeat(on);
 }
 
+/** What a held Enter must not press again and again: a control, never a field (a textarea's newlines, a field's own Enter). */
+const PRESSABLE = 'button, a[href], [role="button"]';
+
+/** A held Enter's repeat onto the control this sheet put focus on (`placed`) presses nothing: a key held down
+ * from before (the review's Send) does not press a result's Try again over and over. */
+export function enterRepeatOnPlaced(e: Pick<KeyboardEvent, "key" | "repeat" | "target" | "preventDefault">, placed: Element | null) {
+  if (e.key === "Enter" && e.repeat && placed !== null && e.target === placed && placed.matches(PRESSABLE)) e.preventDefault();
+}
+
 /** Whether a result action that just showed takes focus from `at`: only from focus the sheet lost (on
  * nothing, the page, the dialog itself or a removed node) or still holds where it put it. Never from
  * what the user moved to, and never from another sheet. */
@@ -662,6 +671,7 @@ export function Sheet({
       return;
     }
     enterOnResult(e, panel.current);
+    enterRepeatOnPlaced(e, placed.current);
     const own = (e.target as Element).closest('[aria-modal="true"]') === panel.current;
     // A sheet opened from inside this one handles its own Tab: React bubbles it here through the portal.
     if (e.key !== "Tab" || e.defaultPrevented || !panel.current || !own) return;

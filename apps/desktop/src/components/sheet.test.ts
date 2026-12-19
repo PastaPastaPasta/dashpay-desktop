@@ -2,7 +2,7 @@
 // EventTarget, and the result focus move with a stand-in MutationObserver and elements.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AUTOFOCUS, dropSelectionIn, keepFocusIn, moreBelow, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
+import { AUTOFOCUS, dropSelectionIn, keepFocusIn, moreBelow, enterOnResult, enterRepeatOnPlaced, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
 
 const key = (type: "keydown" | "keyup", k: string, repeat = false) => Object.assign(new Event(type, { cancelable: true }), { key: k, repeat });
 
@@ -52,6 +52,30 @@ describe("enterOnResult", () => {
     expect(press(" ", false, target(true))).toEqual({ prevented: false, holds: false });
     expect(press("Enter", true, target(true, {} as Element))).toEqual({ prevented: false, holds: false });
     expect(press("Enter", false, target(true, {} as Element))).toEqual({ prevented: false, holds: false });
+  });
+});
+
+describe("enterRepeatOnPlaced", () => {
+  const control = (selector: string) => ({ matches: (s: string) => s === 'button, a[href], [role="button"]' && selector !== "input" }) as unknown as Element;
+  const press = (k: string, repeat: boolean, target: Element, placed: Element | null) => {
+    const preventDefault = vi.fn();
+    enterRepeatOnPlaced({ key: k, repeat, target, preventDefault }, placed);
+    return preventDefault.mock.calls.length > 0;
+  };
+
+  it("a held Enter's repeat presses nothing on the control the sheet put focus on", () => {
+    const retry = control("button");
+    expect(press("Enter", true, retry, retry)).toBe(true);
+  });
+
+  it("leaves a fresh Enter, another key, a control the user moved to, and a field alone", () => {
+    const retry = control("button");
+    expect(press("Enter", false, retry, retry)).toBe(false);
+    expect(press(" ", true, retry, retry)).toBe(false);
+    expect(press("Enter", true, retry, null)).toBe(false);
+    expect(press("Enter", true, retry, control("button"))).toBe(false);
+    const field = control("input");
+    expect(press("Enter", true, field, field)).toBe(false);
   });
 });
 
