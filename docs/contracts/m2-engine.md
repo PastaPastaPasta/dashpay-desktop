@@ -410,7 +410,7 @@ Calls that no longer return `NotImplemented`, with the decisions the open points
     the old file to `vault/vault.dwv.replaced-<unix time>` before it writes the new vault, so the old secrets stay
     recoverable with the old passphrase. It returns `wallet_not_found` for an unregistered id.
   - `destroy` deletes `vault.dwv`, its temp file and the slot O key. It keeps the replaced copies, which hold other
-    wallets' seeds under an older passphrase. On an encrypted vault it needs the passphrase. It is idempotent.
+    wallets' seeds under an older passphrase; `status().replaced_vault_copies` counts them (`LockStatus.replacedVaultCopies`). On an encrypted vault it needs the passphrase. It is idempotent.
 - **Windows quick unlock**: not in M2. `desktop_quick_unlock_provider` stays `Unavailable`. `enroll_quick_unlock`
   answers `vault.quick_unlock_unavailable` off macOS, because there is no biometric store the host can use there.
 - **Desktop (§2.10)**, in the new crate `dw-desktop`:

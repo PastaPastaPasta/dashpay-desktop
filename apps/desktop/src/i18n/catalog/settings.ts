@@ -663,6 +663,16 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
     /** A phone shows no folder: its backups live inside the app. */
     "wipeKeeps@mobile": "Backups and exports on this device are kept.",
+    /** `replacedVaultCopies`: a recovery with a recovery phrase kept the vault it replaced, and
+     * deleting the vault keeps those copies. Shown only when there is one. */
+    wipeKeepsCopies: {
+      one: "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this computer. The vault's old passphrase protects its keys.",
+      other: "{count} earlier copies of the vault, left by resets with a recovery phrase, stay on this computer. The vault's old passphrases protect their keys.",
+    },
+    "wipeKeepsCopies@mobile": {
+      one: "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this device. The vault's old passphrase protects its keys.",
+      other: "{count} earlier copies of the vault, left by resets with a recovery phrase, stay on this device. The vault's old passphrases protect their keys.",
+    },
     /** The folder, while its path is not known yet. */
     backupFolder: "the backup folder",
     "backupFolder@mobile": "the app's backups",

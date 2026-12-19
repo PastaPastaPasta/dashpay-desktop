@@ -264,6 +264,24 @@ test.describe("Security", () => {
     expect(errors).toEqual([]);
   });
 
+  test("IOS009_deleteAllSaysAnEarlierVaultCopyStays", async ({ page }) => {
+    // No copy: the sheet says only that backups and exports stay.
+    await settings(page, "security");
+    await page.getByTestId("settings-wipe").click();
+    await expect(page.getByTestId("settings-wipe-keeps")).toBeVisible();
+    await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveCount(0);
+    // A copy a recovery left: deleting the vault keeps it, and the sheet says so (D47).
+    await page.goto(fixtureUrl("funded", "light", "&replacedVault=1"));
+    await page.getByTestId("toolbar").waitFor();
+    await command(page, { kind: "navigate", route: "settings" });
+    await page.getByTestId("settings-tabs-security").click();
+    await page.getByTestId("settings-wipe").click();
+    await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveText(
+      "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this computer. The vault's old passphrase protects its keys.",
+    );
+    expect(await seriousAxeViolations(page)).toEqual([]);
+  });
+
   test("IOS009_aVaultThatCannotBeDeletedIsSaidNotCoveredByOnboarding", async ({ page }) => {
     await settings(page, "security");
     await page.evaluate(() => window.__dwFixture!.fail("destroy_vault", "call"));

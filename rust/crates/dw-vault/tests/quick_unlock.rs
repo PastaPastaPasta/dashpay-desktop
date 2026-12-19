@@ -1043,10 +1043,12 @@ fn test_IOS_109_destroy_keeps_the_vault_a_recovery_replaced() {
     v.store_wallet_secret(&wallet(2), &secret(2)).unwrap();
     v.lock();
     let old_file = fx.raw();
+    assert_eq!(v.status().replaced_vault_copies, 0);
     assert_eq!(
         v.recover_with_mnemonic(&id, PHRASE, b"", OTHER).unwrap(),
         vec![wallet(2)]
     );
+    assert_eq!(v.status().replaced_vault_copies, 1);
 
     let wipe = v
         .authorize(GrantPurpose::Wipe, Some(&id), Credential::Passphrase(OTHER))
@@ -1063,6 +1065,9 @@ fn test_IOS_109_destroy_keeps_the_vault_a_recovery_replaced() {
     let copies = replaced_copies(&fx);
     assert_eq!(copies.len(), 1);
     assert_eq!(copies[0].1, old_file);
+    // The status says so, with no vault and after a restart.
+    assert_eq!(v.status().replaced_vault_copies, 1);
+    assert_eq!(fx.open().status().replaced_vault_copies, 1);
 
     // Put back, the kept copy opens with the old passphrase.
     std::fs::copy(&copies[0].0, fx.file_path()).unwrap();

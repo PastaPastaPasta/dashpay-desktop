@@ -299,6 +299,18 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
     Ok(copy)
 }
 
+/// How many replaced copies are in `dir`. A directory that can't be read
+/// counts none.
+pub(crate) fn replaced_copies(dir: &Path) -> u32 {
+    std::fs::read_dir(dir).map_or(0, |entries| {
+        let n = entries
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(REPLACED_PREFIX))
+            .count();
+        u32::try_from(n).unwrap_or(u32::MAX)
+    })
+}
+
 /// Deletes the vault file and its temp file, then fsyncs the directory.
 /// Replaced copies are kept. Missing files are not an error.
 pub(crate) fn remove_all(dir: &Path) -> Result<(), VaultError> {

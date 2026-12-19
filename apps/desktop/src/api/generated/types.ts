@@ -2605,7 +2605,13 @@ mixingContinues?: boolean,
  * data key recorded in `vault.dwv` because deleting it (or clearing the
  * record) did not finish yet. Absent when `false`.
  */
-osKeyRetirementPending?: boolean, };
+osKeyRetirementPending?: boolean,
+/**
+ * How many copies of an earlier vault a Forgot passphrase recovery
+ * left beside this one. Each holds that vault's secrets under the
+ * passphrase it had; deleting the vault keeps them. Absent when 0.
+ */
+replacedVaultCopies?: number, };
 
 /**
  * What `mn_shared_send_maintenance` handed off: a dissolution as a ProTx

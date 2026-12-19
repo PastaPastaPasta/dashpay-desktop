@@ -679,6 +679,8 @@ struct Inner {
     heartbeat_required: bool,
     /// [`Vault::attach_policy_commitments`]; none in tests and tools.
     commitments: Option<Arc<dyn PolicyCommitments>>,
+    /// `vault.dwv.replaced-*` copies beside the vault ([`VaultStatus`]).
+    replaced_copies: u32,
     /// The policy generation committed there for the vault in memory.
     policy_floor: Option<u64>,
     #[cfg(test)]
@@ -806,6 +808,7 @@ impl Vault {
     ) -> Result<Self, VaultError> {
         let dir = dir.into();
         let file = file::read(&dir)?;
+        let replaced_copies = file::replaced_copies(&dir);
         if let Some(f) = &file
             && f.network != network_tag
         {
@@ -846,6 +849,7 @@ impl Vault {
                     heartbeat_required: false,
                     commitments: None,
                     policy_floor: None,
+                    replaced_copies,
                     #[cfg(test)]
                     gate_log: None,
                 }),
@@ -1083,6 +1087,7 @@ impl Vault {
                 unsealed_links: false,
                 mixing_continues: false,
                 os_key_retirement_pending: false,
+                replaced_vault_copies: inner.replaced_copies,
             };
         };
         VaultStatus {
@@ -1101,6 +1106,7 @@ impl Vault {
             unsealed_links: self.links_unsealed(),
             mixing_continues: inner.mixing_dek.is_some(),
             os_key_retirement_pending: f.slot_p.is_some() && f.slot_o.is_some(),
+            replaced_vault_copies: inner.replaced_copies,
         }
     }
 
@@ -3789,6 +3795,7 @@ impl Vault {
         // (DP2-02, Sol r3), as `wipe_wallet_secret`.
         let ops = self.drain_ops(&writer);
         file::keep_replaced_copy(&self.shared.dir, now)?;
+        self.inner().replaced_copies = file::replaced_copies(&self.shared.dir);
         file::write(&self.shared.dir, &next)?;
         // From here the old vault is replaced on disk; memory follows even
         // if the read-back check below fails, so nothing keeps using the
