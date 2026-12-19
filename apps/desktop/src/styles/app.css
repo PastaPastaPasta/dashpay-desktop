@@ -11614,25 +11614,28 @@ details[open]:not(.row-menu) > summary::before,
   justify-content: space-between;
 }
 
-/* A voting row's masternode: its name wraps anywhere, its service (an IPv6 address and port) stays whole, so the
- * name's side is never narrower than the service. When that and the vote's status don't fit side by side, the
- * status takes a line of its own, at the end. */
-.mg-roles-votes .mg-roles-pair {
-  flex-wrap: wrap;
-  row-gap: var(--dw-space-xxxs);
-}
-
-.mg-roles-votes .mg-roles-pair > span:first-child {
-  min-width: min-content;
+/* A voting row's masternode: its name wraps anywhere. A row with a service (an IPv6 address and port) keeps the
+ * service whole, so the name's side is never narrower than it; when that and the vote's status don't fit side by
+ * side, the status takes a line of its own, at the end. A row without a service lays out as before. */
+.mg-voter-name {
   overflow-wrap: anywhere;
-}
-
-.mg-roles-votes .mg-roles-pair > span:last-child {
-  margin-inline-start: auto;
 }
 
 .mg-voter-service {
   overflow-wrap: break-word;
+}
+
+.mg-roles-votes .mg-roles-pair:has(.mg-voter-service) {
+  flex-wrap: wrap;
+  row-gap: var(--dw-space-xxxs);
+}
+
+.mg-roles-votes .mg-roles-pair:has(.mg-voter-service) > span:first-child {
+  min-width: min-content;
+}
+
+.mg-roles-votes .mg-roles-pair:has(.mg-voter-service) > span:last-child {
+  margin-inline-start: auto;
 }
 
 /* Username voting (MG-11): the tally rows, the choice list of the vote sheet. */
@@ -11658,8 +11661,12 @@ details[open]:not(.row-menu) > summary::before,
 [data-testid="name-pane-masternodes"] .mg-roles-pair > span:first-child {
   flex: 0 0 auto;
   max-width: 50%;
-  min-width: min-content;
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+[data-testid="name-pane-masternodes"] .mg-roles-pair:has(.mg-voter-service) > span:first-child {
+  min-width: min-content;
 }
 
 [data-testid="name-pane-masternodes"] .mg-roles-pair > span:last-child {

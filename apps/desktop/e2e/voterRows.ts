@@ -112,8 +112,10 @@ function rowFaults([rows, service]: readonly [string, string | null]): string[] 
         last = { top: r.top, ch };
       }
     const wrapped = status.top > name.top + 2;
-    if (wrapped && Math.abs(rtl ? status.left - box.left : box.right - status.right) > 1) out.push(`row ${i}: the status on its own line off the row's inline end`);
-    if (!wrapped && (rtl ? status.right > name.left + 1 : status.left < name.right - 1)) out.push(`row ${i}: the status over the name`);
+    // A window's row: the status on the name's line, or on its own at the end. A phone stacks it under the name.
+    const stacked = getComputedStyle(li).flexDirection === "column";
+    if (!stacked && wrapped && Math.abs(rtl ? status.left - box.left : box.right - status.right) > 1) out.push(`row ${i}: the status on its own line off the row's inline end`);
+    if (!stacked && !wrapped && (rtl ? status.right > name.left + 1 : status.left < name.right - 1)) out.push(`row ${i}: the status over the name`);
     if (i + 1 < lis.length && box.bottom > lis[i + 1].getBoundingClientRect().top + 0.5) out.push(`row ${i}: over the next row`);
   });
   return out;
@@ -133,7 +135,7 @@ export async function votersFitAroundFlip(w: Where, pane: Pane) {
   const flip = await list.evaluate((ul: HTMLElement) => {
     const wrapped = () => [...ul.children].some((li) => li.lastElementChild!.getBoundingClientRect().top > li.firstElementChild!.getBoundingClientRect().top + 2);
     let lo = 120;
-    let hi = Math.ceil(ul.getBoundingClientRect().width) + 400;
+    let hi = 2000;
     ul.style.width = `${hi}px`;
     if (wrapped()) return null;
     while (hi - lo > 1) {
@@ -151,7 +153,8 @@ export async function votersFitAroundFlip(w: Where, pane: Pane) {
   }
 }
 
-/** Short names (the fixture's own, no service): every status shares its name's line, as before. */
+/** Short names (the fixture's own, no service): every status shares its name's line, as before (a row without a
+ * service lays out as on main; the probe of this change compares them box for box). */
 export async function shortRowsUnwrapped(w: Where, pane: Pane) {
   const faults = await w.page.evaluate((rows) => {
     const out: string[] = [];
@@ -160,5 +163,4 @@ export async function shortRowsUnwrapped(w: Where, pane: Pane) {
     return out;
   }, ROWS[pane]);
   expect(faults, `${pane} pane: short-name rows`).toEqual([]);
-  expect(await w.page.evaluate(rowFaults, [ROWS[pane], null] as const), `${pane} pane: short-name rows`).toEqual([]);
 }

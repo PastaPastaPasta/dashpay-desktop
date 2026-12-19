@@ -178,11 +178,11 @@
 
 /* A row of its own on a phone: a service wider than the row (text at its largest) breaks rather than run past it,
  * and the status stays under the name, at the start. */
-[data-layout="compact"] .detail-pane-sheet .mg-roles-votes > .mg-roles-pair > span:first-child {
+[data-layout="compact"] .detail-pane-sheet .mg-roles-votes > .mg-roles-pair:has(.mg-voter-service) > span:first-child {
   min-width: 0;
 }
 
-[data-layout="compact"] .detail-pane-sheet .mg-roles-votes > .mg-roles-pair > span:last-child {
+[data-layout="compact"] .detail-pane-sheet .mg-roles-votes > .mg-roles-pair:has(.mg-voter-service) > span:last-child {
   margin-inline-start: 0;
 }
 
