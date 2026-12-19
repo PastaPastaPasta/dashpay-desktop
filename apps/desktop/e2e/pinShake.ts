@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
 // A wrong PIN's shake, frame by frame (e2e/mobile/pin-shake.spec.ts, e2e/pin-shake-window.spec.ts).
@@ -123,18 +125,22 @@ export function checkOneDot(frames: Frame[], at: number, into: number) {
 
 /** For shots: holds the next 400 ms timeouts (the kept dots' fallback on the head; none on main) and
  * every animation in the pad at `ms`, so a frame of the shake can be shot as it is drawn. */
-export async function holdAt(page: Page, pad: string, ms: number) {
-  await page.evaluate(
+export function holdAt(page: Page, pad: string, ms: number) {
+  return page.evaluate(
     async ({ pad, ms }) => {
-      const root = document.querySelector(`[data-testid="${pad}-dots"]`)!.parentElement!;
-      for (const a of root.getAnimations({ subtree: true })) {
-        if (ms >= Number(a.effect?.getComputedTiming().endTime ?? 0)) a.finish();
+      const dots = () => document.querySelector<HTMLElement>(`[data-testid="${pad}-dots"]`)!;
+      const shake = () => dots().getAnimations().find((a) => (a as CSSAnimation).animationName === "pin-shake");
+      for (let i = 0; i < 120 && !shake(); i++) await new Promise((r) => requestAnimationFrame(r));
+      const held = shake();
+      for (const a of dots().parentElement!.getAnimations({ subtree: true })) {
+        if (a !== held && ms >= Number(a.effect?.getComputedTiming().endTime ?? 0)) a.finish();
         else {
           a.pause();
           a.currentTime = ms;
         }
       }
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return { held: held ? Number(held.currentTime) : null, transform: getComputedStyle(dots()).transform, filled: dots().querySelectorAll(".pin-dot.is-filled").length };
     },
     { pad, ms },
   );
@@ -163,3 +169,27 @@ export const release = (page: Page, pad: string) =>
     for (const a of document.querySelector(`[data-testid="${pad}-dots"]`)!.parentElement!.getAnimations({ subtree: true })) a.finish();
     for (const fn of w.__dwHeld.splice(0)) fn();
   }, pad);
+
+/** Shoots the lock screen's refusal at 0, 120 and 240 ms into the shake and after it, into `dir` as
+ * `<tag>-<frame>.png`, with `<tag>.json` holding the boxes to crop by and what each hold drew. The 400 ms
+ * timeouts are held from before the refusal (`holdTimers` installed before the page loaded). */
+export async function shootStrip(page: Page, dir: string, tag: string) {
+  await page.evaluate(() => void ((window as unknown as { __dwHold400: boolean }).__dwHold400 = true));
+  await refuse(page, "lock-pin", "lock-error");
+  await stopFrames(page);
+  mkdirSync(dir, { recursive: true });
+  const held: unknown[] = [];
+  for (const ms of [0, 120, 240]) {
+    held.push(await holdAt(page, "lock-pin", ms));
+    await page.screenshot({ path: join(dir, `${tag}-${ms}.png`) });
+  }
+  const boxes = await page.evaluate(() => {
+    const r = (s: string) => document.querySelector(s)!.getBoundingClientRect().toJSON();
+    return { dots: r(".pin-dots-wrap"), line: r('[data-testid="lock-error"]'), keys: r('[data-testid="lock-pin-keys"]') };
+  });
+  writeFileSync(join(dir, `${tag}.json`), JSON.stringify({ ...boxes, held }));
+  await release(page, "lock-pin");
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("lock-pin-dots").locator(".is-filled")).toHaveCount(0);
+  await page.screenshot({ path: join(dir, `${tag}-after.png`) });
+}

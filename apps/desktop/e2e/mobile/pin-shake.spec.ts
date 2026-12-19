@@ -1,7 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "./base";
-import { checkOneDot, checkShake, holdAt, holdTimers, pressInto, refuse, release, stopFrames } from "../pinShake";
+import { checkOneDot, checkShake, holdTimers, pressInto, refuse, shootStrip, startFrames, stopFrames } from "../pinShake";
 import { fromMore, leaveAndReturn, openPhone } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
@@ -139,7 +138,7 @@ test("Send's PIN step: the same shake, and a key early in it starts the next ent
   checkOneDot(await stopFrames(page), at, into);
 });
 
-test("Change PIN: a wrong current PIN, and a confirmation that does not match, shake the same way", async ({ page }) => {
+test("Change PIN: a wrong current PIN, and a confirmation that does not match, shake the same way; a later step does not shake again", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-change-pin").tap();
@@ -149,10 +148,16 @@ test("Change PIN: a wrong current PIN, and a confirmation that does not match, s
   await page.waitForTimeout(700);
   checkShake(await stopFrames(page));
 
-  await enterPin(page, "settings-pin", PIN);
-  await expect(page.getByTestId("settings-pin-sheet")).toContainText("New PIN");
-  await enterPin(page, "settings-pin", "246810");
-  await expect(page.getByTestId("settings-pin-sheet")).toContainText("Confirm PIN");
+  // The next steps' pads are drawn anew: neither shakes again for the refusal before them.
+  for (const [digits, title] of [[PIN, "New PIN"], ["246810", "Confirm PIN"]] as const) {
+    await startFrames(page, "settings-pin", "settings-pin-status");
+    await enterPin(page, "settings-pin", digits);
+    await expect(page.getByTestId("settings-pin-sheet")).toContainText(title);
+    await page.waitForTimeout(500);
+    const frames = (await stopFrames(page)).filter((f) => f.title.includes(title));
+    expect(frames.length, title).toBeGreaterThan(5);
+    expect(frames.filter((f) => f.shaking).length, `${title}: ${JSON.stringify(frames.slice(0, 12))}`).toBe(0);
+  }
   // Two confirmations that do not match: the second goes back to a new PIN. Each shakes filled, and the
   // title is the one it ends on from the refusal's first frame (as before: both change in one commit).
   for (const title of ["Confirm PIN", "New PIN"]) {
@@ -175,24 +180,5 @@ for (const [name, size, extra] of SIZES)
       await page.setViewportSize(size);
       await holdTimers(page);
       await lockToPad(page, extra, theme);
-      await page.evaluate(() => void ((window as unknown as { __dwHold400: boolean }).__dwHold400 = true));
-      await refuse(page, "lock-pin", "lock-error");
-      await stopFrames(page);
-      await expect(page.getByTestId("lock-pin-dots")).toHaveClass(/is-shaking/);
-      const dir = join(SHOTS!, info.project.name);
-      mkdirSync(dir, { recursive: true });
-      const tag = `${size.width}x${size.height}-${theme}`;
-      const boxes = await page.evaluate(() => {
-        const r = (s: string) => document.querySelector(s)!.getBoundingClientRect().toJSON();
-        return { dots: r('[data-testid="lock-pin-dots"]'), line: r('[data-testid="lock-error"]'), keys: r('[data-testid="lock-pin-keys"]') };
-      });
-      writeFileSync(join(dir, `${tag}.json`), JSON.stringify(boxes));
-      for (const ms of [0, 120, 240]) {
-        await holdAt(page, "lock-pin", ms);
-        await page.screenshot({ path: join(dir, `${tag}-${ms}.png`) });
-      }
-      await release(page, "lock-pin");
-      await page.waitForTimeout(500);
-      await expect(page.getByTestId("lock-pin-dots").locator(".is-filled")).toHaveCount(0);
-      await page.screenshot({ path: join(dir, `${tag}-after.png`) });
+      await shootStrip(page, join(SHOTS!, info.project.name), `${size.width}x${size.height}-${theme}`);
     });

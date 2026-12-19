@@ -25,6 +25,9 @@ export interface PinEntry {
   /** Dots drawn filled while a refused entry shakes, then none: a count only, never the digits (gone
    * with `count` at the refusal). The next key, `reset`, the shake's end or leaving the app drops it. */
   kept: number;
+  /** A refusal's shake is running: from the refusal (none under reduced motion) to the shake's end, so a
+   * pad drawn again later (a sheet's next step) does not shake for a refusal it did not see. */
+  shaking: boolean;
   /** The dots' shake has ended: the kept dots go. */
   settle(): void;
   busy: boolean;
@@ -129,6 +132,7 @@ export function usePinEntry({
   const [refused, setRefused] = useState(false);
   const [quiet, setQuiet] = useState(false);
   const [kept, setKept] = useState(0);
+  const [shaking, setShaking] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -165,13 +169,18 @@ export function usePinEntry({
     setCount(0);
     setShake((n) => n + 1);
     // The refused entry's dots stay drawn while they shake, then go; with no shake they go at once.
-    setKept(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : PIN_LENGTH);
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setShaking(!still);
+    setKept(still ? 0 : PIN_LENGTH);
     setRefused(true);
     setQuiet(true);
     device.haptic("error");
   }, []);
 
-  const settle = useCallback(() => setKept(0), []);
+  const settle = useCallback(() => {
+    setKept(0);
+    setShaking(false);
+  }, []);
 
   const press = useCallback(
     (digit: string) => {
@@ -250,18 +259,15 @@ export function usePinEntry({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, blocked, press, remove]);
 
-  // The kept dots go if the shake's end never comes (a starved frame), and at once when the app is left,
-  // the wallet locks or a sheet opens over the pad (`giveWay`).
+  // Each refusal's shake (360 ms) ends by 400 ms even if its end never comes (a starved frame).
   useEffect(() => {
-    if (!kept) return;
-    const end = () => setKept(0);
-    const timer = window.setTimeout(end, 400);
-    const unregister = untilGiveWay(end);
-    return () => {
-      window.clearTimeout(timer);
-      unregister();
-    };
-  }, [kept]);
+    if (!shaking) return;
+    const timer = window.setTimeout(settle, 400);
+    return () => window.clearTimeout(timer);
+  }, [shaking, shake, settle]);
+
+  // The kept dots go at once when the app is left, the wallet locks or a sheet opens over the pad (`giveWay`).
+  useEffect(() => (kept ? untilGiveWay(() => setKept(0)) : undefined), [kept]);
 
   // A wait or a lockout clears what was typed (a held PIN stays: the caller is about to use it).
   useEffect(() => {
@@ -270,12 +276,12 @@ export function usePinEntry({
     setCount(0);
   }, [disabled]);
 
-  return { count, shake, refused, quiet, kept, busy, root, press, remove, refuse, reset, settle };
+  return { count, shake, refused, quiet, kept, shaking, busy, root, press, remove, refuse, reset, settle };
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. Right after a refusal
  * the status line under them says it, so they say nothing until a key is pressed. */
-export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "quiet"> & Partial<Pick<PinEntry, "kept" | "settle">>; testId: string }) {
+export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "quiet" | "kept" | "shaking" | "settle">; testId: string }) {
   const t = useT();
   // A refused entry's dots shake filled, then go (`kept`); `data-count` is always what is entered.
   const drawn = entry.kept || entry.count;
@@ -283,12 +289,12 @@ export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "sh
     <div className="pin-dots-wrap">
       <div
         key={entry.shake}
-        className={`pin-dots${entry.shake > 0 ? " is-shaking" : ""}`}
+        className={`pin-dots${entry.shaking ? " is-shaking" : ""}`}
         data-testid={`${testId}-dots`}
         data-count={entry.count}
         aria-hidden="true"
         onAnimationEnd={(e) => {
-          if (e.target === e.currentTarget) entry.settle?.();
+          if (e.target === e.currentTarget) entry.settle();
         }}
       >
         {Array.from({ length: PIN_LENGTH }, (_, i) => (
