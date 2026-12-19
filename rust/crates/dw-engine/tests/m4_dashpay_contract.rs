@@ -1888,7 +1888,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .await
                 .map(drop),
             dp.shield_payment_quote(s(), 1, None).await.map(drop),
-            dp.shield_payment(s(), 1, s(), None).await.map(drop),
+            dp.shield_payment(s(), 1, s(), None, None).await.map(drop),
             dp.shield_from_core(FundAmount::Duffs { duffs: 1 }, s(), None)
                 .await
                 .map(drop),

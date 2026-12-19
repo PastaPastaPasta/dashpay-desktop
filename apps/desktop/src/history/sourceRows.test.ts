@@ -239,6 +239,41 @@ describe("pending transfer labels", () => {
     expect(pendingAdd).not.toContain('data-testid="source-detail-pending-note"');
   });
 
+  it("names the username a Dash wallet payment was sent to, never its address, in the row, the sheet and its pending Core row", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const address = "tdash1z" + "q".repeat(76);
+    const username = "a".repeat(60) + "-23";
+    const contact = { identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF", username, displayName: null, avatarUrl: null };
+    const paid = shield("p1", { kind: "sent", direction: "out", counterparty: address, memo: null, paidFromCore: true, contact });
+    const row = shieldedRow(paid);
+    expect(row.address).toBeNull();
+    expect(row.counterparty).toEqual(contact);
+    expect(txTitle(row, true)).toBe(`@${username}`);
+    const render = (record: ShieldedActivity) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+      client.setQueryData(keys.shieldedHistory("w1"), [record]);
+      return renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, createElement(SourceDetailSheet, { walletId: "w1", txid: shieldedRow(record).txid, network })),
+        ),
+      );
+    };
+    const sheet = render(paid);
+    expect(sheet).toContain(`@${username}`);
+    expect(sheet).not.toContain(address.slice(0, 12));
+    // A payment to an address alone, or one kept before the username was, shows the address as before.
+    for (const plain of [{ ...paid, contact: undefined }, { ...paid, paidFromCore: undefined }]) {
+      expect(shieldedRow(plain).address).toBe(address);
+      expect(render(plain)).toContain(address.slice(0, 12));
+    }
+    const lock: TxRow = { ...core("ab".repeat(32), 100), txType: "assetLock" };
+    const [pending] = withShieldedLegs([lock], undefined, [{ txid: lock.txid, recipient: address, recipientUser: contact }]);
+    expect(pending.counterparty).toEqual(contact);
+    expect(withShieldedLegs([lock], undefined, [{ txid: lock.txid, recipient: address }])[0].counterparty ?? null).toBeNull();
+  });
+
   it("draws no facts card for a Shielded receipt with no memo, sender, fee or block (#1723)", () => {
     const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
     const render = (record: ShieldedActivity) => {
@@ -1060,6 +1095,25 @@ describe("a Dash wallet payment to someone else's Shielded address with no kept 
     }
     // An own Shield Shielded's history ties no payment to stays Internal.
     expect(taxClassOf(withShieldedLegs([restored], [])[0], undefined)).toBe("internal");
+  });
+
+  it("names the username a tied payment paid on its one Core row, never the address", () => {
+    const contact = { identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF", username: "alice-23", displayName: null, avatarUrl: null };
+    const toUser = { ...paid, contact };
+    for (const row of [journal, restored]) {
+      const rows = listed(row, [toUser]);
+      expect(rows.map((r) => r.txid)).toEqual(["lock1"]);
+      expect(rows[0]).toMatchObject({ purpose: { kind: "shieldPayment", activityId: "pay1" }, ownMove: false, counterparty: contact, address: null });
+      expect(txTitle(rows[0], true)).toBe("@alice-23");
+      expect(JSON.stringify(rows[0])).not.toContain("tdash1zxyz");
+      expect(detailRow(row, reads([toUser])).row?.counterparty).toEqual(contact);
+    }
+    // A pending payment's username, when the record names none.
+    const [pendingTied] = withShieldedLegs([restored], [paid], [{ txid: "lock1", recipient: "tdash1zxyz", recipientUser: contact }]);
+    expect(pendingTied.counterparty).toEqual(contact);
+    // A counterparty the engine named stays.
+    const named = { identity: "other", username: "bob", displayName: null, avatarUrl: null };
+    expect(withShieldedLegs([{ ...restored, counterparty: named }], [toUser])[0].counterparty).toEqual(named);
   });
 
   it("holds a restored lock's details name until Shielded's history answers", () => {

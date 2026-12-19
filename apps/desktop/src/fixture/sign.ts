@@ -25,9 +25,14 @@ export const SIGN_LINKS = {
   broadcastFailed: "519a000000000000000000000000000a",
   rejected: "519a000000000000000000000000000b",
   credits: "519a000000000000000000000000000c",
+  engine: "519a000000000000000000000000000d",
 } as const;
 
 export type SignOutcome = keyof typeof SIGN_LINKS;
+
+/** What the engine's sheet says of a request, without the parts the fixture fills in: the
+ * `engine` request shows `world.signSheet`, a sheet captured from the real engine. */
+export type EngineSignSheet = Omit<SignSheet, "identity" | "username" | "returnsTo" | "expiresAtSecs" | "blockTimeMs" | "grant">;
 
 export interface FixtureSign {
   outcome: SignOutcome;
@@ -44,7 +49,7 @@ export const SIGN_HOST = "gov.dashhq.example";
 
 const base58 = (seed: string) => (seed + "1111111111111111111111111111111111111111111").slice(0, 44);
 export const SIGN_APP_ID = base58("6GovDashHqCntrct9mZxWb6nH");
-const SIGN_APP_OWNER = base58("5GovOwnerMk2Lq9XzDhcP4fT");
+export const SIGN_APP_OWNER = base58("5GovOwnerMk2Lq9XzDhcP4fT");
 const RECIPIENT = base58("7BobRecipntCntrctBm9xWb6n");
 const PROPOSAL_CONTRACT = base58("8GovPrposlCntrctAq3vK8tQ");
 const UNKNOWN_ID = base58("9UnknownIdnttyMk2Lq9XzDh");
@@ -130,6 +135,21 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
 
     const nowMs = FIXTURE_NOW.getTime();
     const expiresAtSecs = Math.floor(nowMs / 1000) + 600;
+
+    if (l.outcome === "engine") {
+      const sheet = w.signSheet;
+      if (!sheet) throw fail("invalid_argument", "invalid argument: no engine sheet in the world");
+      return {
+        ...sheet,
+        transitionHash: TRANSITION_HASH,
+        identity: id.identity,
+        username: id.mainName,
+        returnsTo: l.returnsTo,
+        expiresAtSecs,
+        blockTimeMs: nowMs,
+        grant: { kind: "appSign", identity: GRANT_IDENTITY_HEX, transitionHash: TRANSITION_HASH, keyId: sheet.signingKey.keyId },
+      };
+    }
 
     if (l.outcome === "masterKey") {
       return {

@@ -585,6 +585,24 @@ impl From<engine::StuckShieldFunding> for StuckShieldFunding {
     }
 }
 
+/// Who a payment from the Dash wallet to a Shielded address pays, as Send
+/// names them: the identity whose published address it is, and its
+/// username. Display only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ShieldPayee {
+    /// Base58 identity id.
+    pub identity: String,
+    pub username: Option<String>,
+}
+
+impl From<ShieldPayee> for engine::ShieldPayee {
+    fn from(p: ShieldPayee) -> Self {
+        let ShieldPayee { identity, username } = p;
+        engine::ShieldPayee { identity, username }
+    }
+}
+
 /// A Core → Shielded lock not applied yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -599,6 +617,11 @@ pub struct PendingShield {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub recipient: Option<String>,
+    /// The username `recipient` was paid as, when Send paid a username's
+    /// published address: the payment names them, never the address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recipient_user: Option<crate::dto::history::TxCounterparty>,
     pub duffs: u64,
     pub proved: bool,
     /// Broadcast evidence for this asset lock.
@@ -620,6 +643,7 @@ impl From<engine::PendingShield> for PendingShield {
             recipient_unavailable,
             txid,
             recipient,
+            recipient_user,
             duffs,
             proved,
             pending_dispatch,
@@ -630,6 +654,7 @@ impl From<engine::PendingShield> for PendingShield {
             recipient_unavailable: recipient_unavailable.then_some(true),
             txid,
             recipient,
+            recipient_user: recipient_user.map(Into::into),
             duffs,
             proved,
             pending_dispatch: Some(pending_dispatch.into()),
@@ -964,7 +989,8 @@ pub struct ShieldedActivity {
     pub pending_dispatch: Option<PendingDispatch>,
     pub created_at: Option<u64>,
     /// The DashPay contact a withdrawal paid, when it was a contact
-    /// payment.
+    /// payment; for a payment the Dash wallet made (`paidFromCore`), the
+    /// username Send paid.
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact: Option<crate::dto::history::TxCounterparty>,

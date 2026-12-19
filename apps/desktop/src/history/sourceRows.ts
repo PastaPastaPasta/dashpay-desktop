@@ -6,7 +6,7 @@
 // transaction), and CSV export stays the Core history.
 
 import { createElement } from "react";
-import type { DexOrder, TxRow, PendingDispatch, PendingPlatformFund, PlatformActivity, ShieldedActivity, ShieldedStatus, TxPurpose } from "../api/generated/types";
+import type { DexOrder, TxRow, PendingDispatch, PendingPlatformFund, PendingShield, PlatformActivity, ShieldedActivity, ShieldedStatus, TxPurpose } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
@@ -250,6 +250,8 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
   const mayLand = a.status !== "confirmed" && (a.refusal ? a.refusal === "held" : (held?.has(a.id) ?? failedSpend));
   const kind = a.status === "confirmed" ? "confirmed" : a.status === "failed" && !mayLand ? "notAccepted" : "unconfirmed";
   const withFee = a.direction === "out" && !internal && kind !== "notAccepted" && a.feeCredits !== null;
+  // A payment the Dash wallet made to a username names them, as a contact payment does, never the address.
+  const paidUser = a.paidFromCore && a.contact ? a.contact : undefined;
   const amount = toSelf
     ? kind === "notAccepted" || a.feeCredits === null
       ? 0
@@ -260,8 +262,9 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
     blockHeight: a.blockHeight,
     txType: toSelf ? "sendToSelf" : internal ? "platformTransfer" : received ? "recvWithAddress" : "sendToAddress",
     category: internal ? "platform" : received ? "received" : "sent",
-    address: a.counterparty,
+    address: paidUser ? null : a.counterparty,
     label: a.memo,
+    ...(paidUser ? { counterparty: paidUser } : {}),
     ...(a.status === "pending" && !mayLand && (internal || a.kind === "sent" || a.kind === "unshield" || a.kind === "withdrawal") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
     ...(a.notBefore !== undefined ? { notBefore: a.notBefore } : {}),
     ...(a.notAfter !== undefined ? { notAfter: a.notAfter } : {}),
@@ -651,25 +654,33 @@ const mayNamePayment = (purpose: TxPurpose | undefined) => !purpose || purpose.k
  * of a shield reads as the shield, the asset unlock of a withdrawal as the unshield, as on the
  * device that made them, whose records a restore or a restart does not carry. A lock that paid
  * someone else's Shielded address reads as that payment, naming its Shielded row (`paidFromCore`),
- * which then is its row alone. `pendingShields`: the locks Shielded status lists as not applied
- * yet (`ShieldedStatus.pendingShields`), which read as the shield from the moment they exist,
- * before the engine marks them settled. */
-export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly { txid: string; recipient?: string }[] = []): TxRow[] {
+ * which then is its row alone, and the username it paid when one is known. `pendingShields`: the
+ * locks Shielded status lists as not applied yet (`ShieldedStatus.pendingShields`), which read as
+ * the shield from the moment they exist, before the engine marks them settled. */
+export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly Pick<PendingShield, "txid" | "recipient" | "recipientUser">[] = []): TxRow[] {
   const shields = new Set<string>(pendingShields.flatMap((p) => (p.recipient ? [] : [p.txid])));
   const payments = new Set<string>(pendingShields.flatMap((p) => (p.recipient ? [p.txid] : [])));
+  // A pending payment to a username names them on its Core row, as the engine does once it settles.
+  const paidUsers = new Map(pendingShields.flatMap((p) => (p.recipient && p.recipientUser ? [[p.txid, p.recipientUser] as const] : [])));
   const unlocks = new Set<string>();
-  const paid = new Map<string, string>();
+  const paid = new Map<string, ShieldedActivity>();
   for (const a of shielded ?? []) {
     if (!a.coreTxid) continue;
     if (a.kind === "shieldFromCore") shields.add(a.coreTxid);
     else if (a.kind === "withdrawal") unlocks.add(a.coreTxid);
-    else if (a.kind === "sent" && a.paidFromCore) paid.set(a.coreTxid, a.id);
+    else if (a.kind === "sent" && a.paidFromCore) paid.set(a.coreTxid, a);
   }
   if (shields.size === 0 && unlocks.size === 0 && payments.size === 0 && paid.size === 0) return rows;
   return rows.map((r) => {
-    const activityId = r.txType === "assetLock" && mayNamePayment(r.purpose) ? paid.get(r.txid) : undefined;
-    if (activityId) return { ...r, purpose: { kind: "shieldPayment", activityId }, ownMove: false };
-    if (r.txType === "assetLock" && !r.purpose && payments.has(r.txid)) return { ...r, purpose: { kind: "shieldPayment", activityId: null } };
+    const tied = r.txType === "assetLock" && mayNamePayment(r.purpose) ? paid.get(r.txid) : undefined;
+    if (tied) {
+      const user = tied.contact ?? paidUsers.get(r.txid);
+      return { ...r, purpose: { kind: "shieldPayment", activityId: tied.id }, ownMove: false, ...(user && !r.counterparty ? { counterparty: user } : {}) };
+    }
+    if (r.txType === "assetLock" && !r.purpose && payments.has(r.txid)) {
+      const user = paidUsers.get(r.txid);
+      return { ...r, purpose: { kind: "shieldPayment", activityId: null }, ...(user && !r.counterparty ? { counterparty: user } : {}) };
+    }
     if (r.txType === "assetLock" && !r.purpose && shields.has(r.txid)) return { ...r, purpose: { kind: "shield" } };
     if (r.txType === "platformTransfer" && r.amount > 0 && !r.purpose && unlocks.has(r.txid)) return { ...r, purpose: { kind: "fromShielded" } };
     return r;

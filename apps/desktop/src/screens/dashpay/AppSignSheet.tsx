@@ -182,7 +182,7 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
       <details className="sign-raw" open={!sheet.descriptionComplete} data-testid="sign-raw">
         <summary data-testid="sign-raw-toggle">{t("dashpay.sign.rawFields")}</summary>
         <p className="field-hint">{t("dashpay.sign.rawFieldsHint")}</p>
-        <pre className="sign-raw-json mono" data-testid="sign-raw-json">
+        <pre className="sign-raw-json mono" data-testid="sign-raw-json" tabIndex={0} aria-label={t("dashpay.sign.rawFields")}>
           {sheet.rawFieldsJson}
         </pre>
       </details>
@@ -213,7 +213,7 @@ function EndActions({ flow, primary, noReturn }: { flow: SignFlow; primary?: Rea
       {primary}
       {flow.returnsTo !== null && !noReturn && (
         <DashButton variant="filledBlue" size="large" data-testid="sign-return" disabled={flow.busy} onClick={() => void flow.returnToApp()}>
-          {t("dashpay.sign.return", { host: flow.returnsTo })}
+          <span className="dash-button-label-cut">{t("dashpay.sign.return", { host: flow.returnsTo })}</span>
         </DashButton>
       )}
     </div>
@@ -311,7 +311,7 @@ function Body({
               {t("dashpay.sign.deny")}
             </DashButton>
             <DashButton variant="filledBlue" size="large" data-testid="sign-switch-wallet" disabled={flow.busy} onClick={() => onSwitchWallet(target.walletId)}>
-              {t("dashpay.sign.switchWallet", { wallet: target.walletName })}
+              <span className="dash-button-label-cut">{t("dashpay.sign.switchWallet", { wallet: target.walletName })}</span>
             </DashButton>
           </div>
         </>

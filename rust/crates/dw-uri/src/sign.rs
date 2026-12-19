@@ -236,6 +236,35 @@ mod tests {
         );
     }
 
+    /// Yappr's `dashpay://sign` vector (APP_CONNECT_PROFILE.md, `sign-vector.json`):
+    /// an unsigned IdentityUpdate adding a charter key, with `app` and `cb`.
+    pub(crate) const YAPPR_VECTOR_URI: &str = "dashpay://sign?v=2&n=t&exp=1798761600&st=BgAS2oxQJb2pjXqhafyr3Acja8doY0b3bdEAgTf8elodPgEBAQAGAAIDAQHFBuZIasZSgf2HK1a5thFwpH9gBWu5nC4OCm3tTeT4gRBzdWJtaXR0ZWRDaGFydGVyACECe2jHSenyI6QP5yelSMVdiOjgJHQKlpQOizlDkLSzC-JBIFk0kzTsm2ADGAmCzRQ0vulwmk_T7YCVuUbounHIG4eXBaa0zemhTlHtDNm58i9T6cTqFs30oXMMryVhGWNIdokAAAAA&app=64VKCEsdQnHvaKxVobZ2x4u93JJzuWi1SSDFdsCbVR9s&cb=https%3A%2F%2Fyap.pr%2Fmoderation-teams%2F%3Fcontract%3Dsocial";
+    pub(crate) const YAPPR_VECTOR_ST_HEX: &str = "060012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e01010100060002030101c506e6486ac65281fd872b56b9b61170a47f60056bb99c2e0e0a6ded4de4f881107375626d6974746564436861727465720021027b68c749e9f223a40fe727a548c55d88e8e024740a96940e8b394390b4b30be2412059349334ec9b6003180982cd1434bee9709a4fd3ed8095b946e8ba71c81b879705a6b4cde9a14e51ed0cd9b9f22f53e9c4ea16cdf4a1730caf2561196348768900000000";
+
+    #[test]
+    fn parses_yappr_sign_vector_byte_exact() {
+        let parsed = parse(YAPPR_VECTOR_URI, MAX_SIGN_URI_BYTES_SCANNER).unwrap();
+        assert_eq!(parsed.network, NetworkSel::Testnet);
+        assert_eq!(parsed.expires_at_secs, 1_798_761_600);
+        let hex: String = parsed
+            .transition_bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, YAPPR_VECTOR_ST_HEX);
+        assert_eq!(
+            parsed.app_id.map(|a| base58(&a)).as_deref(),
+            Some("64VKCEsdQnHvaKxVobZ2x4u93JJzuWi1SSDFdsCbVR9s")
+        );
+        let cb = parsed.callback.as_ref().unwrap();
+        assert_eq!(cb.url(), "https://yap.pr/moderation-teams/?contract=social");
+        assert_eq!(
+            cb.with_status(Status::Declined),
+            "https://yap.pr/moderation-teams/?contract=social&ac=declined"
+        );
+        assert_eq!(parsed.encode(), YAPPR_VECTOR_URI);
+    }
+
     #[test]
     fn accepts_case_insensitive_scheme_host_trailing_slash_reordered_and_unknown_params() {
         let st = base64url_encode(&sample_st());
@@ -380,5 +409,43 @@ mod tests {
             classify_link("dashpay://sign?v=2&ret=uphold"),
             DeepLink::DashSign("dashpay://sign?v=2&ret=uphold".into())
         );
+    }
+
+    #[test]
+    fn callback_host_enforces_dns_length_limits() {
+        let st = base64url_encode(&sample_st());
+        let base = format!("dashpay://sign?v=2&n=t&exp=1800000000&st={st}");
+        let bad_cb = Refusal::invalid("callback is not an https URL without credentials");
+
+        let l63 = "a".repeat(63);
+        let host_253 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(53));
+        assert_eq!(host_253.len(), 253);
+        let host_254 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(54));
+        assert_eq!(host_254.len(), 254);
+        let label_63 = format!("{l63}.example");
+        let label_64 = format!("{}.example", "a".repeat(64));
+        let giant_label = format!("{}.example", "a".repeat(400));
+
+        for host in [
+            host_253.as_str(),
+            label_63.as_str(),
+            "xn--bcher-kva.example",
+        ] {
+            let uri = format!("{base}&cb=https%3A%2F%2F{host}%2Fsign");
+            let parsed = parse(&uri, MAX_SIGN_URI_BYTES_SCANNER).unwrap();
+            assert_eq!(parsed.callback.unwrap().host(), host);
+        }
+
+        for host in [
+            host_254.as_str(),
+            label_64.as_str(),
+            giant_label.as_str(),
+            "a..example",
+            "gov.dashhq.org.",
+        ] {
+            let uri = format!("{base}&cb=https%3A%2F%2F{host}%2Fsign");
+            let err = parse(&uri, MAX_SIGN_URI_BYTES_SCANNER).unwrap_err();
+            assert_eq!(err, bad_cb, "sign cb host {host}");
+        }
     }
 }

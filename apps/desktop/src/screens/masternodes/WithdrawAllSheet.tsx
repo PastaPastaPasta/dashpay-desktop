@@ -20,7 +20,7 @@ import { shortAddress } from "../../governance/model";
 import { useT } from "../../i18n";
 import { canAttach, formatCredits, MnText, mnErrorText, rowName } from "../../masternodes/model";
 import { mnKeys, PLATFORM_REFRESH_MS, useMasternodes } from "../../masternodes/queries";
-import { ackKey, candidates, type Destination, type Entry, entryOf, unfinished, paysTo, pooled, type Ready, requestOf, type RunItem, type RunStatus, runWithdrawals, type SkipReason, snapshotOf, totals, wasSent } from "../../masternodes/withdrawAll";
+import { candidates, type Destination, type Entry, entryOf, unfinished, paysTo, pooled, type Ready, requestOf, type RunItem, type RunStatus, runWithdrawals, type SkipReason, snapshotOf, totals, wasSent } from "../../masternodes/withdrawAll";
 import { CredentialField, useCredential } from "./credential";
 import { SheetFooter } from "./tracking";
 
@@ -89,8 +89,6 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
   const chosen = ready.filter((entry) => !left.has(entry.row.proTxHash));
   const [choice, setChoice] = useState<Choice>("payout");
   const [other, setOther] = useState("");
-  /** The evonodes the unknown-payout tick was given for (`ackKey`); `null`: not ticked. */
-  const [acked, setAcked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<Reviewed | null>(null);
@@ -110,8 +108,7 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
   const credential = useCredential(walletId, t("masternodes.withdraw.passphrase"), charge, phase === "review");
   const payoutKeys = chosen.filter((entry) => entry.key === "payout").length;
   const ownerKeys = chosen.length - payoutKeys;
-  const unknown = chosen.filter((entry) => entry.needsAck).length;
-  const ack = unknown > 0 && acked === ackKey(chosen);
+  const p2shBlocked = entries.filter((entry): entry is Extract<Entry, { kind: "skipped" }> => entry.kind === "skipped" && entry.reason === "p2sh");
   const to: Destination | null = choice === "payout" ? { kind: "payout" } : choice === "wallet" ? (receive.data ? { kind: "address", address: receive.data.address } : null) : { kind: "address", address: other };
   const amount = (credits: bigint | string) => formatCredits(String(credits), shown.withUnit);
   const toggle = (hash: string) => {
@@ -132,7 +129,7 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
       const fresh = await quotes.refetch({ throwOnError: true });
       const now = new Map((fresh.data ?? []).flatMap((entry) => (entry.kind === "ready" ? [[entry.row.proTxHash, snapshotOf(entry.quote)] as const] : [])));
       if ([...before].some(([hash, snapshot]) => now.get(hash) !== snapshot)) return setError(t(`${P}.changed`));
-      const requests = chosen.map((entry) => ({ entry, request: requestOf(entry, to, ack) }));
+      const requests = chosen.map((entry) => ({ entry, request: requestOf(entry, to) }));
       if (requests.some(({ request }) => request === null)) return setError(t(`${P}.changed`));
       const details = await pooled(requests, READS_AT_ONCE, ({ request }) => backend.mnReviewWithdrawal(request as MnWithdrawalRequest));
       if (!mounted.current) return;
@@ -351,12 +348,14 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
                         {entry.kind !== "ready" ? t(`${P}.skip.${entry.reason}`) : (
                           <>
                             {to && <bdi className="mono" dir="ltr">{shortAddress(paysTo(entry, to))}</bdi>}
-                            {entry.key === "owner" && ` · ${t(`${P}.${entry.needsAck ? "unchecked" : "ownerKey"}`)}`}
+                            {entry.key === "owner" && ` · ${t(`${P}.ownerKey`)}`}
                           </>
                         )}
                       </span>
                     </label>
-                    <span className="mg-node-amount">{entry.kind === "ready" ? amount(entry.quote.claimableCredits) : null}</span>
+                    <span className="mg-node-amount">
+                      {entry.kind === "ready" ? amount(entry.quote.claimableCredits) : entry.reason === "p2sh" ? <span className="chip chip-warning">{t(`${P}.p2shBadge`)}</span> : null}
+                    </span>
                   </li>
                 );
               })}
@@ -388,12 +387,10 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
                 {choice !== "payout" && ownerKeys > 0 && <p className="mg-small mg-muted mg-flush" data-testid="mn-withdraw-all-owner-fixed">{t(`${P}.ownerFixed`, { count: ownerKeys })}</p>}
               </div>
             )}
-            {unknown > 0 && (
-              <div className="mg-notice mg-notice-info mg-small" data-testid="mn-withdraw-all-unknown">
-                <p>{t(`${P}.ownerUnknown`, { count: unknown })}</p>
-                <label>
-                  <input type="checkbox" data-testid="mn-withdraw-all-ack" checked={ack} disabled={busy} onChange={(event) => setAcked(event.target.checked ? ackKey(chosen) : null)} /> {t(`${P}.ownerUnknownConfirm`, { count: unknown })}
-                </label>
+            {p2shBlocked.length > 0 && (
+              <div className="mg-notice mg-notice-warning mg-notice-stack mg-small" role="status" data-testid="mn-withdraw-all-p2sh">
+                <strong>{t(`${P}.p2shTitle`, { count: p2shBlocked.length, names: blockedNames(t, p2shBlocked) })}</strong>
+                <p className="mg-flush">{t(`${P}.p2shBlocked`, { count: p2shBlocked.length })}</p>
               </div>
             )}
             <dl className="mg-facts" data-testid="mn-withdraw-all-total">
@@ -410,7 +407,7 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
         <SheetFooter onCancel={onClose}>
           {entries.length > 0 && !loading && !failure && (
             <DashButton variant="filledBlue" size="medium" data-testid="mn-withdraw-all-next"
-              disabled={busy || chosen.length === 0 || !to || (choice === "other" && payoutKeys > 0 && other.trim() === "") || (unknown > 0 && !ack)} onClick={() => void check()}>
+              disabled={busy || chosen.length === 0 || !to || (choice === "other" && payoutKeys > 0 && other.trim() === "")} onClick={() => void check()}>
               {t(`${P}.review`)}
             </DashButton>
           )}
@@ -418,6 +415,12 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
       </div>
     </Sheet>
   );
+}
+
+function blockedNames(t: ReturnType<typeof useT>, entries: readonly Extract<Entry, { kind: "skipped" }>[]): string {
+  const names = entries.map((entry) => rowName(entry.row));
+  if (names.length <= 3) return names.join(", ");
+  return t(`${P}.p2shMore`, { names: names.slice(0, 3).join(", "), count: names.length - 3 });
 }
 
 function statusText(t: ReturnType<typeof useT>, status: RunStatus): string {

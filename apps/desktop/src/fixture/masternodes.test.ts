@@ -515,8 +515,8 @@ describe("fixture masternodes: import keys and withdraw all (key_import.rs)", ()
   it("withdraws from every imported evonode under grants of one credential check", async () => {
     const { masternodes: m } = install("mn-evonodes-keys").world;
     const quotes = await Promise.all([CLUB, DEPOT, GUILD].map((hash) => cmd.mnWithdrawalQuote(W, hash)));
-    expect(quotes.map((q) => [!!q.ownerKey, !!q.payoutKey, q.ownerPayoutUnknown])).toEqual([[false, true, false], [true, true, true], [true, false, true]]);
-    const requests = quotes.map((q) => withdrawalRequest(q, q.payoutKey ? "payout" : "owner", q.claimableCredits, q.payoutDestination?.kind === "fixed" ? q.payoutDestination.address : "", true)!);
+    expect(quotes.map((q) => [!!q.ownerKey, !!q.payoutKey])).toEqual([[false, true], [true, true], [true, false]]);
+    const requests = quotes.map((q) => withdrawalRequest(q, q.payoutKey ? "payout" : "owner", q.claimableCredits, q.payoutDestination?.kind === "fixed" ? q.payoutDestination.address : "")!);
     const reviews = await Promise.all(requests.map((request) => cmd.mnReviewWithdrawal(request)));
     const grants = await cmd.authorizeSet(reviews.map((r) => r.purpose), W, PASS);
     expect(grants).toHaveLength(3);
@@ -531,6 +531,21 @@ describe("fixture masternodes: import keys and withdraw all (key_import.rs)", ()
     ]);
     expect(new Set(records.map((r) => r.destination)).size).toBe(3);
     await expect(cmd.mnWithdrawCredits(W, requests[0], null, grants[0].id)).rejects.toMatchObject({ code: "masternodes.withdrawal_pending" });
+  });
+
+  it("blocks an owner-key withdrawal in the fixture when the payout is known to be P2SH", async () => {
+    const { masternodes: m } = install("mn-evonodes-keys").world;
+    m.p2shPayouts = [GUILD];
+    const quote = await cmd.mnWithdrawalQuote(W, GUILD);
+    expect(quote.ownerDestination).toEqual({ kind: "checking", reason: "owner_payout_p2sh" });
+    expect(withdrawalRequest(quote, "owner", quote.claimableCredits, "")).toBeNull();
+    const staleRequest = {
+      proTxHash: GUILD, credits: quote.claimableCredits, feeCredits: quote.feeCredits,
+      target: { key: "owner" as const, reviewedAddress: rewardAddressOf(m, GUILD) },
+    };
+    const { purpose } = await cmd.mnReviewWithdrawal(staleRequest);
+    const [grant] = await cmd.authorizeSet([purpose], W, PASS);
+    await expect(cmd.mnWithdrawCredits(W, staleRequest, null, grant.id)).rejects.toMatchObject({ code: "masternodes.withdrawal_destination_checking" });
   });
 });
 

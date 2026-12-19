@@ -3450,6 +3450,75 @@ select.verbatim,
   max-width: 100%;
 }
 
+/* The same for the other sheets that name someone: an app's owner, the host an app returns to, a wallet, a DPNS name
+   in the marketplace's sentences (`.verbatim` on the sentence itself), and a phone's own code. Add contact's link card
+   and its username line wrap too, wherever they sit. */
+.sheet :is(.connect-owner-value, .sheet-text.verbatim),
+.sheet :is([data-testid="connect-returns-to"], [data-testid="connect-walletconnect-origin"], [data-testid="connect-return-failed"]),
+.sheet :is([data-testid="sign-returns-to"], [data-testid="sign-return-failed"], [data-testid="sign-wrong-wallet"], [data-testid="disconnect-returns-to"]),
+.sheet[data-testid="settings-remove-sheet"] .sheet-warning,
+.sheet .my-code-who > :is(.my-code-name, .my-code-username),
+:is([data-testid="add-contact-checking"], [data-testid="add-contact-username"]) {
+  overflow-wrap: anywhere;
+}
+
+/* A button that names a host or a wallet wraps between words as before, and a name too long for a line of its own
+   ends in an ellipsis there: the sheet draws the whole name in the line above it. The label clips, not the button,
+   so the button keeps its focus ring; iOS 15 has no `clip` and takes `hidden`. */
+.sheet :is([data-testid="connect-return"], [data-testid="sign-return"], [data-testid="sign-switch-wallet"]) {
+  max-width: 100%;
+}
+
+.sheet .dash-button-label-cut {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
+/* Pages and the remaining sheets that name something: a failed backup's wallet, an identity in Identities, a stuck
+   registration in Repair, an app's host in Connected apps, a merchant's host on the Pay page, an app's document
+   types and its own name in App Connect, a name typed into Transfer, a saved link's title, a contact in a cancel,
+   a masternode or a share's participant. A line that runs past its box breaks inside the name; one that
+   fits is drawn as before. */
+[data-testid="settings-backup-failed"] .verbatim,
+.identity-row-title,
+[data-testid="repair-stuck"] li > span,
+.connected-app-returns,
+[data-testid="connected-apps-intro"] .verbatim,
+[data-testid="pay-request"] :is([data-testid="pay-request-loading"], [data-testid="pay-request-unverified-note"]),
+.sheet .connect-binding .check-row > span,
+.connect-group-name,
+[data-testid="marketplace-transfer-not-found"],
+.saved-link-title,
+.sheet :is([data-testid="platform-cancel-body"], [data-testid="platform-cancel-outcome"] .sheet-text),
+:is([data-testid="mn-untrack-sheet"], [data-testid="mn-add-key-sheet"], [data-testid="mn-withdraw"]) .mg-sheet-body > p.mg-flush:first-child,
+.sh-participants td:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The Pay page's loading line (a spinner and its words in a row) and App Connect's "signed in" line: WebKit sizes
+   their words by their unbroken width in a right-to-left page whatever `overflow-wrap` says; `word-break` reaches
+   it. */
+[data-testid="pay-request-loading"] > span:not(.spinner),
+.sheet [data-testid="connect-done"] {
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* A phone's dropdown and choice list wrap an option too long for the screen; every other option is drawn as
+   before. A dropdown is never narrower than its trigger (`min-width`), so only a word wider than that breaks. */
+[data-layout="compact"] .sheet .dropdown-option-body {
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .choice-option-label {
+  overflow-wrap: break-word;
+}
+
 .sheet-close {
   display: grid;
   place-items: center;
@@ -8621,6 +8690,12 @@ button.bell-row-open:focus-visible {
   margin: 0;
 }
 
+/* A payment's username may run 63 characters with nowhere to break: it wraps inside the row, each line filled. */
+.pending-transfer-name {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 .pending-transfer-row > .dash-button,
 .pending-transfer-actions > .dash-button {
   flex: none;
@@ -10576,6 +10651,12 @@ details[open]:not(.row-menu) > summary::before,
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-m);
+}
+
+.mg-notice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
 }
 
 /* Keys you added: one line per key with its Remove. */
