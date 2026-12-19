@@ -600,6 +600,7 @@ fn core_max_leaves_other_accounts() {
         spend_unconfirmed: true,
         excluded: Default::default(),
         in_round: Vec::new(),
+        masternode_held: Default::default(),
     };
     let path = |p: &str| Some(DerivationPath::from_str(p).unwrap());
     let account: std::collections::HashMap<OutPoint, Option<DerivationPath>> = [

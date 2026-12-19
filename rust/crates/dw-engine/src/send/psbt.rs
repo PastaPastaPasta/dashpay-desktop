@@ -147,7 +147,9 @@ fn held_lock_input(tx: &Transaction, held: &HashSet<OutPoint>) -> Result<(), Psb
 /// Why `outpoint` is held by the wallet and what frees it, or `None` when
 /// PSBT signing and broadcast may spend it. User-locked coins without a
 /// wallet hold stay allowed so a user can lock an input while collecting
-/// co-signatures (`pin_377_a_signed_psbts_coin_locked_by_hand_is_not_spent_and_the_psbt_still_broadcasts`).
+/// co-signatures (`pin_377_a_signed_psbts_coin_locked_by_hand_is_not_spent_and_the_psbt_still_broadcasts`);
+/// a coin the wallet holds for a masternode does not
+/// ([`crate::coins::CoinSnapshot::masternode_held`]).
 fn held_input_reason(
     outpoint: OutPoint,
     snapshot: &crate::coins::CoinSnapshot,
@@ -217,6 +219,11 @@ fn held_input_reason(
             "input {outpoint} is held: its transaction history has not finished loading (wait for wallet sync to finish)"
         ));
     }
+    if snapshot.masternode_held.contains(&outpoint) {
+        return Some(format!(
+            "input {outpoint} is held: it is a masternode collateral or reserved by a masternode transaction (release the collateral, or wait for the masternode transaction to confirm or abandon it)"
+        ));
+    }
     if reserved {
         return Some(format!(
             "input {outpoint} is held: another pending payment, sweep, or restore hold reserves it (wait for it to confirm or abandon it in Activity)"
@@ -227,7 +234,7 @@ fn held_input_reason(
 
 /// Refuses `tx` when any of its inputs is held by the wallet (unresolved asset
 /// lock, fork/rescan/unproven exclusion, CoinJoin hand-off, active mixing
-/// session, awaiting history, or another reservation).
+/// session, awaiting history, a masternode's hold, or another reservation).
 fn check_held_inputs(
     tx: &Transaction,
     snapshot: &crate::coins::CoinSnapshot,
@@ -686,7 +693,9 @@ impl NetworkSession {
                 .filter(|i| !dw_psbt::input_signed(&psbt, **i))
                 .count();
             let total = base.fee.and(owned.outflow(&psbt));
-            let signability = if !this.vault.has_wallet_secret(&id.0) {
+            let signability = if dw_psbt::is_special(&psbt) {
+                PsbtSignability::WatchOnly
+            } else if !this.vault.has_wallet_secret(&id.0) {
                 if let Ok(key) = this.hardware_key(id).await
                     && hardware::check_fee(&psbt, &base).is_ok()
                     && dw_hw::validate_payment(&key, &psbt, &owned.paths, None).is_ok()
@@ -736,8 +745,9 @@ impl NetworkSession {
     /// send flow does: a signed PSBT can be broadcast anywhere, past
     /// `broadcast_psbt`'s rate check. Any input held by the wallet (unresolved
     /// asset lock, fork/rescan/unproven exclusion, CoinJoin hand-off, active
-    /// mixing session, awaiting history, or another reservation) is refused
-    /// (`Invalid`, [`check_held_inputs`]).
+    /// mixing session, awaiting history, a masternode's hold, or another
+    /// reservation) is refused (`Invalid`, [`check_held_inputs`]), and so is
+    /// a special transaction ([`dw_psbt::is_special`]).
     pub async fn sign_psbt(
         self: &Arc<Self>,
         wallet_id: WalletId,
@@ -750,6 +760,9 @@ impl NetworkSession {
             let w = this.wallet(&wallet_id).await?;
             if !this.vault.has_wallet_secret(&wallet_id.0) {
                 return Err(PsbtFailure::WatchOnly.into());
+            }
+            if dw_psbt::is_special(&psbt) {
+                return Err(PsbtFailure::from(dw_psbt::PsbtError::SpecialTransaction).into());
             }
             if let Err(e @ (VaultError::NoVault | VaultError::Locked | VaultError::MixingOnly)) =
                 this.vault
@@ -816,15 +829,17 @@ impl NetworkSession {
     /// fence, held through the send (up to dash-spv's acceptance wait),
     /// refuses any input held by an owning wallet (unresolved asset lock,
     /// fork/rescan/unproven exclusion, CoinJoin hand-off, active mixing
-    /// session, awaiting history, or another reservation) or by any wallet's
-    /// unresolved asset lock (`Invalid`, [`check_held_inputs`] /
-    /// [`held_lock_input`]), then writes each owning wallet's durable sent
-    /// mark (`sent:`, `senttx:`, `sentin:`) before handing the transaction to
-    /// peers, drops freshly written marks on `NoPeers` / `BroadcastRejected`,
-    /// and keeps them on acceptance or `BroadcastUnknown`. A rejection whose
-    /// fresh mark cannot be dropped is `SendFailure::HeldUntilRestart`: not
-    /// sent, and the kept mark holds its inputs from the next start, where
-    /// it is listed pending, to be abandoned.
+    /// session, awaiting history, a masternode's hold, or another
+    /// reservation) or by any wallet's unresolved asset lock (`Invalid`,
+    /// [`check_held_inputs`] / [`held_lock_input`]) and a special
+    /// transaction spending an owning wallet's coin, then writes each owning
+    /// wallet's durable sent mark (`sent:`, `senttx:`, `sentin:`) before
+    /// handing the transaction to peers, drops freshly written marks on
+    /// `NoPeers` / `BroadcastRejected`, and keeps them on acceptance or
+    /// `BroadcastUnknown`. A rejection whose fresh mark cannot be dropped is
+    /// `SendFailure::HeldUntilRestart`: not sent, and the kept mark holds its
+    /// inputs from the next start, where it is listed pending, to be
+    /// abandoned.
     pub async fn broadcast_psbt(
         self: &Arc<Self>,
         psbt: PartiallySignedTransaction,
@@ -907,6 +922,12 @@ impl NetworkSession {
                 && !owning.iter().any(|(id, _, inputs, _)| id == payer && inputs.len() == tx.input.len())
             {
                 return Err(super::SendFailure::Cancelled.into());
+            }
+            if !owning.is_empty() && dw_psbt::is_special(&psbt) {
+                return Err(PsbtFailure::Invalid(
+                    "a special transaction spending the wallet's coins is not broadcast: its payload is not shown for review".into(),
+                )
+                .into());
             }
             // A hardware wallet's claim on this payment's coins does not
             // hold back the payment itself.

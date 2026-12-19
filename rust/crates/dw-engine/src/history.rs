@@ -3587,6 +3587,10 @@ pub(crate) struct Labels {
     pub address: HashMap<String, String>,
     pub fiat: HashMap<String, crate::rates::TxFiat>,
     pub purpose: HashMap<String, TxPurpose>,
+    /// Who a Shielded payment's lock paid, by txid, when Send paid a
+    /// username ([`crate::platform::ShieldPayee`]): the record's
+    /// counterparty, as a contact payment names its contact.
+    pub payees: HashMap<String, Counterparty>,
     pub coinjoin_sends: HashSet<String>,
     /// The moves to Core the install's wallets recorded: an asset unlock
     /// another wallet's withdrawal paid is a payment received, not an own
@@ -3802,7 +3806,9 @@ pub(crate) fn records_of(
             }),
             counts_toward_balance: counts,
             involves_watch_only: false,
-            counterparty: side.and_then(|s| view.payees.counterparty(&s.contact)),
+            counterparty: side
+                .and_then(|s| view.payees.counterparty(&s.contact))
+                .or_else(|| labels.payees.get(&txid_s).cloned()),
             fiat_then: labels.fiat.get(&txid_s).cloned(),
             spend_depth,
         })

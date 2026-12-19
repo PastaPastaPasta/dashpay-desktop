@@ -510,22 +510,42 @@ impl NetworkSession {
     /// names. A payment whose mark this install did not write (no single row matched,
     /// the app stopped first, a restored wallet or another install of the
     /// seed) is not marked. Reads the marks only; a failed read marks none.
+    /// A marked payment Send made to a username names it (`contact`).
     pub(crate) async fn mark_core_payments(&self, wallet: WalletId, rows: &mut [ShieldedActivity]) {
         if rows.is_empty() {
             return;
         }
         let scope = format!("shield-dispatch:{wallet}");
-        let marks = match self
-            .appdb_op(move |db| db.settings_with_prefix(&scope, "activity:"))
+        let (marks, payees) = match self
+            .appdb_op(move |db| {
+                Ok((
+                    db.settings_with_prefix(&scope, "activity:")?,
+                    db.settings_with_prefix(&scope, "payee:")?,
+                ))
+            })
             .await
         {
-            Ok(marks) => marks,
+            Ok(read) => read,
             Err(error) => {
                 tracing::warn!(%wallet, %error, "could not read the Shielded payment marks");
                 return;
             }
         };
+        let payees: std::collections::HashMap<_, _> = payees.into_iter().collect();
+        let named: Vec<_> = (marks.iter())
+            .filter_map(|(key, id)| {
+                let txid = key.strip_prefix("activity:")?.parse().ok()?;
+                let step = self.leases.shield_payment_step(wallet, txid).ok()??;
+                let value = payees.get(&super::shielded_pool::payee_key(&step))?;
+                Some((id.clone(), super::shielded_pool::read_payee(value)?))
+            })
+            .collect();
         mark_core_payments_by_id(rows, marks.into_iter().map(|(_, id)| id));
+        for (id, payee) in named {
+            if let Some(row) = rows.iter_mut().find(|r| r.id == id && r.contact.is_none()) {
+                row.contact = Some(payee);
+            }
+        }
     }
 
     /// Names the contact a payout paid on each withdrawal of `rows` (P10):
