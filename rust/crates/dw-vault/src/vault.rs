@@ -679,6 +679,8 @@ struct Inner {
     heartbeat_required: bool,
     /// [`Vault::attach_policy_commitments`]; none in tests and tools.
     commitments: Option<Arc<dyn PolicyCommitments>>,
+    /// `vault.dwv.replaced-*` copies beside the vault ([`VaultStatus`]).
+    replaced_copies: u32,
     /// The policy generation committed there for the vault in memory.
     policy_floor: Option<u64>,
     #[cfg(test)]
@@ -806,6 +808,7 @@ impl Vault {
     ) -> Result<Self, VaultError> {
         let dir = dir.into();
         let file = file::read(&dir)?;
+        let replaced_copies = file::replaced_copies(&dir);
         if let Some(f) = &file
             && f.network != network_tag
         {
@@ -846,6 +849,7 @@ impl Vault {
                     heartbeat_required: false,
                     commitments: None,
                     policy_floor: None,
+                    replaced_copies,
                     #[cfg(test)]
                     gate_log: None,
                 }),
@@ -1083,6 +1087,7 @@ impl Vault {
                 unsealed_links: false,
                 mixing_continues: false,
                 os_key_retirement_pending: false,
+                replaced_vault_copies: inner.replaced_copies,
             };
         };
         VaultStatus {
@@ -1101,6 +1106,7 @@ impl Vault {
             unsealed_links: self.links_unsealed(),
             mixing_continues: inner.mixing_dek.is_some(),
             os_key_retirement_pending: f.slot_p.is_some() && f.slot_o.is_some(),
+            replaced_vault_copies: inner.replaced_copies,
         }
     }
 
@@ -3669,8 +3675,10 @@ impl Vault {
     /// Forgot passphrase (IOS-014, DESIGN-opus §1.8).
     ///
     /// 1. Checks that `phrase` + `bip39_passphrase` derive `wallet` on this
-    ///    network, with standard BIP39 or else Dash Core's derivation
-    ///    (`RecoveryMismatch` when neither does, or the phrase is invalid).
+    ///    network, with standard BIP39 or else Dash Core's derivation, and
+    ///    that the current vault holds a seed for `wallet`
+    ///    (`RecoveryMismatch` when neither derives it, the phrase is invalid
+    ///    or the vault holds no seed for it).
     /// 2. Keeps a copy of the current file as `vault.dwv.replaced-<now>`:
     ///    the old secrets stay readable with the old passphrase.
     /// 3. Replaces the vault with a new one (new data key and vault id)
@@ -3702,6 +3710,9 @@ impl Vault {
         let old = self.file_copy(&writer)?;
         if old.slot_p.is_none() {
             return Err(VaultError::NotEncrypted);
+        }
+        if !old.records.contains_key(&record_id(wallet, REC_SEED)) {
+            return Err(VaultError::RecoveryMismatch);
         }
         let lost: Vec<WalletId> = old
             .records
@@ -3784,6 +3795,7 @@ impl Vault {
         // (DP2-02, Sol r3), as `wipe_wallet_secret`.
         let ops = self.drain_ops(&writer);
         file::keep_replaced_copy(&self.shared.dir, now)?;
+        self.inner().replaced_copies = file::replaced_copies(&self.shared.dir);
         file::write(&self.shared.dir, &next)?;
         // From here the old vault is replaced on disk; memory follows even
         // if the read-back check below fails, so nothing keeps using the
@@ -3840,7 +3852,8 @@ impl Vault {
     }
 
     /// Deletes the vault (IOS-009 "Delete All", IOS-109 wipe): the vault
-    /// file, its replaced copies and the slot O key in the OS store. The
+    /// file and the slot O key in the OS store. Replaced copies are kept:
+    /// they hold other wallets' seeds under an older passphrase. The
     /// host deletes its slot B item. Refused while the vault holds any
     /// record (`NotEmpty`): remove every wallet first. An encrypted vault
     /// needs the passphrase (`CredentialRequired` for any other credential;

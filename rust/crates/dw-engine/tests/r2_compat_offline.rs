@@ -1239,7 +1239,7 @@ fn test_qt_116_automatic_backups_rotate() {
         Err(EngineError::InvalidArgument(_))
     ));
     e.block_on(s.set_backup_policy(0)).unwrap();
-    assert!(e.block_on(s.automatic_backups(None)).unwrap().is_empty());
+    assert_eq!(e.block_on(s.automatic_backups(None)).unwrap(), list);
     assert_eq!(s.backup_policy().unwrap().keep, 0);
 }
 

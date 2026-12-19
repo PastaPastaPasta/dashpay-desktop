@@ -842,11 +842,11 @@ fn wait_finished_or_held<T>(session: &NetworkSession, task: &tokio::task::JoinHa
 }
 
 /// "Backups to keep" None set while an automatic backup is being written
-/// waits for it, then deletes what it wrote, or the failure it recorded.
-/// Unix only: it fails the backup by taking write permission away.
+/// waits for it, then keeps what it wrote and deletes the failure it
+/// recorded. Unix only: it fails the backup by taking write permission away.
 #[cfg(unix)]
 #[test]
-fn turning_backups_off_during_an_automatic_backup_leaves_no_backup_and_no_record() {
+fn turning_backups_off_during_an_automatic_backup_keeps_its_backup_and_no_record() {
     let dir = dw_testutil::private_tempdir();
     let notices = Arc::new(Notices::default());
     let (engine, session) = open(dir.path().join("a"), notices.clone());
@@ -881,11 +881,12 @@ fn turning_backups_off_during_an_automatic_backup_leaves_no_backup_and_no_record
     during_a_backup(false);
 
     assert_eq!(session.backup_policy().unwrap().keep, 0);
-    assert_eq!(
-        engine.block_on(session.automatic_backups(None)).unwrap(),
-        []
-    );
+    let kept = engine.block_on(session.automatic_backups(None)).unwrap();
+    assert_eq!(kept.len(), 1);
     assert_eq!(failures(&engine, &session), []);
+    for b in kept {
+        std::fs::remove_file(b.path).unwrap();
+    }
 
     engine.block_on(session.set_backup_policy(3)).unwrap();
     during_a_backup(true);
@@ -899,6 +900,91 @@ fn turning_backups_off_during_an_automatic_backup_leaves_no_backup_and_no_record
 fn set_mode(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Lowering "Backups to keep", or turning automatic backups off, deletes
+/// no backup: a wallet's oldest go only when its next automatic backup is
+/// written, under the count then set.
+#[test]
+fn a_lower_backup_count_deletes_nothing_until_the_next_backup() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, id, bytes) = emptied(dir.path(), Arc::new(Notices::default()));
+    wait_until("no backup in flight", || {
+        session.backups.in_flight().is_empty()
+    });
+    let backups = session.backup_directory();
+    for minute in 0..3 {
+        std::fs::write(backups.join(at_minute(id, minute)), &bytes).unwrap();
+    }
+    let listed = || list_automatic(&backups, "regtest", None).unwrap();
+
+    engine.block_on(session.set_backup_policy(1)).unwrap();
+    assert_eq!(listed().len(), 3);
+    engine.block_on(session.set_backup_policy(0)).unwrap();
+    assert_eq!(listed().len(), 3);
+    assert_eq!(session.backup_policy().unwrap().keep, 0);
+
+    engine.block_on(session.set_backup_policy(1)).unwrap();
+    not_at_a_minute_end();
+    run_automatic(&engine, &session, id);
+    let left = listed();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].path, backups.join(automatic_name(&id, unix_now())));
+}
+
+/// A phrase whose wallet is only watched (its master key added watch-only)
+/// does not replace the vault: the seeds and the passphrase stay.
+#[test]
+fn a_recovery_for_a_watch_only_wallet_is_refused() {
+    use key_wallet::bip32::{ChildNumber, ExtendedPrivKey, ExtendedPubKey};
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = launch(
+        dir.path().join("a"),
+        Arc::new(Notices::default()),
+        &Arc::new(MemoryOsStore::new()),
+    );
+    engine
+        .block_on(session.vault_op(|v| v.create(Some(VAULT_PASSPHRASE))))
+        .unwrap();
+    let held = import(&engine, &session, PHRASE);
+    let network = session.network.core_network();
+    let seed = dw_vault::mnemonic::derive_secret(OTHER_PHRASE, b"", false)
+        .unwrap()
+        .seed;
+    let mut xpub =
+        ExtendedPubKey::from_priv(&ExtendedPrivKey::new_master(network, &seed[..]).unwrap());
+    xpub.depth = 3;
+    xpub.child_number = ChildNumber::Hardened { index: 0 };
+    let watched = engine
+        .block_on(session.import_watch_only(xpub.to_string(), Default::default()))
+        .unwrap();
+    assert_eq!(
+        watched.0,
+        dw_vault::mnemonic::wallet_id_for_seed(&seed, network).unwrap()
+    );
+    let vault_id = session.vault().vault_id();
+    session.vault().lock();
+
+    let refused = engine.block_on(session.recover_vault(
+        watched.0,
+        Zeroizing::new(OTHER_PHRASE.to_vec()),
+        Zeroizing::new(Vec::new()),
+        Zeroizing::new(b"new pw".to_vec()),
+    ));
+
+    assert!(
+        matches!(
+            refused,
+            Err(EngineError::Vault(dw_vault::VaultError::RecoveryMismatch))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(session.vault().vault_id(), vault_id);
+    session
+        .vault()
+        .unlock(VAULT_PASSPHRASE, UnlockScope::Full)
+        .unwrap();
+    assert_eq!(session.vault().status().wallets_with_secrets, vec![held.0]);
 }
 
 /// With "Backups to keep" None, a user backup deletes a failure record that
@@ -2420,4 +2506,52 @@ fn gift_card_rows_travel_with_the_wallet_backup_and_go_with_its_removal() {
         engine.block_on(session.gift_card_rows(other)).unwrap(),
         [("giftcards.piggy.active".to_string(), "b".to_string())]
     );
+}
+
+#[test]
+fn read_header_refuses_a_directory_as_not_a_regular_file() {
+    let dir = dw_testutil::private_tempdir();
+    let err = read_header(dir.path()).unwrap_err();
+    assert!(
+        matches!(&err, EngineError::Backup(BackupFailure::Corrupt(msg)) if msg.contains("not a regular file")),
+        "expected non-regular-file refusal, got {err:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn read_header_refuses_fifo_without_blocking() {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let dir = dw_testutil::private_tempdir();
+    let fifo = dir.path().join("pipe.dwbackup");
+    mkfifo(&fifo);
+    let link = dir.path().join("link.dwbackup");
+    std::os::unix::fs::symlink(&fifo, &link).unwrap();
+
+    for target in [fifo.clone(), link] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let probe = target.clone();
+        let handle = std::thread::spawn(move || {
+            let _ = tx.send(read_header(&probe));
+        });
+        match rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(res) => {
+                handle.join().unwrap();
+                assert!(
+                    matches!(&res, Err(EngineError::Backup(BackupFailure::Corrupt(msg))) if msg.contains("not a regular file")),
+                    "expected non-regular-file refusal for {}, got {res:?}",
+                    target.display()
+                );
+            }
+            Err(_) => {
+                let _ = std::fs::OpenOptions::new()
+                    .write(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&fifo);
+                let _ = handle.join();
+                panic!("read_header blocked on FIFO {}", target.display());
+            }
+        }
+    }
 }

@@ -119,7 +119,8 @@ const subscribeCover = (l: () => void) => {
   coverListeners.add(l);
   return () => void coverListeners.delete(l);
 };
-export const useShellCovered = (): boolean => useSyncExternalStore(subscribeCover, () => shellCovered, () => false);
+export const isShellCovered = (): boolean => shellCovered;
+export const useShellCovered = (): boolean => useSyncExternalStore(subscribeCover, isShellCovered, () => false);
 
 /** After React has committed the change the gate announced; the shell then waits for its frame. */
 const afterCommit = (f: () => void) => requestAnimationFrame(() => setTimeout(f));

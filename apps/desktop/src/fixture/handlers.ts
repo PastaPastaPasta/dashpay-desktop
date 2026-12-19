@@ -917,6 +917,7 @@ export const HANDLERS: Handlers = {
     },
     writeLease,
     isIdentityId,
+    ownIdentity: (w, walletId, identity) => dashpay(w, walletId).identities.find((i) => i.identity === identity) ?? null,
     domainOwner: (w, walletId, label) => dashpay(w, walletId).directory.find((u) => u.username === label)?.identity ?? null,
   }),
   ...tokenHandlers({ fail, wallet, identityOf: (w, walletId, identity) => dashpay(w, walletId, identity) }),
@@ -1140,6 +1141,8 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
     if (world.phrases[walletId] !== normalizePhrase(mnemonic)) throw fail("vault.recovery_mismatch", "the phrase does not derive this wallet");
+    // dw-vault: only a wallet whose seed the vault holds replaces it.
+    if (!world.lock.walletsWithSecrets.includes(walletId)) throw fail("vault.recovery_mismatch", "the vault holds no seed for this wallet");
     recordPhraseBackup(world, walletId, "verified");
     const walletsWithoutSecrets = world.lock.walletsWithSecrets.filter((w) => w !== walletId);
     for (const w of world.wallets)
@@ -1153,7 +1156,9 @@ export const HANDLERS: Handlers = {
     // A new vault: no grant or lease of the old one survives (E0-13 D3: `recoverWithMnemonic` revokes every lease).
     revokeGrants(world);
     for (const lease of world.leases.filter(live)) setLease(ctx, { ...lease, state: { kind: "revoked", cause: "passphraseChange" }, keyExpiresInSecs: null });
-    world.lock = { ...world.lock, encrypted: true, quickUnlockEnrolled: false, legacyQuickUnlock: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [walletId] };
+    // The replaced vault stays beside the new one (`vault.dwv.replaced-*`).
+    const replacedVaultCopies = (world.lock.replacedVaultCopies ?? 0) + 1;
+    world.lock = { ...world.lock, encrypted: true, quickUnlockEnrolled: false, legacyQuickUnlock: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [walletId], replacedVaultCopies };
     setLock(ctx, "unlocked");
     for (const id of walletsWithoutSecrets) ctx.emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: id, loaded: true });
     return { status: world.lock, walletsWithoutSecrets };

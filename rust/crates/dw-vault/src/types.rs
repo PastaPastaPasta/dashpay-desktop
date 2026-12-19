@@ -70,6 +70,11 @@ pub struct VaultStatus {
     /// record) did not finish yet. The vault is encrypted; retirement retries
     /// after `slot_p` opens on unlock, passphrase change, recovery or destroy.
     pub os_key_retirement_pending: bool,
+    /// How many `vault.dwv.replaced-*` copies a Forgot passphrase recovery
+    /// left beside the vault: counted at open and at each recovery. They
+    /// hold the replaced vault's secrets under its passphrase, and deleting
+    /// the vault keeps them.
+    pub replaced_vault_copies: u32,
 }
 
 /// Credential presented to [`crate::Vault::authorize`].

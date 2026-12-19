@@ -221,6 +221,56 @@ test("the gift-card sign-up names a missing state at its menu, and goes on once 
   await expect(page.getByLabel("Email code", { exact: true })).toBeVisible();
 });
 
+test("the gift-card sign-up state sheet scrolls to states at the bottom and picks one", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  const toggle = page.getByTestId("settings-gift-cards-piggycards");
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-my-cards").tap();
+  await page.getByTestId("gift-accounts-toggle").tap();
+  const state = page.getByTestId("gift-state");
+  await state.scrollIntoViewIfNeeded();
+  await state.tap();
+  const sheet = page.getByTestId("gift-state-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  const body = sheet.locator(":scope > .sheet-body");
+  const sizes = await body.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
+  expect(sizes.scroll).toBeGreaterThan(sizes.client);
+  await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const afterScroll = await sheet.evaluate((s) => {
+    const b = s.querySelector<HTMLElement>(":scope > .sheet-body")!;
+    const wy = s.querySelector<HTMLElement>('[data-testid="gift-state-WY"]')!;
+    const br = b.getBoundingClientRect();
+    const wyr = wy.getBoundingClientRect();
+    return { scrollTop: b.scrollTop, inView: wyr.top >= br.top - 1 && wyr.bottom <= br.bottom + 1 };
+  });
+  expect(afterScroll.scrollTop).toBeGreaterThan(0);
+  expect(afterScroll.inView).toBe(true);
+  await sheet.getByTestId("gift-state-WY").tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(state).toHaveAttribute("data-value", "WY");
+  await expect(state).toContainText("WY");
+  await state.tap();
+  await sheet.waitFor();
+  await settle(page);
+  const reopened = await sheet.evaluate((s) => {
+    const b = s.querySelector<HTMLElement>(":scope > .sheet-body")!;
+    const wy = s.querySelector<HTMLElement>('[data-testid="gift-state-WY"]')!;
+    const br = b.getBoundingClientRect();
+    const wyr = wy.getBoundingClientRect();
+    return {
+      checked: wy.getAttribute("aria-checked"),
+      inView: wyr.top >= br.top - 1 && wyr.bottom <= br.bottom + 1,
+    };
+  });
+  expect(reopened.checked).toBe("true");
+  expect(reopened.inView).toBe(true);
+});
+
 test("a date opens a calendar over the page: days after the last allowed are off, arrows move a day, the title jumps to a year", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "tools-repair");
@@ -409,4 +459,27 @@ test("Advanced exposes experimental feature overrides and Restore defaults witho
   await expect(protx).not.toBeChecked();
   await expect(page.getByTestId("settings-experimental-active-warning")).toHaveCount(0);
   await expect(reset).toBeDisabled();
+});
+
+test("Backups: Off asks nothing, and a count chosen after it that would prune the backups kept meanwhile asks first", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("page-settings").waitFor();
+  const keep = () => page.evaluate(() => window.__dwFixture!.world.settings.keep);
+  const pick = async (n: number) => {
+    await page.getByTestId("settings-backup-keep").tap();
+    await page.getByTestId(`settings-backup-keep-${n}`).tap();
+  };
+  const confirm = page.getByTestId("settings-backup-keep-confirm");
+  await pick(0);
+  await expect.poll(keep).toBe(0);
+  await settle(page);
+  await expect(confirm).toHaveCount(0);
+  await pick(1);
+  await expect(confirm).toHaveText("Keep 1");
+  await expect(page.getByTestId("settings-backup-keep-sheet").filter({ has: confirm })).toContainText("Keep fewer automatic backups?");
+  expect(await keep()).toBe(0);
+  await confirm.tap();
+  await expect.poll(keep).toBe(1);
+  await noSideways(page);
 });

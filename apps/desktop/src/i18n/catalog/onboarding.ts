@@ -110,6 +110,8 @@ export const onboarding = {
     choose: "Choose File…",
     pathHelp: "Or type the file's full path.",
     inspect: "Continue",
+    confirming: "Confirm in file dialog…",
+    confirmInDialog: "Confirm this file in the file dialog to continue.",
     inspecting: "Reading the file…",
     kind: {
       dwBackup: { one: "A DashPay Desktop backup of {count} wallet.", other: "A DashPay Desktop backup of {count} wallets." },

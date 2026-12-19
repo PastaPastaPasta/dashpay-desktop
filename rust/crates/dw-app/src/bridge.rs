@@ -876,6 +876,7 @@ mod tests {
                     unsealed_links: false,
                     mixing_continues: false,
                     os_key_retirement_pending: false,
+                    replaced_vault_copies: 0,
                 },
                 flows: vec![],
             }),
@@ -977,6 +978,7 @@ mod tests {
                     unsealed_links: false,
                     mixing_continues: false,
                     os_key_retirement_pending: false,
+                    replaced_vault_copies: 0,
                 },
                 flows: (0..20)
                     .map(|_| FlowReport {
@@ -1275,6 +1277,7 @@ mod tests {
                 unsealed_links: false,
                 mixing_continues: false,
                 os_key_retirement_pending: false,
+                replaced_vault_copies: 0,
             },
             flows: outcomes
                 .iter()
@@ -1501,6 +1504,7 @@ mod tests {
                     unsealed_links: false,
                     mixing_continues: false,
                     os_key_retirement_pending: false,
+                    replaced_vault_copies: 0,
                 },
                 flows: outcomes
                     .iter()

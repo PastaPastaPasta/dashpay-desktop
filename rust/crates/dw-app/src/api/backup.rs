@@ -450,6 +450,99 @@ async fn prepare_backup_directory(
     prepared.map_err(|e| unwritable(e).into())
 }
 
+fn unchosen_path_error() -> AppError {
+    AppError::invalid_argument("path must be chosen through the file dialog")
+}
+
+/// Accepts a path only if the user picked it in an OS open dialog for a wallet
+/// file (`FilePurpose::WalletFile`).
+fn authorize_wallet_import_path(
+    state: &crate::state::AppState,
+    path: &str,
+) -> Result<PathBuf, AppError> {
+    if path.is_empty() {
+        return Err(unchosen_path_error());
+    }
+    let path = PathBuf::from(path);
+    if state
+        .chosen_files
+        .is_chosen(&path, &[crate::shell::files::FilePurpose::WalletFile])
+    {
+        Ok(path)
+    } else {
+        Err(unchosen_path_error())
+    }
+}
+
+/// Accepts a path if the user picked it in an OS open dialog (`WalletFile` or
+/// `WalletBackup`), or if it is a backup listed or written in the active
+/// session's own backup directory (a direct non-symlink regular file).
+async fn authorize_backup_path(
+    state: &crate::state::AppState,
+    session: Option<&dw_engine::NetworkSession>,
+    path: &str,
+) -> Result<PathBuf, AppError> {
+    if path.is_empty() {
+        return Err(unchosen_path_error());
+    }
+    let path = PathBuf::from(path);
+    if state.chosen_files.is_chosen(
+        &path,
+        &[
+            crate::shell::files::FilePurpose::WalletFile,
+            crate::shell::files::FilePurpose::WalletBackup,
+        ],
+    ) {
+        return Ok(path);
+    }
+    if !state.chosen_files.is_listed_backup(&path) {
+        return Err(unchosen_path_error());
+    }
+    let active;
+    let session = match session {
+        Some(s) => s,
+        None => {
+            active = state.session_for_event().await;
+            let Some(s) = active.as_deref() else {
+                return Err(unchosen_path_error());
+            };
+            s
+        }
+    };
+    let backup_dir = session.backup_directory();
+    let Ok(rel) = path.strip_prefix(&backup_dir) else {
+        return Err(unchosen_path_error());
+    };
+    let Some(name) = rel.to_str() else {
+        return Err(unchosen_path_error());
+    };
+    let resolved = backup_destination(&backup_dir, name).map_err(|_| unchosen_path_error())?;
+    if resolved != path {
+        return Err(unchosen_path_error());
+    }
+    let check_dir = backup_dir;
+    let check_file = resolved.clone();
+    let ok = tokio::task::spawn_blocking(move || -> bool {
+        let Ok(dir_meta) = std::fs::symlink_metadata(&check_dir) else {
+            return false;
+        };
+        if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+            return false;
+        }
+        let Ok(file_meta) = std::fs::symlink_metadata(&check_file) else {
+            return false;
+        };
+        !file_meta.file_type().is_symlink() && file_meta.is_file()
+    })
+    .await
+    .unwrap_or(false);
+    if ok {
+        Ok(resolved)
+    } else {
+        Err(unchosen_path_error())
+    }
+}
+
 commands! {
     /// dash-qt "Backup Wallet" (QT-110): writes a `.dwbackup` of the wallet
     /// to `fileName` inside the session's backup directory (bare file name
@@ -478,7 +571,11 @@ commands! {
         let dest = backup_destination(&session.backup_directory(), &file_name)?;
         prepare_backup_directory(&session, |e| BackupFailure::DestinationUnwritable(e).into()).await?;
         #[cfg_attr(not(mobile), allow(unused_mut))]
-        let mut summary: BackupSummary = session.backup_wallet(id, dest, passphrase).await?.into();
+        let mut summary: BackupSummary = session
+            .backup_wallet(id, dest.clone(), passphrase)
+            .await?
+            .into();
+        state.chosen_files.record_listed_backup(dest);
         #[cfg(mobile)]
         {
             summary.shared = share_written(&state, Path::new(&summary.path), false).await;
@@ -494,7 +591,8 @@ commands! {
     fn restore_backup(state, path: String, passphrase: Option<String>) -> Vec<String> {
         let passphrase = secret_bytes(passphrase);
         let session = state.session().await?;
-        let ids = session.restore_backup(PathBuf::from(path), passphrase).await?;
+        let path = authorize_backup_path(&state, Some(&session), &path).await?;
+        let ids = session.restore_backup(path, passphrase).await?;
         Ok(ids.into_iter().map(|id| id.to_string()).collect())
     }
 
@@ -504,6 +602,9 @@ commands! {
     fn automatic_backups(state, wallet_id: Option<String>) -> Vec<BackupSummary> {
         let id = wallet_id.as_deref().map(parse_wallet_id).transpose()?;
         let backups = state.session().await?.automatic_backups(id).await?;
+        for backup in &backups {
+            state.chosen_files.record_listed_backup(backup.path.clone());
+        }
         Ok(backups.into_iter().map(Into::into).collect())
     }
 
@@ -562,8 +663,8 @@ commands! {
         Ok(policy.into())
     }
 
-    /// Sets how many automatic backups to keep per wallet (0..=10) and
-    /// deletes the oldest beyond it.
+    /// Sets how many automatic backups to keep per wallet (0..=10). Deletes
+    /// nothing: each wallet's next automatic backup prunes to the new count.
     #[facade("NetworkSession::set_backup_policy")]
     fn set_backup_policy(state, keep: u32) -> BackupPolicyInfo {
         Ok(state.session().await?.set_backup_policy(keep).await?.into())
@@ -573,10 +674,7 @@ commands! {
     /// Decrypts nothing and opens no session.
     #[facade("dw_engine::backup::read_header")]
     fn read_backup_header(state, path: String) -> BackupFileHeader {
-        if path.is_empty() {
-            return Err(AppError::invalid_argument("empty path"));
-        }
-        let path = PathBuf::from(path);
+        let path = authorize_backup_path(&state, None, &path).await?;
         let header = tokio::task::spawn_blocking(move || dw_engine::backup::read_header(&path))
             .await
             .map_err(dw_engine::EngineError::from)??;
@@ -588,14 +686,12 @@ commands! {
     /// session.
     #[facade("Engine::inspect_wallet_file")]
     fn inspect_wallet_file(state, path: String) -> WalletFileInfo {
-        if path.is_empty() {
-            return Err(AppError::invalid_argument("empty path"));
-        }
+        let path = authorize_backup_path(&state, None, &path).await?;
         let engines = state.engine.clone();
         let kind = engines
             .wait()
             .await?
-            .inspect_wallet_file(PathBuf::from(path))
+            .inspect_wallet_file(path)
             .await?;
         Ok(kind.into())
     }
@@ -609,9 +705,10 @@ commands! {
         path: String,
         options: ImportOptions,
     ) -> CoreImportReport {
+        let path = authorize_wallet_import_path(&state, &path)?;
         let session = state.session().await?;
         Ok(session
-            .import_dump_wallet(PathBuf::from(path), options.into())
+            .import_dump_wallet(path, options.into())
             .await?
             .into())
     }
@@ -626,9 +723,10 @@ commands! {
         options: ImportOptions,
     ) -> CoreImportReport {
         let passphrase = secret_bytes(wallet_passphrase);
+        let path = authorize_wallet_import_path(&state, &path)?;
         let session = state.session().await?;
         Ok(session
-            .import_wallet_dat(PathBuf::from(path), passphrase, options.into())
+            .import_wallet_dat(path, passphrase, options.into())
             .await?
             .into())
     }

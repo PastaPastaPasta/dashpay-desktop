@@ -36,6 +36,7 @@ const SHEETS: Case[] = [
     open: async (p) => {
       await openActivity(p);
       await p.getByTestId("tx-filter-open").tap();
+      await p.getByTestId("tx-filter-more").tap();
       await p.getByTestId("tx-filter-min").waitFor();
     },
   },

@@ -1,0 +1,295 @@
+// A gift card the Dash wallet can't pay alone, paid with the Shielded balance. To the buyer it is
+// the same payment: the same checkout, the same review, one Send. Underneath, what the Dash wallet
+// lacks first moves from Shielded to one of the wallet's own Dash addresses (the wallet's ordinary
+// move to its Dash wallet), and the card is then paid from the Dash wallet through the unchanged
+// gift card path, so the seller gets an ordinary Dash payment and every pay-once and quote check
+// stays as it was. This module wraps a checkout's draft: its estimate counts the Shielded balance
+// in, and names the move the confirm sheet runs between its authorization and its signature.
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef } from "react";
+import type { Backend } from "../../api/backend";
+import { hasCode, isAppError } from "../../api/backend";
+import type { NetworkInfo, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
+import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
+import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/queries";
+import { t } from "../../i18n";
+import { moveSpend, outsideShieldedSpend, shieldedErrorText, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
+import { shieldedSpendsOff } from "../../shielded/spends";
+import { isContact, PayFundingRefused, type PayFunding } from "../pay/model";
+import type { DraftApi, DraftSpec } from "../pay/useDraft";
+import { useFormats } from "../ShieldedSheet";
+import { shortfall, type Shortfall } from "./model";
+
+/** What the move brings on top of what the payment lacks, in duffs: the payment's fee grows with the
+ * coin the move adds, and a refusal that names no fee leaves it out. What of it the payment does not
+ * use stays in the Dash wallet. */
+export const FEE_ROOM = 2_000;
+
+/** How many quotes size the move: a flat fee on the way is covered by the second. */
+const QUOTE_ROUNDS = 4;
+
+/** How often the Dash wallet is asked whether the moved Dash is there. */
+const ARRIVAL_POLL_MS = 2_000;
+
+/** The longest a payment waits for it, whatever its quote allows. */
+const ARRIVAL_LIMIT_MS = 10 * 60_000;
+
+/** How long Dash a move sent counts as on its way while no payment has seen it arrive. */
+const ON_THE_WAY_MS = 15 * 60_000;
+
+/** A payment's shortfall, from the engine's refusal of its estimate: `duffs` the Dash wallet can't
+ * pay, with the network fee when the refusal names one. `null` for any other error. */
+export function paymentShortfall(error: unknown, duffs: number): Shortfall | null {
+  if (!isAppError(error)) return null;
+  const data = error.data;
+  if (error.code === "send.amount_exceeds_balance" && data?.kind === "duffs") return shortfall(data.needed ?? duffs, data.available, true);
+  if (error.code === "send.amount_with_fee_exceeds_balance" && data?.kind === "fee" && data.available !== null) return shortfall(duffs + data.fee, data.available, true);
+  return null;
+}
+
+/** The move a funded estimate counts on. Plain data: it rides on the estimate through the query cache. */
+export interface FundingPlan {
+  /** What the move takes out of Shielded as its amount, in credits (its fee comes on top). `null`: Dash
+   * an earlier payment moved is still on its way and pays this one, so nothing moves again. */
+  credits: string | null;
+  /** What the move brings to the Dash wallet, in duffs. */
+  arrives: number;
+  /** What the move costs: what leaves Shielded beyond what reaches the Dash wallet, in duffs. */
+  cost: number;
+  grant: { maxDuffs: number; maxCredits: string } | null;
+}
+
+/** Dash a move sent to the Dash wallet that no payment has seen arrive yet, by wallet: `duffs` on their
+ * way to a Dash wallet that could spend `had` when they were counted. What the wallet can spend beyond
+ * `had` has arrived. A payment that comes meanwhile waits for the rest instead of moving the same Dash
+ * a second time. Kept in memory, for a quarter of an hour at most. */
+const onTheWay = new Map<string, { duffs: number; had: bigint; until: number }>();
+
+/** What is still on its way to a Dash wallet that can spend `available` now, in duffs. */
+function arriving(walletId: string, available: bigint): number {
+  const move = onTheWay.get(walletId);
+  if (!move || Date.now() >= move.until) return 0;
+  const rest = move.had + BigInt(move.duffs) - available;
+  return rest > 0n ? Number(rest < BigInt(move.duffs) ? rest : BigInt(move.duffs)) : 0;
+}
+
+/** `duffs` more are on their way to a Dash wallet that can spend `available` now. */
+function sent(walletId: string, duffs: number, available: bigint) {
+  onTheWay.set(walletId, { duffs: arriving(walletId, available) + duffs, had: available, until: Date.now() + ON_THE_WAY_MS });
+}
+
+/** Tests: no move is on its way (a fresh app). */
+export function resetFunding() {
+  onTheWay.clear();
+}
+
+/** What the Dash wallet lacks to pay `short`, with the room for the payment's fee, in duffs. */
+const lacks = (short: Shortfall): bigint => short.needed - short.available + BigInt(FEE_ROOM);
+
+export type FundedEstimate = TxEstimate & { fundedBy?: FundingPlan };
+
+interface SizedMove {
+  duffs: number;
+  quote: ShieldedSpendQuote;
+}
+
+/** The Shielded → Dash wallet move after which `need` duffs have reached the Dash wallet: each round
+ * asks for what the last one fell short by, and a move below the least one is raised to it. Throws
+ * the quote's refusal when Shielded can't make it. */
+export async function sizeMove(api: Pick<Backend, "shieldedMoveQuote">, walletId: string, need: bigint): Promise<SizedMove> {
+  let duffs = need;
+  let refusal: unknown = new Error("the move could not be sized");
+  for (let round = 0; round < QUOTE_ROUNDS; round++) {
+    let quote: ShieldedSpendQuote;
+    try {
+      quote = await api.shieldedMoveQuote(walletId, "core", String(duffs * CREDITS_PER_DUFF));
+    } catch (e) {
+      const least = isAppError(e) && e.code === SHIELDED_CODES.belowMinimum && e.data?.kind === "number" ? (BigInt(e.data.value) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF : null;
+      if (least === null || least <= duffs) throw e;
+      refusal = e;
+      duffs = least;
+      continue;
+    }
+    const arrives = BigInt(quote.expectedDuffs ?? Number(duffs));
+    if (arrives >= need) return { duffs: Number(duffs), quote };
+    duffs += need - arrives;
+  }
+  throw refusal;
+}
+
+/** What a payment of `amount` the Shielded balance funds shows in its review: the same amount, and as
+ * its fee what `move` costs (nothing for Dash already on its way: `null`), the payment's own fee and the
+ * room moved for it. `mixed`: the Dash wallet holds fully mixed coins, which a payment that takes all it
+ * can spend also spends. The signed payment never costs more, and spends nothing the review did not say. */
+export function fundedEstimate(amount: number, short: Shortfall, move: SizedMove | null, mixed: boolean): FundedEstimate {
+  const arrives = move ? (move.quote.expectedDuffs ?? move.duffs) : 0;
+  const cost = move ? Number((BigInt(move.quote.totalCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF) - arrives : 0;
+  return {
+    fee: cost + (Number(short.needed) - amount) + FEE_ROOM,
+    sizeBytes: 0,
+    inputCount: 1,
+    change: null,
+    totalSent: amount,
+    leftOver: 0,
+    waitsForIncoming: false,
+    spendsFullyMixed: mixed,
+    fundedBy: move ? { credits: move.quote.credits, arrives, cost, grant: move.quote.grant } : { credits: null, arrives, cost, grant: null },
+  };
+}
+
+/** What `spec` pays in all, when the Shielded balance may fund it: address recipients each paid in
+ * full. `null`: a contact, or a fee taken out of an amount. */
+function fundableAmount(spec: DraftSpec): number | null {
+  if (isContact(spec.recipient)) return null;
+  const all = [spec.recipient, ...spec.more];
+  return all.some((r) => r.subtractFeeFromAmount) ? null : all.reduce((sum, r) => sum + r.amount, 0);
+}
+
+const spendsFrom = (status: ShieldedStatus | null): status is ShieldedStatus => !!status?.active && status.ready && !shieldedSpendsOff(status);
+
+type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus">;
+
+/** The estimate of a payment the Dash wallet refused as short (`refusal`) and the Shielded balance
+ * covers, with what is already on its way counted in; `null` where it does not, or the refusal is another. */
+export async function estimateFunded(api: FundingApi, walletId: string, spec: DraftSpec, refusal: unknown): Promise<FundedEstimate | null> {
+  const amount = fundableAmount(spec);
+  const short = amount === null ? null : paymentShortfall(refusal, amount);
+  if (amount === null || short === null) return null;
+  // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
+  const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
+  if (mixed === null) return null;
+  const rest = lacks(short) - BigInt(arriving(walletId, short.available));
+  if (rest <= 0n) return fundedEstimate(amount, short, null, mixed);
+  const status = await api.shieldedStatus(walletId).catch(() => null);
+  if (!spendsFrom(status) || BigInt(status.balance) < rest * CREDITS_PER_DUFF) return null;
+  const move = await sizeMove(api, walletId, rest).catch(() => null);
+  return move && fundedEstimate(amount, short, move, mixed);
+}
+
+/** Runs `plan`'s move under `grantId`, then waits until the Dash wallet can pay `spec` (its own
+ * estimate passes) or `until` (ms) comes: the estimate to sign against, and what a move made here cost.
+ * Nothing moves where the Dash wallet can pay by now, or Dash on its way covers what it lacks. `said`: a
+ * refusal of the move in words. Once Dash moved, a failure says where it is. */
+export async function runFunding(
+  api: FundingApi,
+  walletId: string,
+  estimate: (spec: DraftSpec) => Promise<TxEstimate>,
+  spec: DraftSpec,
+  plan: FundingPlan,
+  grantId: string | null,
+  until: number,
+  said: (e: unknown) => string,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+): Promise<{ estimate: TxEstimate; cost: number }> {
+  const amount = fundableAmount(spec) ?? 0;
+  /** The Dash wallet's estimate once it can pay, or what it lacks. Throws any other refusal. */
+  const ask = async (): Promise<{ paid: TxEstimate } | { short: Shortfall }> => {
+    try {
+      const paid = await estimate(spec);
+      onTheWay.delete(walletId);
+      return { paid };
+    } catch (e) {
+      const short = paymentShortfall(e, amount);
+      if (short === null) throw e;
+      return { short };
+    }
+  };
+  const first = await ask();
+  if ("paid" in first) return { estimate: first.paid, cost: 0 };
+  let cost = 0;
+  if (plan.credits !== null && grantId !== null && BigInt(arriving(walletId, first.short.available)) < lacks(first.short)) {
+    const credits = plan.credits;
+    try {
+      moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false)));
+    } catch (e) {
+      // Part of it went, or all of it may have (a hand-off with no answer): that Dash counts as on its
+      // way, and this payment does not wait for what may be less than it needs.
+      const went = e instanceof ShieldedMoveStopped ? creditsToDuffs(e.moved) : hasCode(e, "platform.broadcast_unknown") ? plan.arrives : 0;
+      if (went === 0) throw new PayFundingRefused(said(e));
+      sent(walletId, went, first.short.available);
+      throw new PayFundingRefused(`${said(e)} ${t("giftCards.funding.moved")}`);
+    } finally {
+      shieldedSettled();
+    }
+    sent(walletId, plan.arrives, first.short.available);
+    cost = plan.cost;
+  }
+  const end = Math.min(until, Date.now() + ARRIVAL_LIMIT_MS);
+  for (;;) {
+    const now = await ask().catch((e: unknown) => {
+      throw new PayFundingRefused(`${said(e)} ${t("giftCards.funding.moved")}`);
+    });
+    if ("paid" in now) return { estimate: now.paid, cost };
+    // All of it is in and the Dash wallet is still short (a fee above the room moved for it): the next payment brings the rest.
+    if (onTheWay.has(walletId) && arriving(walletId, now.short.available) === 0) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
+    if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${t("giftCards.funding.moved")}`);
+    await wait(ARRIVAL_POLL_MS);
+  }
+}
+
+/** What a move brings from Shielded to the Dash wallet at most, in duffs: `undefined` while it is being
+ * read, `null` where the wallet can't spend from Shielded. Read only while `wanted` (a card the Dash
+ * wallet is short for). */
+export function useShieldedReach(walletId: string, wanted: boolean): number | null | undefined {
+  const status = useShieldedStatus(walletId, false, wanted);
+  const usable = spendsFrom(status.data ?? null);
+  const most = useShieldedMost(walletId, "core", wanted && usable);
+  if (!wanted) return null;
+  if (status.isPending || (usable && most.isPending)) return undefined;
+  return usable && most.data ? creditsToDuffs(most.data.whole) : null;
+}
+
+/** Whether the Shielded balance (`reach`, `useShieldedReach`) pays what `short` says the Dash wallet lacks. */
+export function coveredWith(short: Shortfall, reach: number | null | undefined): boolean {
+  return reach != null && BigInt(reach) >= lacks(short);
+}
+
+/** Whether Dash already on its way to the Dash wallet pays what `short` says it lacks. */
+export function comingCovers(walletId: string, short: Shortfall): boolean {
+  return BigInt(arriving(walletId, short.available)) >= lacks(short);
+}
+
+/** A checkout's draft that also pays with the Shielded balance: where the Dash wallet falls short and
+ * Shielded covers it, `estimate` answers with the payment as the review shows it (`fundedEstimate`), and
+ * `funding` names the move the confirm sheet runs before it signs. `expiresAt`: when the order's quote
+ * closes (UNIX seconds); nothing waits for the Dash past it. */
+export function useShieldedFunding(walletId: string, draft: DraftApi, network: NetworkInfo, expiresAt: number): DraftApi {
+  const b = useBackend();
+  const client = useQueryClient();
+  const fmt = useFormats(network);
+  const live = useRef({ draft, expiresAt, fmt });
+  live.current = { draft, expiresAt, fmt };
+  const { estimate } = draft;
+  const funded = useMemo(() => {
+    const said = (e: unknown) => shieldedErrorText(e, live.current.fmt.credits, live.current.fmt.duffs, "out");
+    return {
+      estimate: async (spec: DraftSpec): Promise<TxEstimate> => {
+        try {
+          return await estimate(spec);
+        } catch (e) {
+          const counted = await estimateFunded(b, walletId, spec, e);
+          if (!counted) throw e;
+          return counted;
+        }
+      },
+      funding: (shown: FundedEstimate, spec: DraftSpec): PayFunding | null => {
+        const plan = shown.fundedBy;
+        if (!plan) return null;
+        // A quote with no end of its own waits as long as any payment may.
+        const until = () => (live.current.expiresAt > 0 ? live.current.expiresAt * 1000 : Infinity);
+        return {
+          grant: plan.grant,
+          cost: plan.cost,
+          // A payment that was not sent is estimated anew: what moved changes what the next one needs.
+          run: (grantId) =>
+            runFunding(b, walletId, (s) => live.current.draft.estimate(s), spec, plan, grantId, until(), said).catch((e: unknown) => {
+              void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });
+              throw e;
+            }),
+        };
+      },
+    };
+  }, [b, client, walletId, estimate]);
+  return { ...draft, ...funded };
+}

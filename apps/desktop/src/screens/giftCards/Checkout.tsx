@@ -15,6 +15,7 @@ import { useDraft } from "../pay/useDraft";
 import { confirmSheetVisible, invoiceRecipient, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 import { NotKept } from "../../app/KeptPage";
+import { useShieldedFunding } from "./funding";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -47,7 +48,7 @@ export function Checkout({
   const [relayError, setRelayError] = useState<string | null>(null);
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useDraft(walletId, locked, order.id);
+  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id), network, order.expiresAt);
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

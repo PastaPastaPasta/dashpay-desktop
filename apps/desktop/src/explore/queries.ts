@@ -91,7 +91,7 @@ const GIFT_NAMES_PAGE = 50;
  * `GIFT_NAMES_MAX` (or while reading). */
 export function useGiftCardNames(net: string, q: MerchantQuery, enabled: boolean) {
   // Sorted by name the place changes nothing (Nearby, which needs it, lists no provider rows).
-  const key: Omit<MerchantQuery, "offset" | "limit"> = { text: q.text, scope: q.scope, payment: "giftCard", at: null, radiusKm: null, territory: q.territory, sort: "name" };
+  const key: Omit<MerchantQuery, "offset" | "limit"> = { text: q.text, scope: q.scope, payment: "giftCard", at: null, radiusKm: null, bounds: null, territory: q.territory, sort: "name" };
   return useQuery({
     ...LOCAL,
     queryKey: exploreKeys.giftNames(net, key),

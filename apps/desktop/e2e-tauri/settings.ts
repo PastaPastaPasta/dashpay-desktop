@@ -11,7 +11,7 @@
 // settings.json kept the unit, digits, theme and autohide (D2, D14), the closed wallet stayed
 // closed, the new passphrase unlocks ▸ the watch-only wallet opens and is removed ▸ Wipe with
 // the typed sentence (IOS-009): every wallet goes, the vault's deletion fails (a blocker in its
-// directory) and the sheet says so with onboarding held back; Try again deletes it, then
+// links folder) and the sheet says so with onboarding held back; Try again deletes it, then
 // onboarding, no wallet, no vault. At the end, pass or fail, no
 // file of the data root (the plain-text export, which says so, is deleted once checked) or of
 // OUT holds the phrase or a passphrase in plain text.
@@ -22,12 +22,12 @@
 //     node e2e-tauri/settings.ts
 
 import { spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { LockStatus, UiSettings, WalletLoadStatus, WalletSummary } from "../src/api/generated/types";
 import { APP, CHAIN, driverGone, DWCLI, env, poll, startDriver, stopDriver, tid, TIMEOUT_MS, WebDriver } from "./driver.ts";
-import { wrongPassphrase } from "./copy.ts";
+import { vaultKeptStorage, wrongPassphrase } from "./copy.ts";
 
 const REGTEST = resolve(env("DW_REGTEST_SH"));
 const P2P = env("DW_REGTEST_P2P");
@@ -286,14 +286,16 @@ async function main() {
 
     // ---- wipe with the typed sentence (IOS-009)
     await tab("security");
-    // The engine's own deletion fails first (D33): a directory where dw-vault's remove_all expects
-    // a "replaced" copy of the vault file cannot be unlinked. Wallet removals never touch it.
-    // remove_all unlinks vault.dwv before it reaches the blocker: the engine still holds the vault
-    // in memory, so the retry works, but the disk is half deleted (D40 follow-up).
+    // The engine's own deletion fails first (D33): dw-vault's destroy empties the vault's links
+    // folder before it deletes the vault file, and a read-only folder holding a file there cannot
+    // be deleted. The link stash skips names that are not its own, and wallet removals never touch
+    // the folder. (Replaced copies of the vault no longer block it: destroy keeps them, D47.)
     const vaultDir = join(appRoot, "regtest", "vault");
     if (!existsSync(join(vaultDir, "vault.dwv"))) throw new Error(`no vault file in ${vaultDir}`);
-    const blocker = join(vaultDir, "vault.dwv.replaced-t1-blocker");
-    mkdirSync(blocker);
+    const blocker = join(vaultDir, "links", "t1-blocker");
+    mkdirSync(blocker, { recursive: true, mode: 0o700 });
+    writeFileSync(join(blocker, "held"), "");
+    chmodSync(blocker, 0o500);
     await wd.press(tid("settings-wipe"));
     // The sentence to type is the field's label ("Type: …"), as the user reads it.
     const sentence = await wd.script<string>(`return document.querySelector(arguments[0]).labels[0].textContent.replace(/^Type: /, "")`, [tid("settings-wipe-sentence")]);
@@ -303,13 +305,14 @@ async function main() {
     await wd.press(tid("settings-wipe-passphrase-submit"));
     // The storage error is the blocker's; a vault the engine thought still had wallets would fail
     // with another class.
-    const kept = await waitText(tid("settings-wipe-error"), /the vault could not be fully deleted: .*\(storage\)/, "the vault's failed deletion on the sheet");
+    const kept = await waitText(tid("settings-wipe-error"), vaultKeptStorage, "the vault's failed deletion on the sheet");
     if ((await loadStates()).length !== 0) throw new Error("the wallets were not all removed before the vault");
     // The wallet list is empty, yet onboarding waits: the failure is on screen, not under it.
     if (await wd.find(tid("onboarding"))) throw new Error("onboarding covers the failed vault deletion");
     await wd.screenshot("08-vault-kept");
     step(`Wipe: the typed sentence and the passphrase; every wallet removed, the vault's deletion fails and the sheet says so ("${kept.trim()}"), no onboarding`);
 
+    chmodSync(blocker, 0o700);
     rmSync(blocker, { recursive: true });
     await wd.press(tid("settings-wipe-retry"));
     await enter("settings-wipe-passphrase-field", NEW_PASSPHRASE);
@@ -328,6 +331,10 @@ async function main() {
   } finally {
     await wd.end().catch(() => undefined);
     if (exportPath) rmSync(exportPath, { force: true });
+    // A run that stopped before the retry leaves the read-only blocker: writable again, so the
+    // data root can be cleaned up.
+    const blocker = join(appRoot, "regtest", "vault", "links", "t1-blocker");
+    if (existsSync(blocker)) chmodSync(blocker, 0o700);
   }
 
   stopDriver(driver);

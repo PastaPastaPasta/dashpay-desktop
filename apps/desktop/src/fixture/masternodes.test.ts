@@ -359,7 +359,7 @@ describe("fixture masternodes: track and keys", () => {
         () => cmd.mnMasternode(W, CLUB),
         () => cmd.mnFind("198.51.100.21"),
         () => cmd.governanceVotingMasternodes(W, "ab".repeat(32)),
-        () => cmd.governanceContestedNames(W),
+        () => cmd.governanceContestedNames(W, null),
       ].map((read) => read().catch((e: unknown) => e)),
     );
     const text = JSON.stringify(reads).toLowerCase();

@@ -667,6 +667,7 @@ mod tests {
         let request = files::FileRequest {
             purpose: files::FilePurpose::Psbt,
             save: false,
+            start_directory: None,
             suggested_name: None,
         };
         let first = tokio::spawn({
