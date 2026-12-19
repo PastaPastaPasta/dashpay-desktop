@@ -75,8 +75,8 @@ for (const size of [{ width: 1000, height: 620 }, { width: 920, height: 600 }])
     await expect.poll(async () => (await boxes()).scrolled).toBe(100);
     expect((await boxes()).list).toBe(LIST_AT);
     // The purchase's last line is reached with the list where it was.
-    await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     const last = await pane.evaluate((el) => {
+      el.scrollTo(0, el.scrollHeight);
       const end = el.lastElementChild!.getBoundingClientRect().bottom;
       return { inPane: el.getBoundingClientRect().bottom - end, inPage: el.closest("main")!.getBoundingClientRect().bottom - end };
     });
