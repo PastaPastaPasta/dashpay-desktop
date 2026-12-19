@@ -495,3 +495,68 @@ test("a 63-character unhyphenated contender keeps its identity visible and stays
   expect(sheetIssues).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`username voting ${theme}: auto-loads pages as you scroll and finds contests across pages when searching`, async ({ page }) => {
+    const errors = await open(page, "names-paginated", theme);
+    const items = page.getByTestId("names-list").locator("li");
+    await expect(items).toHaveCount(16);
+    await expect(page.getByTestId("name-row-a11ce")).toBeVisible();
+    await expect(page.getByTestId("name-row-br1an")).toHaveCount(0);
+
+    // Scrolling the sentinel into view auto-loads page 2, then page 3.
+    await page.getByTestId("names-sentinel").scrollIntoViewIfNeeded();
+    await expect(items).toHaveCount(32);
+    await page.getByTestId("names-sentinel").scrollIntoViewIfNeeded();
+    await expect(items).toHaveCount(36);
+    await expect(page.getByTestId("names-sentinel")).toHaveCount(0);
+
+    // Voter state from page 3 merges cleanly into the selected detail pane.
+    await page.getByTestId("name-row-br1an").click();
+    await expect(page.getByTestId("name-row-br1an")).toContainText("You: 1 of 3 voted");
+    await expect(page.getByTestId("name-pane-masternodes")).toContainText("Votes Brian (8ZtW…R97P)");
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("username voting search auto-loads remaining pages so matches beyond page 1 appear", async ({ page }) => {
+  const errors = await open(page, "names-paginated");
+  await expect(page.getByTestId("names-list").locator("li")).toHaveCount(16);
+  // Searching "br" shrinks page 1 to 3 rows, pulling the sentinel into view and loading pages 2 & 3.
+  await page.getByTestId("names-search").locator("input").fill("br");
+  await expect(page.getByTestId("names-list").locator("li")).toHaveCount(10);
+  for (const label of ["abraham", "br0wn", "br0", "br0ker", "brad", "bryan", "bruce", "brand0n", "br1an", "br1anfreeman"]) {
+    await expect(page.getByTestId(`name-row-${label}`)).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test("username voting search with zero page-1 matches auto-loads instead of flashing no-match", async ({ page }) => {
+  const errors = await open(page, "names-paginated");
+  await expect(page.getByTestId("names-list").locator("li")).toHaveCount(16);
+  // "Brian" only exists on page 3 (br1an, br1anfreeman).
+  await page.getByTestId("names-search").locator("input").fill("Brian");
+  await expect(page.getByTestId("names-list").locator("li")).toHaveCount(2);
+  await expect(page.getByTestId("name-row-br1an")).toBeVisible();
+  await expect(page.getByTestId("name-row-br1anfreeman")).toBeVisible();
+  // A truly absent query shows no-match only once all pages are exhausted.
+  await page.getByTestId("names-search").locator("input").fill("zzzzz");
+  await expect(page.getByTestId("names-no-match")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a failed next page shows inline retry without hiding loaded rows and recovers on Try again", async ({ page }) => {
+  const errors = await open(page, "names-page-fails");
+  const items = page.getByTestId("names-list").locator("li");
+  await expect(items).toHaveCount(16);
+  await page.getByTestId("names-sentinel").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("names-more-error")).toBeVisible();
+  await expect(page.getByTestId("names-stale")).toHaveCount(0);
+  await expect(items).toHaveCount(16);
+  await page.getByTestId("names-more-retry").click();
+  await expect(page.getByTestId("names-more-error")).toHaveCount(0);
+  await expect(items).toHaveCount(32);
+  expect(errors).toEqual([]);
+});

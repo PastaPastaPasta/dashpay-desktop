@@ -107,7 +107,7 @@ export class MarketplaceTrade extends Model {
   }
 
   /** Gives `name` to the identity `recipient`; it cannot be undone from this wallet. */
-  transfer(name: MarketplaceName, recipient: string): Promise<TradeOutcome | null> {
+  transfer(name: Pick<MarketplaceName, "label">, recipient: string): Promise<TradeOutcome | null> {
     return this.#run("transfer", name.label, { kind: "marketplaceWrite" }, (g) =>
       this.api.marketplaceTransfer(this.walletId, this.identity, name.label, recipient, g.id),
     );

@@ -265,7 +265,8 @@ jobs:
       - run: cargo clippy -p dw-app --all-targets --features selftest --locked --target x86_64-pc-windows-gnu -- -D warnings
 
   # Build the large library test binaries separately from the bins and integration tests.
-  # The -j2 cap avoids concurrent rustc processes filling the runner's memory (#1312).
+  # The -j2 cap avoids concurrent rustc processes filling the runner's memory (#1312), and
+  # rustc-one-large.sh keeps dw-engine's and dw-app's compiles (up to 11.5 GB each) from running together.
   rust-linux-shard:
     name: Rust tests (Linux), library shard ${{ matrix.shard }} of 4
     needs: changes
@@ -308,8 +309,10 @@ jobs:
           tool: cargo-nextest@0.9.152
           fallback: none
       - name: Run library test shard
+        # On the step, not the job: rust-cache hashes RUST* variables into its key.
         env:
           CARGO_BUILD_JOBS: "2"
+          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
         run: ../ci/github/cargo-nextest-shard.sh "$SHARD" 4 --workspace --lib
 
   # For package-scoped PRs these shards run all of the selected packages' Cargo test targets.
@@ -359,6 +362,7 @@ jobs:
       - name: Run binary and integration test shard
         env:
           CARGO_BUILD_JOBS: ${{ env.CRATES == '' && '3' || '2' }}
+          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
         run: |
           if [[ -n $CRATES ]]; then
             read -ra pkgs <<< "$CRATES"
@@ -404,6 +408,7 @@ jobs:
         id: build
         env:
           CARGO_BUILD_JOBS: "2"
+          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
         run: |
           scope=--workspace
           [[ -z $CRATES ]] || scope=--package=dw-app

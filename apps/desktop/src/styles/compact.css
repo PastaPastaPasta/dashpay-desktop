@@ -1454,6 +1454,7 @@
 [data-layout="compact"] .choice-list {
   display: flex;
   flex-direction: column;
+  flex: none;
   overflow: hidden;
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
@@ -1992,7 +1993,6 @@
 
 /* The list scrolls with the sheet, not inside a box of its own. */
 [data-layout="compact"] .choice-list.sheet-fill {
-  flex: none;
   overflow: visible;
 }
 

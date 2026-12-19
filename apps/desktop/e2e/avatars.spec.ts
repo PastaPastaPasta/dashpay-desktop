@@ -81,7 +81,8 @@ test("D13 with Load contact pictures off only the wallet's own picture shows, an
   await expect(page.getByTestId("tx-list")).toBeVisible();
   await go(page, "contacts");
   await expect(page.getByTestId("contact-row").first()).toBeVisible();
-  await expect(pictured(page.getByTestId("page-contacts"))).toHaveCount(0);
+  await expect(pictured(page.getByTestId("contacts-me"))).toHaveCount(1);
+  await expect(pictured(page.getByTestId("page-contacts"))).toHaveCount(1);
   await contactRow(page, "Bob Builder").click();
   await expect(page.getByTestId("contact-detail")).toBeVisible();
   await go(page, "pay");
