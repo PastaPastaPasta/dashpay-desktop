@@ -108,9 +108,9 @@ fn top_up_from_platform_fee_on_input_0() {
     let q = w.top_up_quote(&me(), credits(DASH)).unwrap();
     assert_eq!(q.credits, DASH);
     assert_eq!(q.fee_credits, l.fee(1));
-    // The fee can take all input 0 keeps: the grant covers the claim and
-    // that remainder, not only the band.
-    assert_eq!(q.debit_credits, 2 * DASH);
+    // The grant covers the claim and the top-up's fee bound, not what
+    // input 0 keeps (#2276).
+    assert_eq!(q.debit_credits, DASH + l.fee_bound(1));
     assert_eq!(q.grant.max_credits, q.debit_credits);
     assert_eq!(q.inputs.len(), 1);
     assert_eq!(q.inputs[0].address, bech32m(&order[1], w.network()));

@@ -60,11 +60,14 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("platform-send-confirm-to")).toHaveText(PAYEE);
     await expect(page.getByTestId("platform-send-confirm-amount")).toHaveText("0.01000000 tDASH");
-    await expect(page.getByTestId("platform-send-confirm-fee")).toHaveText("usually about 0.00006500 tDASH");
+    // The grant binds the amount and the transfer's fee bound: "up to", whatever the fee's address holds.
+    await expect(page.getByTestId("platform-send-confirm")).toContainText("Platform fee, up to");
+    await expect(page.getByTestId("platform-send-confirm-fee")).toHaveText("0.00071500 tDASH");
     await expect(page.getByTestId("platform-send-confirm-fee-source")).not.toBeEmpty();
-    await expect(page.getByTestId("platform-send-confirm-total")).toHaveText("0.01006500 tDASH");
+    await expect(page.getByTestId("platform-send-confirm")).toContainText("Total, up to");
+    await expect(page.getByTestId("platform-send-confirm-total")).toHaveText("0.01071500 tDASH");
     await expect(page.getByTestId("platform-send-retry-note")).toHaveCount(0);
-    await expect(page.getByTestId("platform-send-fee-source")).toContainText("but can be up to what that address holds (0.29000000 tDASH after this payment, plus anything sent to it later)");
+    await expect(page.getByTestId("platform-send-fee-source")).toContainText("usually about 0.00006500 tDASH, and at most 0.00071500 tDASH.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");

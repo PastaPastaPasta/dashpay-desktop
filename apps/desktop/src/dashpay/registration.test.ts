@@ -39,6 +39,7 @@ const quote = (q: Partial<RegistrationQuote> = {}): RegistrationQuote => ({
   feeDuffs: 2_260,
   totalDuffs: 3_002_260,
   remainingCredits: "1000000000",
+  writesCredits: "1000000000",
   availableDuffs: 10e8,
   grant: { maxDuffs: 3_002_261, maxCredits: "2000000000" },
   readiness: null,
@@ -143,12 +144,14 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
     expect(confirmModel(quote({ availableDuffs: 3_002_260 }), amount, VOTE).shortfall).toBeNull();
   });
 
-  it("C-funding F9: from the Platform balance, what leaves it, the identity's funding and the fee, never the reserve", () => {
-    const platform = { fundingCredits: "2000000000", feeCredits: "41500001", feeReserveCredits: "124500000", debitCredits: "2124500000" };
+  it("C-funding F9: from the Platform balance, the most that leaves it (the grant's cap, up to), the identity's funding and the fee bound", () => {
+    const platform = { fundingCredits: "2000000000", feeCredits: "41500001", feeReserveCredits: "481500001", debitCredits: "2481500001" };
     const model = confirmModel(quote({ totalDuffs: 0, availableDuffs: 0, platform }), amount, VOTE);
     expect(model).toEqual({
-      cost: "0.02041501 tDASH",
-      lines: ["About 0.02041501 tDASH leaves your Platform balance, including a fee of about 0.00041501 tDASH. Your DashPay balance starts at 0.02 tDASH."],
+      cost: "0.02481501 tDASH",
+      label: "Total, up to",
+      cap: "0.02481501 tDASH",
+      lines: ["Up to 0.02481501 tDASH leaves your Platform balance, including a fee of up to 0.00481501 tDASH. Your DashPay balance starts at 0.02 tDASH."],
       shortfall: null,
     });
     expect(confirmModel(quote({ contested: true, totalDuffs: 0, availableDuffs: 0, platform }), amount, VOTE).lines[1]).toBe(REG_COPY.confirm.contested(VOTE));
@@ -159,7 +162,7 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
   const readiness = (change: string | null) => ({ denomination: "3000000000", checks: [], readyAt: null, poolNotes: null, poolRequired: 250, change });
   // The denomination 0.03, the names and the profile 0.007, the fee 0.003: 0.02 left.
   const shielded = (change: string | null, remainingCredits = "2000000000") =>
-    quote({ totalDuffs: 0, availableDuffs: 0, remainingCredits, grant: { maxDuffs: 0, maxCredits: "3700000000" }, readiness: readiness(change) });
+    quote({ totalDuffs: 0, availableDuffs: 0, remainingCredits, writesCredits: "700000000", grant: { maxDuffs: 0, maxCredits: "3000000000" }, readiness: readiness(change) });
 
   it("the denomination leaves, the fee, the start and what stays, and the change returning to this wallet's Shielded balance", () => {
     expect(confirmModel(shielded("7000000000"), amount, VOTE)).toEqual({

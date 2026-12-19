@@ -154,8 +154,8 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     const p = fx.world.pending.platform!;
     const first = [...p.addresses].sort((a, b) => (a.address < b.address ? -1 : 1))[0];
     const quote = await cmd.creditsTopUpFromPlatformQuote(W, A, credits("1000000000"));
-    // The debit the grant covers: the claim and all input 0 keeps, which the fee can take.
-    expect(quote).toEqual({ credits: "1000000000", feeCredits: "1000000", debitCredits: first.credits, inputs: [{ address: first.address, credits: "1000000000" }], grant: { maxDuffs: 0, maxCredits: first.credits } });
+    // The debit the grant covers: the claim and the top-up's fee bound for one input (61,500,000).
+    expect(quote).toEqual({ credits: "1000000000", feeCredits: "1000000", debitCredits: "1061500000", inputs: [{ address: first.address, credits: "1000000000" }], grant: { maxDuffs: 0, maxCredits: "1061500000" } });
     expect(await code(cmd.creditsTopUpFromPlatform(W, A, credits("1000000000"), null, await fromPlatformGrant("1")))).toBe("platform.grant_exceeded");
     const out = await cmd.creditsTopUpFromPlatform(W, A, credits("1000000000"), null, await fromPlatformGrant(quote.grant.maxCredits));
     expect([out.state, out.mayLand, out.feeCredits]).toEqual(["done", false, "1000000"]);

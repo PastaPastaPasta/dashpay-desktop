@@ -115,6 +115,7 @@ export function existingNameQuote(dp: DashPayWorld, request: RegistrationRequest
     totalDuffs: 0,
     availableDuffs: 0,
     remainingCredits: String(balance > credits ? balance - credits : 0n),
+    writesCredits: String(credits),
     grant: { maxDuffs: 0, maxCredits: String(credits) },
     readiness: null,
     platform: null,
@@ -333,8 +334,8 @@ function shieldedDenomination(credits: bigint): bigint {
   return SHIELDED_DENOMINATIONS.find((denomination) => denomination - CREATE_CREDITS >= credits)!;
 }
 
-/** A Shielded-funded quote (registration.rs `shielded_plan`): nothing in duffs; the grant covers
- * the denomination and the names. */
+/** A Shielded-funded quote (registration.rs `shielded_plan`): nothing in duffs; the grant is the
+ * denomination, which pays the names too. */
 export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined, temporaryLabel: string | null = null): RegistrationQuote {
   const { contested, credits } = shieldedNameCost(label, temporaryLabel);
   const readiness = shieldedReadiness(s, shieldedDenomination(credits));
@@ -346,8 +347,9 @@ export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined
     feeDuffs: 0,
     totalDuffs: 0,
     remainingCredits: String(held > credits ? held - credits : 0n),
+    writesCredits: String(credits),
     availableDuffs: 0,
-    grant: { maxDuffs: 0, maxCredits: String(credits + denomination) },
+    grant: { maxDuffs: 0, maxCredits: String(denomination) },
     readiness,
     platform: null,
   };
@@ -362,12 +364,17 @@ const MIN_IDENTITY_FUNDING = 200_000n;
 const MAX_INPUTS = 16;
 /** registration_platform.rs `REGISTER_FEE_BAND`: input 0 keeps three fees. */
 const FEE_BAND = 3n;
+/** The engine's bound on the fee Platform meters for an identity create from `inputs` addresses with
+ * the six registration keys (`registration_platform::register_metered` at the fixture's fee version,
+ * rounded up). */
+const registerBound = (inputs: number) => 450_000_000n + 31_500_000n * BigInt(inputs);
 
 /** One input of a plan: the address and the credits it claims. */
 type PlanInput = { address: string; claim: bigint };
 
-/** A Platform-funded row's stored funding (C-funding F3): what the identity receives, what input 0
- * keeps for the fee, and each input's claim in address order, input 0 first. */
+/** A Platform-funded row's stored funding (C-funding F3): what the identity receives, the most the
+ * create's fee can take (`reserve`: the bound), and each
+ * input's claim in address order, input 0 first. */
 export interface PlatformRegisterPlan {
   funding: bigint;
   fee: bigint;
@@ -426,10 +433,11 @@ function registerPlan(addresses: PlatformWorld["addresses"], funding: bigint): P
     const taken = input0Plan(from, wanted, reserve);
     return { taken, reserve };
   };
-  const done = ({ taken, reserve }: { taken: PlanInput[]; reserve: bigint }): PlatformRegisterPlan => ({
+  // The grant covers the create's fee bound.
+  const done = ({ taken }: { taken: PlanInput[]; reserve: bigint }): PlatformRegisterPlan => ({
     funding: taken.reduce((n, x) => n + x.claim, 0n),
     fee: registerFee(taken.length),
-    reserve,
+    reserve: registerBound(taken.length),
     inputs: taken,
   });
   let candidates = ordered;
@@ -486,7 +494,8 @@ function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, 
   return registerPlan(p.addresses, costs(label).credits);
 }
 
-/** A Platform-funded quote: nothing in duffs; the grant covers the planned debit and the names. */
+/** A Platform-funded quote: nothing in duffs; the grant is the debit (the funding and the fee's
+ * cover), which pays the names too. */
 export function platformQuote(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): RegistrationQuote {
   const plan = platformPlan(label, p, mainnet, dp);
   const { contested, credits } = costs(label);
@@ -497,8 +506,9 @@ export function platformQuote(label: string, p: PlatformWorld | null, mainnet: b
     feeDuffs: 0,
     totalDuffs: 0,
     remainingCredits: String(plan.funding - credits),
+    writesCredits: String(credits),
     availableDuffs: 0,
-    grant: { maxDuffs: 0, maxCredits: String(debit + credits) },
+    grant: { maxDuffs: 0, maxCredits: String(debit) },
     readiness: null,
     platform: { fundingCredits: String(plan.funding), feeCredits: String(plan.fee), feeReserveCredits: String(plan.reserve), debitCredits: String(debit) },
   };
@@ -510,7 +520,7 @@ function platformDebit(dp: DashPayWorld, row: RegistrationStatus) {
   const stored = dp.platformPlans?.[row.draft];
   const { credits } = costs(row.label);
   const funding = stored?.funding ?? (credits > MIN_IDENTITY_FUNDING ? credits : MIN_IDENTITY_FUNDING);
-  const reserve = stored?.reserve ?? FEE_BAND * registerFee(1);
+  const reserve = stored?.reserve ?? registerBound(1);
   return { funding, reserve, debit: funding + reserve };
 }
 
@@ -697,12 +707,12 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
   }
 
   /** registration.rs `start` from the Platform balance (C-funding F4, F5): a grant with no duffs
-   * that covers the planned debit and the names, and a row whose funding and plan are stored and
+   * that covers the debit, which pays the names too, and a row whose funding and plan are stored and
    * commit nothing until its create is signed. */
   function startFromPlatform(ctx: Ctx, walletId: string, request: RegistrationRequest, grantId: string, plan: PlatformRegisterPlan): string {
     const { world } = ctx;
     const dp = d.dashpay(world, walletId);
-    const credits = plan.funding + plan.reserve + costs(request.label).credits;
+    const credits = plan.funding + plan.reserve;
     const g = d.grant(world, grantId, walletId, ["platformOp"]);
     if (g?.grant.purpose.kind !== "platformOp" || g.grant.purpose.maxDuffs !== 0) throw fail("platform.grant_invalid", "grant invalid");
     if (BigInt(g.grant.purpose.maxCredits) < credits)
@@ -860,6 +870,8 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const at = PHASE_ORDER.indexOf(row.phase === "failed" ? row.failure!.phase : row.phase);
       let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit
         : row.fromShielded ? shieldedDenomination(shieldedNameCost(row.label, row.temporaryLabel).credits) : IDENTITY_CREDITS;
+      // A Platform- or Shielded-funded identity still to be created pays its names out of its funding.
+      if (!row.identity && (row.fromPlatform || row.fromShielded)) return { maxDuffs: 0, maxCredits: String(credits) };
       if (!row.identityOnly && at < PHASE_ORDER.indexOf("nameRegistered")) {
         credits += row.fromPlatform ? NAME_CREDITS : registerNameCredits(row.label);
         if (row.temporaryLabel !== null) credits += registerNameCredits(row.temporaryLabel);

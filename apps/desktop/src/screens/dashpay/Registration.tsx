@@ -470,7 +470,7 @@ function CostLines({
   return (
     <>
       {/* What a PIN step for this registration approves: its cost and the name. */}
-      <span hidden {...summaryMark(t("components.pinStep.register", { amount: model.cost }), wiz.identityOnly ? "" : wiz.label)} />
+      <span hidden {...summaryMark(t("components.pinStep.register", { amount: model.cost }), wiz.identityOnly ? "" : wiz.label, model.cap)} />
       {/* A phone leads with what the name gets and its price, with the network fee after it. */}
       {compact && !wiz.identityOnly && phoneOffer(quote.data, undefined) ? (
         <OfferLines walletId={walletId} quote={quote.data} voteFor={voteFor} inputs={inputs} />
@@ -479,7 +479,7 @@ function CostLines({
       ) : (
         <>
           <p className="registration-fee">
-            <span>{wiz.identityOnly ? t("dashpay.identityOnly.cost") : REG_COPY.confirm.fee}</span>
+            <span>{model.label ?? (wiz.identityOnly ? t("dashpay.identityOnly.cost") : REG_COPY.confirm.fee)}</span>
             <span className="registration-fee-amount" data-testid="registration-fee">
               {model.cost}
             </span>
@@ -555,11 +555,11 @@ function BalanceOfferLines({ quote, model, voteFor, inputs }: { quote: Registrat
   const p = quote.platform;
   const denomination = quote.readiness?.denomination ?? null;
   // The value of the figure the line shows (confirmModel's cost).
-  const duffs = denomination !== null ? creditsToDuffs(denomination) : p ? creditsToDuffsUp(BigInt(p.fundingCredits) + BigInt(p.feeCredits)) : quote.totalDuffs;
+  const duffs = denomination !== null ? creditsToDuffs(denomination) : p ? creditsToDuffsUp(p.debitCredits) : quote.totalDuffs;
   return (
     <CostCard
       testId="registration-offer-balance"
-      label={REG_COPY.confirm.fee}
+      label={model.label ?? REG_COPY.confirm.fee}
       amount={model.cost}
       amountTestId="registration-fee"
       fiatDuffs={duffs}

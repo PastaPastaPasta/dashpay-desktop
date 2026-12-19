@@ -3726,16 +3726,17 @@ export type PlatformRegistrationQuote = {
  */
 fundingCredits: string,
 /**
- * The network fee, about: Platform meters it.
+ * The network fee's estimate (dpp's minimum).
  */
 feeCredits: string,
 /**
- * What stays on the first address for that fee.
+ * The most the fee can take, shown as "up to": a bound on the fee
+ * Platform meters for this create.
  */
 feeReserveCredits: string,
 /**
- * The planned debit (the funding and the reserve), which sizes the
- * grant; not shown, and not a bound: Platform meters the fee.
+ * The funding and `feeReserveCredits`: the grant's cap, shown as
+ * "Total, up to".
  */
 debitCredits: string, };
 
@@ -3774,9 +3775,8 @@ winnerKnown?: boolean, };
  */
 export type PlatformSendQuote = {
 /**
- * The planned debit, the grant's cap: the amount and, unless the
- * amount pays the fee, `feeSourceCredits`. Not a ceiling Platform
- * enforces.
+ * The grant's cap: the amount and, unless the amount pays the fee,
+ * `feeSourceCredits`, shown as "Total, up to".
  */
 credits: string,
 /**
@@ -3789,9 +3789,9 @@ amountCredits: string,
  */
 feeCredits: string,
 /**
- * What `feeSource` keeps after the send, as the quote read it: the
- * fee Platform meters may take all of it, and a later deposit to that
- * address too; `null` for Max, where it comes out of the amount.
+ * The most the fee can take: a bound on the fee Platform meters for
+ * this transfer, taken from `feeSource`; `null` for Max, where it comes
+ * out of the amount.
  */
 feeSourceCredits: string | null,
 /**
@@ -4367,12 +4367,21 @@ totalDuffs: number,
  */
 remainingCredits: string,
 /**
+ * What the registration's Platform writes take: the names and the
+ * profile (and, funded from the Dash wallet or an invitation, the
+ * identity create and the inviter's contact request). A Platform- or
+ * Shielded-funded identity pays them out of its funding.
+ */
+writesCredits: string,
+/**
  * What the funding can spend now (the set the start checks the total
  * against); 0 for funding that is not the Core balance.
  */
 availableDuffs: number,
 /**
- * The grant to ask for.
+ * The grant to ask for: from the Platform or Shielded balance, the
+ * funding alone (`platform.debitCredits`, the denomination), which
+ * pays the names and the profile too.
  */
 grant: GrantRequest,
 /**
@@ -5836,11 +5845,12 @@ export type TopUpFromPlatformQuote = {
  */
 credits: string,
 /**
- * The fee estimate, taken from the first input.
+ * The fee estimate (dpp's minimum), taken from the first input.
  */
 feeCredits: string,
 /**
- * `credits` and what the first input keeps for the fee.
+ * `credits` and the most the fee can take (a bound on the fee
+ * Platform meters): the grant's cap, shown as "Total, up to".
  */
 debitCredits: string,
 /**
