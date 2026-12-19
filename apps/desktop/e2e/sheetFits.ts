@@ -210,8 +210,26 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
  * sideways (but the rows that do so by design), nor the page. */
 async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
   await page.evaluate(() => document.fonts.ready);
-  // A phone's page slides in from its side: read it once it has come to rest.
+  // A phone's page slides in from its side: read it once it has come to rest, its animations done and its box still
+  // for two frames (a pushed page can stand mid-slide a frame or two after its animation reports finished).
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
+  await page.evaluate(() => new Promise<void>((done) => {
+    const at = () => {
+      const r = (document.querySelector("main.page") ?? document.body).getBoundingClientRect();
+      return `${r.left} ${r.top} ${r.width}`;
+    };
+    let last = at();
+    let still = 0;
+    let frames = 0;
+    const tick = () => {
+      const now = at();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still >= 2 || ++frames > 60) done();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }));
   return page.evaluate(([selector, mode, value, scrollers]) => {
     const out: string[] = [];
     const els = [...document.querySelectorAll<HTMLElement>(selector)].filter((e) => e.getClientRects().length > 0);
@@ -262,7 +280,7 @@ async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis
           if (q.width <= 0.5) continue;
           const [l, r2, tp, bt] = mode === "whole" ? [q.left, q.right, q.top, q.bottom] : [Math.max(q.left, own.l), Math.min(q.right, own.r), Math.max(q.top, own.t), Math.min(q.bottom, own.b)];
           const slack = Math.max(0, (q.height - (Number.isNaN(lh) ? q.height : lh)) / 2) + 1;
-          if (l < cut.l - 1 || r2 > cut.r + 1 || cut.t - tp > slack || bt - cut.b > slack) out.push(`${selector} text hidden by a box that clips (${l.toFixed(0)}..${r2.toFixed(0)} shows ${Math.max(l, cut.l).toFixed(0)}..${Math.min(r2, cut.r).toFixed(0)})`);
+          if (l < cut.l - 1 || r2 > cut.r + 1 || cut.t - tp > slack || bt - cut.b > slack) out.push(`${selector} text hidden by a box that clips (${l.toFixed(0)}..${r2.toFixed(0)} × ${tp.toFixed(0)}..${bt.toFixed(0)} shows ${Math.max(l, cut.l).toFixed(0)}..${Math.min(r2, cut.r).toFixed(0)} × ${Math.max(tp, cut.t).toFixed(0)}..${Math.min(bt, cut.b).toFixed(0)})`);
           const left = Math.max(q.left, clip.l), right = Math.min(q.right, clip.r);
           if (right - left <= 0.5 || Math.min(q.bottom, clip.b) - Math.max(q.top, clip.t) <= 0.5) continue;
           if (left < r.left - 1 || right > r.right + 1) out.push(`${selector} text past its box (${left.toFixed(0)}..${right.toFixed(0)} in ${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
