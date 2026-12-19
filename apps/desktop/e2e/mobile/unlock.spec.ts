@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./base";
-import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
-import { MAIN_PHRASE } from "../../src/fixture/vault";
+import { FIXTURE_PASSPHRASE, SECOND_WALLET_ID } from "../../src/fixture/scenarios";
+import { FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE } from "../../src/fixture/settings";
+import { MAIN_PHRASE, SECOND_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
 import { backUpNow, fromMore, leaveAndReturn, openPhone, protectWallet, pickDate } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
@@ -380,6 +381,66 @@ test("a phone's Backups offers no file import until its shell picks files, and t
   await page.getByTestId("settings-import-file").tap();
   await expect(page.getByTestId("settings-import-browse")).toBeVisible();
   await expect(page.getByTestId("settings-import-path")).toHaveCount(0);
+  // Choosing a file through the picker authorizes inspecting and importing it on phone.
+  await page.evaluate(() => (window.__dwFixture!.world.tools.files.open = { name: "dash-core-dumpwallet.txt", data: "" }));
+  await page.getByTestId("settings-import-browse").tap();
+  await expect(page.getByTestId("settings-import-browse")).toHaveText("dash-core-dumpwallet.txt");
+  await page.getByTestId("settings-import-inspect").tap();
+  await expect(page.getByTestId("settings-import-kind")).toContainText("dumpwallet");
+  await page.getByTestId("settings-import-run").tap();
+  await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
+});
+
+test("phone Forgot PIN -> restore a backup file refuses unchosen paths and succeeds via the picker", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&filePicker=1");
+  await lock(page);
+  await page.getByTestId("lock-forgot").tap();
+  await page.getByTestId("forgot-passphrase").waitFor();
+  await page.locator('[data-testid="forgot-wallet"], [data-testid="forgot-accept"], [data-testid="forgot-phrase-input"]').first().waitFor();
+  if (await page.getByTestId("forgot-wallet").count()) await page.getByTestId("forgot-wallet").first().tap();
+  if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
+  await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
+  await page.getByTestId("forgot-continue").tap();
+  await enterPin(page, "forgot-pin", "246810");
+  await enterPin(page, "forgot-pin", "246810");
+  await page.getByTestId("forgot-done").waitFor({ timeout: 15_000 });
+  await page.getByTestId("forgot-close").tap();
+  await expect(page.getByTestId("forgot-passphrase")).toHaveCount(0);
+
+  // Seed a backup of a second wallet; calling inspect/restore before picking must be refused.
+  const refusedCode = await page.evaluate(
+    async ([path, pass, wid, phrase]) => {
+      const s = window.__dwFixture!.world.settings;
+      s.files[path] = {
+        info: { kind: "dwBackup", network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" }, walletCount: 1, createdAt: 1_760_000_000, formatVersion: 1 },
+        passphrase: pass,
+        wallets: [{ walletId: wid, name: "Savings", phrase }],
+        automatic: false,
+      };
+      const ipc = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+      try {
+        await ipc.invoke("inspect_wallet_file", { path });
+        return "unexpected-ok";
+      } catch (e) {
+        return (e as { code?: string })?.code ?? "unknown";
+      }
+    },
+    [FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE, SECOND_WALLET_ID, SECOND_PHRASE],
+  );
+  expect(refusedCode).toBe("invalid_argument");
+
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-import-file").tap();
+  await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_RESTORE_BACKUP);
+  await page.getByTestId("settings-import-browse").tap();
+  await expect(page.getByTestId("settings-import-browse")).toHaveText("Main and Savings.dwbackup");
+  await page.getByTestId("settings-import-inspect").tap();
+  await expect(page.getByTestId("settings-import-kind")).toContainText("backup of 1 wallet");
+  await page.getByTestId("settings-import-passphrase").fill(FIXTURE_RESTORE_BACKUP_PASSPHRASE);
+  await page.getByTestId("settings-import-run").tap();
+  await expect(page.getByTestId("settings-import-done-0")).toContainText("restored");
+  const ids = await page.evaluate(() => window.__dwFixture!.world.wallets.map((w) => w.summary.walletId));
+  expect(ids).toContain(SECOND_WALLET_ID);
 });
 
 // A build without app PINs (the app until its PIN commands land: `pin=unsupported`) keeps the

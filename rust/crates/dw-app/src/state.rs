@@ -145,6 +145,8 @@ pub struct AppState {
     /// Deep links and the native menus' state (U-01). The same `Arc` is
     /// Tauri-managed, for the callbacks that run before this state exists.
     pub shell: Arc<Shell>,
+    /// Dialog-chosen open paths and listed backup paths for this session.
+    pub(crate) chosen_files: crate::api::files::ChosenFiles,
     /// Updates (PK-03): unavailable unless the build, the install and the
     /// user allow them.
     pub updates: crate::updates::Updates,
@@ -795,6 +797,7 @@ impl AppState {
             payment_policy: Arc::default(),
             device: Default::default(),
             shell,
+            chosen_files: Default::default(),
             updates: updates_for(app),
             _instance: instance,
             #[cfg(test)]

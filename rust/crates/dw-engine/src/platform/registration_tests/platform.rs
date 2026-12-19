@@ -10,7 +10,7 @@ use crate::platform::registration::RegistrationWait;
 use crate::platform::registration::{PlatformRegistrationQuote, RegistrationQuote};
 use crate::platform::registration_flow::is_unsupported;
 use crate::platform::registration_platform::{
-    FEATURE, REGISTER_FEE_BAND, min_funding, register_fee, register_metered,
+    FEATURE, REGISTER_FEE_BAND, min_funding, register_fee, register_keep, register_metered,
 };
 use crate::platform::registration_rows::PlatformPlan;
 
@@ -172,10 +172,14 @@ fn a_start_checks_the_quoted_numbers_and_writes_nothing() {
     // another reserve.
     let version = PlatformVersion::get(PROTOCOL_VERSION_13).unwrap();
     let keys = crate::platform::keys_policy::registration_specs().len();
-    let two = REGISTER_FEE_BAND * register_fee(version, 2, keys);
+    let (one, two) = (
+        register_keep(version, 1, keys),
+        register_keep(version, 2, keys),
+    );
     lib.w().platform = [
-        (PlatformAddress::P2pkh([2; 20]), two + 1_000_000),
-        (PlatformAddress::P2pkh([3; 20]), HELD),
+        (PlatformAddress::P2pkh([2; 20]), one + 1_000_000),
+        (PlatformAddress::P2pkh([3; 20]), two + 1_000_000),
+        (PlatformAddress::P2pkh([4; 20]), HELD),
     ]
     .into();
     assert_ne!(two, p.fee_reserve_credits);
@@ -816,14 +820,18 @@ fn a_plan_the_funding_step_makes_sizes_a_grant() {
     let lib = f.fake();
     let version = PlatformVersion::latest();
     let keys = registration_specs().len();
-    let reserve = |inputs: usize| REGISTER_FEE_BAND * register_fee(version, inputs, keys);
+    let reserve = |inputs: usize| register_keep(version, inputs, keys);
     let min_input = version.dpp.state_transitions.address_funds.min_input_amount;
     let address = |b: u8| PlatformAddress::P2pkh([b; 20]);
     let short = 50_000;
     for (entries, inputs, raised, why) in [
         (vec![(1u8, HELD)], 1, false, "one input"),
         (
-            vec![(1, reserve(2) + 10_000_000), (2, 20_000_000)],
+            vec![
+                (1, reserve(1) + 10_000_000),
+                (2, reserve(2) + 10_000_000),
+                (3, 20_000_000),
+            ],
             2,
             false,
             "two inputs",

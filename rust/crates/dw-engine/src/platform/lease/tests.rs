@@ -203,6 +203,7 @@ pub(super) fn status() -> dw_vault::VaultStatus {
         unsealed_links: false,
         mixing_continues: false,
         os_key_retirement_pending: false,
+        replaced_vault_copies: 0,
     }
 }
 
