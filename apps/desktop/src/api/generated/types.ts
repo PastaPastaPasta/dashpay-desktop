@@ -1138,7 +1138,7 @@ own: boolean, contenders: Array<NameContender>, lockVotes: number | null, abstai
  * soonest ending first, the voters in list order, and the votes a
  * masternode has per poll (one and its changes).
  */
-export type ContestedNames = { contests: Array<ContestedName>, voters: Array<NameVoter>, votesAllowed: number, };
+export type ContestedNames = { contests: Array<ContestedName>, voters: Array<NameVoter>, votesAllowed: number, nextCursor: string | null, };
 
 export type Coord = { lat: number, lon: number, };
 

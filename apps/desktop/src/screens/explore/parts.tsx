@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as cmd from "../../api/generated/commands";
 import type { AtmKind, ExploreAction, MerchantSummary, RowKind } from "../../api/generated/types";
-import { device, type GeoPoint } from "../../app/device";
+import { device, type Located } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Dropdown, DropdownChevron } from "../../components/Dropdown";
@@ -14,6 +14,17 @@ import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
 import { useMerchantLogo, usePlaces } from "../../explore/queries";
+import {
+  getExploreLocateFailure,
+  getExploreLocating,
+  getExploreSpot,
+  locateExploreSpot,
+  pendingExploreLocate,
+  setExploreSpot,
+  subscribeExploreSpot,
+  type ExploreLocateFailure,
+  type ExploreSpot,
+} from "../../explore/spot";
 import { useT } from "../../i18n";
 import { formatDiscountBps } from "../giftCards/model";
 
@@ -135,54 +146,22 @@ export function useDistance(): (km: number | null | undefined) => string | null 
 
 // ------------------------------------------------------------------ location
 
-interface ExploreSpot {
-  at: GeoPoint;
-  /** A place's name; `null` for the device's own fix. */
-  label: string | null;
-}
-
-const SPOT_KEY = "dw-explore-place";
-let spot: ExploreSpot | null = readSavedSpot();
-const spotWatchers = new Set<() => void>();
-
-/** A place the user typed is kept on this device for the next visit; the device's own fix is not. */
-function readSavedSpot(): ExploreSpot | null {
-  try {
-    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(SPOT_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as ExploreSpot;
-    return typeof v?.at?.lat === "number" && typeof v.at.lon === "number" && typeof v.label === "string" ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-function setExploreSpot(next: ExploreSpot | null) {
-  spot = next;
-  try {
-    if (next?.label) localStorage.setItem(SPOT_KEY, JSON.stringify(next));
-    else localStorage.removeItem(SPOT_KEY);
-  } catch {
-    // No storage: the place lasts for this window.
-  }
-  for (const w of spotWatchers) w();
-}
-
 export function useExploreSpot(): ExploreSpot | null {
-  return useSyncExternalStore(
-    (w) => {
-      spotWatchers.add(w);
-      return () => void spotWatchers.delete(w);
-    },
-    () => spot,
-    () => spot,
-  );
+  return useSyncExternalStore(subscribeExploreSpot, getExploreSpot, getExploreSpot);
+}
+
+export function useExploreLocating(): boolean {
+  return useSyncExternalStore(subscribeExploreSpot, getExploreLocating, getExploreLocating);
+}
+
+export function useExploreLocateFailure(): ExploreLocateFailure | null {
+  return useSyncExternalStore(subscribeExploreSpot, getExploreLocateFailure, getExploreLocateFailure);
 }
 
 /** One line over the list: the place it is near ("Chicago, Illinois"), which opens the place
  * sheet, and how many it lists. Online, the count alone. Always one line tall, counted or not, so
  * nothing moves when the count arrives. */
-export function LocationBar({ current, place = true, area = false, count, onChange, testId }: { current: ExploreSpot | null; place?: boolean; area?: boolean; count: string | null; onChange: () => void; testId: string }) {
+export function LocationBar({ current, place = true, area = false, locating: finding = false, count, onChange, testId }: { current: ExploreSpot | null; place?: boolean; area?: boolean; locating?: boolean; count: string | null; onChange: () => void; testId: string }) {
   const t = useT();
   if (!place)
     return (
@@ -193,7 +172,7 @@ export function LocationBar({ current, place = true, area = false, count, onChan
   return (
     <button type="button" className="explore-location" data-testid={testId} onClick={onChange}>
       <Glyph20>{EXPLORE_ICONS.pin}</Glyph20>
-      <span className="explore-location-text">{area ? t("explore.location.mapArea") : current ? (current.label ?? t("explore.location.yourLocation")) : t("explore.location.title")}</span>
+      <span className="explore-location-text">{area ? t("explore.location.mapArea") : current ? (current.label ?? t("explore.location.yourLocation")) : finding ? t("explore.location.locating") : t("explore.location.title")}</span>
       {count && (
         <span className="explore-location-count" aria-live="polite" data-testid={`${testId}-count`}>
           {count}
@@ -204,17 +183,56 @@ export function LocationBar({ current, place = true, area = false, count, onChan
   );
 }
 
-/** Where to measure from: the device's location (asked of the OS on each tap, never at open), or a
- * city or ZIP code found in the directory's own addresses. Refused where the OS no longer asks, the
- * same button opens the app's settings instead (where the shell can), then asks again; with location
- * off for the whole phone, it opens the system's location switch (where the shell can). */
+/** Where to measure from: the device's location (asked on each tap, and automatically once when
+ * Nearby opens on iOS or Android without a place), or a city or ZIP code found in the directory's
+ * own addresses. Refused where the OS no longer asks, the same button opens the app's settings
+ * instead (where the shell can), then asks again; with location off for the whole phone, it opens
+ * the system's location switch (where the shell can). */
 export function PlaceSheet({ net, onPick, onClose }: { net: string; onPick?: () => void; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState("");
-  const [mode, setMode] = useState<"locate" | "locating" | "settings" | "turnOn">("locate");
+  const [initialPending] = useState(() => pendingExploreLocate());
+  const [mode, setMode] = useState<"locate" | "locating" | "settings" | "turnOn">(() => (initialPending ? "locating" : "locate"));
   const [problem, setProblem] = useState<string | null>(null);
+  const alive = useRef(true);
+  const textRef = useRef(text);
+  textRef.current = text;
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const places = usePlaces(net, text, true);
   const list = text.trim().length >= 2 ? (places.data ?? []) : [];
+
+  const applyResult = (found: Located, closeIfFound: boolean) => {
+    if (!alive.current) return;
+    if (found.kind === "found") {
+      onPickRef.current?.();
+      if (closeIfFound) onCloseRef.current();
+      else setMode("locate");
+      return;
+    }
+    if (found.kind === "denied" && device.info.capabilities.appSettings) return setMode("settings");
+    setMode(found.kind === "off" && device.info.capabilities.locationSettings ? "turnOn" : "locate");
+    // No this time: the next press asks again, nothing to say.
+    if (found.kind === "dismissed") return;
+    setProblem(t(found.kind === "denied" ? "explore.location.denied" : found.kind === "off" ? "explore.location.off" : "explore.location.unavailable"));
+  };
+
+  useEffect(() => {
+    alive.current = true;
+    let cancelled = false;
+    if (initialPending) {
+      void initialPending.then((found) => {
+        if (!cancelled) applyResult(found, textRef.current.trim().length === 0);
+      });
+    }
+    return () => {
+      cancelled = true;
+      alive.current = false;
+    };
+  }, [initialPending]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const press = async () => {
     if (mode === "settings") {
       setMode("locate");
@@ -229,24 +247,8 @@ export function PlaceSheet({ net, onPick, onClose }: { net: string; onPick?: () 
     }
     setMode("locating");
     setProblem(null);
-    const found = await device.locate();
-    if (found.kind === "found") {
-      const here = { at: found.at, label: null };
-      setExploreSpot(here);
-      onPick?.();
-      onClose();
-      // The OS's recent fix shows at once; a newer one replaces it unless another place was chosen.
-      if (found.recent)
-        void device.locate(true).then((newer) => {
-          if (newer.kind === "found" && spot === here) setExploreSpot({ at: newer.at, label: null });
-        });
-      return;
-    }
-    if (found.kind === "denied" && device.info.capabilities.appSettings) return setMode("settings");
-    setMode(found.kind === "off" && device.info.capabilities.locationSettings ? "turnOn" : "locate");
-    // No this time: the next press asks again, nothing to say.
-    if (found.kind === "dismissed") return;
-    setProblem(t(found.kind === "denied" ? "explore.location.denied" : found.kind === "off" ? "explore.location.off" : "explore.location.unavailable"));
+    const found = await locateExploreSpot();
+    applyResult(found, true);
   };
   return (
     <Sheet title={t("explore.location.title")} onClose={onClose} width="small" testId="explore-place-sheet">
