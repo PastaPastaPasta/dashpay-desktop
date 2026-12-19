@@ -298,7 +298,7 @@
   line-height: 1.15;
 }
 
-[data-layout="compact"] .pay-recipient-person > .contact-avatar {
+[data-layout="compact"] .pay-recipient-person:has(> .contact-row-username) > .contact-avatar {
   grid-row: 1 / span 2;
 }
 
