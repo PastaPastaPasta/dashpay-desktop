@@ -54,7 +54,9 @@ Android build choices:
   its candidates, and every later version installs over every earlier one. The version name is the full version
   (`1.0.0-rc.3`). A store build later must use the same scheme or a higher one, because Android refuses a lower
   version code.
-- **16 KB pages.** `zipalign -P 16` aligns the native library for Android 15+ devices with 16 KB pages.
+- **16 KB pages.** `dw-app/build.rs` links `libdw_app.so` with `-Wl,-z,max-page-size=16384` (NDK r27 still defaults to
+  4 KB), `zipalign -P 16` aligns the native libraries in the APK, and `android-apk-check.sh` verifies every 64-bit
+  `.so`'s ELF `PT_LOAD` segments.
 
 ## What is pinned
 
