@@ -6743,6 +6743,12 @@ select.verbatim,
   width: 100%;
 }
 
+.identity-names {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
 .identity-names li,
 .identity-name-actions {
   display: flex;
