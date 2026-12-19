@@ -105,6 +105,7 @@ pub struct SignItem {
 pub(crate) struct TransitionDescription {
     pub kind: String,
     pub summary: String,
+    pub summary_amount: Option<String>,
     pub warnings: Vec<SignWarning>,
     pub fields: Vec<SignField>,
     pub items: Vec<SignItem>,
@@ -125,19 +126,23 @@ fn field(label: impl Into<String>, value: impl Into<String>, mono: bool) -> Sign
     }
 }
 
-/// Formats credits as DASH (1 DASH = 100,000,000,000 credits = 1e11 credits)
-/// alongside the exact raw credit count so nothing is rounded away.
-fn format_credits(credits: u64) -> String {
+fn format_credits_dash(credits: u64) -> String {
     const CREDITS_PER_DASH: u64 = 100_000_000_000;
     let whole = credits / CREDITS_PER_DASH;
     let frac = credits % CREDITS_PER_DASH;
     if frac == 0 {
-        format!("{whole} DASH ({credits} credits)")
+        format!("{whole} DASH")
     } else {
         let frac_str = format!("{frac:011}");
         let trimmed = frac_str.trim_end_matches('0');
-        format!("{whole}.{trimmed} DASH ({credits} credits)")
+        format!("{whole}.{trimmed} DASH")
     }
+}
+
+/// Formats credits as DASH (1 DASH = 100,000,000,000 credits = 1e11 credits)
+/// alongside the exact raw credit count so nothing is rounded away.
+fn format_credits(credits: u64) -> String {
+    format!("{} ({credits} credits)", format_credits_dash(credits))
 }
 
 fn format_token_amount(amount: u64, token_name: Option<&str>, decimals: Option<u8>) -> String {
@@ -181,8 +186,17 @@ fn token_meta(
         .localizations()
         .get("en")
         .or_else(|| conv.localizations().values().next())
-        .map(|loc| loc.singular_form().to_owned());
+        .and_then(|loc| dw_uri::text::clean_untrusted_text(loc.singular_form()));
     (name, Some(decimals))
+}
+
+fn clean_doc_type(raw: &str) -> String {
+    dw_uri::text::strip_display_controls(raw, Some(dw_uri::text::MAX_UNTRUSTED_TEXT_CHARS))
+        .unwrap_or_else(|| "(invalid)".to_owned())
+}
+
+fn clean_public_note(raw: &str) -> Option<String> {
+    dw_uri::text::strip_display_controls(raw, Some(dw_uri::text::MAX_UNTRUSTED_TEXT_CHARS))
 }
 
 pub(crate) fn purpose_name(purpose: Purpose) -> &'static str {
@@ -223,7 +237,11 @@ fn format_bounds(bounds: Option<&ContractBounds>) -> String {
         Some(ContractBounds::SingleContractDocumentType {
             id,
             document_type_name,
-        }) => format!("Document type {document_type_name} in contract {}", b58(id)),
+        }) => format!(
+            "Document type {} in contract {}",
+            clean_doc_type(document_type_name),
+            b58(id)
+        ),
         Some(ContractBounds::ContractGroup { id }) => format!("Contract group {}", b58(id)),
     }
 }
@@ -321,12 +339,18 @@ fn is_identifier_type(t: &DocumentPropertyType) -> bool {
     }
 }
 
+fn strip_controls_unbounded(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| !dw_uri::text::is_display_format_control(c))
+        .collect()
+}
+
 /// One document property's value in plain words: text as written, ids
 /// (by the contract's schema) in base58, other bytes in hex. An array keeps
 /// its brackets and quotes its text, so `["a, b"]` never reads as `["a", "b"]`.
 pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
     match value {
-        Value::Text(text) => text.clone(),
+        Value::Text(text) => strip_controls_unbounded(text),
         Value::Identifier(bytes) | Value::Bytes32(bytes) if as_id => b58(&Identifier::new(*bytes)),
         Value::Bytes(bytes) if as_id && bytes.len() == 32 => {
             Identifier::from_bytes(bytes).map_or_else(|_| hex::encode(bytes), |id| b58(&id))
@@ -339,13 +363,18 @@ pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
             let shown: Vec<String> = items
                 .iter()
                 .map(|item| match item {
-                    Value::Text(text) => serde_json::to_string(text).unwrap_or_default(),
+                    Value::Text(text) => {
+                        serde_json::to_string(&strip_controls_unbounded(text)).unwrap_or_default()
+                    }
                     other => document_value_text(other, as_id),
                 })
                 .collect();
             format!("[{}]", shown.join(", "))
         }
-        other => serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}")),
+        other => {
+            let raw = serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}"));
+            strip_controls_unbounded(&raw)
+        }
     }
 }
 
@@ -367,7 +396,11 @@ fn document_data_fields(
                 .get(name)
                 .is_some_and(|p| is_identifier_type(&p.property_type));
             let mono = !matches!(value, Value::Text(_));
-            field(name, document_value_text(value, as_id), mono)
+            field(
+                clean_doc_type(name),
+                document_value_text(value, as_id),
+                mono,
+            )
         })
         .collect()
 }
@@ -416,7 +449,7 @@ pub(crate) fn describe_transition(
         warnings.push(SignWarning::FeeIncrease);
     }
 
-    let (kind, summary) = match st {
+    let (kind, summary, summary_amount) = match st {
         StateTransition::IdentityCreditTransfer(t) => {
             warnings.push(SignWarning::MovesFunds);
             let recipient = b58(&t.recipient_id());
@@ -427,6 +460,7 @@ pub(crate) fn describe_transition(
             (
                 "identity_credit_transfer".to_owned(),
                 format!("Transfer {amount} to identity {recipient}"),
+                Some(format_credits_dash(t.amount())),
             )
         }
         StateTransition::IdentityCreditWithdrawal(t) => {
@@ -448,6 +482,7 @@ pub(crate) fn describe_transition(
             (
                 "identity_credit_withdrawal".to_owned(),
                 format!("Withdraw {amount} to {dest}"),
+                Some(format_credits_dash(t.amount())),
             )
         }
         StateTransition::IdentityCreditTransferToAddresses(t) => {
@@ -479,6 +514,7 @@ pub(crate) fn describe_transition(
                     "Transfer {total_fmt} to {} Platform address(es)",
                     t.recipient_addresses().len()
                 ),
+                Some(format_credits_dash(total)),
             )
         }
         StateTransition::IdentityUpdate(t) => {
@@ -510,6 +546,7 @@ pub(crate) fn describe_transition(
                     t.public_keys_to_add().len(),
                     t.public_key_ids_to_disable().len()
                 ),
+                None,
             )
         }
         StateTransition::IdentityKeyLimitsUpdate(t) => {
@@ -535,6 +572,7 @@ pub(crate) fn describe_transition(
             (
                 "identity_key_limits_update".to_owned(),
                 format!("Update limits for key #{}", t.key_id()),
+                None,
             )
         }
         StateTransition::DataContractCreate(t) => {
@@ -550,6 +588,7 @@ pub(crate) fn describe_transition(
             (
                 "data_contract_create".to_owned(),
                 format!("Create data contract {contract_id}"),
+                None,
             )
         }
         StateTransition::DataContractUpdate(t) => {
@@ -569,17 +608,19 @@ pub(crate) fn describe_transition(
                     "Update data contract {contract_id} to version {}",
                     contract.version()
                 ),
+                None,
             )
         }
         StateTransition::Batch(batch) => {
             let count = batch.transitions_len();
+            let mut single_summary_amount: Option<String> = None;
             fields.push(field("Actions in batch", count.to_string(), false));
             for (idx, member) in batch.transitions_iter().enumerate() {
                 match member {
                     BatchedTransitionRef::Document(doc) => {
                         let base = doc.base();
                         let contract_id = b58(&base.data_contract_id());
-                        let doc_type = base.document_type_name().to_owned();
+                        let doc_type = clean_doc_type(base.document_type_name());
                         let doc_id = b58(&base.id());
                         let mut mfields = vec![
                             field("Contract ID", contract_id, true),
@@ -611,8 +652,15 @@ pub(crate) fn describe_transition(
                                 {
                                     warnings.push(SignWarning::MovesFunds);
                                     let deposit = format_credits(*credits);
+                                    if count == 1 {
+                                        single_summary_amount = Some(format_credits_dash(*credits));
+                                    }
                                     mfields.push(field("Contest deposit", &deposit, false));
-                                    mfields.push(field("Contested index", index_name, true));
+                                    mfields.push(field(
+                                        "Contested index",
+                                        clean_doc_type(index_name),
+                                        true,
+                                    ));
                                     item_warning = Some(format!(
                                         "Pays a {deposit} contest deposit from this identity's credits. It is not refunded."
                                     ));
@@ -692,7 +740,9 @@ pub(crate) fn describe_transition(
                                 let recip = b58(&tr.recipient_id());
                                 mfields.push(field("Amount", &amt, false));
                                 mfields.push(field("Recipient identity", &recip, true));
-                                if let Some(note) = tr.public_note() {
+                                if let Some(note) =
+                                    tr.public_note().and_then(|n| clean_public_note(n))
+                                {
                                     mfields.push(field("Public note", note, false));
                                 }
                                 if tr.shared_encrypted_note().is_some()
@@ -711,6 +761,10 @@ pub(crate) fn describe_transition(
                                     decimals,
                                 );
                                 let price = format_credits(dp.total_agreed_price());
+                                if count == 1 {
+                                    single_summary_amount =
+                                        Some(format_credits_dash(dp.total_agreed_price()));
+                                }
                                 mfields.push(field("Token amount", &amt, false));
                                 mfields.push(field("Total agreed price", &price, false));
                                 format!("Buy {amt} for {price}")
@@ -722,7 +776,9 @@ pub(crate) fn describe_transition(
                                 if let Some(recip) = m.issued_to_identity_id() {
                                     mfields.push(field("Recipient identity", b58(&recip), true));
                                 }
-                                if let Some(note) = m.public_note() {
+                                if let Some(note) =
+                                    m.public_note().and_then(|n| clean_public_note(n))
+                                {
                                     mfields.push(field("Public note", note, false));
                                 }
                                 format!("Mint {amt}")
@@ -735,7 +791,9 @@ pub(crate) fn describe_transition(
                                     decimals,
                                 );
                                 mfields.push(field("Amount", &amt, false));
-                                if let Some(note) = b.public_note() {
+                                if let Some(note) =
+                                    b.public_note().and_then(|n| clean_public_note(n))
+                                {
                                     mfields.push(field("Public note", note, false));
                                 }
                                 format!("Burn {amt}")
@@ -766,6 +824,11 @@ pub(crate) fn describe_transition(
                 } else {
                     format!("Batch of {count} Platform actions")
                 },
+                if count == 1 {
+                    single_summary_amount
+                } else {
+                    None
+                },
             )
         }
         StateTransition::ContractUserModeration(t) => {
@@ -783,6 +846,7 @@ pub(crate) fn describe_transition(
             (
                 "contract_user_moderation".to_owned(),
                 format!("Moderate user on contract {contract_id}"),
+                None,
             )
         }
         StateTransition::ContractFeeClaim(t) => {
@@ -797,6 +861,7 @@ pub(crate) fn describe_transition(
             (
                 "contract_fee_claim".to_owned(),
                 format!("Claim contract fees from {contract_id}"),
+                None,
             )
         }
         StateTransition::MasternodeVote(t) => {
@@ -808,6 +873,7 @@ pub(crate) fn describe_transition(
             (
                 "masternode_vote".to_owned(),
                 format!("Cast masternode vote for {pro_tx}"),
+                None,
             )
         }
         StateTransition::ShieldFromIdentity(t) => {
@@ -829,11 +895,12 @@ pub(crate) fn describe_transition(
             (
                 "shield_from_identity".to_owned(),
                 format!("Shield {amt} from identity"),
+                Some(format_credits_dash(t.amount())),
             )
         }
         other => {
             description_complete = false;
-            (other.name(), other.name())
+            (other.name(), other.name(), None)
         }
     };
 
@@ -850,6 +917,7 @@ pub(crate) fn describe_transition(
     TransitionDescription {
         kind,
         summary,
+        summary_amount,
         warnings,
         fields,
         items,

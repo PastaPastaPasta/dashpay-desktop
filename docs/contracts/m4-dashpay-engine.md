@@ -1185,7 +1185,7 @@ Signs and broadcasts a caller-built unsigned identity-signed `StateTransition` d
 
 | Call | Kind | Semantics | Errors |
 |---|---|---|---|
-| `app_sign_sheet(link)` | async | `SignSheet{identity_id, identity, username, transition_hash_bytes, transition_hash, signing_key, app_id, app_owner, expires_at_secs, block_time_ms, kind, summary, warnings, fields, items, raw_fields_json, description_complete, user_fee_increase}`: decodes the unsigned identity-signed transition, locates its owner identity in the active wallet (or names another holding wallet via `sign.wrong_wallet`), selects the lowest-privilege eligible unbound/unlimited ECDSA key matching Platform's requirements, and produces plain-language fields, warnings (`MasterKey`, `FeeIncrease`, `MovesFunds`, `PartialDescription`), and full decoded JSON. | `SignError` |
+| `app_sign_sheet(link)` | async | `SignSheet{identity_id, identity, username, transition_hash_bytes, transition_hash, signing_key, app_id, app_owner, expires_at_secs, block_time_ms, kind, summary, summary_amount, warnings, fields, items, raw_fields_json, description_complete, user_fee_increase}`: decodes the unsigned identity-signed transition, locates its owner identity in the active wallet (or names another holding wallet via `sign.wrong_wallet`), selects the lowest-privilege eligible unbound/unlimited ECDSA key matching Platform's requirements, and produces plain-language fields, warnings (`MasterKey`, `FeeIncrease`, `MovesFunds`, `PartialDescription`), and full decoded JSON. | `SignError` |
 | `app_sign_approve(link, grant)` | async | Re-verifies network, `exp`, identity ownership, protocol version, and the `AppSign` grant's `(identity, transition_hash, key_id)` binding against the selected signing key, redeems the grant only while holding that exact key, signs the transition as given, broadcasts it with proof confirmation, and parks the signed bytes on transient broadcast failure or insufficient credits. | `SignError` |
 | `app_sign_retry_broadcast(link)` | async | Re-broadcasts the identical parked signed bytes under the identity write lock without re-checking `exp` or re-signing; when a prior broadcast had an ambiguous outcome and Platform now refuses the retry with stale/rejected, probes Platform for a proof of the signed transition and returns `Ok(SignDone)` if confirmed or `sign.outcome_unknown` (never `sign.stale` or `sign.rejected`) otherwise. | `SignError` |
 
@@ -1398,6 +1398,7 @@ pub struct SignSheet {
     pub block_time_ms: u64,
     pub kind: String,
     pub summary: String,
+    pub summary_amount: Option<String>,
     pub warnings: Vec<SignWarning>,
     pub fields: Vec<SignField>,
     pub items: Vec<SignItem>,
