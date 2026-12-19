@@ -75,6 +75,9 @@ export function useSheetDrag(
     let last = { y: 0, t: 0 };
     let velocity = 0;
     let draggingTimer: ReturnType<typeof setTimeout> | null = null;
+    let dismissTimer: ReturnType<typeof setTimeout> | null = null;
+    let settleFrame1: number | null = null;
+    let settleFrame2: number | null = null;
     const clearDraggingTimer = () => {
       if (draggingTimer !== null) {
         clearTimeout(draggingTimer);
@@ -87,6 +90,20 @@ export function useSheetDrag(
         sheet.removeAttribute("data-sheet-dragging");
         draggingTimer = null;
       }, BACK_MS);
+    };
+    const clearDismissTimer = () => {
+      if (dismissTimer !== null) {
+        clearTimeout(dismissTimer);
+        dismissTimer = null;
+      }
+      if (settleFrame1 !== null) {
+        cancelAnimationFrame(settleFrame1);
+        settleFrame1 = null;
+      }
+      if (settleFrame2 !== null) {
+        cancelAnimationFrame(settleFrame2);
+        settleFrame2 = null;
+      }
     };
 
     const place = (y: number, ms = 0, ease = EASE_OUT) => {
@@ -109,10 +126,12 @@ export function useSheetDrag(
     const dragHeight = () => scrollRoot instanceof HTMLElement ? Math.min(sheet.offsetHeight, scrollRoot.clientHeight) : sheet.offsetHeight;
 
     const onStart = (e: TouchEvent) => {
-      clearDraggingTimer();
       if (e.touches.length !== 1) {
         // A second finger ends the drag where it is: the sheet goes back.
-        if (dragging) place(0, BACK_MS);
+        if (dragging) {
+          place(0, BACK_MS);
+          if (options.transformChildren) scheduleDraggingClear();
+        }
         dragging = false;
         offset = 0;
         return void (start = null);
@@ -140,6 +159,7 @@ export function useSheetDrag(
         // Sideways is the content's; from the body only a downward pull is the sheet's.
         if (Math.abs(dx) > Math.abs(dy) || (!start.header && dy < 0)) return void (start = null);
         dragging = true;
+        clearDraggingTimer();
         sheet.style.animation = "none";
         if (options.transformChildren) sheet.setAttribute("data-sheet-dragging", "true");
       }
@@ -161,17 +181,23 @@ export function useSheetDrag(
       const height = dragHeight();
       if (canClose.current && dismissed(offset, velocity, height)) {
         place(height, OUT_MS, "ease-in");
-        setTimeout(() => {
+        clearDismissTimer();
+        dismissTimer = setTimeout(() => {
+          dismissTimer = null;
           close.current();
           // A sheet may refuse (a busy step, a question first): still there a frame later, it comes back.
-          requestAnimationFrame(() => requestAnimationFrame(() => {
-            if (sheet.isConnected) {
-              place(0, BACK_MS);
-              scheduleDraggingClear();
-            } else {
-              sheet.removeAttribute("data-sheet-dragging");
-            }
-          }));
+          settleFrame1 = requestAnimationFrame(() => {
+            settleFrame1 = null;
+            settleFrame2 = requestAnimationFrame(() => {
+              settleFrame2 = null;
+              if (sheet.isConnected) {
+                place(0, BACK_MS);
+                scheduleDraggingClear();
+              } else {
+                sheet.removeAttribute("data-sheet-dragging");
+              }
+            });
+          });
         }, OUT_MS);
       } else {
         place(0, BACK_MS);
@@ -193,6 +219,7 @@ export function useSheetDrag(
       sheet.style.removeProperty("--sheet-drag-transition");
       sheet.removeAttribute("data-sheet-dragging");
       clearDraggingTimer();
+      clearDismissTimer();
     };
   }, [panel, enabled, options.backdrop, options.scrollRootSelector, options.transformChildren]);
 }

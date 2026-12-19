@@ -425,8 +425,35 @@
   position: static;
 }
 
-/* The purchase pane contains a compact fixed quote bar. Move the pane's content around that bar
-   during a sheet drag so the bar stays pinned to the viewport. */
+/* The purchase pane contains a compact fixed quote bar. Move the pane's content and card surface
+   around that bar during a sheet drag so the bar stays pinned to the viewport. */
+[data-layout="compact"] .page-explore .gift-detail-pane--drag-children {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-explore .gift-detail-pane--drag-children::before {
+  position: absolute;
+  z-index: var(--z-raised);
+  inset: 0;
+  content: "";
+  border: 0;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+  pointer-events: none;
+  transform: translateY(var(--sheet-drag-offset, 0px));
+  transition: var(--sheet-drag-transition, none);
+}
+
+[data-layout="compact"] .page-explore .gift-detail-pane--drag-children > * {
+  position: relative;
+  z-index: var(--z-sticky);
+}
+
 [data-layout="compact"] .page-explore .gift-detail-pane--drag-children[data-sheet-dragging] > :not(form),
 [data-layout="compact"] .page-explore .gift-detail-pane--drag-children[data-sheet-dragging] > form > :not(.action-bar-inline) {
   transform: translateY(var(--sheet-drag-offset, 0px));

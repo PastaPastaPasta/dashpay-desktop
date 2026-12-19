@@ -230,19 +230,23 @@ test("the purchase quote bar stays pinned while the pane follows a drag", async 
       const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
       const start = at(y);
       target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [start], targetTouches: [start], changedTouches: [start] }));
-      await new Promise((resolve) => setTimeout(resolve, 16));
-      const moved = at(y + 80);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const moved = at(y + 40);
       const move = new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [moved], targetTouches: [moved], changedTouches: [moved] });
       target.dispatchEvent(move);
       const quoteY = document.querySelector<HTMLElement>('[data-testid="gift-quote-submit"]')?.getBoundingClientRect().y ?? 0;
       const contentTransform = getComputedStyle(document.querySelector<HTMLElement>(".gift-detail-head")!).transform;
+      const cardTransform = getComputedStyle(target, "::before").transform;
       target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [moved] }));
-      return { contentTransform, quoteY, prevented: move.defaultPrevented };
+      return { cardTransform, contentTransform, quoteY, prevented: move.defaultPrevented };
     },
     { x: box.x + box.width / 2, y: box.y + 24 },
   );
   expect(Math.abs(dragState.quoteY - initialQuoteBox.y)).toBeLessThan(2);
+  expect(dragState.cardTransform).not.toBe("none");
   expect(dragState.contentTransform).not.toBe("none");
   expect(dragState.prevented).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(pane).not.toHaveAttribute("data-sheet-dragging");
   await expect(pane).toHaveCount(1);
 });
