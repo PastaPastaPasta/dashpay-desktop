@@ -35,11 +35,12 @@ import { GrantSheet } from "../tools/common";
 import { ContactGroups, NetworkResults } from "./ContactList";
 import { AddContact } from "./AddContact";
 import { ContactPane } from "./ContactPane";
+import { MyCard } from "./MyCard";
 import { dropDetailFocusUnless, useActionToast, useRefocus } from "./afterAction";
 import { RequestButtons } from "./RequestButtons";
 import { ContactActionTopUp } from "./RequestButton";
 import { useDisplay } from "../../format/display";
-import { CompactOnly } from "../../components/adaptive";
+import { CompactOnly, RegularOnly } from "../../components/adaptive";
 import { SelectMenu } from "../../components/SelectMenu";
 import { currentPage } from "../../app/currentPage";
 
@@ -385,6 +386,11 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
       </div>
       <div className={solo ? "contacts-split is-solo" : "contacts-split"} data-testid="contacts-split">
         <div className="contacts-list" data-testid="contacts-list">
+          {shownText.current === "" && (
+            <RegularOnly>
+              <MyCard walletId={walletId} identity={identity} />
+            </RegularOnly>
+          )}
           {body}
           {/* Others on DashPay shows while it searches, fails or finds someone; it says nothing of finding no one. */}
           {found !== "off" && !nobody && !(found === "done" && hits.count === 0) && (
