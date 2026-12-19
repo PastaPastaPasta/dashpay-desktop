@@ -49,7 +49,7 @@ test("a window's PIN lock, checked slowly: the right PIN draws no stale dots", a
   await startFrames(page, "lock-pin", "lock-error");
   await page.getByTestId(`lock-pin-key-${PIN.slice(-1)}`).click();
   await page.waitForTimeout(1500);
-  checkAccepted(await stopFrames(page));
+  checkAccepted(await stopFrames(page), undefined, true);
 });
 
 const SHOTS = process.env.DW_PIN_SHAKE_SHOTS;

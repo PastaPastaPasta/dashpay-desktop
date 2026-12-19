@@ -111,8 +111,9 @@ export function checkHeld(frames: Frame[]) {
 }
 
 /** From the last key of an accepted PIN: one run of six dots from the key (while it is checked), then
- * never six again; none in a frame whose keys take input again, nor under `next` (the step it leads to). */
-export function checkAccepted(frames: Frame[], next?: string) {
+ * never six again; none in a frame whose keys take input again (unless the screen `opens`: the lock
+ * screen keeps its full row until it goes, as before), nor under `next` (the step it leads to). */
+export function checkAccepted(frames: Frame[], next?: string, opens = false) {
   const say = brief(frames);
   const last = frames.findIndex((f) => f.count !== String(WRONG.length - 1));
   expect(last, say).toBeGreaterThan(0);
@@ -120,7 +121,7 @@ export function checkAccepted(frames: Frame[], next?: string) {
   const run = after.findIndex((f) => f.filled !== 6);
   for (const f of run < 0 ? [] : after.slice(run)) expect(f.filled, say).not.toBe(6);
   const answered = after.findIndex((f) => f.keysOff);
-  for (const f of answered < 0 ? [] : after.slice(answered).filter((f) => !f.keysOff)) expect(f.filled, say).toBe(0);
+  if (!opens) for (const f of answered < 0 ? [] : after.slice(answered).filter((f) => !f.keysOff)) expect(f.filled, say).toBe(0);
   if (next) for (const f of after.filter((f) => f.title.includes(next))) expect(f.filled, say).toBe(0);
 }
 

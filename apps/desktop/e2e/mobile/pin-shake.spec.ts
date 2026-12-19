@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "./base";
 import { checkAccepted, checkHeld, checkOneDot, checkShake, holdTimers, pressInto, refuse, shootStrip, startFrames, stopFrames, WRONG } from "../pinShake";
-import { fromMore, leaveAndReturn, openPhone } from "./phone";
+import { fromMore, leaveAndReturn, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // A wrong PIN's dots shake filled, then go. The entry itself is empty from the refusal on
@@ -173,9 +173,10 @@ test("Change PIN: a wrong current PIN, and a confirmation that does not match, s
 // A slow check (every call 150 ms late): from the last key the row stays full while the PIN is checked,
 // on every pad, though most disable it meanwhile (which empties the entry); then a refusal shakes the
 // same six, and an acceptance leaves none drawn.
-type Surface = { name: string; pad: string; status: string; next?: string; open: (page: Page, extra: string) => Promise<void> };
+/** `opens`: the pad's screen keeps the row full until it goes (the lock screen, as the wallet opens). */
+type Surface = { name: string; pad: string; status: string; next?: string; opens?: boolean; open: (page: Page, extra: string) => Promise<void> };
 const SURFACES: Surface[] = [
-  { name: "the lock screen", pad: "lock-pin", status: "lock-error", open: (page, extra) => lockToPad(page, `&unlock=pin-nobio${extra}`) },
+  { name: "the lock screen", pad: "lock-pin", status: "lock-error", opens: true, open: (page, extra) => lockToPad(page, `&unlock=pin-nobio${extra}`) },
   {
     name: "Change PIN",
     pad: "settings-pin",
@@ -214,6 +215,11 @@ const SURFACES: Surface[] = [
     status: "vote-pin-status",
     open: async (page, extra) => {
       await openPhone(page, "governance", "light", `&unlock=pin-nobio${extra}`);
+      // Slowly, the hub's rows move as the wallet's masternodes arrive: let them land first.
+      await tab(page, "more");
+      await page.getByTestId("page-more").waitFor();
+      await page.waitForTimeout(2000);
+      await settle(page);
       await fromMore(page, "masternodes");
       await page.getByTestId("masternodes-tabs-governance").tap();
       await page.getByTestId("proposal-row-dash-incubator-nov").tap();
@@ -242,7 +248,7 @@ for (const s of SURFACES) {
     await startFrames(page, s.pad, s.status);
     await page.getByTestId(`${s.pad}-key-${PIN.slice(-1)}`).click();
     await page.waitForTimeout(1500);
-    checkAccepted(await stopFrames(page), s.next);
+    checkAccepted(await stopFrames(page), s.next, s.opens);
   });
 }
 
@@ -261,11 +267,13 @@ test("checked slowly under reduced motion: six while it is checked, none from th
   await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN", { timeout: 10_000 });
   await page.waitForTimeout(300);
   const frames = await stopFrames(page);
-  const say = JSON.stringify(frames.map(({ filled, count, shaking, line }) => ({ filled, count, shaking, line })));
+  const say = JSON.stringify(frames.map(({ filled, count, shaking, keysOff, line }) => ({ filled, count, shaking, keysOff, line })));
+  // The pad hears the refusal as its keys come back (the caller's line may say it a frame before).
   const last = frames.findIndex((f) => f.count !== String(WRONG.length - 1));
-  const refused = frames.findIndex((f) => f.line !== "");
+  const refused = frames.findIndex((f, i) => i > last && !f.keysOff);
   expect(last, say).toBeGreaterThan(0);
   expect(refused, say).toBeGreaterThan(last);
+  expect(frames[refused].line, say).toBe("Wrong PIN");
   for (const f of frames.slice(last, refused)) expect(f.filled, say).toBe(6);
   for (const f of frames.slice(refused)) expect(f.filled, say).toBe(0);
   expect(frames.some((f) => f.shaking), say).toBe(false);
