@@ -18,7 +18,7 @@ const UNITS = [
 const SIZES = [[360, 740, "1"], [360, 740, "1.3"], [390, 844, "1"], [390, 844, "1.3"]] as const;
 
 async function setUnit(page: Page, unit: string) {
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId(`settings-unit-${unit}`).tap();
   await page.getByTestId("tab-home").tap();

@@ -67,7 +67,7 @@ test("Local currency: its row says the currency shown, or Off, and opens a page 
   await expect(value).toHaveText("Off");
 });
 
-test("General holds how amounts look and the language, and nothing of Local currency", async ({ page }) => {
+test("General holds the look and the language, and nothing of Local currency or of how amounts look", async ({ page }) => {
   await openPhone(page, "funded");
   await fromMore(page, "settings-general");
   await expect(title(page)).toHaveText("General");
@@ -75,7 +75,8 @@ test("General holds how amounts look and the language, and nothing of Local curr
   const main = page.getByTestId("page-settings");
   const cards = await main.locator(".settings-card").evaluateAll((cs) => cs.filter((c) => c.getClientRects().length > 0 || [...c.children].some((k) => k.getClientRects().length > 0)).map((c) => (c as HTMLElement).dataset.testid));
   expect(cards).toEqual(["settings-display"]);
-  for (const id of ["settings-theme-row", "settings-unit-row", "settings-language-row"]) await expect(page.getByTestId(id)).toBeVisible();
+  for (const id of ["settings-theme-row", "settings-language-row"]) await expect(page.getByTestId(id)).toBeVisible();
+  for (const id of ["settings-unit-row", "settings-decimals-row"]) await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(page.getByTestId("settings-currency")).toHaveCount(0);
   // No heading or empty room left after the card: the page ends with it.
   const gap = await main.evaluate((m) => {

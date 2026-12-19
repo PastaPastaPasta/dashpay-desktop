@@ -778,7 +778,7 @@ for (const [unit, name, typed, said] of [
   for (const textScale of ["1", "1.3"])
     test(`B2-09: in ${name} Mix's amount writes its unit, never the Dash glyph; the line states the figure typed in it; the row keeps its box (text size ${textScale})`, async ({ page }) => {
       await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
-      await fromMore(page, "settings-general");
+      await fromMore(page, "settings-advanced");
       await page.getByTestId("settings-unit-row").tap();
       await page.getByTestId(`settings-unit-${unit}`).tap();
       await page.getByTestId("compact-back").tap();

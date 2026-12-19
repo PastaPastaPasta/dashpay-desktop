@@ -43,9 +43,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
   const t = useT();
   const launch = useLaunch();
   const { prefs, save, problem } = useSavePrefs();
-  // Decimal places count in the chosen unit, at most its own decimals; a unit with one choice or
-  // none (μDASH, duffs) has no row.
-  const places = DECIMAL_PLACES.filter((n) => n <= unitDecimals(UNIT_OF[prefs.unit]));
   const id = useId();
   return (
     <>
@@ -85,66 +82,10 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             <Hint>{t(launch.theme === "dark" ? "settings.general.themeForced.dark" : "settings.general.themeForced.light")}</Hint>
           </RegularOnly>
         )}
-        <ChoiceOnPhone
-          title={t("settings.general.unit")}
-          choices={UNIT_CHOICES.map((u) => ({ value: u.unit, label: u.label, testId: `settings-unit-${u.unit}` }))}
-          current={prefs.unit}
-          onPick={(unit) => void save({ unit })}
-          icon="coins"
-          testId="settings-unit-row"
-        >
-        <div className="settings-row">
-          <span className="settings-row-title" id={`${id}-unit`}>
-            {t("settings.general.unit")}
-          </span>
-          <div className="segmented" role="group" aria-labelledby={`${id}-unit`}>
-            {UNIT_CHOICES.map((u) => (
-              <button
-                key={u.unit}
-                type="button"
-                className="segment"
-                data-testid={`settings-unit-${u.unit}`}
-                aria-pressed={prefs.unit === u.unit}
-                onClick={() => void save({ unit: u.unit })}
-              >
-                {u.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        </ChoiceOnPhone>
-        {places.length > 1 && (
-          <ChoiceOnPhone
-            title={t("settings.general.decimals")}
-            choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
-            current={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1])}
-            onPick={(decimalDigits) => void save({ decimalDigits })}
-            icon="decimals"
-            tone="gray"
-            testId="settings-decimals-row"
-          >
-            <div className="settings-row">
-              <span className="settings-row-title" id={`${id}-decimals`}>
-                {t("settings.general.decimals")}
-              </span>
-              <div className="segmented" role="group" aria-labelledby={`${id}-decimals`}>
-                {places.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className="segment"
-                    data-testid={`settings-decimals-${n}`}
-                    aria-pressed={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1]) === n}
-                    onClick={() => void save({ decimalDigits: n })}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </ChoiceOnPhone>
-        )}
-        {/* A phone's General keeps how amounts look; the rest is in Settings ▸ Advanced. */}
+        <RegularOnly>
+          <AmountRows prefs={prefs} save={save} />
+        </RegularOnly>
+        {/* A phone's General keeps the look and the language; the rest is in Settings ▸ Advanced. */}
         <RegularOnly>
           <SubtractFeeRow prefs={prefs} save={save} />
         </RegularOnly>
@@ -158,6 +99,79 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
         <LocalCurrencyCard />
         <GeneralMore network={network} prefs={prefs} save={save} problem={problem} />
       </RegularOnly>
+    </>
+  );
+}
+
+/** How amounts look, their unit and decimal places: General's in a window; on a phone, the first card
+ * of Settings ▸ Advanced ("Amounts"), kept out of the phone's General. The same settings either way. */
+function AmountRows({ prefs, save }: { prefs: UiSettings; save: (patch: Partial<UiSettings>) => Promise<boolean> }) {
+  const t = useT();
+  // Decimal places count in the chosen unit, at most its own decimals; a unit with one choice or
+  // none (μDASH, duffs) has no row.
+  const places = DECIMAL_PLACES.filter((n) => n <= unitDecimals(UNIT_OF[prefs.unit]));
+  const id = useId();
+  return (
+    <>
+      <ChoiceOnPhone
+        title={t("settings.general.unit")}
+        choices={UNIT_CHOICES.map((u) => ({ value: u.unit, label: u.label, testId: `settings-unit-${u.unit}` }))}
+        current={prefs.unit}
+        onPick={(unit) => void save({ unit })}
+        icon="coins"
+        testId="settings-unit-row"
+      >
+      <div className="settings-row">
+        <span className="settings-row-title" id={`${id}-unit`}>
+          {t("settings.general.unit")}
+        </span>
+        <div className="segmented" role="group" aria-labelledby={`${id}-unit`}>
+          {UNIT_CHOICES.map((u) => (
+            <button
+              key={u.unit}
+              type="button"
+              className="segment"
+              data-testid={`settings-unit-${u.unit}`}
+              aria-pressed={prefs.unit === u.unit}
+              onClick={() => void save({ unit: u.unit })}
+            >
+              {u.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      </ChoiceOnPhone>
+      {places.length > 1 && (
+        <ChoiceOnPhone
+          title={t("settings.general.decimals")}
+          choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
+          current={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1])}
+          onPick={(decimalDigits) => void save({ decimalDigits })}
+          icon="decimals"
+          tone="gray"
+          testId="settings-decimals-row"
+        >
+          <div className="settings-row">
+            <span className="settings-row-title" id={`${id}-decimals`}>
+              {t("settings.general.decimals")}
+            </span>
+            <div className="segmented" role="group" aria-labelledby={`${id}-decimals`}>
+              {places.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className="segment"
+                  data-testid={`settings-decimals-${n}`}
+                  aria-pressed={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1]) === n}
+                  onClick={() => void save({ decimalDigits: n })}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        </ChoiceOnPhone>
+      )}
     </>
   );
 }
@@ -177,12 +191,16 @@ function SubtractFeeRow({ prefs, save }: { prefs: UiSettings; save: (patch: Part
   );
 }
 
-/** A phone's Settings ▸ Advanced: General's wallet behaviour, gift-card sellers, network and reset,
- * kept out of the phone's General. */
+/** A phone's Settings ▸ Advanced: how amounts look, General's wallet behaviour, gift-card sellers,
+ * network and reset, kept out of the phone's General. */
 export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
+  const t = useT();
   const { prefs, save, problem } = useSavePrefs();
   return (
     <>
+      <SettingsCard title={t("settings.general.amounts")} testId="settings-amounts">
+        <AmountRows prefs={prefs} save={save} />
+      </SettingsCard>
       <WalletCard>
         <Problem text={problem} testId="settings-not-saved" />
         <SubtractFeeRow prefs={prefs} save={save} />

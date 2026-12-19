@@ -27,6 +27,8 @@ export const settings = {
     },
     unit: "Unit",
     decimals: "Decimal places",
+    /** A phone's Settings ▸ Advanced card that holds Unit and Decimal places. */
+    amounts: "Amounts",
     subtractFee: "Subtract fee from amount",
     language: "Language",
     languageSystem: "System default ({language})",

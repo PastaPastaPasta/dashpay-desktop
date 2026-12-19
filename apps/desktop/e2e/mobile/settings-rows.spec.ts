@@ -97,12 +97,12 @@ test("the gift-card country opens over the cards: nothing moves, and a pick chan
   await expect(country).toContainText("Germany");
 });
 
-test("General keeps how amounts look; Local currency is its own page; the wallet's behaviour, gift cards and the network are in Advanced", async ({ page }) => {
+test("General keeps the look and the language; Local currency is its own page; how amounts look, the wallet's behaviour, gift cards and the network are in Advanced", async ({ page }) => {
   await openPhone(page, "fiat");
   await fromMore(page, "settings-general");
   const general = page.getByTestId("page-settings");
-  for (const id of ["settings-theme-row", "settings-unit-row", "settings-decimals-row", "settings-language-row"]) await expect(page.getByTestId(id)).toHaveCount(1);
-  for (const id of ["settings-currency-on", "settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
+  for (const id of ["settings-theme-row", "settings-language-row"]) await expect(page.getByTestId(id)).toHaveCount(1);
+  for (const id of ["settings-unit-row", "settings-decimals-row", "settings-currency-on", "settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
     await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(general).not.toContainText("Update now");
   await expect(page.getByTestId("settings-currency-status")).toHaveCount(0);
@@ -111,7 +111,7 @@ test("General keeps how amounts look; Local currency is its own page; the wallet
   await expect(page.getByTestId("settings-currency-on")).toHaveCount(1);
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-advanced");
-  for (const id of ["settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
+  for (const id of ["settings-unit-row", "settings-decimals-row", "settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
     await expect(page.getByTestId(id)).toHaveCount(1);
   const advanced = page.getByTestId("page-settings");
   await expect(advanced).not.toContainText("experimental");

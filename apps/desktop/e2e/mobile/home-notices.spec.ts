@@ -113,7 +113,7 @@ for (const textScale of [1, 1.3])
 
 test("A2-02: with the unit set to mDASH, a transfer's line names mDASH to a screen reader", async ({ page }) => {
   await home(page, "home-pending-failed");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId("settings-unit-milliDash").tap();
   await tab(page, "home");
@@ -177,7 +177,7 @@ test("A2-02: in a wrapped title at 360 wide and text scale 1.3, an amount, short
   expect(await row.locator(".home-join-title").evaluate((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().height > Number.parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
   expect(await amountWhole(row)).toMatchObject({ lines: 1, wrap: "nowrap" });
   // The longest figure a unit gives: in duffs.
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId("settings-unit-duffs").tap();
   await tab(page, "home");
