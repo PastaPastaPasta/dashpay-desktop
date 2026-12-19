@@ -61,7 +61,9 @@ for (const textScale of ["1", "1.3"])
     await page.getByTestId("tx-filter-open").tap();
     const sheet = page.getByTestId("tx-filter-sheet");
     await sheet.waitFor();
+    await page.getByTestId("tx-filter-more").tap();
     await settle(page);
+    await sheet.locator(":scope > .sheet-body").evaluate((b) => b.scrollTop > 0 && new Promise((done) => (b.addEventListener("scroll", () => requestAnimationFrame(done), { once: true }), b.scrollTo(0, 0))));
     const start = await footerState(sheet);
     expect(start.length, "the filters pin their footer").toBe(1);
     const [f] = start;
@@ -365,6 +367,8 @@ test("B-91: a question sheet's Cancel is its ×; the × is a whole target, and s
   await page.getByTestId("tx-filter-open").tap();
   const filters = page.getByTestId("tx-filter-sheet");
   await filters.waitFor();
+  await page.getByTestId("tx-filter-more").tap();
+  await settle(page);
   await page.getByTestId("tx-filter-min").focus();
   const full = page.viewportSize()!;
   await raiseKeyboard(page, os, keyboardHeight(os, full.height), full);

@@ -21,6 +21,8 @@ export const activity = {
     /** The Filter button's name while filters are on. */
     filterOn: { one: "Filters, {count} on", other: "Filters, {count} on" },
     filterTitle: "Filters",
+    /** The filter sheet's row that shows the tax category and the minimum amount. */
+    moreFilters: "More filters",
     type: "Type",
     transactionType: "Transaction type",
     date: "Date",
