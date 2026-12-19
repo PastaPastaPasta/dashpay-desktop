@@ -15,6 +15,7 @@ import { useDraft } from "../pay/useDraft";
 import { confirmSheetVisible, invoiceRecipient, paymentSent, QUERY_ROOT, showExpiredNotice } from "./model";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 import { NotKept } from "../../app/KeptPage";
+import { useShieldedFunding } from "./funding";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -50,7 +51,7 @@ export function CtxCheckout({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useDraft(walletId, locked, order.id, provider);
+  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, provider), network, order.expiresAt);
   const root = QUERY_ROOT[provider];
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);

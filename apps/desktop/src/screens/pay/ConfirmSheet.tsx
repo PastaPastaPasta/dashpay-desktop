@@ -18,7 +18,7 @@ import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { TipChanged, tipName, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -55,7 +55,11 @@ import {
   contactsUpdatingNotice,
   credentialPrompt,
   failureText,
+  fundedPromise,
+  GRANT_LIFE_MS,
+  GRANT_MARGIN_MS,
   notSentOutcome,
+  PayFundingRefused,
   contactPrepareNotSent,
   isContact,
   keepsPromise,
@@ -185,6 +189,8 @@ export function ConfirmSheet({
   const pinRefused = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Another balance funds this send first: it takes longer, and its status line says so. */
+  const [funded, setFunded] = useState(false);
   // Send takes no press for a moment after the sheet opens (QT-059: a double click or a held Enter
   // that opened the review must not also send). It looks ready all along: no number, no other label.
   const countdown = useArmed() ? 0 : 1;
@@ -273,13 +279,18 @@ export function ConfirmSheet({
   const policyKnown =
     !deviceUnknown && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && (!contact?.acceptsToo || acceptQuote.isSuccess || acceptQuote.isError);
   // Accept and pay also spends the quoted platform value. Until that quote is known, ask.
-  const coveredAmount = !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
+  // A payment another balance funds first also spends what that move takes.
+  const funding = useMemo(() => draft.funding?.(estimate, spec) ?? null, [draft, estimate, spec]);
+  // The payment's own part of the total: the move's cost is the other balance's, under the move's grant.
+  const payTotal = total - (funding?.cost ?? 0);
+  const coveredAmount = funding?.grant ? acceptAndPayValue(payTotal, funding.grant) : !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
   const cover = quick.isSuccess
     ? { open: quick.data.signingWindowOpen, limitDuffs: quick.data.signingWindowRemainingDuffs ?? 0, amount: coveredAmount }
     : null;
   const prompt = !actions.credential ? "none" : askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
   const device = useDeviceApproval(prompt !== "passphrase" || !policyKnown ? null
-    : !contact?.acceptsToo ? [{ kind: "spend", maxDuffs: total }]
+    : funding?.grant ? [{ kind: "platformOp", ...funding.grant }, { kind: "spend", maxDuffs: payTotal }]
+    : !contact?.acceptsToo ? [{ kind: "spend", maxDuffs: payTotal }]
     : acceptQuote.isSuccess ? [
       { kind: "platformOp", maxDuffs: acceptQuote.data.maxDuffs, maxCredits: acceptQuote.data.maxCredits },
       { kind: "spend", maxDuffs: total },
@@ -478,6 +489,8 @@ export function ConfirmSheet({
   }, [padShown]);
   const aheadEntry = usePinEntry({ disabled: true, active: false, onComplete: async () => false });
   const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
+  // The status line of a payment another balance funds says it takes longer; the buttons keep their words.
+  const statusText = funded && !creatingUnsigned && !checkingContact ? t("pay.confirm.sendingFunded") : busyText;
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   // Total must have been on screen before hardware-keyboard PIN digits are accepted (#2486).
   const seenTotal = useRef(false);
@@ -565,6 +578,7 @@ export function ConfirmSheet({
   const sendOnce = async (attempt: PayAttempt, withDevice: boolean, signal?: AbortSignal) => {
     holdFocus();
     setCreatingUnsigned(false);
+    setFunded(false);
     setBusy(true);
     setError(null);
     const secret = pinWallet ? (pinSecret.current ?? BIOMETRIC_CREDENTIAL) : deviceLock ? DEVICE_CREDENTIAL : passphrase;
@@ -614,6 +628,9 @@ export function ConfirmSheet({
 
     // Accept and pay (DP3-06 D10): the accept runs first, under the lease the prepare takes.
     let grant: AuthGrant | null = null;
+    // The move's grant, where another balance funds the payment first.
+    let moveGrant: AuthGrant | null = null;
+    let authorizedAt = 0;
     let lease: string | null = null;
     // An accept that went through stays so whatever the payment does (E0-04 C8, D12).
     let accepted: string | null = null;
@@ -690,8 +707,10 @@ export function ConfirmSheet({
           attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
           return;
         }
-        grant = await b.authorize({ kind: "spend", maxDuffs: total }, walletId, credential);
+        if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "spend", maxDuffs: payTotal }], walletId, credential);
+        else grant = await b.authorize({ kind: "spend", maxDuffs: payTotal }, walletId, credential);
         authId = grant.id;
+        authorizedAt = Date.now();
       } catch (e) {
         return refused(e);
       }
@@ -706,12 +725,14 @@ export function ConfirmSheet({
         await verifyTip(b, walletId, tip, isContact(spec.recipient) ? "" : spec.recipient.address);
       } catch {
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
+        if (moveGrant) void b.revokeGrant(moveGrant.id).catch(() => null);
         endLease();
         notSent(t("dashpay.tips.changed"));
         return;
       }
     }
     if (signal) {
+      if (moveGrant) void b.revokeGrant(moveGrant.id).catch(() => null);
       const result = await sendOnTrezor({
         api: b, walletId, grantId: authId, confirmed, signal,
         create: () => draft.createUnsigned(spec),
@@ -727,6 +748,40 @@ export function ConfirmSheet({
         setError(result);
       } else attempt.outcome(result);
       return;
+    }
+    // What the signed payment must be: the review's own figures, or, once another balance has funded it,
+    // the Dash wallet's estimate of the same payment (`fundedPromise`).
+    let promised = confirmed;
+    let moveCost = 0;
+    if (funding && grant) {
+      setFunded(true);
+      try {
+        const fresh = await funding.run(moveGrant?.id ?? null);
+        moveCost = fresh.cost;
+        const kept = fundedPromise(confirmed, fresh.estimate, funding.cost);
+        if (!kept) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
+        promised = kept;
+        // The payment's grant may have run out while the Dash moved. The vault gives another with no
+        // credential where its own rules let it (its open window, a vault with no passphrase), as for a
+        // two-step payment's second step; the secret of this press is not kept for it. Else the payment
+        // is confirmed again, from the Dash wallet.
+        if (Date.now() - authorizedAt > GRANT_LIFE_MS - GRANT_MARGIN_MS) {
+          void b.revokeGrant(grant.id).catch(() => null);
+          grant = await b.authorize({ kind: "spend", maxDuffs: payTotal }, walletId, { kind: "unencrypted" }).catch(() => null);
+          if (!grant) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
+          authId = grant.id;
+        }
+      } catch (e) {
+        if (grant) void b.revokeGrant(grant.id).catch(() => null);
+        if (e instanceof PayFundingRefused) notSent(e.text);
+        else {
+          const o = notSentOutcome(e, () => failureText(e, chain, amountUnit));
+          notSent(o.text, o.error);
+        }
+        return;
+      } finally {
+        if (moveGrant) void b.revokeGrant(moveGrant.id).catch(() => null);
+      }
     }
     const toContact = isContact(spec.recipient);
     let held;
@@ -754,7 +809,7 @@ export function ConfirmSheet({
       setCheckingContact(false);
     }
     const { draft: d, prepared } = held;
-    if (!keepsPromise(confirmed, prepared.summary)) {
+    if (!keepsPromise(promised, prepared.summary)) {
       await draft.abandon(d, prepared.handle);
       endLease();
       const changed = t("pay.result.changed");
@@ -762,7 +817,8 @@ export function ConfirmSheet({
       return;
     }
     // An accept that went through is said with whatever outcome the payment gets, a retry's too.
-    const sent = { amount: estimate.totalSent, fee: prepared.summary.fee, ...(accepted && { note: accepted }), ...(prepared.summary.waitsForIncoming && { waits: true }) };
+    // A funded payment's fee is the signed payment's and what the move before it cost.
+    const sent = { amount: estimate.totalSent, fee: prepared.summary.fee + moveCost, ...(accepted && { note: accepted }), ...(prepared.summary.waitsForIncoming && { waits: true }) };
     attempt.broadcasting(sent);
     try {
       const { txid } = await draft.broadcast(d, prepared.handle);
@@ -1101,10 +1157,10 @@ export function ConfirmSheet({
             says them. The window keeps its one status line in place of the actions (DEC-1058). */}
         {compact ? (
           <VisuallyHidden>
-            <span role="status">{busy && !stage ? busyText : ""}</span>
+            <span role="status">{busy && !stage ? statusText : ""}</span>
           </VisuallyHidden>
         ) : (
-          busy && !stage && <p className="sheet-text" role="status">{busyText}</p>
+          busy && !stage && <p className="sheet-text" role="status">{statusText}</p>
         )}
         <div className="sheet-actions sheet-actions-fit" style={(busy && !compact) || stage ? { display: "none" } : undefined}>
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={close}>

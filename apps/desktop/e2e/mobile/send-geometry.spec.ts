@@ -658,3 +658,50 @@ test("B2-22: each From card's dot sits on the middle of its card", async ({ page
     expect(Math.abs(dot.y + dot.height / 2 - (card.y + card.height / 2)), (await row.getAttribute("data-testid")) ?? "").toBeLessThanOrEqual(1);
   }
 });
+
+test("a picked contact's name sits vertically centred in the recipient chip, with or without a subtitle", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.evaluate(() => {
+    for (const c of window.__dwFixture!.world.dashpay.contacts.values()) {
+      if (c.summary.username === "dave") {
+        c.summary = { ...c.summary, channel: "ready" };
+        c.paymentLock = null;
+      }
+    }
+  });
+  const control = page.locator(".pay-recipient-control");
+  const empty = await box(control);
+
+  await page.getByTestId("pay-address").tap();
+  await page.getByRole("option", { name: /^dave$/ }).tap();
+  const chip = page.getByTestId("pay-recipient-chip");
+  await expect(page.getByTestId("pay-payee-name")).toHaveText("dave");
+  await expect(chip.locator(".contact-row-username")).toHaveCount(0);
+  await settle(page);
+
+  const singleChip = await box(chip);
+  const singleAvatar = await box(chip.locator(".contact-avatar"));
+  const singleName = await box(page.getByTestId("pay-payee-name"));
+  const singleClear = await box(page.getByTestId("pay-payee-change"));
+  expect(singleName.x, "single-line name beside avatar").toBeGreaterThanOrEqual(singleAvatar.x + singleAvatar.width);
+  expect(Math.abs(singleName.y + singleName.height / 2 - (singleAvatar.y + singleAvatar.height / 2)), "single-line name centred with avatar").toBeLessThanOrEqual(1);
+  expect(Math.abs(singleName.y + singleName.height / 2 - (singleChip.y + singleChip.height / 2)), "single-line name centred in chip").toBeLessThanOrEqual(1);
+  expect(Math.abs(singleName.y + singleName.height / 2 - (singleClear.y + singleClear.height / 2)), "single-line name centred with clear button").toBeLessThanOrEqual(1);
+  expect(Math.abs(singleChip.height - empty.height), "single-line chip keeps field height").toBeLessThanOrEqual(0.5);
+
+  await page.getByTestId("pay-payee-change").tap();
+  await page.getByTestId("pay-address").tap();
+  await page.getByRole("option", { name: /Bob Builder/ }).first().tap();
+  await expect(page.getByTestId("pay-payee-name")).toHaveText("Bob Builder");
+  await expect(chip.locator(".contact-row-username")).toHaveText("@bob");
+  await settle(page);
+
+  const twoChip = await box(chip);
+  const twoAvatar = await box(chip.locator(".contact-avatar"));
+  const twoName = await box(page.getByTestId("pay-payee-name"));
+  const twoSub = await box(chip.locator(".contact-row-username"));
+  expect(twoName.y + twoName.height, "name above subtitle").toBeLessThanOrEqual(twoSub.y + 0.5);
+  expect(Math.abs((twoName.y + twoSub.y + twoSub.height) / 2 - (twoAvatar.y + twoAvatar.height / 2)), "two-line block centred with avatar").toBeLessThanOrEqual(1);
+  expect(Math.abs((twoName.y + twoSub.y + twoSub.height) / 2 - (twoChip.y + twoChip.height / 2)), "two-line block centred in chip").toBeLessThanOrEqual(1);
+  expect(Math.abs(twoChip.height - empty.height), "two-line chip keeps field height").toBeLessThanOrEqual(0.5);
+});
