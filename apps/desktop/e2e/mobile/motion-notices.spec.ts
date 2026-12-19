@@ -372,6 +372,29 @@ for (const ms of [0, 60, 150])
     noEndJump(shots);
   });
 
+for (const hidden of [false, true])
+  test(`the balance ${hidden ? "shown" : "hidden"} by its eye mid-collapse: nothing moves down, and nothing jumps at the end`, async ({ page }) => {
+    await noOffer(page);
+    await GAP.open(page);
+    if (hidden) {
+      await page.getByTestId("compact-discreet").tap();
+      await expect(page.getByTestId("history-hidden")).toBeVisible();
+      await settle(page);
+    }
+    await watchLeaving(page);
+    await watchHome(page);
+    const from = await historyAt(page);
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('[data-testid="history-gap-not-now"]')!.click();
+      setTimeout(() => document.querySelector<HTMLElement>('[data-testid="compact-discreet"]')!.click(), 60);
+    });
+    await expect(page.getByTestId("history-hidden")).toHaveCount(hidden ? 0 : 1);
+    const shots = await homeShots(page);
+    expect((await lefts(page)).length).toBe(1);
+    neverDown(shots, from);
+    noEndJump(shots);
+  });
+
 test("a notice put away as another arrives in the same read: the new one is drawn at once, the old one collapses, and History only moves up after the arrival", async ({ page }) => {
   await noOffer(page);
   await GAP.open(page);
@@ -662,3 +685,86 @@ for (const n of NOTICES)
     await page.waitForTimeout(300);
     expect(await lefts(page)).toEqual([]);
   });
+// ——— What a leaving row's measure holds, and the offer's room ———
+
+/** A browser that steps animations between a leaving row's two measuring reads (WebKit under load does): as a row
+ * is taken out to be measured, every animation still running on the page moves on by `ms`. */
+const stepBetweenReads = (page: Page, ms: number) =>
+  page.evaluate((ms) => {
+    const remove = Node.prototype.removeChild;
+    Node.prototype.removeChild = function <T extends Node>(this: Node, child: T): T {
+      if (child instanceof HTMLElement && child.hasAttribute("data-collapsing"))
+        for (const a of document.getAnimations()) if (a.playState === "running" && typeof a.currentTime === "number") a.currentTime += ms;
+      return remove.call(this, child) as T;
+    };
+  }, ms);
+
+test("a notice put away while another collapses, on a browser that steps animations between the measure's reads: what else moves is held, so nothing moves down", async ({ page }) => {
+  await stack(page, 2);
+  await stepBetweenReads(page, 80);
+  await watchLeaving(page);
+  await watchHome(page);
+  const from = await historyAt(page);
+  await pressEach(page, ["gap", "export", "export"], 60);
+  await expect.poll(async () => (await lefts(page)).length).toBe(3);
+  const shots = await homeShots(page);
+  neverDown(shots, from);
+  noEndJump(shots);
+  // Once all three are leaving, History follows the collapses in every frame: above its end by just what they still have
+  // to take. A gap measured with another row's collapse in it would pull History up ahead of them.
+  const end = shots.at(-1)!.history;
+  const all = shots.findIndex((s) => s.collapsing === 3);
+  for (const s of all < 0 ? [] : shots.slice(all).filter((s) => s.collapsing > 0)) expect(s.history - end, `History follows the collapses ${tops(shots)}`).toBeCloseTo(s.remaining, 0);
+});
+
+test("notices put away in quick succession each end with their own collapse: gone by 200 ms and a little more, their height never growing", async ({ page }) => {
+  await stack(page, 2);
+  await page.evaluate(() => {
+    const w = window as unknown as { __heights: number[][]; __rows: Element[] };
+    w.__heights = [];
+    w.__rows = [];
+    const read = () => {
+      for (const el of document.querySelectorAll("[data-collapsing]")) if (!w.__rows.includes(el)) w.__rows.push(el);
+      w.__heights.push(w.__rows.map((el) => (el.isConnected ? el.getBoundingClientRect().height : -1)));
+      if (w.__heights.length < 90) requestAnimationFrame(() => setTimeout(read, 0));
+    };
+    requestAnimationFrame(() => setTimeout(read, 0));
+  });
+  await watchLeaving(page);
+  await pressEach(page, ["gap", "export", "export"], 60);
+  await expect.poll(async () => (await lefts(page)).filter((l) => l.gone !== null).length, { timeout: 5_000 }).toBe(3);
+  // Each ends with its collapse (200 ms), not with the 300 ms backstop that ends one whose end was never sent. Not on
+  // WebKit: there some collapses send no end (before this change too) and the backstop ends them.
+  if (test.info().project.name !== "iphone-webkit") for (const l of await lefts(page)) expect(l.gone! - l.at, l.what).toBeLessThan(280);
+  const heights = await page.evaluate(() => (window as unknown as { __heights: number[][] }).__heights);
+  for (let i = 1; i < heights.length; i++)
+    heights[i].forEach((h, row) => {
+      const was = heights[i - 1][row];
+      if (h >= 0 && was !== undefined && was >= 0) expect(h, `row ${row}, frame ${i}: a collapse never grows ${JSON.stringify(heights)}`).toBeLessThanOrEqual(was + 0.5);
+    });
+});
+
+test("the offer back in the place of the last notice standing, another still collapsing: the tray's room goes in the frame the offer is drawn", async ({ page }) => {
+  await stack(page, 1, true);
+  await expect(page.locator(OFFER)).toHaveCount(1);
+  const tray = () =>
+    page.evaluate(
+      ({ tray, offer }) => ({
+        padding: parseFloat(getComputedStyle(document.querySelector(tray)!).paddingTop),
+        offer: (document.querySelector(offer)?.getClientRects().length ?? 0) > 0,
+        collapsing: document.querySelectorAll("[data-collapsing]").length,
+      }),
+      { tray: TRAY, offer: OFFER },
+    );
+  await holdLeaving(page);
+  await page.getByTestId("export-staging-dismiss").evaluate((el) => (el as HTMLElement).click());
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  // The gap's notice still standing: the offer hidden, the tray's room kept.
+  expect(await tray()).toEqual({ padding: 4, offer: false, collapsing: 1 });
+  await page.getByTestId("history-gap-not-now").evaluate((el) => (el as HTMLElement).click());
+  await expect(page.locator(OFFER)).toBeVisible();
+  // The export's notice still collapsing, the offer back: the tray's room is gone with the swap.
+  expect(await tray()).toEqual({ padding: 0, offer: true, collapsing: 1 });
+  await endLeaving(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+});
