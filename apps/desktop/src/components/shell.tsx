@@ -661,7 +661,7 @@ export function Toolbar({
           aria-pressed={discreet}
           aria-label={discreetLabel}
           title={discreetLabel}
-          onClick={() => ui.set({ discreet: !discreet })}
+          onClick={() => ui.set({ discreet: !ui.get().discreet })}
         >
           <EyeIcon hidden={discreet} />
         </button>
