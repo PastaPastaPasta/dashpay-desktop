@@ -1632,7 +1632,9 @@
   border-radius: var(--dw-radius-card);
 }
 
-[data-layout="compact"] .page-overview .home-notices > * + * {
+/* The gap above each card is its own, the tray's room above the first making up the rest (compact.css): a card
+   keeps its gap whichever goes before it, so one collapsing out of the stack moves no other by a jump. */
+[data-layout="compact"] .page-overview .home-notices > * {
   margin-block-start: var(--dw-space-m);
 }
 

@@ -743,8 +743,9 @@
   background: none;
 }
 
+/* The room above the first notice, with its own gap (compact-core.css): the card's step down to it. */
 [data-layout="compact"] .page-overview .home-notices:not(:empty) {
-  padding-top: var(--compact-under-card);
+  padding-top: calc(var(--compact-under-card) - var(--dw-space-m));
 }
 
 /* The last notices the user puts away take the tray's room above them along: while every notice left is
@@ -760,7 +761,7 @@
 
 @keyframes compact-tray-leave {
   from {
-    padding-top: var(--compact-under-card);
+    padding-top: calc(var(--compact-under-card) - var(--dw-space-m));
   }
 
   to {

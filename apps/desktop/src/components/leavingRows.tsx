@@ -198,6 +198,10 @@ export function Leaving({ leaving, onGone, children }: { leaving: boolean; onGon
     const style = el.getAttribute("style");
     // Taking the row out to measure may pull a scrolled page back: it is put back as it was, before any paint.
     const at = scrolled(parent);
+    // What else is moving in its holder (another row leaving, the holder's own room) holds still for both reads: a
+    // browser may step animations between them, which would count another row's collapse as this one's gap.
+    const moving = parent.getAnimations({ subtree: true }).filter((a) => a.playState === "running" && !el.contains((a.effect as KeyframeEffect | null)?.target as Node | null));
+    for (const a of moving) a.pause();
     // As the collapse ends (its animation, which outranks these, off for the measure).
     Object.assign(el.style, { animation: "none", boxSizing: "border-box", height: "0", minHeight: "0", paddingBlock: "0", borderBlockWidth: "0", marginBlock: "0", overflow: "hidden" });
     const collapsed = edge();
@@ -206,6 +210,7 @@ export function Leaving({ leaving, onGone, children }: { leaving: boolean; onGon
     parent.insertBefore(el, next);
     if (style === null) el.removeAttribute("style");
     else el.setAttribute("style", style);
+    for (const a of moving) a.play();
     for (const [s, top, left] of at) s.scrollTo({ top, left, behavior: "instant" });
     el.style.setProperty("--leave-height", `${height}px`);
     el.style.setProperty("--leave-gap", `${collapsed - away}px`);
