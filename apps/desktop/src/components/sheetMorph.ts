@@ -41,12 +41,16 @@ export function endMorphs() {
 
 /** How long after a pointer lifts its click may still come (a touch's click follows its lift). */
 const CLICK_MS = 300;
+/** How long past the guard a pointer that went down under it and never lifted (its lift lost) keeps its click
+ * dropped. */
+const HELD_MS = 1_000;
 
 /** While a sheet that took another's place is new, nothing in it takes a press: its buttons sit where the closed
  * sheet's were, so a second tap aimed at that one lands on nothing (compact.css, `data-unarmed`), and Enter or
  * Space on its focused button presses nothing; Escape still closes it. The guard holds until its travel has
- * ended (`travelled`) and 200 ms have passed since its first frame, however the travel ended. A pointer that went
- * down while it held presses nothing when it lifts, even after: its click is dropped. `end`: the sheet goes. */
+ * ended (`travelled`) and 200 ms have passed since its first painted frame, however the travel ended. A pointer
+ * that went down while it held presses nothing when it lifts, even after (its click is dropped), until a second
+ * past the guard. `end`: the sheet goes. */
 function guardPresses(panel: HTMLElement): { travelled: () => void; end: () => void } {
   const doc = panel.ownerDocument;
   let travelled = false;
@@ -103,6 +107,7 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; end: () => v
     if (!travelled || !timeUp || armed) return;
     armed = true;
     delete panel.dataset.unarmed;
+    for (const [id, lifted] of pressed) if (!lifted) later(() => forget(id), HELD_MS);
     settle();
   };
   panel.dataset.unarmed = "";
@@ -112,12 +117,15 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; end: () => v
   panel.addEventListener("click", click, true);
   doc.addEventListener("pointerup", up, true);
   doc.addEventListener("pointercancel", up, true);
-  const frame = requestAnimationFrame(() =>
-    later(() => {
-      timeUp = true;
-      arm();
-    }, MORPH_MS),
-  );
+  // From its first painted frame: a frame callback runs before its frame is drawn, so the next one's runs after.
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() =>
+      later(() => {
+        timeUp = true;
+        arm();
+      }, MORPH_MS),
+    );
+  });
   return {
     travelled: () => {
       travelled = true;
@@ -139,8 +147,8 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; end: () => v
  * fading in. It travels from that height to its own in 200 ms with the sheet's easing, read once now, as its
  * title and body fade in; at once under reduced motion, as a slide-in is. Meanwhile it takes no press
  * (`guardPresses`). A change of the screen's height under it (the keyboard, a turn) ends the travel there; so
- * does its animation's end, however it ends, and a moment past its length. Returns what ends it all, for when
- * the sheet goes. */
+ * does its animation's end, however it ends, and a moment past its length from its first painted frame. Returns
+ * what ends it all, for when the sheet goes. */
 export function morphInto(panel: HTMLElement, top: number): (() => void) | undefined {
   const scrim = panel.parentElement;
   if (!scrim) return;
@@ -165,7 +173,7 @@ export function morphInto(panel: HTMLElement, top: number): (() => void) | undef
     if (Math.abs(scrim.clientHeight - height) > 0.5) travelEnds();
   });
   let ended = false;
-  let late: ReturnType<typeof setTimeout>;
+  let late: ReturnType<typeof setTimeout> | undefined;
   // A travel held on purpose (paused, as a test does) waits; one that never started or stalled ends.
   const overdue = () => {
     if (parts[0].playState === "paused") late = setTimeout(overdue, MORPH_MS);
@@ -174,6 +182,7 @@ export function morphInto(panel: HTMLElement, top: number): (() => void) | undef
   const travelEnds = () => {
     if (ended) return;
     ended = true;
+    cancelAnimationFrame(painted);
     clearTimeout(late);
     sized.disconnect();
     delete panel.dataset.morph;
@@ -188,7 +197,10 @@ export function morphInto(panel: HTMLElement, top: number): (() => void) | undef
   };
   parts[0].addEventListener("finish", travelEnds);
   parts[0].addEventListener("cancel", travelEnds);
-  late = setTimeout(overdue, MORPH_MS + 100);
+  // Counted, as the guard is, from its first painted frame: a slow first frame is no stalled travel.
+  let painted = requestAnimationFrame(() => {
+    painted = requestAnimationFrame(() => (late = setTimeout(overdue, MORPH_MS + 100)));
+  });
   running.add(end);
   sized.observe(scrim);
   return end;
