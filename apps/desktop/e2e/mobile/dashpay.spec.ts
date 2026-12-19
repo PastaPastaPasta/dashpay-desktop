@@ -2,7 +2,7 @@ import { expect, test, type Page } from "./base";
 import { authorize, trackPageErrors } from "../helpers";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { expectInViewport, fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // DashPay on a phone: a contact and Add contact as pages of their own over the list, requests
 // answered from their row, Join DashPay's pitch, wizard and progress, the identity card and the
@@ -243,6 +243,28 @@ test("My profile is one identity block (the code, Share, a quiet Edit) and one l
     expect(box.height, id).toBeGreaterThanOrEqual(44);
   }
   await noOverflow(page);
+});
+
+test("the Usernames sheet transfers a username in a sheet over it, and the name leaves the list", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-identities");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-usernames-row").tap();
+  const names = page.getByTestId("profile-usernames-row-sheet").getByTestId("profile-name-row");
+  await expect(names).toHaveCount(2);
+  await noOverflow(page);
+  await names.filter({ hasText: "@aliceatwork" }).getByTestId("profile-transfer-name").tap();
+  const sheet = page.getByTestId("marketplace-transfer-sheet");
+  await expectInViewport(page, sheet, "sheet");
+  await page.getByTestId("marketplace-transfer-recipient").fill("@marta");
+  await page.getByTestId("marketplace-transfer-next").tap();
+  await expect(sheet).toContainText("Give aliceatwork to @marta?");
+  await expectInViewport(page, sheet, "sheet");
+  await noOverflow(page);
+  await authorize(page, page.getByTestId("marketplace-transfer-confirm"));
+  await expect(sheet).toHaveCount(0);
+  await expect(names).toHaveText([/@alicework/]);
+  expect(errors).toEqual([]);
 });
 
 test("a phone with the OS share sheet: Share is the primary and Copy the small icon beside it, on My profile and My QR", async ({ page }) => {

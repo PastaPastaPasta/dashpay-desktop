@@ -168,7 +168,15 @@ interface Recipient {
   username: string | null;
 }
 
-export function TransferSheet({ trade, name, onClose, walletId, identity }: SheetProps & { walletId: string; identity: string }) {
+/** `last`: the name is the identity's only one, and the confirmation says what giving it away leaves. */
+export function TransferSheet({
+  trade,
+  name,
+  onClose,
+  walletId,
+  identity,
+  last = false,
+}: Pick<SheetProps, "trade" | "onClose"> & { name: Pick<MarketplaceName, "label">; walletId: string; identity: string; last?: boolean }) {
   const t = useT();
   const b = useBackend();
   const run = useRun(trade, onClose);
@@ -217,7 +225,10 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
             {recipient.identity}
           </p>
         )}
-        <p className="sheet-warning">{t("marketplace.transfer.final")}</p>
+        <p className="sheet-warning">
+          {last && <span data-testid="marketplace-transfer-last">{t("marketplace.transfer.last")} </span>}
+          {t("marketplace.transfer.final")}
+        </p>
         <Problem trade={trade} kind="transfer" id={`${id}-problem`} />
         <div className="sheet-actions">
           <DashButton

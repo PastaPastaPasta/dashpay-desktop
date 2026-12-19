@@ -30,6 +30,7 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
 import { addUsername, chooseName } from "../dashpay/MyProfile";
+import { TransferUsername } from "../marketplace/TransferUsername";
 import { GrantSheet } from "../tools/common";
 import { ConnectedAppsCard } from "./ConnectedApps";
 import { SettingsCard } from "./parts";
@@ -245,8 +246,9 @@ function KeysTable({ keys, testId }: { keys: KeyRow[]; testId: string }) {
 }
 
 function DetailSheet({ walletId, identity, model, onClose }: { walletId: string; identity: string; model: IdentitiesModel; onClose: () => void }) {
-  useT();
+  const tr = useT();
   const b = useBackend();
+  const [giving, setGiving] = useState<string | null>(null);
   const q = useIdentityDetail(walletId, identity);
   const D = C.detail;
   const d = q.data;
@@ -302,6 +304,16 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
                             {D.setMainName}
                           </DashButton>
                         )}
+                        <DashButton
+                          variant="tintedGray"
+                          size="small"
+                          data-testid="identity-transfer-name"
+                          aria-label={tr("marketplace.transfer.title", { name: `@${n}` })}
+                          aria-haspopup="dialog"
+                          onClick={() => setGiving(n)}
+                        >
+                          {tr("marketplace.action.transfer")}
+                        </DashButton>
                       </li>
                     ))}
                   </ul>
@@ -334,6 +346,9 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
           {D.close}
         </DashButton>
       </div>
+      {giving !== null && d !== undefined && (
+        <TransferUsername walletId={walletId} identity={identity} label={giving} last={d.summary.names.length === 1} onClose={() => setGiving(null)} />
+      )}
     </Sheet>
   );
 }

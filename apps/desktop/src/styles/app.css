@@ -9796,6 +9796,7 @@ details[open]:not(.row-menu) > summary::before,
 .profile-names-heading,
 .profile-username-actions,
 .profile-names li,
+.profile-name-actions,
 .profile-id {
   display: flex;
   align-items: center;
@@ -9816,6 +9817,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .profile-names li {
   min-height: 2.75rem;
+  padding-block: var(--dw-space-xxs);
   justify-content: space-between;
   overflow-wrap: anywhere;
 }
