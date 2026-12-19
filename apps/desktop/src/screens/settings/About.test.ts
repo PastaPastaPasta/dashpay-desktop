@@ -144,7 +144,7 @@ describe("About's logs folder", () => {
   it("says what the logs can hold, and never a phrase or key", () => {
     const hint = t("settings.about.logs.hint");
     expect(note(null)).toContain('data-testid="logs-folder-hint"');
-    for (const word of ["addresses", "transaction IDs", "never your recovery phrase or keys", "people you trust"]) expect(hint).toContain(word);
+    for (const word of ["addresses", "transaction IDs", "usernames", "folder names", "never your recovery phrase or keys", "people you trust"]) expect(hint).toContain(word);
   });
 });
 

@@ -494,7 +494,7 @@ export const settings = {
     /** The app's log files, which a computer keeps for reports. */
     logs: {
       open: "Open logs folder",
-      hint: "Logs help find the cause of a problem. They can include your addresses, transaction IDs and network peers, never your recovery phrase or keys. Share them only with people you trust.",
+      hint: "Logs help find the cause of a problem. They can include your addresses, transaction IDs, usernames, folder names and network peers, never your recovery phrase or keys. Share them only with people you trust.",
       failed: "The logs folder couldn't be opened.",
       failedPath: "The logs folder couldn't be opened. Open it in your file manager: {path}",
       copyPath: "Copy logs folder",

@@ -73,6 +73,13 @@ describe("the support report", () => {
     for (const value of [SECRETS.home, SECRETS.coreAddress, SECRETS.txid, SECRETS.username, SECRETS.email]) expect(report).not.toContain(value);
   });
 
+  it("says where the logs are, and that a phone keeps none", () => {
+    expect(supportReport(facts)).toContain("Logs: dashpay.log in the logs folder");
+    const phone = supportReport({ ...facts, mobile: true, layout: "compact" });
+    expect(phone).toContain("Logs: a phone or tablet keeps no log files.");
+    expect(phone).not.toContain("dashpay.log");
+  });
+
   it("says when sync is not known", () => {
     expect(supportReport({ ...facts, sync: null, userAgent: null, kind: "feature", mobile: true, layout: "compact" })).toContain("Sync: unavailable");
   });

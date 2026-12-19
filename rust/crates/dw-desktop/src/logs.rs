@@ -7,8 +7,9 @@
 //! desktop app writes `<root>/logs/dashpay.log` and the files it set aside
 //! (dw-app `logfile.rs`); the engine itself writes none. With no log file
 //! the manifest says so rather than the zip being padded with anything
-//! else. Logs never contain secrets (the engine's secret-in-log test guards
-//! what it writes).
+//! else. The logs name addresses, transactions, usernames and folders; no
+//! recovery phrase, passphrase or key is logged (dw-app
+//! `tests/link_redaction.rs` plants them and reads every sink).
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};

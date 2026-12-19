@@ -244,8 +244,20 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
     Some(now.checked_sub(start)? * 10)
 }
 
-/// What the log file keeps when `DW_LOG` names no filter.
-pub const FILE_LOG_FILTER: &str = "info";
+/// What the log file keeps; `DW_LOG`'s filter is added to it. dash-spv's
+/// InstantSend lines are left out: it logs every lock on the network, a
+/// few megabytes a day of other people's transactions, which would push
+/// the days a report needs out of the files kept.
+pub const FILE_LOG_FILTER: &str = "info,dash_spv::sync::instantsend=warn";
+
+/// The log file's filter: [`FILE_LOG_FILTER`], then `DW_LOG`'s directives,
+/// which win where both name a target.
+pub fn file_log_filter(dw_log: Option<&str>) -> String {
+    match dw_log {
+        Some(more) => format!("{FILE_LOG_FILTER},{more}"),
+        None => FILE_LOG_FILTER.to_owned(),
+    }
+}
 
 /// Whether [`install_logging`] gave the logger a file sink.
 static LOGS_TO_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -301,8 +313,7 @@ pub fn open_log_file(root: &Path) {
 }
 
 /// One startup phase, milliseconds from `run`. The same line the cold-start
-/// harness reads (`dw-app: startup <phase> <ms>`), and an info log when
-/// `DW_LOG` is set.
+/// harness reads (`dw-app: startup <phase> <ms>`), and an info log.
 pub(crate) fn startup_phase(started: Instant, phase: &str) {
     let ms = started.elapsed().as_millis();
     tracing::info!(phase, elapsed_ms = ms as u64, "startup");
@@ -384,12 +395,9 @@ fn run_desktop() {
     // `DW_LOG=info,dw_engine=debug` (EnvFilter syntax) logs to stderr, as
     // dwcli's `DWCLI_LOG` does (BL-162), without colour; a logger already
     // set is reported, not a panic. The log file is kept with or without
-    // it, at `DW_LOG`'s filter when there is one.
+    // it; `DW_LOG` adds to what the file keeps.
     let filter = std::env::var("DW_LOG").ok();
-    if let Err(e) = install_logging(
-        filter.as_deref(),
-        Some(filter.as_deref().unwrap_or(FILE_LOG_FILTER)),
-    ) {
+    if let Err(e) = install_logging(filter.as_deref(), Some(&file_log_filter(filter.as_deref()))) {
         eprintln!("logging is off: {e}");
     }
     // U5 measures cold start from spawn: harnesses add this to the marks.
@@ -712,6 +720,27 @@ pub(crate) fn app_builder<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The log file keeps info without dash-spv's line per InstantSend
+    /// lock, and `DW_LOG` adds to that rather than replacing it.
+    #[test]
+    fn the_log_file_filter_adds_dw_log_to_its_own() {
+        use tracing_subscriber::EnvFilter;
+        assert_eq!(file_log_filter(None), FILE_LOG_FILTER);
+        let filter = |dw_log| {
+            file_log_filter(dw_log)
+                .parse::<EnvFilter>()
+                .unwrap()
+                .to_string()
+        };
+        let own = filter(None);
+        assert!(own.contains("dash_spv::sync::instantsend=warn"), "{own}");
+        assert!(own.contains("info"), "{own}");
+        let more = filter(Some("dw_engine=debug"));
+        assert!(more.contains("dw_engine=debug"), "{more}");
+        assert!(more.contains("dash_spv::sync::instantsend=warn"), "{more}");
+        assert!(more.contains("info"), "{more}");
+    }
 
     #[test]
     fn time_since_process_start_reads_the_kernel_clocks() {

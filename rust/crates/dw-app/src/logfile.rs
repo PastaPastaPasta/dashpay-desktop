@@ -2,6 +2,9 @@
 //! Settings ▸ About ▸ Open logs folder shows. `dw_desktop::logs::export`
 //! collects the same folder.
 //!
+//! A file that cannot be written ends the logging; opening the folder
+//! from the app begins it again.
+//!
 //! The logger is installed before the data root is known and before the
 //! instance lock is held, so events wait in memory ([`PENDING_MAX`]) until
 //! [`open`] names the file. The file is the owner's alone (0600 in a 0700
@@ -140,12 +143,13 @@ pub fn open(root: &Path) -> io::Result<()> {
 /// taking the events, unseen).
 pub fn ensure(root: &Path) -> io::Result<PathBuf> {
     let dir = dir(root);
-    if !dir.join(NAME).exists() {
-        let max = with_sink(|sink| match sink {
-            Sink::Open(log) => log.max,
-            Sink::Pending(_) | Sink::Closed => MAX_BYTES,
-        });
-        open_with(root, max.unwrap_or(MAX_BYTES))?;
+    let (open, max) = with_sink(|sink| match sink {
+        Sink::Open(log) => (true, log.max),
+        Sink::Pending(_) | Sink::Closed => (false, MAX_BYTES),
+    })
+    .unwrap_or((true, MAX_BYTES));
+    if !open || !dir.join(NAME).exists() {
+        open_with(root, max)?;
     }
     Ok(dir)
 }
@@ -181,12 +185,17 @@ impl Write for LogFile {
                 if pending.len() + event.len() <= PENDING_MAX {
                     pending.extend_from_slice(event);
                 }
-                Ok(())
             }
-            Sink::Open(log) => log.write(event),
-            Sink::Closed => Ok(()),
-        })
-        .unwrap_or(Ok(()))?;
+            Sink::Open(log) => {
+                // A file that cannot be written (a full disk, a folder made
+                // read-only) ends the logging rather than being tried for
+                // every event; `ensure` begins it again.
+                if log.write(event).is_err() {
+                    *sink = Sink::Closed;
+                }
+            }
+            Sink::Closed => {}
+        });
         Ok(event.len())
     }
 
@@ -280,5 +289,18 @@ mod tests {
         ensure(root).unwrap();
         LogFile.write_all(b"kept\n").unwrap();
         assert_eq!(read(root, NAME), "kept\n");
+
+        // A file that cannot be written ends the logging (here its folder
+        // became a file), and asking for the folder begins it again.
+        std::fs::remove_dir_all(dir(root)).unwrap();
+        std::fs::write(dir(root), b"in the way").unwrap();
+        LogFile.write_all(line(8).as_bytes()).unwrap();
+        LogFile.write_all(line(9).as_bytes()).unwrap();
+        assert!(ensure(root).is_err());
+        std::fs::remove_file(dir(root)).unwrap();
+        LogFile.write_all(b"dropped\n").unwrap();
+        ensure(root).unwrap();
+        LogFile.write_all(b"again\n").unwrap();
+        assert_eq!(read(root, NAME), "again\n");
     }
 }

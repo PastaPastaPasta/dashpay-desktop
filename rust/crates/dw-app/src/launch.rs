@@ -135,8 +135,8 @@ pub const LINK_TRACE_ENV: &str = "DW_SELFTEST_LINK_TRACE";
 /// The environment, after every option.
 const ENV_USAGE: &str = "
 environment:
-  DW_LOG=<filter>        log to stderr too, and keep <filter> in the log file
-                         (<datadir>/logs/dashpay.log, at info without it);
+  DW_LOG=<filter>        log to stderr too, and add <filter> to what the log
+                         file keeps (<datadir>/logs/dashpay.log, at info);
                          EnvFilter syntax (e.g. info,dw_engine=debug)";
 
 /// [`USAGE`], plus the self-test's options in a `selftest` build, then the

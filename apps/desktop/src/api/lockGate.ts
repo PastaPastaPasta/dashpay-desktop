@@ -261,8 +261,6 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "quitApp",
   "restartApp",
   "openProjectLink",
-  // The log files' folder, for a report from any screen: it opens a folder and returns its path.
-  "openLogsDirectory",
   "restoreAvailable",
   "requestRestore",
   "keepCurrentFiles",

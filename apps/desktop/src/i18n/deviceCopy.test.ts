@@ -106,6 +106,7 @@ describe("the catalogs", () => {
     "settings.backups.noFolderYet": "Show Folder needs capabilities.fileManager",
     "settings.backups.folder": "Folder row needs capabilities.fileManager",
     "settings.backups.copyFolder": "Folder copy button needs capabilities.fileManager",
+    "settings.about.logs.hint": "Open logs folder needs capabilities.fileManager",
     "settings.about.logs.open": "Open logs folder needs capabilities.fileManager",
     "settings.about.logs.failed": "Open logs folder needs capabilities.fileManager",
     "settings.about.logs.failedPath": "Open logs folder needs capabilities.fileManager",

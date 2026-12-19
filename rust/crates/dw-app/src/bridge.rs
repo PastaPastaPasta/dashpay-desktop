@@ -45,7 +45,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, TrySendError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dw_engine::{
     DashNetwork, EngineEvent, EventSink, NoticeCode, PlatformChange, SyncPhase, SyncSnapshot,
@@ -668,8 +668,9 @@ impl EventMemory {
 type EventObserver = Arc<dyn Fn(&AppEvent) + Send + Sync>;
 
 /// What the log says of a network's sync. A line is logged when one of
-/// these changes, not at every height, so a report shows when the wallet
-/// stopped being caught up, in which phase, and whether it had peers.
+/// these changes and once an hour while reports arrive, not at every
+/// height, so a report shows when the wallet stopped being caught up, in
+/// which phase, whether it had peers, and where the tip was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SyncMark {
     running: bool,
@@ -678,14 +679,22 @@ struct SyncMark {
     has_peers: bool,
 }
 
-/// The sync line of each network, as last logged.
+/// An unchanged sync is logged again after this long.
+const SYNC_LOG_EVERY: Duration = Duration::from_secs(3600);
+
+/// The sync line of each network, as last logged, and when.
 #[derive(Default)]
-struct SyncLog(Mutex<HashMap<String, SyncMark>>);
+struct SyncLog(Mutex<HashMap<String, (SyncMark, Instant)>>);
 
 impl SyncLog {
     /// Logs `snapshot` when its [`SyncMark`] differs from the last logged
-    /// one of `network`. Returns whether it did.
+    /// one of `network`, or [`SYNC_LOG_EVERY`] after it. Returns whether
+    /// it did.
     fn note(&self, network: &DashNetwork, snapshot: &SyncSnapshot) -> bool {
+        self.note_at(network, snapshot, Instant::now())
+    }
+
+    fn note_at(&self, network: &DashNetwork, snapshot: &SyncSnapshot, now: Instant) -> bool {
         let mark = SyncMark {
             running: snapshot.running,
             caught_up: snapshot.caught_up,
@@ -695,10 +704,12 @@ impl SyncLog {
         let network = network.dir_name();
         {
             let mut last = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            if last.get(&network) == Some(&mark) {
+            if last.get(&network).is_some_and(|(logged, at)| {
+                *logged == mark && now.duration_since(*at) < SYNC_LOG_EVERY
+            }) {
                 return false;
             }
-            last.insert(network.clone(), mark);
+            last.insert(network.clone(), (mark, now));
         }
         tracing::info!(
             network = %network,
@@ -905,6 +916,12 @@ mod tests {
         assert!(
             log.note(&DashNetwork::Mainnet, &snapshot(true, 8, 103)),
             "each network has its own line"
+        );
+        let now = Instant::now();
+        assert!(!log.note_at(&testnet, &snapshot(true, 8, 104), now));
+        assert!(
+            log.note_at(&testnet, &snapshot(true, 8, 105), now + SYNC_LOG_EVERY),
+            "an unchanged sync is logged again each hour, with its tip"
         );
         assert_eq!(
             sync_phases(&snapshot(false, 8, 101)),
