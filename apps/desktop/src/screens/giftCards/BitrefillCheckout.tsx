@@ -15,6 +15,7 @@ import { useDraft } from "../pay/useDraft";
 import { confirmSheetVisible, invoiceRecipient, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 import { NotKept } from "../../app/KeptPage";
+import { useShieldedFunding } from "./funding";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -44,7 +45,7 @@ export function BitrefillCheckout({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useDraft(walletId, locked, order.id, "bitrefill");
+  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, "bitrefill"), network, order.expiresAt);
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

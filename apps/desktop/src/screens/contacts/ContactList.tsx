@@ -6,8 +6,10 @@ import type { ContactSummaryInfo, UserHit } from "../../api/generated/types";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { avatarLetters, initials, moveFocus, NETWORK_SHOWN, relationTitle, rowChips, rowNote, shownName, subtitle, type Group, type RowChip } from "../../contacts/model";
 import { useT } from "../../i18n";
+import { Leaving, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
 import { Avatar } from "./Avatar";
-import { isArriving, useWithPinned } from "./RequestButtons";
+import { staying } from "./afterAction";
+import { isArriving, REMOVED_CONTACTS, useWithPinned } from "./RequestButtons";
 
 /** A row's chips, each with what it means as its tooltip. */
 export function RowChips({ chips, testIds = false }: { chips: RowChip[]; testIds?: boolean }) {
@@ -30,11 +32,12 @@ export function Row({
   sub,
   trailing,
   after,
+  item,
   ...button
-}: { letters: string; identity: string; name: string; sub: string | null; trailing: ReactNode; after?: ReactNode } & ButtonHTMLAttributes<HTMLButtonElement> &
+}: { letters: string; identity: string; name: string; sub: string | null; trailing: ReactNode; after?: ReactNode; item?: LeavingProps } & ButtonHTMLAttributes<HTMLButtonElement> &
   Record<`data-${string}`, string | undefined>) {
   return (
-    <li className={after ? "contact-row-item has-actions" : undefined}>
+    <li className={after ? "contact-row-item has-actions" : undefined} {...item}>
       <button type="button" className="contact-row tx-row ph-row" {...button}>
         <Avatar letters={letters} identity={identity} />
         <span className="contact-row-body ph-stack">
@@ -69,6 +72,8 @@ export function ContactGroups({
 }) {
   const list = useRef<HTMLDivElement>(null);
   const groups = useWithPinned(listed);
+  // A group whose every row the user removed collapses as one, its title with it.
+  const leaving = useLeavingRows("contact-groups", groups, (g) => g.section, { marks: (g) => g.contacts.map((c) => [REMOVED_CONTACTS, c.contact] as const) });
   // Arrows, Home and End move between the rows of the open groups, across groups (D13).
   const onKeyDown = (e: KeyboardEvent) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>("[data-contact]");
@@ -77,12 +82,14 @@ export function ContactGroups({
     const next = moveFocus(ids, row.dataset.contact ?? null, e.key);
     if (next === null) return;
     e.preventDefault();
-    list.current?.querySelector<HTMLElement>(`[data-contact="${CSS.escape(next)}"]`)?.focus();
+    staying(list.current?.querySelectorAll<HTMLElement>(`[data-contact="${CSS.escape(next)}"]`) ?? [])[0]?.focus();
   };
   return (
     <div className="tx-groups" ref={list} onKeyDown={onKeyDown} data-testid="contacts-groups">
-      {groups.map((g) => (
-        <ContactGroup key={g.section} group={g} selected={selected} onSelect={onSelect} onToggle={onToggleHidden} rowActions={rowActions} />
+      {leaving.shown.map(({ row: g, key, leaving: going }) => (
+        <Leaving key={key} leaving={going} onGone={() => leaving.done(key)}>
+          {(leave) => <ContactGroup group={g} selected={selected} onSelect={onSelect} onToggle={onToggleHidden} rowActions={rowActions} leave={leave} />}
+        </Leaving>
       ))}
     </div>
   );
@@ -94,7 +101,9 @@ function ContactGroup({
   onSelect,
   onToggle,
   rowActions,
+  leave,
 }: {
+  leave: LeavingProps;
   group: Group;
   selected: string | null;
   onSelect: (id: string) => void;
@@ -103,8 +112,9 @@ function ContactGroup({
 }) {
   const titleId = useId();
   const rowsId = useId();
+  const rows = useLeavingRows(REMOVED_CONTACTS, group.contacts, (c) => c.contact);
   return (
-    <section className="tx-group card-l1 ph-section" aria-labelledby={titleId} data-testid={`contacts-group-${group.section}`}>
+    <section className={`tx-group card-l1 ph-section contacts-group-${group.section}`} aria-labelledby={titleId} data-testid={`contacts-group-${group.section}`} {...leave}>
       <h2 className="contacts-group-title ph-group-title" id={titleId}>
         {group.collapsible ? (
           <button type="button" className="contacts-disclosure" aria-expanded={group.open} aria-controls={rowsId} onClick={onToggle}>
@@ -116,11 +126,13 @@ function ContactGroup({
       </h2>
       {group.open && (
         <ul className="tx-group-rows ph-group" id={rowsId}>
-          {group.contacts.map((c) => {
+          {rows.shown.map(({ row: c, key, leaving }) => {
             const note = rowNote(c);
             return (
+              <Leaving key={key} leaving={leaving} onGone={() => rows.done(key)}>
+                {(leave) => (
               <Row
-                key={c.contact}
+                item={leave}
                 letters={avatarLetters(c)}
                 identity={c.contact}
                 name={shownName(c)}
@@ -138,6 +150,8 @@ function ContactGroup({
                 onClick={() => onSelect(c.contact)}
                 after={rowActions?.(c)}
               />
+                )}
+              </Leaving>
             );
           })}
         </ul>

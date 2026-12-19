@@ -15,6 +15,7 @@ import { requestSpec, useRequestDraft } from "../pay/PaymentRequestPay";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { confirmSheetVisible, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity } from "./ProviderIdentity";
+import { useShieldedFunding } from "./funding";
 import { OrderNextStep } from "./RedeemCard";
 
 type Order = { id: string; expiresAt: number; status: string; txid: string | null; paymentUnknown: boolean };
@@ -94,7 +95,7 @@ export function CtxRequestCheckout({
   });
   const request = opened.data?.kind === "ready" ? opened.data.request : null;
   const send = useCallback((id: string, d: number, p: number) => b.ctxGiftCardRequestBroadcast(order.id, id, d, p), [b, order.id]);
-  const draft = useRequestDraft(walletId, locked, request, send, t("giftCards.ctxName"));
+  const draft = useShieldedFunding(walletId, useRequestDraft(walletId, locked, request, send, t("giftCards.ctxName")), network, order.expiresAt);
   const sheets = usePaySheets(`ctxRequest:${network.dirName}:${walletId}:${order.id}`, walletId, draft, () => {
     setPaidHere(true);
     refresh();

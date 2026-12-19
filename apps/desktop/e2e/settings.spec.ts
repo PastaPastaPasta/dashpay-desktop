@@ -694,14 +694,26 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-import-error")).toHaveCount(0);
     const dialogs = await page.evaluate(() => window.__dwFixture!.world.tools.files.dialogs.map((d) => [d.purpose, d.save]));
     expect(dialogs).toEqual([["walletFile", false], ["walletFile", false], ["walletFile", false]]);
+    // Picking a file and then editing the field goes through the confirmation dialog rather than hitting a dead end.
+    await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatBdb);
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatBdb);
+    await page.getByTestId("settings-import-inspect").click();
+    await expect(page.getByTestId("settings-import-kind")).toContainText("wallet.dat");
+    expect(await page.evaluate(() => window.__dwFixture!.world.tools.files.dialogs.at(-1))).toEqual({
+      purpose: "walletFile",
+      save: false,
+      suggestedName: FIXTURE_FILES.walletDatBdb,
+    });
   });
 
   test("a legacy wallet.dat refused on purpose says why and what to do instead", async ({ page }) => {
     await settings(page, "backups");
     await page.getByTestId("settings-import-file").click();
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatTooLarge);
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatTooLarge);
     await page.getByTestId("settings-import-inspect").click();
     await expect(page.getByTestId("settings-import-error")).toHaveText(/more than 100,000 addresses in a row.*send its funds to an address from Receive in DashPay Desktop/);
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatTwoAccounts);
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatTwoAccounts);
     await page.getByTestId("settings-import-inspect").click();
     // A file whose only account is not the first: the advice names no destination inside the file.
@@ -713,10 +725,20 @@ test.describe("Backups", () => {
   test("QT107_importADumpwalletFile", async ({ page }) => {
     await settings(page, "backups");
     await page.getByTestId("settings-import-file").click();
+    // Typing an unchosen path opens the confirmation dialog; cancelling stays on the path step.
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.mainnetDump);
+    await page.getByTestId("settings-import-inspect").click();
+    await expect(page.getByTestId("settings-import-error")).toContainText("No file was chosen");
+    expect(await page.evaluate(() => window.__dwFixture!.world.tools.files.dialogs.at(-1))).toEqual({
+      purpose: "walletFile",
+      save: false,
+      suggestedName: FIXTURE_FILES.mainnetDump,
+    });
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.mainnetDump);
     await page.getByTestId("settings-import-inspect").click();
     await expect(page.getByTestId("settings-import-refusal")).toContainText("mainnet");
     await page.getByTestId("settings-import-back").click();
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.dumpwallet);
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.dumpwallet);
     await page.getByTestId("settings-import-inspect").click();
     await page.getByTestId("settings-import-name").fill("From Core");

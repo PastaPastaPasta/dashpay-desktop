@@ -179,17 +179,42 @@ describe("fixture settings engine", () => {
   });
 
   it("detects files by content and imports Dash Core wallets", async () => {
+    const pick = async (path: string, purpose: "walletFile" | "walletBackup" = "walletFile") => {
+      fixture.world.tools.files.open = { name: path, data: "" };
+      const chosen = await cmd.chooseFilePath(purpose, false, path);
+      expect(chosen).toBe(path);
+    };
+
+    // Unchosen paths are refused across restore, header, inspect and Core imports.
+    await expect(cmd.readBackupHeader(FIXTURE_FILES.psbt)).rejects.toMatchObject({ code: "invalid_argument" });
+    await expect(cmd.inspectWalletFile(FIXTURE_FILES.psbt)).rejects.toMatchObject({ code: "invalid_argument" });
+    await expect(cmd.restoreBackup(FIXTURE_FILES.psbt, "pw")).rejects.toMatchObject({ code: "invalid_argument" });
+    await expect(cmd.importDumpWallet(FIXTURE_FILES.dumpwallet, OPTIONS)).rejects.toMatchObject({ code: "invalid_argument" });
+    await expect(cmd.importWalletDat(FIXTURE_FILES.walletDat, null, OPTIONS)).rejects.toMatchObject({ code: "invalid_argument" });
+
+    // A walletBackup open choice authorizes inspect/header/restore, not Core imports.
+    await pick(FIXTURE_FILES.dumpwallet, "walletBackup");
+    expect((await cmd.inspectWalletFile(FIXTURE_FILES.dumpwallet)).kind).toBe("dumpWallet");
+    await expect(cmd.importDumpWallet(FIXTURE_FILES.dumpwallet, OPTIONS)).rejects.toMatchObject({ code: "invalid_argument" });
+
+    await pick(FIXTURE_FILES.psbt);
     expect((await cmd.inspectWalletFile(FIXTURE_FILES.psbt)).kind).toBe("psbt");
+    await pick(FIXTURE_FILES.unknown);
     expect((await cmd.inspectWalletFile(FIXTURE_FILES.unknown)).kind).toBe("unknown");
+    await pick("/nowhere");
     await expect(cmd.inspectWalletFile("/nowhere")).rejects.toMatchObject({ code: "compat.file_unreadable" });
+    await pick(FIXTURE_FILES.dumpwallet);
     const dump = await cmd.importDumpWallet(FIXTURE_FILES.dumpwallet, { ...OPTIONS, name: "From Core" });
     expect(dump).toMatchObject({ labelsImported: 3, keysNotImported: 2, coreCompatSeed: true });
     expect(await cmd.walletInfo(dump.walletId)).toMatchObject({ name: "From Core", watchOnly: false });
+    await pick(FIXTURE_FILES.mainnetDump);
     await expect(cmd.importDumpWallet(FIXTURE_FILES.mainnetDump, OPTIONS)).rejects.toMatchObject({
       code: "compat.network_mismatch",
       data: { kind: "keysNetwork", mainnet: true },
     });
+    await pick(FIXTURE_FILES.walletDatBdb);
     expect(await cmd.importWalletDat(FIXTURE_FILES.walletDatBdb, null, OPTIONS)).toMatchObject({ walletId: expect.any(String) });
+    await pick(FIXTURE_FILES.walletDat);
     await expect(cmd.importWalletDat(FIXTURE_FILES.walletDat, null, OPTIONS)).rejects.toMatchObject({ code: "compat.passphrase_required" });
     await expect(cmd.importWalletDat(FIXTURE_FILES.walletDat, "nope", OPTIONS)).rejects.toMatchObject({ code: "compat.wrong_passphrase" });
     expect(await cmd.importWalletDat(FIXTURE_FILES.walletDat, CORE_WALLET_PASSPHRASE, OPTIONS)).toMatchObject({ scriptsNotImported: 1 });

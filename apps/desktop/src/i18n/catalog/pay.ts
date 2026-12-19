@@ -351,6 +351,10 @@ export const pay = {
     waitMoment: "Wait a moment before trying again.",
     checkingNetwork: "Checking the network’s requirements…",
     sending: "Sending…",
+    /** A payment another of the wallet's balances funds first: its send takes longer than a moment. */
+    sendingFunded: "Sending… This can take a minute.",
+    /** Its Dash arrived after the authorization ran out, and only a new one signs the payment. */
+    fundedAgain: "The DASH for this payment is in your Dash wallet now, and the payment needs to be confirmed again.",
     /** Send's label while a contact payment waits for the contact's data to be checked (H-09). */
     checkingContact: "Checking contact…",
     /** While Create Unsigned works: nothing is signed or sent. */

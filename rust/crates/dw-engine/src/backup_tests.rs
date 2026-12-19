@@ -2507,3 +2507,51 @@ fn gift_card_rows_travel_with_the_wallet_backup_and_go_with_its_removal() {
         [("giftcards.piggy.active".to_string(), "b".to_string())]
     );
 }
+
+#[test]
+fn read_header_refuses_a_directory_as_not_a_regular_file() {
+    let dir = dw_testutil::private_tempdir();
+    let err = read_header(dir.path()).unwrap_err();
+    assert!(
+        matches!(&err, EngineError::Backup(BackupFailure::Corrupt(msg)) if msg.contains("not a regular file")),
+        "expected non-regular-file refusal, got {err:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn read_header_refuses_fifo_without_blocking() {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let dir = dw_testutil::private_tempdir();
+    let fifo = dir.path().join("pipe.dwbackup");
+    mkfifo(&fifo);
+    let link = dir.path().join("link.dwbackup");
+    std::os::unix::fs::symlink(&fifo, &link).unwrap();
+
+    for target in [fifo.clone(), link] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let probe = target.clone();
+        let handle = std::thread::spawn(move || {
+            let _ = tx.send(read_header(&probe));
+        });
+        match rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(res) => {
+                handle.join().unwrap();
+                assert!(
+                    matches!(&res, Err(EngineError::Backup(BackupFailure::Corrupt(msg))) if msg.contains("not a regular file")),
+                    "expected non-regular-file refusal for {}, got {res:?}",
+                    target.display()
+                );
+            }
+            Err(_) => {
+                let _ = std::fs::OpenOptions::new()
+                    .write(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&fifo);
+                let _ = handle.join();
+                panic!("read_header blocked on FIFO {}", target.display());
+            }
+        }
+    }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundsOf, groupPins, kmApart, nearOf } from "./cluster";
+import { boundsOf, groupPins, kmApart, nearOf, normalizeBounds } from "./cluster";
 
 describe("groupPins", () => {
   it("keeps distant pins apart and merges close ones", () => {
@@ -56,5 +56,31 @@ describe("nearOf", () => {
   });
   it("measures roughly in kilometres", () => {
     expect(kmApart({ lat: 40.7484, lon: -73.9857 }, { lat: 40.7128, lon: -74.006 })).toBeCloseTo(4.3, 0);
+  });
+});
+
+describe("normalizeBounds", () => {
+  it("clamps latitudes, rounds coordinates, and preserves normal viewports", () => {
+    expect(normalizeBounds({ lat: -95, lng: -75.1234567 }, { lat: 95, lng: -73.9876543 })).toEqual({
+      south: -90,
+      north: 90,
+      west: -75.12346,
+      east: -73.98765,
+    });
+  });
+
+  it("wraps longitudes across the antimeridian and collapses world-wide zooms to [-180, 180]", () => {
+    expect(normalizeBounds({ lat: -25, lng: 175 }, { lat: -15, lng: 190 })).toEqual({
+      south: -25,
+      north: -15,
+      west: 175,
+      east: -170,
+    });
+    expect(normalizeBounds({ lat: -60, lng: -240 }, { lat: 60, lng: 150 })).toEqual({
+      south: -60,
+      north: 60,
+      west: -180,
+      east: 180,
+    });
   });
 });
