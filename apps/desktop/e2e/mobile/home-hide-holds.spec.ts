@@ -5,7 +5,8 @@ import { openPhone, settle, tab, tapPin } from "./phone";
 // keeps every caption and line with its figures masked, so no row, caption or line comes or goes and
 // nothing moves up or down in any frame. Where the strip is folded into one row (a screen 720 px tall
 // or less) its cells still follow their figures' widths: what comes after a figure moves sideways once
-// a toggle (measured 0.8-7.1 px; main 11.7-42 px), under the ceiling below. Each figure leaving fades
+// a toggle, up to about 9.5 px measured (dividers, icons and cell edges), under the ceiling below. Main
+// moves the same where its hidden cells already equal the shown ones. Each figure leaving fades
 // out over the one arriving (120 ms); the leaving copy is out of the accessibility tree and gone at its
 // fade's end, and lock, leaving the app or reduced motion swap at once.
 
@@ -16,9 +17,13 @@ const FIGURES = ".hero-amount, .hero-sub, .breakdown-amounts, .breakdown-subtitl
 
 type Frame = { t: number; rows: string; boxes: number[]; strip: number[]; leaving: number; digits: boolean };
 
-/** How far a folded strip's cells may move sideways in a toggle: its cells are as wide as their figures
- * (measured 0.8-7.1 px at 360 × 640 and 375 × 667; main moves them 11.7-42 px). */
-const FOLDED_SIDEWAYS = 8;
+/** How far a folded strip's cells may move sideways in a toggle: its cells are as wide as their figures.
+ * Measured at 360 × 640 and 375 × 667 (dividers, icons and cell edges): 1.3-2.8 px with every balance
+ * read; with Platform unavailable at text ×1.3, 9.48 px (iPhone WebKit) and 8.67 px (Chromium) beside
+ * a held Shielded read, and with fiat rows 5.0-5.9 px at the cell edges this test reads (up to 8.41 px
+ * on iPhone WebKit measured in that state). Main moves the same in those states, where its hidden
+ * cells already equal the shown ones. */
+const FOLDED_SIDEWAYS = 12;
 
 /** One record per painted frame (read in a task after it), from now until `stopFrames`: the card's
  * rows, the boxes of the card, its rows and everything on Home after it, the copies leaving, and
@@ -164,18 +169,25 @@ for (const [name, size, extra] of [
     });
 
 // A folded strip's sideways hop, on its own: under the ceiling here. On main a funded wallet's hidden
-// strip lists other cells and drops captions (17.3 px, over the ceiling); a wallet whose hidden strip
-// lists the same cells moves 2.7 px on main too, so that case guards the ceiling only.
-for (const scenario of ["funded", "fiat-testnet-home-rows"])
+// strip lists other cells and drops captions (17.3 px, over the ceiling). A wallet whose hidden strip
+// lists the same cells moves the same on main, so those cases guard the ceiling only; the two with
+// Platform unavailable ("—") at text ×1.3 are the largest moves known.
+for (const [state, scenario, extra, unavailable] of [
+  ["funded", "funded", "", false],
+  ["fiat rows", "fiat-testnet-home-rows", "", false],
+  ["Platform unavailable, a Shielded read held, text ×1.3", "funded", "&fail=platform_addresses:none&hold=shielded_status&textScale=1.3", true],
+  ["fiat rows, Platform unavailable, text ×1.3", "fiat-testnet-home-rows", "&fail=platform_addresses:none&textScale=1.3", true],
+] as const)
   for (const [name, size] of [
     ["360 × 640", { width: 360, height: 640 }],
     ["375 × 667", { width: 375, height: 667 }],
   ] as const)
-    test(`${scenario}, ${name}: a folded strip's cells move sideways at most ${FOLDED_SIDEWAYS} px as the balances hide and show`, async ({ page }) => {
+    test(`${state}, ${name}: a folded strip's cells move sideways at most ${FOLDED_SIDEWAYS} px as the balances hide and show`, async ({ page }) => {
       await page.setViewportSize(size);
-      await openPhone(page, scenario);
+      await openPhone(page, scenario, "light", extra);
       await ready(page);
       expect(await foldedStrip(page)).toBe(true);
+      if (unavailable) await expect(page.getByTestId("breakdown-platform")).toContainText("—");
       for (const hide of [true, false]) {
         await startFrames(page);
         await eye(page).tap();
@@ -184,7 +196,7 @@ for (const scenario of ["funded", "fiat-testnet-home-rows"])
         const lefts = (f: Frame) => f.strip.filter((_, i) => i % 4 === 2);
         let moved = 0;
         for (const f of frames) lefts(f).forEach((v, i) => (moved = Math.max(moved, Math.abs(v - (lefts(frames[0])[i] ?? v)))));
-        console.log(`${scenario} ${name} ${hide ? "hide" : "show"}: sideways ${moved.toFixed(1)} px`);
+        console.log(`${state} ${name} ${hide ? "hide" : "show"}: sideways ${moved.toFixed(2)} px`);
         expect(moved).toBeLessThanOrEqual(FOLDED_SIDEWAYS);
       }
     });
