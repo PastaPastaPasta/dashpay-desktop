@@ -1794,8 +1794,8 @@ export function backupPolicy(): Promise<BackupPolicyInfo> {
 }
 
 /**
- * Sets how many automatic backups to keep per wallet (0..=10) and
- * deletes the oldest beyond it.
+ * Sets how many automatic backups to keep per wallet (0..=10). Deletes
+ * nothing: each wallet's next automatic backup prunes to the new count.
  */
 export function setBackupPolicy(keep: number): Promise<BackupPolicyInfo> {
   return invoke<BackupPolicyInfo>("set_backup_policy", { keep });

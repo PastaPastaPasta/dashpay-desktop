@@ -69,6 +69,8 @@ export interface FixtureOptions {
   giftCards?: boolean;
   /** `offline=1`: SPV runs with no peers and has made no progress for a while (airplane mode). */
   offline?: boolean;
+  /** `replacedVault=N` (1–9): N copies of earlier vaults a recovery left stay beside the vault. */
+  replacedVault?: number;
   /** Commands that reject with a sample of the error class instead of running. */
   failures?: Partial<Record<CommandName, ErrorClass>>;
   /** Every engine command answers after this many ms (loading states). `launch_info` does not
@@ -351,6 +353,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     world.pending.networkChoice = { chosen: opts.network === "testnet" ? "mainnet" : "testnet", saved: true };
     world.networkForced = true;
   }
+  if (!carried && opts.replacedVault) world.lock = { ...world.lock, replacedVaultCopies: opts.replacedVault };
   if (!carried && opts.offline) world.sync = { ...world.sync, running: true, connectedPeers: 0, caughtUp: false, secondsSinceProgress: 90 };
   if (!carried && opts.giftCards) world.settings.ui = { ...world.settings.ui, ctxGiftCardsNetworks: [world.launch.network.dirName] };
   const dataDir = `${FIXTURE_DATA_DIR}/${world.launch.network.dirName}`;
@@ -656,6 +659,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     unit: oneOf(p, "unit", ["milliDash", "microDash", "duffs"] as const),
     giftCards: p.get("giftCards") === "on" || undefined,
     offline: p.get("offline") === "1" || undefined,
+    replacedVault: p.has("replacedVault") ? Math.max(0, Math.min(9, Math.trunc(Number(p.get("replacedVault"))) || 0)) || undefined : undefined,
   };
 
 }

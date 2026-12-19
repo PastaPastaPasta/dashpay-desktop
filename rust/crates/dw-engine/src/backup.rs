@@ -1107,8 +1107,9 @@ impl NetworkSession {
         })
     }
 
-    /// Sets how many automatic backups to keep per wallet (0..=10) and
-    /// deletes the oldest beyond the new count.
+    /// Sets how many automatic backups to keep per wallet (0..=10). Deletes
+    /// no backup: each wallet's oldest beyond the count go when its next
+    /// automatic backup is written, and with 0 none is written.
     pub async fn set_backup_policy(
         self: &Arc<Self>,
         keep: u32,
@@ -1123,7 +1124,6 @@ impl NetworkSession {
             let _op = this.enter().await?;
             let _policy = this.backups.hold_policy().await;
             let appdb = this.live()?.appdb;
-            let (dir, network) = (this.backup_directory(), this.network.dir_name());
             tokio::task::spawn_blocking(move || -> Result<(), EngineError> {
                 let value = keep.to_string();
                 if keep == 0 {
@@ -1136,7 +1136,7 @@ impl NetworkSession {
                 } else {
                     appdb.set_setting("", KEEP_SETTING, Some(&value))?;
                 }
-                prune(&dir, &network, None, keep, None)
+                Ok(())
             })
             .await??;
             Ok(BackupPolicy {

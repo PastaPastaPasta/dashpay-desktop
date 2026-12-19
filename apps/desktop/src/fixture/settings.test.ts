@@ -150,7 +150,7 @@ describe("fixture settings engine", () => {
     expect(fixture.world.settings.files[dest].passphrase).toBe("backup-pass");
   });
 
-  it("lists automatic backups newest first and trims them to the policy", async () => {
+  it("lists automatic backups newest first and deletes none on a policy change", async () => {
     const all = await cmd.automaticBackups(null);
     expect(all.length).toBe(2);
     expect(all[0].createdAt).toBeGreaterThan(all[1].createdAt);
@@ -158,8 +158,10 @@ describe("fixture settings engine", () => {
     expect(await cmd.backupPolicy()).toEqual({ keep: 5, directory: FIXTURE_BACKUP_DIR });
     await expect(cmd.setBackupPolicy(11)).rejects.toMatchObject({ code: "invalid_argument" });
     expect(await cmd.setBackupPolicy(1)).toEqual({ keep: 1, directory: FIXTURE_BACKUP_DIR });
-    expect(await cmd.automaticBackups(W)).toEqual([all[0]]);
-    expect(fixture.world.settings.files[all[1].path]).toBeUndefined();
+    expect(await cmd.automaticBackups(W)).toEqual(all);
+    expect(await cmd.setBackupPolicy(0)).toEqual({ keep: 0, directory: FIXTURE_BACKUP_DIR });
+    expect(await cmd.automaticBackups(W)).toEqual(all);
+    expect(fixture.world.settings.files[all[1].path]).toBeDefined();
     expect(await cmd.backupDirectory()).toBe(FIXTURE_BACKUP_DIR);
   });
 

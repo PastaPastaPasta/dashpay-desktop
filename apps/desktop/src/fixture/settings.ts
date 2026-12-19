@@ -525,18 +525,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       const s = world.settings;
       s.keep = keep;
       if (keep === 0) s.backupFailures = [];
-      // Deletes the oldest automatic backups of each wallet beyond `keep`.
-      const kept = new Map<string, number>();
-      s.backups = s.backups
-        .toSorted((a, b) => b.createdAt - a.createdAt)
-        .filter((b) => {
-          if (!b.automatic) return true;
-          const n = (kept.get(b.walletId) ?? 0) + 1;
-          kept.set(b.walletId, n);
-          if (n <= keep) return true;
-          delete s.files[b.path];
-          return false;
-        });
+      // Deletes nothing: the engine prunes a wallet at its next automatic backup (D47).
       return { keep, directory: FIXTURE_BACKUP_DIR };
     },
     read_backup_header: ({ path }, { world }) => {

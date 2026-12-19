@@ -169,7 +169,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
       setFolderProblem(folderErrorText(e));
     }
   };
-  /** A lower count waiting for its confirmation: it deletes files at once (D30). */
+  /** A lower count waiting for its confirmation: it deletes files at each wallet's next automatic backup (D30, D47). */
   const [asking, setAsking] = useState<{ keep: number; deleted: number | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const id = useId();
@@ -186,10 +186,12 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
     setAsking(null);
   };
   const choose = (keep: number) => {
-    // Every lower count asks, even when the list shows nothing to delete (D42). A list still
-    // being read is not counted (D30).
-    if (!keepAsks(policy.data?.keep ?? 0, keep)) return void setKeep(keep);
-    setAsking({ keep, deleted: deletedByKeep(backups.isFetching ? undefined : backups.data, keep) });
+    // A count that may delete backups asks first: every count lower than the current one, even when
+    // the list shows nothing to delete (D42), and from Off any count the list doesn't show deletes
+    // none (D47). Off itself deletes nothing. A list still being read is not counted (D30).
+    const deleted = deletedByKeep(backups.isFetching ? undefined : backups.data, keep);
+    if (!keepAsks(policy.data?.keep ?? 0, keep, deleted)) return void setKeep(keep);
+    setAsking({ keep, deleted });
   };
   return (
     <SettingsCard title={t("settings.backups.cardAutomaticTitle")} testId="settings-automatic-backups">
@@ -236,7 +238,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
               {t("common.cancel")}
             </DashButton>
             <DashButton variant="plainRed" data-testid="settings-backup-keep-confirm" disabled={saving} onClick={() => void setKeep(asking.keep)}>
-              {FilesText.keepConfirm}
+              {FilesText.keepConfirm(asking.keep)}
             </DashButton>
           </div>
         </Sheet>
