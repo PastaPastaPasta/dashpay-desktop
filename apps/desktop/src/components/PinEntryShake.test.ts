@@ -15,16 +15,35 @@ import { appBack, appLeft } from "./sheetExit";
 let entry: PinEntry;
 const submitted: string[] = [];
 let accept = false;
+/** Set: the check waits for `answer` (and the caller disables the pad meanwhile, as most do). */
+let pending = false;
+let answer: (ok: boolean) => void = () => {};
+let disabled = false;
 function Probe() {
   entry = usePinEntry({
     active: false,
+    disabled,
     onComplete: (pin) => {
       submitted.push(pin);
-      return accept;
+      return pending ? new Promise<boolean>((r) => (answer = r)) : accept;
     },
   });
   return null;
 }
+const draw = () => act(async () => root.render(createElement(Probe)));
+/** Types a whole PIN whose check stays open, disabling the pad as the check runs. */
+const checking = async (digits: string) => {
+  pending = true;
+  await type(digits);
+  disabled = true;
+  await draw();
+};
+const answered = async (ok: boolean) => {
+  disabled = false;
+  await draw();
+  await act(async () => answer(ok));
+  await turn();
+};
 
 let root: Root;
 let reduced = false;
@@ -57,6 +76,8 @@ describe("a refused PIN's kept dots", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     reduced = false;
     accept = false;
+    pending = false;
+    disabled = false;
     submitted.length = 0;
     docListeners.clear();
     root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: { addEventListener: noop, removeEventListener: noop }, addEventListener: noop, removeEventListener: noop } as unknown as Element);
@@ -138,6 +159,44 @@ describe("a refused PIN's kept dots", () => {
     await act(async () => appLeft());
     expect(entry.kept).toBe(0);
     appBack();
+  });
+
+  it("stay drawn from the sixth digit while it is checked, though the pad is disabled and the entry empty", async () => {
+    await checking("135791");
+    expect(entry.busy).toBe(true);
+    expect(entry.count).toBe(0);
+    expect(entry.kept).toBe(6);
+    await answered(false);
+    expect(entry.kept).toBe(6);
+    expect(entry.shaking).toBe(true);
+    expect(entry.count).toBe(0);
+  });
+
+  it("go with the check's yes: nothing stale is drawn after it", async () => {
+    await checking("135791");
+    await answered(true);
+    expect(entry.kept).toBe(0);
+    expect(entry.shaking).toBe(false);
+    expect(entry.count).toBe(0);
+  });
+
+  it("dropped while it was checked (the app left), the refusal shakes them empty", async () => {
+    await checking("135791");
+    await act(async () => appLeft());
+    appBack();
+    expect(entry.kept).toBe(0);
+    await answered(false);
+    expect(entry.kept).toBe(0);
+    expect(entry.shaking).toBe(true);
+  });
+
+  it("under reduced motion: six while it is checked, none at the refusal", async () => {
+    reduced = true;
+    await checking("135791");
+    expect(entry.kept).toBe(6);
+    await answered(false);
+    expect(entry.kept).toBe(0);
+    expect(entry.shaking).toBe(false);
   });
 
   it("are never kept under reduced motion: the dots clear as before", async () => {

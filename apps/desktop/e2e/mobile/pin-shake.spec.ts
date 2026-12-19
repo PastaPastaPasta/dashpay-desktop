@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "./base";
-import { checkOneDot, checkShake, holdTimers, pressInto, refuse, shootStrip, startFrames, stopFrames } from "../pinShake";
+import { checkAccepted, checkHeld, checkOneDot, checkShake, holdTimers, pressInto, refuse, shootStrip, startFrames, stopFrames, WRONG } from "../pinShake";
 import { fromMore, leaveAndReturn, openPhone } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
@@ -168,6 +168,107 @@ test("Change PIN: a wrong current PIN, and a confirmation that does not match, s
     checkShake(frames);
     for (const f of frames.filter((f) => f.t >= 0)) expect(f.title, `t=${f.t}`).toContain(title);
   }
+});
+
+// A slow check (every call 150 ms late): from the last key the row stays full while the PIN is checked,
+// on every pad, though most disable it meanwhile (which empties the entry); then a refusal shakes the
+// same six, and an acceptance leaves none drawn.
+type Surface = { name: string; pad: string; status: string; next?: string; open: (page: Page, extra: string) => Promise<void> };
+const SURFACES: Surface[] = [
+  { name: "the lock screen", pad: "lock-pin", status: "lock-error", open: (page, extra) => lockToPad(page, `&unlock=pin-nobio${extra}`) },
+  {
+    name: "Change PIN",
+    pad: "settings-pin",
+    status: "settings-pin-status",
+    next: "New PIN",
+    open: async (page, extra) => {
+      await openPhone(page, "funded", "light", `&unlock=pin-nobio${extra}`);
+      await fromMore(page, "settings-security");
+      await page.getByTestId("settings-change-pin").tap();
+      await expect(page.getByTestId("settings-pin-sheet")).toContainText("Current PIN");
+    },
+  },
+  {
+    name: "Send's PIN step",
+    pad: "pay-confirm-pin",
+    status: "pay-confirm-pin-status",
+    open: async (page, extra) => {
+      await openPhone(page, "funded", "light", `&unlock=pin-nobio${extra}`);
+      await toReview(page);
+    },
+  },
+  {
+    name: "the recovery phrase's PIN prompt",
+    pad: "recovery-passphrase-pin",
+    status: "recovery-passphrase-pin-status",
+    open: async (page, extra) => {
+      await openPhone(page, "funded", "light", `&unlock=pin-nobio&backup=pending${extra}`);
+      await fromMore(page, "settings-security");
+      await page.getByTestId("settings-backup-phrase").tap();
+      await expect(page.getByTestId("recovery-passphrase-pin-keys")).toBeVisible();
+    },
+  },
+  {
+    name: "a vote's PIN step",
+    pad: "vote-pin",
+    status: "vote-pin-status",
+    open: async (page, extra) => {
+      await openPhone(page, "governance", "light", `&unlock=pin-nobio${extra}`);
+      await fromMore(page, "masternodes");
+      await page.getByTestId("masternodes-tabs-governance").tap();
+      await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+      await page.getByTestId("proposal-vote").tap();
+      await page.getByTestId("vote-sheet").waitFor();
+      await page.getByTestId("vote-outcome-yes").tap();
+      await page.getByTestId("vote-send").tap();
+      await expect(page.getByTestId("vote-pin-key-0")).toBeEnabled();
+    },
+  },
+];
+
+for (const s of SURFACES) {
+  test(`${s.name}, checked slowly: a wrong PIN's six dots stay from the last key through the shake, then go`, async ({ page }) => {
+    await s.open(page, "&delay=150");
+    await refuse(page, s.pad, s.status);
+    await expect(page.getByTestId(s.status)).not.toHaveText("", { timeout: 10_000 });
+    await page.waitForTimeout(700);
+    checkHeld(await stopFrames(page));
+  });
+
+  test(`${s.name}, checked slowly: the right PIN's dots go with the check's yes`, async ({ page }) => {
+    await s.open(page, "&delay=150");
+    await enterPin(page, s.pad, PIN.slice(0, -1));
+    await expect(page.getByTestId(`${s.pad}-dots`)).toHaveAttribute("data-count", String(PIN.length - 1));
+    await startFrames(page, s.pad, s.status);
+    await page.getByTestId(`${s.pad}-key-${PIN.slice(-1)}`).click();
+    await page.waitForTimeout(1500);
+    checkAccepted(await stopFrames(page), s.next);
+  });
+}
+
+test("checked slowly, the wrong PIN that starts a wait: six from the last key through the shake", async ({ page }) => {
+  await lockToPad(page, "&pinFailed=2&delay=150");
+  await refuse(page, "lock-pin", "lock-error");
+  await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in /, { timeout: 10_000 });
+  await page.waitForTimeout(700);
+  checkHeld(await stopFrames(page));
+});
+
+test("checked slowly under reduced motion: six while it is checked, none from the refusal", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await SURFACES[1].open(page, "&delay=150");
+  await refuse(page, "settings-pin", "settings-pin-status");
+  await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN", { timeout: 10_000 });
+  await page.waitForTimeout(300);
+  const frames = await stopFrames(page);
+  const say = JSON.stringify(frames.map(({ filled, count, shaking, line }) => ({ filled, count, shaking, line })));
+  const last = frames.findIndex((f) => f.count !== String(WRONG.length - 1));
+  const refused = frames.findIndex((f) => f.line !== "");
+  expect(last, say).toBeGreaterThan(0);
+  expect(refused, say).toBeGreaterThan(last);
+  for (const f of frames.slice(last, refused)) expect(f.filled, say).toBe(6);
+  for (const f of frames.slice(refused)) expect(f.filled, say).toBe(0);
+  expect(frames.some((f) => f.shaking), say).toBe(false);
 });
 
 // Frame strips for the pull request: DW_PIN_SHAKE_SHOTS=<dir> writes the screen at 0, 120 and 240 ms

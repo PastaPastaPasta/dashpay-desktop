@@ -7,7 +7,7 @@ import { expect, type Page } from "@playwright/test";
 /** The fixture's wrong PIN (not the wallet's). */
 export const WRONG = "000000";
 
-export type Frame = { at: number; t: number; filled: number; count: string | null; shaking: boolean; boxes: number[]; line: string; title: string };
+export type Frame = { at: number; t: number; filled: number; count: string | null; shaking: boolean; boxes: number[]; line: string; title: string; keysOff: boolean };
 
 /** Records each painted frame, read just before paint: a marker resized each frame wakes a
  * ResizeObserver after that frame's animation callbacks and layout. `t` is ms since the refusal's
@@ -43,6 +43,7 @@ export async function startFrames(page: Page, pad: string, status: string) {
           boxes: [...box(dots.parentElement), ...box(document.querySelector(`[data-testid="${status}"]`)), ...box(document.querySelector(`[data-testid="${pad}-keys"]`))],
           line: document.querySelector(`[data-testid="${status}"]`)?.textContent ?? "",
           title: (dots.closest(".pin-pad")?.querySelector(".pin-title") ?? dots.closest('[role="dialog"]')?.querySelector("h1, h2"))?.textContent ?? "",
+          keysOff: document.querySelector<HTMLButtonElement>(`[data-testid="${pad}-key-1"]`)?.disabled ?? true,
         });
       }).observe(marker);
       let flip = false;
@@ -73,8 +74,8 @@ export async function refuse(page: Page, pad: string, status: string) {
   await page.getByTestId(`${pad}-key-${WRONG.slice(-1)}`).click();
 }
 
-/** Every frame from the refusal on: all dots drawn while the shake runs, none from the frame after it
- * ends (the end's own commit lands after that frame's read) or 420 ms on, `data-count` 0 throughout,
+/** Every frame from the refusal on: all dots drawn while the shake runs, none from the frame it ends in
+ * or 420 ms on, `data-count` 0 throughout,
  * the line there from the shake's first frame, and nothing moving. */
 export function checkShake(frames: Frame[]) {
   const say = JSON.stringify(frames.filter((f) => f.t >= 0).map(({ t, filled, count, shaking, line }) => ({ t, filled, count, shaking, line })).slice(0, 40));
@@ -85,7 +86,7 @@ export function checkShake(frames: Frame[]) {
   for (const f of after.filter((f) => f.shaking)) expect(f.filled, `t=${f.t}: ${say}`).toBe(6);
   const ended = after.findIndex((f) => !f.shaking);
   expect(ended, say).toBeGreaterThan(0);
-  for (const f of after.slice(ended + 1)) expect(f.filled, `t=${f.t}: ${say}`).toBe(0);
+  for (const f of after.slice(ended)) expect(f.filled, `t=${f.t}: ${say}`).toBe(0);
   for (const f of after.filter((f) => f.t >= 420)) expect(f.filled, `t=${f.t}: ${say}`).toBe(0);
   expect(after[0].line, say).not.toBe("");
   // The dots row and the keys stay where they were before the refusal; the line (empty before it, its
@@ -93,6 +94,34 @@ export function checkShake(frames: Frame[]) {
   const same = (f: Frame, from: Frame, at: number[]) => at.forEach((i) => expect(Math.abs(f.boxes[i] - from.boxes[i]), `box ${i} at t=${f.t}: ${JSON.stringify([from.boxes, f.boxes])}`).toBeLessThanOrEqual(0.5));
   for (const f of frames) same(f, before, [0, 1, 2, 3, 8, 9, 10, 11]);
   for (const f of after) same(f, after[0], [4, 5, 6, 7]);
+}
+
+const brief = (frames: Frame[]) => JSON.stringify(frames.map(({ t, filled, count, shaking, keysOff, title }) => ({ t, filled, count, shaking, keysOff, title })).slice(0, 60));
+
+/** From the last key of a refused PIN (recording started before it): all six dots drawn in every frame
+ * while it is checked and while it shakes, none from the frame the shake ends in. */
+export function checkHeld(frames: Frame[]) {
+  const say = brief(frames);
+  const last = frames.findIndex((f) => f.count !== String(WRONG.length - 1));
+  const end = frames.findIndex((f) => f.t >= 0 && !f.shaking);
+  expect(last, say).toBeGreaterThan(0);
+  expect(end, say).toBeGreaterThan(last);
+  for (const f of frames.slice(last, end)) expect(f.filled, say).toBe(6);
+  for (const f of frames.slice(end)) expect(f.filled, say).toBe(0);
+}
+
+/** From the last key of an accepted PIN: one run of six dots from the key (while it is checked), then
+ * never six again; none in a frame whose keys take input again, nor under `next` (the step it leads to). */
+export function checkAccepted(frames: Frame[], next?: string) {
+  const say = brief(frames);
+  const last = frames.findIndex((f) => f.count !== String(WRONG.length - 1));
+  expect(last, say).toBeGreaterThan(0);
+  const after = frames.slice(last);
+  const run = after.findIndex((f) => f.filled !== 6);
+  for (const f of run < 0 ? [] : after.slice(run)) expect(f.filled, say).not.toBe(6);
+  const answered = after.findIndex((f) => f.keysOff);
+  for (const f of answered < 0 ? [] : after.slice(answered).filter((f) => !f.keysOff)) expect(f.filled, say).toBe(0);
+  if (next) for (const f of after.filter((f) => f.title.includes(next))) expect(f.filled, say).toBe(0);
 }
 
 /** Presses `key` `ms` into the shake (by the shake's own clock) and returns the page's time of the press. */

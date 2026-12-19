@@ -4,6 +4,7 @@
 // React state or the DOM, and are handed over once, when the last one is entered.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { device } from "../app/device";
 import { FEW_PIN_TRIES, PIN_LENGTH, triesLeftText, wrongPinText } from "../app/pin";
 import { useT, type Translate } from "../i18n";
@@ -22,8 +23,10 @@ export interface PinEntry {
   refused: boolean;
   /** Refused and no key pressed since: the dots leave the saying to the status line. */
   quiet: boolean;
-  /** Dots drawn filled while a refused entry shakes, then none: a count only, never the digits (gone
-   * with `count` at the refusal). The next key, `reset`, the shake's end or leaving the app drops it. */
+  /** Dots drawn filled from the sixth digit while the entry is checked and, if it is refused, while it
+   * shakes; none once it is accepted. A count only, never the digits: those go at the sixth digit, and
+   * `count` goes where it always has, even while the dots stay drawn. The next key, `reset`, the shake's
+   * end or leaving the app drops it; a refusal whose dots were dropped while checked shakes them empty. */
   kept: number;
   /** A refusal's shake is running: from the refusal (none under reduced motion) to the shake's end, so a
    * pad drawn again later (a sheet's next step) does not shake for a refusal it did not see. */
@@ -168,10 +171,11 @@ export function usePinEntry({
     held.current = false;
     setCount(0);
     setShake((n) => n + 1);
-    // The refused entry's dots stay drawn while they shake, then go; with no shake they go at once.
+    // The refused entry's dots, still drawn from its check, stay drawn while they shake, then go; with
+    // no shake they go at once.
     const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     setShaking(!still);
-    setKept(still ? 0 : PIN_LENGTH);
+    setKept((drawn) => (still || !drawn ? 0 : PIN_LENGTH));
     setRefused(true);
     setQuiet(true);
     device.haptic("error");
@@ -201,6 +205,9 @@ export function usePinEntry({
         void complete.current(pin);
         return;
       }
+      // Six dots stay drawn while it is checked, even where the check disables the pad (which empties
+      // `count`): a refusal shakes them, an acceptance drops them with `count`.
+      setKept(PIN_LENGTH);
       setBusy(true);
       void Promise.resolve(complete.current(pin))
         .catch(() => false)
@@ -209,6 +216,7 @@ export function usePinEntry({
           setBusy(false);
           setCount(0);
           if (ok === false) refuse();
+          else setKept(0);
         });
     },
     [blocked, hold, refuse],
@@ -294,7 +302,8 @@ export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "sh
         data-count={entry.count}
         aria-hidden="true"
         onAnimationEnd={(e) => {
-          if (e.target === e.currentTarget) entry.settle();
+          // In this frame: one more painted frame would show the full row at rest.
+          if (e.target === e.currentTarget) flushSync(entry.settle);
         }}
       >
         {Array.from({ length: PIN_LENGTH }, (_, i) => (
