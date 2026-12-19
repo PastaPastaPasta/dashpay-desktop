@@ -1,4 +1,4 @@
-import { defaultTaxClass } from "./taxCategory";
+import { defaultTaxClass, taxClassOf } from "./taxCategory";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -19,6 +19,7 @@ import { DEFAULT_PREFS } from "../app/ui";
 import { activityList, activityRowTitle, decorateActivityRow, detailArrived, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformFundId, platformRow, rowFigure, rowSource, settledUnknownText, shieldArrived, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { shieldLockSet } from "./shieldLocks";
+import { ownShieldedRows } from "./activityTypes";
 import { moveLegRows, withoutMovePayouts, withShieldedMoves } from "./shieldedMoves";
 import { moveView } from "../shielded/testNotes";
 import { t } from "../i18n";
@@ -1052,6 +1053,99 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
     const rows = [lock, unlock];
     expect(withShieldedLegs(rows, undefined)).toBe(rows);
     expect(withShieldedLegs(rows, history.map(({ coreTxid: _, ...a }) => a))).toBe(rows);
+  });
+});
+
+describe("a Dash wallet payment to someone else's Shielded address with no kept link (issue 2551)", () => {
+  const lock: TxRow = { ...core("lock1", 900, -20_000_263), txType: "assetLock", category: "sent", fee: 263 };
+  // Shielded's history ties its row to the lock from the chain alone (the engine's `paid_from_core`).
+  const paid = shield("pay1", { kind: "sent", direction: "out", credits: "19835860000", counterparty: "tdash1zxyz", memo: null, createdAt: null, coreTxid: "lock1", paidFromCore: true });
+  const send = shield("send1", { kind: "sent", direction: "out", credits: "19835860000", counterparty: "tdash1zxyz", memo: null, createdAt: 1200 });
+  const listed = (row: TxRow, records: ShieldedActivity[]) => mergeActivity(withShieldedLegs([row], records), false, records.map((a) => shieldedRow(a)));
+  const reads = (records: ShieldedActivity[]) => ({ shielded: { data: records, isPending: false }, status: { data: null, isPending: false }, names: { data: new Map(), isPending: false } });
+
+  // As the engine sends them: a payment it names is not an own move, a lock it names a Shield is.
+  const journal: TxRow = { ...lock, purpose: { kind: "shieldPayment", activityId: null }, ownMove: false };
+  const restored: TxRow = { ...lock, purpose: { kind: "shield" }, ownMove: true };
+
+  it("lists it once, as the Dash wallet's payment, after a failed link or a stop before its mark", () => {
+    const rows = listed(journal, [paid]);
+    expect(rows.map((r) => r.txid)).toEqual(["lock1"]);
+    expect(rows[0].purpose).toEqual({ kind: "shieldPayment", activityId: "pay1" });
+    expect(txTitle(rows[0])).toBe("Sent to Shielded");
+  });
+
+  it("lists it once on a restored wallet, whose lock the engine names a Shield by its funding account alone", () => {
+    for (const row of [restored, lock]) {
+      const rows = listed(row, [paid]);
+      expect(rows.map((r) => r.txid)).toEqual(["lock1"]);
+      expect(rows[0].purpose).toEqual({ kind: "shieldPayment", activityId: "pay1" });
+      expect(txTitle(rows[0])).toBe("Sent to Shielded");
+    }
+    expect(detailRow(restored, reads([paid])).row?.purpose).toEqual({ kind: "shieldPayment", activityId: "pay1" });
+    expect(detailRow(restored, reads([paid])).settling).toBe(false);
+  });
+
+  it("is a Transfer out, never Internal, as a payment the engine names is", () => {
+    for (const row of [journal, restored]) {
+      const [shown] = listed(row, [paid]);
+      expect(taxClassOf(shown, undefined)).toBe("transferOut");
+      expect(shown.ownMove).toBe(false);
+      expect(taxClassOf(detailRow(row, reads([paid])).row!, undefined)).toBe("transferOut");
+    }
+    // An own Shield Shielded's history ties no payment to stays Internal.
+    expect(taxClassOf(withShieldedLegs([restored], [])[0], undefined)).toBe("internal");
+  });
+
+  it("names the username a tied payment paid on its one Core row, never the address", () => {
+    const contact = { identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF", username: "alice-23", displayName: null, avatarUrl: null };
+    const toUser = { ...paid, contact };
+    for (const row of [journal, restored]) {
+      const rows = listed(row, [toUser]);
+      expect(rows.map((r) => r.txid)).toEqual(["lock1"]);
+      expect(rows[0]).toMatchObject({ purpose: { kind: "shieldPayment", activityId: "pay1" }, ownMove: false, counterparty: contact, address: null });
+      expect(txTitle(rows[0], true)).toBe("@alice-23");
+      expect(JSON.stringify(rows[0])).not.toContain("tdash1zxyz");
+      expect(detailRow(row, reads([toUser])).row?.counterparty).toEqual(contact);
+    }
+    // A pending payment's username, when the record names none.
+    const [pendingTied] = withShieldedLegs([restored], [paid], [{ txid: "lock1", recipient: "tdash1zxyz", recipientUser: contact }]);
+    expect(pendingTied.counterparty).toEqual(contact);
+    // A counterparty the engine named stays.
+    const named = { identity: "other", username: "bob", displayName: null, avatarUrl: null };
+    expect(withShieldedLegs([{ ...restored, counterparty: named }], [toUser])[0].counterparty).toEqual(named);
+  });
+
+  it("holds a restored lock's details name until Shielded's history answers", () => {
+    const waiting = { ...reads([]), shielded: { data: undefined, isPending: true } };
+    expect(detailRow(restored, waiting)).toEqual({ row: restored, settling: true });
+    expect(detailRow(journal, waiting).settling).toBe(false);
+  });
+
+  it("is not Shielded's own: the Shielded list leaves it out", () => {
+    const records = [paid, send];
+    expect(ownShieldedRows(records, records.map((a) => shieldedRow(a))).map((r) => r.txid)).toEqual(["shielded:sent:send1"]);
+  });
+
+  it("leaves both rows when nothing ties the payment to one lock", () => {
+    const ambiguous = { ...paid, coreTxid: undefined, paidFromCore: undefined };
+    const rows = listed(journal, [ambiguous]);
+    expect(rows.map((r) => r.txid)).toEqual(["shielded:sent:pay1", "lock1"]);
+    expect(rows[1].purpose).toEqual({ kind: "shieldPayment", activityId: null });
+    expect(withShieldedLegs([restored], [ambiguous])[0]).toBe(restored);
+  });
+
+  it("keeps a Shielded send to the same address and amount as Shielded's own row", () => {
+    const rows = listed(restored, [paid, send]);
+    expect(rows.map((r) => r.txid)).toEqual(["shielded:sent:send1", "lock1"]);
+    expect(txTitle(rows[0])).not.toBe("Sent to Shielded");
+  });
+
+  it("never renames a lock the engine named for something else or linked already", () => {
+    const named: TxRow = { ...lock, purpose: { kind: "usernameRegistration", username: "alice" } };
+    const linked: TxRow = { ...lock, purpose: { kind: "shieldPayment", activityId: "kept" } };
+    expect(withShieldedLegs([named, linked], [paid])).toEqual([named, linked]);
+    expect(detailRow(named, reads([paid])).row).toBe(named);
   });
 });
 

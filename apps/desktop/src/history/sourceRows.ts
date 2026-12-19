@@ -646,24 +646,37 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   };
 };
 
+/** A lock the engine names a Shield only by the funding account it pays, or a payment whose Shielded row it
+ * kept no link to: Shielded's history may say which payment it paid. */
+const mayNamePayment = (purpose: TxPurpose | undefined) => !purpose || purpose.kind === "shield" || (purpose.kind === "shieldPayment" && !purpose.activityId);
+
 /** Core `rows` with what a rescanned Shielded history says of them (issue 283): the asset lock
  * of a shield reads as the shield, the asset unlock of a withdrawal as the unshield, as on the
- * device that made them, whose records a restore or a restart does not carry. `pendingShields`:
- * the locks Shielded status lists as not applied yet (`ShieldedStatus.pendingShields`), which read
- * as the shield from the moment they exist, before the engine marks them settled. */
+ * device that made them, whose records a restore or a restart does not carry. A lock that paid
+ * someone else's Shielded address reads as that payment, naming its Shielded row (`paidFromCore`),
+ * which then is its row alone, and the username it paid when one is known. `pendingShields`: the
+ * locks Shielded status lists as not applied yet (`ShieldedStatus.pendingShields`), which read as
+ * the shield from the moment they exist, before the engine marks them settled. */
 export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly Pick<PendingShield, "txid" | "recipient" | "recipientUser">[] = []): TxRow[] {
   const shields = new Set<string>(pendingShields.flatMap((p) => (p.recipient ? [] : [p.txid])));
   const payments = new Set<string>(pendingShields.flatMap((p) => (p.recipient ? [p.txid] : [])));
   // A pending payment to a username names them on its Core row, as the engine does once it settles.
   const paidUsers = new Map(pendingShields.flatMap((p) => (p.recipient && p.recipientUser ? [[p.txid, p.recipientUser] as const] : [])));
   const unlocks = new Set<string>();
+  const paid = new Map<string, ShieldedActivity>();
   for (const a of shielded ?? []) {
     if (!a.coreTxid) continue;
     if (a.kind === "shieldFromCore") shields.add(a.coreTxid);
     else if (a.kind === "withdrawal") unlocks.add(a.coreTxid);
+    else if (a.kind === "sent" && a.paidFromCore) paid.set(a.coreTxid, a);
   }
-  if (shields.size === 0 && unlocks.size === 0 && payments.size === 0) return rows;
+  if (shields.size === 0 && unlocks.size === 0 && payments.size === 0 && paid.size === 0) return rows;
   return rows.map((r) => {
+    const tied = r.txType === "assetLock" && mayNamePayment(r.purpose) ? paid.get(r.txid) : undefined;
+    if (tied) {
+      const user = tied.contact ?? paidUsers.get(r.txid);
+      return { ...r, purpose: { kind: "shieldPayment", activityId: tied.id }, ownMove: false, ...(user && !r.counterparty ? { counterparty: user } : {}) };
+    }
     if (r.txType === "assetLock" && !r.purpose && payments.has(r.txid)) {
       const user = paidUsers.get(r.txid);
       return { ...r, purpose: { kind: "shieldPayment", activityId: null }, ...(user && !r.counterparty ? { counterparty: user } : {}) };
@@ -688,7 +701,11 @@ export function detailRow<T extends TxRow>(
   row: T | undefined,
   reads: { shielded: DetailRead<readonly ShieldedActivity[]>; status: DetailRead<ShieldedStatus | null>; names: DetailRead<ReadonlyMap<string, TxPurpose>> },
 ): { row: T | undefined; settling: boolean } {
-  if (!row || row.purpose || (row.txType !== "platformTransfer" && row.txType !== "assetLock")) return { row, settling: false };
+  if (!row || (row.txType !== "platformTransfer" && row.txType !== "assetLock")) return { row, settling: false };
+  if (row.purpose) {
+    if (row.txType !== "assetLock" || !mayNamePayment(row.purpose)) return { row, settling: false };
+    return { row: withShieldedLegs([row], reads.shielded.data)[0] as T, settling: row.purpose.kind === "shield" && reads.shielded.isPending };
+  }
   const unlock = row.txType === "platformTransfer";
   const settling = reads.shielded.isPending || reads.status.isPending || (unlock && reads.names.isPending);
   const legs = withShieldedLegs([row], reads.shielded.data, reads.status.data?.pendingShields)[0] as T;
