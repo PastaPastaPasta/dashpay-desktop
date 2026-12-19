@@ -347,7 +347,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...(restoreOnly
           ? []
           : [{ id: "find-import-keys", title: t("settings.backups.importKeys"), about: t("shell.mobile.more.hints.importKeys"), icon: "fileIn" as const, tone: "gray" as const, run: () => navigate("settings", { settingsTab: "backups" }) }]),
-        { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !discreet }) },
+        { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !ui.get().discreet }) },
       ],
     },
     {
@@ -357,6 +357,10 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...settingsRows.filter((r) => r.id !== "settings-coinjoin"),
         { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
         { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-network") },
+        // How amounts look is Advanced's first card, found by its own name and its rows' names.
+        { id: "find-amounts", title: t("settings.general.amounts"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
+        { id: "find-unit", title: t("settings.general.unit"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
+        { id: "find-decimals", title: t("settings.general.decimals"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
         // Connecting an app is Connected apps' own button, beside the apps it lists.
         ...(hasProfile(chip, joined)
           ? [{ id: "find-connect-app", title: t("dashpay.connect.entry.open"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("connected-apps-card") }]

@@ -93,7 +93,7 @@ test("Swap's sell caption is short and rounds down: 0.99999810 reads 0.9999, nev
 test("Swap's sell caption follows Settings ▸ Decimal places", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
   await onePlainCoin(page, 99_999_810);
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-decimals-row").tap();
   await page.getByTestId("settings-decimals-6").tap();
   await swapSell(page);
