@@ -46,6 +46,7 @@ for (const theme of THEMES) {
     const p = info.project.name;
     await openExplore(page, theme);
     await expect(page.getByTestId("explore-agree")).toHaveCount(0);
+    await expect(page.getByTestId("explore-scope-nearby")).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("explore-need-place").waitFor();
     await shot(page, theme, "02-need-place", p);
     await page.getByTestId("explore-location").tap();
