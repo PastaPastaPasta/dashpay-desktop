@@ -408,6 +408,7 @@ const NOT_FACADE: &[&str] = &[
     "shielded_kept.rs",
     "shielded_kept_tests.rs",
     "shielded_move.rs",
+    "shielded_paid_from_core_tests.rs",
     "shielded_payout.rs",
     "shielded_pool.rs",
     "shielded_release.rs",
@@ -1887,7 +1888,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .await
                 .map(drop),
             dp.shield_payment_quote(s(), 1, None).await.map(drop),
-            dp.shield_payment(s(), 1, s(), None).await.map(drop),
+            dp.shield_payment(s(), 1, s(), None, None).await.map(drop),
             dp.shield_from_core(FundAmount::Duffs { duffs: 1 }, s(), None)
                 .await
                 .map(drop),

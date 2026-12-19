@@ -2092,6 +2092,9 @@ impl NetworkSession {
         let appdb = Arc::clone(appdb);
         let shield_locks = self.leases.shield_lock_txids(wallet);
         let payments = self.leases.shield_payment_txids(wallet).unwrap_or_default();
+        let payment_steps: HashMap<_, _> = (payments.iter())
+            .filter_map(|txid| Some((*txid, self.leases.shield_payment_step(wallet, *txid).ok()??)))
+            .collect();
         let settled_shields = match &shield_locks {
             Some(locks) if !locks.is_empty() => match self.leases.top_ups_settled(wallet).await {
                 Ok(settled) => settled,
@@ -2109,6 +2112,7 @@ impl NetworkSession {
         tokio::task::spawn_blocking(move || {
             let w = wallet.to_string();
             let mut purpose = username_purposes(&appdb.registration_rows(&w)?);
+            let mut payees = HashMap::new();
             if let Some(locks) = shield_locks
                 && !locks.is_empty()
             {
@@ -2142,6 +2146,14 @@ impl NetworkSession {
                                 {
                                     let activity_id =
                                         appdb.setting(&dispatch, &format!("activity:{txid}"))?;
+                                    if let Some(step) = payment_steps.get(&txid)
+                                        && let Some(payee) =
+                                            crate::platform::shielded_pool::kept_payee(
+                                                &appdb, wallet, step,
+                                            )?
+                                    {
+                                        payees.insert(txid.to_string(), payee);
+                                    }
                                     crate::history::TxPurpose::ShieldPayment { activity_id }
                                 } else {
                                     crate::history::TxPurpose::Shield
@@ -2184,6 +2196,7 @@ impl NetworkSession {
                     })
                     .collect(),
                 purpose,
+                payees,
                 coinjoin_sends: appdb
                     .settings_with_prefix(&w, crate::send::COINJOIN_SEND_PREFIX)?
                     .into_iter()

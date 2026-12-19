@@ -302,7 +302,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
     const sent = result?.kind === "shield" && result.outcome.state.kind === "applied";
     return <TransferOutcome kind={network.kind} prefix="shielded" success={sent}
       title={running ? t("pay.route.card.finishing") : sent ? t("pay.result.title.sent") : t("pay.route.pendingTitle")}
-      text={<bdi className="withdraw-to" dir="ltr">{flow.request.recipient}</bdi>}
+      text={<bdi className={flow.request.recipientName ? "verbatim" : "withdraw-to"} dir="ltr">{flow.request.recipientName ?? flow.request.recipient}</bdi>}
       onDone={running ? undefined : close} />;
   }
   if (running) {

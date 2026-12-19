@@ -178,7 +178,10 @@ use super::shielded::{
     move_progress,
 };
 use super::shielded_bound as bound;
-use super::shielded_restored::{CoreLeg, CoreLegs, Fees, Restored, bounds_of, restore, scanned};
+use super::shielded_restored::{
+    CoreLeg, CoreLegs, Fees, Restored, bounds_of, lock_leg, may_be_paid_from_core, paid_from_core,
+    restore, scanned,
+};
 use super::withdrawal::{Rules, expected_duffs};
 use crate::session::Manager;
 use crate::{EngineError, MoveStage, NetworkSession, PlatformChange, WalletId};
@@ -375,6 +378,14 @@ pub(crate) trait ShieldedLib: Send + Sync {
     /// history, the legs [`history`] dates restored rows by.
     fn core_legs(&self) -> impl Future<Output = CoreLegs> + Send {
         async { CoreLegs::default() }
+    }
+    /// The wallet's settled shield locks in its Core history that may have
+    /// paid someone else's shielded address: those whose credit output
+    /// pays the wallet's shielded funding account, less those the dispatch
+    /// journal or its marks name a shield to the wallet itself. The locks
+    /// [`history`] ties payments from Core by ([`paid_from_core`]).
+    fn paying_locks(&self) -> impl Future<Output = Vec<CoreLeg>> + Send {
+        async { Vec::new() }
     }
     /// The rows of the account this device recorded, as the engine keeps
     /// them ([`super::shielded_kept`]), and the activity ids of the spends
@@ -961,6 +972,7 @@ pub(crate) async fn marked_status(
                 let to = address.to_bech32m_string(session.vault.network());
                 pending.payment_plan = Some(resume_plan(session, wallet, txid, pending.duffs, &to));
                 pending.recipient = Some(to);
+                pending.recipient_user = payment_payee(session, wallet, txid).await;
             }
             Ok(None) => {}
             Err(error) => {
@@ -1280,11 +1292,9 @@ pub(crate) async fn history(
             e.note_cmxs.iter().copied().chain(id)
         })
         .collect();
-    let restored = match (fees, &notes) {
+    let restored = match (&fees, &notes) {
         // Rows the notes cannot be read against show as the library has them.
-        (Some(fees), Some(notes)) if scans => {
-            restore(entries, notes, &lib.core_legs().await, &fees)
-        }
+        (Some(fees), Some(notes)) if scans => restore(entries, notes, &lib.core_legs().await, fees),
         (None, Some(notes)) if scans => {
             let legs = HashMap::new();
             let bounds = bounds_of(&entries, notes, &legs);
@@ -1296,6 +1306,18 @@ pub(crate) async fn history(
         }
         _ => Restored::as_they_are(entries),
     };
+    let paid = match (&fees, &notes) {
+        (Some(fees), Some(notes)) if restored.rows.iter().any(may_be_paid_from_core) => {
+            paid_from_core(
+                &restored.rows,
+                &lib.paying_locks().await,
+                &restored.legs,
+                notes,
+                fees.shield,
+            )
+        }
+        _ => HashMap::new(),
+    };
     let clock = clock.map(|c| {
         let order = ChainOrder::new(&c, notes.as_deref().unwrap_or_default(), &recorded);
         (c, order)
@@ -1305,9 +1327,11 @@ pub(crate) async fn history(
         .take(limit as usize)
         .map(|e| {
             let seen = (clock.as_ref()).and_then(|(c, order)| first_seen(c, order, &e, now));
-            let core = restored.legs.get(&e.id).map(Txid::to_string);
+            let from_core = paid.get(&e.id);
+            let core = (restored.legs.get(&e.id).or(from_core)).map(Txid::to_string);
             let bound = restored.bounds.get(&e.id).copied();
             let mut row = activity(e, network);
+            row.paid_from_core = from_core.is_some();
             row.created_at = row.created_at.or(seen);
             if row.created_at.is_none()
                 && let Some(bound) = bound
@@ -2744,6 +2768,7 @@ async fn pending_shields(lib: &impl ShieldedLib) -> Result<Vec<PendingShield>, S
             payment_plan: None,
             recipient_unavailable: false,
             recipient: None,
+            recipient_user: None,
             txid: o.lock.outpoint.txid.to_string(),
             duffs: o.lock.amount,
             proved: o.lock.status.has_proof(),
@@ -3027,6 +3052,52 @@ pub(super) async fn payment_recipient(
         .map_err(|_| PlatformError::Unavailable)
 }
 
+pub(super) fn payee_key(step: &str) -> String {
+    format!("payee:{step}")
+}
+
+/// A kept payee's stored value as the counterparty it names; `None` when it
+/// does not read as a valid [`super::shielded::ShieldPayee`].
+pub(super) fn read_payee(value: &str) -> Option<super::payments::Counterparty> {
+    (serde_json::from_str::<super::shielded::ShieldPayee>(value).ok())
+        .filter(super::shielded::ShieldPayee::valid)
+        .map(super::shielded::ShieldPayee::counterparty)
+}
+
+/// The payee kept beside the payment step `step` of `wallet`
+/// ([`super::shielded::ShieldPayee`]); `None` when none was kept or it does
+/// not read as one.
+pub(crate) fn kept_payee(
+    db: &dw_appdb::AppDb,
+    wallet: WalletId,
+    step: &str,
+) -> Result<Option<super::payments::Counterparty>, dw_appdb::AppDbError> {
+    let value = db.setting(&format!("shield-dispatch:{wallet}"), &payee_key(step))?;
+    Ok(value.as_deref().and_then(read_payee))
+}
+
+/// The username the Core balance's payment by lock `txid` paid, as Send
+/// named it ([`kept_payee`]); `None` for a payment to an address alone, one
+/// made before payees were kept, or one whose mark can't be read (the
+/// address names it then, as before).
+pub(super) async fn payment_payee(
+    session: &NetworkSession,
+    wallet: WalletId,
+    txid: Txid,
+) -> Option<super::payments::Counterparty> {
+    let step = session.leases.shield_payment_step(wallet, txid).ok()??;
+    match session
+        .appdb_op(move |db| kept_payee(db, wallet, &step))
+        .await
+    {
+        Ok(payee) => payee,
+        Err(error) => {
+            tracing::warn!(%txid, %error, "shield payment payee unavailable");
+            None
+        }
+    }
+}
+
 fn resume_plan(
     session: &NetworkSession,
     wallet: WalletId,
@@ -3195,7 +3266,7 @@ pub(crate) async fn shield_to(
     grant: &str,
     recipient: Option<&str>,
 ) -> Result<ShieldOutcome, ShieldedError> {
-    shield_from(session, wallet, lib, amount, grant, recipient, None).await
+    shield_from(session, wallet, lib, amount, grant, recipient, None, None).await
 }
 
 /// What a shield's lock is planned from once its step is known.
@@ -3216,6 +3287,7 @@ enum Held {
 
 /// [`shield_to`], a payment's lock funded from `coins` alone when given
 /// (coin control).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn shield_from(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -3224,6 +3296,7 @@ pub(crate) async fn shield_from(
     grant: &str,
     recipient: Option<&str>,
     coins: Option<&[OutPoint]>,
+    payee: Option<&super::shielded::ShieldPayee>,
 ) -> Result<ShieldOutcome, ShieldedError> {
     keyset_closed(lib)?;
     open_for_funding(session, wallet, lib).await?;
@@ -3290,9 +3363,19 @@ pub(crate) async fn shield_from(
         let value = format!("{:032x}:{}", rand::random::<u128>(), to.trim());
         let step = payment_step(&value);
         let key = step.clone();
+        let payee = payee
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(internal)?;
         session
             .appdb_op(move |db| {
-                db.set_setting_durable(&format!("shield-dispatch:{wallet}"), &key, Some(&value))
+                let scope = format!("shield-dispatch:{wallet}");
+                let payee_key = payee_key(&key);
+                let mut marks = vec![(scope.as_str(), key.as_str(), Some(value.as_str()))];
+                if let Some(payee) = &payee {
+                    marks.push((scope.as_str(), payee_key.as_str(), Some(payee.as_str())));
+                }
+                db.set_scoped_settings_durable(&marks)
             })
             .await
             .map_err(PlatformError::from)?;
@@ -5849,15 +5932,9 @@ impl ShieldedLib for PwShielded {
             };
             let shields = timed()
                 .filter_map(|(txid, e, at)| match &e.tx.special_transaction_payload {
-                    Some(TransactionPayload::AssetLockPayloadType(p)) => Some(CoreLeg {
-                        txid,
-                        credits: (p.credit_outputs.iter())
-                            .map(|o| o.value)
-                            .sum::<u64>()
-                            .saturating_mul(CREDITS_PER_DUFF),
-                        at,
-                        script: Vec::new(),
-                    }),
+                    Some(TransactionPayload::AssetLockPayloadType(p)) => {
+                        Some(lock_leg(txid, at, &p.credit_outputs))
+                    }
                     _ => None,
                 })
                 .collect();
@@ -5878,6 +5955,47 @@ impl ShieldedLib for PwShielded {
         legs.unlocks
             .sort_by(|a, b| (a.txid, &a.script).cmp(&(b.txid, &b.script)));
         legs
+    }
+
+    async fn paying_locks(&self) -> Vec<CoreLeg> {
+        let wallet = self.pw.wallet_id;
+        let funding = {
+            let wm = self.manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            let Some(info) = wm.get_wallet_info(&wallet.0) else {
+                return Vec::new();
+            };
+            crate::history_ops::funding_scripts(info)
+        };
+        let leases = &self.pw.session.leases;
+        let mut own: HashSet<Txid> = match (
+            leases.shield_lock_txids(wallet),
+            leases.shield_payment_txids(wallet),
+        ) {
+            (Some(locks), Some(payments)) => locks.difference(&payments).copied().collect(),
+            _ => HashSet::new(),
+        };
+        let marks = self
+            .on_appdb(move |db| {
+                let scope = format!("shield-dispatch:{wallet}");
+                let own = (db.settings_with_prefix(&scope, "own:")?.into_iter())
+                    .filter(|(_, value)| value == "1");
+                let remainders = db.settings_with_prefix(&scope, "remainder:")?;
+                Ok((own.chain(remainders))
+                    .filter_map(|(key, _)| key.split_once(':')?.1.parse::<Txid>().ok())
+                    .collect::<Vec<_>>())
+            })
+            .await;
+        match marks {
+            Ok(marks) => own.extend(marks),
+            Err(e) => {
+                tracing::warn!(wallet_id = %wallet, error = %e, "the shield dispatch marks could not be read");
+                return Vec::new();
+            }
+        }
+        (self.pw.session.hub.history).read(&wallet, |txs| {
+            super::shielded_restored::paying_locks(txs, &funding, &own)
+        })
     }
 
     async fn sync_now(&self) -> PassOutcome {

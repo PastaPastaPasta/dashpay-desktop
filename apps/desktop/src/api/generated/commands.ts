@@ -280,6 +280,7 @@ import type {
   ShellSync,
   ShellTexts,
   ShieldOutcome,
+  ShieldPayee,
   ShieldQuote,
   ShieldedActivity,
   ShieldedAddress,
@@ -3054,10 +3055,12 @@ export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: nu
 
 /**
  * Pays the Shielded address `to` from the Dash wallet under `grant`,
- * with `coins` from those coins alone, as quoted.
+ * with `coins` from those coins alone, as quoted. `payee`: the username
+ * whose published address `to` is; the pending payment and its history
+ * name them.
  */
-export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: Array<OutPoint> | null): Promise<ShieldOutcome> {
-  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant, coins });
+export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: Array<OutPoint> | null, payee: ShieldPayee | null): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant, coins, payee });
 }
 
 /**
@@ -5880,7 +5883,7 @@ export type CommandArgs = {
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
   shield_payment_quote: { walletId: string; to: string; amountDuffs: number; coins: Array<OutPoint> | null };
-  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string; coins: Array<OutPoint> | null };
+  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string; coins: Array<OutPoint> | null; payee: ShieldPayee | null };
   shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };

@@ -195,6 +195,8 @@ describe("SendRouteFlow", () => {
     expect(await flow.start(coreQuote, false, toUser)).toMatchObject({ txid: "cd".repeat(32) });
     expect(dashpayTipAddresses).toHaveBeenCalledWith("wallet", "alice", "alice");
     expect(order).toEqual(["read", "status", "pay"]);
+    // The engine keeps who the payment pays beside its lock, so a payment that does not finish at once still names them.
+    expect(shieldPayment).toHaveBeenCalledWith("wallet", recipient, 1000, expect.any(String), null, { identity: "alice", username: "alice" });
   });
 
   it("does not pay a username while an earlier payment may still go through, as the status reads when it is authorized", async () => {
@@ -253,7 +255,7 @@ describe("SendRouteFlow", () => {
       const shieldPayment = vi.fn().mockResolvedValue({ txid: "cd".repeat(32), state: { kind: "applied", balance: "0" } });
       const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
       await flow.start({ source: "core", recipient: "tdash1z...", amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" }, coins: chosen });
-      expect(shieldPayment).toHaveBeenCalledWith("wallet", "tdash1z...", 1000, "grant-1", chosen);
+      expect(shieldPayment).toHaveBeenCalledWith("wallet", "tdash1z...", 1000, "grant-1", chosen, null);
     }
   });
 
