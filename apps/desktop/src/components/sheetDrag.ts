@@ -217,9 +217,16 @@ export function useSheetDrag(
       sheet.removeEventListener("touchcancel", onEnd);
       sheet.style.removeProperty("--sheet-drag-offset");
       sheet.style.removeProperty("--sheet-drag-transition");
+      sheet.style.removeProperty("transform");
+      sheet.style.removeProperty("transition");
+      sheet.style.removeProperty("animation");
       sheet.removeAttribute("data-sheet-dragging");
       clearDraggingTimer();
       clearDismissTimer();
+      if (options.backdrop !== false && scrim) {
+        scrim.style.removeProperty("--sheet-shown");
+        scrim.style.removeProperty("transition");
+      }
     };
   }, [panel, enabled, options.backdrop, options.scrollRootSelector, options.transformChildren]);
 }

@@ -224,6 +224,13 @@ test("the purchase quote bar stays pinned while the pane follows a drag", async 
   const box = (await form.boundingBox())!;
   const quote = page.getByTestId("gift-quote-submit");
   const initialQuoteBox = (await quote.boundingBox())!;
+  await page.locator("main.page").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const quoteHit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-testid="gift-quote-submit"]')?.dataset.testid, {
+    x: initialQuoteBox.x + initialQuoteBox.width / 2,
+    y: initialQuoteBox.y + initialQuoteBox.height / 2,
+  });
+  expect(quoteHit).toBe("gift-quote-submit");
+  await page.locator("main.page").evaluate((el) => { el.scrollTop = 0; });
   const dragState = await page.evaluate(
     async ({ x, y }) => {
       const target = document.querySelector<HTMLElement>('[data-testid="gift-purchase-pane"]')!;
