@@ -700,8 +700,15 @@ test("a copy whose fade was cancelled and that is shown again in that frame fade
       if (on) requestAnimationFrame(tick);
     };
     button.click();
-    getComputedStyle(figures).opacity;
-    const fade = figures.getAnimations().find((a) => (a as CSSAnimation).animationName === "hide-layer-out");
+    requestAnimationFrame(tick);
+    // The press renders in a microtask; its fade is there once the style is read (or a frame later).
+    const fadeOf = () => (getComputedStyle(figures).opacity, figures.getAnimations().find((a) => (a as CSSAnimation).animationName === "hide-layer-out"));
+    await Promise.resolve();
+    let fade = fadeOf();
+    if (!fade) {
+      await new Promise((done) => requestAnimationFrame(done));
+      fade = fadeOf();
+    }
     let start = -1;
     if (fade) {
       const at = fade.currentTime;
@@ -709,7 +716,6 @@ test("a copy whose fade was cancelled and that is shown again in that frame fade
       start = Number(getComputedStyle(figures).opacity);
       fade.currentTime = at;
     }
-    requestAnimationFrame(tick);
     await new Promise((done) => setTimeout(done, 400));
     on = false;
     marker.remove();
