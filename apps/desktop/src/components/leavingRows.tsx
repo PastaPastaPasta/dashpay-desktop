@@ -190,25 +190,59 @@ export function Leaving({ leaving, onGone, children }: { leaving: boolean; onGon
     for (const named of [el, ...el.querySelectorAll("[data-testid]")]) named.removeAttribute("data-testid");
     const height = el.getBoundingClientRect().height;
     const next = el.nextElementSibling;
-    // Against the parent's own top: a page pulled back as the row comes out moves both alike.
+    // Against the parent's own content: a page pulled back as the row comes out moves both alike, and the parent's
+    // padding (room that comes and goes with its rows, which the parent takes up itself) is no gap of the row's.
     const edge = () => {
       const box = parent.getBoundingClientRect();
-      return (next ? next.getBoundingClientRect().top : box.bottom) - box.top;
+      const style = getComputedStyle(parent);
+      const top = box.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
+      const bottom = box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom);
+      return (next ? next.getBoundingClientRect().top : bottom) - top;
     };
     const style = el.getAttribute("style");
     // Taking the row out to measure may pull a scrolled page back: it is put back as it was, before any paint.
     const at = scrolled(parent);
-    // As the collapse ends (its animation, which outranks these, off for the measure).
-    Object.assign(el.style, { animation: "none", boxSizing: "border-box", height: "0", minHeight: "0", paddingBlock: "0", borderBlockWidth: "0", marginBlock: "0", overflow: "hidden" });
-    const collapsed = edge();
-    parent.removeChild(el);
-    const away = edge();
-    parent.insertBefore(el, next);
-    if (style === null) el.removeAttribute("style");
-    else el.setAttribute("style", style);
+    // What else is moving in its holder (another row leaving, the holder's own room) holds still for both reads: a
+    // browser may step animations between them, which would count another row's collapse as this one's gap. Held by
+    // their own style, so each stays a CSS animation and still ends with its `animationend`. An engine without
+    // `getAnimations` measures as before.
+    const moving = [
+      ...new Set(
+        (parent.getAnimations?.({ subtree: true }) ?? [])
+          .filter((a) => a.playState === "running")
+          .map((a) => (a.effect as KeyframeEffect | null)?.target)
+          .filter((t): t is HTMLElement => t instanceof HTMLElement && !el.contains(t)),
+      ),
+    ].map((t) => [t, t.style.animationPlayState] as const);
+    for (const [t] of moving) t.style.animationPlayState = "paused";
+    let collapsed: number;
+    let away: number;
+    try {
+      // As the collapse ends (its animation, which outranks these, off for the measure).
+      Object.assign(el.style, { animation: "none", boxSizing: "border-box", height: "0", minHeight: "0", paddingBlock: "0", borderBlockWidth: "0", marginBlock: "0", overflow: "hidden" });
+      collapsed = edge();
+      parent.removeChild(el);
+      away = edge();
+    } finally {
+      if (!el.isConnected) parent.insertBefore(el, next);
+      if (style === null) el.removeAttribute("style");
+      else el.setAttribute("style", style);
+      for (const [t, state] of moving) t.style.animationPlayState = state;
+    }
     for (const [s, top, left] of at) s.scrollTo({ top, left, behavior: "instant" });
     el.style.setProperty("--leave-height", `${height}px`);
     el.style.setProperty("--leave-gap", `${collapsed - away}px`);
+  }, [exit.closing]);
+  // Hidden while it collapses (the join offer, once a notice puts it away), it has nothing left to show: it ends
+  // there, and is never drawn again to collapse anew.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !exit.closing || typeof ResizeObserver === "undefined") return;
+    const hidden = new ResizeObserver(() => {
+      if (el.getClientRects().length === 0) exit.end();
+    });
+    hidden.observe(el);
+    return () => hidden.disconnect();
   }, [exit.closing]);
   if (gone) return null;
   if (!exit.closing) return children({ ref });

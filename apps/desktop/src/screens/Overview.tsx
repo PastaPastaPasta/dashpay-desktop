@@ -50,7 +50,7 @@ import { identityCardAction } from "./dashpay/MyProfile";
 import { useFrequentContacts } from "./pay/contactQueries";
 import { FrequentStrip } from "./pay/FrequentStrip";
 import { ExportStagingBanner } from "./ExportStagingBanner";
-import { ProtocolAdvisoryBanner } from "./ProtocolAdvisoryBanner";
+import { focusHomeAfterDismiss, focusHomeOnceGone, ProtocolAdvisoryBanner } from "./ProtocolAdvisoryBanner";
 import { RestoredBanner } from "./RestoredBanner";
 import { RestoredStatePanel } from "./RestoredStatePanel";
 import { UpgradeNoticeBanner } from "./UpgradeNoticeBanner";
@@ -62,7 +62,8 @@ import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { PendingTransfersPart, TransferAttention, usePendingAmounts } from "./UnfinishedTransfersCard";
 import { RouteFinishPart, RouteSheet, useRouteHistory } from "./RoutePending";
-import { NoticeRow } from "./HomeNotice";
+import { LeavingNotices, NoticeRow, offerWaits } from "./HomeNotice";
+import { markRemoved, type LeavingProps } from "../components/leavingRows";
 import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
@@ -788,6 +789,9 @@ function HeroFiat({ fiat, duffs, hidden, settling }: { fiat: Fiat; duffs: number
   );
 }
 
+/** The join offer the user put away: it collapses out of Home. */
+const REMOVED_JOIN = "home-join";
+
 /** DP1-08: the DashPay status card (D13), none in the steady state (D2). */
 function HomeDashPayCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const b = useBackend();
@@ -833,17 +837,24 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
       {room.mark}
       <DashPayCard card={card} onAction={onAction} className={join || looking ? "regular-only" : undefined} />
       {looking && <HomeLookingRow title={card.title} />}
-      {join && joinShown && (
+      {/* Put away, it collapses where it was; gone any other way (a card, a wallet switch), at once. */}
+      <LeavingNotices list={REMOVED_JOIN} rows={join && joinShown ? [{ walletId, title: card.title }] : []} keyOf={(row) => row.walletId}>
+        {(row, leave) => (
         <HomeJoinRow
-          title={card.title}
+          leave={leave}
+          title={row.title}
           onOpen={() => onAction("join")}
           onDismiss={() => {
+            markRemoved(REMOVED_JOIN, walletId);
             dismissJoinRow(walletId);
             setDismissedFor(walletId);
-            document.querySelector<HTMLElement>('[data-testid="history-see-all"]')?.focus();
+            const seeAll = document.querySelector<HTMLElement>('[data-testid="history-see-all"]');
+            if (seeAll) seeAll.focus();
+            else requestAnimationFrame(() => focusHomeAfterDismiss());
           }}
         />
-      )}
+        )}
+      </LeavingNotices>
     </>
   );
 }
@@ -918,10 +929,10 @@ function HomeLookingRow({ title }: { title: string }) {
   );
 }
 
-function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () => void; onDismiss: () => void }) {
+function HomeJoinRow({ title, onOpen, onDismiss, leave }: { title: string; onOpen: () => void; onDismiss: () => void; leave?: LeavingProps }) {
   const tr = useT();
   return (
-    <div className="compact-only home-join-row card-l1" data-testid="home-join-row">
+    <div className="compact-only home-join-row card-l1" data-testid="home-join-row" {...leave}>
       <button type="button" className="home-join-open" data-testid="home-join-open" onClick={onOpen}>
         <VectorBadge name="person" look="tint" tone="accent" size={32} />
         <span className="home-join-title">{title}</span>
@@ -1002,50 +1013,65 @@ function BackupReminder({ walletId }: { walletId: string }) {
   );
 }
 
+/** The invitation the user dismissed from Home: it collapses out of Home's notices. */
+const REMOVED_INVITATION = "home-invitation";
+
 function HomeInvitationCard() {
   const tr = useT();
   const b = useBackend();
   const client = useQueryClient();
   const links = useQuery({ queryKey: SAVED_LINKS_KEY, queryFn: () => b.stashedLinks(), staleTime: 0 });
   const invitation = links.data?.filter((link) => link.kind === "invitation").toSorted((a, z) => z.stashedAt - a.stashedAt)[0];
+  type Invitation = NonNullable<typeof invitation>;
   const [dismissBusy, setDismissBusy] = useState(false);
   const [dismissProblem, setDismissProblem] = useState<string | null>(null);
   const compact = useCompact();
-  if (!invitation) return null;
-  const state = "saved";
-  const inviter: string | null = null;
-  const dismiss = async () => {
+  const dismiss = async (link: Invitation, from: Element) => {
     if (dismissBusy) return;
     setDismissBusy(true);
     setDismissProblem(null);
     try {
-      await b.dismissStashedLink(invitation.id);
+      await b.dismissStashedLink(link.id);
+      // A phone's notice collapses as the re-read drops it (LeavingNotices), and focus is given a place on Home.
+      if (compact) {
+        markRemoved(REMOVED_INVITATION, link.id);
+        focusHomeOnceGone(from);
+      }
       void client.invalidateQueries({ queryKey: SAVED_LINKS_KEY });
-      void client.invalidateQueries({ queryKey: dashpayKeys.invitation(invitation.id) });
+      void client.invalidateQueries({ queryKey: dashpayKeys.invitation(link.id) });
     } catch (e) {
       setDismissProblem(errorMessage(e));
     } finally {
       setDismissBusy(false);
     }
   };
-  const claim = () => ui.set({ route: "joinDashPay", invitation: { linkId: invitation.id, entry: "welcome" } });
+  const claim = (link: Invitation) => ui.set({ route: "joinDashPay", invitation: { linkId: link.id, entry: "welcome" } });
   if (compact)
     return (
+      // Another saved invitation, or the join offer, takes its place at once: it collapses only when nothing does.
+      <LeavingNotices list={REMOVED_INVITATION} rows={invitation ? [invitation] : []} keyOf={(link) => link.id} when={() => !invitation && !offerWaits()}>
+        {(link, leave) => (
       <NoticeRow
+        leave={leave}
         testId="home-invitation-card"
         icon="person"
         tone="accent"
         title={tr("home.invitation.title")}
-        onOpen={claim}
+        onOpen={() => claim(link)}
         openTestId="home-invitation-claim"
-        onDismiss={() => void dismiss()}
+        onDismiss={(e) => void dismiss(link, e.currentTarget)}
         dismissTestId="home-invitation-dismiss"
         dismissLabel={tr("home.invitation.dismiss")}
         dismissDisabled={dismissBusy}
         problem={dismissProblem}
         problemTestId="home-invitation-error"
       />
+        )}
+      </LeavingNotices>
     );
+  if (!invitation) return null;
+  const state = "saved";
+  const inviter: string | null = null;
   return (
     <section className="home-invitation-card card-l1" data-testid="home-invitation-card" data-state={state}>
       <h2 className="home-invitation-title">{tr("home.invitation.title")}</h2>
@@ -1055,8 +1081,8 @@ function HomeInvitationCard() {
       </p>
       {dismissProblem && <p className="form-problem" role="alert" data-testid="home-invitation-error">{dismissProblem}</p>}
       <div className="card-actions">
-        <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={claim}>{tr("home.invitation.claim")}</DashButton>
-        <DashButton variant="tintedGray" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
+        <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={() => claim(invitation)}>{tr("home.invitation.claim")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={(e) => void dismiss(invitation, e.currentTarget)}>{tr("home.invitation.dismiss")}</DashButton>
       </div>
     </section>
   );

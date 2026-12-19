@@ -762,8 +762,35 @@
   background: none;
 }
 
+/* The room above the first notice, with its own gap (compact-core.css): the card's step down to it. */
 [data-layout="compact"] .page-overview .home-notices:not(:empty) {
-  padding-top: var(--compact-under-card);
+  padding-top: calc(var(--compact-under-card) - var(--dw-space-m));
+}
+
+/* The last notices the user puts away take the tray's room above them along: while every notice left is
+   collapsing (components/leavingRows.tsx, which leaves the tray's room to the tray), that room goes over the
+   same 200 ms, so History never jumps as the tray empties. */
+[data-layout="compact"] .page-overview .home-notices:has(> [data-collapsing]):not(:has(> :not([data-collapsing]))) {
+  animation: compact-tray-leave 200ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+/* Unless the join offer comes back in their place (compact-design.css): it brings its own room, so the tray's
+   goes at once, in the frame the offer is drawn. On a screen too short for the offer it stays away. */
+@media not all and (max-height: 720px) {
+  [data-layout="compact"] .page-overview:has(.home-join-row:not(.phrase-backup, .home-notice)) .home-notices:not(:has(> :not([data-collapsing]))) {
+    padding-top: 0;
+    animation: none;
+  }
+}
+
+@keyframes compact-tray-leave {
+  from {
+    padding-top: calc(var(--compact-under-card) - var(--dw-space-m));
+  }
+
+  to {
+    padding-top: 0;
+  }
 }
 
 [data-layout="compact"] .page-overview .page-column {
