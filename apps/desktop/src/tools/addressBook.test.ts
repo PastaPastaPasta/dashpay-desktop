@@ -152,6 +152,22 @@ describe("Address Book (QT-095…098)", () => {
     expect(m.entries.map((e) => e.address)).toEqual([ALICE]);
   });
 
+  it("says a delete failed before it reads the lists again, and only then", async () => {
+    const { m, api } = await model();
+    const order: string[] = [];
+    api.addressBook.mockImplementation(async () => (order.push("read"), []));
+    api.deleteAddressBookEntry.mockRejectedValueOnce(appError("labels.entry_not_found"));
+    await m.delete(BOB, () => order.push("failed"));
+    expect(order).toEqual(["failed", "read", "read"]);
+    order.length = 0;
+    await m.delete(ALICE, () => order.push("failed"));
+    expect(order).toEqual(["read", "read"]);
+    const refused = await model();
+    const failed = vi.fn();
+    await refused.m.delete(SCRIPT, failed);
+    expect(failed).toHaveBeenCalledOnce();
+  });
+
   it("keeps the delete refusal when the refresh also fails", async () => {
     const { m, api } = await model();
     api.deleteAddressBookEntry.mockRejectedValueOnce(appError("labels.entry_not_found"));

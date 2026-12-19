@@ -194,14 +194,19 @@ export class AddressBookModel extends Model {
     return true;
   }
 
-  async delete(address: string) {
+  /** `failed` runs when the entry did not go, before the list is read again. */
+  async delete(address: string, failed: () => void = () => {}) {
     const known = this.all?.find((e) => e.address === address);
-    if (known?.purpose === "receive") return void this.#fail(AddressBookText.receivingNotDeletable);
+    if (known?.purpose === "receive") {
+      failed();
+      return void this.#fail(AddressBookText.receivingNotDeletable);
+    }
     try {
       await this.api.deleteAddressBookEntry(this.walletId, address);
       this.error = null;
       if (this.qrEntry?.address === address) this.qrEntry = null;
     } catch (e) {
+      failed();
       this.#fail(this.#errorText(e, address, known));
     }
     await this.#refresh();

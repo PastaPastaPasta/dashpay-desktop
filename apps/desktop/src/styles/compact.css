@@ -622,6 +622,25 @@
   }
 }
 
+/* A sheet that opens in another's place (components/sheetMorph.ts) starts where that one was: it neither slides
+   in nor fades its dimming in. While it travels to its own height its body keeps to the foot, so its actions stay. */
+[data-layout="compact"] .sheet-scrim[data-taking-place],
+[data-layout="compact"] .sheet-scrim[data-taking-place] > .sheet {
+  animation: none;
+}
+
+/* While it is new nothing in it takes a press (components/sheetMorph.ts, `guardPresses`): a second tap aimed at the
+   closed sheet's Send or × lands on the sheet itself, which does nothing with it. */
+[data-layout="compact"] .sheet-scrim > .sheet[data-unarmed] * {
+  pointer-events: none;
+}
+
+[data-layout="compact"] .sheet-scrim > .sheet[data-morph] > .sheet-body {
+  justify-content: flex-end;
+  /* A sheet at the screen's height keeps what is below its fold there (components/sheetMorph.ts). */
+  margin: auto 0 calc(-1 * var(--morph-below, 0px));
+}
+
 /* A sheet closing leaves an inert copy that slides back down as its dimming fades (components/sheetExit.ts).
    What is inside it stays as it was: nothing in it starts its own animation again. */
 [data-layout="compact"] .sheet-leaving {
@@ -1738,6 +1757,34 @@
 @media (prefers-reduced-motion: reduce) {
   [data-layout="compact"] :is(.dropdown-menu, .dropdown-menu > .dropdown-rows) {
     animation: none;
+  }
+}
+
+/* A row the user removed (components/leavingRows.tsx): it fades as its height, and the spacing that goes with it,
+   go to nothing, the rows below moving up with it; inert, it takes no tap. The curve is a request's Accept's
+   (screens/contacts/RequestButtons.tsx), so the two read as one motion. Reduced motion never starts it. */
+[data-layout="compact"] [data-collapsing] {
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: compact-row-leave 200ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@keyframes compact-row-leave {
+  /* A row's own minimum height (a tap target) yields to the collapse. */
+  from {
+    height: var(--leave-height);
+    min-height: 0;
+  }
+
+  to {
+    height: 0;
+    min-height: 0;
+    padding-block: 0;
+    border-block-width: 0;
+    margin-block: 0 calc(-1 * var(--leave-gap, 0px));
+    opacity: 0;
   }
 }
 

@@ -68,8 +68,8 @@ pub(crate) struct RegisterPlan {
     pub(crate) fee_credits: u64,
     /// What the grant covers for the fee (#2276): [`register_metered`] of
     /// these inputs and keys. Platform takes only the fee it meters, from
-    /// what input 0 keeps when the create executes. Input 0 keeps at least
-    /// [`REGISTER_FEE_BAND`] times `fee_credits` unclaimed.
+    /// what input 0 keeps when the create executes. Input 0 keeps
+    /// [`register_keep`] of these inputs unclaimed, at least this.
     pub(crate) fee_reserve_credits: u64,
 }
 
@@ -106,13 +106,21 @@ pub(crate) fn register_metered(version: &PlatformVersion, inputs: usize, keys: u
     super::credit_costs::metered_for(bound, inputs).max(register_fee(version, inputs, keys))
 }
 
+/// What input 0 keeps unclaimed for the create's fee: [`REGISTER_FEE_BAND`]
+/// times dpp's minimum, and at least [`register_metered`], as the band
+/// alone is below what Platform meters.
+pub(crate) fn register_keep(version: &PlatformVersion, inputs: usize, keys: usize) -> u64 {
+    (register_fee(version, inputs, keys).saturating_mul(REGISTER_FEE_BAND))
+        .max(register_metered(version, inputs, keys))
+}
+
 /// The least an identity created from addresses receives.
 pub(crate) fn min_funding(version: &PlatformVersion) -> u64 {
     (version.dpp.state_transitions.address_funds).min_identity_funding_amount
 }
 
 /// The input-0 plan of an identity receiving `funding` over the proved
-/// `balances`, input 0 keeping the band of the fee for exactly the inputs
+/// `balances`, input 0 keeping [`register_keep`] for exactly the inputs
 /// the plan takes; with its fee estimate. Refused, before anything is
 /// written, when no plan meets dpp's input and funding minimums.
 fn register_inputs(
@@ -137,7 +145,7 @@ fn register_inputs(
     let mut tried = BTreeSet::new();
     let mut inputs = 1;
     let walked = loop {
-        rules.reserve = register_fee(version, inputs, keys).saturating_mul(REGISTER_FEE_BAND);
+        rules.reserve = register_keep(version, inputs, keys);
         let planned = input0::plan(&candidates, amount, &rules).map_err(|r| match r {
             Input0Refused::Short { needed, available } => {
                 PlatformError::InsufficientCredits { needed, available }
@@ -161,7 +169,7 @@ fn register_inputs(
         if taken == inputs {
             break Ok((planned, register_fee(version, taken, keys)));
         }
-        // The reserve is three fees for the inputs the plan takes. One sized
+        // The reserve is for the inputs the plan takes. One sized
         // for more left the addresses before input 0 out: plan again for
         // fewer without them, so input 0 stays the same address.
         if taken < inputs {
@@ -183,7 +191,7 @@ fn register_inputs(
     // count the band allows and any input 0 that pays with exactly that
     // count's reserve, fewest inputs first.
     for inputs in 1..=rules.max_inputs {
-        rules.reserve = register_fee(version, inputs, keys).saturating_mul(REGISTER_FEE_BAND);
+        rules.reserve = register_keep(version, inputs, keys);
         for first in balances.keys() {
             let from: BTreeMap<_, _> = (balances.range(*first..)).map(|(a, c)| (*a, *c)).collect();
             match input0::plan(&from, amount, &rules) {

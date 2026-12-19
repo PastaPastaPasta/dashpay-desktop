@@ -28,7 +28,8 @@ import { t, useT } from "../i18n";
 import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
-import { giveWay, leaveBehind } from "./sheetExit";
+import { appAway, giveWay, leaveBehind } from "./sheetExit";
+import { leavePlace, morphInto, takePlace } from "./sheetMorph";
 import { markAt, markSays, type StepSummary } from "./stepSummary";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
@@ -532,6 +533,7 @@ export function Sheet({
   stepped = false,
   inert = false,
   slideOut = false,
+  takesPlaceOf,
   returnFocus,
   grants,
   children,
@@ -556,6 +558,9 @@ export function Sheet({
    * bearer value (an invitation or saved link, a gift-card code) and no text the user typed or pasted;
    * every such sheet is listed in sheetSlideOut.test.ts. Others close in one frame. */
   slideOut?: boolean;
+  /** On a phone, the sheets (by test id) whose place this one takes when it opens as one of them closes: it
+   * starts where that one was and travels to its own height (sheetMorph.ts). */
+  takesPlaceOf?: string | readonly string[];
   children: ReactNode;
 }) {
   const t = useT();
@@ -600,6 +605,13 @@ export function Sheet({
       const back = (frames = RETURN_FOCUS_FRAMES) => {
         const to = target();
         if (!to?.isConnected) return;
+        // An opener in a row that is leaving its list (components/leavingRows.tsx) is gone: the sheet that
+        // holds the row takes focus, as it takes focus that falls from it.
+        const leaving = to.closest("[data-collapsing]");
+        if (leaving) {
+          if (focusIsLost()) leaving.closest<HTMLElement>('[aria-modal="true"]')?.focus({ preventScroll: true });
+          return;
+        }
         if (!to.closest("[inert]")) placePageFocus(to);
         // A part of the page that goes inert for a moment as the sheet leaves drops focus without a
         // word: look again next frame while it is still lost.
@@ -625,11 +637,19 @@ export function Sheet({
   // A layout effect's cleanup runs before React removes the sheet's nodes; a passive one's, after.
   const slides = useRef(false);
   slides.current = compact && !inert && slideOut;
+  const leaves = useRef(false);
+  leaves.current = compact && !inert && !covered;
+  // The place it took: a development build runs this effect twice, and the second run travels from it too.
+  const took = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = panel.current;
+    took.current ??= compact && takesPlaceOf ? takePlace(takesPlaceOf) : null;
     giveWay();
+    const endTravel = el && took.current !== null ? morphInto(el, took.current) : undefined;
     return () => {
+      endTravel?.();
       if (el) dropSelectionIn(el, el.ownerDocument.getSelection());
+      if (el && leaves.current && !appAway()) leavePlace(testId, el);
       // On a phone a copy slides it back down, if it opted in (sheetExit.ts).
       if (el?.parentElement && slides.current) leaveBehind(el.parentElement);
     };

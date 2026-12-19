@@ -44,6 +44,8 @@ export const SecurityText = withTable(
     autoLockSeconds: (secs: number) =>
       secs % 60 === 0 ? duration("minutes", secs / 60) : duration("seconds", secs),
     wipeKeeps: (dir: string) => t("settings.security.wipeKeeps", { dir }),
+    /** Copies of earlier vaults a recovery left: deleting the vault keeps them (D47). */
+    wipeKeepsCopies: (count: number) => t("settings.security.wipeKeepsCopies", { count }),
     wipeNoList: (why: string) => t("settings.security.wipeNoList", { reason: why }),
     /** The wallets are gone but not all of the vault: dw-vault deletes the vault file before its
      * older copies, so what is left on disk is not known (D33, D45). */

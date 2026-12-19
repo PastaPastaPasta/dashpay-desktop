@@ -757,15 +757,16 @@ fn a_send_on_a_read_behind_a_done_top_up_is_refused() {
     assert_eq!(w.sent(), sent, "nothing signed");
 }
 
-/// The fee can take more than the band, up to all input 0 keeps: the
-/// grant the quote asks for covers it.
+/// The fee can take more than the band, up to the fee bound input 0
+/// keeps: the grant the quote asks for covers it.
 #[test]
 fn a_fee_above_the_band_stays_within_the_grant() {
     let w = World::new();
     let a = w.address(0);
     w.net.fund(a, 2 * DASH);
     let q = w.top_up_quote(&me(), credits(DASH)).unwrap();
-    let fee = 4 * limits().keep(1);
+    let fee = limits().fee_bound(1);
+    assert!(fee > TRANSFER_FEE_BAND * limits().fee(1));
     w.net.fee.store(fee, Ordering::SeqCst);
     let out = w.top_up(credits(DASH)).unwrap();
     assert_eq!(out.state, PlatformActivityState::Done);
