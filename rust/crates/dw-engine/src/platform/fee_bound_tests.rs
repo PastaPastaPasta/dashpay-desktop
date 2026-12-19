@@ -36,7 +36,7 @@ use drive::util::test_helpers::setup::setup_drive_with_initial_state_structure;
 
 use super::super::keys_policy::registration_specs;
 use super::super::platform_moves::Limits;
-use super::super::registration_platform::{register_fee, register_metered};
+use super::super::registration_platform::{register_fee, register_keep, register_metered};
 
 const DASH: u64 = 100_000_000_000;
 
@@ -290,7 +290,8 @@ fn address_versions() -> impl Iterator<Item = &'static PlatformVersion> {
 /// A Platform send's grant ("Pay from Platform", not Max): the transfer's
 /// bound covers what Drive meters for one to four inputs and the most a
 /// transition takes, to a new output or a funded one, at every protocol
-/// version with address funds.
+/// version with address funds; so does what the fee source keeps, which
+/// Platform takes the fee from.
 #[test]
 fn fee_bound_covers_a_transfer() {
     for version in address_versions() {
@@ -305,13 +306,22 @@ fn fee_bound_covers_a_transfer() {
                     "transfer to a funded address"
                 };
                 covers(what, version.protocol_version, inputs, bound, metered);
+                let keep = limits.keep(inputs);
+                covers(
+                    "transfer's fee source keeps",
+                    version.protocol_version,
+                    inputs,
+                    keep,
+                    metered,
+                );
             }
         }
     }
 }
 
 /// A top-up from Platform's grant: the top-up's bound covers what Drive
-/// meters for each input count, no output.
+/// meters for each input count, no output; so does what input 0 keeps,
+/// which Platform takes the fee from (a Max keeps no more).
 #[test]
 fn fee_bound_covers_a_top_up() {
     for version in address_versions() {
@@ -320,13 +330,22 @@ fn fee_bound_covers_a_top_up() {
             let metered = top_up_metered(inputs, version);
             let bound = limits.fee_bound(inputs);
             covers("top-up", version.protocol_version, inputs, bound, metered);
+            let keep = limits.keep(inputs);
+            covers(
+                "top-up's input 0 keeps",
+                version.protocol_version,
+                inputs,
+                keep,
+                metered,
+            );
         }
     }
 }
 
 /// A Platform-funded registration's grant: the create's bound for the
 /// wallet's six keys covers what Drive meters for each input count, no
-/// output, and it is never below dpp's minimum fee for the shape.
+/// output, and it is never below dpp's minimum fee for the shape; so does
+/// what input 0 keeps, which Platform takes the fee from.
 #[test]
 fn fee_bound_covers_an_identity_create() {
     let keys = registration_specs().len();
@@ -340,6 +359,14 @@ fn fee_bound_covers_an_identity_create() {
                 version.protocol_version,
                 inputs,
                 bound,
+                metered,
+            );
+            let keep = register_keep(version, inputs, keys);
+            covers(
+                "create's input 0 keeps",
+                version.protocol_version,
+                inputs,
+                keep,
                 metered,
             );
         }
