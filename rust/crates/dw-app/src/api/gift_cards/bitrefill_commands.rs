@@ -491,9 +491,11 @@ impl<'a> BitrefillContext<'a> {
 
     /// Refreshes a signed-in user session using the sealed single-use refresh token,
     /// atomically persisting the rotated refresh token before returning.
-    /// Only clears the stored refresh token on explicit OAuth `invalid_grant` /
-    /// `invalid_client` rejection; transient network / WAF 403 / 429 / 5xx errors
-    /// preserve the token and propagate.
+    /// Background refreshes (`pending == None`) only clear stored credentials on
+    /// explicit OAuth `invalid_grant` / `invalid_client` rejection. Explicit sign-in
+    /// (`pending == Some(_)`) also clears and falls through to fresh registration on
+    /// non-retryable token-endpoint rejections (`TokenError::Rejected`), while
+    /// preserving the token and propagating outages (`TokenError::Transient`).
     async fn refresh_user_session_for(
         &self,
         pending: Option<&Arc<watch::Sender<bool>>>,
@@ -550,7 +552,12 @@ impl<'a> BitrefillContext<'a> {
                 }
                 Ok(Some(tok.access_token))
             }
-            Err(error @ (TokenError::InvalidGrant(_) | TokenError::InvalidClient(_))) => {
+            Err(error)
+                if matches!(
+                    error,
+                    TokenError::InvalidGrant(_) | TokenError::InvalidClient(_)
+                ) || (pending.is_some() && matches!(error, TokenError::Rejected(_))) =>
+            {
                 let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
                 if self
                     .state
@@ -563,7 +570,7 @@ impl<'a> BitrefillContext<'a> {
                     && latest.refresh_token.as_deref().map(String::as_str)
                         == Some(refresh.as_str())
                 {
-                    if matches!(error, TokenError::InvalidClient(_)) {
+                    if matches!(error, TokenError::InvalidClient(_) | TokenError::Rejected(_)) {
                         latest.client_id = None;
                         latest.redirect_uri = None;
                     }
@@ -573,7 +580,7 @@ impl<'a> BitrefillContext<'a> {
                 }
                 Ok(None)
             }
-            Err(TokenError::Transient(err)) => Err(err),
+            Err(err) => Err(err.into_app()),
         }
     }
 
@@ -788,10 +795,10 @@ pub(super) async fn bitrefill_sign_in(
         }
         super::check_session(state, &session)?;
         if context.live_stored_access().await?.is_some()
-            || matches!(
-                context.refresh_user_session_for(Some(&cancel_tx)).await,
-                Ok(Some(_))
-            )
+            || context
+                .refresh_user_session_for(Some(&cancel_tx))
+                .await?
+                .is_some()
         {
             let auth = context.read_auth().await?;
             return Ok(BitrefillAccount::SignedIn {
