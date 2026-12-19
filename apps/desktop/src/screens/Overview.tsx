@@ -19,6 +19,7 @@ import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, useIncom
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, EyeIcon, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
+import { HideSwap } from "../components/HideSwap";
 import { POOL_ICON } from "../components/poolIcon";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useLogHistoryFailure, useRowContext } from "../components/history";
@@ -103,7 +104,7 @@ function useBalanceTooltip() {
 }
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, hoveredId, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, syncMark, provisional = false }: { title: string; description: string; subtitle: string; detail: string; hoveredId: string | null; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; syncMark?: string; provisional?: boolean }) {
+function BreakdownCell({ title, description, subtitle, detail, hoveredId, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, syncMark, provisional = false, masked }: { title: string; description: string; subtitle: string; detail: string; hoveredId: string | null; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; syncMark?: string; provisional?: boolean; masked?: { hidden: boolean; amount: string | null | undefined; subtitle: string } }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -116,6 +117,21 @@ function BreakdownCell({ title, description, subtitle, detail, hoveredId, amount
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
   }, [hovered]);
+  const unknownFigure = (figure: null | undefined) => (
+    <span className="breakdown-amount">
+      <span aria-hidden="true">{figure === null ? "—" : "…"}</span>
+      <VisuallyHidden>{figure === null ? tr("home.hero.notAvailable") : tr("home.hero.loading")}</VisuallyHidden>
+    </span>
+  );
+  const figures = (figure: string | null | undefined, its: ReactNode) =>
+    typeof figure === "string" ? (
+      <>
+        <AmountText className="breakdown-amount" text={figure} unitName={unitName} />
+        {its}
+      </>
+    ) : (
+      unknownFigure(figure)
+    );
   const cell = (
     <div
       className="breakdown-cell"
@@ -149,19 +165,21 @@ function BreakdownCell({ title, description, subtitle, detail, hoveredId, amount
           </span>
         )}
       </span>
-      {amount === null || amount === undefined ? (
-        <span className="breakdown-amount">
-          <span aria-hidden="true">{amount === null ? "—" : "…"}</span>
-          <VisuallyHidden>{amount === null ? tr("home.hero.notAvailable") : tr("home.hero.loading")}</VisuallyHidden>
-        </span>
-      ) : (
+      {masked && (typeof amount === "string" || typeof masked.amount === "string") ? (
         <span className="breakdown-amounts">
-          <AmountText className="breakdown-amount" text={amount} unitName={unitName} />
-          {fiat}
+          <HideSwap hidden={masked.hidden} layer="breakdown-amounts-layer" shown={figures(amount, fiat)} masked={figures(masked.amount, null)} />
         </span>
+      ) : amount === null || amount === undefined ? (
+        unknownFigure(amount)
+      ) : (
+        <span className="breakdown-amounts">{figures(amount, fiat)}</span>
       )}
       <span className="breakdown-subtitle">
-        <AmountWords text={subtitle} unitName={unitName} />
+        {masked && (subtitle || masked.subtitle) ? (
+          <HideSwap hidden={masked.hidden} layer="breakdown-subtitle-layer" shown={<AmountWords text={subtitle} unitName={unitName} />} masked={<AmountWords text={masked.subtitle} unitName={unitName} />} />
+        ) : (
+          <AmountWords text={subtitle} unitName={unitName} />
+        )}
       </span>
       {detail && (
         <span className="breakdown-tooltip" role="tooltip" id={detailId}>
@@ -258,7 +276,14 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const tooltip = useBalanceTooltip();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
-  const fmt = (duffs: number) => (discreet ? shown.masked() : shown.brief(duffs));
+  const fmtFor = (masked: boolean) => (duffs: number) => (masked ? shown.masked() : shown.brief(duffs));
+  const fmt = fmtFor(discreet);
+  // A phone's hidden balances change figures only: its rows, captions and lines stay, masked, so
+  // hiding them moves nothing. A window's hidden balances drop their captions.
+  const hideCaptions = discreet && !shown.phone;
+  // Its figures cross-fade where the phone's layout draws them.
+  const compact = useCompact();
+  const fades = shown.phone && compact;
   // dash-qt's `.withUnit` tooltip on amounts (UX-SPEC §5.1); none while masked.
   const full = (duffs: number) => (discreet ? undefined : shown.withUnit(duffs));
   const unit = shown.name;
@@ -278,7 +303,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
-  const captioned = markAmounts(shown.phone, fmt);
+  const captionedFor = (masked: boolean) => markAmounts(shown.phone, fmtFor(masked));
+  const captioned = captionedFor(discreet);
   const held = balances ? heldLine(balances, captioned) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
@@ -312,7 +338,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     : {};
   const listedFor = (masked: boolean) =>
     home
-      ? breakdownRows(home.pools, busy, masked).filter(
+      ? breakdownRows(home.pools, busy, masked, shown.phone).filter(
           (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
         )
       : [];
@@ -327,16 +353,13 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   // One balance on a phone: its row would repeat the total, so there is none; what it has pending sits
   // under the total and opens its sheet. A Resume button keeps its row.
-  // Whether the wallet holds one balance is read with the balances shown, so hiding them (which lists
-  // every pool) does not bring a strip in and out.
-  const unmasked = home && shown.phone && discreet ? rowsWithFigures(listedFor(false), home.pools) : withFigures;
-  const single = shown.phone && unmasked.length <= 1 && !(unmasked[0]?.pool === "mixing" && resume.resume);
-  const lone: Pool = single && unmasked.length === 1 ? unmasked[0].pool : "core";
+  const single = shown.phone && withFigures.length <= 1 && !(withFigures[0]?.pool === "mixing" && resume.resume);
+  const lone: Pool = single && withFigures.length === 1 ? withFigures[0].pool : "core";
   // Each time Home is shown (a tab away and back, a page closed over it), the stack is a new one.
   const visit = usePageStack();
   // What this install already knows is decided before any slot is held: nothing is held while the
   // kept figures are read, and a balance with a kept figure (zero included) holds none.
-  const band = useBand(home && balances && shown.phone && !pools.pending ? { walletId, rows: withFigures.map((row) => row.pool), awaited: awaitedPools, pools: home.pools, single, discreet, visit, shieldedReadable, stored: pools.stored } : null);
+  const band = useBand(home && balances && shown.phone && !pools.pending ? { walletId, rows: withFigures.map((row) => row.pool), awaited: awaitedPools, pools: home.pools, single, visit, shieldedReadable, stored: pools.stored } : null);
   // The rows that hold the total; a held slot's zero row or skeleton is drawn only, never counted.
   const rows = withFigures;
   const slots: { pool: Pool; kind: BandSlotKind }[] = band ? band.strip : single ? [] : rows.map((row) => ({ pool: row.pool, kind: "row" as const }));
@@ -345,8 +368,11 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const split = home && placed && figured.length > 0 ? shown.briefParts(home.total, figured.map((row) => placed.figures[row.pool]!)) : null;
   const parts = split ? split.parts : home ? figured.map((row) => ({ text: fmt(home.pools[row.pool] as number), duffs: shown.shownDuffs(home.pools[row.pool] as number) })) : [];
   // A phone's total is its rows as shown, added up; with no rows, the total cut down as they would be.
-  const heroShown = home ? (split && !discreet ? split.total : { text: fmt(home.total), duffs: shown.shownDuffs(home.total) }) : null;
+  const heroFigures = home ? (split ? split.total : { text: shown.brief(home.total), duffs: shown.shownDuffs(home.total) }) : null;
+  const heroShown = heroFigures && discreet ? { text: shown.masked(), duffs: heroFigures.duffs } : heroFigures;
   const digits = heroShown ? heroDigits(heroShown.text) : null;
+  const figureDigits = heroFigures ? heroDigits(heroFigures.text) : null;
+  const maskDigits = heroDigits(shown.masked());
   const barTotal = heroShown && !settling ? heroShown.text : "";
   useEffect(() => setHomeTotal(barTotal, unit, walletId), [barTotal, unit, walletId]);
   useHomeReady("figures", barTotal !== "");
@@ -357,18 +383,16 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const syncLine = heroSyncLine(balances, hero) || (provisional ? HERO_SYNC.syncing : "");
   // A row's caption and the details behind it, in `f`'s amounts: Home's short ones, or the sheet's exact ones.
-  const describe = (pool: Pool, f: (duffs: number) => string) => {
+  const describe = (pool: Pool, f: (duffs: number) => string, hide = hideCaptions) => {
     const reading = home ? home.pools[pool] : "loading";
     let subtitle = "";
     let detail = "";
-    if (!discreet && pool === "core" && balances) {
-      subtitle = corePending(balances, f, arriving.core);
-      detail = coreDetails(balances, f);
-    }
+    if (!hide && pool === "core" && balances) subtitle = corePending(balances, f, arriving.core);
+    if (!discreet && pool === "core" && balances) detail = coreDetails(balances, f);
     if (pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
     if (pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
     if (!discreet && pool === "shielded") detail = shieldedDetails(shieldedHold, shown.phone ? f : (duffs) => `${f(duffs)} ${unit}`, shieldedPendingCredits);
-    if (!discreet && pool === "platform" && known(reading)) {
+    if (!hide && pool === "platform" && known(reading)) {
       const status = platformHold.activity.isError ? "failed" : platformHold.block;
       subtitle = platformSubtitle(platformHold.activity.data, status);
     }
@@ -378,17 +402,21 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     const uncounted = balance !== null && (reading === "loading" || reading === "failed");
     const unread = uncounted && reading === "loading" && (balance !== "shielded" || shieldedReadable);
     if (reread) subtitle = rereadFailed ? tr("home.shielded.stale") : tr("home.sync.syncing");
-    const pendingAmount = balance !== null && !discreet ? pendingTo[balance] + arriving[balance] : 0;
-    const stalledAmount = balance !== null && !discreet && placed ? stalledTo[balance] : 0;
+    const pendingAmount = balance !== null && !hide ? pendingTo[balance] + arriving[balance] : 0;
+    const stalledAmount = balance !== null && !hide && placed ? stalledTo[balance] : 0;
     const transferPending = pendingAmount > 0;
     // A transfer that stopped on its way is pending too: the wallet finishes it, and its notice says what to do.
     if (transferPending || stalledAmount > 0) subtitle = tr("home.core.pending", { amount: f(pendingAmount + stalledAmount) });
-    if (!discreet && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
+    if (!hide && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
     return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
   };
   // The lone balance's caption under the total, unless the line above the total says it already.
-  const loneSaid = single && balances && !discreet && lone !== "core" ? describe(lone, captioned) : null;
-  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, captioned, "", arriving.core) : loneSaid && loneSaid.subtitle !== syncLine ? loneSaid.subtitle : "";
+  const pendingFor = (masked: boolean) => {
+    if (!single || !balances || (masked && !shown.phone)) return "";
+    const said = lone !== "core" ? describe(lone, captionedFor(masked), false) : null;
+    return lone === "core" ? coreSubtitle(balances, captionedFor(masked), "", arriving.core) : said && said.subtitle !== syncLine ? said.subtitle : "";
+  };
+  const singlePending = pendingFor(discreet);
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
@@ -403,13 +431,26 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
       return money?.inHomeDash ? money.duffs : 0;
     })();
     const entries = listed.map(({ pool, title }) => {
-      const said = describe(pool, exact);
+      const said = describe(pool, exact, discreet);
       const lines = [said.subtitle, pool === "core" && balances && !discreet ? coreSubtitle(balances, exact, "", arriving.core) : "", pool === "core" ? "" : said.detail, pool === "core" && inCoinJoin > 0 && !discreet ? inCoinJoinText(exact(inCoinJoin)) : ""];
       const facts = [...new Set(lines.flatMap((line) => line.split(tr("home.core.separator"))).filter(Boolean))];
       const reading = home ? home.pools[pool] : "loading";
       return { pool, title, duffs: whole?.figures[pool] ?? (known(reading) ? reading : null), failed: reading === "failed", facts: discreet ? [] : facts, current: pool === current };
     });
     return { total: home?.total ?? 0, entries, shown, fiat, discreet };
+  };
+  const heroSub = (masked: boolean) => {
+    const pending = pendingFor(masked);
+    return (
+      <>
+        {home && heroShown && <HeroFiat fiat={fiat} duffs={heroShown.duffs} hidden={masked} settling={settling} />}
+        {pending && (
+          <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool(lone)}>
+            <AmountWords text={pending} unitName={unit} />
+          </button>
+        )}
+      </>
+    );
   };
   return (
     <section
@@ -457,10 +498,16 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
               return;
             }
             device.haptic("selection");
-            ui.set({ discreet: !discreet });
+            ui.set({ discreet: !ui.get().discreet });
           }}
         >
-          {settling || !home || !digits ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
+          {settling || !home || !digits ? (
+            <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} />
+          ) : fades && figureDigits ? (
+            <HideSwap hidden={discreet} shown={<AmountText text={figureDigits.major} minor={figureDigits.minor} unitName={unit} title={shown.withUnit(home.total)} />} masked={<AmountText text={maskDigits.major} minor={maskDigits.minor} unitName={unit} />} />
+          ) : (
+            <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />
+          )}
           {provisional && !settling && <VisuallyHidden>{syncMark(syncLine)}</VisuallyHidden>}
           <EyeIcon hidden={discreet} />
         </button>
@@ -473,12 +520,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
       {/* The price and what is pending share one line a phone keeps whether or not they show, so
           the first payment moves nothing under the balance. */}
       <div className="hero-sub" data-testid="hero-sub">
-        {home && heroShown && <HeroFiat fiat={fiat} duffs={heroShown.duffs} hidden={discreet} settling={settling} />}
-        {singlePending && (
-          <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool(lone)}>
-            <AmountWords text={singlePending} unitName={unit} />
-          </button>
-        )}
+        {fades ? <HideSwap hidden={discreet} layer="hero-sub-layer" shown={heroSub(false)} masked={heroSub(true)} /> : heroSub(discreet)}
       </div>
       {home && balances && slots.length > 0 && (
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
@@ -503,11 +545,12 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
                     subtitle=""
                     detail=""
                     hoveredId={tooltip.hoveredId}
-                    amount={figure !== null ? fmt(figure) : slot.kind === "failed" ? null : undefined}
+                    amount={figure !== null ? fmtFor(discreet && !fades)(figure) : slot.kind === "failed" ? null : undefined}
                     unitName={unit}
                     testId={`breakdown-${row.pool}`}
                     icon={POOL_ICON[row.pool]}
-                    fiat={figure !== null && <FiatLine fiat={fiat} duffs={shown.shownDuffs(figure)} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} orZero />}
+                    fiat={figure !== null && <FiatLine fiat={fiat} duffs={shown.shownDuffs(figure)} hidden={discreet && !fades} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} orZero />}
+                    masked={fades ? { hidden: discreet, amount: figure !== null ? shown.masked() : slot.kind === "failed" ? null : undefined, subtitle: "" } : undefined}
                     onOpen={() => setInfoPool(row.pool)}
                   />
                 </Fragment>
@@ -517,23 +560,27 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
             const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
             const { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending } = describe(row.pool, captioned);
             const part = partOf.get(row.pool);
+            const lonePending = !!singlePending && row.pool === lone;
+            const figureOf = (masked: boolean) => ((masked && (row.pool === "mixing" || row.pool === "mixed")) || (masked && part) ? shown.masked() : part ? part.text : reading === "failed" ? null : undefined);
+            const captionOf = (masked: boolean) => (lonePending ? "" : describe(row.pool, captionedFor(masked), false).subtitle);
             return (
               <Fragment key={row.pool}>
                 {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
                 <BreakdownCell
                   title={row.title}
                   description={row.subtitle}
-                  subtitle={singlePending && row.pool === lone ? "" : subtitle}
+                  subtitle={fades ? captionOf(false) : shown.phone ? captionOf(discreet) : lonePending ? "" : subtitle}
                   detail={detail}
                   hoveredId={tooltip.hoveredId}
-                  amount={maskedCoinJoin || (discreet && part) ? shown.masked() : part ? part.text : reading === "failed" ? null : undefined}
+                  amount={fades ? figureOf(false) : shown.phone ? figureOf(discreet) : maskedCoinJoin || (discreet && part) ? shown.masked() : part ? part.text : reading === "failed" ? null : undefined}
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
                   syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
                   syncMark={syncMark(syncLine, !((reread && !rereadFailed) || unread))}
                   provisional={reread && !uncounted}
-                  fiat={part && part.duffs > 0 && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
+                  fiat={part && part.duffs > 0 && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet && !fades} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
+                  masked={fades ? { hidden: discreet, amount: figureOf(true), subtitle: captionOf(true) } : undefined}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
                 />
@@ -607,9 +654,9 @@ const figuresSeen = new Map<string, Set<Pool>>();
 
 /** Home's band on a phone (`bandLayout`): the balances that have awaited a figure or shown a row keep
  * their slots, and the band its height, while Home is on screen; shown again (a new `visit`: a tab
- * away and back, a page closed over it), it fits its rows anew. Hiding the balances (which lists
- * every one) neither takes nor leaves room. */
-function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; discreet: boolean; visit: unknown; shieldedReadable: boolean; stored: { shielded: boolean; platform: boolean } } | null) {
+ * away and back, a page closed over it), it fits its rows anew. Hiding the balances lists the same
+ * rows, so it neither takes nor leaves room. */
+function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; visit: unknown; shieldedReadable: boolean; stored: { shielded: boolean; platform: boolean } } | null) {
   const held = useRef(new Set<Pool>());
   const kept = useRef(0);
   const visited = useRef<unknown>(null);
@@ -643,9 +690,9 @@ function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools
       kept.current = 0;
     }
   // A row drawn holds its slot; one balance draws none.
-  if (!input.discreet && !input.single) for (const pool of input.rows) if (pool === "shielded" || pool === "platform") held.current.add(pool);
-  const layout = bandLayout(input.rows, held.current, input.pools, input.single, input.discreet ? 0 : kept.current);
-  if (!input.discreet) kept.current = layout.slots;
+  if (!input.single) for (const pool of input.rows) if (pool === "shielded" || pool === "platform") held.current.add(pool);
+  const layout = bandLayout(input.rows, held.current, input.pools, input.single, kept.current);
+  kept.current = layout.slots;
   return layout;
 }
 

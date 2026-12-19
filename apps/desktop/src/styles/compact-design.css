@@ -2681,14 +2681,70 @@
   min-block-size: round(up, var(--dw-type-callout-line), 1px);
 }
 
-[data-layout="compact"] .page-overview .hero-band .hero-sub > .hero-fiat {
+[data-layout="compact"] .page-overview .hero-band .hero-sub .hero-fiat {
   margin-top: 0;
   line-height: var(--dw-type-callout-line);
 }
 
-[data-layout="compact"] .page-overview .hero-band .hero-sub > .hero-pending {
+[data-layout="compact"] .page-overview .hero-band .hero-sub .hero-pending {
   margin-block: calc((var(--dw-type-callout-line) - var(--compact-tap)) / 2);
   line-height: var(--dw-type-callout-line);
+}
+
+/* Hiding or showing the balances (HideSwap): each figure leaving fades out over the one arriving, in one
+   box as wide as the wider of the two, so nothing beside it moves. */
+[data-layout="compact"] .hide-swap {
+  display: inline-grid;
+}
+
+[data-layout="compact"] .hide-swap > .hide-layer {
+  grid-area: 1 / 1;
+}
+
+[data-layout="compact"] :is(.hero-amount, .hero-sub) > .hide-swap {
+  justify-items: center;
+}
+
+[data-layout="compact"] .breakdown-amounts > .hide-swap {
+  justify-items: end;
+}
+
+[data-layout="compact"] .breakdown-subtitle > .hide-swap {
+  display: grid;
+}
+
+[data-layout="compact"] .breakdown-amounts-layer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+[data-layout="compact"] .hero-sub-layer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .hide-layer-out {
+  animation: hide-layer-out 120ms var(--compact-ease) forwards;
+}
+
+[data-layout="compact"] .hide-layer-in {
+  animation: hide-layer-in 120ms var(--compact-ease) both;
+}
+
+@keyframes hide-layer-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes hide-layer-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ------------------------------------------------------------------ a balance's sheet */
