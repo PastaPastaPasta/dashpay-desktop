@@ -306,7 +306,7 @@ for (const lang of ["en", "ar"])
 
 /** Settings ▸ General: the unit amounts are written in. */
 async function chooseUnit(page: Page, unit: string) {
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId(`settings-unit-${unit}`).tap();
   await tab(page, "home");
