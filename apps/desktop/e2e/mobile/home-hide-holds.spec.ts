@@ -163,8 +163,9 @@ for (const [name, size, extra] of [
       await expect(page.getByTestId("hero-amount")).toContainText(figures[0]);
     });
 
-// A folded strip's sideways hop, on its own: under the ceiling here, over it on main (its hidden strip
-// lists other cells and drops captions, 11.7-42 px).
+// A folded strip's sideways hop, on its own: under the ceiling here. On main a funded wallet's hidden
+// strip lists other cells and drops captions (17.3 px, over the ceiling); a wallet whose hidden strip
+// lists the same cells moves 2.7 px on main too, so that case guards the ceiling only.
 for (const scenario of ["funded", "fiat-testnet-home-rows"])
   for (const [name, size] of [
     ["360 × 640", { width: 360, height: 640 }],
