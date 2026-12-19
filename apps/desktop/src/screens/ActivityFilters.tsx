@@ -3,7 +3,7 @@
 // filter that is on shows under the search as a chip that removes it. A window keeps its inline bar
 // (Transactions.tsx) and never shows these: each piece carries `compact-only`.
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useReducer, useRef, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useT } from "../i18n";
 import { DashButton } from "../components/basics";
@@ -124,7 +124,7 @@ export function FilterSheet({
   tax,
   onTax,
   minAmount,
-  moreAtOpen,
+  moreOn,
   count,
   canClear,
   onClear,
@@ -142,8 +142,9 @@ export function FilterSheet({
   onTax: (id: string) => void;
   /** The minimum-amount field with its error line, as the page builds it. */
   minAmount: ReactNode;
-  /** Whether the sheet opens with the tax category and the minimum shown, under "More filters". */
-  moreAtOpen: boolean;
+  /** How many of the tax category and the minimum are set: the sheet opens with them shown under
+   * "More filters" when any is, and the row counts them while it is closed. */
+  moreOn: number;
   /** The matches so far, `null` while they are counted. */
   count: number | null;
   canClear: boolean;
@@ -158,7 +159,7 @@ export function FilterSheet({
       <div className="filter-sheet">
         <ChoiceList label={t("activity.list.type")} choices={types} current={type} onPick={onType} testId="tx-filter-type" />
         <ChoiceList label={t("activity.list.date")} choices={dates} current={date} onPick={onDate} testId="tx-filter-date" />
-        <MoreFilters startOpen={moreAtOpen}>
+        <MoreFilters on={moreOn}>
           <ChoiceList label={t("activity.list.taxCategory")} choices={taxes} current={tax} onPick={onTax} testId="tx-filter-tax" />
           <div className="filter-sheet-group">
             <span className="filter-sheet-legend">{t("activity.list.minAmount")}</span>
@@ -180,22 +181,30 @@ export function FilterSheet({
 
 const ease = (x: number) => 1 - (1 - x) ** 3;
 
+type MoreState = { open: boolean; closing: boolean };
+const moreStep = (s: MoreState, step: "toggle" | "closed"): MoreState => (step === "toggle" ? { open: !s.open, closing: s.open } : { ...s, closing: false });
+
 /** The groups behind "More filters", drawn above the row so the row and the buttons stay under the
  * thumb: they open and close in 200 ms, the sheet growing or shrinking from its top edge, and where
  * the sheet is already at its tallest its body scrolls in the same frame so the row does not move.
- * Closed, the groups are `hidden`: out of the tab order and the accessibility tree. */
-function MoreFilters({ startOpen, children }: { startOpen: boolean; children: ReactNode }) {
+ * Closed, the groups are `hidden`: out of the tab order and the accessibility tree, and the row
+ * counts what is set behind it. Opened, focus moves to the tax category's choice. */
+function MoreFilters({ on, children }: { on: number; children: ReactNode }) {
   const t = useT();
-  const [open, setOpen] = useState(startOpen);
+  const [{ open, closing }, step] = useReducer(moreStep, { open: on > 0, closing: false });
   const groups = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLButtonElement>(null);
-  const [closing, setClosing] = useState(false);
   const shownBefore = useRef(open);
   const height = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = groups.current;
     const button = row.current;
-    if (shownBefore.current === open || !el || !button) return;
+    if (!el || !button) return;
+    if (shownBefore.current === open) {
+      // Opened and closed again before a frame was drawn: nothing to close.
+      if (closing) step("closed");
+      return;
+    }
     shownBefore.current = open;
     const body = button.closest<HTMLElement>(".sheet-body");
     el.style.height = "";
@@ -209,11 +218,12 @@ function MoreFilters({ startOpen, children }: { startOpen: boolean; children: Re
       if (!open) el.hidden = true;
       el.style.height = "";
       el.style.overflow = "";
-      if (!open) setClosing(false);
+      if (!open) step("closed");
     };
     el.style.overflow = "hidden";
     el.style.height = `${from}px`;
     height.current = from;
+    if (open) el.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
     // Where the sheet is at its tallest, the body scrolls so the row stays above the pinned buttons:
     // measured from them, so a sheet that moves whole (the keyboard, a drag) scrolls nothing.
     const actions = body?.querySelector<HTMLElement>(".filter-sheet-actions");
@@ -230,17 +240,18 @@ function MoreFilters({ startOpen, children }: { startOpen: boolean; children: Re
     }
     const start = performance.now();
     let frame = 0;
-    const step = (now: number) => {
+    const draw = (now: number) => {
       const p = Math.min(1, Math.max(0, (now - start) / 200));
       height.current = from + (to - from) * ease(p);
       el.style.height = `${height.current}px`;
       hold();
-      if (p < 1) frame = requestAnimationFrame(step);
+      if (p < 1) frame = requestAnimationFrame(draw);
       else finish();
     };
-    frame = requestAnimationFrame(step);
+    frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [open]);
+  }, [open, closing]);
+  const counted = !open && on > 0;
   return (
     <>
       <div ref={groups} id="tx-filter-more-groups" className="filter-sheet-more-groups" hidden={!open && !closing} inert={closing || undefined} data-testid="tx-filter-more-groups">
@@ -252,14 +263,21 @@ function MoreFilters({ startOpen, children }: { startOpen: boolean; children: Re
         className="filter-sheet-more"
         aria-expanded={open}
         aria-controls="tx-filter-more-groups"
+        aria-label={counted ? t("activity.list.moreFiltersOn", { count: on }) : undefined}
         data-testid="tx-filter-more"
         onClick={() => {
-          setClosing(open);
-          setOpen(!open);
+          step("toggle");
           row.current?.focus();
         }}
       >
-        <span>{t("activity.list.moreFilters")}</span>
+        <span>
+          {t("activity.list.moreFilters")}
+          {counted && (
+            <span className="filter-sheet-more-count" data-testid="tx-filter-more-count">
+              {` · ${on}`}
+            </span>
+          )}
+        </span>
         <VectorIcon name="chevronDown" size={18} className="filter-sheet-more-chevron" />
       </button>
     </>

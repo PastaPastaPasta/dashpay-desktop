@@ -62,6 +62,7 @@ for (const textScale of ["1", "1.3"])
     const sheet = page.getByTestId("tx-filter-sheet");
     await sheet.waitFor();
     await page.getByTestId("tx-filter-more").tap();
+    await expect(page.getByTestId("tx-filter-more-groups")).not.toHaveAttribute("style", /height/);
     await settle(page);
     await sheet.locator(":scope > .sheet-body").evaluate((b) => b.scrollTop > 0 && new Promise((done) => (b.addEventListener("scroll", () => requestAnimationFrame(done), { once: true }), b.scrollTo(0, 0))));
     const start = await footerState(sheet);
@@ -368,7 +369,7 @@ test("B-91: a question sheet's Cancel is its ×; the × is a whole target, and s
   const filters = page.getByTestId("tx-filter-sheet");
   await filters.waitFor();
   await page.getByTestId("tx-filter-more").tap();
-  await settle(page);
+  await expect(page.getByTestId("tx-filter-more-groups")).not.toHaveAttribute("style", /height/);
   await page.getByTestId("tx-filter-min").focus();
   const full = page.viewportSize()!;
   await raiseKeyboard(page, os, keyboardHeight(os, full.height), full);

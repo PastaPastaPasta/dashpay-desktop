@@ -450,7 +450,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               </span>
             </>
           }
-          moreAtOpen={tax !== "all" || minText.trim() !== ""}
+          moreOn={(tax !== "all" ? 1 : 0) + (minText.trim() !== "" ? 1 : 0)}
           count={!shieldedHidden && (historyList.kind === "rows" || historyList.kind === "empty") ? total : null}
           canClear={active.length > 0}
           onClear={resetFilters}

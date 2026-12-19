@@ -324,6 +324,10 @@
   cursor: pointer;
 }
 
+[data-layout="compact"] .filter-sheet-more-count {
+  color: var(--dw-role-text-secondary);
+}
+
 [data-layout="compact"] .filter-sheet-more-chevron {
   flex: none;
   color: var(--dw-role-text-secondary);

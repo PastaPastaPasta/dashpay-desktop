@@ -148,7 +148,7 @@ for (const [name, size, extra, tallest] of [
       const scrolled = Math.max(...opening.map((f) => f.scroll));
       if (tallest) expect(scrolled).toBeGreaterThan(0);
       else expect(scrolled).toBe(0);
-      await settle(page);
+      await settled(page);
       await startFrames(page);
       await more(page).tap();
       const closing = await stopFrames(page);
@@ -156,6 +156,51 @@ for (const [name, size, extra, tallest] of [
       await expect(groups(page)).toBeHidden();
       holdsStill(closing, "down");
     });
+
+const count = (page: Page) => page.getByTestId("tx-filter-more-count");
+
+/** The label's first line box and the row's height, to hold still as the count comes and goes. */
+const labelBox = (page: Page) =>
+  more(page).evaluate((row) => {
+    const range = document.createRange();
+    range.selectNodeContents(row.querySelector("span")!);
+    const r = range.getClientRects()[0];
+    return { left: r.left, top: r.top, height: row.getBoundingClientRect().height };
+  });
+
+function sameBox(a: { left: number; top: number; height: number }, b: typeof a) {
+  for (const k of ["left", "top", "height"] as const) expect(Math.abs(a[k] - b[k]), `${k} ${JSON.stringify([a, b])}`).toBeLessThanOrEqual(0.5);
+}
+
+test("closed over a set tax category or minimum, the row counts them and says so; open or cleared, no count", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  await openSheet(page);
+  await expect(count(page)).toHaveCount(0);
+  const bare = await labelBox(page);
+  await more(page).tap();
+  await page.getByTestId("tx-filter-tax-income").check();
+  await expect(count(page)).toHaveCount(0);
+  await more(page).tap();
+  await expect(more(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(count(page)).toHaveText("· 1");
+  await expect(more(page)).toHaveAccessibleName("More filters, 1 on");
+  await settled(page);
+  sameBox(await labelBox(page), bare);
+  await more(page).tap();
+  await expect(count(page)).toHaveCount(0);
+  await expect(more(page)).toHaveAccessibleName("More filters");
+  await page.getByTestId("tx-filter-min").fill("1");
+  await more(page).tap();
+  await expect(count(page)).toHaveText("· 2");
+  await expect(more(page)).toHaveAccessibleName("More filters, 2 on");
+  await settled(page);
+  sameBox(await labelBox(page), bare);
+  await page.getByTestId("tx-filter-reset").tap();
+  await expect(count(page)).toHaveCount(0);
+  await expect(more(page)).toHaveAccessibleName("More filters");
+  await expect(more(page)).toHaveAttribute("aria-expanded", "false");
+});
 
 test("a set tax category or minimum opens the sheet with More filters open; Clear all leaves it open", async ({ page }) => {
   await openPhone(page);
@@ -175,6 +220,35 @@ test("a set tax category or minimum opens the sheet with More filters open; Clea
   await expect(groups(page)).toBeVisible();
 });
 
+test("the minimum alone opens the sheet with More filters open; with both set, removing the tax chip leaves it open, removing both closes it", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  await openSheet(page);
+  await more(page).tap();
+  await page.getByTestId("tx-filter-min").fill("1");
+  await closeSheet(page);
+  await expect(page.getByTestId("tx-active-min")).toBeVisible();
+  await openSheet(page);
+  await expect(more(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("tx-filter-min")).toHaveValue("1");
+  await page.getByTestId("tx-filter-tax-income").check();
+  await closeSheet(page);
+  await openSheet(page);
+  await expect(more(page)).toHaveAttribute("aria-expanded", "true");
+  await closeSheet(page);
+  await page.getByTestId("tx-active-tax").tap();
+  await expect(page.getByTestId("tx-active-tax")).toHaveCount(0);
+  await openSheet(page);
+  await expect(more(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("tx-filter-tax-all")).toBeChecked();
+  await closeSheet(page);
+  await page.getByTestId("tx-active-min").tap();
+  await expect(page.getByTestId("tx-active-min")).toHaveCount(0);
+  await openSheet(page);
+  await expect(more(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(count(page)).toHaveCount(0);
+});
+
 test("a tax category set in the window's bar opens More filters when the window narrows to a phone", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(fixtureUrl("funded", "light"));
@@ -189,17 +263,62 @@ test("a tax category set in the window's bar opens More filters when the window 
   await expect(page.getByTestId("tx-filter-tax-income")).toBeChecked();
 });
 
-test("closing More filters while the minimum has focus moves focus to the row, not to the page", async ({ page }) => {
+for (const [what, testId] of [
+  ["the minimum", "tx-filter-min"],
+  ["a tax category", "tx-filter-tax-expense"],
+] as const)
+  test(`closing More filters while ${what} has focus moves focus to the row, not to the page`, async ({ page }) => {
+    await openPhone(page);
+    await openActivity(page);
+    await openSheet(page);
+    await more(page).tap();
+    await settled(page);
+    await page.getByTestId(testId).focus();
+    await expect(page.getByTestId(testId)).toBeFocused();
+    // A click that moves no focus itself (a tap focuses the button in Chromium).
+    await more(page).dispatchEvent("click");
+    await expect(groups(page)).toBeHidden();
+    await expect(more(page)).toBeFocused();
+  });
+
+const checkedTaxRingless = (page: Page) =>
+  page.evaluate(() => {
+    const at = document.activeElement as HTMLElement | null;
+    return { id: at?.dataset.testid ?? at?.tagName, ring: at?.matches(":focus-visible") ?? null };
+  });
+
+test("opening More filters moves focus to the tax category's choice: by touch with no ring, by keyboard, and by an assistive click", async ({ page }) => {
   await openPhone(page);
   await openActivity(page);
   await openSheet(page);
   await more(page).tap();
-  await page.getByTestId("tx-filter-min").focus();
-  await expect(page.getByTestId("tx-filter-min")).toBeFocused();
-  // A click that moves no focus itself (a tap focuses the button in Chromium).
-  await more(page).dispatchEvent("click");
-  await expect(groups(page)).toBeHidden();
+  await expect(page.getByTestId("tx-filter-tax-all")).toBeFocused();
+  expect(await checkedTaxRingless(page)).toEqual({ id: "tx-filter-tax-all", ring: false });
+  await settled(page);
+  await more(page).tap();
+  await settled(page);
   await expect(more(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("tx-filter-tax-all")).toBeFocused();
+  await settled(page);
+  await page.getByTestId("tx-filter-tax-income").check();
+  await more(page).dispatchEvent("click");
+  await settled(page);
+  await more(page).dispatchEvent("click");
+  await expect(page.getByTestId("tx-filter-tax-income")).toBeFocused();
+});
+
+test("two presses in one task open and close More filters", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  await openSheet(page);
+  await more(page).evaluate((row: HTMLButtonElement) => {
+    row.click();
+    row.click();
+  });
+  await expect(more(page)).toHaveAttribute("aria-expanded", "false");
+  await settled(page);
+  await expect(groups(page)).toBeHidden();
 });
 
 /** Per painted frame, from now until `stopGroups`: the groups' height (0 while hidden), the row's top
@@ -279,7 +398,7 @@ test("as More filters closes, its groups take no press; with reduced motion it o
   await openActivity(page);
   await openSheet(page);
   await more(page).tap();
-  await settle(page);
+  await settled(page);
   await startGroups(page);
   await more(page).tap();
   const closing = await stopGroups(page);
@@ -301,18 +420,24 @@ test("as More filters closes, its groups take no press; with reduced motion it o
 });
 
 for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
-  test(`${lang}: at 360 wide and text ×1.3 the row says More filters on one line`, async ({ page }) => {
+  test(`${lang}: at 360 wide and text ×1.3 the row says More filters on one line, with its count too`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await openPhone(page, "funded", "light", `&textScale=1.3&lang=${lang}`);
     await openActivity(page);
     await openSheet(page);
-    const lines = await more(page).evaluate((row) => {
-      const label = row.querySelector("span")!;
-      const range = document.createRange();
-      range.selectNodeContents(label);
-      const r = row.getBoundingClientRect();
-      const text = [...range.getClientRects()];
-      return { lines: new Set(text.map((x) => Math.round(x.top))).size, inside: text.every((x) => x.left >= r.left - 0.5 && x.right <= r.right + 0.5) };
-    });
-    expect(lines).toEqual({ lines: 1, inside: true });
+    const fit = () =>
+      more(page).evaluate((row) => {
+        const range = document.createRange();
+        range.selectNodeContents(row.querySelector("span")!);
+        const r = row.getBoundingClientRect();
+        const text = [...range.getClientRects()];
+        return { lines: new Set(text.map((x) => Math.round(x.top))).size, inside: text.every((x) => x.left >= r.left - 0.5 && x.right <= r.right + 0.5) };
+      });
+    expect(await fit()).toEqual({ lines: 1, inside: true });
+    await more(page).tap();
+    await page.getByTestId("tx-filter-tax-income").check();
+    await page.getByTestId("tx-filter-min").fill("1");
+    await more(page).tap();
+    await expect(count(page)).toBeVisible();
+    expect(await fit()).toEqual({ lines: 1, inside: true });
   });

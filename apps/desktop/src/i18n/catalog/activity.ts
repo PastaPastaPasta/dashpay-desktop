@@ -23,6 +23,8 @@ export const activity = {
     filterTitle: "Filters",
     /** The filter sheet's row that shows the tax category and the minimum amount. */
     moreFilters: "More filters",
+    /** Its name while it is closed over a set tax category or minimum. */
+    moreFiltersOn: { one: "More filters, {count} on", other: "More filters, {count} on" },
     type: "Type",
     transactionType: "Transaction type",
     date: "Date",
