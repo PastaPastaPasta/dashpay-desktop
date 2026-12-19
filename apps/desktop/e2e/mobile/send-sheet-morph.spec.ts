@@ -476,6 +476,33 @@ for (const broadcast of ["unknown", "rejected"] as const)
     else await expect(result).toHaveCount(0);
   });
 
+// An Enter pressed on Try again and held: its retry moves focus to the dialog and back to Try again, which then has
+// the held key's repeats again. Each press broadcasts once, however long it is held.
+test("unknown: an Enter pressed on Try again and held broadcasts once per press, across its retry", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "unknown");
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  const retry = page.getByTestId("pay-result-retry");
+  await expect(result).not.toHaveAttribute("data-unarmed");
+  await expect(retry).toBeEnabled();
+  const hold = async () => {
+    await retry.focus();
+    const before = await broadcasts(page);
+    await page.keyboard.down("Enter");
+    for (const until = Date.now() + 1500; Date.now() < until; ) {
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(30);
+    }
+    await page.keyboard.up("Enter");
+    await page.waitForTimeout(300);
+    await expect(retry).toBeEnabled();
+    return (await broadcasts(page)) - before;
+  };
+  expect(await hold(), "broadcasts of the first press, held").toBe(1);
+  expect(await hold(), "broadcasts of a second press, held").toBe(1);
+  await expect(result).toBeVisible();
+});
+
 test("Escape still closes the result while it is new", async ({ page }) => {
   await review(page, { width: 390, height: 844 }, "address", "ok");
   await holdTravel(page);

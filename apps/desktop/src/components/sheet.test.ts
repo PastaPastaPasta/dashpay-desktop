@@ -2,7 +2,7 @@
 // EventTarget, and the result focus move with a stand-in MutationObserver and elements.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AUTOFOCUS, dropSelectionIn, keepFocusIn, moreBelow, enterOnResult, enterRepeatOnPlaced, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
+import { AUTOFOCUS, dropSelectionIn, keepFocusIn, moreBelow, enterOnControl, enterOnResult, enterRepeatOnPlaced, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
 
 const key = (type: "keydown" | "keyup", k: string, repeat = false) => Object.assign(new Event(type, { cancelable: true }), { key: k, repeat });
 
@@ -19,11 +19,27 @@ describe("holdEnterRepeat", () => {
     const on = new EventTarget();
     holdEnterRepeat(on);
     expect(held(on, key("keydown", "Enter", true))).toBe(true);
-    expect(held(on, key("keydown", "Enter"))).toBe(false);
     expect(held(on, key("keydown", "a", true))).toBe(false);
     on.dispatchEvent(key("keyup", "a"));
     expect(held(on, key("keydown", "Enter", true))).toBe(true);
     on.dispatchEvent(key("keyup", "Enter"));
+    expect(held(on, key("keydown", "Enter", true))).toBe(false);
+  });
+
+  it("never holds a fresh Enter, and a fresh one ends a hold whose release was lost", () => {
+    const on = new EventTarget();
+    holdEnterRepeat(on);
+    expect(held(on, key("keydown", "Enter"))).toBe(false);
+    expect(held(on, key("keydown", "Enter", true))).toBe(false);
+  });
+
+  it("ends when the window loses focus, not when focus moves inside it", () => {
+    const on = new EventTarget();
+    holdEnterRepeat(on);
+    const inside = new EventTarget();
+    inside.dispatchEvent(new Event("blur"));
+    expect(held(on, key("keydown", "Enter", true))).toBe(true);
+    on.dispatchEvent(new Event("blur"));
     expect(held(on, key("keydown", "Enter", true))).toBe(false);
   });
 });
@@ -55,8 +71,36 @@ describe("enterOnResult", () => {
   });
 });
 
+describe("enterOnControl", () => {
+  const panel = {} as Element;
+  const control = (kind: "button" | "input" | "result" | "repeats", sheet: Element = panel) =>
+    ({
+      closest: (s: string) => (s === '[aria-modal="true"]' ? sheet : null),
+      matches: (s: string) => (s === RESULT_ACTION ? kind === "result" : s === 'button, a[href], [role="button"]' && kind !== "input"),
+      hasAttribute: (a: string) => a === "data-enter-repeats" && kind === "repeats",
+    }) as unknown as Element;
+  const holds = (k: string, repeat: boolean, target: Element) => {
+    const window = new EventTarget();
+    enterOnControl({ key: k, repeat, target }, panel, window);
+    return held(window, key("keydown", "Enter", true));
+  };
+
+  it("a fresh Enter on a control in this sheet holds its repeats", () => {
+    expect(holds("Enter", false, control("button"))).toBe(true);
+  });
+
+  it("leaves a repeat, another key, a field, a control that repeats, another sheet's control and a result action (held by enterOnResult) alone", () => {
+    expect(holds("Enter", true, control("button"))).toBe(false);
+    expect(holds(" ", false, control("button"))).toBe(false);
+    expect(holds("Enter", false, control("input"))).toBe(false);
+    expect(holds("Enter", false, control("repeats"))).toBe(false);
+    expect(holds("Enter", false, control("button", {} as Element))).toBe(false);
+    expect(holds("Enter", false, control("result"))).toBe(false);
+  });
+});
+
 describe("enterRepeatOnPlaced", () => {
-  const control = (selector: string) => ({ matches: (s: string) => s === 'button, a[href], [role="button"]' && selector !== "input" }) as unknown as Element;
+  const control = (selector: string) => ({ matches: (s: string) => s === 'button, a[href], [role="button"]' && selector !== "input", hasAttribute: (a: string) => a === "data-enter-repeats" && selector === "repeats" }) as unknown as Element;
   const press = (k: string, repeat: boolean, target: Element, placed: Element | null) => {
     const preventDefault = vi.fn();
     enterRepeatOnPlaced({ key: k, repeat, target, preventDefault }, placed);
@@ -76,6 +120,8 @@ describe("enterRepeatOnPlaced", () => {
     expect(press("Enter", true, retry, control("button"))).toBe(false);
     const field = control("input");
     expect(press("Enter", true, field, field)).toBe(false);
+    const arrow = control("repeats");
+    expect(press("Enter", true, arrow, arrow)).toBe(false);
   });
 });
 
