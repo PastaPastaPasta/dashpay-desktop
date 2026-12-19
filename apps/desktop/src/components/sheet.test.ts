@@ -33,13 +33,13 @@ describe("holdEnterRepeat", () => {
     expect(held(on, key("keydown", "Enter", true))).toBe(false);
   });
 
-  it("ends when the window loses focus, not when focus moves inside it", () => {
+  it("outlasts focus moving inside the window and the window's own blur and focus (an OS prompt); the next fresh Enter presses", () => {
     const on = new EventTarget();
     holdEnterRepeat(on);
-    const inside = new EventTarget();
-    inside.dispatchEvent(new Event("blur"));
-    expect(held(on, key("keydown", "Enter", true))).toBe(true);
     on.dispatchEvent(new Event("blur"));
+    on.dispatchEvent(new Event("focus"));
+    expect(held(on, key("keydown", "Enter", true))).toBe(true);
+    expect(held(on, key("keydown", "Enter"))).toBe(false);
     expect(held(on, key("keydown", "Enter", true))).toBe(false);
   });
 });

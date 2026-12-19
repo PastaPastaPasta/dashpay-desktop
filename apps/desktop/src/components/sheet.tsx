@@ -382,7 +382,8 @@ const CAPTURE = { capture: true };
 
 /** Until Enter is released, its auto-repeat presses nothing: the sheet it dismissed gives focus back
  * to its opener, which can be a confirm button. It only ever drops repeats: a release the page never
- * sees (the window lost focus meanwhile) ends it at the next fresh Enter or the window's blur. */
+ * sees (the window lost focus meanwhile) ends it at the next fresh Enter. It outlasts the window losing
+ * focus: an OS prompt raised by the press (the device's unlock) gives it back with the key still down. */
 export function holdEnterRepeat(on: EventTarget = window) {
   const repeat = (e: Event) => {
     const k = e as KeyboardEvent;
@@ -394,18 +395,12 @@ export function holdEnterRepeat(on: EventTarget = window) {
   const release = (e: Event) => {
     if ((e as KeyboardEvent).key === "Enter") end();
   };
-  // The window's own blur, not a control's inside it (focus moving to the dialog while Try again retries).
-  const blurred = (e: Event) => {
-    if (e.target === on) end();
-  };
   const end = () => {
     on.removeEventListener("keydown", repeat, CAPTURE);
     on.removeEventListener("keyup", release, CAPTURE);
-    on.removeEventListener("blur", blurred);
   };
   on.addEventListener("keydown", repeat, CAPTURE);
   on.addEventListener("keyup", release, CAPTURE);
-  on.addEventListener("blur", blurred);
 }
 
 /** Enter on this sheet's marked result action: a held Enter (the passphrase's, say) does not press it,

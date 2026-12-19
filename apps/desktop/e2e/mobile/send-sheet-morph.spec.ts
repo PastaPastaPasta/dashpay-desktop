@@ -477,7 +477,8 @@ for (const broadcast of ["unknown", "rejected"] as const)
   });
 
 // An Enter pressed on Try again and held: its retry moves focus to the dialog and back to Try again, which then has
-// the held key's repeats again. Each press broadcasts once, however long it is held.
+// the held key's repeats again. Each press broadcasts once, however long it is held, and the window losing focus
+// mid-hold and getting it back (an OS prompt the press raised, the device's unlock) changes nothing.
 test("unknown: an Enter pressed on Try again and held broadcasts once per press, across its retry", async ({ page }) => {
   await review(page, { width: 390, height: 844 }, "address", "unknown");
   await confirmSend(page);
@@ -489,9 +490,17 @@ test("unknown: an Enter pressed on Try again and held broadcasts once per press,
     await retry.focus();
     const before = await broadcasts(page);
     await page.keyboard.down("Enter");
+    let away = false;
     for (const until = Date.now() + 1500; Date.now() < until; ) {
       await page.keyboard.down("Enter");
       await page.waitForTimeout(30);
+      if (!away && Date.now() > until - 1000) {
+        away = true;
+        await page.evaluate(() => {
+          window.dispatchEvent(new FocusEvent("blur"));
+          window.dispatchEvent(new FocusEvent("focus"));
+        });
+      }
     }
     await page.keyboard.up("Enter");
     await page.waitForTimeout(300);
