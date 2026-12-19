@@ -201,18 +201,11 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
   }
 }
 
-/** What of each drawn `selector` is off: `whole` asks for `value` held whole, not cut, and `ellipsis` for a row value cut
- * with its ellipsis by design. Either way its box is on the screen and no text is painted past its box or the screen,
- * a text run counting only where it shows: its rects are cut to the boxes of the elements around it (the line's own
- * included) that clip what runs past them. What a box hides for good (overflow hidden or clip, unless a box that scrolls
- * between lies inside it on that axis) is a fault too: in `whole` any glyph it hides past the glyph's own line box, in
- * `ellipsis` any of what the line's own ellipsis leaves. In `whole` no element inside the line is cut either. Runs in `.address-line-head`, screen-reader text and `aria-hidden` are left out. Nothing around it may scroll
- * sideways (but the rows that do so by design), nor the page. */
-async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
-  await page.evaluate(() => document.fonts.ready);
-  // A phone's page slides in from its side, a sheet up from the foot: read them once they have come to rest, their
-  // animations done, no transform left on them, and their boxes still for two frames. Under load WebKit can report a
-  // slide finished while the page or sheet still stands where its last frame put it, for 100 ms or more.
+/** A phone's page slides in from its side, a sheet up from the foot: read them once they have come to rest, their
+ * animations done, no transform left on them, and their boxes still for two frames (60 frames at most). Under load
+ * WebKit can report a slide finished while the page or sheet still stands where its last frame put it, for 100 ms or
+ * more. */
+export async function settled(page: Page) {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
   await page.evaluate(() => new Promise<void>((done) => {
     const moving = () => [document.querySelector("main.page") ?? document.body, ...document.querySelectorAll(".sheet-scrim > .sheet")];
@@ -239,6 +232,18 @@ async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis
     };
     requestAnimationFrame(tick);
   }));
+}
+
+/** What of each drawn `selector` is off: `whole` asks for `value` held whole, not cut, and `ellipsis` for a row value cut
+ * with its ellipsis by design. Either way its box is on the screen and no text is painted past its box or the screen,
+ * a text run counting only where it shows: its rects are cut to the boxes of the elements around it (the line's own
+ * included) that clip what runs past them. What a box hides for good (overflow hidden or clip, unless a box that scrolls
+ * between lies inside it on that axis) is a fault too: in `whole` any glyph it hides past the glyph's own line box, in
+ * `ellipsis` any of what the line's own ellipsis leaves. In `whole` no element inside the line is cut either. Runs in `.address-line-head`, screen-reader text and `aria-hidden` are left out. Nothing around it may scroll
+ * sideways (but the rows that do so by design), nor the page. */
+async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
+  await page.evaluate(() => document.fonts.ready);
+  await settled(page);
   return page.evaluate(([selector, mode, value, scrollers]) => {
     const out: string[] = [];
     const els = [...document.querySelectorAll<HTMLElement>(selector)].filter((e) => e.getClientRects().length > 0);

@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { fixtureUrl } from "./helpers";
 import { fromMore } from "./mobile/phone";
-import { LONG_WALLET, lineFits } from "./sheetFits";
+import { LONG_WALLET, lineFits, settled } from "./sheetFits";
 
 // The rows of "Your masternodes" in a proposal's pane and a contested username's pane: a 64-character node name
 // beside the service the masternode list gives it, here an IPv6 address and port. The name wraps where it must; the
@@ -175,11 +175,16 @@ export async function shortRowsUnwrapped(w: Where, pane: Pane) {
 /** Each row's boxes (the row, its name side, its status) as drawn, then with this change's voting-row rules taken out
  * of the page's style sheets: a row without a service lays out as before them. */
 export async function rowsAsWithoutTheRules(w: Where, pane: Pane) {
+  await settled(w.page);
   const [on, off] = await w.page.evaluate((rows) => {
-    const boxes = () => [...document.querySelectorAll<HTMLElement>(rows)].flatMap((li) => [li, ...li.children].map((el) => {
-      const r = el.getBoundingClientRect();
-      return [r.left, r.top, r.width, r.height].map((v) => v.toFixed(2)).join(",");
-    }));
+    // Against the list's own box: taking the rules out restyles the page, which can move a sheet WebKit left a frame short.
+    const boxes = () => [...document.querySelectorAll<HTMLElement>(rows)].flatMap((li) => {
+      const list = li.parentElement!.getBoundingClientRect();
+      return [li, ...li.children].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left - list.left, r.top - list.top, r.width, r.height].map((v) => v.toFixed(2)).join(",");
+      });
+    });
     const on = boxes();
     const taken: [CSSStyleRule, string][] = [];
     for (const sheet of document.styleSheets)
