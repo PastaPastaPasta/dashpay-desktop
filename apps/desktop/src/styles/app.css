@@ -11614,10 +11614,10 @@ details[open]:not(.row-menu) > summary::before,
   justify-content: space-between;
 }
 
-/* A voting row's masternode: its name wraps anywhere. A row with a service (an IPv6 address and port) keeps the
- * service whole, so the name's side is never narrower than it; when that and the vote's status don't fit side by
- * side, the status takes a line of its own, at the end. A row without a service lays out as before. */
-.mg-voter-name {
+/* A voting row with a service (an IPv6 address and port): its name wraps anywhere, its service stays whole, so the
+ * name's side is never narrower than the service; when that and the vote's status don't fit side by side, the status
+ * takes a line of its own, at the end. A row without a service has none of these rules and lays out as before. */
+.mg-roles-pair:has(.mg-voter-service) .mg-voter-name {
   overflow-wrap: anywhere;
 }
 

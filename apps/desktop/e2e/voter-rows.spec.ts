@@ -29,10 +29,12 @@ for (const pane of ["proposal", "name"] as Pane[]) {
     });
 }
 
-// Rows without a service, the fixture's own name and a two-word label: box for box as without this change's rules
-// (taken out of the page's style sheets in the same run), at the narrowest window and two wider ones.
+// Rows without a service, the fixture's own name, a two-word label and one-word labels of 8 to 24 characters: box for
+// box as without this change's rules (taken out of the page's style sheets in the same run), at the narrowest window
+// and two wider ones.
+const NO_SERVICE_LABELS = [null, "Home node", "Brussels", "Luxembourgnd", "Amsterdamnode", "Frankfurtmainnod", "Bremerhavenlighthousenod"];
 for (const pane of ["proposal", "name"] as Pane[])
-  for (const label of [null, "Home node"])
+  for (const label of NO_SERVICE_LABELS)
     for (const [width, height] of SIZES)
       test(`${pane} pane: rows without a service${label ? `, labelled "${label}"` : ""}, box for box as without the voting-row rules, in a ${width} × ${height} window`, async ({ page }) => {
         await page.setViewportSize({ width, height });
