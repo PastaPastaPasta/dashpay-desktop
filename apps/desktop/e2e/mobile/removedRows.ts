@@ -107,7 +107,8 @@ export const SURFACES: Surface[] = [
       await navDone(page);
       await settle(page);
     },
-    row: (page) => page.getByTestId(`mn-row-${CLUB}`).locator(".."),
+    // Its group's only one: the group, its title too, collapses.
+    row: (page) => page.getByTestId("mn-group-tracked"),
     remove: async (page) => {
       await page.getByTestId(`mn-row-${CLUB}`).tap();
       await page.getByTestId("mn-more").tap();
@@ -151,3 +152,151 @@ export const SURFACES: Surface[] = [
   },
 ];
 
+/** How the last row of a list goes: it (or its group) collapses like any other row, or, where the list's own
+ * empty state takes its place (or its sheet closes), it is swapped in one frame, as before, and nothing moves. */
+export type LastRow = Surface & ({ ends: "collapse" } | { ends: "swap"; then: string; inPlace?: boolean; still?: string } | { ends: "closes"; sheet: string });
+
+const ignoreFirst = (list: string, button: string) => (page: Page) => page.getByTestId(list).locator("li").first().getByTestId(button).tap();
+
+/** Each surface's last row, where the fixture reaches it (a masternode's last key is the key case above). */
+export const LAST_ROWS: LastRow[] = [
+  {
+    ...SURFACES[0],
+    name: "Contacts, the last request: its group",
+    open: async (page, extra, theme) => {
+      await SURFACES[0].open(page, extra, theme);
+      await ignoreFirst("contacts-group-requests", "contact-row-ignore")(page);
+      await expect(page.getByTestId("contacts-group-requests").locator("li")).toHaveCount(1);
+      await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+      await settle(page);
+    },
+    row: (page) => page.getByTestId("contacts-group-requests"),
+    ends: "collapse",
+  },
+  {
+    ...SURFACES[1],
+    name: "Notifications, the last request: its section",
+    open: async (page, extra, theme) => {
+      await SURFACES[1].open(page, extra, theme);
+      await ignoreFirst("notifications-requests", "bell-ignore")(page);
+      await expect(page.getByTestId("notifications-requests").locator("li")).toHaveCount(1);
+      await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+      await settle(page);
+    },
+    row: (page) => page.getByTestId("notifications-requests"),
+    ends: "collapse",
+  },
+  {
+    ...SURFACES[1],
+    name: "Notifications, the last request with nothing else: the empty state takes its place",
+    open: async (page, extra = "", theme = "light") => {
+      await openPhone(page, "dashpay-registered", theme, extra);
+      await page.evaluate(() => {
+        const dp = window.__dwFixture!.world.dashpay;
+        dp.journal = [];
+        for (const c of dp.contacts.filter((x) => x.summary.relation === "pendingIncoming").slice(1)) c.summary.relation = "ignored";
+      });
+      await page.getByTestId("compact-bell").tap();
+      await expect(page.getByTestId("notifications-requests").locator("li")).toHaveCount(1);
+      await navDone(page);
+      await settle(page);
+    },
+    row: (page) => page.getByTestId("notifications-requests"),
+    ends: "swap",
+    then: '[data-testid="notifications-empty"]',
+  },
+  {
+    ...SURFACES[2],
+    name: "Saved links, the last link: the sheet closes",
+    open: async (page, extra, theme) => {
+      await SURFACES[2].open(page, extra, theme);
+      const list = page.getByTestId("saved-links-list").locator("li");
+      for (const left of [2, 1]) {
+        await SURFACES[2].remove(page);
+        await expect(list).toHaveCount(left);
+        await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+      }
+      await settle(page);
+    },
+    ends: "closes",
+    sheet: '[data-testid="saved-links"]',
+  },
+  {
+    ...SURFACES[3],
+    name: "Address book, the last entry: the empty state takes its place",
+    open: async (page, extra = "", theme = "light") => {
+      await openPhone(page, "funded", theme, extra);
+      await page.evaluate(() => {
+        const f = window.__dwFixture!;
+        const id = f.world.wallets[0].summary.walletId;
+        const book = f.world.tools.addressBook[id];
+        f.world.tools.addressBook[id] = book.filter((e) => e.purpose !== "send").concat(book.filter((e) => e.purpose === "send").slice(0, 1));
+      });
+      await fromMore(page, "tools-addressBook");
+      await expect(page.getByTestId("address-book-table").locator("li")).toHaveCount(1);
+      await navDone(page);
+      await settle(page);
+    },
+    ends: "swap",
+    then: '[data-testid="address-book-none"]',
+  },
+  {
+    ...SURFACES[4],
+    name: "Tokens, the last token: no tokens takes its place",
+    open: async (page, extra = "", theme = "light") => {
+      await openPhone(page, "dashpay-tokens-unreadable", theme, extra);
+      await page.evaluate((gone) => {
+        const f = window.__dwFixture!;
+        const w = f.world as unknown as { tokens: { defaults: string[]; added: Record<string, string[]> } };
+        w.tokens.defaults = [];
+        w.tokens.added[f.world.wallets[0].summary.walletId] = [gone];
+      }, TOKEN.gone);
+      await fromMore(page, "profile");
+      await page.getByTestId("profile-tokens-row").tap();
+      await expect(page.getByTestId("profile-tokens-row-sheet").getByTestId("tokens-row")).toHaveCount(1);
+      await settle(page);
+    },
+    ends: "swap",
+    then: '[data-testid="tokens-empty"]',
+    inPlace: true,
+    still: '[data-testid="tokens-add"]',
+  },
+  {
+    ...SURFACES[5],
+    name: "My masternodes, the last tracked masternode: the empty page takes its place",
+    open: async (page, extra = "", theme = "light") => {
+      await openPhone(page, "mn-track-voting", theme, extra);
+      await fromMore(page, "masternodes");
+      await page.getByTestId(`mn-row-${CLUB}`).waitFor();
+      await navDone(page);
+      await settle(page);
+    },
+    ends: "swap",
+    then: '[data-testid="mn-empty"]',
+  },
+  {
+    ...SURFACES[7],
+    name: "In progress, the last operation: its group",
+    open: async (page, extra = "", theme = "light") => {
+      await page.clock.setFixedTime(FIXTURE_NOW);
+      await openPhone(page, "mn-ops", theme, `&network=testnet${extra}`);
+      await page.evaluate(() => {
+        const m = window.__dwFixture!.world.masternodes as unknown as { operations: { state: { kind: string } }[] };
+        m.operations = [m.operations.find((o) => o.state.kind === "needs_signature") ?? m.operations[0]];
+      });
+      await fromMore(page, "masternodes");
+      // Read again, should the list have been read before the world changed (the More tab's badge reads it).
+      await page.evaluate(() => {
+        const f = window.__dwFixture!;
+        const m = f.world.masternodes as unknown as { operations: { state: { kind: string } }[] };
+        m.operations = [m.operations.find((o) => o.state.kind === "needs_signature") ?? m.operations[0]];
+        f.emit({ kind: "masternodes", network: f.world.launch.network.dirName });
+      });
+      await expect(page.getByTestId("mn-group-in-progress").locator("li.mg-op")).toHaveCount(1);
+      await navDone(page);
+      await settle(page);
+    },
+    row: (page) => page.getByTestId("mn-group-in-progress"),
+    ends: "collapse",
+  },
+];

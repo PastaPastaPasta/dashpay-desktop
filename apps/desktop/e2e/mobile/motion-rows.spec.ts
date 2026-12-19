@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from "./base";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { authorize } from "../helpers";
-import { fromMore, openPhone, settle } from "./phone";
-import { belowOf, navDone, SURFACES, type Surface } from "./removedRows";
+import { fromMore, openPhone, settle, tab } from "./phone";
+import { belowOf, LAST_ROWS, navDone, SURFACES, type Surface } from "./removedRows";
 
 // On a phone a row the user removed collapses out of its list (components/leavingRows.tsx): it fades as its
 // height goes to nothing over 200 ms, the rows below moving up with it; inert, out of the tab order and hidden
@@ -10,6 +10,9 @@ import { belowOf, navDone, SURFACES, type Surface } from "./removedRows";
 
 interface Left {
   what: string;
+  /** The height it collapses from, and how many of its elements are drawn, in its first closing frame. */
+  start: number;
+  drawn: number;
   inert: boolean;
   hidden: boolean;
   testIds: number;
@@ -28,6 +31,8 @@ function watchLeaving(page: Page) {
       for (const el of document.querySelectorAll("[data-collapsing]"))
         if (!seen.has(el)) {
           const entry = {
+            start: parseFloat((el as HTMLElement).style.getPropertyValue("--leave-height")),
+            drawn: [...el.querySelectorAll("*")].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden").length,
             what: `${el.tagName.toLowerCase()}.${el.className} ${el.getAttribute("data-contact") ?? el.querySelector("[data-contact]")?.getAttribute("data-contact") ?? el.textContent?.slice(0, 40) ?? ""}`,
             inert: (el as HTMLElement).inert,
             hidden: el.getAttribute("aria-hidden") === "true",
@@ -162,6 +167,11 @@ function endLeaving(page: Page) {
  * tech, nothing in it found by test id, collapsing; the element under it moving up with the collapse, and still
  * in the frame after the row is gone (no second jump); nothing moved sideways. */
 async function removeAndWatch(page: Page, s: Surface) {
+  // As drawn before: its height, and how many of its elements are drawn (none is shown that was hidden).
+  const drawnBefore = await s.row(page).evaluate((el) => ({
+    height: el.getBoundingClientRect().height,
+    drawn: [...el.querySelectorAll("*")].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden").length,
+  }));
   const below = await belowOf(page, s.row(page));
   // Against what holds it, as the frames are read: a sheet fitted to its rows shrinks from its top edge.
   const inParent = () => below.evaluate((el) => el.getBoundingClientRect().top - (el.parentElement?.getBoundingClientRect().top ?? NaN));
@@ -174,6 +184,8 @@ async function removeAndWatch(page: Page, s: Surface) {
   const shot = await framesPastIt(page);
   const [left] = await lefts(page);
   expect(left).toMatchObject({ inert: true, hidden: true, testIds: 0 });
+  expect(left.start, "it collapses from its height as drawn").toBeCloseTo(drawnBefore.height, 0);
+  expect(left.drawn, "nothing in it is shown that was hidden").toBe(drawnBefore.drawn);
   expect(left.animations).toContain("compact-row-leave");
   expect(left.gone! - left.at).toBeLessThan(600);
   // The frames the row was drawn leaving, and the first one after.
@@ -208,6 +220,77 @@ for (const s of SURFACES)
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await removeAndWatch(page, s);
   });
+
+/** Every frame from now (read in a task after each rAF) for `n` frames: the top of each of `sels` (null when absent). */
+function watchPlaces(page: Page, sels: string[], n = 60) {
+  return page.evaluate(
+    ({ sels, n }) => {
+      const w = window as unknown as { __places: (number | null)[][] };
+      w.__places = [];
+      const read = () => {
+        w.__places.push(sels.map((sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? null));
+        if (w.__places.length < n) requestAnimationFrame(() => setTimeout(read, 0));
+      };
+      requestAnimationFrame(() => setTimeout(read, 0));
+    },
+    { sels, n },
+  );
+}
+const places = async (page: Page, n = 60) => {
+  await page.waitForFunction((n) => (window as unknown as { __places: unknown[] }).__places.length >= n, n, { timeout: 20_000 });
+  return page.evaluate(() => (window as unknown as { __places: (number | null)[][] }).__places);
+};
+
+// The last row of each list: it collapses like any other row, or, where the list's own empty state takes its place
+// (or its sheet closes), it goes in one frame, as before, and nothing moves.
+for (const s of LAST_ROWS)
+  test(`the last row: ${s.name}`, async ({ page }) => {
+    await s.open(page);
+    if (s.ends === "collapse") return removeAndWatch(page, s);
+    await watchLeaving(page);
+    if (s.ends === "closes") {
+      await s.remove(page);
+      await expect(page.locator(s.sheet)).toHaveCount(0);
+      await page.waitForTimeout(400);
+      expect(await lefts(page), "nothing collapses: the sheet closes at once").toEqual([]);
+      return;
+    }
+    const rowTop = (await s.row(page).boundingBox())!.y;
+    const stillTop = s.still ? await page.locator(s.still).evaluate((el) => el.getBoundingClientRect().top) : null;
+    await watchPlaces(page, [s.then, s.still ?? "none"]);
+    await s.remove(page);
+    await expect(page.locator(s.then)).toBeVisible();
+    const seen = await places(page);
+    expect(await lefts(page), "nothing collapses: the empty state takes its place at once").toEqual([]);
+    const thenTops = [...new Set(seen.map((f) => f[0]).filter((t) => t !== null))];
+    expect(thenTops, "it does not move once shown").toHaveLength(1);
+    if (s.inPlace) expect(thenTops[0]!).toBeCloseTo(rowTop, 0);
+    if (stillTop !== null) for (const f of seen) expect(f[1], "what is below stays put").toBeCloseTo(stillTop, 0);
+  });
+
+test("the last row: Contacts, the only request with nothing else: its group collapses where it is, and Hidden comes in under it", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "");
+  await page.evaluate(() => {
+    const dp = window.__dwFixture!.world.dashpay;
+    dp.contacts = [dp.contacts.find((c) => c.summary.relation === "pendingIncoming")!];
+  });
+  await tab(page, "contacts");
+  const group = page.getByTestId("contacts-group-requests");
+  await expect(group.locator("li")).toHaveCount(1);
+  await navDone(page);
+  await settle(page);
+  const top = (await group.boundingBox())!.y;
+  await watchLeaving(page);
+  await watchPlaces(page, ["[data-collapsing]", '[data-testid="contacts-group-hidden"]']);
+  await group.locator("li").first().getByTestId("contact-row-ignore").tap();
+  const seen = await places(page);
+  expect((await lefts(page)).length, "the group collapses").toBe(1);
+  const trace = JSON.stringify(seen);
+  for (const f of seen) if (f[0] !== null) expect(f[0], `the collapsing group stays where it was ${trace}`).toBeCloseTo(top, 0);
+  const hidden = seen.map((f) => f[1]).filter((t): t is number => t !== null);
+  for (let i = 1; i < hidden.length; i++) expect(hidden[i], `Hidden only moves up ${trace}`).toBeLessThanOrEqual(hidden[i - 1] + 1);
+  expect(hidden.at(-1)!).toBeCloseTo(top, 0);
+});
 
 const CONTACTS = SURFACES[0];
 const REQUESTS = '[data-testid="contacts-group-requests"]';
