@@ -45,6 +45,8 @@ export async function openPane(w: Where, pane: Pane) {
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto(fixtureUrl(pane === "proposal" ? "governance" : "names", w.theme ?? "light", `${phone ? (w.extra ?? "") : ""}${w.lang === "en" ? "" : `&lang=${w.lang}`}`));
   await page.locator(phone ? '[data-testid="compact-topbar"]' : '[data-testid="toolbar"]').waitFor();
+  // The language asked for is the one drawn: a tag the app doesn't know would fall back to English unseen.
+  await expect(page.locator("html")).toHaveAttribute("lang", w.lang === "en" ? /^en/ : w.lang);
   await longVoters(page, pane);
   if (phone) await fromMore(page, "masternodes");
   else await page.getByTestId("sidebar-masternodes").click();
