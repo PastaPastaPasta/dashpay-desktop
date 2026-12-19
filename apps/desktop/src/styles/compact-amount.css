@@ -88,7 +88,7 @@
   border-top: calc(var(--ph-max-inset) + var(--ph-max-shift)) solid transparent;
   border-bottom: calc(var(--ph-max-inset) - var(--ph-max-shift)) solid transparent;
   border-radius: var(--dw-radius-capsule);
-  background: var(--ph-tint-button);
+  background-color: var(--ph-tint-button);
   background-clip: padding-box;
   box-shadow: none;
   color: var(--ph-tint-button-text);
@@ -114,7 +114,7 @@
 
 [data-layout="compact"] .ph-amount-row > .ph-amount-max[aria-pressed="true"],
 [data-layout="compact"] .ph-amount-row > .ph-amount-max.dash-button[aria-pressed="true"] {
-  background: var(--dw-role-accent);
+  background-color: var(--dw-role-accent);
   background-clip: padding-box;
   color: var(--dw-role-text-on-hero);
 }
@@ -125,8 +125,12 @@
 
 [data-layout="compact"] .ph-amount-row > .ph-amount-max:disabled,
 [data-layout="compact"] .ph-amount-row > .ph-amount-max.dash-button:disabled {
-  background: transparent;
+  background-color: transparent;
   color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .ph-amount-row > .ph-amount-max:disabled > .spinner {
+  --spinner-color: var(--dw-role-text-tertiary);
 }
 
 /* A disabled Max's reason is read out, not drawn in the row. */

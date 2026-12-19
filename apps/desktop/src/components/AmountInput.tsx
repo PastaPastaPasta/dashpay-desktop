@@ -236,7 +236,16 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
     const boxStyle = box ? getComputedStyle(box) : null;
     const innerRoom = room - (boxStyle ? (parseFloat(boxStyle.paddingLeft) || 0) + (parseFloat(boxStyle.paddingRight) || 0) : 0);
-    const [fieldW, sizerW] = digitWidths(el, sizer, innerRoom - unitSpace);
+    const boxGap = boxStyle ? parseFloat(boxStyle.columnGap) || 0 : 0;
+    const siblingSpace = box
+      ? [...box.children].reduce((sum, child) => {
+          if (child === display) return sum;
+          const cs = getComputedStyle(child);
+          if (cs.display === "none" || cs.position === "absolute" || cs.position === "fixed") return sum;
+          return sum + child.getBoundingClientRect().width + boxGap;
+        }, 0)
+      : 0;
+    const [fieldW, sizerW] = digitWidths(el, sizer, innerRoom - siblingSpace - unitSpace);
     const next = stepDown(size, fieldW, sizerW);
     const held = holds(fit, sized, unitName, room) ? fit : null;
     const scaled = next === null && size === "xs" && scalable(sized) ? scaleDown(parseFloat(getComputedStyle(sizer).fontSize), fieldW, sizerW, held?.passes ?? 0) : null;

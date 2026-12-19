@@ -753,7 +753,7 @@
   border-top: calc(var(--ph-max-inset) + var(--ph-max-shift)) solid transparent;
   border-bottom: calc(var(--ph-max-inset) - var(--ph-max-shift)) solid transparent;
   border-radius: var(--dw-radius-capsule);
-  background: var(--ph-tint-button);
+  background-color: var(--ph-tint-button);
   background-clip: padding-box;
   box-shadow: none;
   color: var(--ph-tint-button-text);
@@ -763,7 +763,7 @@
 }
 
 [data-layout="compact"] .transfer-amount-row:not(.ph-amount-row) > [data-testid="mix-amount-max"].dash-button:disabled {
-  background: transparent;
+  background-color: transparent;
   color: var(--dw-role-text-tertiary);
 }
 
