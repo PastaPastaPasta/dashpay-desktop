@@ -17,6 +17,7 @@ import {
   HERO_SYNC,
   heroSync,
   heroSyncLine,
+  syncMark,
   corePending,
   homeBalance,
   newHeroWatch,
@@ -624,5 +625,22 @@ describe("a phone's balance rows while balances are still read", () => {
       slots: 2,
     });
     expect(bandLayout(["shielded"], new Set(), pools(125_000_000, 0), true, 0)).toEqual({ strip: [], room: 0, slots: 0 });
+  });
+});
+
+describe("the hidden mark after a figure that is not final", () => {
+  it("says the hero line's words when the line names something other than a sync running", () => {
+    expect(syncMark(HERO_SYNC.offline)).toBe("No connection");
+    expect(syncMark(HERO_SYNC.stopped)).toBe("Sync stopped");
+    expect(syncMark(HERO_SYNC.unreadable)).toBe("Can't check sync");
+    expect(syncMark(HERO_SYNC.notStarted)).toBe("Not synced yet");
+  });
+
+  it("says syncing while the wallet syncs, and where a row's own sync is the reason", () => {
+    expect(syncMark(HERO_SYNC.syncing)).toBe("syncing");
+    expect(syncMark(HERO_SYNC.unknownSyncing)).toBe("syncing");
+    expect(syncMark("")).toBe("syncing");
+    expect(syncMark(HERO_SYNC.stopped, true)).toBe("syncing");
+    expect(syncMark(HERO_SYNC.offline, true)).toBe("syncing");
   });
 });

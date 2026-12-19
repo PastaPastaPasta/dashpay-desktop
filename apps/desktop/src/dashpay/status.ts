@@ -92,6 +92,10 @@ export interface StatusInputs {
   statusError: boolean;
   /** The main identity's summary, `undefined` while unread. */
   main: IdentitySummary | undefined;
+  /** The status names a main identity whose summary has no answer yet (a failed read is not unread). */
+  mainUnread?: boolean;
+  /** The main identity's summary read failed. */
+  mainFailed?: boolean;
   /** The registration the `registering` status names, `undefined` while unread or missing. */
   registration: RegistrationStatus | undefined;
   lock: LockStateName | undefined;
@@ -415,6 +419,22 @@ export function isWaitingForSync(status: DashPayStatus | undefined): boolean {
 /** The card while the wallet's DashPay state is still being found: a phone shows it from the first
  * frame, so the card that follows takes its place rather than arriving. */
 export const lookingCard = (): CardModel => card("looking", "quiet", COPY.looking.title, [], { busy: true });
+
+/** Whether Home's DashPay row is still being found: the status unread, a startup pass still looking,
+ * or a ready identity whose summary or names are not read yet. A failed read is not pending. */
+export function homeCardPending(i: StatusInputs): boolean {
+  if (i.statusError) return false;
+  switch (i.status?.kind) {
+    case undefined:
+      return true;
+    case "startupIncomplete":
+      return homeCard(i)?.state === "looking";
+    case "ready":
+      return !!i.mainUnread || (i.main !== undefined && namesState(i.main) === "updating");
+    default:
+      return false;
+  }
+}
 
 /**
  * The Home card for the wallet's DashPay state (S1–S18), or `null` where Home shows none (D2):

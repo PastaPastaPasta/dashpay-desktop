@@ -52,7 +52,7 @@ export const FROM_SHIELDED_COPY = withTable(messageTable("dashpay.topUp.fromShie
   done: shielded("done", ["title", "text"]),
 });
 
-export const FROM_PLATFORM_COPY = withTable(messageTable("dashpay.topUp.fromPlatform", ["fee", "you"]), {
+export const FROM_PLATFORM_COPY = withTable(messageTable("dashpay.topUp.fromPlatform", ["you"]), {
   confirm: (identity: string, amount: string, total: string, fee: string, address: string): ReactNode =>
     t.rich("dashpay.topUp.fromPlatform.confirm", {
       identity: createElement("span", { className: "verbatim" }, identity),

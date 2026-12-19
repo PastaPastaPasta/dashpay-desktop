@@ -1257,6 +1257,21 @@ pub(crate) fn canonical(outpoint: OutPoint) -> LockOutpoint {
     LockOutpoint::parse(&outpoint.to_string()).expect("OutPoint displays canonically")
 }
 
+/// The funding a Platform- or Shielded-paid row's identity holds when it is
+/// created: the funding of the addresses or the denomination (#2276). It is
+/// the run's whole budget: the grant covers it alone, and once the identity
+/// exists the names and the profile it pays draw on it. `None` for a row
+/// paid otherwise, whose grant counts those writes on their own.
+pub(crate) fn draws_on_funding(funding: &Funding) -> Option<u64> {
+    match funding {
+        Funding::PlatformAddresses {
+            funding_credits, ..
+        } => Some(*funding_credits),
+        Funding::Shielded { denomination, .. } => Some(*denomination),
+        _ => None,
+    }
+}
+
 /// What this build makes of a row (DEC-171 (3)): its phase and funding, or
 /// the code it fails with when this build cannot run it. A phase, funding,
 /// profile or outpoint this build does not know is
@@ -1774,6 +1789,20 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
 
     fn draft(&self) -> i64 {
         self.claim.draft()
+    }
+
+    /// A Platform- or Shielded-paid row's identity exists: what its create
+    /// charged for the identity's funding goes back to the run's lease, so
+    /// the names and the profile draw on that funding ([`draws_on_funding`])
+    /// and the grant's cap stays the funding. A lease that charged no
+    /// create gives back nothing.
+    fn draw_on_funding(&self, row: &RegistrationRow) {
+        let Some(funding) = interpret(row).ok().and_then(|(_, f)| draws_on_funding(&f)) else {
+            return;
+        };
+        if let Some(lease) = self.lease() {
+            lease.release(BudgetPurpose::Credits, funding);
+        }
     }
 
     /// The run's lease; one offered meanwhile replaces it.
@@ -2848,6 +2877,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 identity: Some(identity),
                 ..Default::default()
             };
+            self.draw_on_funding(row);
             return self.advance(row, change).await;
         }
         // A stored plan is settled by reads alone; a new one or a signature
@@ -2907,10 +2937,13 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             failure: failure.map(|(code, retryable)| Some((code.to_owned(), retryable))),
             ..Default::default()
         };
-        let registered = |identity: String| RegistrationChange {
-            phase: Some(Phase::IdentityRegistered.as_str().into()),
-            identity: Some(identity),
-            ..Default::default()
+        let registered = |identity: String| {
+            self.draw_on_funding(row);
+            RegistrationChange {
+                phase: Some(Phase::IdentityRegistered.as_str().into()),
+                identity: Some(identity),
+                ..Default::default()
+            }
         };
         match outcome {
             Ok(RegisterOutcome::Registered(identity)) => {
@@ -2962,6 +2995,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         row: &RegistrationRow,
         identity: String,
     ) -> Result<Step, PlatformError> {
+        self.draw_on_funding(row);
         self.advance(
             row,
             RegistrationChange {

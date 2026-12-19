@@ -252,8 +252,8 @@ fn plain_uri(network: Network, text: &str) -> Result<PaymentUri, Option<UriRejec
     Ok(PaymentUri {
         address: r.address,
         amount: (amount > 0).then_some(amount),
-        label: non_empty(r.label),
-        message: non_empty(r.message),
+        label: dw_uri::text::strip_display_controls(&r.label, None),
+        message: dw_uri::text::strip_display_controls(&r.message, None),
         memo,
     })
 }
@@ -608,5 +608,25 @@ mod tests {
                 "reason": { "kind": "invalidAddress", "problem": { "kind": "bech32", "detail": "x" } }
             })
         );
+    }
+
+    #[test]
+    fn payment_uri_strips_bidi_and_control_characters_from_label_and_message() {
+        let uri = format!(
+            "dash:{ADDR}?amount=1&label=Alice%E2%80%AE0.01%C2%85Bob%E2%81%A6&message=Pay%E2%80%8F%C2%9Bnow%E2%80%8B"
+        );
+        let parsed = accepted("mainnet", &uri);
+        assert_eq!(parsed.label.as_deref(), Some("Alice0.01Bob"));
+        assert_eq!(parsed.message.as_deref(), Some("Paynow"));
+
+        let only_controls = format!("dash:{ADDR}?label=%E2%80%AE%C2%85&message=%E2%81%A6%E2%80%8E");
+        let parsed_empty = accepted("mainnet", &only_controls);
+        assert_eq!(parsed_empty.label, None);
+        assert_eq!(parsed_empty.message, None);
+
+        let pool = format!("dash:{SHIELDED}?amount=0.5&label=Shop%E2%80%AE&message=Note%D8%9C1");
+        let parsed_pool = accepted("mainnet", &pool);
+        assert_eq!(parsed_pool.label.as_deref(), Some("Shop"));
+        assert_eq!(parsed_pool.message.as_deref(), Some("Note1"));
     }
 }

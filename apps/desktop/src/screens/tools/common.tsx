@@ -83,9 +83,11 @@ function GrantAlone({ grants, request }: { grants: GrantModel; request: GrantReq
   );
 }
 
-/** The purposes a request binds, for its step's line; a Platform send's cap is the engine's to set
- * from its operation, so its line names none. */
-const capPurposes = (ask: GrantAsk) => (ask.kind === "platformSend" ? [] : grantPurposes(ask));
+/** The purposes a request binds, for its step's line. A Platform send's grant is the one its quote
+ * named (`credits`: the amount and the fee bound), which the engine binds to its operation; without
+ * that figure its line names none. */
+const capPurposes = (ask: GrantAsk) =>
+  ask.kind === "platformSend" ? (ask.credits === undefined ? [] : [{ kind: "platformOp" as const, maxDuffs: 0, maxCredits: ask.credits }]) : grantPurposes(ask);
 
 /** A review as its grant was asked for. */
 /** `summary`: what the step says it approves; `held`: what the review itself said at the press (its

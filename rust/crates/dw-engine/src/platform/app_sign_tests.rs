@@ -17,6 +17,14 @@ use dpp::platform_value::BinaryData;
 use dpp::prelude::Identifier;
 use dpp::serialization::{PlatformDeserializableTrusted, PlatformSerializable, Signable};
 use dpp::state_transition::StateTransition;
+use dpp::state_transition::batch_transition::BatchTransition;
+use dpp::state_transition::batch_transition::BatchTransitionV1;
+use dpp::state_transition::batch_transition::batched_transition::BatchedTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_base_transition::DocumentBaseTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_base_transition::v0::DocumentBaseTransitionV0;
+use dpp::state_transition::batch_transition::batched_transition::document_create_transition::DocumentCreateTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_create_transition::v0::DocumentCreateTransitionV0;
+use dpp::state_transition::batch_transition::batched_transition::document_transition::DocumentTransition;
 use dpp::state_transition::identity_credit_transfer_transition::IdentityCreditTransferTransition;
 use dpp::state_transition::identity_credit_transfer_transition::v0::IdentityCreditTransferTransitionV0;
 use dpp::state_transition::identity_topup_transition::IdentityTopUpTransition;
@@ -29,13 +37,13 @@ use dw_uri::sign::SignUri;
 use dw_vault::{Credential, GrantKind, GrantPurpose};
 use platform_wallet::DpnsNameInfo;
 
-use super::super::app_sign_describe::SignWarning;
+use super::super::app_sign_describe::{SignWarning, describe_transition};
 use super::super::app_sign_net::{SignBroadcastError, SignNet};
 use super::super::errors::{PlatformError, SignError};
 use super::super::journal_tests::{engine, id, session};
 use super::super::requests::tests::{identity, keys, vault_keys};
 use super::*;
-use crate::{Engine, EventSink, NetworkSession, WalletId};
+use crate::{DashNetwork, Engine, EventSink, NetworkSession, WalletId};
 
 const ME: u8 = 1;
 const RECIPIENT: u8 = 2;
@@ -48,6 +56,9 @@ struct FakeSignNet {
     block_time_ms: Mutex<u64>,
     identities: Mutex<HashMap<Identifier, Identity>>,
     contracts: Mutex<HashMap<Identifier, DataContract>>,
+    registered: Mutex<Vec<Identifier>>,
+    /// How many contracts were registered when each broadcast began.
+    registered_at_broadcast: Mutex<Vec<usize>>,
     reads: Mutex<Vec<&'static str>>,
     broadcasts: Mutex<Vec<Vec<u8>>>,
     next_broadcast: Mutex<Vec<Result<(), SignBroadcastError>>>,
@@ -64,6 +75,8 @@ impl FakeSignNet {
             block_time_ms: Mutex::new(NOW_SECS * 1000),
             identities: Mutex::new(identities),
             contracts: Mutex::new(HashMap::new()),
+            registered: Mutex::new(Vec::new()),
+            registered_at_broadcast: Mutex::new(Vec::new()),
             reads: Mutex::new(Vec::new()),
             broadcasts: Mutex::new(Vec::new()),
             next_broadcast: Mutex::new(Vec::new()),
@@ -109,6 +122,13 @@ impl SignNet for FakeSignNet {
         Ok(self.contracts.lock().unwrap().get(&id).cloned())
     }
 
+    fn register_contracts(&self, contracts: &BTreeMap<Identifier, DataContract>) {
+        self.registered
+            .lock()
+            .unwrap()
+            .extend(contracts.keys().copied());
+    }
+
     fn wallet_now_secs(&self) -> Option<u64> {
         Some(*self.now_secs.lock().unwrap())
     }
@@ -118,6 +138,11 @@ impl SignNet for FakeSignNet {
         _owner: Identifier,
         signed_bytes: &[u8],
     ) -> Result<(), SignBroadcastError> {
+        let registered = self.registered.lock().unwrap().len();
+        self.registered_at_broadcast
+            .lock()
+            .unwrap()
+            .push(registered);
         self.broadcasts.lock().unwrap().push(signed_bytes.to_vec());
         let mut queue = self.next_broadcast.lock().unwrap();
         if queue.is_empty() {
@@ -835,4 +860,781 @@ fn expired_resent_link_after_ambiguous_broadcast_or_outcome_unknown_never_return
         f.approve(&link2, f.grant_for(&sheet2)).unwrap_err(),
         SignError::OutcomeUnknown
     );
+}
+
+fn document_create_st(owner: Identifier, deposit: Option<u64>) -> StateTransition {
+    use dpp::platform_value::Value;
+    let data = [
+        ("members", Value::Array(vec![Value::Bytes32([7; 32])])),
+        ("targetContractId", Value::Bytes32([8; 32])),
+        ("submittedCharterId", Value::Bytes32([9; 32])),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    let create = DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+        base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+            id: id(50),
+            identity_contract_nonce: 3,
+            document_type_name: "electedCharter".into(),
+            data_contract_id: charters().id(),
+        }),
+        entropy: [7; 32],
+        data,
+        prefunded_voting_balance: deposit.map(|credits| ("byTeam".to_owned(), credits)),
+    });
+    StateTransition::Batch(BatchTransition::V1(BatchTransitionV1 {
+        owner_id: owner,
+        transitions: vec![BatchedTransition::Document(DocumentTransition::Create(
+            create,
+        ))],
+        user_fee_increase: 0,
+        signature_public_key_id: 0,
+        signature: BinaryData::default(),
+    }))
+}
+
+#[test]
+fn document_create_shows_its_prefunded_contest_deposit() {
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key = me.public_keys().get(&2).unwrap().clone();
+    let contracts = BTreeMap::from([(charters().id(), charters())]);
+    let describe =
+        |st: &StateTransition| describe_transition(st, &me, &key, &contracts, DashNetwork::Testnet);
+
+    let desc = describe(&document_create_st(id(ME), Some(50_000_000_000)));
+    let deposit = "0.5 DASH (50000000000 credits)";
+    assert!(desc.warnings.contains(&SignWarning::MovesFunds));
+    assert!(desc.summary.contains(deposit), "{}", desc.summary);
+    let item = &desc.items[0];
+    assert!(item.warning.as_deref().is_some_and(|w| w.contains(deposit)));
+    assert!(
+        item.fields
+            .iter()
+            .any(|f| f.label == "Contest deposit" && f.value == deposit)
+    );
+    assert!(
+        item.fields
+            .iter()
+            .any(|f| f.label == "Contested index" && f.value == "byTeam")
+    );
+
+    let row = |label: &str| {
+        item.fields
+            .iter()
+            .find(|f| f.label == label)
+            .map(|f| f.value.clone())
+    };
+    assert_eq!(
+        row("members"),
+        Some(format!("[{}]", b58(&Identifier::new([7; 32]))))
+    );
+    assert_eq!(
+        row("targetContractId"),
+        Some(b58(&Identifier::new([8; 32])))
+    );
+    assert_eq!(
+        row("submittedCharterId"),
+        Some(b58(&Identifier::new([9; 32])))
+    );
+
+    let plain = describe(&document_create_st(id(ME), None));
+    assert!(!plain.warnings.contains(&SignWarning::MovesFunds));
+    assert_eq!(plain.summary, "#1: Create electedCharter document");
+    assert_eq!(plain.items[0].warning, None);
+}
+
+fn charters() -> DataContract {
+    dpp::system_data_contracts::load_system_data_contract(
+        dpp::system_data_contracts::SystemDataContract::ModerationCharters,
+        dpp::version::PlatformVersion::latest(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn decodes_and_describes_yappr_sign_vector() {
+    use dpp::state_transition::identity_update_transition::accessors::IdentityUpdateTransitionAccessorsV0;
+    use dpp::state_transition::public_key_in_creation::accessors::IdentityPublicKeyInCreationV0Getters;
+    // `transition` of Yappr's `dashpay://sign` vector (APP_CONNECT_PROFILE.md).
+    let bytes = hex::decode("060012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e01010100060002030101c506e6486ac65281fd872b56b9b61170a47f60056bb99c2e0e0a6ded4de4f881107375626d6974746564436861727465720021027b68c749e9f223a40fe727a548c55d88e8e024740a96940e8b394390b4b30be2412059349334ec9b6003180982cd1434bee9709a4fd3ed8095b946e8ba71c81b879705a6b4cde9a14e51ed0cd9b9f22f53e9c4ea16cdf4a1730caf2561196348768900000000").unwrap();
+    let (st, owner, _) = decode_unsigned_identity_transition(&bytes).unwrap();
+    assert_eq!(b58(&owner), "2GbdAouQuca93htg2Vd1baGfTvD5rrHYH9grazrk1s65");
+    let StateTransition::IdentityUpdate(update) = &st else {
+        panic!("not an IdentityUpdate");
+    };
+    assert_eq!((update.revision(), update.nonce()), (1, 1));
+    let [added] = update.public_keys_to_add() else {
+        panic!("one added key");
+    };
+    assert_eq!(added.id(), 6);
+    assert_eq!(added.purpose(), Purpose::DECRYPTION);
+    assert_eq!(added.security_level(), SecurityLevel::MEDIUM);
+    assert_eq!(
+        added.contract_bounds(),
+        Some(&ContractBounds::SingleContractDocumentType {
+            id: charters().id(),
+            document_type_name: "submittedCharter".into(),
+        })
+    );
+    // The added key's proof of possession signs the same bytes the wallet signs.
+    dashcore::signer::verify_data_signature(
+        &st.signable_bytes().unwrap(),
+        added.signature().as_slice(),
+        added.data().as_slice(),
+    )
+    .unwrap();
+
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let master = me.public_keys().get(&0).unwrap().clone();
+    let desc = describe_transition(&st, &me, &master, &BTreeMap::new(), DashNetwork::Testnet);
+    assert!(desc.description_complete);
+    assert_eq!(desc.warnings, vec![SignWarning::MasterKey]);
+    assert!(desc.items[0].fields.iter().any(|f| f.label == "Bounds"
+        && f.value
+            == format!(
+                "Document type submittedCharter in contract {}",
+                b58(&charters().id())
+            )));
+}
+
+#[test]
+fn document_batch_registers_its_contract_before_broadcast_and_signs_with_high_key() {
+    let f = SignFixture::new();
+    f.net
+        .contracts
+        .lock()
+        .unwrap()
+        .insert(charters().id(), charters());
+    let link = f.sign_uri(
+        &document_create_st(id(ME), Some(50_000_000_000)),
+        NOW_SECS + 300,
+        NetworkSel::Devnet,
+    );
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.signing_key.security_level, "HIGH");
+    assert!(
+        f.net.registered.lock().unwrap().is_empty(),
+        "a sheet registers nothing"
+    );
+
+    let done = f.approve(&link, f.grant_for(&sheet)).unwrap();
+    assert_eq!(done.key_id, sheet.signing_key.key_id);
+    assert_eq!(*f.net.registered.lock().unwrap(), vec![charters().id()]);
+    assert_eq!(*f.net.registered_at_broadcast.lock().unwrap(), vec![1]);
+}
+
+#[test]
+fn document_text_arrays_keep_their_element_boundaries() {
+    use super::super::app_sign_describe::document_value_text;
+    use dpp::platform_value::Value;
+    let text = |items: &[&str]| {
+        document_value_text(
+            &Value::Array(items.iter().map(|t| Value::Text((*t).into())).collect()),
+            false,
+        )
+    };
+    assert_eq!(text(&["a, b"]), r#"["a, b"]"#);
+    assert_eq!(text(&["a", "b"]), r#"["a", "b"]"#);
+    assert_eq!(text(&[]), "[]");
+    assert_eq!(
+        document_value_text(&Value::Text("plain".into()), false),
+        "plain"
+    );
+}
+
+fn make_test_token_contract(contract_id: Identifier, singular: &str, decimals: u8) -> DataContract {
+    use dpp::data_contract::associated_token::token_configuration::TokenConfiguration;
+    use dpp::data_contract::associated_token::token_configuration::v0::TokenConfigurationV0;
+    use dpp::data_contract::associated_token::token_configuration_convention::TokenConfigurationConvention;
+    use dpp::data_contract::associated_token::token_configuration_convention::v0::TokenConfigurationConventionV0;
+    use dpp::data_contract::associated_token::token_configuration_localization::TokenConfigurationLocalization;
+    use dpp::data_contract::associated_token::token_configuration_localization::v0::TokenConfigurationLocalizationV0;
+    use dpp::data_contract::config::DataContractConfig;
+    use dpp::data_contract::config::v1::DataContractConfigV1;
+    use dpp::data_contract::v1::DataContractV1;
+
+    let mut localizations = BTreeMap::new();
+    localizations.insert(
+        "en".to_string(),
+        TokenConfigurationLocalization::V0(TokenConfigurationLocalizationV0 {
+            should_capitalize: true,
+            singular_form: singular.to_string(),
+            plural_form: format!("{singular}s"),
+        }),
+    );
+    let mut cfg = TokenConfigurationV0::default_most_restrictive();
+    cfg.conventions = TokenConfigurationConvention::V0(TokenConfigurationConventionV0 {
+        localizations,
+        decimals,
+    });
+    let tokens = BTreeMap::from([(0u16, TokenConfiguration::V0(cfg))]);
+    DataContract::V1(DataContractV1 {
+        id: contract_id,
+        config: DataContractConfig::V1(DataContractConfigV1::default()),
+        version: 1,
+        owner_id: id(40),
+        document_types: BTreeMap::new(),
+        schema_defs: None,
+        created_at: None,
+        updated_at: None,
+        created_at_block_height: None,
+        updated_at_block_height: None,
+        created_at_epoch: None,
+        updated_at_epoch: None,
+        groups: BTreeMap::new(),
+        tokens,
+        keywords: Vec::new(),
+        description: None,
+    })
+}
+
+fn batch_st(
+    owner: Identifier,
+    transitions: Vec<
+        dpp::state_transition::batch_transition::batched_transition::BatchedTransition,
+    >,
+) -> StateTransition {
+    use dpp::state_transition::batch_transition::{BatchTransition, BatchTransitionV1};
+    StateTransition::Batch(BatchTransition::V1(BatchTransitionV1 {
+        owner_id: owner,
+        transitions,
+        user_fee_increase: 0,
+        signature_public_key_id: 0,
+        signature: BinaryData::default(),
+    }))
+}
+
+fn token_base(contract_id: Identifier) -> dpp::state_transition::batch_transition::batched_transition::token_base_transition::TokenBaseTransition{
+    use dpp::state_transition::batch_transition::batched_transition::token_base_transition::{
+        TokenBaseTransition, v0::TokenBaseTransitionV0,
+    };
+    TokenBaseTransition::V0(TokenBaseTransitionV0 {
+        identity_contract_nonce: 1,
+        token_contract_position: 0,
+        data_contract_id: contract_id,
+        token_id: id(41),
+        using_group_info: None,
+    })
+}
+
+#[test]
+fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() {
+    use dpp::state_transition::batch_transition::batched_transition::BatchedTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_base_transition::{
+        DocumentBaseTransition, v0::DocumentBaseTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::document_create_transition::{
+        DocumentCreateTransition, v0::DocumentCreateTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::document_transition::DocumentTransition;
+    use dpp::state_transition::batch_transition::batched_transition::token_burn_transition::{
+        TokenBurnTransition, v0::TokenBurnTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_direct_purchase_transition::{
+        TokenDirectPurchaseTransition, v0::TokenDirectPurchaseTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_mint_transition::{
+        TokenMintTransition, v0::TokenMintTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transfer_transition::{
+        TokenTransferTransition, v0::TokenTransferTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
+
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key = me.public_keys().get(&1).unwrap();
+    let contract_id = id(50);
+
+    let has_forbidden = |s: &str| {
+        s.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{061C}'
+                        | '\u{200B}'
+                        | '\u{200E}'
+                        | '\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                        | '\u{FEFF}'
+                )
+        })
+    };
+
+    // 1. Crafted token names (bidi, control, format, >64 chars) are refused -> base units only.
+    let buy = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::DirectPurchase(
+            TokenDirectPurchaseTransition::V0(TokenDirectPurchaseTransitionV0 {
+                base: token_base(contract_id),
+                token_count: 1,
+                total_agreed_price: 10_000_000_000_000,
+            }),
+        ))],
+    );
+    for crafted in [
+        "Coin\u{202E}0.01",
+        "Coin\nFake",
+        "Coin\u{200B}Zero",
+        &"T".repeat(65),
+    ] {
+        let contracts = BTreeMap::from([(
+            contract_id,
+            make_test_token_contract(contract_id, crafted, 0),
+        )]);
+        let desc = describe_transition(&buy, &me, key, &contracts, DashNetwork::Regtest);
+        assert!(
+            !has_forbidden(&desc.summary),
+            "summary leaked control/bidi for {crafted:?}: {}",
+            desc.summary
+        );
+        assert!(
+            desc.summary.contains("1 base units"),
+            "expected base-units fallback for {crafted:?}, got {}",
+            desc.summary
+        );
+        assert!(
+            !desc.summary.contains("Coin"),
+            "crafted token name must not appear: {}",
+            desc.summary
+        );
+        for item in &desc.items {
+            assert!(!has_forbidden(&item.heading));
+            for field in &item.fields {
+                assert!(
+                    !has_forbidden(&field.value),
+                    "field {} leaked control/bidi",
+                    field.label
+                );
+            }
+        }
+    }
+
+    // Legitimate token name stays intact.
+    let good_contracts = BTreeMap::from([(
+        contract_id,
+        make_test_token_contract(contract_id, "Dash Dollar", 0),
+    )]);
+    let good_desc = describe_transition(&buy, &me, key, &good_contracts, DashNetwork::Regtest);
+    assert!(good_desc.summary.contains("1 Dash Dollar (1 base units)"));
+
+    // 2. Crafted document_type_name in Batch document transition and in format_bounds.
+    let crafted_doc = "order\u{202E}0.01\n\u{2066}\u{061C}";
+    let doc_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(60),
+                    identity_contract_nonce: 1,
+                    document_type_name: crafted_doc.to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: None,
+            }),
+        ))],
+    );
+    let doc_desc = describe_transition(&doc_st, &me, key, &BTreeMap::new(), DashNetwork::Regtest);
+    assert!(
+        !has_forbidden(&doc_desc.summary),
+        "doc summary leaked: {}",
+        doc_desc.summary
+    );
+    assert!(
+        doc_desc.summary.contains("Create order0.01 document"),
+        "got {}",
+        doc_desc.summary
+    );
+    let doc_type_field = doc_desc.items[0]
+        .fields
+        .iter()
+        .find(|f| f.label == "Document type")
+        .unwrap();
+    assert_eq!(doc_type_field.value, "order0.01");
+
+    let bounded_key = IdentityPublicKeyInCreation::V0(IdentityPublicKeyInCreationV0 {
+        id: 11,
+        key_type: KeyType::ECDSA_SECP256K1,
+        purpose: Purpose::AUTHENTICATION,
+        security_level: SecurityLevel::HIGH,
+        contract_bounds: Some(ContractBounds::SingleContractDocumentType {
+            id: contract_id,
+            document_type_name: crafted_doc.to_owned(),
+        }),
+        read_only: false,
+        data: BinaryData::new(vec![0x02; 33]),
+        signature: BinaryData::default(),
+    });
+    let upd_st =
+        StateTransition::IdentityUpdate(IdentityUpdateTransition::V0(IdentityUpdateTransitionV0 {
+            identity_id: id(ME),
+            revision: 2,
+            nonce: 9,
+            add_public_keys: vec![bounded_key],
+            disable_public_keys: vec![],
+            user_fee_increase: 0,
+            signature_public_key_id: 0,
+            signature: BinaryData::default(),
+        }));
+    let upd_desc = describe_transition(&upd_st, &me, key, &BTreeMap::new(), DashNetwork::Regtest);
+    let bounds_field = upd_desc.items[0]
+        .fields
+        .iter()
+        .find(|f| f.label == "Bounds")
+        .unwrap();
+    assert!(
+        !has_forbidden(&bounds_field.value),
+        "bounds leaked: {}",
+        bounds_field.value
+    );
+    assert!(
+        bounds_field
+            .value
+            .starts_with("Document type order0.01 in contract ")
+    );
+
+    // 3. Crafted public_note on Transfer, Mint, and Burn.
+    let crafted_note = Some("Pay\u{202E}0.01\n\u{200F}\u{200B}now".to_owned());
+    let note_transitions = [
+        batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::Transfer(
+                TokenTransferTransition::V0(TokenTransferTransitionV0 {
+                    base: token_base(contract_id),
+                    amount: 5,
+                    recipient_id: id(RECIPIENT),
+                    public_note: crafted_note.clone(),
+                    shared_encrypted_note: None,
+                    private_encrypted_note: None,
+                }),
+            ))],
+        ),
+        batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::Mint(
+                TokenMintTransition::V0(TokenMintTransitionV0 {
+                    base: token_base(contract_id),
+                    issued_to_identity_id: Some(id(RECIPIENT)),
+                    amount: 5,
+                    public_note: crafted_note.clone(),
+                }),
+            ))],
+        ),
+        batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::Burn(
+                TokenBurnTransition::V0(TokenBurnTransitionV0 {
+                    base: token_base(contract_id),
+                    burn_amount: 5,
+                    public_note: crafted_note,
+                }),
+            ))],
+        ),
+    ];
+    for st in &note_transitions {
+        let desc = describe_transition(st, &me, key, &good_contracts, DashNetwork::Regtest);
+        let note_field = desc.items[0]
+            .fields
+            .iter()
+            .find(|f| f.label == "Public note")
+            .unwrap();
+        assert!(
+            !has_forbidden(&note_field.value),
+            "note leaked: {}",
+            note_field.value
+        );
+        assert_eq!(note_field.value, "Pay0.01now");
+    }
+
+    // Overlong public_note is capped to 64 characters.
+    let long_note_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::Burn(
+            TokenBurnTransition::V0(TokenBurnTransitionV0 {
+                base: token_base(contract_id),
+                burn_amount: 1,
+                public_note: Some("n".repeat(100)),
+            }),
+        ))],
+    );
+    let long_desc = describe_transition(
+        &long_note_st,
+        &me,
+        key,
+        &good_contracts,
+        DashNetwork::Regtest,
+    );
+    let long_field = long_desc.items[0]
+        .fields
+        .iter()
+        .find(|f| f.label == "Public note")
+        .unwrap();
+    assert_eq!(long_field.value.chars().count(), 64);
+
+    // Control-only document_type_name falls back to "(invalid)" and control-only public_note is omitted.
+    let empty_doc_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(62),
+                    identity_contract_nonce: 2,
+                    document_type_name: "\u{202E}\u{0007}".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: None,
+            }),
+        ))],
+    );
+    let empty_doc_desc = describe_transition(
+        &empty_doc_st,
+        &me,
+        key,
+        &BTreeMap::new(),
+        DashNetwork::Regtest,
+    );
+    assert!(empty_doc_desc.summary.contains("Create (invalid) document"));
+
+    let empty_note_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::Burn(
+            TokenBurnTransition::V0(TokenBurnTransitionV0 {
+                base: token_base(contract_id),
+                burn_amount: 1,
+                public_note: Some("\u{202E}\u{0007}".to_owned()),
+            }),
+        ))],
+    );
+    let empty_note_desc = describe_transition(
+        &empty_note_st,
+        &me,
+        key,
+        &good_contracts,
+        DashNetwork::Regtest,
+    );
+    assert!(
+        !empty_note_desc.items[0]
+            .fields
+            .iter()
+            .any(|f| f.label == "Public note")
+    );
+
+    // 4. Crafted contested index, document property names, and document property values.
+    use dpp::platform_value::Value;
+    let crafted_data = BTreeMap::from([
+        (
+            "title\u{202E}0.01\n".to_owned(),
+            Value::Text("Pay\u{202E}0.01\u{200B}\nnow".to_owned()),
+        ),
+        (
+            "tags\u{2066}".to_owned(),
+            Value::Array(vec![
+                Value::Text("a\u{202E}b".to_owned()),
+                Value::Text("c\u{2066}d".to_owned()),
+            ]),
+        ),
+        (
+            "meta\u{061C}".to_owned(),
+            Value::Map(vec![(
+                Value::Text("k\u{202E}1".to_owned()),
+                Value::Text("v\u{200F}2".to_owned()),
+            )]),
+        ),
+    ]);
+    let contest_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(63),
+                    identity_contract_nonce: 3,
+                    document_type_name: "charter\u{202E}1".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: crafted_data,
+                prefunded_voting_balance: Some((
+                    "byTeam\u{202E}0.01\n\u{2066}".to_owned(),
+                    50_000_000_000,
+                )),
+            }),
+        ))],
+    );
+    let contest_desc = describe_transition(
+        &contest_st,
+        &me,
+        key,
+        &BTreeMap::new(),
+        DashNetwork::Regtest,
+    );
+    assert!(!has_forbidden(&contest_desc.summary));
+    for item in &contest_desc.items {
+        assert!(!has_forbidden(&item.heading));
+        for field in &item.fields {
+            assert!(
+                !has_forbidden(&field.label),
+                "field label leaked control/bidi: {:?}",
+                field.label
+            );
+            assert!(
+                !has_forbidden(&field.value),
+                "field {} leaked control/bidi: {:?}",
+                field.label,
+                field.value
+            );
+        }
+    }
+    let find_field = |label: &str| {
+        contest_desc.items[0]
+            .fields
+            .iter()
+            .find(|f| f.label == label)
+            .map(|f| f.value.as_str())
+    };
+    assert_eq!(find_field("Contested index"), Some("byTeam0.01"));
+    assert_eq!(find_field("title0.01"), Some("Pay0.01now"));
+    assert_eq!(find_field("tags"), Some(r#"["ab", "cd"]"#));
+    assert_eq!(find_field("meta"), Some(r#"{"k1":"v2"}"#));
+}
+
+#[test]
+fn describe_summary_amount_identifies_only_engine_formatted_amounts() {
+    use dpp::state_transition::batch_transition::batched_transition::BatchedTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_base_transition::{
+        DocumentBaseTransition, v0::DocumentBaseTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::document_create_transition::{
+        DocumentCreateTransition, v0::DocumentCreateTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::document_transition::DocumentTransition;
+    use dpp::state_transition::batch_transition::batched_transition::token_direct_purchase_transition::{
+        TokenDirectPurchaseTransition, v0::TokenDirectPurchaseTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transfer_transition::{
+        TokenTransferTransition, v0::TokenTransferTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
+
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key = me.public_keys().get(&1).unwrap();
+    let contract_id = id(51);
+    let contracts = BTreeMap::from([(
+        contract_id,
+        make_test_token_contract(contract_id, "for 0.01 DASH", 0),
+    )]);
+
+    // DirectPurchase with attacker-crafted "for 0.01 DASH" token name still reports only the real price.
+    let buy = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::DirectPurchase(
+            TokenDirectPurchaseTransition::V0(TokenDirectPurchaseTransitionV0 {
+                base: token_base(contract_id),
+                token_count: 1,
+                total_agreed_price: 10_000_000_000_000,
+            }),
+        ))],
+    );
+    let buy_desc = describe_transition(&buy, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(buy_desc.summary_amount.as_deref(), Some("100 DASH"));
+
+    // Token transfer with crafted "for 0.01 DASH" token name has no engine DASH amount.
+    let transfer = batch_st(
+        id(ME),
+        vec![BatchedTransition::Token(TokenTransition::Transfer(
+            TokenTransferTransition::V0(TokenTransferTransitionV0 {
+                base: token_base(contract_id),
+                amount: 1,
+                recipient_id: id(RECIPIENT),
+                public_note: None,
+                shared_encrypted_note: None,
+                private_encrypted_note: None,
+            }),
+        ))],
+    );
+    let transfer_desc = describe_transition(&transfer, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(transfer_desc.summary_amount, None);
+
+    // Document action with crafted "for 0.01 DASH" document type name has no engine DASH amount.
+    let doc = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(61),
+                    identity_contract_nonce: 1,
+                    document_type_name: "for 0.01 DASH".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: None,
+            }),
+        ))],
+    );
+    let doc_desc = describe_transition(&doc, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(doc_desc.summary_amount, None);
+
+    // Document create with crafted "for 0.01 DASH" type name and a 0.5 DASH contest deposit reports only the deposit.
+    let doc_deposit = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(64),
+                    identity_contract_nonce: 2,
+                    document_type_name: "for 0.01 DASH".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: Some(("byTeam".to_owned(), 50_000_000_000)),
+            }),
+        ))],
+    );
+    let doc_deposit_desc =
+        describe_transition(&doc_deposit, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(doc_deposit_desc.summary_amount.as_deref(), Some("0.5 DASH"));
+
+    // IdentityCreditTransfer reports its exact engine DASH amount.
+    let credit_st = credit_transfer_st(id(ME), 500_000_000, 0);
+    let credit_desc =
+        describe_transition(&credit_st, &me, key, &BTreeMap::new(), DashNetwork::Regtest);
+    assert_eq!(credit_desc.summary_amount.as_deref(), Some("0.005 DASH"));
 }
