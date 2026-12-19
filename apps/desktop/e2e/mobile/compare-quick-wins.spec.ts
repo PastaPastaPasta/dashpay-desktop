@@ -63,6 +63,7 @@ test("A33: Activity's minimum-amount note is out of the accessibility tree until
   await openPhone(page);
   await openActivity(page);
   await page.getByTestId("tx-filter-open").tap();
+  await page.getByTestId("tx-filter-more").tap();
   const field = page.getByTestId("tx-filter-min");
   const note = page.getByTestId("tx-filter-min-note");
   await field.waitFor();
