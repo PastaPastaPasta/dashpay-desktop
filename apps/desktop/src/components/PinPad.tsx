@@ -4,10 +4,12 @@
 // React state or the DOM, and are handed over once, when the last one is entered.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { device } from "../app/device";
 import { FEW_PIN_TRIES, PIN_LENGTH, triesLeftText, wrongPinText } from "../app/pin";
 import { useT, type Translate } from "../i18n";
 import { monotonicMs } from "../app/monotonic";
+import { untilGiveWay } from "./sheetExit";
 
 /** `false`: the PIN was wrong (the dots shake). */
 export type PinSubmit = (pin: string) => boolean | void | Promise<boolean | void>;
@@ -21,6 +23,16 @@ export interface PinEntry {
   refused: boolean;
   /** Refused and no key pressed since: the dots leave the saying to the status line. */
   quiet: boolean;
+  /** Dots drawn filled from the sixth digit while the entry is checked and, if it is refused, while it
+   * shakes; none once it is accepted. A count only, never the digits: those go at the sixth digit, and
+   * `count` goes where it always has, even while the dots stay drawn. The next key, `reset`, the shake's
+   * end or leaving the app drops it; a refusal whose dots were dropped while checked shakes them empty. */
+  kept: number;
+  /** A refusal's shake is running: from the refusal (none under reduced motion) to the shake's end, so a
+   * pad drawn again later (a sheet's next step) does not shake for a refusal it did not see. */
+  shaking: boolean;
+  /** The dots' shake has ended: the kept dots go. */
+  settle(): void;
   busy: boolean;
   /** The drawn pad, when `PinPadView` draws it: a covered pad takes no key. */
   root: { current: HTMLDivElement | null };
@@ -122,6 +134,8 @@ export function usePinEntry({
   const [shake, setShake] = useState(0);
   const [refused, setRefused] = useState(false);
   const [quiet, setQuiet] = useState(false);
+  const [kept, setKept] = useState(0);
+  const [shaking, setShaking] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -147,6 +161,7 @@ export function usePinEntry({
     digits.current = "";
     held.current = false;
     setCount(0);
+    setKept(0);
     setRefused(false);
     setQuiet(false);
   }, []);
@@ -156,9 +171,19 @@ export function usePinEntry({
     held.current = false;
     setCount(0);
     setShake((n) => n + 1);
+    // The refused entry's dots, still drawn from its check, stay drawn while they shake, then go; with
+    // no shake they go at once.
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setShaking(!still);
+    setKept((drawn) => (still || !drawn ? 0 : PIN_LENGTH));
     setRefused(true);
     setQuiet(true);
     device.haptic("error");
+  }, []);
+
+  const settle = useCallback(() => {
+    setKept(0);
+    setShaking(false);
   }, []);
 
   const press = useCallback(
@@ -166,6 +191,8 @@ export function usePinEntry({
       if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
       input.current?.();
       setQuiet(false);
+      // A key during the shake starts the new entry: its own dot only, in this frame.
+      setKept(0);
       digits.current += digit;
       device.haptic("selection");
       if (digits.current.length < PIN_LENGTH) return setCount(digits.current.length);
@@ -178,6 +205,9 @@ export function usePinEntry({
         void complete.current(pin);
         return;
       }
+      // Six dots stay drawn while it is checked, even where the check disables the pad (which empties
+      // `count`): a refusal shakes them, an acceptance drops them with `count`.
+      setKept(PIN_LENGTH);
       setBusy(true);
       void Promise.resolve(complete.current(pin))
         .catch(() => false)
@@ -186,6 +216,7 @@ export function usePinEntry({
           setBusy(false);
           setCount(0);
           if (ok === false) refuse();
+          else setKept(0);
         });
     },
     [blocked, hold, refuse],
@@ -236,6 +267,16 @@ export function usePinEntry({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, blocked, press, remove]);
 
+  // Each refusal's shake (360 ms) ends by 400 ms even if its end never comes (a starved frame).
+  useEffect(() => {
+    if (!shaking) return;
+    const timer = window.setTimeout(settle, 400);
+    return () => window.clearTimeout(timer);
+  }, [shaking, shake, settle]);
+
+  // The kept dots go at once when the app is left, the wallet locks or a sheet opens over the pad (`giveWay`).
+  useEffect(() => (kept ? untilGiveWay(() => setKept(0)) : undefined), [kept]);
+
   // A wait or a lockout clears what was typed (a held PIN stays: the caller is about to use it).
   useEffect(() => {
     if (!disabled || held.current) return;
@@ -243,18 +284,30 @@ export function usePinEntry({
     setCount(0);
   }, [disabled]);
 
-  return { count, shake, refused, quiet, busy, root, press, remove, refuse, reset };
+  return { count, shake, refused, quiet, kept, shaking, busy, root, press, remove, refuse, reset, settle };
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. Right after a refusal
  * the status line under them says it, so they say nothing until a key is pressed. */
-export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "quiet">; testId: string }) {
+export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "quiet" | "kept" | "shaking" | "settle">; testId: string }) {
   const t = useT();
+  // A refused entry's dots shake filled, then go (`kept`); `data-count` is always what is entered.
+  const drawn = entry.kept || entry.count;
   return (
     <div className="pin-dots-wrap">
-      <div key={entry.shake} className={`pin-dots${entry.shake > 0 ? " is-shaking" : ""}`} data-testid={`${testId}-dots`} data-count={entry.count} aria-hidden="true">
+      <div
+        key={entry.shake}
+        className={`pin-dots${entry.shaking ? " is-shaking" : ""}`}
+        data-testid={`${testId}-dots`}
+        data-count={entry.count}
+        aria-hidden="true"
+        onAnimationEnd={(e) => {
+          // In this frame: one more painted frame would show the full row at rest.
+          if (e.target === e.currentTarget) flushSync(entry.settle);
+        }}
+      >
         {Array.from({ length: PIN_LENGTH }, (_, i) => (
-          <span key={i} className={`pin-dot${i < entry.count ? " is-filled" : ""}`} />
+          <span key={i} className={`pin-dot${i < drawn ? " is-filled" : ""}`} />
         ))}
       </div>
       <span className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>

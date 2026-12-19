@@ -257,11 +257,69 @@ function AccountReadError({ name, message, fetching, retry }: { name: string; me
   );
 }
 
+/** Refetches enabled providers that are signed in or stuck in `canSignIn` when Accounts opens,
+ * once per provider per opening (retrying once if an in-flight read settles into `canSignIn`). */
+export function refreshGiftAccountsOnOpen(
+  c: Pick<
+    GiftCatalog,
+    "piggySupported" | "ctxEnabled" | "bitrefillSupported" | "cardsrelaySupported" | "piggyAccount" | "ctxAccount" | "bitrefillAccount" | "cardsrelayAccount"
+  >,
+  handled: Set<ProviderId>,
+  inFlightAtOpen: Set<ProviderId>,
+) {
+  const entries: [ProviderId, boolean, { data?: { kind: string }; isFetching: boolean; refetch: () => unknown }][] = [
+    ["piggy", c.piggySupported, c.piggyAccount],
+    ["ctx", c.ctxEnabled, c.ctxAccount],
+    ["bitrefill", c.bitrefillSupported, c.bitrefillAccount],
+    ["cardsrelay", c.cardsrelaySupported, c.cardsrelayAccount],
+  ];
+  for (const [id, enabled, query] of entries) {
+    if (!enabled || handled.has(id)) continue;
+    if (query.isFetching) {
+      inFlightAtOpen.add(id);
+      continue;
+    }
+    const kind = query.data?.kind;
+    if (inFlightAtOpen.has(id)) {
+      handled.add(id);
+      if (kind === "canSignIn") void query.refetch();
+      continue;
+    }
+    handled.add(id);
+    if (kind === "signedIn" || kind === "canSignIn") void query.refetch();
+  }
+}
+
 /** Each provider's account: sign in, sign out, switch. */
 export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { wallet: WalletSummary; catalog: GiftCatalog; onClose: () => void; returnFocus?: () => HTMLElement | null }) {
   const t = useT();
   const { walletId } = wallet;
   const c = catalog;
+  const refreshState = useRef<{ walletId: string; done: Set<ProviderId>; waiting: Set<ProviderId> }>({
+    walletId,
+    done: new Set(),
+    waiting: new Set(),
+  });
+  if (refreshState.current.walletId !== walletId) {
+    refreshState.current = { walletId, done: new Set(), waiting: new Set() };
+  }
+  useEffect(() => {
+    refreshGiftAccountsOnOpen(c, refreshState.current.done, refreshState.current.waiting);
+  }, [
+    walletId,
+    c.piggySupported,
+    c.piggyAccount.isFetching,
+    c.piggyAccount.data?.kind,
+    c.ctxEnabled,
+    c.ctxAccount.isFetching,
+    c.ctxAccount.data?.kind,
+    c.bitrefillSupported,
+    c.bitrefillAccount.isFetching,
+    c.bitrefillAccount.data?.kind,
+    c.cardsrelaySupported,
+    c.cardsrelayAccount.isFetching,
+    c.cardsrelayAccount.data?.kind,
+  ]);
   return (
     <Sheet title={t("giftCards.accounts")} width="medium" testId="gift-accounts-drawer" returnFocus={returnFocus} onClose={onClose}>
       <div className="gift-accounts-sheet">
@@ -411,12 +469,7 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
       label={t("giftCards.accounts")}
       aria-haspopup="dialog"
       data-testid="gift-accounts-toggle"
-      onClick={() => {
-        setAccounts(true);
-        if (c.piggySignedIn) void c.piggyAccount.refetch();
-        if (c.ctxSignedIn) void c.ctxAccount.refetch();
-        if (c.cardsrelaySignedIn) void c.cardsrelayAccount.refetch();
-      }}
+      onClick={() => setAccounts(true)}
     >
       <span className={`gift-status-dot${anySignedIn ? " is-active" : ""}`} aria-hidden="true" />
       {t("giftCards.accounts")}
