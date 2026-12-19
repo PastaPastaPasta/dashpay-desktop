@@ -439,6 +439,9 @@ pub struct ContestedNames {
     pub voters: Vec<NameVoter>,
     /// The votes a masternode has per poll: one and its changes (§4).
     pub votes_allowed: u32,
+    /// Cursor for the next page of open contests, or `None` when no more
+    /// open contests follow this page.
+    pub next_cursor: Option<String>,
 }
 
 /// One masternode's vote of a `vote_name` batch (MG-07 §1, §3).

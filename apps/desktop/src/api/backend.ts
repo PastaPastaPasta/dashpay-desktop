@@ -751,8 +751,8 @@ export interface Backend {
   governanceSubmitProposal(walletId: string, hash: string): Promise<MyProposal>;
   // Contested DPNS names (MG-11 over MG-07): need the SPV masternode list and Platform, not
   // governance sync.
-  /** The open contests, the wallet's masternodes that can vote on names, and the vote limit. */
-  governanceContestedNames(walletId: string): Promise<ContestedNames>;
+  /** One page of open contests, the wallet's masternodes that can vote on names, the vote limit, and `nextCursor`. */
+  governanceContestedNames(walletId: string, cursor: string | null): Promise<ContestedNames>;
   /** One name vote per masternode under one `governance` grant; one result each, in order. */
   governanceVoteName(walletId: string, label: string, choice: NameChoice, masternodes: string[], grant: string): Promise<NameVoteCast[]>;
   // My masternodes (MG-10 S1 over mn-engine §2.1–§2.2 and the keychain, m3-engine §2.5).

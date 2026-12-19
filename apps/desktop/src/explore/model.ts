@@ -45,6 +45,10 @@ export interface SpendFilters {
 
 export const DEFAULT_SPEND_FILTERS: SpendFilters = { payment: "any", sort: "distance", radiusStep: DEFAULT_RADIUS_STEP, territory: null };
 
+export function defaultSpendScope(mobile: boolean): MerchantScope {
+  return mobile ? "nearby" : "all";
+}
+
 /** How many filters differ from the defaults, for the Filters button's badge. */
 export function filtersChanged(f: SpendFilters, scope: MerchantScope): number {
   return [f.payment !== "any", f.sort !== "distance", scope === "nearby" && f.radiusStep !== DEFAULT_RADIUS_STEP, scope !== "nearby" && f.territory !== null].filter(Boolean).length;
