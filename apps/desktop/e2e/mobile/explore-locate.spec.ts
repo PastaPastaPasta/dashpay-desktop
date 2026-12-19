@@ -3,14 +3,16 @@ import type { FixtureLocateCall } from "../../src/app/device";
 import { flatten, pseudoCatalog } from "../../src/i18n/core";
 import { en } from "../../src/i18n/en";
 import { stubMapTiles } from "../helpers";
-import { fromMore, openPhone } from "./phone";
+import { fromMore, openPhone, settle } from "./phone";
 
-// "Use my location" in Spend & buy's "Where are you?" sheet asks the OS on every press, whatever it
-// said before (app/device.ts `fixtureLocate` plays the OS): not asked yet, its prompt; allowed with
-// Precise off, the precise prompt; allowed, a new fix. Refused where the OS asks no more, the same
-// button opens the app's settings, then asks again; with location off for the whole phone, it opens
-// the system's location switch where the shell can (Android). Nothing in the sheet moves between its
-// states.
+// Nearby on iOS and Android asks the OS for location automatically once when no place is set,
+// instead of waiting for extra taps into "Where are you?" → "Use my location". Inside "Where are
+// you?" (tested from ATMs where nothing auto-locates), "Use my location" asks the OS on every
+// press, whatever it said before (app/device.ts `fixtureLocate` plays the OS): not asked yet, its
+// prompt; allowed with Precise off, the precise prompt; allowed, a new fix. Refused where the OS
+// asks no more, the same button opens the app's settings, then asks again; with location off for
+// the whole phone, it opens the system's location switch where the shell can (Android). Nothing in
+// the sheet moves between its states.
 
 const osOf = (info: TestInfo) => (info.project.name.startsWith("android") ? "android" : "ios");
 const calls = (page: Page) => page.evaluate(() => (window as { __dwLocate?: FixtureLocateCall[] }).__dwLocate ?? []);
@@ -21,12 +23,19 @@ const switchOpened = (page: Page) => page.evaluate(() => (window as { __dwLocati
 /** The locate glyph's outer ring: the crosshair shows. */
 const crosshair = (page: Page) => page.getByTestId("explore-locate").locator('svg circle[r="6"]');
 
-async function openSheet(page: Page, info: TestInfo, extra: string) {
+async function openStores(page: Page, info: TestInfo, extra: string) {
   await stubMapTiles(page);
   await openPhone(page, "funded", "light", `&appSettings=1${extra}`, osOf(info));
   await fromMore(page, "explore-spend");
   await page.getByTestId("page-explore").waitFor();
-  await page.getByTestId("explore-location").tap();
+}
+
+async function openSheet(page: Page, info: TestInfo, extra: string) {
+  await stubMapTiles(page);
+  await openPhone(page, "funded", "light", `&appSettings=1${extra}`, osOf(info));
+  await fromMore(page, "explore-atms");
+  await page.getByTestId("page-explore").waitFor();
+  await page.getByTestId("explore-atm-location").tap();
   await page.getByTestId("explore-place-sheet").waitFor();
 }
 
@@ -38,15 +47,115 @@ async function press(page: Page) {
   return (await page.getByTestId("explore-place-sheet").count()) === 0;
 }
 
-async function reopen(page: Page) {
-  await page.getByTestId("explore-location").tap();
+async function reopen(page: Page, bar = "explore-atm-location") {
+  await page.getByTestId(bar).tap();
   await page.getByTestId("explore-place-sheet").waitFor();
 }
+
+test("Nearby asks the OS for location automatically on open without extra taps", async ({ page }, info) => {
+  await openStores(page, info, "&locate=prompt&locateAnswer=approximate");
+  await expect(page.getByTestId("explore-location")).toContainText("Your location");
+  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+  await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
+  expect(await calls(page)).toEqual([{ asked: "permission", kind: "found" }]);
+});
+
+test("Nearby refused on open does not loop; iOS offers Settings and retries on return", async ({ page }, info) => {
+  await openStores(page, info, "&locate=prompt&locateAnswer=deny");
+  const first = osOf(info) === "android" ? "dismissed" : "denied";
+  await expect(page.getByTestId("explore-need-place")).toBeVisible();
+  expect(await calls(page)).toEqual([{ asked: "permission", kind: first }]);
+  // Switching scopes and back to Nearby never re-prompts automatically.
+  await page.getByTestId("explore-scope-all").tap();
+  await page.getByTestId("explore-scope-nearby").tap();
+  await expect(page.getByTestId("explore-need-place")).toBeVisible();
+  expect(await calls(page)).toEqual([{ asked: "permission", kind: first }]);
+  if (first === "denied") {
+    await expect(page.getByTestId("explore-need-place")).toContainText("Location is turned off for DashPay.");
+    await page.getByTestId("explore-need-place-settings").tap();
+    expect(await settingsOpened(page)).toBe(1);
+    // Returning from Settings retries locate automatically.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => calls(page)).toEqual([
+      { asked: "permission", kind: "denied" },
+      { asked: null, kind: "denied" },
+    ]);
+  } else {
+    await expect(page.getByTestId("explore-need-place")).toContainText("Choose a place to see stores nearby.");
+    await expect(page.getByTestId("explore-need-place-settings")).toHaveCount(0);
+  }
+});
+
+test("Nearby with location off shows why; Android offers Turn on location and retries on return", async ({ page }, info) => {
+  const android = osOf(info) === "android";
+  await openStores(page, info, android ? "&locate=off&locationSettings=1" : "&locate=off");
+  await expect(page.getByTestId("explore-need-place")).toContainText("Location is off on this phone.");
+  expect(await calls(page)).toEqual([{ asked: null, kind: "off" }]);
+  if (android) {
+    await page.getByTestId("explore-need-place-turn-on").tap();
+    expect(await switchOpened(page)).toBe(1);
+    expect(await settingsOpened(page)).toBe(0);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => calls(page)).toEqual([
+      { asked: null, kind: "off" },
+      { asked: null, kind: "off" },
+    ]);
+  } else {
+    await expect(page.getByTestId("explore-need-place-turn-on")).toHaveCount(0);
+    await expect(page.getByTestId("explore-need-place-settings")).toHaveCount(0);
+  }
+});
+
+test("Nearby denied on open offers Settings and retries on return on both platforms", async ({ page }, info) => {
+  await openStores(page, info, "&locate=denied");
+  await expect(page.getByTestId("explore-need-place")).toContainText("Location is turned off for DashPay.");
+  await page.getByTestId("explore-need-place-settings").tap();
+  expect(await settingsOpened(page)).toBe(1);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => calls(page)).toEqual([
+    { asked: null, kind: "denied" },
+    { asked: null, kind: "denied" },
+  ]);
+});
+
+test("Nearby unavailable offers Try again", async ({ page }, info) => {
+  await openStores(page, info, "&locate=unavailable");
+  await expect(page.getByTestId("explore-need-place")).toContainText("Couldn't find your location.");
+  await page.getByTestId("explore-need-place-retry").tap();
+  await expect.poll(() => calls(page)).toEqual([
+    { asked: null, kind: "unavailable" },
+    { asked: null, kind: "unavailable" },
+  ]);
+});
+
+test("opening PlaceSheet while Nearby auto-locate is in flight reuses it without duplicating", async ({ page }, info) => {
+  await openStores(page, info, "&locate=precise&locateDelay=2500");
+  await expect(page.getByTestId("explore-location")).toContainText("Finding your location…");
+  await page.getByTestId("explore-location").tap();
+  await page.getByTestId("explore-place-sheet").waitFor();
+  await expect(page.getByTestId("explore-locate")).toHaveAttribute("data-mode", "locating");
+  await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0, { timeout: 8000 });
+  await expect(page.getByTestId("explore-location")).toContainText("Your location");
+  expect(await calls(page)).toEqual([{ asked: null, kind: "found" }]);
+});
+
+test("Nearby keeps a saved manual city without prompting", async ({ page }, info) => {
+  await stubMapTiles(page);
+  await page.addInitScript(() => {
+    localStorage.setItem("dw-explore-place", JSON.stringify({ at: { lat: 40.7128, lon: -74.006 }, label: "New York, New York" }));
+  });
+  await openPhone(page, "funded", "light", "&appSettings=1&locate=prompt&locateAnswer=approximate", osOf(info));
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("page-explore").waitFor();
+  await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
+  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+});
 
 test("allowed: every press asks the OS for a new fix", async ({ page }, info) => {
   await openSheet(page, info, "&locate=precise");
   expect(await press(page)).toBe(true);
-  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+  await expect(page.getByTestId("explore-atm-row").first()).toBeVisible();
   await reopen(page);
   expect(await press(page)).toBe(true);
   expect(await calls(page)).toEqual([
@@ -115,16 +224,14 @@ test("Android: a permission dialog closed without a choice is no refusal: the ne
 });
 
 test("a recent place shows at once; a newer fix then replaces it", async ({ page }, info) => {
-  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=1500");
-  const tapped = Date.now();
-  await page.getByTestId("explore-locate").tap();
-  await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0);
-  expect(Date.now() - tapped).toBeLessThan(1200);
+  await openStores(page, info, "&locate=precise&locateRecent=1&locateDelay=6000");
   await expect(page.getByTestId("explore-location")).toContainText("Your location");
-  await expect.poll(() => calls(page)).toEqual([
+  expect(await held(page)).toBe(1);
+  await expect.poll(() => calls(page), { timeout: 10_000 }).toEqual([
     { asked: null, kind: "found", recent: true },
     { asked: null, kind: "found", fresh: true },
   ]);
+  await expect.poll(() => held(page), { timeout: 10_000 }).toBe(0);
 });
 
 /** Each store row's distance ("0.5 mi"), in list order. */
@@ -132,24 +239,22 @@ const rowDistances = async (page: Page) =>
   (await page.getByTestId("explore-merchant-row").allInnerTexts()).map((row) => row.match(/[\d.,]+\s*(?:mi|km)\b/)?.[0] ?? "");
 
 test("the newer fix moves the place: the distances change when it lands", async ({ page }, info) => {
-  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=2500");
-  await page.getByTestId("explore-locate").tap();
-  await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0);
+  await openStores(page, info, "&locate=precise&locateRecent=1&locateDelay=6000");
   await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+  expect(await held(page)).toBe(1);
   const recent = await rowDistances(page);
-  await expect.poll(() => calls(page), { timeout: 8000 }).toEqual([
+  await expect.poll(() => calls(page), { timeout: 10_000 }).toEqual([
     { asked: null, kind: "found", recent: true },
     { asked: null, kind: "found", fresh: true },
   ]);
-  await expect.poll(() => rowDistances(page), { timeout: 8000 }).not.toEqual(recent);
+  await expect.poll(() => rowDistances(page), { timeout: 10_000 }).not.toEqual(recent);
   await expect(page.getByTestId("explore-location")).toContainText("Your location");
 });
 
 test("a city chosen while the newer fix is on its way keeps its place", async ({ page }, info) => {
-  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=8000");
-  await page.getByTestId("explore-locate").tap();
-  await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0);
-  await reopen(page);
+  await openStores(page, info, "&locate=precise&locateRecent=1&locateDelay=8000");
+  await expect(page.getByTestId("explore-location")).toContainText("Your location");
+  await reopen(page, "explore-location");
   await page.getByTestId("explore-place-input").fill("New");
   await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).tap();
   await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
@@ -196,7 +301,7 @@ for (const { state, key, line, name } of LINES)
 for (const size of SIZES)
 test(`${name}, on one line${size.name}`, async ({ page }, info) => {
   await openSheet(page, info, `&locate=${state}${size.extra}`);
-  await page.waitForTimeout(400);
+  await settle(page);
   // One line, in the room the sheet keeps for it: nothing moves (the sheet grows from its foot,
   // so a longer line would lift its top and button).
   const boxes = () =>
@@ -228,7 +333,7 @@ for (const size of SIZES)
 test(`Android, location off: the button opens the location switch, on one line, and nothing moves${size.name}`, async ({ page }, info) => {
   test.skip(osOf(info) !== "android", "only Android's shell can open its location switch");
   await openSheet(page, info, `&locate=off&locationSettings=1${size.extra}`);
-  await page.waitForTimeout(400);
+  await settle(page);
   const parts = ["explore-place-sheet", "explore-locate", "explore-locate-problem", "explore-place-input"];
   const boxes = () => Promise.all(parts.map(async (id) => (await page.getByTestId(id).boundingBox())!));
   const before = await boxes();
@@ -276,7 +381,7 @@ test(`nothing in the sheet moves between ready, finding and Settings${scale ? " 
         }),
       parts,
     );
-  await page.waitForTimeout(400);
+  await settle(page);
   const ready = await boxes();
   await page.getByTestId("explore-locate").tap();
   await expect(page.getByTestId("explore-locate")).toHaveAttribute("data-mode", "locating");
