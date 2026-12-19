@@ -72,3 +72,120 @@ for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans"
       await page.getByTestId("compact-back").tap();
     }
   });
+
+/** Every box after the Unit row in Settings ▸ Advanced, read in a task after each painted frame. */
+async function startBoxes(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __boxes: number[][]; __on: boolean };
+    w.__boxes = [];
+    w.__on = true;
+    const read = () => {
+      const unit = document.querySelector<HTMLElement>('[data-testid="settings-unit-row"]');
+      if (!unit) return;
+      const after = [...document.querySelectorAll<HTMLElement>(".page-settings .settings-card, .page-settings [data-testid]")].filter((el) => unit.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !unit.contains(el) && !el.closest(".sheet"));
+      w.__boxes.push(after.flatMap((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.top, r.height, r.left, r.width];
+      }));
+    };
+    const tick = () =>
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          if (!w.__on) return;
+          read();
+          tick();
+        }, 0),
+      );
+    read();
+    tick();
+  });
+}
+
+async function stopBoxes(page: Page) {
+  await settle(page);
+  await page.waitForTimeout(150);
+  return page.evaluate(() => {
+    const w = window as unknown as { __boxes: number[][]; __on: boolean };
+    w.__on = false;
+    return w.__boxes;
+  });
+}
+
+async function pickUnit(page: Page, unit: string) {
+  await page.getByTestId("settings-unit-row").tap();
+  await page.getByTestId(`settings-unit-${unit}`).tap();
+  await expect(page.getByTestId("settings-unit-row-sheet")).toHaveCount(0);
+}
+
+const decimals = (page: Page) => page.getByTestId("settings-decimals-row");
+
+for (const [name, size, extra] of [
+  ["360 × 640", { width: 360, height: 640 }, ""],
+  ["360 × 640, text ×1.3", { width: 360, height: 640 }, "&textScale=1.3"],
+  ["390 × 844", { width: 390, height: 844 }, ""],
+] as const)
+  for (const theme of ["light", "dark"] as const)
+    test(`${name}, ${theme}: a unit picked moves nothing under it; Decimal places stays, disabled with its unit's places where there is no choice`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await openPhone(page, "funded", theme, extra);
+      await fromMore(page, "settings-advanced");
+      await settle(page);
+      await expect(decimals(page)).toBeEnabled();
+      const before = (await decimals(page).locator(".choice-row-value").textContent()) ?? "";
+      await startBoxes(page);
+      for (const [unit, state] of [
+        ["duffs", "0"],
+        ["microDash", "2"],
+        ["dash", before],
+      ] as const) {
+        await pickUnit(page, unit);
+        await expect(decimals(page).locator(".choice-row-value")).toHaveText(state);
+        if (unit === "dash") await expect(decimals(page)).toBeEnabled();
+        else await expect(decimals(page)).toBeDisabled();
+      }
+      const frames = await stopBoxes(page);
+      const first = frames[0];
+      expect(first.length).toBeGreaterThan(8);
+      for (const f of frames) {
+        expect(f.length).toBe(first.length);
+        f.forEach((v, i) => expect(Math.abs(v - first[i]), `box ${Math.floor(i / 4)} ${["top", "height", "left", "width"][i % 4]}: ${JSON.stringify(frames.map((x) => x[i]))}`).toBeLessThanOrEqual(0.5));
+      }
+    });
+
+test("the disabled Decimal places opens by no tap, Enter or scripted click, and is named as any row with its state", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-advanced");
+  await pickUnit(page, "duffs");
+  const row = decimals(page);
+  await expect(row).toBeDisabled();
+  await expect(row).toHaveAccessibleName(/^Decimal places\s*0$/);
+  await row.tap({ force: true });
+  await row.evaluate((el: HTMLButtonElement) => {
+    el.focus();
+    el.click();
+  });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId("settings-decimals-row-sheet")).toHaveCount(0);
+  await pickUnit(page, "milliDash");
+  await expect(row).toBeEnabled();
+});
+
+for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
+  test(`${lang}: at 360 wide and text ×1.3 the disabled Decimal places shows its value whole, on the row's line`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openPhone(page, "funded", "light", `&textScale=1.3&lang=${lang}&unit=duffs`);
+    await fromMore(page, "settings-advanced");
+    await expect(decimals(page)).toBeDisabled();
+    const fit = await decimals(page).evaluate((row) => {
+      const value = row.querySelector<HTMLElement>(".choice-row-value")!;
+      const title = row.querySelector<HTMLElement>(".choice-row-title")!;
+      const r = row.getBoundingClientRect();
+      const v = value.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const lines = new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
+      return { text: value.textContent, inside: v.left >= r.left - 0.5 && v.right <= r.right + 0.5, lines, sameLine: Math.abs(v.top + v.height / 2 - (title.getBoundingClientRect().top + title.getBoundingClientRect().height / 2)) < 4 };
+    });
+    expect(fit).toEqual({ text: "0", inside: true, lines: 1, sameLine: true });
+  });

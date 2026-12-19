@@ -110,6 +110,7 @@ function AmountRows({ prefs, save }: { prefs: UiSettings; save: (patch: Partial<
   // Decimal places count in the chosen unit, at most its own decimals; a unit with one choice or
   // none (μDASH, duffs) has no row.
   const places = DECIMAL_PLACES.filter((n) => n <= unitDecimals(UNIT_OF[prefs.unit]));
+  const compact = useCompact();
   const id = useId();
   return (
     <>
@@ -141,11 +142,15 @@ function AmountRows({ prefs, save }: { prefs: UiSettings; save: (patch: Partial<
         </div>
       </div>
       </ChoiceOnPhone>
-      {places.length > 1 && (
+      {/* A phone keeps the row in its place for a unit with one choice or none, disabled with the places
+          that unit's amounts show: a unit picked moves nothing under it. A window hides it, as before. */}
+      {(places.length > 1 || compact) && (
         <ChoiceOnPhone
           title={t("settings.general.decimals")}
           choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
-          current={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1])}
+          current={places.length > 0 ? Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1]) : decimalPlaces(prefs.decimalDigits)}
+          disabled={places.length <= 1}
+          value={places.length <= 1 ? String(unitDecimals(UNIT_OF[prefs.unit])) : undefined}
           onPick={(decimalDigits) => void save({ decimalDigits })}
           icon="decimals"
           tone="gray"
