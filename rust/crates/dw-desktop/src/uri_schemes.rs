@@ -8,7 +8,7 @@
 //!   defaults in `$XDG_CONFIG_HOME/mimeapps.list`, then
 //!   `update-desktop-database` when it is installed.
 //! - Windows: `HKCU\Software\Classes\<scheme>` with `URL Protocol` and
-//!   `shell\open\command = "<exec>" -- "%1"`, written with `reg.exe`.
+//!   `shell\open\command = "<exec>" "%1"`, written with `reg.exe`.
 //!   UNVERIFIED: not run on Windows yet.
 //! - macOS: `Unsupported` (the bundle's Info.plist registers them).
 
@@ -152,7 +152,7 @@ mod windows {
     }
 
     pub(crate) fn handler_command(exec_path: &str) -> String {
-        format!("{} -- \"%1\"", windows_command_line(&[exec_path]))
+        format!("{} \"%1\"", windows_command_line(&[exec_path]))
     }
 
     #[cfg(windows)]
@@ -222,10 +222,10 @@ mod tests {
     }
 
     #[test]
-    fn windows_handler_command_ends_options_before_the_link() {
+    fn windows_handler_command_keeps_installer_compatible_form() {
         assert_eq!(
             windows::handler_command(r#"C:\Program Files\DashPay\dashpay-desktop.exe"#),
-            r#""C:\Program Files\DashPay\dashpay-desktop.exe" -- "%1""#
+            r#""C:\Program Files\DashPay\dashpay-desktop.exe" "%1""#
         );
     }
 

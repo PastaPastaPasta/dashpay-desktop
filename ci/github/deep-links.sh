@@ -207,7 +207,7 @@ case "$os" in
     exe="$(cygpath -u "$LOCALAPPDATA")/DashPay Desktop/dashpay-desktop.exe"
     [[ -f "$exe" ]] || fail "the installer put no $exe"
     for scheme in dash pay dashwallet dashpay dash-key; do
-      reg query "HKCU\\Software\\Classes\\$scheme\\shell\\open\\command" //ve | tee -a "$out/registry.txt" | grep -qi 'dashpay-desktop.exe" -- "%1"' \
+      reg query "HKCU\\Software\\Classes\\$scheme\\shell\\open\\command" //ve | tee -a "$out/registry.txt" | grep -qi 'dashpay-desktop.exe" "%1"' \
         || fail "HKCU\\Software\\Classes\\$scheme does not open dashpay-desktop.exe with the link"
     done
     # Not `cmd /c start`: Git Bash does not quote an argument without spaces, so cmd would

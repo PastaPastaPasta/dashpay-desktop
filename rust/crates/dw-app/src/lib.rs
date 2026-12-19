@@ -385,8 +385,6 @@ fn run_desktop() {
     }
     startup_phase(started, "args");
     let context = app_context();
-    #[cfg(windows)]
-    refresh_windows_uri_handlers(&context.config().identifier);
     // The data root first, created and canonical: the instance name, its
     // lock, the window-state file and the engine all take this one path.
     let root = instance::app_data_root(
@@ -525,22 +523,6 @@ fn run_desktop() {
             shell::appimage::restart(handle);
         }
     });
-}
-
-#[cfg(windows)]
-fn refresh_windows_uri_handlers(app_id: &str) {
-    let Ok(executable) = std::env::current_exe() else {
-        return;
-    };
-    let schemes = shell::links::SCHEMES
-        .iter()
-        .map(|scheme| (*scheme).to_owned())
-        .collect::<Vec<_>>();
-    if let Err(e) =
-        dw_desktop::uri_schemes::register(app_id, &executable.to_string_lossy(), &schemes)
-    {
-        eprintln!("dw-app: could not refresh Windows URI handlers: {e}");
-    }
 }
 
 /// Ends a launch that cannot run. A `selftest` build first appends `exit
