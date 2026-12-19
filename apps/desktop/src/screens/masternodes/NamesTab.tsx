@@ -3,7 +3,7 @@
 // voters, and Vote. The vote sheet lives here, so a list that re-reads or re-sorts under it keeps
 // it (MG-09 D31). The D-rows are docs/design/MG-11-contested-voting-ui.md's.
 
-import { useId, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
 import type { ContestedName, ContestedNames, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { DashButton, Icon } from "../../components/basics";
@@ -19,6 +19,7 @@ import {
   isClosed,
   isOwnActiveContest,
   listContests,
+  mergeContestedNamesPages,
   NAME_SORTS,
   nameErrorText,
   NameText,
@@ -53,10 +54,34 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
     names: ContestedNames;
   } | null>(null);
   const now = useNowSecs();
+  const data = useMemo(() => (names.data ? mergeContestedNamesPages(names.data.pages) : undefined), [names.data]);
+  const listed = useMemo(() => (data ? listContests(data.contests, search, sort, now) : []), [data, search, sort, now]);
+
+  const sentinel = useRef<HTMLDivElement>(null);
+  const pageCount = names.data?.pages.length ?? 0;
+  const hasNextPage = !!names.hasNextPage;
+  const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = names;
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !hasNextPage || isFetchNextPageError) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage();
+      },
+      { rootMargin: "200px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, listed.length, pageCount]);
+
+  const starved = !!data && data.contests.length > 0 && listed.length === 0 && hasNextPage && !isFetchNextPageError;
+  useEffect(() => {
+    if (starved && !isFetchingNextPage) void fetchNextPage();
+  }, [starved, isFetchingNextPage, fetchNextPage, pageCount]);
 
   let body;
   if (names.isPending) body = <LoadingState testId="names-loading" text={NameText.loading} />;
-  else if (names.isError && !names.data)
+  else if (names.isError && !data)
     body = (
       <EmptyState
         testId="names-error"
@@ -70,12 +95,19 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
       />
     );
   else {
-    const data = names.data!;
-    const listed = listContests(data.contests, search, sort, now);
+    const resolved = data!;
     const current = listed.find((c) => c.label === selected) ?? listed[0] ?? null;
+    const loadMoreError = (
+      <p key={names.errorUpdateCount} className="tx-more-error" role="alert" data-testid="names-more-error">
+        {NameText.loadMoreFailed}{" "}
+        <DashButton variant="tintedBlue" size="small" data-testid="names-more-retry" onClick={() => void fetchNextPage()}>
+          {NameText.tryAgain}
+        </DashButton>
+      </p>
+    );
     body = (
       <>
-        {names.isError && (
+        {names.isError && !isFetchNextPageError && (
           <Notice
             tone="warning"
             testId="names-stale"
@@ -93,13 +125,13 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
             <strong>{NameText.watchOnly}</strong> {NameText.watchOnlyText}
           </Notice>
         ) : (
-          data.voters.length === 0 && (
+          resolved.voters.length === 0 && (
             <Notice tone="info" testId="names-browsing-only">
               <strong>{NameText.browsingOnly}</strong> {NameText.browsingOnlyText}
             </Notice>
           )
         )}
-        {data.contests.length === 0 ? (
+        {resolved.contests.length === 0 ? (
           <EmptyState testId="names-empty" title={NameText.empty} message={NameText.emptyHelp} />
         ) : (
           <>
@@ -127,7 +159,13 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
               </div>
             </div>
             {listed.length === 0 ? (
-              <EmptyState testId="names-no-match" title={t("masternodes.names.noMatch", { search: search.trim() })} message={NameText.normalized} />
+              hasNextPage && isFetchNextPageError ? (
+                loadMoreError
+              ) : hasNextPage ? (
+                <LoadingState testId="names-loading-more" text={NameText.loadingMore} />
+              ) : (
+                <EmptyState testId="names-no-match" title={t("masternodes.names.noMatch", { search: search.trim() })} message={NameText.normalized} />
+              )
             ) : (
               <div className="contacts-split">
                 <div className="contacts-list">
@@ -135,23 +173,29 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
                     <ul className="mg-list" data-testid="names-list">
                       {listed.map((c) => (
                         <li key={c.label}>
-                          <ContestRowButton contest={c} names={data} now={now} current={c.label === current?.label} onSelect={() => setSelected(c.label)} />
+                          <ContestRowButton contest={c} names={resolved} now={now} current={c.label === current?.label} onSelect={() => setSelected(c.label)} />
                         </li>
                       ))}
                     </ul>
                   </section>
+                  {hasNextPage && (
+                    <div ref={sentinel} className="tx-sentinel" data-testid="names-sentinel">
+                      {isFetchingNextPage && <LoadingState testId="names-loading-more" text={NameText.loadingMore} />}
+                      {isFetchNextPageError && !isFetchingNextPage && loadMoreError}
+                    </div>
+                  )}
                 </div>
                 {current && (
                   <DetailPane chosen={selected === current.label} title={<span className="verbatim">{current.label}</span>} testId="name-detail-sheet" onClose={() => setSelected(null)}>
                     <NamePane
                       contest={current}
-                      names={data}
+                      names={resolved}
                       nodeNames={nodeNames}
                       watchOnly={wallet.watchOnly}
                       now={now}
                       onVote={() => {
                         setSelected(current.label);
-                        setVoteOn({ contest: current, names: data });
+                        setVoteOn({ contest: current, names: resolved });
                       }}
                     />
                   </DetailPane>
@@ -175,7 +219,7 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
           network={network}
           onClose={() => setVoteOn(null)}
           // A failed read throws, so Check again never takes the cached one for a new read (D14).
-          reread={() => names.refetch({ throwOnError: true }).then((r) => r.data)}
+          reread={() => names.refetch({ throwOnError: true }).then((r) => (r.data ? mergeContestedNamesPages(r.data.pages) : undefined))}
         />
       )}
     </>
