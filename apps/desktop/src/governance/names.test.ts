@@ -21,6 +21,7 @@ import {
   isClosed,
   lastVoteNotice,
   listContests,
+  mergeContestedNamesPages,
   nameErrorText,
   nameRejectedText,
   nameVoteResult,
@@ -433,5 +434,35 @@ describe("counts and weights", () => {
 
   it("an unknown rejection reason never reads an inherited property", () => {
     expect(nameRejectedText("toString" as never)).toBe("Not counted, for a reason this version of the wallet doesn't know.");
+  });
+});
+
+describe("mergeContestedNamesPages", () => {
+  it("deduplicates contests in place and merges voter states across pages", () => {
+    const base = names();
+    const page1: ContestedNames = {
+      contests: [base.contests[0]],
+      voters: [
+        { ...base.voters[0], current: [base.voters[0].current[0]] },
+        { ...base.voters[1], current: [base.voters[1].current[0]] },
+      ],
+      votesAllowed: 5,
+      nextCursor: "1800003600000:a11ce",
+    };
+    const updatedAlice = { ...base.contests[0], lockVotes: 9 };
+    const page2: ContestedNames = {
+      contests: [updatedAlice, base.contests[1]],
+      voters: [
+        { ...base.voters[0], current: [] },
+        { ...base.voters[1], current: [base.voters[1].current[1]] },
+      ],
+      votesAllowed: 5,
+      nextCursor: null,
+    };
+    const merged = mergeContestedNamesPages([page1, page2]);
+    expect(merged.contests.map((c) => c.label)).toEqual(["a11ce", "dash-pay"]);
+    expect(merged.contests[0].lockVotes).toBe(9);
+    expect(merged.voters.find((v) => v.proTxHash === VOTER_B)?.current.map((s) => s.label)).toEqual(["a11ce", "dash-pay"]);
+    expect(merged.nextCursor).toBeNull();
   });
 });

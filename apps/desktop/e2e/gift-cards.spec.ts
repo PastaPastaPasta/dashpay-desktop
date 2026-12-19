@@ -370,6 +370,12 @@ for (const theme of FUNCTIONAL_THEMES) {
 test("without a price, a quote the Dash wallet can't pay with its fee is not kept and says so", async ({ page }) => {
   await signIn(page, "light");
   await lowBalance(page);
+  // Nothing in Shielded to pay with either: gift-shielded.spec.ts buys with the balance that can.
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.balance = "0";
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+  });
   await pickGroceries(page, 10000);
   await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();

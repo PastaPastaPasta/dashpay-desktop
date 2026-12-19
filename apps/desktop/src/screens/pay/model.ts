@@ -540,6 +540,46 @@ export interface Confirmed {
   hasSwapMemo?: boolean;
 }
 
+/** Dash a payment takes from another of the wallet's balances first: a gift card the Dash wallet can't pay
+ * alone, paid with the Shielded balance. The review shows it as one payment, and one authorization covers
+ * the move and the payment. */
+export interface PayFunding {
+  /** The move's caps: a `platformOp` grant, asked for with the payment's `spend` grant. `null`: the Dash
+   * is already on its way to the Dash wallet, and the payment only waits for it. */
+  grant: { maxDuffs: number; maxCredits: string } | null;
+  /** What of the review's fee is the move's cost, in duffs: the other balance pays it, never the payment. */
+  cost: number;
+  /** Moves the Dash under `grantId` and waits for it in the Dash wallet: the estimate the payment is then
+   * signed against, and what a move made here cost. Rejects with a `PayFundingRefused` once Dash moved or
+   * was refused the move. */
+  run(grantId: string | null): Promise<{ estimate: TxEstimate; cost: number }>;
+}
+
+/** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is. */
+export class PayFundingRefused extends Error {
+  constructor(readonly text: string) {
+    super(text);
+  }
+}
+
+/** How long a `spend` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
+export const GRANT_LIFE_MS = 120_000;
+
+/** How long before its end a `spend` grant is taken as used up: a prepare started later may outlast it. */
+export const GRANT_MARGIN_MS = 15_000;
+
+/** What a funded payment's signature is held to (`keepsPromise`), once the Dash wallet can pay it:
+ * `fresh`, the Dash wallet's own estimate of the payment `c` reviewed, with the review's word on what its
+ * coins do. `null` where it is not the reviewed payment: another amount, a fee above the review's less
+ * the move's `cost`, or coins the review did not say it spends (fully mixed, or of an incoming payment). */
+export function fundedPromise(c: Confirmed, fresh: TxEstimate, cost: number): Confirmed | null {
+  const shown = c.estimate;
+  if (fresh.totalSent !== shown.totalSent || fresh.fee > shown.fee - cost) return null;
+  if ((fresh.spendsFullyMixed && !shown.spendsFullyMixed) || (fresh.waitsForIncoming && !shown.waitsForIncoming)) return null;
+  const estimate = { ...fresh, spendsFullyMixed: shown.spendsFullyMixed, waitsForIncoming: shown.waitsForIncoming };
+  return { ...c, estimate, total: fresh.totalSent + fresh.fee + (c.changeAddress === null ? 0 : (fresh.change ?? 0)) };
+}
+
 export function confirmedOf(recipient: PayRecipient, estimate: TxEstimate, change: ChangePolicy, more: Recipient[] = []): Confirmed {
   const changeAddress = change.kind === "address" ? change.address : null;
   const total = estimate.totalSent + estimate.fee + (changeAddress === null ? 0 : (estimate.change ?? 0));
