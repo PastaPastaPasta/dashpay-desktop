@@ -9,7 +9,7 @@ import { LONG_WALLET, lineFits } from "./sheetFits";
 // service is never broken. The window and phone specs run these in every language.
 
 export const IPV6 = "[2001:db8:85a3::8a2e:370:7334]:19999";
-export const LANGS = ["en", "ar", "de", "es", "fr", "it", "ja", "ko", "pt", "ru", "tr", "zh"];
+export const LANGS = ["en", "ar", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "tr", "zh-Hans"];
 
 export type Pane = "proposal" | "name";
 export type Where = { page: Page; phone: boolean; lang: string; extra?: string; theme?: "light" | "dark" };
@@ -52,7 +52,10 @@ export async function openPane(w: Where, pane: Pane) {
   const tab = page.getByTestId(pane === "proposal" ? "masternodes-tabs-governance" : "masternodes-tabs-names");
   if (phone) await tab.tap();
   else await tab.click();
-  if (phone) await page.getByTestId(pane === "proposal" ? "proposal-row-dash-incubator-nov" : "name-row-mara").tap();
+  if (phone) {
+    const row = pane === "proposal" ? "proposal-row-dash-incubator-nov" : `name-row-${await page.evaluate(() => window.__dwFixture!.world.governance.names.names.contests[0].label)}`;
+    await page.getByTestId(row).tap();
+  }
   await expect(page.locator(ROWS[pane]).first()).toContainText(IPV6);
   await page.evaluate(() => document.fonts.ready);
 }

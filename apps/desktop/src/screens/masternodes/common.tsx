@@ -111,6 +111,6 @@ export function Notice({ tone, testId, children, action, id }: { tone: "info" | 
 export function NodeName({ node, names }: { node: Parameters<typeof nodeNameParts>[0]; names?: NodeNames }) {
   const t = useT();
   const { name, service } = nodeNameParts(node, names);
-  if (!service) return <span className="mg-node-name">{name}</span>;
-  return <>{t.rich("masternodes.governance.withService", { name: <span className="mg-node-name">{name}</span>, service: <span className="mg-node-service">{service}</span> })}</>;
+  if (!service) return <span className="mg-voter-name">{name}</span>;
+  return <>{t.rich("masternodes.governance.withService", { name: <span className="mg-voter-name">{name}</span>, service: <span className="mg-voter-service">{service}</span> })}</>;
 }

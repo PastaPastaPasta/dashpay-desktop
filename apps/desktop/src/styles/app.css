@@ -11621,7 +11621,7 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
-.mg-node-service {
+.mg-voter-service {
   overflow-wrap: break-word;
 }
 
