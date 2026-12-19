@@ -1,0 +1,583 @@
+import { expect, test, type Page } from "./base";
+import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
+import { openPhone, settle } from "./phone";
+import { type Surface } from "./removedRows";
+import { endLeaving, holdLeaving, lefts, removeAndWatch, watchLeaving } from "./leaving";
+
+// On a phone, Home's join offer and the notices the user puts away collapse out of Home as a removed row does
+// (components/leavingRows.tsx), the tray's room above the last of them going with it; one that goes any other way
+// goes in one frame. A notice whose going brings back the join offer (hidden while any notice stands) gives it its
+// place at once, as before.
+
+const TRAY = '[data-testid="home-notices"]';
+const HISTORY = '[data-testid="history-header"]';
+const COLUMN = ".page-overview .page-column";
+const OFFER = ".page-overview .home-join-row:not(.home-notice)";
+
+/** Opens Home on `scenario`. */
+async function home(page: Page, scenario: string, extra = "") {
+  await openPhone(page, scenario, "light", extra);
+  await page.getByTestId("hero-amount").waitFor();
+  await page.locator(HISTORY).waitFor();
+  await settle(page);
+}
+
+/** The join offer put away before Home opens: no offer waits behind the notices. */
+const noOffer = (page: Page) => page.addInitScript((id) => localStorage.setItem(`dashpay.home.joinRow.dismissed:${id}`, "1"), FIXTURE_WALLET_ID);
+
+/** A stuck export's notice, as the engine sends it. */
+const staging = (page: Page, path: string) =>
+  page.evaluate((detail) => window.__dwFixture!.emit({ kind: "notice", network: null, code: "exportStagingNotDeleted", detail }), path);
+const STUCK = "/home/user/.local/share/dashpay/export-1.tmp";
+
+interface Notice extends Surface {
+  /** Its test id; and a line of its text, which nothing on the page holds once it is gone. */
+  id: string;
+  text: string;
+}
+
+const NOTICES: Notice[] = [
+  {
+    name: "the history gap's Not now",
+    id: "history-gap-notice",
+    text: "Some payments aren't shown",
+    open: (page, extra = "") => home(page, "history-gap", extra),
+    row: (page) => page.getByTestId("history-gap-notice"),
+    remove: (page) => page.getByTestId("history-gap-not-now").tap(),
+  },
+  {
+    name: "the dropped payment's ×",
+    id: "dropped-notice",
+    text: "didn't go through",
+    open: (page, extra = "") => home(page, "dropped-one", extra),
+    row: (page) => page.getByTestId("dropped-notice"),
+    remove: (page) => page.getByTestId("dropped-notice-dismiss").tap(),
+  },
+  {
+    name: "the saved invitation's ×",
+    id: "home-invitation-card",
+    text: "invitation",
+    open: (page, extra = "") => home(page, "invitation-valid", extra),
+    row: (page) => page.getByTestId("home-invitation-card"),
+    remove: (page) => page.getByTestId("home-invitation-dismiss").tap(),
+  },
+  {
+    name: "the network advisory's Dismiss",
+    id: "protocol-advisory-banner",
+    text: "The network has upgraded",
+    open: (page, extra = "") => home(page, "protocol-upgraded", extra),
+    row: (page) => page.getByTestId("protocol-advisory-banner"),
+    remove: (page) => page.getByTestId("protocol-advisory-dismiss").tap(),
+  },
+  {
+    name: "the store upgrade's Dismiss",
+    id: "upgrade-notice",
+    text: "before-upgrade",
+    open: (page, extra = "") => home(page, "funded", `&upgradeNotice=snapshotDamaged${extra}`),
+    row: (page) => page.getByTestId("upgrade-notice"),
+    remove: (page) => page.getByTestId("upgrade-notice-dismiss").tap(),
+  },
+  {
+    name: "a stuck export's Dismiss",
+    id: "export-staging-banner",
+    text: STUCK,
+    open: async (page, extra = "") => {
+      await home(page, "funded", extra);
+      await staging(page, STUCK);
+      await page.getByTestId("export-staging-banner").waitFor();
+      await settle(page);
+    },
+    row: (page) => page.getByTestId("export-staging-banner"),
+    remove: (page) => page.getByTestId("export-staging-dismiss").tap(),
+  },
+];
+const [GAP, DROPPED, INVITATION] = NOTICES;
+
+const pageHolds = (page: Page, text: string) => page.evaluate((text) => document.body.textContent!.includes(text), text);
+
+interface Shot {
+  /** History's top in the page (against the page's own scroll), and on screen. */
+  history: number;
+  screen: number;
+  /** The join offer's top, or null while it draws no box. */
+  offer: number | null;
+  collapsing: number;
+  /** How far the collapses still under way have to go: each one's height and gap, and the tray's room while it goes. */
+  remaining: number;
+  tray: { padding: number; animation: string };
+}
+/** Every frame from now (read in a task after each rAF): History's place, the join offer's, what is collapsing,
+ * and the tray's padding and animation. */
+function watchHome(page: Page) {
+  return page.evaluate(
+    ({ history, offer, tray }) => {
+      const w = window as unknown as { __home: Shot[]; __homeStop: boolean };
+      w.__home = [];
+      w.__homeStop = false;
+      const read = () => {
+        if (w.__homeStop) return;
+        const o = document.querySelector(offer);
+        const t = getComputedStyle(document.querySelector(tray)!);
+        const scroller = document.querySelector<HTMLElement>("main.page-overview")!;
+        const top = document.querySelector(history)!.getBoundingClientRect().top;
+        const leaving = [...document.querySelectorAll<HTMLElement>("[data-collapsing]")];
+        const gap = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--leave-gap")) || 0;
+        const height = (el: HTMLElement) => el.getBoundingClientRect().height;
+        const share = (el: HTMLElement) => height(el) * (1 + gap(el) / (parseFloat(el.style.getPropertyValue("--leave-height")) || 1));
+        w.__home.push({
+          history: top + scroller.scrollTop,
+          screen: top,
+          offer: o && o.getClientRects().length > 0 ? o.getBoundingClientRect().top : null,
+          collapsing: leaving.length,
+          remaining: leaving.reduce((sum, el) => sum + share(el), 0) + (t.animationName === "compact-tray-leave" ? parseFloat(t.paddingTop) : 0),
+          tray: { padding: parseFloat(t.paddingTop), animation: t.animationName },
+        });
+        requestAnimationFrame(() => setTimeout(read, 0));
+      };
+      requestAnimationFrame(() => setTimeout(read, 0));
+    },
+    { history: HISTORY, offer: OFFER, tray: TRAY },
+  );
+}
+/** The frames, once nothing has collapsed for `after` frames. */
+async function homeShots(page: Page, after = 20): Promise<Shot[]> {
+  await page.waitForFunction(
+    (after) => {
+      const f = (window as unknown as { __home: Shot[] }).__home;
+      const last = f.findLastIndex((x) => x.collapsing > 0);
+      return f.length >= Math.max(last, 0) + after;
+    },
+    after,
+    { timeout: 20_000 },
+  );
+  return page.evaluate(() => {
+    const w = window as unknown as { __home: Shot[]; __homeStop: boolean };
+    w.__homeStop = true;
+    return w.__home;
+  });
+}
+const historyAt = (page: Page) => page.locator(HISTORY).evaluate((el) => el.getBoundingClientRect().top + document.querySelector("main.page-overview")!.scrollTop);
+const tops = (shots: Shot[]) => JSON.stringify(shots.map((s) => [Math.round(s.history * 10) / 10, s.collapsing, Math.round(s.remaining), s.offer === null ? "-" : Math.round(s.offer), Math.round(s.tray.padding * 10) / 10]));
+/** History never moves down in the page from one frame to the next, but by `arrival` px in the frame something
+ * arrives (the first that moves it down). */
+function neverDown(shots: Shot[], from: number, arrival = 0) {
+  let allowance = arrival;
+  for (let i = 0; i < shots.length; i++) {
+    const step = shots[i].history - (i === 0 ? from : shots[i - 1].history);
+    if (step > 0.5 && allowance > 0) {
+      expect(step, `frame ${i}: the arrival moves History down by its own height ${tops(shots)}`).toBeLessThanOrEqual(allowance + 0.5);
+      allowance = 0;
+      continue;
+    }
+    expect(step, `frame ${i}: History moves down ${tops(shots)}`).toBeLessThanOrEqual(0.5);
+  }
+}
+/** No jump as the last collapse ends: the frame after it moves History no further than the collapses still had to go. */
+function noEndJump(shots: Shot[]) {
+  const last = shots.findLastIndex((s) => s.collapsing > 0);
+  if (last < 0 || last + 1 >= shots.length) return;
+  expect(Math.abs(shots[last + 1].history - shots[last].history), `the end: ${tops(shots)}`).toBeLessThanOrEqual(shots[last].remaining + 1.5);
+}
+const focusedId = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? document.activeElement?.tagName ?? "none");
+
+/** Locks, and unlocks with the passphrase (Home opened with `&unlock=passphrase`). */
+async function lockAndUnlock(page: Page) {
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.getByTestId("lock-submit").tap();
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+}
+
+// ——— Each notice, the last in the tray ———
+
+for (const scale of [1, 1.3])
+  for (const n of NOTICES)
+    test(`${n.name}, the last notice with nothing waiting (text ×${scale}): it collapses, the tray's room with it, and History follows it up; focus rests on Home`, async ({ page }, info) => {
+      test.skip(scale !== 1 && info.project.name !== "android-chromium", "the larger text once, at 360 wide");
+      await noOffer(page);
+      await n.open(page, scale === 1 ? "" : `&textScale=${scale}`);
+      await expect(page.locator(`${TRAY} > *`)).toHaveCount(1);
+      await watchHome(page);
+      const from = await historyAt(page);
+      await removeAndWatch(page, n, page.locator(COLUMN));
+      await expect(page.locator(TRAY)).toBeEmpty();
+      const shots = await homeShots(page);
+      neverDown(shots, from);
+      noEndJump(shots);
+      // The tray's room went with the collapse, not after it.
+      expect(shots.filter((s) => s.collapsing > 0 && s.tray.animation === "compact-tray-leave").length, tops(shots)).toBeGreaterThan(0);
+      // Home's place for focus after a notice (ProtocolAdvisoryBanner.tsx): here the page itself, as the advisory's
+      // Dismiss gives it on main; main lost it for the others.
+      await expect.poll(() => focusedId(page)).toBe("page-home");
+      expect(await pageHolds(page, n.text)).toBe(false);
+    });
+
+for (const n of NOTICES)
+  test(`${n.name}, the last notice with the join offer behind it: the offer takes its place at once, as on main; nothing collapses or moves down`, async ({ page }) => {
+    await n.open(page);
+    await expect(page.locator(OFFER)).toHaveCount(1);
+    await expect(page.locator(OFFER)).toBeHidden();
+    await watchLeaving(page);
+    await watchHome(page);
+    const from = await historyAt(page);
+    await n.remove(page);
+    await expect(page.locator(OFFER)).toBeVisible();
+    const shots = await homeShots(page, 30);
+    expect(await lefts(page), "nothing collapses").toEqual([]);
+    // History stays, or moves up in one step (a notice taller than the offer), and never down.
+    expect(shots.filter((s, i) => Math.abs(s.history - (shots[i - 1]?.history ?? from)) > 0.5).length, tops(shots)).toBeLessThanOrEqual(1);
+    neverDown(shots, from);
+    // The offer is drawn in the frame History moves in, not after it.
+    const movedAt = shots.findIndex((s) => Math.abs(s.history - from) > 0.5);
+    if (movedAt >= 0) expect(shots[movedAt].offer, tops(shots)).not.toBeNull();
+    test.info().annotations.push({ type: "History moved up", description: `${from - shots.at(-1)!.history} px` });
+  });
+
+// ——— Two notices ———
+
+/** The gap's notice over a stuck export's, no offer waiting (or `offer`). */
+async function two(page: Page, offer = false) {
+  if (!offer) await noOffer(page);
+  await GAP.open(page);
+  await staging(page, STUCK);
+  await expect(page.locator(`${TRAY} > *`)).toHaveCount(2);
+  await settle(page);
+}
+
+test("the first of two notices: it collapses, the one under it following it up; the tray keeps its room, as the rule for the last one cannot match", async ({ page }) => {
+  await two(page);
+  await watchHome(page);
+  const from = await historyAt(page);
+  await removeAndWatch(page, GAP, page.getByTestId("export-staging-banner"));
+  const shots = await homeShots(page);
+  neverDown(shots, from);
+  noEndJump(shots);
+  for (const s of shots) expect(s.tray, tops(shots)).toEqual({ padding: 16, animation: "none" });
+  // Home's place for focus: the notice left standing.
+  await expect.poll(() => focusedId(page)).toBe("export-staging-dismiss");
+});
+
+test("the last of two notices while the first still collapses: each in its own place, the tray's room going with the last; nothing moves down or jumps", async ({ page }) => {
+  await two(page);
+  await watchLeaving(page);
+  await watchHome(page);
+  const from = await historyAt(page);
+  await GAP.remove(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  await page.getByTestId("export-staging-dismiss").tap();
+  await expect.poll(async () => (await lefts(page)).length).toBe(2);
+  const shots = await homeShots(page);
+  neverDown(shots, from);
+  noEndJump(shots);
+  await expect(page.locator(TRAY)).toBeEmpty();
+  // Not into the first, still collapsing: it takes no focus.
+  await expect.poll(() => focusedId(page)).toBe("page-home");
+});
+
+test("the last of two notices while the first still collapses, the join offer behind them: the offer takes the last one's place at once; nothing moves down", async ({ page }) => {
+  await two(page, true);
+  await expect(page.locator(OFFER)).toHaveCount(1);
+  await watchLeaving(page);
+  await watchHome(page);
+  const from = await historyAt(page);
+  await GAP.remove(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  await page.getByTestId("export-staging-dismiss").tap();
+  await expect(page.locator(OFFER)).toBeVisible();
+  const shots = await homeShots(page);
+  expect((await lefts(page)).length, "the first collapses; the last gives the offer its place").toBe(1);
+  neverDown(shots, from);
+  noEndJump(shots);
+});
+
+test("a notice put away as another arrives in the same read: the new one is drawn at once, the old one collapses, and History only moves up after the arrival", async ({ page }) => {
+  await noOffer(page);
+  await GAP.open(page);
+  await watchLeaving(page);
+  await watchHome(page);
+  const from = await historyAt(page);
+  await page.evaluate((detail) => {
+    document.querySelector<HTMLElement>('[data-testid="history-gap-not-now"]')!.click();
+    window.__dwFixture!.emit({ kind: "notice", network: null, code: "exportStagingNotDeleted", detail });
+  }, STUCK);
+  await page.getByTestId("export-staging-banner").waitFor();
+  const shots = await homeShots(page);
+  expect((await lefts(page)).length).toBe(1);
+  // The arrival's frame moves History down by the new notice (and its gap), as any arrival does; after it, only up.
+  const arrived = await page.getByTestId("export-staging-banner").evaluate((el) => el.getBoundingClientRect().height + 12);
+  neverDown(shots, from, arrived);
+  noEndJump(shots);
+  for (const s of shots) expect(s.tray.animation, tops(shots)).toBe("none");
+});
+
+test("the saved invitation's × with another saved invitation: the other takes its place at once, in the same build; nothing collapses or moves", async ({ page }) => {
+  await noOffer(page);
+  await INVITATION.open(page);
+  // A second, older invitation; Home reads the links again when it is shown again.
+  await page.evaluate(() => {
+    const stash = window.__dwFixture!.world.stash;
+    const first = stash.find((s) => s.info.kind === "invitation")!;
+    const id = "b".repeat(32);
+    stash.push({ info: { ...first.info, id, stashedAt: first.info.stashedAt - 600 }, route: { kind: "invitation", linkId: id } });
+  });
+  await page.getByTestId("tab-activity").tap();
+  await page.getByTestId("tab-home").tap();
+  await page.getByTestId("home-invitation-card").waitFor();
+  await settle(page);
+  await watchLeaving(page);
+  await watchHome(page);
+  const from = await historyAt(page);
+  await INVITATION.remove(page);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.stash.filter((s) => s.info.kind === "invitation").length)).toBe(1);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("home-invitation-card")).toHaveCount(1);
+  const shots = await homeShots(page, 10);
+  expect(await lefts(page), "nothing collapses").toEqual([]);
+  for (const s of shots) expect(Math.abs(s.history - from), tops(shots)).toBeLessThanOrEqual(0.5);
+});
+
+test("the dropped payment's × as another payment drops in the same read: the new notice takes its place at once; nothing collapses", async ({ page }) => {
+  await noOffer(page);
+  await DROPPED.open(page);
+  await page.evaluate(() => void ((window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold("dismiss_dropped_notices")));
+  await watchLeaving(page);
+  await DROPPED.remove(page);
+  await page.evaluate(() => {
+    const w = window.__dwFixture!.world.wallets[0];
+    const dropped = w.rows.find((r) => r.status.dropped)!;
+    w.rows.push({ ...dropped, txid: "fe".repeat(32) });
+  });
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dropped_notices").length)).toBeGreaterThan(1);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("dropped-notice")).toHaveCount(1);
+  expect(await lefts(page), "nothing collapses").toEqual([]);
+});
+
+test("two stuck exports, the first dismissed: it collapses in its place, the other moving up", async ({ page }) => {
+  await noOffer(page);
+  await home(page, "funded");
+  await staging(page, STUCK);
+  await staging(page, "/home/user/.local/share/dashpay/export-2.tmp");
+  await expect(page.getByTestId("export-staging-banner")).toHaveCount(2);
+  await settle(page);
+  const first: Surface = {
+    name: "first export",
+    open: async () => {},
+    row: (page) => page.getByTestId("export-staging-banner").first(),
+    remove: (page) => page.getByTestId("export-staging-dismiss").first().tap(),
+  };
+  await removeAndWatch(page, first);
+  await expect(page.getByTestId("export-staging-banner")).toHaveCount(1);
+  await expect(page.getByTestId("export-staging-path")).toHaveText("/home/user/.local/share/dashpay/export-2.tmp");
+});
+
+// ——— The join offer ———
+
+const OFFER_ROW: Surface = {
+  name: "the join offer",
+  open: (page) => home(page, "funded"),
+  row: (page) => page.getByTestId("home-join-row"),
+  remove: (page) => page.getByTestId("home-join-dismiss").tap(),
+};
+
+test("the join offer's ×: it collapses, what is under it following it up; focus on See all, as before", async ({ page }) => {
+  await OFFER_ROW.open(page);
+  await watchHome(page);
+  const from = await historyAt(page);
+  await removeAndWatch(page, OFFER_ROW);
+  const shots = await homeShots(page);
+  neverDown(shots, from);
+  noEndJump(shots);
+  await expect(page.getByTestId("history-see-all")).toBeFocused();
+  await expect(page.locator(OFFER)).toHaveCount(0);
+});
+
+test("the join offer's × is kept from the press: the hint and the dismissal are written before the collapse ends, and a lock mid-collapse loses neither", async ({ page }) => {
+  await home(page, "funded", "&unlock=passphrase");
+  const key = await page.evaluate(() => `dashpay.home.card:${window.__dwFixture!.world.launch.network.dirName}:${window.__dwFixture!.world.wallets[0].summary.walletId}`);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe("join");
+  await holdLeaving(page);
+  await OFFER_ROW.remove(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), key)).toBe("none");
+  expect(await page.evaluate((id) => localStorage.getItem(`dashpay.home.joinRow.dismissed:${id}`), FIXTURE_WALLET_ID)).toBe("1");
+  await lockAndUnlock(page);
+  await endLeaving(page);
+  await expect(page.locator(OFFER)).toHaveCount(0);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+  await page.reload();
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  await expect(page.locator(OFFER)).toHaveCount(0);
+});
+
+test("the join offer's × as a notice arrives mid-collapse: the offer hides at once as before, with no box and no gap; nothing comes back when that notice goes", async ({ page }) => {
+  await OFFER_ROW.open(page);
+  await watchHome(page);
+  await OFFER_ROW.remove(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  await staging(page, STUCK);
+  await page.getByTestId("export-staging-banner").waitFor();
+  // Hidden as any offer is while a notice stands, it draws nothing, and its own fallback ends it.
+  await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+  const shots = await homeShots(page, 10);
+  const arrived = shots.findIndex((s) => s.tray.padding > 0);
+  for (const s of shots.slice(arrived)) expect(s.offer, tops(shots)).toBeNull();
+  // History stands where the notice alone puts it, from the notice's first frame.
+  const settled = shots.at(-1)!.history;
+  for (const s of shots.slice(arrived)) expect(s.history, tops(shots)).toBeCloseTo(settled, 0);
+  await page.getByTestId("export-staging-dismiss").tap();
+  await expect(page.getByTestId("export-staging-banner")).toHaveCount(0);
+  await settle(page);
+  await expect(page.locator(OFFER)).toHaveCount(0);
+});
+
+test("the join offer's × with no See all (an empty History): focus rests on Home, not on nothing", async ({ page }) => {
+  await home(page, "empty-activity");
+  await expect(page.getByTestId("history-see-all")).toHaveCount(0);
+  await page.getByTestId("home-join-dismiss").tap();
+  await expect(page.locator(OFFER)).toHaveCount(0);
+  await expect.poll(() => focusedId(page)).toBe("page-home");
+});
+
+// ——— The dismissals that ask the engine ———
+
+const ASKS = [
+  { n: DROPPED, command: "dismiss_dropped_notices" },
+  { n: INVITATION, command: "dismiss_stashed_link" },
+] as const;
+
+for (const { n, command } of ASKS) {
+  test(`${n.name} that fails: the notice stays as it was, with the error under it; nothing collapses, and it later goes in one frame`, async ({ page }) => {
+    await noOffer(page);
+    await n.open(page);
+    await page.evaluate((c) => window.__dwFixture!.fail(c as never, "none"), command);
+    await watchLeaving(page);
+    await n.remove(page);
+    await expect(n.row(page).locator('[role="alert"]')).toHaveText("fixture: an internal error with no data");
+    await expect(n.row(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await lefts(page)).toEqual([]);
+    await page.evaluate((c) => window.__dwFixture!.fail(c as never, null), command);
+    if (n.id === "dropped-notice") {
+      // Gone by the data now (another device, a refresh): unmarked, it goes at once.
+      await page.evaluate(() => {
+        const f = window.__dwFixture!;
+        const w = f.world.wallets[0];
+        w.droppedSeen = w.rows.map((r) => r.txid);
+        f.emit({ kind: "historyChanged", network: f.world.launch.network.dirName, walletId: w.summary.walletId, txids: [] });
+      });
+      await expect(n.row(page)).toHaveCount(0, { timeout: 10_000 });
+      expect(await lefts(page)).toEqual([]);
+    } else {
+      // Pressed again, it goes through: it collapses then.
+      await n.remove(page);
+      await expect(n.row(page)).toHaveCount(0);
+      expect((await lefts(page)).length).toBe(1);
+    }
+  });
+
+  test(`${n.name} pressed twice while the engine answers: one request, one collapse`, async ({ page }) => {
+    await noOffer(page);
+    await n.open(page);
+    const from = await page.evaluate(() => window.__dwFixture!.calls.length);
+    await page.evaluate((c) => void ((window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold(c as never)), command);
+    await watchLeaving(page);
+    await n.remove(page);
+    await page.evaluate((id) => document.querySelector<HTMLElement>(`[data-testid="${id}"] .home-join-dismiss`)!.click(), n.id);
+    await page.waitForTimeout(200);
+    expect(await lefts(page), "held: nothing collapses yet").toEqual([]);
+    await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+    await expect.poll(async () => (await lefts(page)).length).toBe(1);
+    await expect(n.row(page)).toHaveCount(0);
+    expect(await page.evaluate(({ from, c }) => window.__dwFixture!.calls.slice(from).filter((x) => x === c).length, { from, c: command })).toBe(1);
+  });
+
+  test(`${n.name} with a lock before the engine answers: after unlocking the notice is gone, with nothing left collapsing and no error`, async ({ page }) => {
+    await noOffer(page);
+    await n.open(page, "&unlock=passphrase");
+    await page.evaluate((c) => void ((window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold(c as never)), command);
+    await n.remove(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await page.getByTestId("lock-screen").waitFor();
+    await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+    await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+    await page.getByTestId("lock-submit").tap();
+    await page.getByTestId("hero-amount").waitFor();
+    await settle(page);
+    await expect(n.row(page)).toHaveCount(0);
+    await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+    expect(await pageHolds(page, n.text)).toBe(false);
+  });
+}
+
+test("a lock mid-collapse drops the notice at once: nothing of its text is left on the page", async ({ page }) => {
+  await noOffer(page);
+  await DROPPED.open(page);
+  await holdLeaving(page);
+  await DROPPED.remove(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  expect(await page.evaluate(() => document.querySelectorAll("[data-collapsing]").length)).toBe(0);
+  expect(await pageHolds(page, DROPPED.text)).toBe(false);
+  await endLeaving(page);
+});
+
+test("the app left mid-collapse drops the notice at once", async ({ page }) => {
+  await noOffer(page);
+  await GAP.open(page);
+  await holdLeaving(page);
+  await GAP.remove(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  await page.evaluate(() => void window.dispatchEvent(new Event("pagehide")));
+  expect(await page.evaluate(() => document.querySelectorAll("[data-collapsing]").length)).toBe(0);
+  expect(await pageHolds(page, GAP.text)).toBe(false);
+  await endLeaving(page);
+});
+
+test("a collapsing notice is inert, hidden from assistive tech, and takes no tap", async ({ page }) => {
+  await noOffer(page);
+  await DROPPED.open(page);
+  await holdLeaving(page);
+  await DROPPED.remove(page);
+  const leaving = page.locator(`${TRAY} > [data-collapsing]`);
+  await expect(leaving).toHaveCount(1);
+  expect(await leaving.evaluate((el) => [(el as HTMLElement).inert, el.getAttribute("aria-hidden"), el.querySelectorAll("[data-testid]").length + (el.hasAttribute("data-testid") ? 1 : 0)])).toEqual([true, "true", 0]);
+  const from = await page.evaluate(() => window.__dwFixture!.calls.length);
+  const box = (await leaving.locator(".home-join-open").boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(200);
+  await expect(page.locator(".sheet-scrim")).toHaveCount(0);
+  await expect(page.getByTestId("page-home")).toBeVisible();
+  expect(await page.evaluate((from) => window.__dwFixture!.calls.slice(from).filter((c) => !c.startsWith("dropped_notices")), from)).toEqual([]);
+  await endLeaving(page);
+});
+
+test("with reduced motion a notice put away goes in one frame, as before", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await noOffer(page);
+  await GAP.open(page);
+  await watchLeaving(page);
+  await GAP.remove(page);
+  await expect(GAP.row(page)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await lefts(page)).toEqual([]);
+});
+
+for (const n of NOTICES)
+  test(`in a window, ${n.name} goes as before, in one frame`, async ({ page }) => {
+    await noOffer(page);
+    await n.open(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+    await watchLeaving(page);
+    const dismiss = { "history-gap-notice": "history-gap-not-now", "dropped-notice": "dropped-notice-dismiss", "home-invitation-card": "home-invitation-dismiss", "protocol-advisory-banner": "protocol-advisory-dismiss", "upgrade-notice": "upgrade-notice-dismiss", "export-staging-banner": "export-staging-dismiss" }[n.id]!;
+    await page.getByTestId(dismiss).click();
+    await expect(page.getByTestId(n.id)).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await lefts(page)).toEqual([]);
+  });
