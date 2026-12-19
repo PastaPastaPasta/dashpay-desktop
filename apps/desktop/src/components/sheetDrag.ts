@@ -123,7 +123,10 @@ export function useSheetDrag(
         else scrim.style.removeProperty("--sheet-shown");
       }
     };
-    const dragHeight = () => scrollRoot instanceof HTMLElement ? Math.min(sheet.offsetHeight, scrollRoot.clientHeight) : sheet.offsetHeight;
+    // The sheet's own height controls when a drag is a dismissal. A sheet mounted in a page
+    // must travel the viewport height on exit, even when its loading or error content is short.
+    const dismissHeight = () => sheet.offsetHeight;
+    const exitHeight = () => scrollRoot instanceof HTMLElement ? scrollRoot.clientHeight : sheet.offsetHeight;
 
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) {
@@ -179,12 +182,13 @@ export function useSheetDrag(
       start = null;
       dragging = false;
       if (!was) return;
-      const height = dragHeight();
+      const height = dismissHeight();
       if (canClose.current && dismissed(offset, velocity, height)) {
-        place(height, OUT_MS, "ease-in");
+        place(exitHeight(), OUT_MS, "ease-in");
         clearDismissTimer();
         dismissTimer = setTimeout(() => {
           dismissTimer = null;
+          if (!sheet.isConnected || panel.current !== sheet) return;
           close.current();
           // A sheet may refuse (a busy step, a question first): still there a frame later, it comes back.
           settleFrame1 = requestAnimationFrame(() => {
@@ -216,11 +220,18 @@ export function useSheetDrag(
       sheet.removeEventListener("touchmove", onMove);
       sheet.removeEventListener("touchend", onEnd);
       sheet.removeEventListener("touchcancel", onEnd);
-      sheet.style.removeProperty("--sheet-drag-offset");
-      sheet.style.removeProperty("--sheet-drag-transition");
-      sheet.removeAttribute("data-sheet-dragging");
       clearDraggingTimer();
-      clearDismissTimer();
+      // A covered sheet briefly disables this effect. Let a dismissal already in flight finish,
+      // while the connected-panel guard above prevents a stale close after unmount.
+      const keepDismiss = dismissTimer !== null && sheet.isConnected && panel.current === sheet;
+      if (!keepDismiss) {
+        sheet.style.removeProperty("--sheet-drag-offset");
+        sheet.style.removeProperty("--sheet-drag-transition");
+        sheet.style.removeProperty("transform");
+        sheet.style.removeProperty("transition");
+        sheet.removeAttribute("data-sheet-dragging");
+        clearDismissTimer();
+      }
     };
   }, [panel, enabled, options.backdrop, options.scrollRootSelector, options.transformChildren]);
 }

@@ -257,3 +257,46 @@ test("the purchase quote bar stays pinned while the pane follows a drag", async 
   await expect(pane).not.toHaveAttribute("data-sheet-dragging");
   await expect(pane).toHaveCount(1);
 });
+
+test("purchase controls keep their own downward touch gestures", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "funded", "light", "&network=mainnet", "android");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+  const pane = page.getByTestId("gift-purchase-pane");
+  await expect(page.getByTestId("gift-custom-input")).toBeVisible();
+
+  const moveFrom = async (testId: string) => {
+    const control = page.getByTestId(testId);
+    const box = (await control.boundingBox())!;
+    return page.evaluate(
+      async ({ testId, x, y }) => {
+        const target = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+        const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+        const start = at(y + 4);
+        target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [start], targetTouches: [start], changedTouches: [start] }));
+        let prevented = false;
+        for (let i = 1; i <= 8; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 16));
+          const moved = at(y + 4 + 30 * i);
+          const event = new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [moved], targetTouches: [moved], changedTouches: [moved] });
+          target.dispatchEvent(event);
+          prevented = prevented || event.defaultPrevented;
+        }
+        const ended = at(y + 244);
+        target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [ended] }));
+        return prevented;
+      },
+      { testId, x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    );
+  };
+
+  expect(await moveFrom("gift-custom-input")).toBe(false);
+  await expect(pane).toHaveCount(1);
+  expect(await moveFrom("gift-quote-submit")).toBe(false);
+  await expect(pane).toHaveCount(1);
+});
