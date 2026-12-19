@@ -40,8 +40,10 @@ export function endMorphs() {
 
 /** Opens `panel` in the place whose top edge was at `top` (`takePlace`): no slide in from the bottom, no dimming
  * fading in. It travels from that height to its own in 200 ms with the sheet's easing, read once now, as its
- * title and body fade in; at once under reduced motion. A change of the screen's height under it (the keyboard,
- * a turn) ends the travel there. Returns what ends it. */
+ * title and body fade in; at once under reduced motion. While it travels it takes no press, a tap or a key
+ * (`data-morph`, compact.css): its buttons sit where the closed sheet's were, so a second tap aimed at that one
+ * lands on nothing. A change of the screen's height under it (the keyboard, a turn) ends the travel there; so
+ * does its animation's end, however it ends, and a moment past its length. Returns what ends it. */
 export function morphInto(panel: HTMLElement, top: number): (() => void) | undefined {
   const scrim = panel.parentElement;
   if (!scrim) return;
@@ -65,14 +67,36 @@ export function morphInto(panel: HTMLElement, top: number): (() => void) | undef
     if (height !== null && Math.abs(now - height) > 0.5) end();
     height = now;
   });
+  // Enter or Space on its focused button presses nothing either; Escape still closes it.
+  const noKeyPress = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  let ended = false;
+  let late: ReturnType<typeof setTimeout>;
+  // A travel held on purpose (paused, as a test does) waits; one that never started or stalled ends.
+  const overdue = () => {
+    if (parts[0].playState === "paused") late = setTimeout(overdue, MORPH_MS);
+    else end();
+  };
   const end = () => {
+    if (ended) return;
+    ended = true;
     running.delete(end);
+    clearTimeout(late);
     sized.disconnect();
-    for (const part of parts) part.cancel();
+    panel.removeEventListener("keydown", noKeyPress, true);
+    panel.removeEventListener("keyup", noKeyPress, true);
     delete panel.dataset.morph;
     body?.style.removeProperty("--morph-below");
+    for (const part of parts) part.cancel();
   };
   parts[0].addEventListener("finish", end);
+  parts[0].addEventListener("cancel", end);
+  panel.addEventListener("keydown", noKeyPress, true);
+  panel.addEventListener("keyup", noKeyPress, true);
+  late = setTimeout(overdue, MORPH_MS + 100);
   running.add(end);
   sized.observe(scrim);
   return end;

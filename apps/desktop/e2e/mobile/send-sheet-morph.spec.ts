@@ -91,6 +91,23 @@ const traveling = (page: Page) => page.evaluate(() => {
   return panel ? { morph: panel.hasAttribute("data-morph"), animations: panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a) && a.playState !== "finished").length } : null;
 });
 
+/** Lets a held travel run on to its end. */
+const resume = (page: Page) => page.evaluate(() => {
+  const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]');
+  for (const a of panel?.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a)) ?? []) a.play();
+});
+
+/** However its travel ended, the result is armed: no `data-morph` left, and Done closes it. */
+async function expectDoneWorks(page: Page) {
+  const result = page.getByTestId("pay-result");
+  await expect(result).toBeVisible();
+  await expect(result).not.toHaveAttribute("data-morph");
+  await page.getByTestId("pay-result-close").tap();
+  await expect(result).toHaveCount(0);
+}
+
+const broadcasts = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length);
+
 /** The result as it settles by itself, without a travel: its height and primary top. */
 const own = (page: Page) => page.evaluate(() => {
   const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
@@ -206,16 +223,91 @@ test("under reduced motion the result is at its own height in its first frame, w
   const shown = (await frames(page)).filter((f) => f.result);
   expect(shown.map((f) => [f.result!.top, f.result!.h, f.morph])).toEqual(shown.map(() => [end.top, end.h, false]));
   expect(await page.evaluate(() => (window as unknown as { __heights: number }).__heights)).toBe(0);
+  await expectDoneWorks(page);
 });
 
-test("Done can be tapped while the result travels, as during main's slide-in", async ({ page }) => {
+test("Done takes no press while the result travels; once it lands, it closes the result", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toHaveAttribute("data-morph", /.+/);
+  const done = (await page.getByTestId("pay-result-close").boundingBox())!;
+  await page.touchscreen.tap(done.x + done.width / 2, done.y + done.height / 2);
+  await page.evaluate(() => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))));
+  await expect(result).toHaveAttribute("data-morph", /.+/);
+  await resume(page);
+  await expectDoneWorks(page);
+  await expect(page.getByTestId("page-pay")).toHaveCount(0);
+});
+
+test("Enter and Space on the result's focused button press nothing while it travels, and do once it lands", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toHaveAttribute("data-morph", /.+/);
+  await expect(page.getByTestId("pay-result-close")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press(" ");
+  await page.evaluate(() => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))));
+  await expect(result).toHaveAttribute("data-morph", /.+/);
+  await resume(page);
+  await expect(result).not.toHaveAttribute("data-morph");
+  await expect(page.getByTestId("pay-result-close")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(result).toHaveCount(0);
+});
+
+for (const broadcast of ["rejected", "unknown"] as const)
+  for (const size of [{ width: 390, height: 844 }, { width: 360, height: 640, scale: "1.3" }])
+    test(`${broadcast === "rejected" ? "not sent" : "unknown"}, ${size.width}×${size.height}${size.scale ? ` ×${size.scale}` : ""}: a second tap at Send's place does nothing while the result travels, and acts once it lands`, async ({ page }) => {
+      await review(page, size, "address", broadcast);
+      const send = (await page.getByTestId("pay-confirm-send").boundingBox())!;
+      const [x, y] = [send.x + send.width / 2, send.y + send.height / 2];
+      await holdTravel(page);
+      await confirmSend(page);
+      const result = page.getByTestId("pay-result");
+      await expect(result).toHaveAttribute("data-morph", /.+/);
+      const sent = await broadcasts(page);
+      await page.touchscreen.tap(x, y);
+      await page.evaluate(() => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))));
+      await expect(result).toHaveAttribute("data-morph", /.+/);
+      expect(await broadcasts(page), "broadcasts after a tap mid-travel").toBe(sent);
+      await resume(page);
+      await expect(result).not.toHaveAttribute("data-morph");
+      const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest<HTMLElement>("button")?.dataset.testid ?? null, [x, y]);
+      expect(under, "the result's button where Send was").not.toBeNull();
+      await page.touchscreen.tap(x, y);
+      if (under === "pay-result-retry") await expect.poll(() => broadcasts(page)).toBe(sent + 1);
+      else await expect(result).toHaveCount(0);
+    });
+
+test("a travel whose animation is cancelled ends with it; Done works", async ({ page }) => {
   await review(page, { width: 390, height: 844 }, "address", "ok");
   await holdTravel(page);
   await confirmSend(page);
   await expect(page.getByTestId("pay-result")).toHaveAttribute("data-morph", /.+/);
-  await page.getByTestId("pay-result-close").tap();
-  await expect(page.getByTestId("pay-result")).toHaveCount(0);
-  await expect(page.getByTestId("page-pay")).toHaveCount(0);
+  await page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
+    panel.getAnimations().find((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => "height" in k))!.cancel();
+  });
+  await expectDoneWorks(page);
+});
+
+test("a travel that never moves (a stalled animation) ends a moment past its length; Done works", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await page.evaluate(() => {
+    new MutationObserver((_, seen) => {
+      const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"][data-morph]');
+      if (!panel) return;
+      seen.disconnect();
+      for (const a of panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a))) a.playbackRate = 0;
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-morph"] });
+  });
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).toBeVisible();
+  await expectDoneWorks(page);
 });
 
 test("a lock on the way ends the travel, and nothing of the payment stays drawn", async ({ page }) => {
@@ -227,6 +319,9 @@ test("a lock on the way ends the travel, and nothing of the payment stays drawn"
   await page.getByTestId("lock-screen").waitFor();
   expect(await traveling(page)).toBeNull();
   await expect(page.locator(".sheet, .sheet-leaving")).toHaveCount(0);
+  await leaveAndReturn(page);
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0, { timeout: 15_000 });
+  await expectDoneWorks(page);
 });
 
 /** A $25 PiggyCards card at Hudson Market, at its checkout's review: gift card checkouts pay through Send's
@@ -285,6 +380,7 @@ test("leaving the app on the way ends the travel at the result's own height", as
   expect(ended).not.toEqual(expect.objectContaining({ morph: true }));
   expect(ended?.animations ?? 0).toBe(0);
   await page.evaluate(() => window.__dwFixture!.shellEvent({ kind: "presence", state: "front" }));
+  await expectDoneWorks(page);
 });
 
 test("the keyboard coming up on the way ends the travel at the result's own height there", async ({ page }) => {
@@ -307,4 +403,5 @@ test("the keyboard coming up on the way ends the travel at the result's own heig
   expect(box.bottom).toBeCloseTo(box.inner - 336, 0);
   expect(box.h).toBeCloseTo(Math.min(box.natural, box.room), 0);
   expect(box.style).toBe("");
+  await expectDoneWorks(page);
 });

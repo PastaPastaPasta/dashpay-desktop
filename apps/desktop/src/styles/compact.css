@@ -625,6 +625,12 @@
   animation: none;
 }
 
+/* While it travels nothing in it takes a press: a second tap aimed at the closed sheet's Send or × lands on the
+   sheet itself, which does nothing with it. */
+[data-layout="compact"] .sheet-scrim > .sheet[data-morph] * {
+  pointer-events: none;
+}
+
 [data-layout="compact"] .sheet-scrim > .sheet[data-morph] > .sheet-body {
   justify-content: flex-end;
   /* A sheet at the screen's height keeps what is below its fold there (components/sheetMorph.ts). */
