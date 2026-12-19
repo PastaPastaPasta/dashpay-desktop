@@ -788,10 +788,10 @@ pub(super) async fn bitrefill_sign_in(
         }
         super::check_session(state, &session)?;
         if context.live_stored_access().await?.is_some()
-            || matches!(
-                context.refresh_user_session_for(Some(&cancel_tx)).await,
-                Ok(Some(_))
-            )
+            || context
+                .refresh_user_session_for(Some(&cancel_tx))
+                .await?
+                .is_some()
         {
             let auth = context.read_auth().await?;
             return Ok(BitrefillAccount::SignedIn {
