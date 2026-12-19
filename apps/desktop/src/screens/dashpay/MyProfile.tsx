@@ -43,6 +43,7 @@ import { TopUpSheet } from "./TopUpSheet";
 import { FROM_PLATFORM_COPY } from "../../dashpay/topupSource";
 import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
 import { ShareSheet, useCanShareUsername } from "./ShareSheet";
+import { TransferUsername } from "../marketplace/TransferUsername";
 import { CheckTransfers } from "./IdentityTransfer";
 import { ConnectAppSheet } from "./ConnectAppSheet";
 import { MyCode } from "./MyCode";
@@ -193,9 +194,11 @@ export function ProfileHeader({
 
 /** Usernames and the DashPay ID. `usernamesOnly`: a phone's Usernames sheet (its page has a Details row). */
 export function ProfileDetails({ walletId, main, contest, usernamesOnly = false }: { walletId: string; main: IdentitySummary; contest: string | null; usernamesOnly?: boolean }) {
-  useT();
+  const tr = useT();
   const b = useBackend();
   const [picking, setPicking] = useState<string | null>(null);
+  const [giving, setGiving] = useState<string | null>(null);
+  const usernames = useRef<HTMLDivElement>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   useEffect(() => {
     setPickError(null);
@@ -215,7 +218,7 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
   const showAdd = canAddUsername(main);
   return (
     <section className="card-l1 profile-details" data-testid="profile-details" aria-label={PROFILE_COPY.identity}>
-      <div data-testid="profile-usernames">
+      <div data-testid="profile-usernames" ref={usernames}>
         <div className="profile-names-heading">
           <h3 className="card-title">{PROFILE_COPY.usernames}</h3>
           <div className="profile-username-actions">
@@ -234,25 +237,38 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
             {main.names.map((n) => (
               <li key={n} data-testid="profile-name-row" data-name={n} data-primary={n === main.mainName || undefined}>
                 <bdi className="verbatim" dir="ltr">{`@${n}`}</bdi>
-                {n === main.mainName ? (
-                  <span className="identity-badge" data-testid="profile-name-primary">{PROFILE_COPY.primaryName}</span>
-                ) : main.names.length > 1 && (
+                <span className="profile-name-actions">
+                  {n === main.mainName ? (
+                    <span className="identity-badge" data-testid="profile-name-primary">{PROFILE_COPY.primaryName}</span>
+                  ) : main.names.length > 1 && (
+                    <DashButton
+                      variant="tintedGray"
+                      size="small"
+                      data-testid="profile-set-primary"
+                      aria-label={PROFILE_COPY.setPrimaryFor(n)}
+                      disabled={picking !== null}
+                      onClick={() => void setPrimary(n)}
+                    >
+                      {PROFILE_COPY.setPrimary}
+                    </DashButton>
+                  )}
                   <DashButton
                     variant="tintedGray"
                     size="small"
-                    data-testid="profile-set-primary"
-                    aria-label={PROFILE_COPY.setPrimaryFor(n)}
-                    disabled={picking !== null}
-                    onClick={() => void setPrimary(n)}
+                    data-testid="profile-transfer-name"
+                    aria-label={tr("marketplace.transfer.title", { name: `@${n}` })}
+                    aria-haspopup="dialog"
+                    onClick={() => setGiving(n)}
                   >
-                    {PROFILE_COPY.setPrimary}
+                    {tr("marketplace.action.transfer")}
                   </DashButton>
-                )}
+                </span>
               </li>
             ))}
           </ul>
         ) : <p className="profile-username">{headerModel(main, contest).username}</p>}
         {pickError && <p className="form-problem" role="alert" data-testid="profile-primary-error">{pickError}</p>}
+        {giving !== null && <TransferUsername walletId={walletId} identity={main.identity} label={giving} last={main.names.length === 1} after={() => usernames.current?.querySelector("button") ?? null} onClose={() => setGiving(null)} />}
       </div>
       {!usernamesOnly && <div className="profile-id" data-testid="profile-identity">
         {PROFILE_COPY.identity}

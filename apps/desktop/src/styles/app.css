@@ -6768,8 +6768,16 @@ select.verbatim,
   width: 100%;
 }
 
-.identity-names li {
+.identity-names {
   display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
+.identity-names li,
+.identity-name-actions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--dw-space-s);
 }
@@ -9821,6 +9829,7 @@ details[open]:not(.row-menu) > summary::before,
 .profile-names-heading,
 .profile-username-actions,
 .profile-names li,
+.profile-name-actions,
 .profile-id {
   display: flex;
   align-items: center;
@@ -9841,6 +9850,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .profile-names li {
   min-height: 2.75rem;
+  padding-block: var(--dw-space-xxs);
   justify-content: space-between;
   overflow-wrap: anywhere;
 }
