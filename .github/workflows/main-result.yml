@@ -67,8 +67,8 @@ jobs:
           # A green release tag's run at a commit on main counts as a green Release run on main: a tag's run
           # defers the scheduled one, so on a day with a release candidate no scheduled run builds.
           if [[ $NAME == Release ]]; then
-            tags=$(gh api "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?event=push&status=success&per_page=50" \
-              --jq '[.workflow_runs[] | select(.head_branch | startswith("v"))]')
+            tags=$(gh api --paginate "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?event=push&status=success&per_page=100" \
+              --jq '.workflow_runs[] | select(.head_branch | startswith("v"))' | jq -s .)
             onmain=$(jq -r '.[].head_sha' <<<"$tags" | sort -u | while read -r s; do
               if git merge-base --is-ancestor "$s" HEAD 2>/dev/null; then echo "$s"; fi
             done | jq -R . | jq -s .)
