@@ -874,3 +874,101 @@ fn bitrefill_sign_in_propagates_transient_refresh_error_without_registering() {
     });
     server.join().unwrap();
 }
+
+#[test]
+fn bitrefill_sign_in_falls_through_to_registration_on_non_transient_4xx() {
+    let root = dw_testutil::private_tempdir();
+    let demo = launch(root.path());
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let wallet = create_wallet(&demo);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    connect(
+        &demo,
+        &Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap(),
+    );
+    let server = thread::spawn(move || {
+        // Background account status receives a non-standard 400 (unauthorized_client):
+        // must keep the stored credentials intact.
+        let mut status_stream = accept(&listener);
+        let (request, body) = read_request(&mut status_stream);
+        assert!(request.starts_with("POST /oauth/mcp/token "));
+        assert!(body.contains("refresh_token=stale-refresh"));
+        let err_body = r#"{"error":"unauthorized_client"}"#;
+        write!(
+            status_stream,
+            "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            err_body.len(),
+            err_body
+        )
+        .unwrap();
+
+        // Explicit sign-in receives the same non-standard 400 and must clear the dead
+        // credentials and fall through to fresh OAuth client registration.
+        let mut signin_token = accept(&listener);
+        let (request, body) = read_request(&mut signin_token);
+        assert!(request.starts_with("POST /oauth/mcp/token "));
+        assert!(body.contains("refresh_token=stale-refresh"));
+        write!(
+            signin_token,
+            "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            err_body.len(),
+            err_body
+        )
+        .unwrap();
+
+        let mut register_stream = accept(&listener);
+        let (request, _) = read_request(&mut register_stream);
+        assert!(
+            request.starts_with("POST /oauth/mcp/register "),
+            "expected fallback to client registration, got: {request}"
+        );
+        // Abort registration with 503 so the test never opens a browser.
+        write!(
+            register_stream,
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+    });
+
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let context = BitrefillContext::open(&state, &wallet).await.unwrap();
+        context
+            .write_auth(&StoredAuth {
+                client_id: Some("fixture-client".into()),
+                redirect_uri: Some("http://127.0.0.1:4242/callback".into()),
+                refresh_token: Some(Zeroizing::new("stale-refresh".into())),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        drop(context);
+
+        let status = account(&demo, &wallet, "bitrefill_gift_card_account");
+        assert_eq!(status["kind"], "canSignIn");
+        let context = BitrefillContext::open(&state, &wallet).await.unwrap();
+        let after_status = context.read_auth().await.unwrap();
+        assert_eq!(after_status.client_id.as_deref(), Some("fixture-client"));
+        assert_eq!(
+            after_status.refresh_token.as_deref().map(String::as_str),
+            Some("stale-refresh")
+        );
+        drop(context);
+
+        let Err(err) = bitrefill_sign_in(&state, &wallet).await else {
+            panic!("Bitrefill sign-in succeeded despite 503 on registration");
+        };
+        assert!(
+            err.message.contains("503") || err.message.contains("register"),
+            "expected registration failure after fallback, got: {}",
+            err.message
+        );
+        let context = BitrefillContext::open(&state, &wallet).await.unwrap();
+        let after_signin = context.read_auth().await.unwrap();
+        assert!(after_signin.client_id.is_none());
+        assert!(after_signin.redirect_uri.is_none());
+        assert!(after_signin.refresh_token.is_none());
+    });
+    server.join().unwrap();
+}
