@@ -192,7 +192,17 @@ macro_rules! commands {
                 // On the heap: Tauri's handler builds this future and moves
                 // it into the async runtime on the thread that received the
                 // request, Windows' 1 MiB main thread (#2094).
-                ::std::boxed::Box::pin(command_body($state, $($arg),*)).await
+                let result = ::std::boxed::Box::pin(command_body($state, $($arg),*)).await;
+                // For the log file: which command was refused and its code.
+                // Never the message, which may quote what the user typed.
+                if let Err(e) = &result {
+                    ::tracing::info!(
+                        command = stringify!($name),
+                        code = e.code.as_str(),
+                        "command failed"
+                    );
+                }
+                result
             }
         )*
 

@@ -71,6 +71,9 @@ export interface Ctx {
 export type Handlers = { [K in CommandName]?: (args: CommandArgs[K], ctx: Ctx) => CommandResults[K] };
 
 /** dw-app's `ProjectLinkName::url` table, for the fixture's failed opens. */
+/** The folder `open_logs_directory` names. */
+export const FIXTURE_LOGS_DIR = `${FIXTURE_DATA_DIR}/logs`;
+
 const PROJECT_LINKS = {
   sourceCode: "https://github.com/PastaPastaPasta/dashwallet-desktop",
   issues: "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
@@ -960,6 +963,11 @@ export const HANDLERS: Handlers = {
     world.linksOpened = [...(world.linksOpened ?? []), link];
     if (world.linkOpenFails) throw fail("app.browser_open", "no browser", { kind: "link", url: PROJECT_LINKS[link] });
     return null;
+  },
+  open_logs_directory: (_, { world }) => {
+    if (world.logsFolderFails === "noFolder") throw fail("app.folder_open", "fixture: the logs folder could not be made");
+    world.logsOpened = (world.logsOpened ?? 0) + 1;
+    return { path: FIXTURE_LOGS_DIR, opened: world.logsFolderFails !== "noFileManager" };
   },
   protocol_compatibility: (_, { world }) => world.protocolCompatibility ?? { networkVersion: 15, supportedVersion: 15 },
   open_network: (_, { world }) => {

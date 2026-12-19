@@ -62,7 +62,7 @@ describe("the support report", () => {
         "Language: en",
         "Node user agent: /dash-spv:0.40.0/",
         "Sync: syncing (headers 50%), 8 peers, tip 1000, no progress for 90 s",
-        "Logs: this version keeps no log files.",
+        "Logs: dashpay.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
       ].join("\n"),
     );
   });

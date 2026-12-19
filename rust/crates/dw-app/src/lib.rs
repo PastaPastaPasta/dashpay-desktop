@@ -25,6 +25,7 @@ mod ipc;
 #[cfg(test)]
 mod ipc_tests;
 pub mod launch;
+pub mod logfile;
 #[cfg(test)]
 mod masternodes_tests;
 pub mod phrase_backup;
@@ -243,18 +244,60 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
     Some(now.checked_sub(start)? * 10)
 }
 
-/// Installs the process's logger: `filter` (EnvFilter syntax) to stderr,
-/// every line through [`dw_uri::redact::RedactingWriter`], so no link or
-/// part of one reaches a log (DASHPAY §3.8, DP5-01 D14).
-pub fn install_logging(filter: &str) -> Result<(), String> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
-        // No colour: the redaction reads escape sequences as delimiters,
-        // and plain text leaves it nothing to get wrong (review r1 #1).
-        .with_ansi(false)
-        .with_writer(|| dw_uri::redact::RedactingWriter::new(std::io::stderr()))
+/// What the log file keeps when `DW_LOG` names no filter.
+pub const FILE_LOG_FILTER: &str = "info";
+
+/// Whether [`install_logging`] gave the logger a file sink.
+static LOGS_TO_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Installs the process's logger. Each sink takes its own filter (EnvFilter
+/// syntax): `stderr`, and `file` for the log file, which keeps the events
+/// until [`open_log_file`] names it. Every line goes through
+/// [`dw_uri::redact::RedactingWriter`], so no link or part of one reaches
+/// a log (DASHPAY §3.8, DP5-01 D14).
+pub fn install_logging(stderr: Option<&str>, file: Option<&str>) -> Result<(), String> {
+    use tracing_subscriber::layer::SubscriberExt as _;
+    use tracing_subscriber::util::SubscriberInitExt as _;
+    use tracing_subscriber::{EnvFilter, Layer as _};
+    // No colour: the redaction reads escape sequences as delimiters,
+    // and plain text leaves it nothing to get wrong (review r1 #1).
+    let stderr = stderr.map(|filter| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(|| dw_uri::redact::RedactingWriter::new(std::io::stderr()))
+            .with_filter(EnvFilter::new(filter))
+    });
+    let to_file = file.map(|filter| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(|| dw_uri::redact::RedactingWriter::new(logfile::LogFile))
+            .with_filter(EnvFilter::new(filter))
+    });
+    tracing_subscriber::registry()
+        .with(stderr)
+        .with(to_file)
         .try_init()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    LOGS_TO_FILE.store(file.is_some(), std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+/// Names the log file of the data root `root`, when the logger has a file
+/// sink, and says which build this launch is. A file that cannot be opened
+/// is reported and the app runs on without it.
+pub fn open_log_file(root: &Path) {
+    if !LOGS_TO_FILE.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    match logfile::open(root) {
+        Ok(()) => tracing::info!(
+            version = dw_engine::BUILD_VERSION,
+            os = std::env::consts::OS,
+            arch = std::env::consts::ARCH,
+            "DashPay started"
+        ),
+        Err(e) => eprintln!("dashpay-desktop: no log file: {e}"),
+    }
 }
 
 /// One startup phase, milliseconds from `run`. The same line the cold-start
@@ -339,12 +382,15 @@ fn run_desktop() {
     // A panic message may quote a link: printed redacted (DP5-01 D14).
     dw_uri::redact::redact_panics();
     // `DW_LOG=info,dw_engine=debug` (EnvFilter syntax) logs to stderr, as
-    // dwcli's `DWCLI_LOG` does (BL-162). Off by default, without colour,
-    // and a logger already set is reported, not a panic.
-    if let Ok(filter) = std::env::var("DW_LOG")
-        && let Err(e) = install_logging(&filter)
-    {
-        eprintln!("DW_LOG ignored: {e}");
+    // dwcli's `DWCLI_LOG` does (BL-162), without colour; a logger already
+    // set is reported, not a panic. The log file is kept with or without
+    // it, at `DW_LOG`'s filter when there is one.
+    let filter = std::env::var("DW_LOG").ok();
+    if let Err(e) = install_logging(
+        filter.as_deref(),
+        Some(filter.as_deref().unwrap_or(FILE_LOG_FILTER)),
+    ) {
+        eprintln!("logging is off: {e}");
     }
     // U5 measures cold start from spawn: harnesses add this to the marks.
     #[cfg(target_os = "linux")]
@@ -612,6 +658,8 @@ pub(crate) fn app_builder<R: Runtime>(
                     )
                 })
             })?;
+            // The data root is this launch's alone now (the instance lock).
+            open_log_file(&state.data_root);
             // After the state: it resolves the saved network choice.
             let title = window_title(&state.window_network());
             #[cfg(all(target_os = "linux", not(test)))]
