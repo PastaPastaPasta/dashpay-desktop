@@ -738,21 +738,32 @@
   mask: var(--money-glyph-swap) center / contain no-repeat;
 }
 
-/* Transfer's and Mix's Max in their own rows. */
-[data-layout="compact"] .transfer-amount-row > :is([data-testid="transfer-max"], [data-testid="mix-amount-max"]).dash-button {
+/* Transfer's Mixing step draws its own .transfer-amount-row without .ph-amount-row. */
+[data-layout="compact"] .transfer-amount-row:not(.ph-amount-row) > [data-testid="mix-amount-max"].dash-button {
+  --ph-max-inset: max(0px, calc((var(--compact-tap) - max(30px, 1.85em)) / 2));
+  --ph-max-shift: min(2px, var(--ph-max-inset));
   grid-row: 1;
   grid-column: 3;
   justify-self: end;
+  min-width: var(--compact-tap);
   min-height: var(--compact-tap);
-  padding-inline: var(--dw-space-s);
+  padding-block: 0;
+  padding-inline: var(--dw-space-sm);
+  border-inline: 0;
+  border-top: calc(var(--ph-max-inset) + var(--ph-max-shift)) solid transparent;
+  border-bottom: calc(var(--ph-max-inset) - var(--ph-max-shift)) solid transparent;
   border-radius: var(--dw-radius-capsule);
-  background: transparent;
-  color: var(--dw-role-text-link);
-  font-size: var(--dw-type-subhead-size);
+  background-color: var(--ph-tint-button);
+  background-clip: padding-box;
+  box-shadow: none;
+  color: var(--ph-tint-button-text);
+  font-size: var(--dw-type-footnote-size);
   font-weight: var(--dw-type-headline-weight);
+  line-height: 1;
 }
 
-[data-layout="compact"] .transfer-amount-row > :is([data-testid="transfer-max"], [data-testid="mix-amount-max"]).dash-button:disabled {
+[data-layout="compact"] .transfer-amount-row:not(.ph-amount-row) > [data-testid="mix-amount-max"].dash-button:disabled {
+  background-color: transparent;
   color: var(--dw-role-text-tertiary);
 }
 
@@ -2294,6 +2305,9 @@
    cut: a longer one grows the sheet, and is brought up above the pinned action row as it lands. */
 [data-layout="compact"] .topup-form .transfer-fee.ph-slot {
   --ph-slot-lines: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   margin: 0;
 }
 
