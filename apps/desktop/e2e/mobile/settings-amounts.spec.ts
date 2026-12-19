@@ -40,14 +40,19 @@ test("a unit and decimal places chosen in a window's General are the phone's Amo
   await expect(page.getByTestId("settings-decimals-4")).toHaveAttribute("aria-pressed", "true");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
   await fromMore(page, "settings-advanced");
   await expect(page.getByTestId("settings-unit-row")).toContainText("mDASH");
   await expect(page.getByTestId("settings-decimals-row")).toContainText("4");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId("settings-unit-duffs").tap();
   await expect(page.getByTestId("settings-unit-row")).toContainText("duffs");
-  await page.evaluate(() => window.__dwFixture!.relaunch());
-  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.evaluate(() => {
+    (window as unknown as { before?: true }).before = true;
+    window.__dwFixture!.relaunch();
+  });
+  await page.waitForFunction(() => !(window as unknown as { before?: true }).before && !!document.querySelector('[data-testid="compact-topbar"]'));
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
   await fromMore(page, "settings-advanced");
   await expect(page.getByTestId("settings-unit-row")).toContainText("duffs");
 });
