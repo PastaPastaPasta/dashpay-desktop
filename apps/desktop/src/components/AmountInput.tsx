@@ -28,13 +28,13 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
   unit?: ReactNode;
 };
 
-/** How large a phone draws an amount of `chars` characters: a step past six (B-23) and a second past ten,
+/** How large a phone draws an amount of `chars` characters: a step past six (B-23) and a second past twelve,
  * on the same box and baseline (compact-amount.css), so the longest amount (8 digits each side of the
  * point) stays whole on a 360-wide phone. An amount of six or fewer that does not fit its track at the
  * large size takes the first step too (AmountInput measures it). Past the track the digits scroll in
  * their own clip: the end in view while the field has focus, the start once it has not. */
 export const AMOUNT_STEP_AT = 6;
-export const AMOUNT_SECOND_STEP_AT = 10;
+export const AMOUNT_SECOND_STEP_AT = 12;
 const STEPS = ["l", "s", "xs"] as const;
 type AmountSize = (typeof STEPS)[number];
 
@@ -75,6 +75,14 @@ export function stepDown(size: AmountSize, field: Widths, sizer: Widths): "s" | 
 
 type Widths = { scrollWidth: number; clientWidth: number };
 const runsPast = (field: Widths, sizer: Widths) => field.scrollWidth > field.clientWidth || sizer.scrollWidth > sizer.clientWidth + 0.5;
+
+export function digitWidths(field: Widths, sizer: Widths, available: number): [Widths, Widths] {
+  const cap = Math.max(0, Math.floor(available));
+  return [
+    { scrollWidth: field.scrollWidth, clientWidth: Math.max(field.clientWidth, cap) },
+    { scrollWidth: sizer.scrollWidth, clientWidth: Math.max(sizer.clientWidth, cap) },
+  ];
+}
 
 /** Past the smallest size: the digits' type scaled to their room (to a quarter px, never above `px`), down to
  * the floor; after `passes` scalings it goes to the floor at once; `null` when the text fits, or the type is
@@ -217,15 +225,32 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
   useLayoutEffect(() => {
     const el = own.current;
     const sizer = el?.parentElement;
-    if (!keypad || !el || !sizer || room === 0) return;
-    // Set inside a layout effect: React draws the next size before the browser paints this one; past the
-    // smallest size, the digits' type scales to their room (the unit keeps its size).
-    const next = stepDown(size, el, sizer);
+    const display = sizer?.parentElement;
+    if (!keypad || !el || !sizer || !display || room === 0) return;
+    const unitEl = display.querySelector<HTMLElement>(".amount-unit");
+    const displayStyle = getComputedStyle(display);
+    const unitSpace = unitEl
+      ? unitEl.getBoundingClientRect().width + (parseFloat(getComputedStyle(unitEl).marginInlineStart) || 0) + (parseFloat(displayStyle.columnGap) || 0)
+      : 0;
+    let box = display.parentElement;
+    while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
+    const boxStyle = box ? getComputedStyle(box) : null;
+    const innerRoom = room - (boxStyle ? (parseFloat(boxStyle.paddingLeft) || 0) + (parseFloat(boxStyle.paddingRight) || 0) : 0);
+    const boxGap = boxStyle ? parseFloat(boxStyle.columnGap) || 0 : 0;
+    const siblingSpace = box
+      ? [...box.children].reduce((sum, child) => {
+          if (child === display) return sum;
+          const cs = getComputedStyle(child);
+          if (cs.display === "none" || cs.position === "absolute" || cs.position === "fixed") return sum;
+          return sum + child.getBoundingClientRect().width + boxGap;
+        }, 0)
+      : 0;
+    const [fieldW, sizerW] = digitWidths(el, sizer, innerRoom - siblingSpace - unitSpace);
+    const next = stepDown(size, fieldW, sizerW);
     const held = holds(fit, sized, unitName, room) ? fit : null;
-    const scaled = next === null && size === "xs" && scalable(sized) ? scaleDown(parseFloat(getComputedStyle(sizer).fontSize), el, sizer, held?.passes ?? 0) : null;
+    const scaled = next === null && size === "xs" && scalable(sized) ? scaleDown(parseFloat(getComputedStyle(sizer).fontSize), fieldW, sizerW, held?.passes ?? 0) : null;
     if (next === null && scaled === null) return;
-    // A new fit records the box it was taken in and how far the text ran past it.
-    const taken = { room, over: Math.max(0.5, overflowOf(el, sizer)) };
+    const taken = { room, over: Math.max(0.5, overflowOf(fieldW, sizerW)) };
     if (next) setFit({ text: sized, unit: unitName, size: next, ...taken });
     else setFit({ text: sized, unit: unitName, size: "xs", px: scaled!, passes: (held?.passes ?? 0) + 1, ...taken });
   }, [keypad, sized, size, px, unitName, room, fonts]);

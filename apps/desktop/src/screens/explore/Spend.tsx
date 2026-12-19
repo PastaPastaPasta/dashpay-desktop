@@ -16,7 +16,7 @@ import { useTopBarCuts } from "../../components/topBarCuts";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
-import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
+import { DEFAULT_SPEND_FILTERS, defaultSpendScope, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
 import { useCachedLogos, useGiftCardNames, useMerchant, useMerchants, useTerritories } from "../../explore/queries";
 import { armLocateOnReturn, autoLocateExploreSpot, consumeLocateOnReturn, locateExploreSpot, shouldAutoLocateExplore } from "../../explore/spot";
 import { useT } from "../../i18n";
@@ -71,7 +71,7 @@ export function SpendTab({
   const locateFailure = useExploreLocateFailure();
   const shellCovered = useShellCovered();
   const gateClosed = useWalletGateClosed();
-  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : (lastScope ?? (compact ? "nearby" : "all"))));
+  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : (lastScope ?? defaultSpendScope(device.info.mobile))));
   const [filters, setFiltersState] = useState<SpendFilters>(() => (everything ? (lastFilters = { ...lastFilters, payment: "any", territory: null }) : lastFilters));
   const [text, setText] = useState("");
   const query = useDeferredValue(text);
