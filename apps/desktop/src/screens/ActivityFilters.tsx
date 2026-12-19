@@ -125,6 +125,7 @@ export function FilterSheet({
   onTax,
   minAmount,
   moreOn,
+  moreOpen,
   count,
   canClear,
   onClear,
@@ -142,9 +143,12 @@ export function FilterSheet({
   onTax: (id: string) => void;
   /** The minimum-amount field with its error line, as the page builds it. */
   minAmount: ReactNode;
-  /** How many of the tax category and the minimum are set: the sheet opens with them shown under
-   * "More filters" when any is, and the row counts them while it is closed. */
+  /** How many of the tax category and the minimum filter the list, as their chips count them: the
+   * row counts them while it is closed. */
   moreOn: number;
+  /** Whether the sheet opens with them shown under "More filters": a tax category, or any text in
+   * the minimum (one that filters nothing shows its error there). */
+  moreOpen: boolean;
   /** The matches so far, `null` while they are counted. */
   count: number | null;
   canClear: boolean;
@@ -159,7 +163,7 @@ export function FilterSheet({
       <div className="filter-sheet">
         <ChoiceList label={t("activity.list.type")} choices={types} current={type} onPick={onType} testId="tx-filter-type" />
         <ChoiceList label={t("activity.list.date")} choices={dates} current={date} onPick={onDate} testId="tx-filter-date" />
-        <MoreFilters on={moreOn}>
+        <MoreFilters on={moreOn} startOpen={moreOpen}>
           <ChoiceList label={t("activity.list.taxCategory")} choices={taxes} current={tax} onPick={onTax} testId="tx-filter-tax" />
           <div className="filter-sheet-group">
             <span className="filter-sheet-legend">{t("activity.list.minAmount")}</span>
@@ -189,9 +193,9 @@ const moreStep = (s: MoreState, step: "toggle" | "closed"): MoreState => (step =
  * the sheet is already at its tallest its body scrolls in the same frame so the row does not move.
  * Closed, the groups are `hidden`: out of the tab order and the accessibility tree, and the row
  * counts what is set behind it. Opened, focus moves to the tax category's choice. */
-function MoreFilters({ on, children }: { on: number; children: ReactNode }) {
+function MoreFilters({ on, startOpen, children }: { on: number; startOpen: boolean; children: ReactNode }) {
   const t = useT();
-  const [{ open, closing }, step] = useReducer(moreStep, { open: on > 0, closing: false });
+  const [{ open, closing }, step] = useReducer(moreStep, { open: startOpen, closing: false });
   const groups = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLButtonElement>(null);
   const shownBefore = useRef(open);

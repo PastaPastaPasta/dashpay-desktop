@@ -249,6 +249,26 @@ test("the minimum alone opens the sheet with More filters open; with both set, r
   await expect(count(page)).toHaveCount(0);
 });
 
+for (const entry of ["0", "abc"])
+  test(`a minimum of "${entry}" filters nothing: no chip, no count on Filters or on the closed row; the sheet still opens with it shown`, async ({ page }) => {
+    await openPhone(page);
+    await openActivity(page);
+    await openSheet(page);
+    await more(page).tap();
+    await page.getByTestId("tx-filter-min").fill(entry);
+    await more(page).tap();
+    await settled(page);
+    await page.waitForTimeout(600);
+    await expect(count(page)).toHaveCount(0);
+    await expect(more(page)).toHaveAccessibleName("More filters");
+    await closeSheet(page);
+    await expect(page.getByTestId("tx-active-min")).toHaveCount(0);
+    await expect(page.getByTestId("tx-filter-open")).toHaveAccessibleName("Filters");
+    await openSheet(page);
+    await expect(more(page)).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("tx-filter-min")).toHaveValue(entry);
+  });
+
 test("a tax category set in the window's bar opens More filters when the window narrows to a phone", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(fixtureUrl("funded", "light"));
@@ -438,6 +458,6 @@ for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans"
     await page.getByTestId("tx-filter-tax-income").check();
     await page.getByTestId("tx-filter-min").fill("1");
     await more(page).tap();
-    await expect(count(page)).toBeVisible();
+    await expect(count(page)).toHaveText("· 2");
     expect(await fit()).toEqual({ lines: 1, inside: true });
   });
