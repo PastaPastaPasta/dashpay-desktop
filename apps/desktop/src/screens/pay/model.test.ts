@@ -10,6 +10,7 @@ import {
   coinSource,
   confirmActions,
   contactConfirmActions,
+  fundedPromise,
   contactDataText,
   contactsUpdatingNotice,
   estimateRefusal,
@@ -451,6 +452,49 @@ describe("the payment policy (E0-13 D11, U-03 D3)", () => {
     expect(authRefusal(err("app.device_unlock_cancelled"))).toMatchObject({ text: "Cancelled. Nothing changed." });
     expect(authRefusal(err("app.device_unlock_key_lost")).kind).toBe("other");
     expect(authRefusal(err("app.device_unlock_not_protected")).kind).toBe("other");
+  });
+});
+
+describe("a payment another balance funded first", () => {
+  // The review: 50,000,000 with a fee of 226, the move's 275,191 and the 2,000 moved for the fee.
+  const shown = confirmedOf(recipient, { ...estimate, fee: 226 + 275_191 + 2_000, change: null, sizeBytes: 0 }, { kind: "auto" });
+  const fresh = { ...estimate, fee: 374, sizeBytes: 374, inputCount: 2, change: 1_852 };
+
+  it("is signed against the Dash wallet's own estimate of the reviewed payment", () => {
+    const kept = fundedPromise(shown, fresh, 275_191)!;
+    expect(kept.estimate).toEqual(fresh);
+    expect(kept.total).toBe(50_000_374);
+    expect([kept.recipient, kept.changeAddress, kept.more]).toEqual([shown.recipient, shown.changeAddress, shown.more]);
+    const input = summary().inputs[0];
+    const signed = summary({
+      fee: 374,
+      sizeBytes: 374,
+      inputs: [input, { ...input, outpoint: { ...input.outpoint, vout: 1 } }],
+      outputs: [summary().outputs[0], { ...summary().outputs[1], amount: 1_852 }],
+      totalDebit: 50_000_374,
+    });
+    expect(keepsPromise(kept, signed)).toBe(true);
+    // The review's own figures are no longer the promise: its fee held the move's cost.
+    expect(keepsPromise(shown, signed)).toBe(false);
+    expect(keepsPromise(kept, { ...signed, spendsFullyMixed: true })).toBe(false);
+  });
+
+  it("is not the reviewed payment with another amount, or a fee above the review's less the move's cost", () => {
+    expect(fundedPromise(shown, { ...fresh, totalSent: 50_000_001 }, 275_191)).toBeNull();
+    expect(fundedPromise(shown, { ...fresh, fee: 2_226 }, 275_191)).not.toBeNull();
+    // The move's cost is Shielded's to pay: the payment's fee may not take its place.
+    expect(fundedPromise(shown, { ...fresh, fee: 2_227 }, 275_191)).toBeNull();
+    expect(fundedPromise(shown, { ...fresh, fee: 277_417 }, 275_191)).toBeNull();
+  });
+
+  it("spends no fully mixed coin and waits for no incoming payment the review did not name", () => {
+    expect(fundedPromise(shown, { ...fresh, spendsFullyMixed: true }, 275_191)).toBeNull();
+    expect(fundedPromise(shown, { ...fresh, waitsForIncoming: true }, 275_191)).toBeNull();
+    const said = confirmedOf(recipient, { ...shown.estimate, spendsFullyMixed: true }, { kind: "auto" });
+    // The review's word stays the promise: a signed plan is judged against it, whatever the fresh estimate said.
+    expect(fundedPromise(said, fresh, 275_191)!.estimate.spendsFullyMixed).toBe(true);
+    expect(fundedPromise(said, { ...fresh, spendsFullyMixed: true }, 275_191)!.estimate.spendsFullyMixed).toBe(true);
+    expect(fundedPromise(shown, fresh, 275_191)!.estimate.spendsFullyMixed).toBe(false);
   });
 });
 

@@ -605,6 +605,13 @@ export function Sheet({
       const back = (frames = RETURN_FOCUS_FRAMES) => {
         const to = target();
         if (!to?.isConnected) return;
+        // An opener in a row that is leaving its list (components/leavingRows.tsx) is gone: the sheet that
+        // holds the row takes focus, as it takes focus that falls from it.
+        const leaving = to.closest("[data-collapsing]");
+        if (leaving) {
+          if (focusIsLost()) leaving.closest<HTMLElement>('[aria-modal="true"]')?.focus({ preventScroll: true });
+          return;
+        }
         if (!to.closest("[inert]")) placePageFocus(to);
         // A part of the page that goes inert for a moment as the sheet leaves drops focus without a
         // word: look again next frame while it is still lost.
