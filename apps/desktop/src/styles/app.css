@@ -1579,6 +1579,28 @@ select.verbatim,
   transform: none;
 }
 
+/* The own profile's row: a chevron after what trails it says the row leads to My profile. */
+.contacts-me .contact-row {
+  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) auto auto;
+}
+
+.contacts-me .contacts-me-action {
+  color: var(--dw-role-text-link);
+}
+
+.contacts-me-chevron {
+  flex: none;
+  color: var(--dw-role-text-tertiary);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[dir="rtl"] .contacts-me-chevron {
+  transform: scaleX(-1);
+}
+
 .contact-row[aria-current="true"] {
   background: var(--dw-role-accent-tint);
 }

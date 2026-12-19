@@ -32,6 +32,7 @@ test("the DashPay tab: the avatar, the title and +, then search; no profile card
   await page.getByTestId("contacts-groups").waitFor();
   await expect(page.getByTestId("compact-bell")).toHaveCount(0);
   await expect(page.getByTestId("contacts-own-profile")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-me")).toHaveCount(0);
   await expect(page.getByTestId("contacts-add")).toBeVisible();
   await page.getByTestId("compact-profile").tap();
   await expect(page.getByTestId("page-profile")).toBeVisible();
@@ -43,6 +44,7 @@ test("two wallets: the bar shows the wallet switcher, and My Profile is still on
   await page.getByTestId("contacts-groups").waitFor();
   await expect(page.getByTestId("compact-profile")).toHaveCount(0);
   await expect(page.getByTestId("contacts-own-profile")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-me")).toHaveCount(0);
   await tab(page, "more");
   await page.getByTestId("more-profile").tap();
   await expect(page.getByTestId("page-profile")).toBeVisible();
