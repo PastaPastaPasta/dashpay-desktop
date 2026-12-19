@@ -221,24 +221,38 @@ for (const s of SURFACES)
     await removeAndWatch(page, s);
   });
 
-/** Every frame from now (read in a task after each rAF) for `n` frames: the top of each of `sels` (null when absent). */
-function watchPlaces(page: Page, sels: string[], n = 60) {
-  return page.evaluate(
-    ({ sels, n }) => {
-      const w = window as unknown as { __places: (number | null)[][] };
-      w.__places = [];
-      const read = () => {
-        w.__places.push(sels.map((sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? null));
-        if (w.__places.length < n) requestAnimationFrame(() => setTimeout(read, 0));
-      };
+/** Every frame from now (read in a task after each rAF), until `places` stops it: the top of each of `sels` (null
+ * when absent). */
+function watchPlaces(page: Page, sels: string[]) {
+  return page.evaluate((sels) => {
+    const w = window as unknown as { __places: (number | null)[][]; __placesStop: boolean };
+    w.__places = [];
+    w.__placesStop = false;
+    const read = () => {
+      if (w.__placesStop) return;
+      w.__places.push(sels.map((sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? null));
       requestAnimationFrame(() => setTimeout(read, 0));
-    },
-    { sels, n },
-  );
+    };
+    requestAnimationFrame(() => setTimeout(read, 0));
+  }, sels);
 }
-const places = async (page: Page, n = 60) => {
-  await page.waitForFunction((n) => (window as unknown as { __places: unknown[] }).__places.length >= n, n, { timeout: 20_000 });
-  return page.evaluate(() => (window as unknown as { __places: (number | null)[][] }).__places);
+/** The frames, once the first of the watched elements has been drawn for `after` frames (however long the flow
+ * before it took). */
+const places = async (page: Page, after = 30) => {
+  await page.waitForFunction(
+    (after) => {
+      const f = (window as unknown as { __places: (number | null)[][] }).__places;
+      const first = f.findIndex((x) => x[0] !== null);
+      return first >= 0 && f.length >= first + after;
+    },
+    after,
+    { timeout: 20_000 },
+  );
+  return page.evaluate(() => {
+    const w = window as unknown as { __places: (number | null)[][]; __placesStop: boolean };
+    w.__placesStop = true;
+    return w.__places;
+  });
 };
 
 // The last row of each list: it collapses like any other row, or, where the list's own empty state takes its place
