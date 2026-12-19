@@ -48,7 +48,7 @@ fi
 [[ -n "${DW_WORKERS:-}" ]] && shots+=(-e "DW_WORKERS=$DW_WORKERS")
 
 docker run --rm --init --ipc=host --ulimit core=0 --user "$(id -u):$(id -g)" \
-  -e CI=1 -e HOME=/cache/home -e npm_config_cache=/cache/npm -e DW_VISUAL="${DW_VISUAL:-}" -e DW_README_SHOTS="${DW_README_SHOTS:-}" "${shots[@]}" \
+  -e CI=1 -e HOME=/cache/home -e npm_config_cache=/cache/npm -e DW_VISUAL="${DW_VISUAL:-}" -e DW_README_SHOTS="${DW_README_SHOTS:-}" -e DW_PIN_SHAKE_SHOTS="${DW_PIN_SHAKE_SHOTS:-}" "${shots[@]}" \
   -v "$repo:$repo" -v "$cache/node_modules:$app/node_modules" -v "$cache:/cache" -w "$app" "$image" \
   bash -euo pipefail -c '
     npm install --global --prefix /cache/npm-global "pnpm@$0" >/dev/null
