@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fixtureUrl } from "./helpers";
 
 // Spend & buy across a change of layout (a tablet turned past the phone layout's width), and an ATM's
@@ -33,6 +33,57 @@ test("a gift card purchase open in Stores stays open as the layout changes to a 
     await expect(pane).toHaveAttribute("aria-label", "Hudson Market");
   }
 });
+
+for (const size of [{ width: 1000, height: 620 }, { width: 920, height: 600 }])
+  test(`in a ${size.width} × ${size.height} window a gift card purchase beside the list scrolls on its own, to its end`, async ({ page }) => {
+    await open(page);
+    await page.setViewportSize(size);
+    await page.getByTestId("sidebar-explore").click();
+    await page.getByTestId("explore-scope-all").click();
+    const scroller = page.getByTestId("page-explore");
+    // What a pane beside the list may take: the page's visible height, less its gap above and below.
+    const room = (pane: Locator) =>
+      pane.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { cap: parseFloat(style.maxHeight), fits: el.closest("main")!.clientHeight - 2 * parseFloat(style.top) };
+      });
+    const detail = await room(page.getByTestId("explore-detail-pane"));
+    expect(detail.cap, "the merchant's detail is no taller than the page shows").toBeLessThanOrEqual(detail.fits);
+    await page.locator('[data-testid="explore-merchant-row"][data-gift-key="hudson market"]').click();
+    const buy = page.getByTestId("explore-detail-pane").getByTestId("explore-buy-gift-card");
+    const pane = page.getByTestId("gift-purchase-pane");
+    await expect(pane.or(buy)).toBeVisible();
+    if (!(await pane.isVisible())) await buy.click();
+    await expect(page.getByTestId("gift-quote-submit")).toBeVisible();
+    // The list scrolled a little, most of it still below: the pane has stopped under the page's top.
+    const LIST_AT = 200;
+    await scroller.evaluate((el, top) => el.scrollTo(0, top), LIST_AT);
+    const boxes = () =>
+      pane.evaluate((el) => {
+        const page = el.closest("main")!;
+        const [p, m] = [el.getBoundingClientRect(), page.getBoundingClientRect()];
+        return { above: p.top - m.top, below: m.bottom - p.bottom, hidden: el.scrollHeight - el.clientHeight, scrolled: el.scrollTop, list: page.scrollTop };
+      });
+    const before = await boxes();
+    expect(before.above, "the whole pane is in the page's view: its top").toBeGreaterThanOrEqual(0);
+    expect(before.below, "the whole pane is in the page's view: its end").toBeGreaterThanOrEqual(0);
+    expect(before.hidden, "the purchase is taller than the pane").toBeGreaterThan(100);
+    expect(before.list).toBe(LIST_AT);
+    // The wheel over the pane moves the purchase, not the list.
+    await pane.hover();
+    await page.mouse.wheel(0, 100);
+    await expect.poll(async () => (await boxes()).scrolled).toBe(100);
+    expect((await boxes()).list).toBe(LIST_AT);
+    // The purchase's last line is reached with the list where it was.
+    const last = await pane.evaluate((el) => {
+      el.scrollTo(0, el.scrollHeight);
+      const end = el.lastElementChild!.getBoundingClientRect().bottom;
+      return { inPane: el.getBoundingClientRect().bottom - end, inPage: el.closest("main")!.getBoundingClientRect().bottom - end };
+    });
+    expect(last.inPane, "the last line is inside the pane").toBeGreaterThanOrEqual(0);
+    expect(last.inPage, "the last line is above the status bar").toBeGreaterThanOrEqual(0);
+    expect((await boxes()).list).toBe(LIST_AT);
+  });
 
 test("an ATM's detail shows every line of its address, a kiosk on the second", async ({ page }) => {
   await open(page);

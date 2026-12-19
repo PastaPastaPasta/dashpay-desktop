@@ -237,7 +237,7 @@ select.verbatim,
 }
 
 :where(:root:not([data-layout="compact"])) .toolbar {
-  height: 56px;
+  height: var(--shell-toolbar-height);
   padding: 0 var(--dw-space-xl);
   border-bottom: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card);
@@ -582,6 +582,9 @@ select.verbatim,
   --shell-sidebar-width: var(--dw-layout-sidebar-ideal-width);
   --shell-rail-width: 64px;
   --shell-content-left: 0px;
+  --shell-toolbar-height: 56px;
+  /* The window layout's page: what the toolbar and the status bar leave of the window's height. */
+  --shell-page-height: calc(100vh - var(--shell-toolbar-height) - var(--dw-layout-status-bar-height));
 }
 
 :root:has(.sidebar.is-collapsed) {
@@ -1577,6 +1580,28 @@ select.verbatim,
 
 .contacts-disclosure[aria-expanded="true"]::before {
   transform: none;
+}
+
+/* The own profile's row: a chevron after what trails it says the row leads to My profile. */
+.contacts-me .contact-row {
+  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) auto auto;
+}
+
+.contacts-me .contacts-me-action {
+  color: var(--dw-role-text-link);
+}
+
+.contacts-me-chevron {
+  flex: none;
+  color: var(--dw-role-text-tertiary);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[dir="rtl"] .contacts-me-chevron {
+  transform: scaleX(-1);
 }
 
 .contact-row[aria-current="true"] {
@@ -6743,8 +6768,16 @@ select.verbatim,
   width: 100%;
 }
 
-.identity-names li {
+.identity-names {
   display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
+.identity-names li,
+.identity-name-actions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--dw-space-s);
 }
@@ -9796,6 +9829,7 @@ details[open]:not(.row-menu) > summary::before,
 .profile-names-heading,
 .profile-username-actions,
 .profile-names li,
+.profile-name-actions,
 .profile-id {
   display: flex;
   align-items: center;
@@ -9816,6 +9850,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .profile-names li {
   min-height: 2.75rem;
+  padding-block: var(--dw-space-xxs);
   justify-content: space-between;
   overflow-wrap: anywhere;
 }

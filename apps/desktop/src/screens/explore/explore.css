@@ -537,11 +537,21 @@ button.explore-row:hover {
 .explore-detail-pane {
   position: sticky;
   top: var(--dw-space-l);
-  max-height: calc(100vh - 2 * var(--dw-space-xxxl));
   padding: var(--dw-space-xl);
-  overflow-y: auto;
   border-radius: var(--dw-radius-card);
+}
+
+/* A pane beside the list is never taller than the page shows: it scrolls on its own, so its end is
+   reached without scrolling through the list. */
+.explore-detail-pane,
+.explore-split > .gift-detail-pane {
+  max-height: calc(var(--shell-page-height) - 2 * var(--dw-space-l));
+  overflow-y: auto;
   scrollbar-gutter: stable;
+}
+
+.explore-split > .gift-detail-pane > * {
+  flex-shrink: 0;
 }
 
 .explore-detail-empty {
