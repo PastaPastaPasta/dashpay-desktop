@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "./base";
 import { openPhone, settle, tab, tapPin } from "./phone";
 
-// Hiding a phone's balances changes figures only: the card lists the rows it lists with them shown and
-// keeps every caption and line with its figures masked, so no row, caption or line comes or goes and
-// nothing moves up or down in any frame. Where the strip is folded into one row (a screen 720 px tall
+// Hiding a phone's balances changes figures only: the card lists the rows it lists with them shown;
+// captions keep their place with figures masked; the price line and the rows' fiat lines are emptied
+// but keep their room, as on main. So no row, caption or line comes or goes and nothing moves up or
+// down in any frame. Where the strip is folded into one row (a screen 720 px tall
 // or less) its cells still follow their figures' widths: what comes after a figure moves sideways once
 // a toggle, up to about 9.5 px measured (dividers, icons and cell edges), under the ceiling below. Main
 // moves the same where its hidden cells already equal the shown ones. Each figure leaving fades
@@ -18,11 +19,13 @@ const FIGURES = ".hero-amount, .hero-sub, .breakdown-amounts, .breakdown-subtitl
 type Frame = { t: number; rows: string; boxes: number[]; strip: number[]; leaving: number; digits: boolean };
 
 /** How far a folded strip's cells may move sideways in a toggle: its cells are as wide as their figures.
- * Measured at 360 × 640 and 375 × 667 (dividers, icons and cell edges): 1.3-2.8 px with every balance
- * read; with Platform unavailable at text ×1.3, 9.48 px (iPhone WebKit) and 8.67 px (Chromium) beside
- * a held Shielded read, and with fiat rows 5.0-5.9 px at the cell edges this test reads (up to 8.41 px
- * on iPhone WebKit measured in that state). Main moves the same in those states, where its hidden
- * cells already equal the shown ones. */
+ * Measured at 360 × 640 and 375 × 667. The cells' left edges, which this test reads: 1.3-2.8 px with
+ * every balance read at text ×1; with Platform unavailable at text ×1.3, 9.48 px (iPhone WebKit) and
+ * 8.67 px (Chromium) beside a held Shielded read, 5.0-5.9 px with fiat rows. Inside the cells, with
+ * fiat rows and every balance read: the Shielded icon 3.5 px (Chromium) and 5.5 px (iPhone WebKit) at
+ * text ×1, 6.5 px at ×1.3; cell widths 5.3-7.3 px; with Platform unavailable at ×1.3 the Shielded
+ * cell's width 8.41 px (iPhone WebKit). Main moves the same in those states, where its hidden cells
+ * already equal the shown ones. */
 const FOLDED_SIDEWAYS = 12;
 
 /** One record per painted frame (read in a task after it), from now until `stopFrames`: the card's
@@ -300,7 +303,7 @@ test("Home drawn again hidden (a tab away and back, a lock and unlock, another w
   await expect(eye(page)).toHaveAttribute("aria-pressed", "true");
 });
 
-test("the names follow in the microtask after the press; reduced motion swaps at once; two presses in one task end shown", async ({ page }) => {
+test("the names follow in the microtask after the press; reduced motion swaps at once; two presses in one task end shown, on the eye and on More's row", async ({ page }) => {
   await openPhone(page, "shielded-syncing-pending");
   await ready(page);
   const figures = await shownFigures(page);
@@ -334,6 +337,19 @@ test("the names follow in the microtask after the press; reduced motion swaps at
   await expect(page.locator('[data-testid="hide-leaving"]')).toHaveCount(0);
   await expect(page.getByTestId("hero-amount")).toContainText(figures[0]);
   await expect(page.locator(".hero-amount .hide-layer")).toHaveCount(1);
+  // More's row (found by search: "balances" names it hidden or shown) toggles from the setting as it is
+  // when pressed, as the eye does.
+  await tab(page, "more");
+  await page.getByTestId("more-search").fill("balances");
+  await page.getByTestId("more-results").getByTestId("more-discreet").waitFor();
+  await page.evaluate(() => {
+    const row = document.querySelector<HTMLButtonElement>('[data-testid="more-discreet"]')!;
+    row.click();
+    row.click();
+  });
+  await tab(page, "home");
+  await expect(eye(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("hero-amount")).toContainText(figures[0]);
 });
 
 test("the leaving figures go as their own fade ends, not at the fallback 300 ms later", async ({ page }, info) => {
@@ -378,3 +394,202 @@ async function stopAfter(page: Page, act: () => Promise<void>) {
   await act();
   return stopFrames(page);
 }
+
+/** Hides the balances, holds each leaving figure's fade mid-way, then cancels it by `how`. Every painted
+ * frame is read just before paint (a ResizeObserver on a marker resized in each frame): from the moment
+ * the cancel takes effect, the opacity of each leaving copy on screen; and how long each copy stays
+ * after its cancel. Null: the fallback removed the copies before the cancel reached them. */
+async function cancelMidFade(page: Page, how: "script" | "reduced motion" | "a hidden ancestor") {
+  type Result = { from: number | null; seen: number[]; cancels: { at: number; gone?: number }[] };
+  await page.evaluate(() => {
+    const w = window as unknown as { __r: Result; __run: boolean };
+    type Result = { from: number | null; seen: number[]; cancels: { at: number; gone?: number }[] };
+    w.__r = { from: null, seen: [], cancels: [] };
+    w.__run = true;
+    const marker = document.createElement("div");
+    marker.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;opacity:0";
+    document.body.appendChild(marker);
+    new ResizeObserver(() => {
+      if (!w.__run || w.__r.from === null) return;
+      for (const layer of document.querySelectorAll<HTMLElement>('[data-testid="hide-leaving"]'))
+        if (layer.getClientRects().length) w.__r.seen.push(Number(getComputedStyle(layer).opacity));
+    }).observe(marker);
+    let flip = false;
+    const tick = () => {
+      flip = !flip;
+      marker.style.width = flip ? "2px" : "1px";
+      if (w.__run) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    const times = new Map<Element, { at: number; gone?: number }>();
+    new MutationObserver((records) => {
+      for (const layer of document.querySelectorAll<HTMLElement>('[data-testid="hide-leaving"]')) {
+        if (layer.dataset.watched) continue;
+        layer.dataset.watched = "1";
+        layer.addEventListener("animationcancel", (e) => {
+          if (e.target !== layer || times.has(layer)) return;
+          // A cancel that reaches a copy already gone (a starved frame let the fallback come first).
+          const record: { at: number; gone?: number } = { at: performance.now(), ...(layer.isConnected ? {} : { gone: 0 }) };
+          times.set(layer, record);
+          w.__r.cancels.push(record);
+        });
+      }
+      // A copy may go with its parent: gone is when it is no longer in the page.
+      if (records.some((r) => r.removedNodes.length))
+        for (const [layer, record] of times) if (record.gone === undefined && !layer.isConnected) record.gone = performance.now() - record.at;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (e) => {
+      if (e.matches && w.__r.from === null) w.__r.from = performance.now();
+    });
+  });
+  await page.evaluate(async (how) => {
+    const w = window as unknown as { __r: Result };
+    document.querySelector<HTMLButtonElement>('[data-testid="compact-discreet"]')!.click();
+    // Held once running: a fade cancelled before it starts sends no cancel (Chromium), and that copy is
+    // already invisible by its own opacity.
+    const fades = () => document.getAnimations().filter((a) => (a as CSSAnimation).animationName === "hide-layer-out");
+    for (let i = 0; i < 6; i++) {
+      await new Promise((done) => requestAnimationFrame(done));
+      if (fades().length && fades().every((a) => Number(a.currentTime) > 0)) break;
+    }
+    const leaving = [...document.querySelectorAll<HTMLElement>('[data-testid="hide-leaving"]')];
+    for (const a of fades()) a.pause();
+    if (how === "script") {
+      for (const layer of leaving) layer.style.animation = "none";
+      w.__r.from = performance.now();
+    }
+    if (how === "a hidden ancestor") {
+      const card = document.querySelector<HTMLElement>('[data-testid="hero"]')!;
+      card.style.display = "none";
+      await new Promise((done) => requestAnimationFrame(done));
+      await new Promise((done) => requestAnimationFrame(done));
+      card.style.display = "";
+      w.__r.from = performance.now();
+    }
+  }, how);
+  if (how === "reduced motion") await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForTimeout(500);
+  const result = await page.evaluate(() => {
+    const w = window as unknown as { __r: Result; __run: boolean };
+    w.__run = false;
+    return w.__r;
+  });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  return result.cancels.length ? result : null;
+}
+
+for (const how of ["script", "reduced motion", "a hidden ancestor"] as const)
+  test(`a leaving figure whose fade is cancelled mid-way (${how}) shows nothing in any frame after and goes at once, not at the fallback`, async ({ page }) => {
+    await openPhone(page, "shielded-syncing-pending");
+    await ready(page);
+    const figures = await shownFigures(page);
+    let result = null;
+    for (let attempt = 0; attempt < 5 && !result; attempt++) {
+      if (attempt > 0) {
+        await eye(page).tap();
+        await expect(page.locator('[data-testid="hide-leaving"]')).toHaveCount(0);
+      }
+      result = await cancelMidFade(page, how);
+    }
+    const say = JSON.stringify(result);
+    expect(result, "a cancel reached a leaving copy").not.toBeNull();
+    expect(result!.from, say).not.toBeNull();
+    expect(result!.seen.filter((o) => o > 0), `${how}: a painted frame with a leaving copy above opacity 0 ${say}`).toEqual([]);
+    for (const c of result!.cancels) {
+      expect(c.gone, say).toBeDefined();
+      expect(c.gone!, say).toBeLessThanOrEqual(50);
+    }
+    await expect(page.locator('[data-testid="hide-leaving"]')).toHaveCount(0);
+    await noFigures(page, figures);
+  });
+
+test("the cross-fade itself: the leaving figure starts shown and only fades, the arriving one starts unseen and only rises, and ends shown", async ({ page }) => {
+  await openPhone(page, "shielded-syncing-pending");
+  await ready(page);
+  for (const hide of [true, false]) {
+    // Each fade held at set points of its 120 ms: what the keyframes draw there, whatever the frame rate.
+    const points = await page.evaluate(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="compact-discreet"]')!.click();
+      const amount = document.querySelector<HTMLElement>('[data-testid="hero-amount"]')!;
+      let leaving = amount.querySelector<HTMLElement>('[data-testid="hide-leaving"]');
+      if (!leaving) {
+        await Promise.resolve();
+        leaving = amount.querySelector<HTMLElement>('[data-testid="hide-leaving"]')!;
+      }
+      const arriving = [...amount.querySelectorAll<HTMLElement>(".hide-layer")].find((l) => l !== leaving)!;
+      // Reading the style starts both fades now, before any frame can end them.
+      getComputedStyle(leaving).opacity;
+      getComputedStyle(arriving).opacity;
+      const fades = [...leaving.getAnimations(), ...arriving.getAnimations()];
+      fades.forEach((a) => a.pause());
+      const at = [0, 30, 60, 90, 119].map((t) => {
+        fades.forEach((a) => (a.currentTime = t));
+        return { t, leaving: Number(getComputedStyle(leaving).opacity), arriving: Number(getComputedStyle(arriving).opacity) };
+      });
+      fades.forEach((a) => a.play());
+      return at;
+    });
+    const say = `${hide ? "hide" : "show"} ${JSON.stringify(points)}`;
+    expect(points[0].leaving, say).toBeGreaterThan(0.99);
+    expect(points[0].arriving, say).toBeLessThan(0.01);
+    points.forEach((p, i) => {
+      if (!i) return;
+      expect(p.leaving, say).toBeLessThan(points[i - 1].leaving);
+      expect(p.arriving, say).toBeGreaterThan(points[i - 1].arriving);
+    });
+    expect(points.at(-1)!.leaving, say).toBeLessThan(0.05);
+    await expect(page.locator('[data-testid="hide-leaving"]')).toHaveCount(0);
+    const rest = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="hero-amount"] .hide-layer')].map((l) => getComputedStyle(l).opacity));
+    expect(rest, say).toEqual(["1"]);
+  }
+});
+
+// Every figure a hide takes away goes inside the copy that fades out: in no painted frame is a real
+// figure (an amount, a price) anywhere on the card outside the leaving copy.
+for (const [state, extra] of [
+  ["fiat rows", ""],
+  ["fiat rows, Platform unavailable", "&fail=platform_addresses:none"],
+] as const)
+  test(`${state}: in every frame of a hide, each figure left on the card is inside the copy fading out`, async ({ page }) => {
+    let rows = "";
+    for (let attempt = 0; attempt < 6 && !rows.includes("breakdown-shielded"); attempt++) {
+      if (attempt > 0) await page.evaluate(() => (localStorage.clear(), sessionStorage.clear()));
+      await openPhone(page, "fiat-testnet-home-rows", "light", extra);
+      await ready(page);
+      rows = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="hero"] .breakdown-cell')].map((c) => c.dataset.testid).join(","));
+    }
+    expect(rows, "the strip with its zero and held rows").toContain("breakdown-shielded");
+    await expect(page.locator('[data-testid="hero"] .breakdown-fiat').first()).toBeVisible();
+    const outside = await page.evaluate(async () => {
+      const hero = document.querySelector<HTMLElement>('[data-testid="hero"]')!;
+      const found: string[] = [];
+      let frames = 0;
+      let run = true;
+      const marker = document.createElement("div");
+      marker.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;opacity:0";
+      document.body.appendChild(marker);
+      // Read just before each paint: every text with a digit on the card, unless inside a leaving copy.
+      new ResizeObserver(() => {
+        if (!run) return;
+        frames++;
+        const walk = document.createTreeWalker(hero, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode())
+          if (/\d/.test(n.textContent ?? "") && !n.parentElement?.closest('[data-testid="hide-leaving"]')) found.push(n.textContent!.trim());
+      }).observe(marker);
+      let flip = false;
+      const tick = () => {
+        flip = !flip;
+        marker.style.width = flip ? "2px" : "1px";
+        if (run) requestAnimationFrame(tick);
+      };
+      document.querySelector<HTMLButtonElement>('[data-testid="compact-discreet"]')!.click();
+      requestAnimationFrame(tick);
+      await new Promise((done) => setTimeout(done, 800));
+      run = false;
+      marker.remove();
+      return { found: [...new Set(found)], frames };
+    });
+    expect(outside.frames, JSON.stringify(outside)).toBeGreaterThanOrEqual(2);
+    expect(outside.found, JSON.stringify(outside)).toEqual([]);
+    await expect(eye(page)).toHaveAttribute("aria-pressed", "true");
+  });

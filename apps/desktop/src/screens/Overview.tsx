@@ -278,8 +278,9 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const shown = useDisplay(network);
   const fmtFor = (masked: boolean) => (duffs: number) => (masked ? shown.masked() : shown.brief(duffs));
   const fmt = fmtFor(discreet);
-  // A phone's hidden balances change figures only: its rows, captions and lines stay, masked, so
-  // hiding them moves nothing. A window's hidden balances drop their captions.
+  // A phone's hidden balances change figures only: its rows and captions stay with their figures
+  // masked, and its price lines are emptied (as before) with their room kept, so hiding them moves
+  // nothing. A window's hidden balances drop their captions.
   const hideCaptions = discreet && !shown.phone;
   // Its figures cross-fade where the phone's layout draws them.
   const compact = useCompact();

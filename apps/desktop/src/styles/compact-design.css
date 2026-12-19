@@ -2730,7 +2730,10 @@
   column-gap: var(--dw-space-s);
 }
 
+/* A leaving layer is invisible on its own: its fade runs from 1, and one whose fade is removed (reduced
+   motion turned on mid-way) shows nothing. */
 [data-layout="compact"] .hide-layer-out {
+  opacity: 0;
   animation: hide-layer-out 120ms var(--compact-ease) forwards;
 }
 
@@ -2739,6 +2742,9 @@
 }
 
 @keyframes hide-layer-out {
+  from {
+    opacity: 1;
+  }
   to {
     opacity: 0;
   }

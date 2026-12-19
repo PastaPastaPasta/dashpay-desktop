@@ -4,8 +4,9 @@ import { useClosing } from "./sheetExit";
 /** A phone's figures as its balances are hidden or shown (Home's card): the one leaving fades out over
  * the one arriving, both in one box as wide as the wider, so nothing moves while they cross. Once the
  * fade ends the box is the arriving figure's own: a folded strip's cell, sized by its figure, follows
- * it. The leaving one is out of the accessibility tree and gone at its end; one drawn hidden from the
- * start never draws the other. Lock, leaving the app, reduced motion and a page change swap at once (`useClosing`).
+ * it. The leaving one is out of the accessibility tree and gone at its end, or at once if its fade is
+ * cancelled (it is invisible without it); one drawn hidden from the start never draws the other. Lock,
+ * leaving the app, reduced motion and a page change swap at once (`useClosing`).
  * `layer` is each layer's own class, for the layout its parent gives its content. */
 export function HideSwap({ hidden, shown, masked, layer }: { hidden: boolean; shown: ReactNode; masked: ReactNode; layer?: string }) {
   const figures = useClosing(!hidden, true);
@@ -21,6 +22,18 @@ export function HideSwap({ hidden, shown, masked, layer }: { hidden: boolean; sh
         data-testid={state.closing ? "hide-leaving" : undefined}
         onAnimationEnd={(e) => {
           if (state.closing && e.target === e.currentTarget) state.end();
+        }}
+        ref={(el) => {
+          if (!el || !state.closing) return;
+          // A cancelled fade (reduced motion turned on, a hidden ancestor) may not start again: the layer
+          // stays at its own opacity 0 until it is gone.
+          const cancelled = (e: AnimationEvent) => {
+            if (e.target !== el) return;
+            el.style.animation = "none";
+            state.end();
+          };
+          el.addEventListener("animationcancel", cancelled);
+          return () => el.removeEventListener("animationcancel", cancelled);
         }}
       >
         {content}
