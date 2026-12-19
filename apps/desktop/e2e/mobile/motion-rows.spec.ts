@@ -72,7 +72,7 @@ function watchFrames(below: Locator, count = "") {
         share: share !== null && Number.isFinite(share) ? share : null,
         at: performance.now(),
         top: r.top - from,
-        vtop: r.top,
+        vtop: el.isConnected ? r.top : NaN,
         left: r.left,
         right: r.right,
         scroll: scroller.scrollTop,
@@ -163,7 +163,9 @@ function endLeaving(page: Page) {
  * in the frame after the row is gone (no second jump); nothing moved sideways. */
 async function removeAndWatch(page: Page, s: Surface) {
   const below = await belowOf(page, s.row(page));
-  const before = await below.evaluate((el) => el.getBoundingClientRect().top);
+  // Against what holds it, as the frames are read: a sheet fitted to its rows shrinks from its top edge.
+  const inParent = () => below.evaluate((el) => el.getBoundingClientRect().top - (el.parentElement?.getBoundingClientRect().top ?? NaN));
+  const beforeInParent = await inParent();
   await watchLeaving(page);
   await watchFrames(below);
   await s.remove(page);
@@ -177,7 +179,7 @@ async function removeAndWatch(page: Page, s: Surface) {
   // The frames the row was drawn leaving, and the first one after.
   const during = collapseFrames(shot);
   if (!during) {
-    expect(before - (await below.evaluate((el) => el.getBoundingClientRect().top)), "it went, and what was below it moved up").toBeGreaterThan(8);
+    expect(beforeInParent - (await inParent()), "it went, and what was below it moved up in its list").toBeGreaterThan(8);
     return;
   }
   for (let i = 1; i < during.length; i++) expect(during[i].top, `frame ${i}: the rows below only move up`).toBeLessThanOrEqual(during[i - 1].top + 0.5);
@@ -186,7 +188,7 @@ async function removeAndWatch(page: Page, s: Surface) {
   // The last frame with the row and the first without it: no jump at the end.
   expect(endJump(during, (f) => f.top), `no second jump as the row goes: ${left.what} ${JSON.stringify(during.map((f) => [f.leaving, f.share, f.top, Math.round(f.at)]))}`).toBeLessThanOrEqual(1.5);
   // It moved, over several frames, as far as the row took.
-  expect(before - during.at(-1)!.top).toBeGreaterThan(8);
+  expect(beforeInParent - during.at(-1)!.top, "it moved up in its list as far as the row took").toBeGreaterThan(8);
   // Unless the page dropped frames during it (50 ms or more between two it drew), one of them is between.
   const starved = during.some((f, i) => i > 0 && f.at - during[i - 1].at >= 50);
   if (!starved) expect(during.filter((f) => f.top < during[0].top - 0.5 && f.top > during.at(-1)!.top + 0.5).length, `frames in between: ${JSON.stringify(during.map((f) => [f.leaving, f.top, Math.round(f.at)]))}`).toBeGreaterThanOrEqual(1);
@@ -456,21 +458,48 @@ test("with reduced motion a removed row goes in one frame, as before", async ({ 
   expect(await lefts(page)).toEqual([]);
 });
 
-/** The commands since the `from`-th that move money or ask to (a background read is not one). */
-const moneyCalls = (page: Page, from: number) => page.evaluate((from) => window.__dwFixture!.calls.slice(from).filter((c) => /send|transfer|resend|broadcast|token_remove|grant_request|payment_authentication/.test(c)), from);
+/** The commands since the `from`-th that the tapped controls would run to move money (or to ask for the grant
+ * that does): a background read is not one. */
+const MONEY = ["mn_resend_operation", "token_transfer", "token_remove", "grant_request", "payment_authentication"];
+const moneyCalls = (page: Page, from: number) => page.evaluate(({ from, money }) => window.__dwFixture!.calls.slice(from).filter((c) => money.includes(c)), { from, money: MONEY });
+
+/** Records, from now, whether each click lands inside a collapsing row. */
+const watchClicks = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __clicks: boolean[] };
+    w.__clicks = [];
+    document.addEventListener("click", (e) => w.__clicks.push(!!(e.target as Element | null)?.closest?.("[data-collapsing]")), { capture: true });
+  });
+const clicks = (page: Page) => page.evaluate(() => (window as unknown as { __clicks: boolean[] }).__clicks);
+
+/** Taps the middle of `target` (a selector), after checking that point is inside the collapsing row and on screen. */
+async function tapInRow(page: Page, target: string) {
+  const at = await page.evaluate((target) => {
+    const el = document.querySelector(target)!;
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    const b = el.getBoundingClientRect();
+    const row = document.querySelector("[data-collapsing]")!.getBoundingClientRect();
+    const x = b.left + b.width / 2;
+    const y = b.top + Math.min(b.height / 2, 20);
+    return { x, y, inRow: x >= row.left && x <= row.right && y >= row.top && y <= row.bottom, onScreen: y > 0 && y < innerHeight && x > 0 && x < innerWidth };
+  }, target);
+  expect(at, "the tap point is in the collapsing row, on screen").toMatchObject({ inRow: true, onScreen: true });
+  await page.touchscreen.tap(at.x, at.y);
+}
 
 test("a token's row collapsing takes no tap: nothing opens", async ({ page }) => {
   const tokens = SURFACES[4];
   await tokens.open(page);
   await holdLeaving(page);
-  const row = tokens.row(page);
-  const box = (await row.boundingBox())!;
   await tokens.remove(page);
   await expect(page.locator("[data-collapsing]")).toHaveCount(1);
   await expect(page.getByTestId("token-remove")).toHaveCount(0);
   const calls = await page.evaluate(() => window.__dwFixture!.calls.length);
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + Math.min(box.height / 2, 20));
+  await watchClicks(page);
+  await tapInRow(page, "[data-collapsing]");
   await page.waitForTimeout(300);
+  // The tap never reaches the row (an open sheet would not show it: the removed token is no longer listed).
+  expect(await clicks(page), "clicks that landed in the collapsing row").not.toContain(true);
   await expect(page.getByTestId("token-remove")).toHaveCount(0);
   expect(await moneyCalls(page, calls)).toEqual([]);
   await endLeaving(page);
@@ -482,15 +511,20 @@ test("an operation's row collapsing takes no tap on its Send again: nothing is s
   const resend = page.getByTestId("mn-group-in-progress").locator('[data-testid^="mn-op-resend-"]').first();
   test.skip((await resend.count()) === 0, "no operation offers Send again here");
   const id = (await resend.getAttribute("data-testid"))!.replace("mn-op-resend-", "");
-  const box = (await resend.boundingBox())!;
+  // Found again once its row collapses (test ids are taken off it then).
+  await resend.evaluate((el) => el.setAttribute("data-probe-resend", ""));
   await holdLeaving(page);
   await page.getByTestId(`mn-op-more-${id}`).tap();
   await page.getByTestId(`mn-op-more-${id}-discard`).tap();
   await page.getByTestId("mn-op-discard-confirm").tap();
   await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  await expect(page.getByTestId("mn-op-discard-confirm")).toHaveCount(0);
+  await expect(page.locator("[data-collapsing] [data-probe-resend]")).toHaveCount(1);
   const calls = await page.evaluate(() => window.__dwFixture!.calls.length);
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await watchClicks(page);
+  await tapInRow(page, "[data-collapsing] [data-probe-resend]");
   await page.waitForTimeout(300);
+  expect(await clicks(page), "clicks that landed in the collapsing row").not.toContain(true);
   await expect(page.getByTestId("mn-op-resend-sheet")).toHaveCount(0);
   expect(await moneyCalls(page, calls)).toEqual([]);
   await endLeaving(page);
