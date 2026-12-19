@@ -310,3 +310,25 @@ test("a store's saving is one it sells; PiggyCards, before its sign-in, is offer
   await expect(sellers).not.toContainText("%");
   await expect(sellers.locator(".is-best")).toHaveCount(0);
 });
+
+test("Stores defaults to All on desktop even in a compact viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("tab-money").click();
+  await page.getByTestId("money-stores").click();
+  await expect(page.getByTestId("page-explore")).toBeVisible();
+  await download(page);
+  await expect(page.getByTestId("explore-scope-all")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("explore-need-place")).toHaveCount(0);
+  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+});
+
+test("Stores defaults to Nearby on mobile even on a wide tablet", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet&device=ios"));
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("page-explore")).toBeVisible();
+  await download(page);
+  await expect(page.getByTestId("explore-scope-nearby")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("explore-need-place")).toBeVisible();
+});
