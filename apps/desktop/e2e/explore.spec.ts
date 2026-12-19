@@ -422,6 +422,14 @@ test("zooming out and panning the map explores other cities on Nearby, All and A
   await expect(rows).toHaveCount(4, { timeout: 10_000 });
   await page.getByTestId("explore-search").fill("");
   await expect(rows.filter({ hasText: "Cloudline VPN" })).toHaveCount(0);
+  // Browsing Map area without search text keeps the viewport's location when opening a merchant.
+  await dragMap(page, "explore-map", 140, -100);
+  const hudsonRow = rows.filter({ hasText: "Hudson Market" });
+  await expect(hudsonRow).not.toContainText("250 W 57th St", { timeout: 10_000 });
+  const shownStreet = (await hudsonRow.locator(".explore-row-sub").textContent())!.split(",")[0].trim();
+  await hudsonRow.click();
+  await expect(page.getByTestId("gift-purchase-pane").getByTestId("explore-locations").locator("li").first()).toContainText(shownStreet);
+  await page.getByTestId("gift-back").click();
   // Picking Nearby returns to the chosen place.
   await page.getByTestId("explore-scope-nearby").click();
   await expect(page.getByTestId("explore-location")).toContainText("New York, New York");

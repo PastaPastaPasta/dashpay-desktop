@@ -117,7 +117,7 @@ pub struct MerchantQuery {
     pub text: String,
     pub scope: MerchantScope,
     pub payment: PaymentFilter,
-    /// Where distances are measured from. `nearby` needs it.
+    /// Where distances are measured from. `nearby` needs it unless `bounds` is set.
     pub at: Option<Coord>,
     /// `nearby`: how far to look (kilometres, 1 to 500).
     pub radius_km: Option<f64>,
@@ -146,21 +146,22 @@ pub enum PaymentMethod {
     GiftCard,
 }
 
-/// One merchant (brand) in a list, with the location nearest the query's point.
+/// One merchant row in a list: a grouped brand (with its nearest location) when browsing, or a
+/// single physical location when searching `nearby` or within map `bounds`.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MerchantSummary {
     pub merchant_id: String,
-    /// One of the merchant's rows (the nearest location's when it has one): `explore_open` takes it.
+    /// One of the merchant's rows (the nearest or returned location's when it has one): `explore_open` takes it.
     pub row_id: i64,
     pub name: String,
     pub kind: MerchantKind,
     pub payment: PaymentMethod,
     /// The best gift card discount, in hundredths of a percent (280 = 2.8 %).
     pub discount_bps: u32,
-    /// Physical locations in the database.
+    /// Physical locations represented by this row (the brand total when grouped, `1` for a per-location row).
     pub locations: u32,
-    /// The nearest location, when the merchant has a shop.
+    /// The nearest location when grouped, or the row's own location in per-location mode.
     pub nearest: Option<ExploreLocation>,
     pub has_logo: bool,
 }
@@ -564,24 +565,18 @@ impl Store {
         let per_location =
             has_search && (q.scope == MerchantScope::Nearby || active_bounds.is_some());
         let d2 = d2_sql("m");
-        let order = match (q.sort, anchor, per_location) {
-            (ExploreSort::Distance, Some(_), true) => {
-                "d2, m.name COLLATE NOCASE, m.merchantId, m.id"
-            }
-            (ExploreSort::Distance, Some(_), false) => "d2, m.name COLLATE NOCASE, m.merchantId",
-            (ExploreSort::Discount, Some(_), true) => {
-                "discount DESC, m.name COLLATE NOCASE, d2, m.merchantId, m.id"
-            }
-            (ExploreSort::Discount, _, true) => {
-                "discount DESC, m.name COLLATE NOCASE, m.merchantId, m.id"
-            }
-            (ExploreSort::Discount, _, false) => {
-                "discount DESC, m.name COLLATE NOCASE, m.merchantId"
-            }
-            (_, Some(_), true) => "m.name COLLATE NOCASE, d2, m.merchantId, m.id",
-            (_, _, true) => "m.name COLLATE NOCASE, m.merchantId, m.id",
-            (_, _, false) => "m.name COLLATE NOCASE, m.merchantId",
+        let mut order = match (q.sort, anchor.is_some()) {
+            (ExploreSort::Distance, true) => String::from("d2, m.name COLLATE NOCASE"),
+            (ExploreSort::Discount, _) => String::from("discount DESC, m.name COLLATE NOCASE"),
+            _ => String::from("m.name COLLATE NOCASE"),
         };
+        if per_location && anchor.is_some() && q.sort != ExploreSort::Distance {
+            order.push_str(", d2");
+        }
+        order.push_str(", m.merchantId");
+        if per_location {
+            order.push_str(", m.id");
+        }
         let filter = sql.filter();
         let at = q.at;
         let (list, count) = if per_location {

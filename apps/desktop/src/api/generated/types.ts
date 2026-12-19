@@ -2738,7 +2738,7 @@ export type MerchantQuery = {
  */
 text: string, scope: MerchantScope, payment: PaymentFilter,
 /**
- * Where distances are measured from. `nearby` needs it.
+ * Where distances are measured from. `nearby` needs it unless `bounds` is set.
  */
 at: Coord | null,
 /**
@@ -2760,11 +2760,12 @@ territory: string | null, sort: ExploreSort, offset: number, limit: number, };
 export type MerchantScope = "online" | "nearby" | "all";
 
 /**
- * One merchant (brand) in a list, with the location nearest the query's point.
+ * One merchant row in a list: a grouped brand (with its nearest location) when browsing, or a
+ * single physical location when searching `nearby` or within map `bounds`.
  */
 export type MerchantSummary = { merchantId: string,
 /**
- * One of the merchant's rows (the nearest location's when it has one): `explore_open` takes it.
+ * One of the merchant's rows (the nearest or returned location's when it has one): `explore_open` takes it.
  */
 rowId: number, name: string, kind: MerchantKind, payment: PaymentMethod,
 /**
@@ -2772,11 +2773,11 @@ rowId: number, name: string, kind: MerchantKind, payment: PaymentMethod,
  */
 discountBps: number,
 /**
- * Physical locations in the database.
+ * Physical locations represented by this row (the brand total when grouped, `1` for a per-location row).
  */
 locations: number,
 /**
- * The nearest location, when the merchant has a shop.
+ * The nearest location when grouped, or the row's own location in per-location mode.
  */
 nearest: ExploreLocation | null, hasLogo: boolean, };
 

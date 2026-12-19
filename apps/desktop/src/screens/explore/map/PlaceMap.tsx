@@ -73,6 +73,11 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
   const fittedNow = useRef(false);
   const ready = useRef(false);
   const userMoving = useRef(false);
+  const boundsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelBounds = () => {
+    clearTimeout(boundsTimer.current);
+    boundsTimer.current = undefined;
+  };
 
   const draw = () => {
     const m = map.current;
@@ -155,6 +160,8 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
     const key = `${at.lat},${at.lon}:${near.map((p) => p.id).join(",")}`;
     if (key === fitted.current) return false;
     fitted.current = key;
+    cancelBounds();
+    userMoving.current = false;
     if (near.length === 0) {
       m.jumpTo({ center: [at.lon, at.lat], zoom: 13 }, PROG);
       return true;
@@ -190,7 +197,6 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
     // a phone), folded as CREDIT_SHOWN_MS says.
     m.addControl(new AttributionControl({ compact: true }), "top-right");
     let creditTimer: ReturnType<typeof setTimeout> | undefined;
-    let boundsTimer: ReturnType<typeof setTimeout> | undefined;
     const foldCredit = () => {
       clearTimeout(creditTimer);
       creditShown = true;
@@ -202,8 +208,8 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
       if (creditShown) foldCredit();
     });
     m.on("movestart", (e) => {
-      clearTimeout(boundsTimer);
       if (!ready.current || isProg(e)) return;
+      cancelBounds();
       foldCredit();
       userMoving.current = true;
     });
@@ -214,8 +220,11 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
         userMoving.current = false;
         const b = m.getBounds();
         const next = normalizeBounds(b.getSouthWest(), b.getNorthEast());
-        clearTimeout(boundsTimer);
-        boundsTimer = setTimeout(() => latest.current.onBoundsChange?.(next), BOUNDS_DEBOUNCE_MS);
+        cancelBounds();
+        boundsTimer.current = setTimeout(() => {
+          boundsTimer.current = undefined;
+          latest.current.onBoundsChange?.(next);
+        }, BOUNDS_DEBOUNCE_MS);
       }
     });
     m.on("click", foldCredit);
@@ -255,7 +264,7 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
     return () => {
       clearTimeout(giveUp);
       clearTimeout(creditTimer);
-      clearTimeout(boundsTimer);
+      cancelBounds();
       resize.disconnect();
       for (const old of markers.current) old.remove();
       markers.current = [];
@@ -267,6 +276,18 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
     };
     // The map is made once per theme; points and selection redraw below.
   }, [dark]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!exploring) {
+      cancelBounds();
+      userMoving.current = false;
+    }
+  }, [exploring]);
+
+  useEffect(() => {
+    cancelBounds();
+    userMoving.current = false;
+  }, [center.lat, center.lon]);
 
   const drawn = `${center.lat},${center.lon}|${points.map((p) => `${p.id}@${p.at.lat},${p.at.lon}${p.logo ? "*" : ""}`).join("|")}`;
   useEffect(() => {

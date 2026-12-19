@@ -723,6 +723,28 @@ fn map_bounds_explore_other_regions_on_nearby_all_and_atms() {
     });
     let pac_page = store.merchants(&pac).unwrap();
     assert_eq!(pac_page.total, 2);
+    // Ordered from the wrapped bounds centre (-20, -177.5): Nuku (-175.20) is closer than Suva (178.44).
+    let pac_cities: Vec<&str> = pac_page
+        .items
+        .iter()
+        .filter_map(|m| m.nearest.as_ref()?.city.as_deref())
+        .collect();
+    assert_eq!(pac_cities, ["Nuku", "Suva"]);
+    // Nearby with bounds succeeds without a reference point (`at: None`) and omits distance_km.
+    let mut no_at = query(MerchantScope::Nearby, None);
+    no_at.bounds = Some(Bounds {
+        south: 10.0,
+        north: 11.0,
+        west: -67.5,
+        east: -66.5,
+    });
+    let no_at_page = store.merchants(&no_at).unwrap();
+    assert_eq!(no_at_page.total, 1);
+    assert_eq!(no_at_page.items[0].name, "Panahogar");
+    assert_eq!(
+        no_at_page.items[0].nearest.as_ref().unwrap().distance_km,
+        None
+    );
     // Nearby radius search also wraps across +/-180 longitude.
     let c = Connection::open(store.dir.join("mainnet.db")).unwrap();
     c.execute_batch(

@@ -50,8 +50,13 @@ export function defaultSpendScope(mobile: boolean): MerchantScope {
 }
 
 /** How many filters differ from the defaults, for the Filters button's badge. */
-export function filtersChanged(f: SpendFilters, scope: MerchantScope): number {
-  return [f.payment !== "any", f.sort !== "distance", scope === "nearby" && f.radiusStep !== DEFAULT_RADIUS_STEP, scope !== "nearby" && f.territory !== null].filter(Boolean).length;
+export function filtersChanged(f: SpendFilters, scope: MerchantScope, bounded = false): number {
+  return [
+    f.payment !== "any",
+    f.sort !== "distance",
+    scope === "nearby" && !bounded && f.radiusStep !== DEFAULT_RADIUS_STEP,
+    scope !== "nearby" && !bounded && f.territory !== null,
+  ].filter(Boolean).length;
 }
 
 const PAGE = 30;

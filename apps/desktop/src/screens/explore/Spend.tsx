@@ -129,7 +129,8 @@ export function SpendTab({
     const unpinned = held.filter((r) => pinnedHeld.current.has(r.key) && !(r.gift && order.has(r.gift.key)));
     return { pinned: first, hasFavorites, rest: [...rows.filter((r) => !(r.gift && order.has(r.gift.key))), ...unpinned] };
   }, [rows, merged.held, namesPending, query, catalog.orders, favorites]);
-  const changed = filtersChanged(filters, scope);
+  const changed = filtersChanged(filters, scope, activeBounds !== null);
+  const focusLocation = perLocation || activeBounds !== null;
   const split = !compact;
   const allRows = useMemo(() => [...sections.pinned, ...sections.rest], [sections]);
   const selected = (chosen && allRows.some((r) => r.key === chosen) ? chosen : null) ?? (split ? (allRows[0]?.key ?? null) : null);
@@ -320,7 +321,7 @@ export function SpendTab({
       merchant={buying.merchant}
       onClose={() => setBuying(null)}
       onOtherStore={otherStore}
-      details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} focused={perLocation ? buying.place.nearest : null} />}
+      details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} focused={focusLocation ? buying.place.nearest : null} />}
       signInOffers={joinOffers}
     />
   );
@@ -339,7 +340,7 @@ export function SpendTab({
         (buyPane ?? (
           <aside className="explore-detail-pane card-l1" aria-label={t("explore.tabs.spend")} data-testid="explore-detail-pane">
             {selectedRow?.directory ? (
-              <MerchantDetailView key={selectedRow.key} net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} focused={perLocation ? selectedRow.directory.nearest : null} />
+              <MerchantDetailView key={selectedRow.key} net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} focused={focusLocation ? selectedRow.directory.nearest : null} />
             ) : (
               <div className="explore-detail-empty">
                 <Glyph20 className="explore-detail-empty-glyph">{EXPLORE_ICONS.store}</Glyph20>
@@ -349,7 +350,7 @@ export function SpendTab({
         ))}
       {!split && selectedRow?.directory && (
         <Sheet title={selectedRow.name} onClose={() => setChosen(null)} width="large" testId="explore-merchant-sheet">
-          <MerchantDetailView net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} focused={perLocation ? selectedRow.directory.nearest : null} inSheet />
+          <MerchantDetailView net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} focused={focusLocation ? selectedRow.directory.nearest : null} inSheet />
         </Sheet>
       )}
       {accountsOpen && <GiftAccountsSheet wallet={wallet} catalog={catalog} onClose={() => setAccountsOpen(false)} />}
