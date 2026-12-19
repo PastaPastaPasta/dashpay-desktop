@@ -112,5 +112,5 @@ export function NodeName({ node, names }: { node: Parameters<typeof nodeNamePart
   const t = useT();
   const { name, service } = nodeNameParts(node, names);
   if (!service) return <span className="mg-voter-name">{name}</span>;
-  return <>{t.rich("masternodes.governance.withService", { name: <span className="mg-voter-name">{name}</span>, service: <span className="mg-voter-service">{service}</span> })}</>;
+  return <>{t.rich("masternodes.governance.withService", { name: <span className="mg-voter-name mg-voter-name-wraps">{name}</span>, service: <span className="mg-voter-service">{service}</span> })}</>;
 }
