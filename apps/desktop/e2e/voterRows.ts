@@ -19,9 +19,12 @@ const ROWS: Record<Pane, string> = {
   name: '[data-testid="name-pane-masternodes"] > li',
 };
 
-/** Every voting masternode of this pane gets a 64-character label and an IPv6 service in the wallet's masternode
- * list, as the list can hold them; the list is then read again. */
-async function longVoters(page: Page, pane: Pane) {
+export type Voters = { label: string; service: string | null };
+export const LONG_VOTERS: Voters = { label: LONG_WALLET, service: IPV6 };
+
+/** Every voting masternode of this pane gets `label` and `service` in the wallet's masternode list, as the list can
+ * hold them; the list is then read again. */
+async function setVoters(page: Page, pane: Pane, voters: Voters) {
   await page.evaluate(
     ({ pane, label, service }) => {
       const f = window.__dwFixture!;
@@ -35,19 +38,20 @@ async function longVoters(page: Page, pane: Pane) {
       }
       f.emit({ kind: "masternodes", network: w.launch.network.dirName });
     },
-    { pane, label: LONG_WALLET, service: IPV6 },
+    { pane, ...voters },
   );
 }
 
-/** The pane open with its voting rows drawn, in a window or a phone's sheet. */
-export async function openPane(w: Where, pane: Pane, long = true) {
+/** The pane open with its voting rows drawn, in a window or a phone's sheet; `voters` null keeps the fixture's own
+ * (no service, "Masternode 1a2b3c4d"). */
+export async function openPane(w: Where, pane: Pane, voters: Voters | null = LONG_VOTERS) {
   const { page, phone } = w;
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto(fixtureUrl(pane === "proposal" ? "governance" : "names", w.theme ?? "light", `${phone ? (w.extra ?? "") : ""}${w.lang === "en" ? "" : `&lang=${w.lang}`}`));
   await page.locator(phone ? '[data-testid="compact-topbar"]' : '[data-testid="toolbar"]').waitFor();
   // The language asked for is the one drawn: a tag the app doesn't know would fall back to English unseen.
   await expect(page.locator("html")).toHaveAttribute("lang", w.lang === "en" ? /^en/ : w.lang);
-  if (long) await longVoters(page, pane);
+  if (voters) await setVoters(page, pane, voters);
   if (phone) await fromMore(page, "masternodes");
   else await page.getByTestId("sidebar-masternodes").click();
   await page.getByTestId("page-masternodes").waitFor();
@@ -58,7 +62,7 @@ export async function openPane(w: Where, pane: Pane, long = true) {
     const row = pane === "proposal" ? "proposal-row-dash-incubator-nov" : `name-row-${await page.evaluate(() => window.__dwFixture!.world.governance.names.names.contests[0].label)}`;
     await page.getByTestId(row).tap();
   }
-  if (long) await expect(page.locator(ROWS[pane]).first()).toContainText(IPV6);
+  if (voters) await expect(page.locator(ROWS[pane]).first()).toContainText(voters.service ?? voters.label);
   else await page.locator(ROWS[pane]).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
 }
@@ -163,4 +167,27 @@ export async function shortRowsUnwrapped(w: Where, pane: Pane) {
     return out;
   }, ROWS[pane]);
   expect(faults, `${pane} pane: short-name rows`).toEqual([]);
+}
+
+/** Each row's boxes (the row, its name side, its status) as drawn, then with this change's voting-row rules taken out
+ * of the page's style sheets: a row without a service lays out as before them. */
+export async function rowsAsWithoutTheRules(w: Where, pane: Pane) {
+  const [on, off] = await w.page.evaluate((rows) => {
+    const boxes = () => [...document.querySelectorAll<HTMLElement>(rows)].flatMap((li) => [li, ...li.children].map((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height].map((v) => v.toFixed(2)).join(",");
+    }));
+    const on = boxes();
+    const taken: [CSSStyleRule, string][] = [];
+    for (const sheet of document.styleSheets)
+      for (const rule of sheet.cssRules)
+        if (rule instanceof CSSStyleRule && /mg-voter-/.test(rule.selectorText)) {
+          taken.push([rule, rule.style.cssText]);
+          rule.style.cssText = "";
+        }
+    const off = boxes();
+    for (const [rule, text] of taken) rule.style.cssText = text;
+    return [on, taken.length ? off : ["no rule taken out"]];
+  }, ROWS[pane]);
+  expect(on, `${pane} pane: the rows' boxes, with and without the voting-row rules`).toEqual(off);
 }
