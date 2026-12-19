@@ -60,6 +60,7 @@ export function MapBox({
   onSelect,
   bounds = null,
   onBoundsChange,
+  resetKey,
   testId,
 }: {
   points: readonly MapPoint[];
@@ -68,6 +69,7 @@ export function MapBox({
   onSelect: (id: string) => void;
   bounds?: Bounds | null;
   onBoundsChange?: (bounds: Bounds) => void;
+  resetKey?: string | number;
   testId: string;
 }) {
   const t = useT();
@@ -92,6 +94,7 @@ export function MapBox({
             onSelect={onSelect}
             bounds={bounds}
             onBoundsChange={onBoundsChange}
+            resetKey={resetKey}
             dark={dark}
             label={t("explore.map.label")}
             groupLabel={(count) => t("explore.map.group", { count })}

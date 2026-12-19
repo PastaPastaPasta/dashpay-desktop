@@ -45,6 +45,7 @@ interface Props {
   onSelect: (id: string) => void;
   bounds?: Bounds | null;
   onBoundsChange?: (bounds: Bounds) => void;
+  resetKey?: string | number;
   dark: boolean;
   label: string;
   /** "{count} places": a numbered pin's accessible name. */
@@ -62,7 +63,7 @@ function mapBoundsLike(b: Bounds): LngLatBoundsLike {
   ];
 }
 
-export default function PlaceMap({ points, center, selected, onSelect, bounds = null, onBoundsChange, dark, label, groupLabel, onReady, onFail }: Props) {
+export default function PlaceMap({ points, center, selected, onSelect, bounds = null, onBoundsChange, resetKey, dark, label, groupLabel, onReady, onFail }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
   const markers = useRef<Marker[]>([]);
@@ -287,7 +288,7 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
   useEffect(() => {
     cancelBounds();
     userMoving.current = false;
-  }, [center.lat, center.lon]);
+  }, [center.lat, center.lon, resetKey]);
 
   const drawn = `${center.lat},${center.lon}|${points.map((p) => `${p.id}@${p.at.lat},${p.at.lon}${p.logo ? "*" : ""}`).join("|")}`;
   useEffect(() => {
@@ -301,6 +302,7 @@ export default function PlaceMap({ points, center, selected, onSelect, bounds = 
       fittedNow.current = false;
       return;
     }
+    if (latest.current.exploring) return;
     const m = map.current;
     const p = points.find((x) => x.id === selected);
     if (!m || !ready.current || !p) return;

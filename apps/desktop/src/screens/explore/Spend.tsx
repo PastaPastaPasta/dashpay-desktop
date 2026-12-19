@@ -6,7 +6,7 @@
 
 import { onlineManager } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import type { Bounds, MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { Bounds, ExploreLocation, MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { lockUnconfirmed, useWalletGateClosed, walletGateClosed } from "../../api/lockGate";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
@@ -80,7 +80,7 @@ export function SpendTab({
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const [mapBounds, setMapBounds] = useState<Bounds | null>(null);
-  const [buying, setBuying] = useState<{ merchant: UnifiedMerchant; place: MerchantSummary | null } | null>(null);
+  const [buying, setBuying] = useState<{ merchant: UnifiedMerchant; place: MerchantSummary | null; focused: ExploreLocation | null } | null>(null);
   // Each start of a purchase is a fresh one, even for the merchant already open.
   const [buyRun, setBuyRun] = useState(0);
   const [unit] = useState(() => distanceUnit());
@@ -197,7 +197,7 @@ export function SpendTab({
   );
   const buy = (m: UnifiedMerchant, place: MerchantSummary | null = null) => {
     if (!split) setChosen(null);
-    setBuying({ merchant: m, place });
+    setBuying({ merchant: m, place, focused: focusLocation ? (place?.nearest ?? null) : null });
     setBuyRun((n) => n + 1);
   };
   // A merchant with a live gift card offer opens its purchase, its places under it: a known
@@ -223,7 +223,16 @@ export function SpendTab({
     onBuy: (m) => buy(m, row?.directory ?? null),
   });
   const map = at && !needsPlace && scope !== "online" && mapSupported() && (
-    <MapBox points={points} center={at} selected={selected} onSelect={pinned} bounds={activeBounds} onBoundsChange={setMapBounds} testId="explore-map" />
+    <MapBox
+      points={points}
+      center={at}
+      selected={selected}
+      onSelect={pinned}
+      bounds={activeBounds}
+      onBoundsChange={setMapBounds}
+      resetKey={`${scope}:${filters.radiusStep}:${filters.territory ?? ""}`}
+      testId="explore-map"
+    />
   );
   // A search that finds nothing says so in the list; the place's count would only repeat it.
   const counted =
@@ -407,7 +416,7 @@ export function SpendTab({
       merchant={buying.merchant}
       onClose={() => setBuying(null)}
       onOtherStore={otherStore}
-      details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} focused={focusLocation ? buying.place.nearest : null} />}
+      details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} focused={buying.focused} />}
       signInOffers={joinOffers}
     />
   );
