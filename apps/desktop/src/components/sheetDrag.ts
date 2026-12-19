@@ -74,6 +74,20 @@ export function useSheetDrag(
     let offset = 0;
     let last = { y: 0, t: 0 };
     let velocity = 0;
+    let draggingTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearDraggingTimer = () => {
+      if (draggingTimer !== null) {
+        clearTimeout(draggingTimer);
+        draggingTimer = null;
+      }
+    };
+    const scheduleDraggingClear = () => {
+      clearDraggingTimer();
+      draggingTimer = setTimeout(() => {
+        sheet.removeAttribute("data-sheet-dragging");
+        draggingTimer = null;
+      }, BACK_MS);
+    };
 
     const place = (y: number, ms = 0, ease = EASE_OUT) => {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) ms = 0;
@@ -95,6 +109,7 @@ export function useSheetDrag(
     const dragHeight = () => scrollRoot instanceof HTMLElement ? Math.min(sheet.offsetHeight, scrollRoot.clientHeight) : sheet.offsetHeight;
 
     const onStart = (e: TouchEvent) => {
+      clearDraggingTimer();
       if (e.touches.length !== 1) {
         // A second finger ends the drag where it is: the sheet goes back.
         if (dragging) place(0, BACK_MS);
@@ -152,7 +167,7 @@ export function useSheetDrag(
           requestAnimationFrame(() => requestAnimationFrame(() => {
             if (sheet.isConnected) {
               place(0, BACK_MS);
-              setTimeout(() => sheet.removeAttribute("data-sheet-dragging"), BACK_MS);
+              scheduleDraggingClear();
             } else {
               sheet.removeAttribute("data-sheet-dragging");
             }
@@ -160,7 +175,7 @@ export function useSheetDrag(
         }, OUT_MS);
       } else {
         place(0, BACK_MS);
-        if (options.transformChildren) setTimeout(() => sheet.removeAttribute("data-sheet-dragging"), BACK_MS);
+        if (options.transformChildren) scheduleDraggingClear();
       }
       offset = 0;
     };
@@ -177,6 +192,7 @@ export function useSheetDrag(
       sheet.style.removeProperty("--sheet-drag-offset");
       sheet.style.removeProperty("--sheet-drag-transition");
       sheet.removeAttribute("data-sheet-dragging");
+      clearDraggingTimer();
     };
   }, [panel, enabled, options.backdrop, options.scrollRootSelector, options.transformChildren]);
 }
