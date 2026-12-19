@@ -381,16 +381,21 @@ export function focusTarget(panel: HTMLElement): HTMLElement {
 const CAPTURE = { capture: true };
 
 /** Until Enter is released, its auto-repeat presses nothing: the sheet it dismissed gives focus back
- * to its opener, which can be a confirm button. */
+ * to its opener, which can be a confirm button. It only ever drops repeats: a release the page never
+ * sees (the window lost focus meanwhile) ends it at the next fresh Enter. It outlasts the window losing
+ * focus: an OS prompt raised by the press (the device's unlock) gives it back with the key still down. */
 export function holdEnterRepeat(on: EventTarget = window) {
   const repeat = (e: Event) => {
     const k = e as KeyboardEvent;
-    if (k.key !== "Enter" || !k.repeat) return;
+    if (k.key !== "Enter") return;
+    if (!k.repeat) return end();
     k.preventDefault();
     k.stopPropagation();
   };
   const release = (e: Event) => {
-    if ((e as KeyboardEvent).key !== "Enter") return;
+    if ((e as KeyboardEvent).key === "Enter") end();
+  };
+  const end = () => {
     on.removeEventListener("keydown", repeat, CAPTURE);
     on.removeEventListener("keyup", release, CAPTURE);
   };
@@ -405,6 +410,28 @@ export function enterOnResult(e: Pick<KeyboardEvent, "key" | "repeat" | "target"
   if (e.key !== "Enter" || target.closest('[aria-modal="true"]') !== panel || !target.matches(RESULT_ACTION)) return;
   if (e.repeat) return e.preventDefault();
   holdEnterRepeat(on);
+}
+
+/** A control whose held Enter is meant to repeat (a date picker's month arrows) carries this attribute. */
+export const ENTER_REPEATS = "data-enter-repeats";
+
+/** What a held Enter presses once: a control, never a field (a textarea's newlines, a field's own Enter). */
+function pressedOnce(el: Element): boolean {
+  return el.matches('button, a[href], [role="button"]') && !el.hasAttribute(ENTER_REPEATS);
+}
+
+/** In a sheet, a held Enter on a control presses it once: a fresh Enter on one holds its repeats until the key
+ * is released, wherever focus goes meanwhile (Try again taking focus back after its retry). */
+export function enterOnControl(e: Pick<KeyboardEvent, "key" | "repeat" | "target">, panel: Element | null, on?: EventTarget) {
+  const target = e.target as Element;
+  if (e.key !== "Enter" || e.repeat || target.closest('[aria-modal="true"]') !== panel || target.matches(RESULT_ACTION) || !pressedOnce(target)) return;
+  holdEnterRepeat(on);
+}
+
+/** A held Enter's repeat onto the control this sheet put focus on (`placed`) presses nothing: a key held down
+ * from a field before (the review's passphrase) does not press a result's Try again over and over. */
+export function enterRepeatOnPlaced(e: Pick<KeyboardEvent, "key" | "repeat" | "target" | "preventDefault">, placed: Element | null) {
+  if (e.key === "Enter" && e.repeat && placed !== null && e.target === placed && pressedOnce(placed)) e.preventDefault();
 }
 
 /** Whether a result action that just showed takes focus from `at`: only from focus the sheet lost (on
@@ -662,6 +689,8 @@ export function Sheet({
       return;
     }
     enterOnResult(e, panel.current);
+    enterOnControl(e, panel.current);
+    enterRepeatOnPlaced(e, placed.current);
     const own = (e.target as Element).closest('[aria-modal="true"]') === panel.current;
     // A sheet opened from inside this one handles its own Tab: React bubbles it here through the portal.
     if (e.key !== "Tab" || e.defaultPrevented || !panel.current || !own) return;
