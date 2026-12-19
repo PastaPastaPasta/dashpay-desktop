@@ -58,7 +58,7 @@ export const FilesText = {
   get exportWarning() {
     return t("settings.backups.files.exportWarning");
   },
-  /** D30, D47: a lower count deletes files at each wallet's next automatic backup. */
+  /** D30, D47: a lower count deletes files at each wallet's next automatic backup, not when it is saved. */
   get keepTitle() {
     return t("settings.backups.files.keepTitle");
   },
@@ -73,9 +73,7 @@ export const FilesText = {
     if (shown === null) return t("settings.backups.files.keepCount", { count: keep, dir });
     return shown === 0 ? t("settings.backups.files.keepCountShownNone", { count: keep, dir }) : t("settings.backups.files.keepCountShown", { count: keep, dir, shown: String(shown) });
   },
-  get keepConfirm() {
-    return t("settings.backups.files.keepConfirm");
-  },
+  keepConfirm: (keep: number) => t("settings.backups.files.keepConfirm", { count: keep }),
   warnings: {
     get mnemonicNotCoreCompatible() {
       return t("settings.backups.files.warningMnemonicNotCoreCompatible");
@@ -450,12 +448,14 @@ export class ImportKeysModel extends Model {
 
 // ------------------------------------------------------------- backups to keep (QT-110, D30)
 
-/** Whether choosing `keep` asks first: any count lower than `current` but above 0 may delete files
- * at each wallet's next automatic backup, whatever the list shows. The engine writes automatic
- * backups in the background without telling the renderer, so a list that shows nothing to delete
- * may be out of date (D42). Off makes no backup, so it deletes none (D47). */
-export function keepAsks(current: number, keep: number): boolean {
-  return keep > 0 && keep < current;
+/** Whether choosing `keep` asks first. Off makes no backup, so it deletes none (D47). Any count
+ * lower than `current` asks, whatever the list shows: the engine writes automatic backups in the
+ * background without telling the renderer, so a list that shows nothing to delete may be out of date
+ * (D42). From Off, the backups kept while it was off are pruned at each wallet's next automatic
+ * backup, so any count asks unless the list read (`deleted`, from `deletedByKeep`) shows none go. */
+export function keepAsks(current: number, keep: number, deleted: number | null): boolean {
+  if (keep === 0) return false;
+  return keep < current || (current === 0 && deleted !== 0);
 }
 
 /** How many of `backups` (newest first, as `automaticBackups` lists them) `keep` deletes: each

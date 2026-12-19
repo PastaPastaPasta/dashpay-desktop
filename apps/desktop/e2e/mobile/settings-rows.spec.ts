@@ -410,3 +410,26 @@ test("Advanced exposes experimental feature overrides and Restore defaults witho
   await expect(page.getByTestId("settings-experimental-active-warning")).toHaveCount(0);
   await expect(reset).toBeDisabled();
 });
+
+test("Backups: Off asks nothing, and a count chosen after it that would prune the backups kept meanwhile asks first", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("page-settings").waitFor();
+  const keep = () => page.evaluate(() => window.__dwFixture!.world.settings.keep);
+  const pick = async (n: number) => {
+    await page.getByTestId("settings-backup-keep").tap();
+    await page.getByTestId(`settings-backup-keep-${n}`).tap();
+  };
+  const confirm = page.getByTestId("settings-backup-keep-confirm");
+  await pick(0);
+  await expect.poll(keep).toBe(0);
+  await settle(page);
+  await expect(confirm).toHaveCount(0);
+  await pick(1);
+  await expect(confirm).toHaveText("Keep 1");
+  await expect(page.getByTestId("settings-backup-keep-sheet").filter({ has: confirm })).toContainText("Keep fewer automatic backups?");
+  expect(await keep()).toBe(0);
+  await confirm.tap();
+  await expect.poll(keep).toBe(1);
+  await noSideways(page);
+});

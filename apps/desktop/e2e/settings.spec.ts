@@ -535,6 +535,24 @@ test.describe("Backups", () => {
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
     await expect(page.getByTestId("settings-backup-keep-sheet")).toHaveCount(0);
     await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(2);
+    // From Off, a count that prunes the backups kept meanwhile asks first; Cancel keeps Off.
+    await page.getByTestId("settings-backup-keep").selectOption("1");
+    const sheet = page.getByTestId("settings-backup-keep-sheet");
+    await expect(sheet).toContainText("Keep fewer automatic backups?");
+    await expect(sheet).toContainText("The list shown counts 1 of them; there can be more.");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+    await page.getByTestId("settings-backup-keep").selectOption("1");
+    await expect(page.getByTestId("settings-backup-keep-confirm")).toHaveText("Keep 1");
+    await page.getByTestId("settings-backup-keep-confirm").click();
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(1);
+    // A count every listed backup fits under is saved at once.
+    await page.getByTestId("settings-backup-keep").selectOption("0");
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
+    await page.getByTestId("settings-backup-keep").selectOption("3");
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(3);
+    await expect(sheet).toHaveCount(0);
   });
 
   // Issue 340: the engine's failed automatic backup shows as a toast at once and stays in the card,

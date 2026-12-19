@@ -245,8 +245,8 @@ export const settings = {
       exportedFile: "{keys} keys were written to {path}. Keep this file safe: it holds your private keys.",
       exportedShare: "{keys} keys were offered to the share sheet; the app keeps no copy. Keep any copy you made safe: it holds your private keys.",
       exportWarning: "This file holds your private keys. Anyone who gets it can take your Dash.",
-      keepTitle: "Delete automatic backups?",
-      keepConfirm: "Delete backups",
+      keepTitle: "Keep fewer automatic backups?",
+      keepConfirm: { one: "Keep {count}", other: "Keep {count}" },
       keepCount: {
         one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in {dir} at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
         other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in {dir} at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
