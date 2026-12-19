@@ -88,7 +88,9 @@ changes") is itself a required check: cancelled or failed, it blocks the merge.
 Windows) runs on pushes to `main`; a burst of merges is covered by one run (see the concurrency note above).
 The release bundles build on tags, at 02:47 UTC and on a dispatch, not per merge, so a green merge does not
 mean Release packaged that commit. `main-result.yml` runs when a `ci.yml` push or scheduled run on `main`
-finishes, and when a scheduled `release.yml` run does (a dispatched run is not reported): while the newest finished run of a workflow is red, one open issue
+finishes, and when a scheduled `release.yml` run or a green release tag's run does (a dispatched run is not reported). A green
+tag run at a commit on `main` counts as a green Release run on `main`, since it defers that day's scheduled build; a red
+tag run is never reported here. While the newest finished run of a workflow is red, one open issue
 labelled `nightly-failure` ("Nightly failure: CI on main" or "Nightly failure: Release on main") names its
 failed jobs and the pull requests merged since that workflow's last green run (the batch that broke it); the
 next green run closes it. Main is fixed before anything else merges; the issue says so, and the required

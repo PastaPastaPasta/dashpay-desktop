@@ -26,6 +26,31 @@ async function governance(page: Page) {
   await page.getByTestId("governance-clock").waitFor();
 }
 
+// A date picker's month arrows are meant to repeat: an Enter held on one pages month after month (its arrows carry
+// `data-enter-repeats`, so the sheet's hold on a held Enter leaves them alone).
+test("an Enter held on a date picker's month arrow pages month after month", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-from").tap();
+  await page.getByTestId("repair-from-date").tap();
+  await page.getByTestId("repair-rescan-day").tap();
+  const title = page.getByTestId("repair-rescan-day-title");
+  const month = async () => {
+    const d = new Date(`1 ${(await title.textContent())!.trim()}`);
+    return d.getFullYear() * 12 + d.getMonth();
+  };
+  const from = await month();
+  expect(Number.isNaN(from), "the heading reads as a month").toBe(false);
+  await page.getByTestId("repair-rescan-day-prev").focus();
+  await page.keyboard.down("Enter");
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  expect(from - (await month()), "months paged by one held Enter").toBeGreaterThanOrEqual(5);
+});
+
 test("Governance keeps its top bar, its tabs on one line, and its rows whole", async ({ page }) => {
   const errors = trackPageErrors(page);
   await governance(page);

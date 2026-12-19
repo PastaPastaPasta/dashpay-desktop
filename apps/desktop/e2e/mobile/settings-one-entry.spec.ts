@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "./base";
 import { NAMED_CURRENCIES } from "../../src/format/currencies";
-import { fromMore, openPhone, settle, tab } from "./phone";
+import { fromMore, openPhone, settle, startPaintedTops, stopPaintedTops, tab } from "./phone";
 
 // A phone's Settings hub (More ▸ Settings) lists each settings page once: Security is More's own row
 // (one entry, one tap), not the hub's too. Local currency is a hub row of its own, showing what is
-// shown (a currency's code, or Off), and opens a page holding only its card; General keeps how
-// amounts look and the language. Every way into a Settings page lands on that page.
+// shown (a currency's code, or Off), and opens a page holding only its card; General keeps the look
+// and the language, and how amounts look is Advanced's first card (Amounts). Every way into a Settings
+// page lands on that page.
 
 const HUB = ["general", "currency", "wallets", "coinjoin", "backups", "advanced", "about"];
 const title = (page: Page) => page.getByTestId("compact-title");
@@ -67,7 +68,7 @@ test("Local currency: its row says the currency shown, or Off, and opens a page 
   await expect(value).toHaveText("Off");
 });
 
-test("General holds how amounts look and the language, and nothing of Local currency", async ({ page }) => {
+test("General holds the look and the language, and nothing of Local currency or of how amounts look", async ({ page }) => {
   await openPhone(page, "funded");
   await fromMore(page, "settings-general");
   await expect(title(page)).toHaveText("General");
@@ -75,7 +76,8 @@ test("General holds how amounts look and the language, and nothing of Local curr
   const main = page.getByTestId("page-settings");
   const cards = await main.locator(".settings-card").evaluateAll((cs) => cs.filter((c) => c.getClientRects().length > 0 || [...c.children].some((k) => k.getClientRects().length > 0)).map((c) => (c as HTMLElement).dataset.testid));
   expect(cards).toEqual(["settings-display"]);
-  for (const id of ["settings-theme-row", "settings-unit-row", "settings-language-row"]) await expect(page.getByTestId(id)).toBeVisible();
+  for (const id of ["settings-theme-row", "settings-language-row"]) await expect(page.getByTestId(id)).toBeVisible();
+  for (const id of ["settings-unit-row", "settings-decimals-row"]) await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(page.getByTestId("settings-currency")).toHaveCount(0);
   // No heading or empty room left after the card: the page ends with it.
   const gap = await main.evaluate((m) => {
@@ -241,37 +243,20 @@ for (const [name, extra] of [
     const open = page.getByTestId("edit-profile-open-settings");
     await open.waitFor();
     await settle(page);
-    await page.evaluate(() => {
-      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
-      w.__land = [];
-      w.__landRun = true;
-      // Read in the task after each frame: what that frame painted, after its own frame work.
-      const loop = () =>
-        requestAnimationFrame(() =>
-          setTimeout(() => {
-            const el = document.querySelector('[data-testid="settings-privacy"]');
-            w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
-            if (w.__landRun) loop();
-          }, 0),
-        );
-      loop();
-    });
+    // Each frame as it is painted (read just before paint).
+    await startPaintedTops(page, "settings-privacy");
     await open.tap();
     await expect(page.getByTestId("settings-contact-pictures")).toBeVisible({ timeout: 15_000 });
     if (extra.includes("hold=")) {
       // Five frames with the card drawn, then the cards above it arrive.
-      await page.waitForFunction(() => (window as unknown as { __land: (number | null)[] }).__land.filter((t) => t !== null).length >= 5);
+      await page.waitForFunction(() => (window as unknown as { __painted: (number | null)[] }).__painted.filter((t) => t !== null).length >= 5);
       await expect(page.getByTestId("settings-dust")).toHaveCount(0);
       await page.evaluate((held) => held.forEach((c) => window.__dwFixture!.release(c as never)), HELD);
       await page.getByTestId("settings-dust").waitFor();
     }
     await settle(page);
     await page.waitForTimeout(1000);
-    const tops = (await page.evaluate(() => {
-      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
-      w.__landRun = false;
-      return w.__land;
-    })).filter((t): t is number => t !== null);
+    const tops = (await stopPaintedTops(page)).filter((t): t is number => t !== null);
     const view = page.viewportSize()!.height;
     const bar = (await page.getByTestId("compact-topbar").boundingBox())!;
     expect(tops.length).toBeGreaterThan(10);

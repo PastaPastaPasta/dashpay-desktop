@@ -14,7 +14,7 @@ const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja
 async function openRequest(page: Page, project: string, extra = "", unit?: "duffs") {
   await openPhone(page, "fiat-testnet-dashpay", "light", extra, os(project));
   if (unit) {
-    await fromMore(page, "settings-general");
+    await fromMore(page, "settings-advanced");
     await page.getByTestId("settings-unit-row").tap();
     await page.getByTestId(`settings-unit-${unit}`).tap();
   }

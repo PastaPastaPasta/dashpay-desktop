@@ -238,11 +238,11 @@ impl Context<'_> {
         }
         let token = match self.fetch_token(account).await {
             Ok(token) => token,
-            Err(_) => {
-                if active {
+            Err(error) => {
+                if active && error.message == ACCESS_REFUSED {
                     self.store.write(&[Change::AutoResume(false)]).await?;
                 }
-                return Err(fail(ACCESS_REFUSED));
+                return Err(error);
             }
         };
         let result = request(self.remember_access(account, token, active).await?).await;
@@ -252,9 +252,7 @@ impl Context<'_> {
         {
             self.cards.forget_account_token(&self.store.scope(), &account.key());
             if active {
-                self.store
-                    .write(&[Change::Session(None), Change::AutoResume(false)])
-                    .await?;
+                self.store.write(&[Change::Session(None)]).await?;
             }
         }
         result

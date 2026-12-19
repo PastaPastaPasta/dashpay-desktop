@@ -412,6 +412,151 @@ test("a lock while the result is new, with a press still down, leaves no listene
   await expect(page.locator("[data-unarmed], [data-morph]")).toHaveCount(0);
 });
 
+// A press that went down while the result was new and lifted off what it went down on makes no click. Its record
+// must not drop a fresh press made after the guard. The events are synthetic: they reach the guard's own listeners
+// (the panel's capture pointerdown and click, the document's pointerup) as a real press's do, with no frame between.
+test("a press made while the result was new that clicked nothing drops no fresh press after the guard", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toHaveAttribute("data-unarmed");
+  // Past 200 ms from the first frame: only the held travel keeps the guard.
+  await page.waitForTimeout(300);
+  const { elapsed, gap } = await page.evaluate(async () => {
+    const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
+    const close = panel.querySelector<HTMLElement>('[data-testid="pay-result-close"]')!;
+    panel.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 7, bubbles: true }));
+    document.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7, bubbles: true }));
+    const lifted = performance.now();
+    // The longest wait between frames until the guard ends (its end comes with the travel's finish, in a frame).
+    let last = lifted;
+    let gap = 0;
+    let watching = true;
+    const frame = (t: number) => {
+      gap = Math.max(gap, t - last);
+      last = t;
+      if (watching) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    const armed = new Promise<void>((done) => {
+      const check = () => !panel.hasAttribute("data-unarmed") && (done(), true);
+      if (!check()) new MutationObserver((_, o) => check() && o.disconnect()).observe(panel, { attributes: true, attributeFilter: ["data-unarmed"] });
+    });
+    for (const a of panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a))) a.finish();
+    await armed;
+    watching = false;
+    close.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 8, bubbles: true }));
+    document.dispatchEvent(new PointerEvent("pointerup", { pointerId: 8, bubbles: true }));
+    close.click();
+    return { elapsed: performance.now() - lifted, gap: Math.max(gap, performance.now() - last) };
+  });
+  // Within the 300 ms a lifted press's click may still take, unless a starved frame (100 ms or more) held the
+  // guard's end past it: that run says so and tests nothing.
+  if (elapsed >= 300 && gap >= 100) test.info().annotations.push({ type: "no check", description: `a ${Math.round(gap)} ms frame put the fresh press ${Math.round(elapsed)} ms after the lift` });
+  else expect(elapsed, "the fresh press came within the 300 ms a lifted press's click may still take").toBeLessThan(300);
+  await expect(result).toHaveCount(0);
+});
+
+// A finger held from while the result was new keeps its click dropped when it lifts, even if another finger pressed
+// after the guard meanwhile: the fresh press forgets only presses that lifted. Synthetic, as above.
+test("a finger held from while the result was new still presses nothing when it lifts after another finger's press", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toHaveAttribute("data-unarmed");
+  await page.waitForTimeout(300);
+  await page.evaluate(async () => {
+    const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
+    const close = panel.querySelector<HTMLElement>('[data-testid="pay-result-close"]')!;
+    close.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 7, bubbles: true }));
+    const armed = new Promise<void>((done) => {
+      const check = () => !panel.hasAttribute("data-unarmed") && (done(), true);
+      if (!check()) new MutationObserver((_, o) => check() && o.disconnect()).observe(panel, { attributes: true, attributeFilter: ["data-unarmed"] });
+    });
+    for (const a of panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a))) a.finish();
+    await armed;
+    // Another finger, down and up on the panel's background after the guard: it clicks nothing.
+    panel.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 8, bubbles: true }));
+    document.dispatchEvent(new PointerEvent("pointerup", { pointerId: 8, bubbles: true }));
+    // The first finger lifts on Close, and its click comes.
+    document.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7, bubbles: true }));
+    close.click();
+  });
+  await page.waitForTimeout(400);
+  await expect(result, "the result after the held finger's click").toBeVisible();
+  await expectDoneWorks(page);
+});
+
+// A held Enter: the first press went down on the review's Send; the result opens with focus on its primary
+// (Try again, Back to payment), and the key's repeats press nothing there. A fresh Enter presses it once.
+for (const broadcast of ["unknown", "rejected"] as const)
+  test(`${broadcast === "unknown" ? "unknown" : "not sent"}: an Enter held from the review's Send presses nothing on the result; a fresh Enter does`, async ({ page }) => {
+    await review(page, { width: 390, height: 844 }, "address", broadcast);
+    const send = page.getByTestId("pay-confirm-send");
+    await expect(send).toBeEnabled({ timeout: 15_000 });
+    const passphrase = page.getByTestId("pay-confirm-passphrase");
+    if (await passphrase.isVisible()) await passphrase.fill("demo");
+    await send.focus();
+    await page.keyboard.down("Enter");
+    const result = page.getByTestId("pay-result");
+    await result.waitFor();
+    const primary = page.getByTestId(broadcast === "unknown" ? "pay-result-retry" : "pay-result-back");
+    await expect(primary).toBeFocused();
+    await expect(result).not.toHaveAttribute("data-unarmed");
+    const sent = await broadcasts(page);
+    // The key held 1.5 s more: its repeats, about 30 a second.
+    for (const until = Date.now() + 1500; Date.now() < until; ) {
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(30);
+    }
+    await page.keyboard.up("Enter");
+    await page.waitForTimeout(300);
+    expect(await broadcasts(page), "broadcasts while Enter was held").toBe(sent);
+    await expect(result).toBeVisible();
+    await expect(primary).toBeFocused();
+    await page.keyboard.press("Enter");
+    if (broadcast === "unknown") await expect.poll(() => broadcasts(page)).toBe(sent + 1);
+    else await expect(result).toHaveCount(0);
+  });
+
+// An Enter pressed on Try again and held: its retry moves focus to the dialog and back to Try again, which then has
+// the held key's repeats again. Each press broadcasts once, however long it is held, and the window losing focus
+// mid-hold and getting it back (an OS prompt the press raised, the device's unlock) changes nothing.
+test("unknown: an Enter pressed on Try again and held broadcasts once per press, across its retry", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "unknown");
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  const retry = page.getByTestId("pay-result-retry");
+  await expect(result).not.toHaveAttribute("data-unarmed");
+  await expect(retry).toBeEnabled();
+  const hold = async () => {
+    await retry.focus();
+    const before = await broadcasts(page);
+    await page.keyboard.down("Enter");
+    let away = false;
+    for (const until = Date.now() + 1500; Date.now() < until; ) {
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(30);
+      if (!away && Date.now() > until - 1000) {
+        away = true;
+        await page.evaluate(() => {
+          window.dispatchEvent(new FocusEvent("blur"));
+          window.dispatchEvent(new FocusEvent("focus"));
+        });
+      }
+    }
+    await page.keyboard.up("Enter");
+    await page.waitForTimeout(300);
+    await expect(retry).toBeEnabled();
+    return (await broadcasts(page)) - before;
+  };
+  expect(await hold(), "broadcasts of the first press, held").toBe(1);
+  expect(await hold(), "broadcasts of a second press, held").toBe(1);
+  await expect(result).toBeVisible();
+});
+
 test("Escape still closes the result while it is new", async ({ page }) => {
   await review(page, { width: 390, height: 844 }, "address", "ok");
   await holdTravel(page);
@@ -422,10 +567,13 @@ test("Escape still closes the result while it is new", async ({ page }) => {
   await expect(result).toHaveCount(0);
 });
 
-for (const [broadcast, size] of [["unknown", { width: 360, height: 640, scale: "1.3" }], ["rejected", { width: 390, height: 844 }]] as const)
-  test(`${broadcast === "rejected" ? "not sent" : "unknown"} at ${size.width}×${size.height}: a first frame that takes long to draw counts the guard's 200 ms from when it is drawn`, async ({ page }) => {
+// With the keyboard going away in that slow frame, the travel ends there and only the guard's own count holds it: the
+// count from the first frame's callback (not its drawing) is then caught on every engine, Chromium's too.
+for (const [broadcast, size, keyboard] of [["unknown", { width: 360, height: 640, scale: "1.3" }, false], ["rejected", { width: 390, height: 844 }, false], ["unknown", { width: 360, height: 640, scale: "1.3" }, true]] as const)
+  test(`${broadcast === "rejected" ? "not sent" : "unknown"} at ${size.width}×${size.height}: a first frame that takes long to draw counts the guard's 200 ms from when it is drawn${keyboard ? ", the keyboard going away in it" : ""}`, async ({ page }) => {
     await review(page, size, "address", broadcast);
-    await page.evaluate(() => {
+    if (keyboard) await page.evaluate(() => document.documentElement.style.setProperty("--keyboard-inset", "300px"));
+    await page.evaluate((keyboard) => {
       type Seen = { t: number; live: string[] };
       const w = window as unknown as { __seen: Seen[]; __drawn: number | null };
       w.__seen = [];
@@ -452,12 +600,13 @@ for (const [broadcast, size] of [["unknown", { width: 360, height: 640, scale: "
         seen.disconnect();
         // After the app's own first frame callback, the frame takes 350 ms more to draw (a slow first frame).
         requestAnimationFrame(() => {
+          if (keyboard) document.documentElement.style.removeProperty("--keyboard-inset");
           const until = performance.now() + 350;
           while (performance.now() < until);
           tick();
         });
       }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-morph"] });
-    });
+    }, keyboard);
     await confirmSend(page);
     await expect(page.getByTestId("pay-result")).not.toHaveAttribute("data-unarmed");
     await page.waitForTimeout(800);
@@ -618,6 +767,100 @@ test("a travel that never moves (a stalled animation) ends a moment past its len
   });
   await confirmSend(page);
   await expect(page.getByTestId("pay-result")).toBeVisible();
+  await expectDoneWorks(page);
+});
+
+test("a travel that never moves, behind a first frame that takes long to draw, ends a moment past its length from when that frame is drawn", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await page.evaluate(() => {
+    const w = window as unknown as { __seen: { t: number; morph: boolean }[]; __drawn: number | null };
+    w.__seen = [];
+    w.__drawn = null;
+    const read = () => {
+      const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]');
+      if (!panel) return;
+      const now = performance.now();
+      w.__drawn ??= now;
+      w.__seen.push({ t: now - w.__drawn, morph: panel.hasAttribute("data-morph") });
+    };
+    const tick = () => {
+      if (w.__drawn !== null && performance.now() - w.__drawn > 800) return;
+      setTimeout(read, 0);
+      requestAnimationFrame(tick);
+    };
+    new MutationObserver((_, seen) => {
+      const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"][data-morph]');
+      if (!panel) return;
+      seen.disconnect();
+      for (const a of panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a))) a.playbackRate = 0;
+      requestAnimationFrame(() => {
+        const until = performance.now() + 350;
+        while (performance.now() < until);
+        tick();
+      });
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-morph"] });
+  });
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).not.toHaveAttribute("data-morph");
+  await page.waitForTimeout(900);
+  const seen = await page.evaluate(() => (window as unknown as { __seen: { t: number; morph: boolean }[] }).__seen);
+  // Its 300 ms (the travel's 200 and 100 more) count from the drawn frame: it is still on 200 ms after it.
+  expect(seen.filter((f) => f.t < 200 && !f.morph), "frames before 200 ms with the travel already ended").toEqual([]);
+  expect(seen.some((f) => f.t < 800 && !f.morph), "the travel ended").toBe(true);
+  await expectDoneWorks(page);
+});
+
+// A flick begun in the result's first frame, with nothing held: the protocol's touch comes too late for that
+// (about 300 ms after the result is in the page), so the touch is synthetic, dispatched in the page from that
+// frame's callback. sheetDrag's touch listeners take it on the same path as a real touch.
+test("a flick begun in the result's first frame, nothing held, leaves the result open", async ({ page }) => {
+  await review(page, { width: 360, height: 640, scale: "1.3" }, "address", "unknown");
+  const builds = await page.evaluate(() => {
+    try {
+      return new TouchEvent("touchstart", { touches: [new Touch({ identifier: 1, target: document.body, clientX: 0, clientY: 0 })] }).touches.length === 1;
+    } catch {
+      return false;
+    }
+  });
+  test.skip(!builds, "this engine builds no Touch in the page (WebKit: an illegal constructor)");
+  await page.evaluate(() => {
+    const w = window as unknown as { __flick: { guarded: boolean; at: number } | null };
+    w.__flick = null;
+    new MutationObserver((_, seen) => {
+      const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"][data-morph]');
+      if (!panel) return;
+      seen.disconnect();
+      requestAnimationFrame(() => {
+        const box = panel.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + 24;
+        const target = document.elementFromPoint(x, y) ?? panel;
+        const send = (type: string, dy: number) => {
+          const touch = new Touch({ identifier: 1, target, clientX: x, clientY: y + dy });
+          const touches = type === "touchend" ? [] : [touch];
+          target.dispatchEvent(new TouchEvent(type, { touches, targetTouches: touches, changedTouches: [touch], bubbles: true, cancelable: true }));
+        };
+        w.__flick = { guarded: panel.hasAttribute("data-unarmed"), at: performance.now() };
+        send("touchstart", 0);
+        let i = 0;
+        const move = () => {
+          if (++i <= 12) {
+            send("touchmove", i * 30);
+            setTimeout(move, 8);
+          } else send("touchend", i * 30);
+        };
+        setTimeout(move, 8);
+      });
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-morph"] });
+  });
+  const sent = await broadcasts(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __flick: unknown }).__flick)).not.toBeNull();
+  expect(await page.evaluate(() => (window as unknown as { __flick: { guarded: boolean } }).__flick.guarded), "the touch went down while the result was new").toBe(true);
+  await page.waitForTimeout(600);
+  await expect(result).toBeVisible();
+  expect(await broadcasts(page)).toBe(sent + 1);
   await expectDoneWorks(page);
 });
 
