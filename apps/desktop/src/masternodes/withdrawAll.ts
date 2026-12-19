@@ -10,7 +10,7 @@ import { withdrawalRequest } from "./withdraw";
 export type SkipReason = "below_minimum" | "open" | "refused" | "checking" | "p2sh" | "unverified" | "failed";
 
 export type Entry =
-  | { kind: "ready"; row: MasternodeRow; quote: MnWithdrawalQuote; key: MnWithdrawalKey; needsAck: boolean }
+  | { kind: "ready"; row: MasternodeRow; quote: MnWithdrawalQuote; key: MnWithdrawalKey }
   | { kind: "skipped"; row: MasternodeRow; reason: SkipReason };
 
 /** Where the payout keys' withdrawals go: each key's own payout address, or one address for all. An
@@ -51,7 +51,7 @@ export function entryOf(row: MasternodeRow, read: { quote: MnWithdrawalQuote } |
     const reason = destination?.kind !== "checking" ? "checking" : destination.reason === "owner_payout_p2sh" ? "p2sh" : destination.reason === "unverified" ? "unverified" : "checking";
     return { kind: "skipped", row, reason };
   }
-  return { kind: "ready", row, quote, key, needsAck: key === "owner" && quote.ownerPayoutUnknown };
+  return { kind: "ready", row, quote, key };
 }
 
 export type Ready = Extract<Entry, { kind: "ready" }>;
@@ -64,9 +64,9 @@ export function paysTo(entry: Ready, to: Destination): string {
 }
 
 /** `entry`'s whole claimable amount as Withdraw rewards would request it; `null` when its quote no
- * longer allows it. `acknowledged`: the user ticked the unknown-payout note. */
-export function requestOf(entry: Ready, to: Destination, acknowledged: boolean): MnWithdrawalRequest | null {
-  return withdrawalRequest(entry.quote, entry.key, entry.quote.claimableCredits, paysTo(entry, to), acknowledged);
+ * longer allows it. */
+export function requestOf(entry: Ready, to: Destination): MnWithdrawalRequest | null {
+  return withdrawalRequest(entry.quote, entry.key, entry.quote.claimableCredits, paysTo(entry, to));
 }
 
 export interface Totals {
@@ -87,10 +87,6 @@ export function totals(entries: readonly Ready[]): Totals {
     { count: 0, credits: 0n, feeCredits: 0n, expectedDuffs: 0 },
   );
 }
-
-/** The evonodes whose unknown payout address one tick of the checkbox covers: a tick stands only while
- * this is what it was given for, so an evonode that joins later is never confirmed unseen. */
-export const ackKey = (entries: readonly Ready[]): string => entries.filter((entry) => entry.needsAck).map((entry) => entry.row.proTxHash).sort().join(",");
 
 /** Whether a run's row ended with a withdrawal Platform took: sent, and not refused. */
 export const wasSent = (status: RunStatus | undefined): boolean => status?.kind === "record" && status.record.state !== "refused";

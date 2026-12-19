@@ -373,6 +373,12 @@ pub(crate) struct CoinSnapshot {
     /// (`SessionHub::signed_round_inputs`): not in `coins`, counted only in
     /// the CoinJoin balances, reserved and with no handoff to return.
     pub in_round: Vec<WalletCoin>,
+    /// Outpoints the wallet holds for a masternode: a live collateral
+    /// ([`NetworkSession::lock_collaterals`]), a shared session's
+    /// reservation or a ProTx operation's inputs
+    /// ([`dw_appdb::AppDb::held_outpoints`]). Locked as a user's coin is,
+    /// but a PSBT never spends one.
+    pub masternode_held: HashSet<OutPoint>,
 }
 
 /// Why a funding-account coin holds a library funding build back (E0-04
@@ -974,6 +980,7 @@ pub(crate) fn read_coins(info: &ManagedWalletInfo) -> CoinSnapshot {
         spend_unconfirmed: false,
         excluded: Default::default(),
         in_round: Vec::new(),
+        masternode_held: HashSet::new(),
     }
 }
 
@@ -1463,7 +1470,8 @@ impl NetworkSession {
         // reads is still seen, where the other order could read its coin
         // without it.
         let collaterals = self.hub.history.registration_collaterals(&wallet_id);
-        let unlocked = (self.lock_collaterals(fence, collaterals, &snapshot.coins)).await?;
+        let (unlocked, mut masternode_held) =
+            (self.lock_collaterals(fence, collaterals, &snapshot.coins)).await?;
         for coin in &mut snapshot.coins {
             if unlocked.contains(&coin.utxo.outpoint) {
                 coin.utxo.is_locked = false;
@@ -1504,7 +1512,7 @@ impl NetworkSession {
             .filter(|coin| !coin.utxo.is_confirmed)
             .map(|coin| coin.utxo.outpoint.txid)
             .collect();
-        let (locked, sweep_outs, handoffs, returning, spend_unconfirmed_change) = self
+        let (locked, sweep_outs, handoffs, returning, spend_unconfirmed_change, row_held) = self
             .appdb_op(move |db| {
                 if let Some(threshold) =
                     parse_threshold(db.setting(GLOBAL_SCOPE, DUST_PROTECTION_KEY)?)?
@@ -1541,9 +1549,22 @@ impl NetworkSession {
                     .setting(GLOBAL_SCOPE, SPEND_UNCONFIRMED_CHANGE_KEY)?
                     .as_deref()
                     != Some("0");
-                Ok((locked, sweep_outs, handoffs, returning, spend_unconf))
+                let row_held = db.held_outpoints(&id, dw_appdb::Holder::None)?;
+                Ok((
+                    locked,
+                    sweep_outs,
+                    handoffs,
+                    returning,
+                    spend_unconf,
+                    row_held,
+                ))
             })
             .await?;
+        masternode_held.extend(
+            row_held
+                .into_iter()
+                .filter_map(|(txid, vout)| Some(OutPoint::new(Txid::from_str(&txid).ok()?, vout))),
+        );
         // A sweep chunk that may be on the network holds its inputs from
         // every spender, across restarts, while it is pending (`coinjoin.rs`
         // `sweep_out_state`); a sweep or a resend drops the final records.
@@ -1697,6 +1718,7 @@ impl NetworkSession {
             })
             .collect();
         snapshot.excluded = excluded;
+        snapshot.masternode_held = masternode_held;
         // Coins of a payment whose record did not read, and every coin when
         // the sent marks did not: nothing offers them until a restart (#1221).
         let (marks_unread, unread_holds) = self
@@ -2676,6 +2698,7 @@ mod tests {
             spend_unconfirmed: true,
             excluded: Default::default(),
             in_round: Vec::new(),
+            masternode_held: Default::default(),
         };
         let held: Vec<HeldCoin> = snapshot.held_funding_coins().collect();
         let expect = |c: &WalletCoin, hold| HeldCoin {
