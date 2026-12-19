@@ -67,6 +67,8 @@ test("My profile: a username is transferred to a user found by name, and leaves 
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByTestId("toast")).toHaveText("aliceatwork was transferred.");
   await expect(page.getByTestId("profile-name-row")).toHaveCount(1);
+  // The button that opened the sheet left with its row: focus stays in the Usernames card.
+  await expect(page.getByTestId("profile-marketplace")).toBeFocused();
   await expect(nameRow(page, "alicework").getByTestId("profile-name-primary")).toBeVisible();
   expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "marketplace_transfer").length)).toBe(1);
   expect(errors).toEqual([]);
@@ -136,6 +138,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("toast")).toHaveText("aliceatwork was transferred.");
     // The detail stays open on what the identity holds now.
     await expect(page.getByTestId("identity-name")).toHaveText(["@aliceworkMain nameTransfer"]);
+    await expect(page.getByTestId("identity-detail-close")).toBeFocused();
     await page.getByTestId("identity-detail-close").click();
     await identityRow(page, IDENTITY.alice).getByTestId("identity-keys").click();
     await expect(page.getByTestId("identity-name")).toHaveCount(2);

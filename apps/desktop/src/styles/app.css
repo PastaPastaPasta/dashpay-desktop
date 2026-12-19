@@ -6743,8 +6743,10 @@ select.verbatim,
   width: 100%;
 }
 
-.identity-names li {
+.identity-names li,
+.identity-name-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--dw-space-s);
 }

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { authorize, trackPageErrors } from "../helpers";
 import { IDENTITY } from "../../src/fixture/dashpay";
+import { WORK_IDENTITY } from "../../src/fixture/identities";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { expectInViewport, fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
@@ -265,6 +266,40 @@ test("the Usernames sheet transfers a username in a sheet over it, and the name 
   await expect(sheet).toHaveCount(0);
   await expect(names).toHaveText([/@alicework/]);
   expect(errors).toEqual([]);
+});
+
+test("an identity's detail keeps a long username's buttons on the screen", async ({ page }) => {
+  const long = "averylongusernamewithoutanyplacetobreakit0123456789abcdefghijkm";
+  await openPhone(page, "dashpay-identities", "light", "&textScale=1.3");
+  await page.evaluate(([identity, name]) => {
+    const f = window.__dwFixture!;
+    const work = f.world.dashpay.identities.find((i) => i.identity === identity)!;
+    work.names = [work.names[0], name];
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "identities" } });
+  }, [WORK_IDENTITY, long]);
+  await fromMore(page, "settings-advanced");
+  await page.locator(`[data-testid=identity-row][data-identity="${WORK_IDENTITY}"]`).getByTestId("identity-keys").tap();
+  const detail = page.getByTestId("identity-detail");
+  await expect(detail.getByTestId("identity-name")).toHaveCount(2);
+  await expect(detail.getByTestId("identity-name").last()).toContainText(long);
+  await settle(page);
+  const width = page.viewportSize()!.width;
+  for (const button of await detail.getByTestId("identity-name").getByRole("button").all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.x, await button.textContent() ?? "").toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, await button.textContent() ?? "").toBeLessThanOrEqual(width);
+    // Its words on one line: a button squeezed beside the name breaks them letter by letter.
+    const lines = await button.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+    });
+    expect(lines, await button.textContent() ?? "").toBe(1);
+  }
+  // The buttons go under a name they would squeeze into a column of single letters.
+  const row = detail.getByTestId("identity-name").last();
+  expect((await row.locator("bdi").boundingBox())!.width).toBeGreaterThan((await row.boundingBox())!.width / 2);
+  expect((await horizontalOverflow(page)).filter((line) => line.includes("sheet"))).toEqual([]);
 });
 
 test("a phone with the OS share sheet: Share is the primary and Copy the small icon beside it, on My profile and My QR", async ({ page }) => {

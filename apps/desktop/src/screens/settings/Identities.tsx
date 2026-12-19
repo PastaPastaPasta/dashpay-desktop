@@ -2,7 +2,7 @@
 // with the main one marked (L1–L5), each identity's keys (the detail sheet), Refresh, Refresh all,
 // Find my identities and the read-only look-up. The view models are dashpay/identities.ts.
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
@@ -249,6 +249,7 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
   const tr = useT();
   const b = useBackend();
   const [giving, setGiving] = useState<string | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const q = useIdentityDetail(walletId, identity);
   const D = C.detail;
   const d = q.data;
@@ -291,29 +292,31 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
                     {d.summary.names.map((n) => (
                       <li key={n} data-testid="identity-name" data-main={n === d.summary.mainName || undefined}>
                         <bdi className="verbatim" dir="ltr">{`@${n}`}</bdi>
-                        {n === d.summary.mainName ? (
-                          <span className="identity-badge">{D.mainName}</span>
-                        ) : (
+                        <span className="identity-name-actions">
+                          {n === d.summary.mainName ? (
+                            <span className="identity-badge">{D.mainName}</span>
+                          ) : (
+                            <DashButton
+                              variant="tintedGray"
+                              size="small"
+                              data-testid="identity-set-main-name"
+                              disabled={model.running !== null}
+                              onClick={() => void model.setMainName(identity, n)}
+                            >
+                              {D.setMainName}
+                            </DashButton>
+                          )}
                           <DashButton
                             variant="tintedGray"
                             size="small"
-                            data-testid="identity-set-main-name"
-                            disabled={model.running !== null}
-                            onClick={() => void model.setMainName(identity, n)}
+                            data-testid="identity-transfer-name"
+                            aria-label={tr("marketplace.transfer.title", { name: `@${n}` })}
+                            aria-haspopup="dialog"
+                            onClick={() => setGiving(n)}
                           >
-                            {D.setMainName}
+                            {tr("marketplace.action.transfer")}
                           </DashButton>
-                        )}
-                        <DashButton
-                          variant="tintedGray"
-                          size="small"
-                          data-testid="identity-transfer-name"
-                          aria-label={tr("marketplace.transfer.title", { name: `@${n}` })}
-                          aria-haspopup="dialog"
-                          onClick={() => setGiving(n)}
-                        >
-                          {tr("marketplace.action.transfer")}
-                        </DashButton>
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -342,12 +345,12 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
         </>
       )}
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" data-testid="identity-detail-close" onClick={onClose}>
+        <DashButton variant="tintedGray" size="large" data-testid="identity-detail-close" ref={closeButton} onClick={onClose}>
           {D.close}
         </DashButton>
       </div>
       {giving !== null && d !== undefined && (
-        <TransferUsername walletId={walletId} identity={identity} label={giving} last={d.summary.names.length === 1} onClose={() => setGiving(null)} />
+        <TransferUsername walletId={walletId} identity={identity} label={giving} last={d.summary.names.length === 1} after={() => closeButton.current} onClose={() => setGiving(null)} />
       )}
     </Sheet>
   );

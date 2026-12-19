@@ -12,6 +12,7 @@ export function TransferUsername({
   identity,
   label,
   last,
+  after,
   onClose,
 }: {
   walletId: string;
@@ -19,13 +20,15 @@ export function TransferUsername({
   label: string;
   /** The identity's only username. */
   last: boolean;
+  /** Where focus goes once the username, and its row, are gone. */
+  after: () => HTMLElement | null;
   onClose: () => void;
 }) {
   const trade = useMarketplaceTrade(walletId, identity, (name) => showToast(t("marketplace.done.transferred", { name: name.label })));
   if (!trade) return null;
   return (
     <>
-      <TransferSheet trade={trade} name={{ label }} walletId={walletId} identity={identity} last={last} onClose={onClose} />
+      <TransferSheet trade={trade} name={{ label }} walletId={walletId} identity={identity} last={last} after={after} onClose={onClose} />
       <GrantSheet grants={trade.grants} />
     </>
   );

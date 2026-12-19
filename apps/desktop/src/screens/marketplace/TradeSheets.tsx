@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { summaryMark } from "../../components/stepSummary";
 import type { MarketplaceName, NetworkInfo } from "../../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../../api/pending";
@@ -168,7 +168,8 @@ interface Recipient {
   username: string | null;
 }
 
-/** `last`: the name is the identity's only one, and the confirmation says what giving it away leaves. */
+/** `last`: the name is the identity's only one, and the confirmation says what giving it away leaves.
+ * `after`: where focus goes once the name is given, for an opener that leaves with the name (its row). */
 export function TransferSheet({
   trade,
   name,
@@ -176,10 +177,16 @@ export function TransferSheet({
   walletId,
   identity,
   last = false,
-}: Pick<SheetProps, "trade" | "onClose"> & { name: Pick<MarketplaceName, "label">; walletId: string; identity: string; last?: boolean }) {
+  after,
+}: Pick<SheetProps, "trade" | "onClose"> & { name: Pick<MarketplaceName, "label">; walletId: string; identity: string; last?: boolean; after?: () => HTMLElement | null }) {
   const t = useT();
   const b = useBackend();
-  const run = useRun(trade, onClose);
+  const given = useRef(false);
+  const run = useRun(trade, () => {
+    given.current = true;
+    onClose();
+  });
+  const returnFocus = () => (given.current ? (after?.() ?? null) : null);
   const id = useId();
   const [text, setText] = useState("");
   const [finding, setFinding] = useState(false);
@@ -218,7 +225,7 @@ export function TransferSheet({
   if (recipient) {
     const who = recipient.username ? `@${recipient.username}` : recipient.identity;
     return (
-      <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose} focusKey="confirm">
+      <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose} returnFocus={returnFocus} focusKey="confirm">
         <p className="sheet-text verbatim" {...summaryMark(t("components.pinStep.transferName"), t("components.pinStep.nameTo", { name: name.label, who }))}>{t("marketplace.transfer.confirm", { name: name.label, who })}</p>
         {recipient.username && (
           <p className="sheet-text mono" data-testid="marketplace-transfer-recipient-id">
@@ -249,7 +256,7 @@ export function TransferSheet({
     );
   }
   return (
-    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" onClose={onClose}>
+    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" onClose={onClose} returnFocus={returnFocus}>
       <form className="pay-form" onSubmit={(e) => void find(e)}>
         <p className="sheet-text">{t("marketplace.transfer.text")}</p>
         <div className="form-field">

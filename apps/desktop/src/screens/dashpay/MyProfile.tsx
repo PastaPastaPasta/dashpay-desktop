@@ -198,6 +198,7 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
   const b = useBackend();
   const [picking, setPicking] = useState<string | null>(null);
   const [giving, setGiving] = useState<string | null>(null);
+  const usernames = useRef<HTMLDivElement>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   useEffect(() => {
     setPickError(null);
@@ -217,7 +218,7 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
   const showAdd = canAddUsername(main);
   return (
     <section className="card-l1 profile-details" data-testid="profile-details" aria-label={PROFILE_COPY.identity}>
-      <div data-testid="profile-usernames">
+      <div data-testid="profile-usernames" ref={usernames}>
         <div className="profile-names-heading">
           <h3 className="card-title">{PROFILE_COPY.usernames}</h3>
           <div className="profile-username-actions">
@@ -267,7 +268,7 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
           </ul>
         ) : <p className="profile-username">{headerModel(main, contest).username}</p>}
         {pickError && <p className="form-problem" role="alert" data-testid="profile-primary-error">{pickError}</p>}
-        {giving !== null && <TransferUsername walletId={walletId} identity={main.identity} label={giving} last={main.names.length === 1} onClose={() => setGiving(null)} />}
+        {giving !== null && <TransferUsername walletId={walletId} identity={main.identity} label={giving} last={main.names.length === 1} after={() => usernames.current?.querySelector("button") ?? null} onClose={() => setGiving(null)} />}
       </div>
       {!usernamesOnly && <div className="profile-id" data-testid="profile-identity">
         {PROFILE_COPY.identity}
