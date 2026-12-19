@@ -24,7 +24,7 @@ const PER: Record<UnitName, number> = Object.fromEntries(UNITS.map((u) => [u.uni
 const duffsOf = (text: string, unit: UnitName) => Math.round(Number(text.replace(/[^0-9.]/g, "")) * PER[unit]);
 
 async function setUnit(page: Page, unit: UnitName) {
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId(`settings-unit-${unit}`).tap();
   await page.getByTestId("tab-home").tap();

@@ -72,7 +72,10 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; end: () => v
     e.stopPropagation();
   };
   const down = (e: PointerEvent) => {
-    if (!armed) pressed.set(e.pointerId, false);
+    if (!armed) return void pressed.set(e.pointerId, false);
+    // A press after the guard: what lifted before it made its click by now, or makes none (a drag, a lift off it).
+    for (const [id, lifted] of pressed) if (lifted) pressed.delete(id);
+    settle();
   };
   const forget = (id: number) => {
     pressed.delete(id);

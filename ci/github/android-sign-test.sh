@@ -56,11 +56,45 @@ echo "targetSdkVersion:'36'"
 echo "native-code: 'arm64-v8a'"
 EOF
 chmod +x "$bt"/*
-python3 -I - "$work/unsigned.apk" "$version" <<'PY'
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w") as z:
-    z.writestr("lib/arm64-v8a/libdw_app.so", b"\x7fELF...version " + sys.argv[2].encode() + b"...")
-    z.writestr("AndroidManifest.xml", b"<manifest/>")
+python3 -I - "$work" "$version" <<'PY'
+import os, struct, sys, zipfile
+
+work, version = sys.argv[1], sys.argv[2].encode()
+
+def make_elf64(phdrs_spec, payload=b""):
+    ehdr = bytearray(64)
+    ehdr[0:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<Q", ehdr, 32, 64)
+    struct.pack_into("<HH", ehdr, 54, 56, len(phdrs_spec))
+    phdrs = b"".join(
+        struct.pack("<IIQQQQQQ", p_type, 5, off, vaddr, vaddr, 64, 64, align)
+        for p_type, off, vaddr, align in phdrs_spec
+    )
+    return bytes(ehdr) + phdrs + payload
+
+good_main = make_elf64(
+    [(1, 0, 0, 0x4000), (1, 0x7330, 0xB330, 0x4000), (1, 0x10000, 0x20000, 0x10000), (2, 0x100, 0x100, 8)],
+    b"version " + version + b"\n",
+)
+cases = {
+    "unsigned.apk": {"lib/arm64-v8a/libdw_app.so": good_main},
+    "elf-4k.apk": {"lib/arm64-v8a/libdw_app.so": make_elf64([(1, 0, 0, 0x1000)], version)},
+    "elf-non-pow2.apk": {"lib/arm64-v8a/libdw_app.so": make_elf64([(1, 0, 0, 0xC000)], version)},
+    "elf-incongruent.apk": {"lib/arm64-v8a/libdw_app.so": make_elf64([(1, 0x1000, 0x2000, 0x4000)], version)},
+    "elf-third-party-4k.apk": {
+        "lib/arm64-v8a/libdw_app.so": good_main,
+        "lib/arm64-v8a/libother.so": make_elf64([(1, 0, 0, 0x1000)]),
+    },
+    "elf-corrupt.apk": {
+        "lib/arm64-v8a/libdw_app.so": good_main,
+        "lib/arm64-v8a/libother.so": b"not-an-elf",
+    },
+}
+for name, files in cases.items():
+    with zipfile.ZipFile(os.path.join(work, name), "w") as z:
+        z.writestr("AndroidManifest.xml", b"<manifest/>")
+        for path, data in files.items():
+            z.writestr(path, data)
 PY
 
 secret_pw=correct-horse-battery-staple-$$
@@ -151,5 +185,25 @@ check "verify: an unsigned APK: refused" '[[ $status -ne 0 && -z $out ]]'
 STUB_CERTS=$cert_a DW_ANDROID_RC_CERT_SHA256=$cert_a run verify "$dest" 1.0.0-rc.5
 check "verify: an APK of another version: refused" '[[ $status -ne 0 && -z $out ]]'
 rm -f "$dest" "$dest.stub-signed"
+
+# android-apk-check.sh ELF 16 KB PT_LOAD alignment checks.
+apk_check() {
+  status=0
+  "$here/android-apk-check.sh" "$1" "$version" unsigned >"$work/log" 2>&1 || status=$?
+  log=$(cat "$work/log")
+}
+
+apk_check "$work/unsigned.apk"
+check "apk-check: 16 KB ELF-aligned unsigned APK passes" '[[ $status -eq 0 ]] && grep -qF "16 KB ELF-aligned" <<<"$log"'
+apk_check "$work/elf-4k.apk"
+check "apk-check: 4 KB PT_LOAD alignment refused" '[[ $status -ne 0 ]] && grep -qF "alignment is 0x1000" <<<"$log"'
+apk_check "$work/elf-non-pow2.apk"
+check "apk-check: non-power-of-two PT_LOAD alignment refused" '[[ $status -ne 0 ]] && grep -qF "alignment is 0xc000" <<<"$log"'
+apk_check "$work/elf-incongruent.apk"
+check "apk-check: offset/vaddr not congruent mod 16 KB refused" '[[ $status -ne 0 ]] && grep -qF "not congruent mod 0x4000" <<<"$log"'
+apk_check "$work/elf-third-party-4k.apk"
+check "apk-check: 4 KB third-party .so refused" '[[ $status -ne 0 ]] && grep -qF "libother.so PT_LOAD #1 alignment is 0x1000" <<<"$log"'
+apk_check "$work/elf-corrupt.apk"
+check "apk-check: non-ELF .so refused" '[[ $status -ne 0 ]] && grep -qF "libother.so is not a 64-bit little-endian ELF" <<<"$log"'
 
 exit $fail
