@@ -2651,7 +2651,8 @@ fn the_send_fee_is_dpps_transfer_estimate() {
             l.fee(n),
             AddressFundsTransferTransition::estimate_min_fee(n, 1, v)
         );
-        assert_eq!(l.keep(n), TRANSFER_FEE_BAND * l.fee(n));
+        assert!(l.keep(n) > TRANSFER_FEE_BAND * l.fee(n));
+        assert_eq!(l.keep(n), l.fee_bound(n));
     }
     let funds = &v.dpp.state_transitions.address_funds;
     assert_eq!(l.min, funds.min_output_amount.max(funds.min_input_amount));
@@ -3230,7 +3231,11 @@ fn the_quote_refuses_beside_a_hold() {
 #[test]
 fn the_grant_covers_the_transfer_fee_bound() {
     let l = Limits::transfer_at(PlatformVersion::latest());
-    assert!(l.fee_bound(1) > l.keep(1), "the bound is above the band");
+    assert!(
+        l.fee_bound(1) > TRANSFER_FEE_BAND * l.fee(1),
+        "the bound is above the band"
+    );
+    assert_eq!(l.keep(1), l.fee_bound(1));
     assert!(l.fee_bound(2) > l.fee_bound(1));
     let small = DASH * 3 / 10;
     let b = balances(&[(1, 10 * DASH), (2, small)]);
@@ -3240,7 +3245,7 @@ fn the_grant_covers_the_transfer_fee_bound() {
     assert_eq!(p.reserve, l.fee_bound(1));
     assert_eq!(p.may_lose(), DASH / 4 + l.fee_bound(1));
     // A source too small to carry it alone gives what it can and keeps the
-    // band; the largest gives the rest. The grant covers two inputs' bound.
+    // bound; the largest gives the rest. The grant covers two inputs' bound.
     let b = balances(&[(1, 10 * DASH), (2, DASH / 10)]);
     let p = transfer_plan(&b, quarter, &l).unwrap();
     assert_eq!((p.fee_source, p.reserve), (address(2), l.fee_bound(2)));
@@ -3255,7 +3260,7 @@ fn the_grant_covers_the_transfer_fee_bound() {
     let quote = w
         .send_quote(WithdrawAmount::Credits { credits: DASH }, &to)
         .unwrap();
-    assert!(fee > l.keep(1), "above the band");
+    assert!(fee > TRANSFER_FEE_BAND * l.fee(1), "above the band");
     assert_eq!(quote.fee_source_credits, Some(l.fee_bound(1)));
     assert_eq!(quote.credits, DASH + l.fee_bound(1));
     assert_eq!(quote.fee_source, Some(a.to_bech32m_string(w.network())));
@@ -3294,7 +3299,7 @@ fn a_deposit_after_signing_stays_within_the_grant() {
     let w = World::new();
     let a = w.address(0);
     let (them, to) = w.theirs(9);
-    w.net.fund(a, DASH + 3 * estimate);
+    w.net.fund(a, DASH + limits.fee_bound(1));
     let one = WithdrawAmount::Credits { credits: DASH };
     let quote = w.send_quote(one, &to).unwrap();
     assert_eq!(
@@ -3387,12 +3392,13 @@ fn a_deposit_to_the_quoted_fee_source_keeps_the_reviewed_fee() {
 /// proof shows its nonces.
 #[test]
 fn an_answered_send_that_executed_nothing_reads_pending() {
-    let estimate = Limits::transfer_at(PlatformVersion::latest()).fee(1);
+    let limits = Limits::transfer_at(PlatformVersion::latest());
+    let (estimate, bound) = (limits.fee(1), limits.fee_bound(1));
     let w = World::new();
     let a = w.address(0);
     let (them, to) = w.theirs(9);
-    w.net.fund(a, DASH + 3 * estimate);
-    w.net.fee.store(5 * estimate, Ordering::SeqCst);
+    w.net.fund(a, DASH + bound);
+    w.net.fee.store(bound + 2 * estimate, Ordering::SeqCst);
     let quote = w
         .send_quote(WithdrawAmount::Credits { credits: DASH }, &to)
         .unwrap();
@@ -3402,10 +3408,7 @@ fn an_answered_send_that_executed_nothing_reads_pending() {
         (out.state, out.may_land),
         (PlatformActivityState::Pending, true)
     );
-    assert_eq!(
-        (w.net.credits(them), w.net.credits(a)),
-        (0, DASH + 3 * estimate)
-    );
+    assert_eq!((w.net.credits(them), w.net.credits(a)), (0, DASH + bound));
     let row = w.activity().into_iter().find(|r| r.id == out.id).unwrap();
     assert_eq!(
         (row.state, row.may_land),
@@ -5437,4 +5440,62 @@ fn incoming_landed_marks_survive_a_restart() {
     .unwrap();
     w.reopen();
     assert_eq!(marks(&w), HashSet::from(["from-shielded-ab".to_string()]));
+}
+
+/// What a plan's fee source keeps covers the fee bound, which is above what
+/// Platform meters (the fee-meter tests): a Max top-up's input 0, a send of
+/// all but what its fee source keeps, and a Max send's output. Three times
+/// dpp's estimate alone is below what Platform meters, and Platform refuses
+/// a transition whose fee source cannot pay the fee it meters.
+#[test]
+fn the_fee_source_keeps_the_fee_bound() {
+    let v = PlatformVersion::latest();
+    let kept = |b: &BTreeMap<PlatformAddress, u64>, p: &Plan| {
+        b[&p.fee_source] - p.inputs.get(&p.fee_source).copied().unwrap_or(0)
+    };
+    let top_up = Limits::top_up_at(v);
+    for entries in [vec![(1, DASH)], vec![(1, DASH), (2, DASH), (3, DASH)]] {
+        let b = balances(&entries);
+        let p = top_up_plan(&b, WithdrawAmount::All, &top_up).unwrap();
+        let n = p.inputs.len();
+        assert!(
+            kept(&b, &p) >= top_up.fee_bound(n),
+            "a Max top-up over {n} inputs keeps {} for a bound of {}",
+            kept(&b, &p),
+            top_up.fee_bound(n)
+        );
+    }
+    let send = Limits::transfer_at(v);
+    let b = balances(&[(1, DASH)]);
+    let all_but_band = DASH - TRANSFER_FEE_BAND * send.fee(1);
+    let p = transfer_plan(
+        &b,
+        WithdrawAmount::Credits {
+            credits: all_but_band,
+        },
+        &send,
+    );
+    if let Ok(p) = &p {
+        panic!(
+            "a send of all but the band keeps {} for a bound of {}",
+            kept(&b, p),
+            send.fee_bound(1)
+        );
+    }
+    let p = transfer_plan(
+        &b,
+        WithdrawAmount::Credits {
+            credits: DASH - send.fee_bound(1),
+        },
+        &send,
+    )
+    .unwrap();
+    assert_eq!(kept(&b, &p), send.fee_bound(1));
+    let band_only = send.min + TRANSFER_FEE_BAND * send.fee(1);
+    assert!(
+        transfer_plan(&balances(&[(1, band_only)]), WithdrawAmount::All, &send).is_err(),
+        "a Max send whose output carries only the band"
+    );
+    let p = transfer_plan(&balances(&[(1, DASH)]), WithdrawAmount::All, &send).unwrap();
+    assert!(p.credits() >= send.min + send.fee_bound(p.inputs.len()));
 }

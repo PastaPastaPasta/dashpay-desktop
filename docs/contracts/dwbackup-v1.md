@@ -239,12 +239,13 @@ the asset lock is the inviter's.
   user chose, are never deleted.
 - Each automatic backup runs under the wallet lifecycle lock, after checking that the wallet is
   still registered with its keys: none is written for a wallet removed, or a restore rolled back,
-  before it. `set_backup_policy` waits for one being written, so `keep` 0 leaves none behind.
+  before it. `set_backup_policy` waits for one being written, and deletes no backup.
 - Encrypted vault: slot `vault_passphrase`; unencrypted: `vault_key`. A user backup and an
   automatic backup of the same wallet can run at the same time: neither writes anything but its
   own temporary file and the name it links it to.
 - The newest `keep` per wallet are kept (`backup_policy`, 0..=10, default 10, dw-appdb setting
-  `backup.keep`); lowering `keep` deletes the oldest at once. Newest is by header time, except that
+  `backup.keep`); lowering `keep` deletes nothing at once: a wallet's oldest go when its next
+  automatic backup is written, and with `keep` 0 none is. Newest is by header time, except that
   the backup just written always ranks first, and one whose header time is later than now
   (written while the clock was ahead) ranks after every other.
 - A failure sends `Notice{BackupFailed}` with the wallet id and cause, and records its time in the

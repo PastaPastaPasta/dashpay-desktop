@@ -973,6 +973,109 @@ fn test_IOS_014_recovery_needs_an_encrypted_vault() {
     );
 }
 
+/// The `vault.dwv.replaced-*` copies next to the vault, oldest first.
+fn replaced_copies(fx: &Fixture) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut copies: Vec<_> = std::fs::read_dir(fx.vault_dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("vault.dwv.replaced-")
+        })
+        .map(|e| (e.path(), std::fs::read(e.path()).unwrap()))
+        .collect();
+    copies.sort();
+    copies
+}
+
+/// A phrase is no way into a vault that holds no seed for its wallet (one
+/// added watch-only, or none at all): the vault, its seeds and its
+/// passphrase stay as they were.
+#[test]
+fn test_IOS_014_recovery_refuses_a_wallet_the_vault_holds_no_seed_for() {
+    let fx = Fixture::new();
+    let phrase_secret = mnemonic::derive_secret(PHRASE, b"", false).unwrap();
+    let id = mnemonic::wallet_id_for_seed(&phrase_secret.seed, Network::Regtest).unwrap();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    let empty = fx.raw();
+    assert_eq!(
+        v.recover_with_mnemonic(&id, PHRASE, b"", OTHER),
+        Err(VaultError::RecoveryMismatch)
+    );
+    assert_eq!(fx.raw(), empty, "a refused recovery changed the vault");
+
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    v.store_wallet_secret(&wallet(2), &secret(2)).unwrap();
+    v.lock();
+    let held = fx.raw();
+    assert_eq!(
+        v.recover_with_mnemonic(&id, PHRASE, b"", OTHER),
+        Err(VaultError::RecoveryMismatch)
+    );
+    assert_eq!(fx.raw(), held, "a refused recovery changed the vault");
+    assert!(replaced_copies(&fx).is_empty());
+
+    let reopened = fx.open();
+    assert!(matches!(
+        reopened.unlock(OTHER, UnlockScope::Full),
+        Err(VaultError::WrongPassphrase { .. })
+    ));
+    reopened.unlock(PASS, UnlockScope::Full).unwrap();
+    assert_eq!(
+        reopened.status().wallets_with_secrets,
+        vec![wallet(1), wallet(2)]
+    );
+}
+
+/// "Delete All" after a recovery deletes the vault but keeps the copy the
+/// recovery replaced: it holds the other wallets' seeds, under the old
+/// passphrase.
+#[test]
+fn test_IOS_109_destroy_keeps_the_vault_a_recovery_replaced() {
+    let fx = Fixture::new();
+    let phrase_secret = mnemonic::derive_secret(PHRASE, b"", false).unwrap();
+    let id = mnemonic::wallet_id_for_seed(&phrase_secret.seed, Network::Regtest).unwrap();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    v.store_wallet_secret(&id, &phrase_secret).unwrap();
+    v.store_wallet_secret(&wallet(2), &secret(2)).unwrap();
+    v.lock();
+    let old_file = fx.raw();
+    assert_eq!(v.status().replaced_vault_copies, 0);
+    assert_eq!(
+        v.recover_with_mnemonic(&id, PHRASE, b"", OTHER).unwrap(),
+        vec![wallet(2)]
+    );
+    assert_eq!(v.status().replaced_vault_copies, 1);
+
+    let wipe = v
+        .authorize(GrantPurpose::Wipe, Some(&id), Credential::Passphrase(OTHER))
+        .unwrap();
+    let token = v
+        .redeem_grant(&wipe.id, GrantKind::Wipe, Some(&id))
+        .unwrap();
+    assert!(v.wipe_wallet_secret(&id, &token).unwrap());
+    assert_eq!(
+        v.destroy(Credential::Passphrase(OTHER)).unwrap().state,
+        LockState::NoVault
+    );
+    assert!(!fx.file_path().exists());
+    let copies = replaced_copies(&fx);
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].1, old_file);
+    // The status says so, with no vault and after a restart.
+    assert_eq!(v.status().replaced_vault_copies, 1);
+    assert_eq!(fx.open().status().replaced_vault_copies, 1);
+
+    // Put back, the kept copy opens with the old passphrase.
+    std::fs::copy(&copies[0].0, fx.file_path()).unwrap();
+    let old = fx.open();
+    old.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(old.status().wallets_with_secrets.contains(&wallet(2)));
+}
+
 #[test]
 fn test_IOS_109_destroy_needs_an_empty_vault_and_the_passphrase() {
     let fx = Fixture::new();

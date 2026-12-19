@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { ui } from "../app/ui";
+import { dropPlace, endMorphs } from "./sheetMorph";
 
 export const EXIT_MS = 200;
 
@@ -118,11 +119,14 @@ export function leaveBehind(scrim: HTMLElement): HTMLElement | null {
 const closing = new Set<() => void>();
 
 /** A sheet opened: the copies still leaving go at once, so two sheets never cross. So does whatever is
- * closing in place. */
+ * closing in place, and a closed sheet's place goes with them; a sheet still travelling into one is at its
+ * own height (sheetMorph.ts). */
 export function giveWay() {
   for (const copy of leaving) copy.remove();
   leaving.clear();
   for (const end of [...closing]) end();
+  dropPlace();
+  endMorphs();
 }
 
 /** A phone's menu or pane that closes in place rather than by a copy: it stays mounted, inert, for its
@@ -157,6 +161,7 @@ export function useClosing(open: boolean, animate: boolean): { shown: boolean; c
 /** Whether the app is away (`appLeft`) and not yet back: nothing starts an exit then, as no frame may draw it
  * until a return, which would show what had already gone. */
 let away = false;
+export const appAway = () => away;
 
 /** The app went to the background (hidden, the page going away, the shell's "away"): its timers may not run
  * until it is back, and nothing should wait there. What is leaving goes now, in this call. */

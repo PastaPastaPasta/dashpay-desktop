@@ -16,6 +16,7 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   await expect(go).toBeDisabled();
   await expect(page.getByTestId("settings-wipe-phrase")).toBeVisible();
   await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backups and exports on this device are kept.");
+  await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveCount(0);
   await expect(sheet).not.toContainText("/");
   // The warning still says what goes and that the phrase is the only way back.
   await expect(sheet.locator(".settings-wipe-warning")).toContainText("its recovery phrase");
@@ -27,6 +28,17 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   await expect(go).toBeEnabled();
   await go.tap();
   await expect(page.getByTestId("settings-wipe-continue")).toHaveCount(0);
+});
+
+test("Wipe wallet says an earlier copy of the vault a recovery left stays on the device", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&replacedVault=2");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveText(
+    "2 earlier copies of the vault, left by resets with a recovery phrase, stay on this device. The vault's old passphrases protect their keys.",
+  );
+  await settle(page);
+  expect(await horizontalOverflow(page)).toEqual([]);
 });
 
 test("C-29, D-05, C-30: at text size 1.3 on an SE, Language never runs into its value, and the value is the option's own words", async ({ page }) => {

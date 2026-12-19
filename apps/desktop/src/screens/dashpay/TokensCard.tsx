@@ -13,6 +13,7 @@ import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { DetailsSheet } from "../../components/DetailsSheet";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
+import { Leaving, markRemoved, unmarkRemoved, useLeavingRows } from "../../components/leavingRows";
 import { addErrorText, addProblem, feeInDash, amountSeparators, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory, type TokenAddRequest } from "../../dashpay/tokens";
 import { localId } from "../../app/localId";
 import { useT } from "../../i18n";
@@ -24,6 +25,9 @@ export interface TokenShow {
   /** A Platform fee in the user's Dash display unit. */
   credits: (credits: string) => string;
 }
+
+/** The list a token the user removed is marked in, for its row to collapse (components/leavingRows.tsx). */
+const REMOVED_TOKENS = "tokens";
 
 export function WalletTokens({ walletId, network, receive = false }: { walletId: string; network: NetworkInfo; receive?: boolean }) {
   const t = useT();
@@ -95,15 +99,19 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
   const opened = liveOpened ?? (open && sendActive ? lastOpened.current : null);
   const compact = useCompact();
   const known = read.data !== undefined;
+  // The last token gives its place to "no tokens" at once, as before: nothing moves.
+  const leaving = useLeavingRows(REMOVED_TOKENS, rows, (r) => r.tokenId, { when: () => rows.length > 0 });
   const empty = (compact ? known : read.isSuccess) && rows.length === 0 && (
     <div className={compact ? "ph-item tokens-empty" : "tokens-empty"} data-testid="tokens-empty">
       <p className={compact ? "ph-item-title" : "profile-row-title"}>{t("tokens.empty")}</p>
     </div>
   );
-  const list = rows.length > 0 && (
+  const list = leaving.shown.length > 0 && (
     <ul className="tokens-list" data-testid="tokens-list">
-      {rows.map((r) => (
-        <li key={r.tokenId}>
+      {leaving.shown.map(({ row: r, key, leaving: going }) => (
+        <Leaving key={key} leaving={going} onGone={() => leaving.done(key)}>
+          {(leave) => (
+        <li {...leave}>
           <button type="button" className={compact ? "tokens-row ph-item" : "tokens-row"} data-testid="tokens-row" data-token={r.tokenId} data-unreadable={r.token === null || undefined} aria-label={t("tokens.open", { name: rowName(r) })} onClick={() => setOpen(r.tokenId)}>
             <span className={compact ? "tokens-row-name ph-item-title" : "tokens-row-name"}>
               <bdi>{rowName(r)}</bdi>
@@ -115,6 +123,8 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
             </span>
           </button>
         </li>
+          )}
+        </Leaving>
       ))}
     </ul>
   );
@@ -368,13 +378,18 @@ function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActi
   if (token) sendToken.current = token;
   const activeToken = token ?? (sendLocked ? sendToken.current : null);
   const name = rowName(row);
-  const onRemove = () =>
-    remove.mutate(row.tokenId, {
-      onSuccess: () => {
-        showToast(t("tokens.detail.removed", { name }));
-        onClose();
-      },
-    });
+  const onRemove = () => {
+    markRemoved(REMOVED_TOKENS, row.tokenId);
+    // Its promise settles even once the sheet is gone (a call's own callbacks then never run).
+    remove
+      .mutateAsync(row.tokenId, {
+        onSuccess: () => {
+          showToast(t("tokens.detail.removed", { name }));
+          onClose();
+        },
+      })
+      .catch(() => unmarkRemoved(REMOVED_TOKENS, row.tokenId));
+  };
   if (sending && activeToken)
     return (
       <TokenSendSheet

@@ -4,6 +4,7 @@
 // what the file is (D21). Passphrases and key material stay in the call that uses them.
 
 import { hasCode, type Backend } from "../api/backend";
+import { chooseFilePath, fileErrorText } from "../app/files";
 import { device } from "../app/device";
 import type { BackupSummary, CoreExportFormatName, CoreExportReport, CoreExportWarningName, CoreImportReport, ImportOptions, KeyMaterialInput, WalletFileInfo } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
@@ -58,7 +59,7 @@ export const FilesText = {
   get exportWarning() {
     return t("settings.backups.files.exportWarning");
   },
-  /** D30: a lower count deletes files at once. */
+  /** D30, D47: a lower count deletes files at each wallet's next automatic backup, not when it is saved. */
   get keepTitle() {
     return t("settings.backups.files.keepTitle");
   },
@@ -66,14 +67,6 @@ export const FilesText = {
    * are when it prunes. A backup written since the list was read counts among those, so a listed
    * one can go that the list says stays: `shown`, the count by the list, is an estimate. */
   keepDeletes: (keep: number, shown: number | null, dir?: string | null) => {
-    if (keep === 0) {
-      if (!dir) {
-        if (shown === null) return t("settings.backups.files.keepOffDefault");
-        return shown === 0 ? t("settings.backups.files.keepOffDefaultCountNone") : t("settings.backups.files.keepOffDefaultCount", { shown: String(shown) });
-      }
-      if (shown === null) return t("settings.backups.files.keepOff", { dir });
-      return shown === 0 ? t("settings.backups.files.keepOffCountNone", { dir }) : t("settings.backups.files.keepOffCount", { dir, shown: String(shown) });
-    }
     if (!dir) {
       if (shown === null) return t("settings.backups.files.keepCountDefault", { count: keep });
       return shown === 0 ? t("settings.backups.files.keepCountDefaultShownNone", { count: keep }) : t("settings.backups.files.keepCountDefaultShown", { count: keep, shown: String(shown) });
@@ -81,9 +74,7 @@ export const FilesText = {
     if (shown === null) return t("settings.backups.files.keepCount", { count: keep, dir });
     return shown === 0 ? t("settings.backups.files.keepCountShownNone", { count: keep, dir }) : t("settings.backups.files.keepCountShown", { count: keep, dir, shown: String(shown) });
   },
-  get keepConfirm() {
-    return t("settings.backups.files.keepConfirm");
-  },
+  keepConfirm: (keep: number) => t("settings.backups.files.keepConfirm", { count: keep }),
   warnings: {
     get mnemonicNotCoreCompatible() {
       return t("settings.backups.files.warningMnemonicNotCoreCompatible");
@@ -191,7 +182,7 @@ export class BackupModel extends Model {
 
 // ---------------------------------------------------------------------- import a wallet file (D21)
 
-export type ImportStep = "path" | "inspecting" | "details" | "working" | "done";
+export type ImportStep = "path" | "confirming" | "inspecting" | "details" | "working" | "done";
 
 /** What a detected file asks for before its import, or why it cannot be imported. */
 export interface ImportPlan {
@@ -258,13 +249,18 @@ export function importLines(report: CoreImportReport): string[] {
   return lines;
 }
 
-export type ImportApi = Pick<Backend, "inspectWalletFile" | "restoreBackup" | "importDumpWallet" | "importWalletDat">;
+export type ImportApi = Pick<Backend, "inspectWalletFile" | "restoreBackup" | "importDumpWallet" | "importWalletDat"> &
+  Partial<Pick<Backend, "chooseFilePath">>;
 
 const options = (name: string | null): ImportOptions => ({ name, birthHeight: null, coreCompat: false, lookahead: null });
+
+const importFailureText = (e: unknown): string =>
+  hasCode(e, "invalid_argument") ? t("settings.backups.chooseFileRequired") : failureText(e);
 
 export class ImportFileModel extends Model {
   step: ImportStep = "path";
   path = "";
+  #chosenPath: string | null = null;
   plan: ImportPlan | null = null;
   /** What `inspect` detected. */
   info: WalletFileInfo | null = null;
@@ -283,6 +279,15 @@ export class ImportFileModel extends Model {
   /** Bumped whenever the selection is dropped (Back, reset): a reply for an older one is ignored. */
   generation = 0;
 
+  /** Records a path returned by the native open dialog so `inspect` keeps it verbatim (including any trailing space). */
+  noteChosen(path: string) {
+    this.#chosenPath = path;
+  }
+
+  isChosen(path: string): boolean {
+    return this.#chosenPath !== null && path === this.#chosenPath;
+  }
+
   /** A new path is being chosen: the last one's problem no longer applies. */
   clearError() {
     if (this.step !== "path" || this.error === null) return;
@@ -290,24 +295,64 @@ export class ImportFileModel extends Model {
     this.changed();
   }
 
-  async inspect(path: string) {
-    if (this.step !== "path") return;
+  async inspect(path: string): Promise<string | null> {
+    if (this.step !== "path") return null;
     const generation = this.generation;
-    const p = path.trim();
-    if (!p) return this.#fail("Enter the file's full path.");
+    const fromDialog = this.isChosen(path);
+    const p = fromDialog ? path : path.trim();
+    if (!p) {
+      this.#fail("Enter the file's full path.");
+      return null;
+    }
     this.path = p;
     this.error = null;
     this.#go("inspecting");
     try {
       const info = await this.api.inspectWalletFile(p);
-      if (generation !== this.generation) return;
+      if (generation !== this.generation) return null;
       this.info = info;
       this.plan = importPlan(info, this.network);
       this.#go("details");
+      return p;
     } catch (e) {
-      if (generation !== this.generation) return;
-      this.error = failureText(e);
+      if (generation !== this.generation) return null;
+      if (!fromDialog && hasCode(e, "invalid_argument") && this.api.chooseFilePath) {
+        this.#go("confirming");
+        let confirmed: string | null;
+        try {
+          confirmed = await chooseFilePath({ chooseFilePath: this.api.chooseFilePath }, "walletFile", false, p);
+        } catch (dialogErr) {
+          if (generation !== this.generation) return null;
+          this.error = fileErrorText(dialogErr);
+          this.#go("path");
+          return null;
+        }
+        if (generation !== this.generation) return null;
+        if (confirmed === null) {
+          this.error = t("settings.backups.confirmCancelled");
+          this.#go("path");
+          return null;
+        }
+        this.#chosenPath = confirmed;
+        this.path = confirmed;
+        this.#go("inspecting");
+        try {
+          const info = await this.api.inspectWalletFile(confirmed);
+          if (generation !== this.generation) return null;
+          this.info = info;
+          this.plan = importPlan(info, this.network);
+          this.#go("details");
+          return confirmed;
+        } catch (inspectErr) {
+          if (generation !== this.generation) return null;
+          this.error = importFailureText(inspectErr);
+          this.#go("path");
+          return confirmed;
+        }
+      }
+      this.error = importFailureText(e);
       this.#go("path");
+      return null;
     }
   }
 
@@ -344,6 +389,7 @@ export class ImportFileModel extends Model {
   reset() {
     this.generation++;
     this.path = "";
+    this.#chosenPath = null;
     this.plan = null;
     this.info = null;
     this.error = null;
@@ -377,7 +423,7 @@ export class ImportFileModel extends Model {
       this.#go("done");
     } catch (e) {
       this.failure = e;
-      this.error = failureText(e);
+      this.error = importFailureText(e);
       this.#go("details");
     }
   }
@@ -458,15 +504,18 @@ export class ImportKeysModel extends Model {
 
 // ------------------------------------------------------------- backups to keep (QT-110, D30)
 
-/** Whether choosing `keep` asks first: any count lower than `current` may delete files at once,
- * whatever the list shows. The engine writes automatic backups in the background without telling
- * the renderer, so a list that shows nothing to delete may be out of date (D42). */
-export function keepAsks(current: number, keep: number): boolean {
-  return keep < current;
+/** Whether choosing `keep` asks first. Off makes no backup, so it deletes none (D47). Any count
+ * lower than `current` asks, whatever the list shows: the engine writes automatic backups in the
+ * background without telling the renderer, so a list that shows nothing to delete may be out of date
+ * (D42). From Off, the backups kept while it was off are pruned at each wallet's next automatic
+ * backup, so any count asks unless the list read (`deleted`, from `deletedByKeep`) shows none go. */
+export function keepAsks(current: number, keep: number, deleted: number | null): boolean {
+  if (keep === 0) return false;
+  return keep < current || (current === 0 && deleted !== 0);
 }
 
-/** How many of `backups` (newest first, as `automaticBackups` lists them) `keep` deletes: the
- * engine keeps each wallet's newest `keep` (`set_backup_policy` prunes). `null`: no list. */
+/** How many of `backups` (newest first, as `automaticBackups` lists them) `keep` deletes: each
+ * wallet's next automatic backup keeps its newest `keep`. `null`: no list. */
 export function deletedByKeep(backups: BackupSummary[] | undefined, keep: number): number | null {
   if (!backups) return null;
   const seen = new Map<string, number>();
