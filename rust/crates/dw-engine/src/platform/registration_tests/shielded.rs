@@ -150,14 +150,15 @@ fn a_ready_start_checks_the_quoted_denomination_and_writes_nothing() {
     assert_eq!(readiness.ready_at, None);
     let denomination = readiness.denomination.unwrap();
     assert_eq!(denomination, 3 * DASH / 100, "PV13's smallest member");
-    // Nothing from the Core balance; the grant covers the notes, the name
-    // and the profile (F5).
+    // Nothing from the Core balance; the grant is the notes alone, which
+    // pay the name and the profile too (F5, #2276).
     assert_eq!(
         (quote.lock_duffs, quote.total_duffs, quote.available_duffs),
         (0, 0, 0)
     );
     assert_eq!(quote.grant.max_duffs, 0);
-    assert_eq!(quote.grant.max_credits, denomination + NAME_CREDITS);
+    assert_eq!(quote.grant.max_credits, denomination);
+    assert_eq!(quote.writes_credits, NAME_CREDITS);
     let fee = denomination - quote.remaining_credits - NAME_CREDITS;
     assert_eq!(
         fee,
@@ -1037,5 +1038,34 @@ fn the_keyset_create_is_the_engines_only_call_of_the_library_create() {
             .iter()
             .any(|(_, text)| text.contains("identity_create_from_shielded_pool_dispatched")),
         "the dispatched create is the library's to call"
+    );
+}
+
+/// One budget (#2276): a Shielded-funded row's grant is its denomination
+/// alone. The create spends it; once the identity exists, the name and the
+/// profile it pays draw on that denomination, so the row finishes under
+/// that grant.
+#[test]
+fn the_name_and_profile_draw_on_the_denomination() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().charges = true;
+    let id = created();
+    let draft = f.insert(shielded_row(Some(id.clone())));
+    let g = f.grant(0, DENOMINATION, f.credential());
+    let lease = (f.engine)
+        .block_on(
+            f.session
+                .begin_lease(f.wallet, FlowKind::Registration, &[g]),
+        )
+        .unwrap();
+    script(&lib, [(None, Ok(ShieldedOutcome::Registered(id.clone())))]);
+    f.drive(&lib, draft, Some(lease.clone()), false);
+    let row = f.row(draft);
+    assert_eq!(phase(&row), Phase::Done, "{:?}", f.status(&lib, draft));
+    assert_eq!(lib.w().names, [(id, PLAIN.to_owned())]);
+    assert_eq!(
+        lease.available(BudgetPurpose::Credits).unwrap(),
+        DENOMINATION - NAME_CREDITS - flow::PROFILE_CREDITS
     );
 }

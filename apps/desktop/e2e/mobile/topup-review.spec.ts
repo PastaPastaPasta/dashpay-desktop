@@ -54,10 +54,11 @@ test("the amount step's Cancel is its ×", async ({ page }) => {
   await expect(page.getByTestId("topup-sheet").locator(".sheet-close")).toBeVisible();
 });
 
-for (const source of ["core", "shielded"] as const)
-  test(`from ${source === "core" ? "Dash" : "Shielded"}: one review layout, the marked Total the grant's cap, Back kept`, async ({ page }) => {
+const SOURCE_NAME = { core: "Dash", shielded: "Shielded", platform: "Platform" } as const;
+for (const source of ["core", "shielded", "platform"] as const)
+  test(`from ${SOURCE_NAME[source]}: one review layout, the marked Total the grant's cap, Back kept`, async ({ page }) => {
     await openTopUp(page);
-    if (source === "shielded") await page.getByTestId("topup-source-shielded").tap();
+    if (source !== "core") await page.getByTestId(`topup-source-${source}`).tap();
     await page.getByTestId("topup-next").tap();
     await expect(page.getByTestId("topup-pay")).toBeEnabled();
     await settle(page);
@@ -76,14 +77,14 @@ for (const source of ["core", "shielded"] as const)
     expect(figure, "the Total is the cap the grant binds").toBe((await capsSince(page, before))[0]);
   });
 
-test("from Platform: the Total is an estimate, unmarked", async ({ page }) => {
+test("from Platform: the Total is the grant's cap, up to", async ({ page }) => {
   await openTopUp(page);
   await page.getByTestId("topup-source-platform").tap();
   await page.getByTestId("topup-next").tap();
   await expect(page.getByTestId("topup-pay")).toBeEnabled();
   await settle(page);
-  await expectOneReviewLayout(page.getByTestId("topup-body"), { binds: false });
-  await expect(page.getByTestId("topup-body").locator(".review-summary-sum .detail-label")).toHaveText("Total, about");
+  await expect(page.getByTestId("topup-body").locator(".review-summary-total .detail-label")).toHaveText("Total, up to");
+  await expect(page.getByTestId("topup-quote")).toContainText("Platform fee, up to");
 });
 
 // B-14 on Top-up's amount step: choosing a preset moves none of the step's parts (±0.5 px), and the custom amount is

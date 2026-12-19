@@ -187,15 +187,16 @@ pub struct PlatformActivity {
 /// protocol version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveToCoreQuote {
-    /// What the move is planned to take: the withdrawal and the fee
-    /// reserve (the grant's cap, the user's consent to it). Platform takes
-    /// the fee it meters from the fee source's balance when the move
-    /// executes, so it can take more, up to what that address holds then.
+    /// What the move may take: the withdrawal and the fee reserve, the
+    /// grant's cap and the user's consent to it. The fee source keeps the
+    /// reserve, at least a bound on the fee Platform meters for the move
+    /// (#467). Platform takes only the fee it meters, from what the fee
+    /// source keeps, and refuses a move that remainder cannot cover, so
+    /// while the bound holds the move takes no more than this (#2276).
     pub credits: u64,
-    /// The fee estimate: dpp's minimum fee for the inputs, kept on the fee
-    /// source. Platform takes the actual fee from what that input keeps;
-    /// nothing in the transition caps it (the pin has no max-fee field), so
-    /// with an amount the fee may exceed it; the done move reports it.
+    /// The fee estimate: dpp's minimum fee for the inputs. The fee Platform
+    /// meters may exceed it, up to the reserve while the bound holds; the
+    /// done move reports it.
     pub fee_credits: u64,
     /// The withdrawal before the Core payout fee, excluding Platform's fee reserve.
     pub withdrawal_credits: u64,
@@ -286,9 +287,9 @@ pub struct PlatformReceiveAddress {
 /// version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlatformSendQuote {
-    /// The planned debit: `amount_credits` and, unless the amount pays the
-    /// fee, `fee_source_credits`. The grant's cap, the user's consent to
-    /// this debit; not a ceiling Platform enforces (`fee_source_credits`).
+    /// The most the send takes: `amount_credits` and, unless the amount
+    /// pays the fee, `fee_source_credits`. The grant's cap, the user's
+    /// consent to it.
     pub credits: u64,
     /// The transfer's output: what the recipient receives, less the fee
     /// when `fee_from_amount`.
@@ -296,13 +297,15 @@ pub struct PlatformSendQuote {
     /// The fee estimate: dpp's minimum fee for the transfer. Platform
     /// takes the fee it meters, usually about this.
     pub fee_credits: u64,
-    /// What the fee source keeps after the send, as this quote read it, at
+    /// The most the fee can take (#2276): a bound on the fee Platform
+    /// meters for this transfer's inputs and output
+    /// (`credit_costs::transfer_metered_bound`). The fee source keeps at
     /// least three times the estimate; the plan picks the source that keeps
-    /// the least. Platform takes the fee it meters from the fee source's
-    /// balance when the send executes (`DeductFromInput`; nothing caps it),
-    /// so the fee may take all of this, and a deposit to that address after
-    /// the send is signed is reachable too: a snapshot, not a ceiling.
-    /// `None` for Max: the fee comes out of the amount, bounded only by it.
+    /// the least. Platform takes only the fee it meters, from what the fee
+    /// source keeps when the send executes (`DeductFromInput`), a deposit
+    /// after signing included, so while the bound holds the fee takes no
+    /// more than this. `None` for Max: the fee comes out of the amount,
+    /// bounded only by it.
     pub fee_source_credits: Option<u64>,
     /// The address Platform takes the fee from; `None` for Max.
     pub fee_source: Option<String>,

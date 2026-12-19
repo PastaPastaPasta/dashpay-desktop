@@ -129,10 +129,11 @@ describe("a registration from the Platform balance (C-funding F4, F9, F10, F22)"
       { ...a, credits: "1200000000" },
       { ...b, credits: "1200000000" },
     ];
-    // Two inputs: the reserve is three fees for two (3 × 42,000,000).
+    // Two inputs: input 0 keeps three fees for two (3 × 42,000,000); the grant covers the create's fee bound for
+    // two inputs, and the name is paid out of the funding.
     const q = await cmd.registrationQuote(W, platformRequest(LABEL));
-    expect(q.platform).toEqual({ fundingCredits: "2000000000", feeCredits: "42000000", feeReserveCredits: "126000000", debitCredits: "2126000000" });
-    expect(q.grant).toEqual({ maxDuffs: 0, maxCredits: String(2_126_000_000n + NAME_CREDITS) });
+    expect(q.platform).toEqual({ fundingCredits: "2000000000", feeCredits: "42000000", feeReserveCredits: "513000000", debitCredits: "2513000000" });
+    expect(q.grant).toEqual({ maxDuffs: 0, maxCredits: "2513000000" });
     const draft = await start();
     expect(f.world.dashpay.platformPlans![draft].inputs).toEqual([
       { address: a.address, claim: 1_074_000_000n },
@@ -148,7 +149,7 @@ describe("a registration from the Platform balance (C-funding F4, F9, F10, F22)"
       { ...a, credits: "50000000" },
       { ...b, credits: "3000000000" },
     ];
-    expect((await cmd.registrationQuote(W, platformRequest(LABEL))).platform).toMatchObject({ fundingCredits: "2000000000", feeReserveCredits: "124500000" });
+    expect((await cmd.registrationQuote(W, platformRequest(LABEL))).platform).toMatchObject({ fundingCredits: "2000000000", feeReserveCredits: "481500000" });
     // Too little in all: refused with the debit it needs.
     g.world.pending.platform!.addresses = [
       { ...a, credits: "1000000000" },
@@ -163,8 +164,8 @@ describe("a registration from the Platform balance (C-funding F4, F9, F10, F22)"
     expect((await cmd.registrationQuote(W, platformRequest(LABEL))).platform).toEqual({
       fundingCredits: "2000000000",
       feeCredits: "41500000",
-      feeReserveCredits: "124500000",
-      debitCredits: "2124500000",
+      feeReserveCredits: "481500000",
+      debitCredits: "2481500000",
     });
   });
 
@@ -184,7 +185,8 @@ describe("a registration from the Platform balance (C-funding F4, F9, F10, F22)"
     expect(f.advanceRegistration(draft)).toBe(false);
     expect(credits(f)).toEqual(before);
     const own = await cmd.registrationResumeGrant(W, draft);
-    expect(own).toEqual({ maxDuffs: 0, maxCredits: String(NAME_CREDITS + 124_500_000n + NAME_CREDITS) });
+    // The create alone: the name is paid out of the funding.
+    expect(own).toEqual({ maxDuffs: 0, maxCredits: String(NAME_CREDITS + 481_500_000n) });
     await cmd.resumeRegistration(W, draft, await grant(0, own.maxCredits));
     f.advanceRegistration(draft);
     expect(await rowOf(draft)).toMatchObject({ phase: "identityRegistered", identity: NEW_IDENTITY });
