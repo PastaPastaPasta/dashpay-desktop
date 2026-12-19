@@ -357,7 +357,8 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...settingsRows.filter((r) => r.id !== "settings-coinjoin"),
         { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
         { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-network") },
-        // How amounts look is Advanced's first card, found by its rows' own names.
+        // How amounts look is Advanced's first card, found by its own name and its rows' names.
+        { id: "find-amounts", title: t("settings.general.amounts"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
         { id: "find-unit", title: t("settings.general.unit"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
         { id: "find-decimals", title: t("settings.general.decimals"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
         // Connecting an app is Connected apps' own button, beside the apps it lists.

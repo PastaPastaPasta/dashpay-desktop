@@ -128,8 +128,8 @@ for (const c of CASES)
     const thumbVsCanvas = await contrast(page, colours.thumb, "rgb(0, 0, 0)");
     const cardVsCanvas = await contrast(page, colours.card || "rgb(24, 34, 49)", "rgb(0, 0, 0)");
     expect(thumbVsCanvas, `thumb ${colours.thumb} lighter than the card ${colours.card}`).toBeGreaterThan(cardVsCanvas);
-    await fromMore(page, "settings-general");
-    await page.getByTestId("settings-unit-row").or(page.locator('[data-testid$="-row"][aria-haspopup="dialog"]').first()).first().tap();
+    await fromMore(page, "settings-advanced");
+    await page.getByTestId("settings-amounts").getByTestId("settings-unit-row").tap();
     const check = page.locator(".choice-option[aria-checked='true'] .choice-option-check").first();
     await check.waitFor();
     const ink = await check.evaluate((e) => getComputedStyle(e).stroke);
@@ -147,8 +147,8 @@ for (const c of CASES)
   test(`${c.os}, light: a picker's check keeps the accent (C2-12 changes dark only)`, async ({ page }, info) => {
     test.skip(info.project.name !== c.project, `${c.project} only`);
     await openPhone(page, "funded", "light", c.extra, c.os);
-    await fromMore(page, "settings-general");
-    await page.getByTestId("settings-unit-row").or(page.locator('[data-testid$="-row"][aria-haspopup="dialog"]').first()).first().tap();
+    await fromMore(page, "settings-advanced");
+    await page.getByTestId("settings-amounts").getByTestId("settings-unit-row").tap();
     const check = page.locator(".choice-option[aria-checked='true'] .choice-option-check").first();
     await check.waitFor();
     const [ink, accent] = await check.evaluate((e) => {

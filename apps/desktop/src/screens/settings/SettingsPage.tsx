@@ -41,7 +41,8 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
         {tab === "backups" && <BackupsTab activeWalletId={activeWalletId} />}
         {tab === "advanced" && (
           <>
-            {/* A phone's General keeps how amounts look: its other settings head Advanced. */}
+            {/* A phone's General keeps the look and the language: how amounts look (Amounts) and its other
+                settings head Advanced. */}
             <CompactOnly>
               <GeneralAdvanced network={network} />
             </CompactOnly>

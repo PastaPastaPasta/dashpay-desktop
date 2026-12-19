@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "./base";
 import { NAMED_CURRENCIES } from "../../src/format/currencies";
-import { fromMore, openPhone, settle, tab } from "./phone";
+import { fromMore, openPhone, settle, startPaintedTops, stopPaintedTops, tab } from "./phone";
 
 // A phone's Settings hub (More ▸ Settings) lists each settings page once: Security is More's own row
 // (one entry, one tap), not the hub's too. Local currency is a hub row of its own, showing what is
-// shown (a currency's code, or Off), and opens a page holding only its card; General keeps how
-// amounts look and the language. Every way into a Settings page lands on that page.
+// shown (a currency's code, or Off), and opens a page holding only its card; General keeps the look
+// and the language, and how amounts look is Advanced's first card (Amounts). Every way into a Settings
+// page lands on that page.
 
 const HUB = ["general", "currency", "wallets", "coinjoin", "backups", "advanced", "about"];
 const title = (page: Page) => page.getByTestId("compact-title");
@@ -242,42 +243,20 @@ for (const [name, extra] of [
     const open = page.getByTestId("edit-profile-open-settings");
     await open.waitFor();
     await settle(page);
-    await page.evaluate(() => {
-      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
-      w.__land = [];
-      w.__landRun = true;
-      // Read in the task after each frame: what that frame painted, after its own frame work. A read
-      // after a task that changed the page since the frame (a read arriving) is a layout no frame drew,
-      // since the next frame's work runs before it is drawn: it is skipped.
-      let changed = false;
-      new MutationObserver(() => (changed = true)).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-      const loop = () =>
-        requestAnimationFrame(() => {
-          changed = false;
-          setTimeout(() => {
-            const el = document.querySelector('[data-testid="settings-privacy"]');
-            if (!changed) w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
-            if (w.__landRun) loop();
-          }, 0);
-        });
-      loop();
-    });
+    // Each frame as it is painted (read just before paint).
+    await startPaintedTops(page, "settings-privacy");
     await open.tap();
     await expect(page.getByTestId("settings-contact-pictures")).toBeVisible({ timeout: 15_000 });
     if (extra.includes("hold=")) {
       // Five frames with the card drawn, then the cards above it arrive.
-      await page.waitForFunction(() => (window as unknown as { __land: (number | null)[] }).__land.filter((t) => t !== null).length >= 5);
+      await page.waitForFunction(() => (window as unknown as { __painted: (number | null)[] }).__painted.filter((t) => t !== null).length >= 5);
       await expect(page.getByTestId("settings-dust")).toHaveCount(0);
       await page.evaluate((held) => held.forEach((c) => window.__dwFixture!.release(c as never)), HELD);
       await page.getByTestId("settings-dust").waitFor();
     }
     await settle(page);
     await page.waitForTimeout(1000);
-    const tops = (await page.evaluate(() => {
-      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
-      w.__landRun = false;
-      return w.__land;
-    })).filter((t): t is number => t !== null);
+    const tops = (await stopPaintedTops(page)).filter((t): t is number => t !== null);
     const view = page.viewportSize()!.height;
     const bar = (await page.getByTestId("compact-topbar").boundingBox())!;
     expect(tops.length).toBeGreaterThan(10);

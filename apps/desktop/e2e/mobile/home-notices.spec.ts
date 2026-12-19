@@ -304,7 +304,7 @@ for (const lang of ["en", "ar"])
         expect(shown.head, JSON.stringify(shown)).toBeGreaterThanOrEqual(6);
       });
 
-/** Settings ▸ General: the unit amounts are written in. */
+/** Settings ▸ Advanced ▸ Amounts: the unit amounts are written in. */
 async function chooseUnit(page: Page, unit: string) {
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-unit-row").tap();

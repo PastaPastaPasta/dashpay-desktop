@@ -107,8 +107,8 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
  * of Settings ▸ Advanced ("Amounts"), kept out of the phone's General. The same settings either way. */
 function AmountRows({ prefs, save }: { prefs: UiSettings; save: (patch: Partial<UiSettings>) => Promise<boolean> }) {
   const t = useT();
-  // Decimal places count in the chosen unit, at most its own decimals; a unit with one choice or
-  // none (μDASH, duffs) has no row.
+  // Decimal places count in the chosen unit, at most its own decimals. A unit with one choice or none
+  // (μDASH, duffs) has no row in a window; a phone keeps the row, disabled (below).
   const places = DECIMAL_PLACES.filter((n) => n <= unitDecimals(UNIT_OF[prefs.unit]));
   const compact = useCompact();
   const id = useId();
@@ -196,16 +196,26 @@ function SubtractFeeRow({ prefs, save }: { prefs: UiSettings; save: (patch: Part
   );
 }
 
-/** A phone's Settings ▸ Advanced: how amounts look, General's wallet behaviour, gift-card sellers,
- * network and reset, kept out of the phone's General. */
-export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
+/** A phone's Amounts card, with its own save: a unit or decimal places not saved says so above its rows,
+ * as General's Display card does in a window. */
+function AmountsCard() {
   const t = useT();
   const { prefs, save, problem } = useSavePrefs();
   return (
+    <SettingsCard title={t("settings.general.amounts")} testId="settings-amounts">
+      <Problem text={problem} testId="settings-not-saved" />
+      <AmountRows prefs={prefs} save={save} />
+    </SettingsCard>
+  );
+}
+
+/** A phone's Settings ▸ Advanced: how amounts look, General's wallet behaviour, gift-card sellers,
+ * network and reset, kept out of the phone's General. */
+export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
+  const { prefs, save, problem } = useSavePrefs();
+  return (
     <>
-      <SettingsCard title={t("settings.general.amounts")} testId="settings-amounts">
-        <AmountRows prefs={prefs} save={save} />
-      </SettingsCard>
+      <AmountsCard />
       <WalletCard>
         <Problem text={problem} testId="settings-not-saved" />
         <SubtractFeeRow prefs={prefs} save={save} />

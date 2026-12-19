@@ -357,3 +357,39 @@ export async function raiseKeyboard(page: Page, os: "ios" | "android", px: numbe
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   await page.waitForTimeout(150);
 }
+
+/** Records, just before each paint, the top of the element `testId` (null while it is not drawn): a
+ * marker resized in every animation frame wakes a ResizeObserver, whose callback runs after that frame's
+ * animation callbacks and layout, so each read is what the frame paints. `stopPaintedTops` ends it. */
+export async function startPaintedTops(page: Page, testId: string) {
+  await page.evaluate((testId) => {
+    const w = window as unknown as { __painted: (number | null)[]; __paintedRun: boolean };
+    w.__painted = [];
+    w.__paintedRun = true;
+    const marker = document.createElement("div");
+    marker.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;opacity:0";
+    document.body.appendChild(marker);
+    new ResizeObserver(() => {
+      if (!w.__paintedRun) return;
+      const el = document.querySelector(`[data-testid="${testId}"]`);
+      w.__painted.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
+    }).observe(marker);
+    let flip = false;
+    const tick = () => {
+      if (!w.__paintedRun) return marker.remove();
+      flip = !flip;
+      marker.style.width = flip ? "2px" : "1px";
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, testId);
+}
+
+/** The tops `startPaintedTops` recorded, one a painted frame. */
+export async function stopPaintedTops(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as { __painted: (number | null)[]; __paintedRun: boolean };
+    w.__paintedRun = false;
+    return w.__painted;
+  });
+}

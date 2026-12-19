@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { fixtureUrl } from "../helpers";
 import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { fromMore, horizontalOverflow, openPhone, settle, startPaintedTops, stopPaintedTops, tab } from "./phone";
 
 // A phone's General keeps the look and the language. How amounts look, their unit and decimal places,
 // is Settings ▸ Advanced's first card, "Amounts": the same settings a window's General holds, kept
@@ -60,17 +60,27 @@ test("a unit and decimal places chosen in a window's General are the phone's Amo
 });
 
 for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
-  test(`${lang}: More's search finds Unit and Decimal places and lands on Amounts`, async ({ page }) => {
+  test(`${lang}: More's search finds Amounts, Unit and Decimal places and lands on Amounts, the card in place in every frame it is drawn`, async ({ page }) => {
     await openPhone(page, "funded", "light", `&lang=${lang}`);
     for (const [query, result] of [
+      ["Amounts", "more-find-amounts"],
       ["Unit", "more-find-unit"],
       ["Decimal places", "more-find-decimals"],
     ] as const) {
       await tab(page, "more");
       await page.getByTestId("more-search").fill(query);
+      await startPaintedTops(page, "settings-amounts");
       await page.getByTestId("more-results").getByTestId(result).tap();
       await expect(amounts(page)).toBeInViewport();
       await expect(amounts(page).getByTestId("settings-unit-row")).toBeInViewport();
+      await settle(page);
+      await page.waitForTimeout(500);
+      const tops = (await stopPaintedTops(page)).filter((t): t is number => t !== null);
+      const bar = (await page.getByTestId("compact-topbar").boundingBox())!;
+      const say = `${query}: tops ${tops.join(", ")}`;
+      expect(tops.length, say).toBeGreaterThan(3);
+      expect([...new Set(tops)], say).toEqual([tops[0]]);
+      expect(tops[0], say).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
       await page.getByTestId("compact-back").tap();
     }
   });
@@ -169,8 +179,38 @@ test("the disabled Decimal places opens by no tap, Enter or scripted click, and 
   await page.keyboard.press("Enter");
   await page.waitForTimeout(400);
   await expect(page.getByTestId("settings-decimals-row-sheet")).toHaveCount(0);
+  // It draws no chevron but keeps its column, and its value is dimmed with its name.
+  const look = () =>
+    row.evaluate((el) => {
+      const chevron = el.querySelector<HTMLElement>(".ph-item-chevron")!;
+      const value = el.querySelector<HTMLElement>(".choice-row-value")!;
+      return { chevron: getComputedStyle(chevron).visibility, chevronWidth: chevron.getBoundingClientRect().width, valueRight: Math.round(value.getBoundingClientRect().right), value: getComputedStyle(value).color, title: getComputedStyle(el.querySelector(".choice-row-title")!).color };
+    });
+  const off = await look();
+  expect(off.chevron).toBe("hidden");
+  expect(off.chevronWidth).toBeGreaterThan(0);
+  expect(off.value).toBe(off.title);
   await pickUnit(page, "milliDash");
   await expect(row).toBeEnabled();
+  const on = await look();
+  expect(on.chevron).toBe("visible");
+  expect(on.valueRight).toBe(off.valueRight);
+  expect(on.value).not.toBe(on.title);
+});
+
+test("a unit not saved says so in Amounts, above its rows, and nowhere else", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-advanced");
+  await page.evaluate(() => window.__dwFixture!.fail("set_ui_settings", "none"));
+  await page.getByTestId("settings-unit-row").tap();
+  await page.getByTestId("settings-unit-milliDash").tap();
+  const problem = amounts(page).getByTestId("settings-not-saved");
+  await expect(problem).toBeVisible();
+  await expect(page.getByTestId("settings-not-saved")).toHaveCount(1);
+  const [above, unit] = await Promise.all([problem.boundingBox(), page.getByTestId("settings-unit-row").boundingBox()]);
+  expect(above!.y + above!.height).toBeLessThanOrEqual(unit!.y + 1);
+  await expect(page.getByTestId("settings-unit-row")).toContainText("DASH");
+  await expect(page.getByTestId("settings-unit-row")).not.toContainText("mDASH");
 });
 
 for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
