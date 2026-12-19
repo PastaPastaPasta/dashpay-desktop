@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "./base";
 import { THEMES } from "../helpers";
-import { fromMore, openPhone, settle, tab } from "./phone";
+import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
 import { osOf } from "./sheetGeometry";
 
 type RingMetrics = {
@@ -32,6 +32,14 @@ async function ringInSheet(sheet: Locator, controlSelector: string): Promise<Rin
 
 async function outlineStyleOf(locator: Locator): Promise<string> {
   return locator.evaluate((el) => getComputedStyle(el).outlineStyle);
+}
+
+async function tabTo(page: import("@playwright/test").Page, target: Locator) {
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+  }
+  await expect(target).toBeFocused();
 }
 
 for (const theme of THEMES) {
@@ -110,4 +118,41 @@ test("Contacts search field draws no focus ring on touch and shows one for keybo
   await page.keyboard.press("Shift+Tab");
   await expect(input).toBeFocused();
   expect(await outlineStyleOf(field)).not.toBe("none");
+});
+
+test("Activity filter options draw no focus ring on touch and show one for keyboard", async ({ page }, info) => {
+  await openPhone(page, "funded", "light", "", osOf(info));
+  await openActivity(page);
+  await page.getByTestId("tx-filter-open").tap();
+  const sheet = page.getByTestId("tx-filter-sheet");
+  await sheet.waitFor();
+  await settle(page);
+
+  const option = sheet.locator(".filter-sheet-option").first();
+  await option.tap();
+  await expect(option.locator("input")).toBeFocused();
+  expect(await outlineStyleOf(option)).toBe("none");
+
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(option.locator("input")).toBeFocused();
+  expect(await outlineStyleOf(option)).not.toBe("none");
+});
+
+test("Pay-from rows draw no focus ring on touch and show one for keyboard", async ({ page }, info) => {
+  await openPhone(page, "fiat-testnet-dashpay", "light", "", osOf(info));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-from-fold").tap();
+  const sheet = page.getByTestId("pay-from-fold-sheet");
+  await sheet.waitFor();
+  await settle(page);
+
+  const row = sheet.locator(".pay-from-row:has(input:checked)");
+  await row.tap();
+  await expect(row.locator("input")).toBeFocused();
+  expect(await outlineStyleOf(row)).toBe("none");
+
+  await tabTo(page, row.locator("input"));
+  expect(await outlineStyleOf(row)).not.toBe("none");
 });
