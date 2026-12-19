@@ -625,9 +625,9 @@
   animation: none;
 }
 
-/* While it travels nothing in it takes a press: a second tap aimed at the closed sheet's Send or × lands on the
-   sheet itself, which does nothing with it. */
-[data-layout="compact"] .sheet-scrim > .sheet[data-morph] * {
+/* While it is new nothing in it takes a press (components/sheetMorph.ts, `guardPresses`): a second tap aimed at the
+   closed sheet's Send or × lands on the sheet itself, which does nothing with it. */
+[data-layout="compact"] .sheet-scrim > .sheet[data-unarmed] * {
   pointer-events: none;
 }
 

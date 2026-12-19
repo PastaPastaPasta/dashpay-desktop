@@ -102,6 +102,7 @@ async function expectDoneWorks(page: Page) {
   const result = page.getByTestId("pay-result");
   await expect(result).toBeVisible();
   await expect(result).not.toHaveAttribute("data-morph");
+  await expect(result).not.toHaveAttribute("data-unarmed");
   await page.getByTestId("pay-result-close").tap();
   await expect(result).toHaveCount(0);
 }
@@ -253,7 +254,7 @@ test("Enter and Space on the result's focused button press nothing while it trav
   await page.evaluate(() => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))));
   await expect(result).toHaveAttribute("data-morph", /.+/);
   await resume(page);
-  await expect(result).not.toHaveAttribute("data-morph");
+  await expect(result).not.toHaveAttribute("data-unarmed");
   await expect(page.getByTestId("pay-result-close")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(result).toHaveCount(0);
@@ -275,13 +276,143 @@ for (const broadcast of ["rejected", "unknown"] as const)
       await expect(result).toHaveAttribute("data-morph", /.+/);
       expect(await broadcasts(page), "broadcasts after a tap mid-travel").toBe(sent);
       await resume(page);
-      await expect(result).not.toHaveAttribute("data-morph");
+      await expect(result).not.toHaveAttribute("data-unarmed");
       const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest<HTMLElement>("button")?.dataset.testid ?? null, [x, y]);
       expect(under, "the result's button where Send was").not.toBeNull();
       await page.touchscreen.tap(x, y);
       if (under === "pay-result-retry") await expect.poll(() => broadcasts(page)).toBe(sent + 1);
       else await expect(result).toHaveCount(0);
     });
+
+for (const [broadcast, size, frame] of [["rejected", { width: 390, height: 844 }, 2], ["unknown", { width: 360, height: 640, scale: "1.3" }, 2], ["rejected", { width: 390, height: 844 }, 1]] as const)
+  test(`${broadcast === "rejected" ? "not sent" : "unknown"} at ${size.width}×${size.height}: the keyboard going away in the result's ${frame === 1 ? "first" : "second"} frame ends its travel, but no button takes a press for 200 ms`, async ({ page }) => {
+    await review(page, size, "address", broadcast);
+    await page.evaluate(() => document.documentElement.style.setProperty("--keyboard-inset", "300px"));
+    await page.evaluate((frame) => {
+      type Seen = { t: number; morph: boolean; live: string[] };
+      const w = window as unknown as { __seen: Seen[] };
+      w.__seen = [];
+      let t0 = 0;
+      const read = () => {
+        const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]');
+        if (!panel) return;
+        const live = [...panel.querySelectorAll<HTMLElement>("button")].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("button") === b;
+        });
+        w.__seen.push({ t: performance.now() - t0, morph: panel.hasAttribute("data-morph"), live: live.map((b) => b.dataset.testid ?? b.className) });
+      };
+      const tick = () => {
+        if (performance.now() - t0 > 600) return;
+        setTimeout(read, 0);
+        requestAnimationFrame(tick);
+      };
+      new MutationObserver((_, seen) => {
+        if (!document.querySelector('[data-testid="pay-result"][data-morph]')) return;
+        seen.disconnect();
+        t0 = performance.now();
+        tick();
+        const gone = () => document.documentElement.style.removeProperty("--keyboard-inset");
+        requestAnimationFrame(() => (frame === 1 ? gone() : requestAnimationFrame(gone)));
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-morph"] });
+    }, frame);
+    await confirmSend(page);
+    await expect(page.getByTestId("pay-result")).not.toHaveAttribute("data-unarmed");
+    await page.waitForTimeout(700);
+    const seen = await page.evaluate(() => (window as unknown as { __seen: { t: number; morph: boolean; live: string[] }[] }).__seen);
+    // The travel ended early (the resize), so this checks the guard, not the travel.
+    expect(seen.some((f) => f.t < 200 && !f.morph), "a frame before 200 ms with the travel already ended").toBe(true);
+    expect(seen.filter((f) => f.t < 200 && f.live.length > 0), "buttons taking a press before 200 ms").toEqual([]);
+    expect(seen.some((f) => f.live.length > 0), "buttons taking a press once armed").toBe(true);
+  });
+
+test("a touch that goes down while the result is new and lifts after presses nothing; a fresh touch does", async ({ page }, info) => {
+  test.skip(info.project.name === "iphone-webkit", "a real touch sequence needs Chromium's protocol; WebKit has its mouse test below");
+  await review(page, { width: 360, height: 640, scale: "1.3" }, "address", "unknown");
+  const send = (await page.getByTestId("pay-confirm-send").boundingBox())!;
+  const [x, y] = [send.x + send.width / 2, send.y + send.height / 2];
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchEnd") => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  await holdTravel(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toHaveAttribute("data-unarmed");
+  const sent = await broadcasts(page);
+  await touch("touchStart");
+  await resume(page);
+  await expect(result).not.toHaveAttribute("data-unarmed");
+  await page.waitForTimeout(50);
+  await touch("touchEnd");
+  await page.waitForTimeout(500);
+  expect(await broadcasts(page), "broadcasts after a touch that went down while guarded").toBe(sent);
+  await expect(result).toBeVisible();
+  await touch("touchStart");
+  await touch("touchEnd");
+  await expect.poll(() => broadcasts(page)).toBe(sent + 1);
+});
+
+test("a mouse press that goes down while the result is new and lifts after presses nothing; a fresh press does", async ({ page }) => {
+  await review(page, { width: 360, height: 640, scale: "1.3" }, "address", "unknown");
+  const send = (await page.getByTestId("pay-confirm-send").boundingBox())!;
+  const [x, y] = [send.x + send.width / 2, send.y + send.height / 2];
+  await holdTravel(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toHaveAttribute("data-unarmed");
+  const sent = await broadcasts(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await resume(page);
+  await expect(result).not.toHaveAttribute("data-unarmed");
+  await page.waitForTimeout(50);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  expect(await broadcasts(page), "broadcasts after a press that went down while guarded").toBe(sent);
+  await expect(result).toBeVisible();
+  await page.mouse.click(x, y);
+  await expect.poll(() => broadcasts(page)).toBe(sent + 1);
+});
+
+test("a lock while the result is new, with a press still down, leaves no listener and no guard behind", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "rejected");
+  // Listeners the guard leaves on the document, by name, counted from the app's own add and remove.
+  await page.evaluate(() => {
+    const w = window as unknown as { __guard: [string, EventListenerOrEventListenerObject][] };
+    w.__guard = [];
+    const add = Document.prototype.addEventListener;
+    const remove = Document.prototype.removeEventListener;
+    Document.prototype.addEventListener = function (type: string, f: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions) {
+      if (type === "pointerup" || type === "pointercancel") w.__guard.push([type, f]);
+      return add.call(this, type, f, o);
+    };
+    Document.prototype.removeEventListener = function (type: string, f: EventListenerOrEventListenerObject, o?: boolean | EventListenerOptions) {
+      w.__guard = w.__guard.filter(([t, g]) => t !== type || g !== f);
+      return remove.call(this, type, f, o);
+    };
+  });
+  const send = (await page.getByTestId("pay-confirm-send").boundingBox())!;
+  await holdTravel(page);
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).toHaveAttribute("data-unarmed");
+  expect(await page.evaluate(() => (window as unknown as { __guard: unknown[] }).__guard.length), "the guard's document listeners while it holds").toBeGreaterThanOrEqual(2);
+  await page.mouse.move(send.x + send.width / 2, send.y + send.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  await page.mouse.up();
+  expect(await page.evaluate(() => (window as unknown as { __guard: unknown[] }).__guard.length), "the guard's document listeners after the lock").toBe(0);
+  await expect(page.locator("[data-unarmed], [data-morph]")).toHaveCount(0);
+});
+
+test("Escape still closes the result while it is new", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toHaveAttribute("data-unarmed");
+  await page.keyboard.press("Escape");
+  await expect(result).toHaveCount(0);
+});
 
 test("a travel whose animation is cancelled ends with it; Done works", async ({ page }) => {
   await review(page, { width: 390, height: 844 }, "address", "ok");
