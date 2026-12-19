@@ -204,7 +204,8 @@ test("unlocked while the payment is sending, the result opens in the Sending she
   await leaveAndReturn(page);
   await expect(page.getByTestId("lock-screen")).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId("pay-sending")).toBeVisible();
-  // It opened after the lock: no place was kept for it, so it slid in as any sheet does.
+  // It opened after the lock and slid in as any sheet does. (Why no place is left for it, a lock's drop and the
+  // place's 100 ms, is pinned by components/sheetMorph.test.ts, not here.)
   expect(await page.evaluate(() => document.querySelector('[data-testid="pay-sending"]')!.parentElement!.hasAttribute("data-taking-place"))).toBe(false);
   await settle(page);
   const at = await placeOf(page, "pay-sending");
@@ -285,7 +286,7 @@ for (const broadcast of ["rejected", "unknown"] as const)
     });
 
 for (const [broadcast, size, frame] of [["rejected", { width: 390, height: 844 }, 2], ["unknown", { width: 360, height: 640, scale: "1.3" }, 2], ["rejected", { width: 390, height: 844 }, 1]] as const)
-  test(`${broadcast === "rejected" ? "not sent" : "unknown"} at ${size.width}×${size.height}: the keyboard going away in the result's ${frame === 1 ? "first" : "second"} frame ends its travel, but no button takes a press for 200 ms`, async ({ page }) => {
+  test(`${broadcast === "rejected" ? "not sent" : "unknown"} at ${size.width}×${size.height}: the keyboard going away ${frame === 1 ? "in the result's first frame" : "30 ms after the result opens"} ends its travel, but no button takes a press for 200 ms`, async ({ page }) => {
     await review(page, size, "address", broadcast);
     await page.evaluate(() => document.documentElement.style.setProperty("--keyboard-inset", "300px"));
     await page.evaluate((frame) => {
@@ -313,7 +314,8 @@ for (const [broadcast, size, frame] of [["rejected", { width: 390, height: 844 }
         t0 = performance.now();
         tick();
         const gone = () => document.documentElement.style.removeProperty("--keyboard-inset");
-        requestAnimationFrame(() => (frame === 1 ? gone() : requestAnimationFrame(gone)));
+        if (frame === 1) requestAnimationFrame(gone);
+        else setTimeout(gone, 30);
       }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-morph"] });
     }, frame);
     await confirmSend(page);
@@ -419,10 +421,18 @@ test("a travel whose animation is cancelled ends with it; Done works", async ({ 
   await holdTravel(page);
   await confirmSend(page);
   await expect(page.getByTestId("pay-result")).toHaveAttribute("data-morph", /.+/);
-  await page.evaluate(() => {
-    const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
-    panel.getAnimations().find((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => "height" in k))!.cancel();
-  });
+  // Read at the cancel event itself (this listener runs after the app's): the travel ends with it, not with the
+  // overdue timer a moment later.
+  const atCancel = await page.evaluate(
+    () =>
+      new Promise<boolean>((done) => {
+        const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
+        const height = panel.getAnimations().find((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => "height" in k))!;
+        height.addEventListener("cancel", () => done(panel.hasAttribute("data-morph")));
+        height.cancel();
+      }),
+  );
+  expect(atCancel, "still travelling at the cancel event").toBe(false);
   await expectDoneWorks(page);
 });
 
