@@ -155,6 +155,7 @@ test("Shielded with every record outside the date or minimum amount shows the fi
   await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
 
   await openSheet(page);
+  await page.getByTestId("tx-filter-more").tap();
   await page.getByTestId("tx-filter-min").fill("1000");
   await closeSheet(page);
   await expect(page.locator("[data-txid]")).toHaveCount(0);
@@ -198,6 +199,7 @@ for (const [name, apply] of [
   ["a search", (page: Page) => page.getByTestId("tx-search").fill("Rent")],
   ["a tax category", async (page: Page) => {
     await openSheet(page);
+    await page.getByTestId("tx-filter-more").tap();
     await page.getByTestId("tx-filter-tax-income").check();
     await closeSheet(page);
   }],
@@ -231,6 +233,7 @@ test("Shielded with a tax category on a wallet of many pages ends its loading at
   await openActivity(page);
   await openSheet(page);
   await page.getByTestId("tx-filter-type-shielded").check();
+  await page.getByTestId("tx-filter-more").tap();
   await page.getByTestId("tx-filter-tax-income").check();
   await closeSheet(page);
   await expect(page.getByTestId("tx-shielded-hidden")).toBeVisible();
@@ -249,12 +252,14 @@ test("at 360 × 640 and text ×1.3 the card keeps main's empty card's box", asyn
     return { x: Math.round(r.x), y: Math.round(r.y + window.scrollY), width: Math.round(r.width), height: Math.round(r.height), lines: new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size };
   });
   await openSheet(page);
+  await page.getByTestId("tx-filter-more").tap();
   await page.getByTestId("tx-filter-min").fill("100000");
   await closeSheet(page);
   const main = await box("tx-empty");
   await page.getByTestId("tx-active-min").tap();
   await openSheet(page);
   await page.getByTestId("tx-filter-type-shielded").check();
+  await page.getByTestId("tx-filter-more").tap();
   await page.getByTestId("tx-filter-tax-income").check();
   await closeSheet(page);
   const card = await box("tx-shielded-hidden");

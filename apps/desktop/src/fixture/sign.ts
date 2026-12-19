@@ -25,9 +25,14 @@ export const SIGN_LINKS = {
   broadcastFailed: "519a000000000000000000000000000a",
   rejected: "519a000000000000000000000000000b",
   credits: "519a000000000000000000000000000c",
+  engine: "519a000000000000000000000000000d",
 } as const;
 
 export type SignOutcome = keyof typeof SIGN_LINKS;
+
+/** What the engine's sheet says of a request, without the parts the fixture fills in: the
+ * `engine` request shows `world.signSheet`, a sheet captured from the real engine. */
+export type EngineSignSheet = Omit<SignSheet, "identity" | "username" | "returnsTo" | "expiresAtSecs" | "blockTimeMs" | "grant">;
 
 export interface FixtureSign {
   outcome: SignOutcome;
@@ -131,6 +136,21 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
     const nowMs = FIXTURE_NOW.getTime();
     const expiresAtSecs = Math.floor(nowMs / 1000) + 600;
 
+    if (l.outcome === "engine") {
+      const sheet = w.signSheet;
+      if (!sheet) throw fail("invalid_argument", "invalid argument: no engine sheet in the world");
+      return {
+        ...sheet,
+        transitionHash: TRANSITION_HASH,
+        identity: id.identity,
+        username: id.mainName,
+        returnsTo: l.returnsTo,
+        expiresAtSecs,
+        blockTimeMs: nowMs,
+        grant: { kind: "appSign", identity: GRANT_IDENTITY_HEX, transitionHash: TRANSITION_HASH, keyId: sheet.signingKey.keyId },
+      };
+    }
+
     if (l.outcome === "masterKey") {
       return {
         identity: id.identity,
@@ -144,6 +164,7 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
         blockTimeMs: nowMs,
         kind: "identityUpdate",
         summary: "Update identity keys: add 1 key, disable 1 key",
+        summaryAmount: null,
         warnings: ["masterKey"],
         fields: [
           { label: "Identity", value: id.identity, mono: true },
@@ -185,6 +206,7 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
         blockTimeMs: nowMs,
         kind: "batch",
         summary: "Governance vote and proposal comment (2 actions)",
+        summaryAmount: null,
         warnings: ["feeIncrease"],
         fields: [{ label: "Identity", value: id.identity, mono: true }],
         items: [
@@ -227,6 +249,7 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
         blockTimeMs: nowMs,
         kind: "dataContractUpdate",
         summary: "Update data contract",
+        summaryAmount: null,
         warnings: ["partialDescription"],
         fields: [
           { label: "Contract", value: PROPOSAL_CONTRACT, mono: true },
@@ -254,6 +277,7 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
       blockTimeMs: nowMs,
       kind: "identityCreditTransfer",
       summary: "Transfer 0.015 DASH (1,500,000,000 credits)",
+      summaryAmount: "0.015 DASH",
       warnings: ["movesFunds"],
       fields: [
         { label: "Recipient", value: RECIPIENT, mono: true },

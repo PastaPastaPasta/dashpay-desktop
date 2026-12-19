@@ -91,6 +91,7 @@ test("a scroller Android's keyboard inset pulls up a frame before the resize goe
   await page.getByTestId("tab-activity").tap();
   await page.getByTestId("page-activity").waitFor();
   await page.getByTestId("tx-filter-open").tap();
+  await page.getByTestId("tx-filter-more").tap();
   await settle(page);
   const field = page.getByTestId("tx-filter-min");
   await field.tap();

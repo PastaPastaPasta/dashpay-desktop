@@ -548,9 +548,8 @@ impl From<engine::PlatformReceiveAddress> for PlatformReceiveAddress {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PlatformSendQuote {
-    /// The planned debit, the grant's cap: the amount and, unless the
-    /// amount pays the fee, `feeSourceCredits`. Not a ceiling Platform
-    /// enforces.
+    /// The grant's cap: the amount and, unless the amount pays the fee,
+    /// `feeSourceCredits`, shown as "Total, up to".
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub credits: u64,
@@ -563,9 +562,9 @@ pub struct PlatformSendQuote {
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub fee_credits: u64,
-    /// What `feeSource` keeps after the send, as the quote read it: the
-    /// fee Platform meters may take all of it, and a later deposit to that
-    /// address too; `null` for Max, where it comes out of the amount.
+    /// The most the fee can take: a bound on the fee Platform meters for
+    /// this transfer, taken from `feeSource`; `null` for Max, where it comes
+    /// out of the amount.
     #[ts(type = "string | null")]
     #[serde(with = "crate::dto::credits::option")]
     pub fee_source_credits: Option<u64>,

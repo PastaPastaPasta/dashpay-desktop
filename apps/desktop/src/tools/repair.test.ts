@@ -40,6 +40,7 @@ const QUOTE: RegistrationQuote = {
   feeDuffs: 2_260,
   totalDuffs: 3_002_260,
   remainingCredits: "1000000000",
+  writesCredits: "1000000000",
   availableDuffs: 10e8,
   grant: { maxDuffs: 3_002_261, maxCredits: "2000000000" },
   readiness: null,

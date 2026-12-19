@@ -11,7 +11,7 @@ import type { Bip70Failure, CtxInvoiceProblem } from "../api/generated/types";
 import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
-import type { FixtureSign } from "./sign";
+import type { EngineSignSheet, FixtureSign } from "./sign";
 import type { CtxSaved } from "./giftCards";
 import { sampleConnectedApps } from "./connect";
 import { stashRoute, type FixtureStashedLink } from "./links";
@@ -173,6 +173,8 @@ export interface World {
   connect?: Record<string, FixtureConnect>;
   /** dw-app's `dashpay://sign` requests by inbox id (fixture/sign.ts). */
   sign?: Record<string, FixtureSign>;
+  /** The sheet the `engine` signing request shows (fixture/sign.ts), captured from the engine. */
+  signSheet?: EngineSignSheet;
   /** Approved App Connect sessions still enabled on Platform, for Connected apps (connect.ts). */
   connectedApps?: ConnectedApp[];
   /** When true, `app_connect_list` fails with `platform.unavailable`. */
@@ -1794,6 +1796,28 @@ const SCENARIOS = {
     s.activity = [
       { id: "sh-bounded-sent", kind: "sent", direction: "out", credits: "1231860000", feeCredits: "211000000", counterparty: "tdash1zxyz9m8n7p6q5r4s3t2u1v0wxyz", memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 },
       { id: "sh-change-spend", kind: "spend", direction: "out", credits: "0", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 + 86_400, notAfter: oct4 + 3 * 86_400 },
+    ];
+    return w;
+  },
+  /** Two payments the Dash wallet made to someone else's Shielded address whose link this install did not keep
+   * (issue 2551): one whose link failed when it was made (0.1 to the address the Shielded balance also paid 0.1),
+   * and one made before a restore, its lock named a Shield by its funding account alone and its Shielded row the
+   * scan's. Shielded's history ties each row to the lock that paid it, from the chain. */
+  "shielded-paid-from-core": (t) => {
+    const w = base(t);
+    const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+    const confirmed = { kind: "confirmed" as const, confirmations: 12, instantLocked: true, chainLocked: true, maturesIn: null };
+    const lock = (txid: string, at: number, duffs: number, purpose: TxRow["purpose"]): TxRow => ({
+      txid, recordIndex: 0, txType: "assetLock", category: "sent", status: confirmed, timestamp: at, blockHeight: 1_200_400, amount: -(duffs + 226), fee: 226, address: null, label: null, purpose, countsTowardBalance: true, involvesWatchOnly: false,
+    });
+    const [linkFailed, restored] = ["d1".repeat(32), "d2".repeat(32)];
+    w.wallets[0].rows = [lock(linkFailed, now - 600, 10_010_000, { kind: "shieldPayment", activityId: null }), lock(restored, now - 1_200, 20_010_000, { kind: "shield" }), ...w.wallets[0].rows.slice(0, 2)];
+    const s = w.pending.shielded!;
+    const paid = { kind: "sent", direction: "out", feeCredits: "10000000", memo: null, blockHeight: null, status: "confirmed", paidFromCore: true } as const;
+    s.activity = [
+      { ...paid, id: "sh-paid-link-failed", credits: "10000000000", counterparty: "tdash1zxyz", createdAt: now - 600, coreTxid: linkFailed },
+      { ...paid, id: "sh-paid-restored", credits: "20000000000", counterparty: "tdash1zpaid7c3k9m2x5v8n4q6w1e0r", createdAt: null, coreTxid: restored },
+      ...s.activity.filter((a) => a.id === "sh-2"),
     ];
     return w;
   },

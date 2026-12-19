@@ -289,6 +289,61 @@
   margin-top: var(--dw-space-xl);
 }
 
+/* "More filters": the tax category and the minimum open above the row, so the row stays put. The
+   groups take the sheet's gap inside their own height, so opening adds nothing in its first frame. */
+[data-layout="compact"] .filter-sheet-more-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xl);
+  margin-top: calc(-1 * var(--dw-space-xl));
+}
+
+[data-layout="compact"] .filter-sheet-more-groups > :first-child {
+  margin-top: var(--dw-space-xl);
+}
+
+[data-layout="compact"] .filter-sheet-more-groups[hidden] {
+  display: none;
+}
+
+[data-layout="compact"] .filter-sheet-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-body-line);
+  text-align: start;
+  cursor: pointer;
+}
+
+[data-layout="compact"] .filter-sheet-more-count {
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .filter-sheet-more-chevron {
+  flex: none;
+  color: var(--dw-role-text-secondary);
+  transition: transform 200ms var(--compact-ease);
+}
+
+[data-layout="compact"] .filter-sheet-more[aria-expanded="true"] .filter-sheet-more-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .filter-sheet-more-chevron {
+    transition: none;
+  }
+}
+
 /* Day sections: the day sticks under the top bar while its rows scroll; the rows sit on one card. */
 [data-layout="compact"] :is(.page-activity, .page-overview) .tx-groups {
   gap: var(--dw-space-l);

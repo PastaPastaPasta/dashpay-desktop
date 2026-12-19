@@ -91,23 +91,33 @@ test("kept figures from an earlier session still show at a cold start, as not fi
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-provisional", "true");
 });
 
-for (const [scenario, after] of [
-  ["funded", "the join row"],
-  ["dashpay-registered", "nothing"],
-] as const)
-  test(`"Looking for your DashPay account…" becomes ${after} in place: History does not move`, async ({ page }) => {
-    await openPhone(page, scenario, "light", "&hold=dashpay_status");
-    await page.getByTestId("hero-amount").waitFor();
-    await settle(page);
-    await expect(page.getByTestId("home-looking-row")).toContainText("Looking for your DashPay account");
-    const history = () => page.getByTestId("history-header").evaluate((el) => Math.round(el.getBoundingClientRect().top));
-    const before = await history();
-    await page.evaluate(() => window.__dwFixture!.release("dashpay_status"));
-    await expect(page.getByTestId("home-looking-row")).toHaveCount(0);
-    if (after === "the join row") await expect(page.getByTestId("home-join-row")).toBeVisible();
-    await settle(page);
-    expect(await history()).toBe(before);
-  });
+test(`"Looking for your DashPay account…" becomes the join row in place: History does not move`, async ({ page }) => {
+  await openPhone(page, "funded", "light", "&hold=dashpay_status");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  await expect(page.getByTestId("home-looking-row")).toContainText("Looking for your DashPay account");
+  const history = () => page.getByTestId("history-header").evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await history();
+  await page.evaluate(() => window.__dwFixture!.release("dashpay_status"));
+  await expect(page.getByTestId("home-looking-row")).toHaveCount(0);
+  await expect(page.getByTestId("home-join-row")).toBeVisible();
+  await settle(page);
+  expect(await history()).toBe(before);
+});
+
+test(`"Looking for your DashPay account…" resolving to nothing on first load leaves no empty band`, async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "&hold=dashpay_status");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  await expect(page.getByTestId("home-looking-row")).toContainText("Looking for your DashPay account");
+  const history = () => page.getByTestId("history-header").evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await history();
+  await page.evaluate(() => window.__dwFixture!.release("dashpay_status"));
+  await expect(page.getByTestId("home-looking-row")).toHaveCount(0);
+  await settle(page);
+  await expect(page.locator(".home-kept-room")).toHaveCount(0);
+  expect(await history()).toBeLessThan(before);
+});
 
 for (const scenario of ["fiat-testnet-dash-only", "fiat-testnet-shielded-only"])
 test(`${scenario}: hiding the balance and showing it again moves nothing and leaves no blank room`, async ({ page }) => {

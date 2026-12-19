@@ -40,6 +40,7 @@ import { WalletTokens } from "./dashpay/TokensCard";
 import { parseDisplayUnitAmount } from "./pay/externalAmount";
 import { Page } from "./Routes";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
+import { useReceiveSwipe } from "./receiveSwipe";
 
 const QR_SIDE = 200;
 
@@ -984,6 +985,15 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
   const compact = useCompact();
+  const cardRef = useRef<HTMLElement>(null);
+  const kindEnabled = (option: ReceivePool) => (option === "platform" ? !!platform.data : option === "shielded" ? !!shielded.data?.active : true);
+  const availableKinds = RECEIVE_KINDS.filter(kindEnabled);
+  useReceiveSwipe(cardRef, {
+    enabled: compact && !trezor && availableKinds.length > 1,
+    kinds: availableKinds,
+    current: pool,
+    onSelect: setPool,
+  });
   // Every kind is always offered, on a phone too: an empty balance is no reason to hide the way to fill it.
   const selector = (
     <div className={compact ? "segmented receive-selector" : "receive-selector card-l1"} role="group" aria-label={t("receive.selector.label")}>
@@ -994,7 +1004,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           className={compact ? "segment" : undefined}
           aria-pressed={pool === option}
           data-testid={option === "dash" ? "receive-select-dash" : option === "platform" ? "platform-receive-toggle" : "shielded-receive-open"}
-          disabled={option === "platform" ? !platform.data : option === "shielded" ? !shielded.data?.active : false}
+          disabled={!kindEnabled(option)}
           onClick={() => setPool(option)}
         >
           {!compact && <PoolIcon pool={option} />}
@@ -1047,7 +1057,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
     <Page route="receive">
       {!trezor && selector}
       <div className="receive-columns">
-        <section className="receive-card card-l1" aria-labelledby="receive-address-title" data-testid={pool === "dash" ? "receive-card" : pool === "platform" ? "platform-receive" : "shielded-receive-section"}>
+        <section ref={cardRef} className="receive-card card-l1" aria-labelledby="receive-address-title" data-testid={pool === "dash" ? "receive-card" : pool === "platform" ? "platform-receive" : "shielded-receive-section"}>
           {content.before}
           {content.after}
         </section>

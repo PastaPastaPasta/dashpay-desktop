@@ -510,6 +510,10 @@ struct World {
     mainnet: bool,
     /// Name lookups fail as DAPI unreachable would.
     names_offline: bool,
+    /// Each write charges the run's lease what it costs, as the library's
+    /// calls do: a Platform- or Shielded-funded create its debit or
+    /// denomination, a name `NAME_CREDITS`, a profile `PROFILE_CREDITS`.
+    charges: bool,
     locks: Vec<LockInfo>,
     identities: Vec<(u32, String)>,
     names: Vec<(String, String)>,
@@ -646,6 +650,22 @@ struct Fake {
 }
 
 impl Fake {
+    /// With `World::charges`, charges `credits` to `lease`'s credits
+    /// budget as a write call's permit does.
+    fn charge(&self, lease: &Lease, credits: u64) -> Result<(), PlatformError> {
+        if !self.w().charges {
+            return Ok(());
+        }
+        let quote = super::lease::CallQuote {
+            purpose: super::flows::BudgetPurpose::Credits,
+            amount: credits,
+        };
+        lease
+            .call_permit("charged write", Some(quote))?
+            .finish(true);
+        Ok(())
+    }
+
     fn new(
         appdb: Arc<AppDb>,
         wallet: WalletId,
@@ -1057,6 +1077,8 @@ impl RegistrationLib for Fake {
         lease
             .available(super::flows::BudgetPurpose::Credits)
             .map_err(PlatformError::from)?;
+        self.charge(lease, NAME_CREDITS)
+            .map_err(NameError::Platform)?;
         self.maybe_hang(Call::RegisterName, When::Before).await;
         let failure = {
             let w = self.w();
@@ -1100,6 +1122,7 @@ impl RegistrationLib for Fake {
         lease: &Lease,
     ) -> Result<(), PlatformError> {
         lease.available(super::flows::BudgetPurpose::Credits)?;
+        self.charge(lease, flow::PROFILE_CREDITS)?;
         self.maybe_hang(Call::CreateProfile, When::Before).await;
         {
             let mut w = self.w();
@@ -1341,7 +1364,7 @@ impl RegistrationLib for Fake {
     fn platform_fund<'a>(
         &'a self,
         ask: super::platform_moves::RegisterAsk,
-        _lease: Option<&'a Lease>,
+        lease: Option<&'a Lease>,
         write_plan: super::platform_moves::PlanWriter<'a>,
     ) -> super::platform_moves::PlanFund<'a> {
         Box::pin(async move {
@@ -1354,6 +1377,11 @@ impl RegistrationLib for Fake {
             };
             if writes && ask.plan.is_none() {
                 write_plan(platform_plan_of(ask.funding_credits)).await?;
+            }
+            if let (Ok(super::platform_moves::RegisterOutcome::Registered(_)), Some(lease)) =
+                (&end, lease)
+            {
+                self.charge(lease, ask.funding_credits + ask.fee_reserve_credits)?;
             }
             end
         })
@@ -1433,6 +1461,9 @@ impl RegistrationLib for Fake {
                 .await?
         {
             return Ok(ShieldedOutcome::Unknown);
+        }
+        if let (Ok(ShieldedOutcome::Registered(_)), Some(lease)) = (&end, lease) {
+            self.charge(lease, ask.denomination)?;
         }
         end
     }

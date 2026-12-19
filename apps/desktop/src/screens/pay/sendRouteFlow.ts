@@ -238,7 +238,7 @@ export class SendRouteFlow extends Model {
               await verifyNoEarlier(this.api, this.walletId, quote.recipient);
             }
             submitted = true;
-            return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id, quote.coins);
+            return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id, quote.coins, tip ? { identity: tip.identity, username: tip.username } : null);
           }
           if (!grant.spendGrant) throw new Error("missing payment authorization");
           submitted = true;

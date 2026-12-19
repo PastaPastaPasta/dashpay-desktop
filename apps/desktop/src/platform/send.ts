@@ -52,9 +52,6 @@ export const SEND_COPY = {
     get fee() {
       return t("pay.platform.rows.fee");
     },
-    get total() {
-      return t("pay.platform.rows.total");
-    },
     get feeSource() {
       return t("pay.platform.rows.feeSource");
     },

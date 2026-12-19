@@ -519,6 +519,10 @@
   padding: 0 var(--compact-gutter-start) calc(var(--dw-space-l) + var(--safe-bottom)) var(--compact-gutter-end);
 }
 
+[data-layout="compact"] :is(.sheet-body, .fold-sheet) > :is(.search-field, .ph-search):first-child {
+  margin-top: var(--dw-space-xs);
+}
+
 /* A sheet's actions stack full width, the confirming one on top, and stay above the home indicator. */
 [data-layout="compact"] .sheet-actions {
   flex-direction: column-reverse;
@@ -1454,6 +1458,7 @@
 [data-layout="compact"] .choice-list {
   display: flex;
   flex-direction: column;
+  flex: none;
   overflow: hidden;
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
@@ -1736,6 +1741,34 @@
   }
 }
 
+/* A row the user removed (components/leavingRows.tsx): it fades as its height, and the spacing that goes with it,
+   go to nothing, the rows below moving up with it; inert, it takes no tap. The curve is a request's Accept's
+   (screens/contacts/RequestButtons.tsx), so the two read as one motion. Reduced motion never starts it. */
+[data-layout="compact"] [data-collapsing] {
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: compact-row-leave 200ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@keyframes compact-row-leave {
+  /* A row's own minimum height (a tap target) yields to the collapse. */
+  from {
+    height: var(--leave-height);
+    min-height: 0;
+  }
+
+  to {
+    height: 0;
+    min-height: 0;
+    padding-block: 0;
+    border-block-width: 0;
+    margin-block: 0 calc(-1 * var(--leave-gap, 0px));
+    opacity: 0;
+  }
+}
+
 [data-layout="compact"] .dropdown-option {
   gap: var(--dw-space-s);
   min-height: var(--compact-tap);
@@ -1971,7 +2004,7 @@
   z-index: var(--z-raised);
   flex: none;
   margin: 0 calc(var(--dw-space-xxs) * -1);
-  padding: 0 var(--dw-space-xxs) var(--dw-space-s);
+  padding: var(--dw-space-xs) var(--dw-space-xxs) var(--dw-space-s);
   background: var(--dw-role-card);
 }
 
@@ -1992,7 +2025,6 @@
 
 /* The list scrolls with the sheet, not inside a box of its own. */
 [data-layout="compact"] .choice-list.sheet-fill {
-  flex: none;
   overflow: visible;
 }
 

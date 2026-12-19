@@ -8,7 +8,7 @@ import { fromMore, openPhone, settle, tab, tapPin } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad, expectSummaryFits } from "./geometry";
 import { expectTappable } from "./reach";
-import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
+import { askCap, capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
 import { UNNAMED_EXPECTED } from "./unnamed";
 
 // A grant step that draws a PIN pad in a sheet (screens/tools/common.tsx GrantInPlace) takes the
@@ -208,6 +208,16 @@ const FLOWS: Record<string, Flow> = {
     scenario: "dashpay-registered",
     go: async (page) => {
       await balanceSheet(page, "profile-top-up");
+      await page.getByTestId("topup-next").tap();
+      await expect(page.getByTestId("topup-quote")).toBeVisible();
+      await press(page.getByTestId("topup-pay"));
+    },
+  },
+  "TopUpSheet-platform": {
+    scenario: "dashpay-registered",
+    go: async (page) => {
+      await balanceSheet(page, "profile-top-up");
+      await page.getByTestId("topup-source-platform").tap();
       await page.getByTestId("topup-next").tap();
       await expect(page.getByTestId("topup-quote")).toBeVisible();
       await press(page.getByTestId("topup-pay"));
@@ -551,10 +561,8 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     // The line showed the review's total exactly where the grant caps that figure.
     if (total) {
       const asks = await grantAsks(page);
-      const last = asks[asks.length - 1].args;
-      // A Platform send's grant names no amount (the engine caps it from its operation).
-      const purposes = last.purposes ?? (last.purpose ? [last.purpose] : []);
-      const cap = purposes.length > 0 ? Math.ceil(purposes.reduce((n, p) => n + capOf(p), 0)) : null;
+      const named = await askCap(page, asks[asks.length - 1].args);
+      const cap = named === null ? null : Math.ceil(named);
       expect(lineText === total, `the line names the review's total exactly when the grant caps it (${total}, cap ${cap} duffs)`).toBe(cap !== null && lineDuffs(total) === cap);
     }
   });
@@ -818,7 +826,7 @@ test("a review read again with the same figures keeps its PIN step: what was typ
 // Reviews whose Total is an estimate the grant does not bind (Platform's metered fee has no cap): the
 // Total is unmarked (ReviewSummary `binds`), so their step shows no line.
 const NO_LINE = new Set(["TransferSheet-platformToShielded"]);
-const WITH_TOTAL = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "TransferSheet-platformToShielded", "WithdrawSheet", "ShieldedSheet", "MoveMixedSheet", "ReturnToCoreSheet"];
+const WITH_TOTAL = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "TransferSheet-platformToShielded", "TopUpSheet-platform", "PayFromPlatform", "WithdrawSheet", "ShieldedSheet", "MoveMixedSheet", "ReturnToCoreSheet"];
 for (const name of WITH_TOTAL)
   test(`${name}: the line's figure is the cap of the grant the press asked for`, async ({ page }, info) => {
     test.skip(info.project.name !== "iphone-webkit", "one phone");
@@ -832,11 +840,11 @@ for (const name of WITH_TOTAL)
       expect(line.trim(), "an estimate is not the PIN's line").toBe("");
       return;
     }
+    expect(line.trim(), "the step shows what the grant binds").not.toBe("");
     await enterPin(page, "grant-sheet-pin", PIN);
     await expect.poll(async () => (await grantAsks(page)).length).toBe(1);
     const [ask] = await grantAsks(page);
-    const purposes = ask.args.purposes ?? [ask.args.purpose!];
-    const cap = purposes.reduce((sum, p) => sum + capOf(p), 0);
+    const cap = (await askCap(page, ask.args)) ?? 0;
     info.annotations.push({ type: "cap", description: `${line} | cap ${cap} duffs` });
     // A cap in credits is shown rounded up to the duff, never below what the PIN binds.
     expect(lineDuffs(line), `"${line}" against the grant's cap`).toBe(Math.ceil(cap));

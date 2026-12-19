@@ -351,6 +351,10 @@ export const pay = {
     waitMoment: "Wait a moment before trying again.",
     checkingNetwork: "Checking the network’s requirements…",
     sending: "Sending…",
+    /** A payment another of the wallet's balances funds first: its send takes longer than a moment. */
+    sendingFunded: "Sending… This can take a minute.",
+    /** Its Dash arrived after the authorization ran out, and only a new one signs the payment. */
+    fundedAgain: "The DASH for this payment is in your Dash wallet now, and the payment needs to be confirmed again.",
     /** Send's label while a contact payment waits for the contact's data to be checked (H-09). */
     checkingContact: "Checking contact…",
     /** While Create Unsigned works: nothing is signed or sent. */
@@ -617,13 +621,12 @@ export const pay = {
       amount: "Amount",
       amountEverything: "{amount}, everything",
       fee: "Platform fee",
-      total: "Taken from Platform, about",
       feeSource: "Fee taken from",
       totalExact: "Taken from Platform",
       recipientGets: "Recipient gets, about",
     },
     feeValue: "usually about {fee}",
-    feeSource: 'The fee is taken from the "Fee taken from" address. It\'s usually about {fee}, but can be up to what that address holds ({keeps} after this payment, plus anything sent to it later).',
+    feeSource: 'The fee is taken from the "Fee taken from" address. It\'s usually about {fee}, and at most {keeps}.',
     feeFromAmountNote: "The fee comes out of the amount, so the recipient gets a little less.",
     confirmText: "Dash Platform pays the address below. This cannot be undone.",
     go: "Confirm & send",

@@ -917,6 +917,7 @@ export const HANDLERS: Handlers = {
     },
     writeLease,
     isIdentityId,
+    ownIdentity: (w, walletId, identity) => dashpay(w, walletId).identities.find((i) => i.identity === identity) ?? null,
     domainOwner: (w, walletId, label) => dashpay(w, walletId).directory.find((u) => u.username === label)?.identity ?? null,
   }),
   ...tokenHandlers({ fail, wallet, identityOf: (w, walletId, identity) => dashpay(w, walletId, identity) }),
@@ -1491,6 +1492,7 @@ export const HANDLERS: Handlers = {
         feeDuffs: 0,
         totalDuffs: 0,
         remainingCredits: String(BigInt(held * 1000) - plan.credits),
+        writesCredits: String(plan.credits),
         availableDuffs: 0,
         grant: { maxDuffs: 0, maxCredits: String(plan.credits) },
         readiness: null,
@@ -1515,6 +1517,7 @@ export const HANDLERS: Handlers = {
       feeDuffs,
       totalDuffs,
       remainingCredits: String(BigInt(lockDuffs * 1000) - credits),
+      writesCredits: String(credits),
       availableDuffs: funding.kind === "coreBalance" ? fundable(wallet(world, walletId)) : 0,
       // D30: one duff past the total for a lock, the identity step's proof authority (registration.rs).
       grant: { maxDuffs: funding.kind === "coreBalance" ? totalDuffs + 1 : totalDuffs, maxCredits: String(credits) },

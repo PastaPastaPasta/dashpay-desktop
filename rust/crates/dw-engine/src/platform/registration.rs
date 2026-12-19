@@ -106,14 +106,15 @@ pub enum RegistrationFunding {
 pub struct PlatformRegistrationQuote {
     /// What the identity receives, exactly.
     pub funding_credits: u64,
-    /// dpp's minimum fee, shown as "about": Platform meters it from the
-    /// first input.
+    /// dpp's minimum fee for the create.
     pub fee_credits: u64,
-    /// What the first input keeps for that fee (three times the minimum).
+    /// The most the create's fee can take, shown as "Platform fee, up to":
+    /// a bound on the fee Platform meters for these inputs and keys
+    /// (#2276).
     pub fee_reserve_credits: u64,
-    /// `funding_credits + fee_reserve_credits`: the planned debit, which
-    /// sizes the grant; not what the copy shows, and not a bound on the
-    /// loss (Platform meters the fee from input 0).
+    /// `funding_credits + fee_reserve_credits`, shown as "Total, up to":
+    /// the grant's cap. The names and the profile are paid by the new
+    /// identity out of the funding, so the grant adds nothing for them.
     pub debit_credits: u64,
 }
 
@@ -185,6 +186,11 @@ pub struct RegistrationQuote {
     pub total_duffs: u64,
     /// Credits the identity keeps after the name and profile.
     pub remaining_credits: u64,
+    /// What the registration's Platform writes take: the names and the
+    /// profile, and, funded from the Core balance or an invitation, the
+    /// identity create and the inviter's contact request. A Platform- or
+    /// Shielded-funded identity pays them out of its funding (#2276).
+    pub writes_credits: u64,
     /// What the funding can spend now: the funding account's auto-selectable
     /// coins, the set `start_registration` checks `total_duffs` against
     /// (`registration.funding_insufficient`). 0 for funding that is not the
@@ -193,7 +199,8 @@ pub struct RegistrationQuote {
     /// The grant to ask for: `max_duffs` covers `total_duffs` (one duff
     /// more for a lock, which the identity step's proof signer needs left
     /// once the funding charged the total), and `max_credits` the identity
-    /// creation, name and profile.
+    /// creation, name and profile; from the Platform addresses or the
+    /// Shielded balance, the funding alone, which pays them (#2276).
     pub grant: GrantRequest,
     /// `Shielded` funding only.
     pub readiness: Option<ShieldedReadiness>,
@@ -963,11 +970,14 @@ pub(crate) async fn quote<L: RegistrationLib>(
         Funding::CoreBalance { .. } => flow::PROOF_AUTHORITY_DUFFS,
         _ => 0,
     };
-    // F5: the notes spent, or the addresses' planned debit; then the names
-    // and the profile.
-    let spent_credits = match &plan.funding {
+    // F5: the notes spent, or the addresses' debit, is the whole budget:
+    // the new identity pays the names and the profile out of that funding
+    // (#2276), which the run draws on once the identity exists
+    // ([`flow::draws_on_funding`]).
+    let max_credits = match &plan.funding {
         Funding::Shielded { denomination, .. } => *denomination,
-        _ => plan.platform.as_ref().map_or(0, |p| p.debit_credits),
+        Funding::PlatformAddresses { .. } => plan.platform.as_ref().map_or(0, |p| p.debit_credits),
+        _ => plan.credits,
     };
     Ok(RegistrationQuote {
         contested: plan.contested,
@@ -975,10 +985,11 @@ pub(crate) async fn quote<L: RegistrationLib>(
         fee_duffs: plan.fee_duffs,
         total_duffs,
         remaining_credits: plan.credits_held.saturating_sub(plan.credits),
+        writes_credits: plan.credits,
         available_duffs: plan.available_duffs,
         grant: GrantRequest {
             max_duffs: total_duffs.saturating_add(proof_authority),
-            max_credits: plan.credits.saturating_add(spent_credits),
+            max_credits,
         },
         readiness: plan.readiness,
         platform: plan.platform,
@@ -989,7 +1000,9 @@ pub(crate) async fn quote<L: RegistrationLib>(
 /// (DP5-03 D20; C-funding F5), from the row alone, never a quote: no duffs,
 /// and the credits of the steps it has left. A claim's identity create is
 /// its fee; a Platform row's is the funding and the fee reserve it stored;
-/// a Shielded row's the denomination it stored. Never
+/// a Shielded row's the denomination it stored. A Platform or Shielded row
+/// whose identity is still to be created asks for that alone: its names and
+/// profile are paid out of the funding (#2276). Never
 /// from the invitation's status, which reads `Claimed` once the row's own
 /// claim has landed.
 pub(crate) async fn resume_grant<L: RegistrationLib>(
@@ -1037,6 +1050,12 @@ pub(crate) async fn resume_grant<L: RegistrationLib>(
     let mut credits = 0u64;
     if row.identity.is_none() {
         credits = credits.saturating_add(create);
+        if matches!(paid_from(&row), PaidFrom::Platform | PaidFrom::Shielded) {
+            return Ok(GrantRequest {
+                max_duffs: 0,
+                max_credits: credits,
+            });
+        }
     }
     if phase < Phase::NameRegistered && !row.label.is_empty() {
         credits = credits.saturating_add(lib.name_credits(&row.label).await?);

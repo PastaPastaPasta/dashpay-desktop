@@ -275,8 +275,10 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
         void device.readClipboard().then((text) => answer(() => latest.current(text)));
       }}>
       <svg className="paste-glyph" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="6" y="4.5" width="12" height="16" rx="2" />
-        <path d="M9.5 4.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.5M9.5 10h5M9.5 13.5h5M9.5 17h3" />
+        <rect x="6.5" y="2.5" width="6" height="3.5" rx="1" />
+        <path d="M6.5 4.25H5A1.75 1.75 0 0 0 3.25 6v11.5A1.75 1.75 0 0 0 5 19.25h5.25M12.5 4.25H14A1.75 1.75 0 0 1 15.75 6v2.25" />
+        <path d="M12 8.25h4.75l4 4v7.25a1.75 1.75 0 0 1-1.75 1.75H12a1.75 1.75 0 0 1-1.75-1.75V10A1.75 1.75 0 0 1 12 8.25Z" />
+        <path d="M16.75 8.25v4h4" />
       </svg>
       <span className="paste-word" aria-hidden="true">
         {label}

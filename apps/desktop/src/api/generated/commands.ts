@@ -280,6 +280,7 @@ import type {
   ShellSync,
   ShellTexts,
   ShieldOutcome,
+  ShieldPayee,
   ShieldQuote,
   ShieldedActivity,
   ShieldedAddress,
@@ -3054,10 +3055,12 @@ export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: nu
 
 /**
  * Pays the Shielded address `to` from the Dash wallet under `grant`,
- * with `coins` from those coins alone, as quoted.
+ * with `coins` from those coins alone, as quoted. `payee`: the username
+ * whose published address `to` is; the pending payment and its history
+ * name them.
  */
-export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: Array<OutPoint> | null): Promise<ShieldOutcome> {
-  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant, coins });
+export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: Array<OutPoint> | null, payee: ShieldPayee | null): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant, coins, payee });
 }
 
 /**
@@ -4065,14 +4068,15 @@ export function governanceVote(walletId: string, proposal: string, outcome: Vote
 }
 
 /**
- * The open DPNS contests with their tallies, the wallet's masternodes
- * that can vote on names, each with its present choice and the votes
- * this app saw it use per contest, and `votesAllowed` (MG-07 §1). Needs
- * the SPV masternode list (`governance.list_unavailable`) and Platform
- * (`platform.unavailable`), not governance sync.
+ * One page of open DPNS contests with their tallies, the wallet's
+ * masternodes that can vote on names, each with its present choice and
+ * the votes this app saw it use per contest, `votesAllowed`, and
+ * `nextCursor` (MG-07 §1). `cursor` is the previous page's `nextCursor`.
+ * Needs the SPV masternode list (`governance.list_unavailable`) and
+ * Platform (`platform.unavailable`), not governance sync.
  */
-export function governanceContestedNames(walletId: string): Promise<ContestedNames> {
-  return invoke<ContestedNames>("governance_contested_names", { walletId });
+export function governanceContestedNames(walletId: string, cursor: string | null): Promise<ContestedNames> {
+  return invoke<ContestedNames>("governance_contested_names", { walletId, cursor });
 }
 
 /**
@@ -4759,7 +4763,8 @@ export function giftCardOrders(walletId: string): Promise<Array<GiftOrder>> {
 
 /**
  * Creates a single-card order, recording it in the wallet before any payment.
- * A quote the wallet can't pay with its network fee is refused with
+ * A quote the wallet can't pay with its network fee, from the Dash wallet
+ * or with the Shielded balance, is refused with
  * `send.amount_exceeds_balance` (`needed`, fee included, and `available`)
  * and is not recorded.
  */
@@ -5880,7 +5885,7 @@ export type CommandArgs = {
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
   shield_payment_quote: { walletId: string; to: string; amountDuffs: number; coins: Array<OutPoint> | null };
-  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string; coins: Array<OutPoint> | null };
+  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string; coins: Array<OutPoint> | null; payee: ShieldPayee | null };
   shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };
@@ -6002,7 +6007,7 @@ export type CommandArgs = {
   governance_current_votes: { hash: string; outpoint: string | null };
   governance_voting_masternodes: { walletId: string; proposal: string };
   governance_vote: { walletId: string; proposal: string; outcome: VoteOutcomeName; masternodes: Array<string>; grant: string };
-  governance_contested_names: { walletId: string };
+  governance_contested_names: { walletId: string; cursor: string | null };
   governance_vote_name: { walletId: string; label: string; choice: NameChoice; masternodes: Array<string>; grant: string };
   governance_preview_proposal: { walletId: string; draft: ProposalDraft };
   governance_create_proposal: { walletId: string; draft: ProposalDraft; grant: string };

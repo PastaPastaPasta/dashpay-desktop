@@ -280,15 +280,15 @@ describe("fixture backend", () => {
     await expect(quote("dashpaydesktopquote2", { kind: "invitation", linkId: "1".padStart(32, "0"), requestInviter: true })).rejects.toMatchObject({
       code: "invitation.expired",
     });
-    // C-funding F5: from the Platform balance the identity receives the name's credits and the first
-    // address keeps three fees; the start takes only those numbers, under a grant it can redeem.
+    // C-funding F5: from the Platform balance the identity receives the name's credits and the grant is the
+    // funding and the create's fee bound; the start takes only those numbers, under a grant it can redeem.
     const fromPlatform = await quote("dashpaydesktopquote2", { kind: "platformAddresses", fundingCredits: "0", feeReserveCredits: "0" });
     expect(fromPlatform).toMatchObject({
       lockDuffs: 0,
       totalDuffs: 0,
       remainingCredits: "0",
-      grant: { maxDuffs: 0, maxCredits: "4124500000" },
-      platform: { fundingCredits: "2000000000", feeCredits: "41500000", feeReserveCredits: "124500000", debitCredits: "2124500000" },
+      grant: { maxDuffs: 0, maxCredits: "2481500000" },
+      platform: { fundingCredits: "2000000000", feeCredits: "41500000", feeReserveCredits: "481500000", debitCredits: "2481500000" },
     });
     expect((await quote("dashpaydesktopquote2")).platform).toBeNull();
     const { fundingCredits, feeReserveCredits } = fromPlatform.platform!;
