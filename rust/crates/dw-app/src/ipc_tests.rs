@@ -4122,3 +4122,335 @@ fn send_routes_over_ipc() {
         json!([])
     );
 }
+
+#[test]
+fn backup_and_import_commands_open_only_dialog_chosen_or_listed_paths() {
+    use std::sync::Mutex;
+
+    use crate::shell::files::FileRequest;
+
+    let outside = dw_testutil::private_tempdir();
+
+    // Build real fixture files in an isolated source Demo: a `.dwbackup` (two copies)
+    // and a Dash Core `dumpwallet` export, plus a real `wallet.dat` from testdata.
+    let (chosen_backup, unchosen_backup, dump_path, wallet_dat_path) = {
+        let src = Demo::new();
+        src.open();
+        src.ok("create_vault", json!({ "passphrase": "pw" }));
+        let w1 = src.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let w2 = src.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let backed = src.ok(
+            "backup_wallet",
+            json!({ "walletId": w1, "fileName": "src.dwbackup", "backupPassphrase": null }),
+        );
+        let grant = reveal_grant(&src, &json!(w2));
+        let exported = src.ok(
+            "export_for_core",
+            json!({
+                "walletId": w2,
+                "format": "dumpWallet",
+                "fileName": "src-dump.txt",
+                "grantId": grant,
+            }),
+        );
+        let chosen_backup = outside.path().join("chosen.dwbackup");
+        let unchosen_backup = outside.path().join("unchosen.dwbackup");
+        let dump_path = outside.path().join("dump.txt");
+        let wallet_dat_path = outside.path().join("wallet.dat");
+        std::fs::copy(backed["path"].as_str().unwrap(), &chosen_backup).unwrap();
+        std::fs::copy(backed["path"].as_str().unwrap(), &unchosen_backup).unwrap();
+        std::fs::copy(exported["path"].as_str().unwrap(), &dump_path).unwrap();
+        let fixture_dat = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../testdata/compat/walletdat/desc_plain.dat");
+        std::fs::copy(&fixture_dat, &wallet_dat_path).unwrap();
+        (chosen_backup, unchosen_backup, dump_path, wallet_dat_path)
+    };
+
+    let demo = Demo::new();
+    let answer: Arc<Mutex<Option<std::path::PathBuf>>> = Arc::new(Mutex::new(None));
+    let shell = demo.app.state::<crate::state::AppState>().shell.clone();
+    shell.on_choose(Box::new({
+        let answer = Arc::clone(&answer);
+        move |_req: FileRequest| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let _ = tx.send(answer.lock().unwrap().clone());
+            rx
+        }
+    }));
+    let set_choice = |p: &std::path::Path| *answer.lock().unwrap() = Some(p.to_path_buf());
+    let path_str = |p: &std::path::Path| p.to_str().unwrap().to_owned();
+
+    // Before open_network (no session): unchosen paths must be refused for read_backup_header
+    // and inspect_wallet_file; save dialogs and unrelated open purposes must not grant access.
+    demo.err(
+        "read_backup_header",
+        json!({ "path": path_str(&unchosen_backup) }),
+        "invalid_argument",
+    );
+    demo.err(
+        "inspect_wallet_file",
+        json!({ "path": path_str(&unchosen_backup) }),
+        "invalid_argument",
+    );
+    set_choice(&unchosen_backup);
+    demo.ok(
+        "choose_file_path",
+        json!({ "purpose": "walletFile", "save": true, "suggestedName": "unchosen.dwbackup" }),
+    );
+    demo.ok(
+        "choose_file_path",
+        json!({ "purpose": "psbt", "save": false, "suggestedName": null }),
+    );
+    demo.err(
+        "read_backup_header",
+        json!({ "path": path_str(&unchosen_backup) }),
+        "invalid_argument",
+    );
+    demo.err(
+        "inspect_wallet_file",
+        json!({ "path": path_str(&unchosen_backup) }),
+        "invalid_argument",
+    );
+
+    // Picking a backup via walletBackup open dialog authorizes read_backup_header and
+    // inspect_wallet_file before open_network.
+    set_choice(&chosen_backup);
+    assert_eq!(
+        demo.ok(
+            "choose_file_path",
+            json!({ "purpose": "walletBackup", "save": false, "suggestedName": null })
+        ),
+        json!(path_str(&chosen_backup))
+    );
+    assert_eq!(
+        demo.ok(
+            "read_backup_header",
+            json!({ "path": path_str(&chosen_backup) })
+        )["format"],
+        "dwbackup"
+    );
+    assert_eq!(
+        demo.ok(
+            "inspect_wallet_file",
+            json!({ "path": path_str(&chosen_backup) })
+        )["kind"],
+        "dwBackup"
+    );
+
+    // Open session and create an unlocked vault.
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "pw" }));
+    let opts = json!({ "name": null, "birthHeight": 0, "coreCompat": false, "lookahead": null });
+
+    // Unchosen paths are refused for all five commands.
+    demo.err(
+        "restore_backup",
+        json!({ "path": path_str(&unchosen_backup), "passphrase": "pw" }),
+        "invalid_argument",
+    );
+    demo.err(
+        "import_dump_wallet",
+        json!({ "path": path_str(&dump_path), "options": opts }),
+        "invalid_argument",
+    );
+    demo.err(
+        "import_wallet_dat",
+        json!({ "path": path_str(&wallet_dat_path), "walletPassphrase": null, "options": opts }),
+        "invalid_argument",
+    );
+
+    // A path picked via walletBackup works for restore_backup, not Core imports.
+    demo.err(
+        "import_dump_wallet",
+        json!({ "path": path_str(&chosen_backup), "options": opts }),
+        "invalid_argument",
+    );
+    let restored = demo.ok(
+        "restore_backup",
+        json!({ "path": path_str(&chosen_backup), "passphrase": "pw" }),
+    );
+    assert_eq!(restored.as_array().unwrap().len(), 1);
+
+    // Picking dump.txt and wallet.dat via walletFile open dialog lets inspect + import succeed.
+    set_choice(&dump_path);
+    demo.ok(
+        "choose_file_path",
+        json!({ "purpose": "walletFile", "save": false, "suggestedName": null }),
+    );
+    assert_eq!(
+        demo.ok(
+            "inspect_wallet_file",
+            json!({ "path": path_str(&dump_path) })
+        )["kind"],
+        "dumpWallet"
+    );
+    let dump_import = demo.ok(
+        "import_dump_wallet",
+        json!({ "path": path_str(&dump_path), "options": opts }),
+    );
+    assert!(dump_import["walletId"].is_string());
+
+    set_choice(&wallet_dat_path);
+    demo.ok(
+        "choose_file_path",
+        json!({ "purpose": "walletFile", "save": false, "suggestedName": null }),
+    );
+    assert_eq!(
+        demo.ok(
+            "inspect_wallet_file",
+            json!({ "path": path_str(&wallet_dat_path) })
+        )["kind"],
+        "walletDatSqlite"
+    );
+    let dat_import = demo.ok(
+        "import_wallet_dat",
+        json!({ "path": path_str(&wallet_dat_path), "walletPassphrase": null, "options": opts }),
+    );
+    assert!(dat_import["walletId"].is_string());
+
+    // Backups created or listed in the app's own backup directory work for restore/header/inspect,
+    // never for Core imports; unlisted files and Core exports in the backup directory are refused.
+    let w_restored = restored[0].as_str().unwrap().to_owned();
+    let local_backup = demo.ok(
+        "backup_wallet",
+        json!({ "walletId": w_restored, "fileName": "local.dwbackup", "backupPassphrase": null }),
+    );
+    let local_path = local_backup["path"].as_str().unwrap().to_owned();
+    assert_eq!(
+        demo.ok("read_backup_header", json!({ "path": local_path }))["format"],
+        "dwbackup"
+    );
+    assert_eq!(
+        demo.ok("inspect_wallet_file", json!({ "path": local_path }))["kind"],
+        "dwBackup"
+    );
+    demo.err(
+        "import_dump_wallet",
+        json!({ "path": local_path, "options": opts }),
+        "invalid_argument",
+    );
+    demo.err(
+        "import_wallet_dat",
+        json!({ "path": local_path, "walletPassphrase": null, "options": opts }),
+        "invalid_argument",
+    );
+    // Remove the wallet, then restore from the backup written to the app's backup directory.
+    let wipe_grant = demo.ok(
+        "authorize",
+        json!({
+            "purpose": { "kind": "wipe" },
+            "walletId": w_restored,
+            "credential": { "kind": "passphrase", "passphrase": "pw" },
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    demo.ok(
+        "remove_wallet",
+        json!({ "walletId": w_restored, "grantId": wipe_grant }),
+    );
+    let restored_again = demo.ok(
+        "restore_backup",
+        json!({ "path": local_path, "passphrase": "pw" }),
+    );
+    assert_eq!(restored_again, json!([w_restored]));
+
+    // An unlisted file copied into the backup directory and a Core export written there are refused.
+    let backup_dir =
+        std::path::PathBuf::from(demo.ok("backup_directory", json!({})).as_str().unwrap());
+    let unlisted = backup_dir.join("unlisted.dwbackup");
+    std::fs::copy(&unchosen_backup, &unlisted).unwrap();
+    demo.err(
+        "read_backup_header",
+        json!({ "path": path_str(&unlisted) }),
+        "invalid_argument",
+    );
+    demo.err(
+        "inspect_wallet_file",
+        json!({ "path": path_str(&unlisted) }),
+        "invalid_argument",
+    );
+    demo.err(
+        "restore_backup",
+        json!({ "path": path_str(&unlisted), "passphrase": "pw" }),
+        "invalid_argument",
+    );
+    // An automatic backup in the backup directory becomes accepted once listed by automatic_backups.
+    let auto_file = backup_dir.join(format!("{w_restored}.2026-01-01-00-00.dwbackup"));
+    std::fs::copy(&unchosen_backup, &auto_file).unwrap();
+    demo.err(
+        "restore_backup",
+        json!({ "path": path_str(&auto_file), "passphrase": "pw" }),
+        "invalid_argument",
+    );
+    let listed = demo.ok("automatic_backups", json!({ "walletId": w_restored }));
+    let auto_listed = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b["path"].as_str() == Some(auto_file.to_str().unwrap()));
+    assert!(auto_listed, "expected {auto_file:?} in {listed}");
+    assert_eq!(
+        demo.ok(
+            "read_backup_header",
+            json!({ "path": path_str(&auto_file) })
+        )["format"],
+        "dwbackup"
+    );
+    assert_eq!(
+        demo.ok(
+            "inspect_wallet_file",
+            json!({ "path": path_str(&auto_file) })
+        )["kind"],
+        "dwBackup"
+    );
+    demo.err(
+        "restore_backup",
+        json!({ "path": path_str(&auto_file), "passphrase": "pw" }),
+        "backup.already_exists",
+    );
+    demo.err(
+        "import_dump_wallet",
+        json!({ "path": path_str(&auto_file), "options": opts }),
+        "invalid_argument",
+    );
+    let grant = reveal_grant(&demo, &json!(w_restored));
+    let core_export = demo.ok(
+        "export_for_core",
+        json!({
+            "walletId": w_restored,
+            "format": "dumpWallet",
+            "fileName": "core-in-backup-dir.txt",
+            "grantId": grant,
+        }),
+    );
+    demo.err(
+        "import_dump_wallet",
+        json!({ "path": core_export["path"], "options": opts }),
+        "invalid_argument",
+    );
+
+    // Replacing a listed backup with a symlink must be refused on Unix.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&local_path).unwrap();
+        std::os::unix::fs::symlink(&unchosen_backup, &local_path).unwrap();
+        demo.err(
+            "read_backup_header",
+            json!({ "path": local_path }),
+            "invalid_argument",
+        );
+        demo.err(
+            "restore_backup",
+            json!({ "path": local_path, "passphrase": "pw" }),
+            "invalid_argument",
+        );
+    }
+}

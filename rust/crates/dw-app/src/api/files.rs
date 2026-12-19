@@ -4,8 +4,10 @@
 //! shell (`shell::files`); the renderer never names a path, it only gets
 //! back the one the user chose.
 
+use std::collections::VecDeque;
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex as StdMutex;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -16,6 +18,58 @@ use crate::shell::files::{FilePurpose, FileRequest};
 use crate::state::AppState;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
+
+const MAX_CHOSEN_PATHS: usize = 256;
+const MAX_LISTED_BACKUPS: usize = 512;
+
+/// Paths the user picked in an OS open dialog (`choose_file_path`) or that
+/// the app itself listed or wrote in its backup directory. Restore and import
+/// commands accept only paths recorded here.
+#[derive(Default)]
+pub(crate) struct ChosenFiles {
+    inner: StdMutex<ChosenFilesInner>,
+}
+
+#[derive(Default)]
+struct ChosenFilesInner {
+    chosen: VecDeque<(PathBuf, FilePurpose)>,
+    listed_backups: VecDeque<PathBuf>,
+}
+
+impl ChosenFiles {
+    pub(crate) fn record_chosen(&self, path: PathBuf, purpose: FilePurpose) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner
+            .chosen
+            .retain(|(existing, p)| !(existing == &path && *p == purpose));
+        inner.chosen.push_back((path, purpose));
+        while inner.chosen.len() > MAX_CHOSEN_PATHS {
+            inner.chosen.pop_front();
+        }
+    }
+
+    pub(crate) fn is_chosen(&self, path: &Path, allowed: &[FilePurpose]) -> bool {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner
+            .chosen
+            .iter()
+            .any(|(existing, purpose)| existing == path && allowed.contains(purpose))
+    }
+
+    pub(crate) fn record_listed_backup(&self, path: PathBuf) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.listed_backups.retain(|existing| existing != &path);
+        inner.listed_backups.push_back(path);
+        while inner.listed_backups.len() > MAX_LISTED_BACKUPS {
+            inner.listed_backups.pop_front();
+        }
+    }
+
+    pub(crate) fn is_listed_backup(&self, path: &Path) -> bool {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.listed_backups.iter().any(|existing| existing == path)
+    }
+}
 
 /// A file the user opened.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -76,7 +130,14 @@ commands! {
         if !save {
             refuse_shared_open(purpose)?;
         }
-        choose(&state, purpose, save, suggested_name).await?.map(utf8).transpose()
+        let Some(path) = choose(&state, purpose, save, suggested_name).await? else {
+            return Ok(None);
+        };
+        let text = utf8(path.clone())?;
+        if !save && matches!(purpose, FilePurpose::WalletFile | FilePurpose::WalletBackup) {
+            state.chosen_files.record_chosen(path, purpose);
+        }
+        Ok(Some(text))
     }
 }
 
@@ -378,5 +439,30 @@ mod tests {
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         assert!(write_owner_only(&dir.path().join("sub"), b"x").is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn chosen_files_tracks_purposes_listed_backups_and_bounds() {
+        let files = ChosenFiles::default();
+        let backup = PathBuf::from("/tmp/a.dwbackup");
+        let wallet = PathBuf::from("/tmp/wallet.dat");
+        assert!(!files.is_chosen(&backup, &[FilePurpose::WalletBackup, FilePurpose::WalletFile]));
+        files.record_chosen(backup.clone(), FilePurpose::WalletBackup);
+        assert!(files.is_chosen(&backup, &[FilePurpose::WalletBackup]));
+        assert!(!files.is_chosen(&backup, &[FilePurpose::WalletFile]));
+        files.record_chosen(wallet.clone(), FilePurpose::WalletFile);
+        assert!(files.is_chosen(&wallet, &[FilePurpose::WalletFile]));
+        assert!(!files.is_listed_backup(&backup));
+        files.record_listed_backup(backup.clone());
+        assert!(files.is_listed_backup(&backup));
+
+        for i in 0..=MAX_CHOSEN_PATHS {
+            files.record_chosen(PathBuf::from(format!("/tmp/p-{i}")), FilePurpose::WalletFile);
+        }
+        assert!(!files.is_chosen(&backup, &[FilePurpose::WalletBackup]));
+        assert!(files.is_chosen(
+            &PathBuf::from(format!("/tmp/p-{MAX_CHOSEN_PATHS}")),
+            &[FilePurpose::WalletFile]
+        ));
     }
 }
