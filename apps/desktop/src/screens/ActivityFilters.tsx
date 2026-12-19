@@ -228,6 +228,7 @@ function MoreFilters({ on, startOpen, children }: { on: number; startOpen: boole
     el.style.height = `${from}px`;
     height.current = from;
     if (open) el.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
+    el.scrollTop = 0;
     // Where the sheet is at its tallest, the body scrolls so the row stays above the pinned buttons:
     // measured from them, so a sheet that moves whole (the keyboard, a drag) scrolls nothing.
     const actions = body?.querySelector<HTMLElement>(".filter-sheet-actions");
@@ -248,6 +249,9 @@ function MoreFilters({ on, startOpen, children }: { on: number; startOpen: boole
       const p = Math.min(1, Math.max(0, (now - start) / 200));
       height.current = from + (to - from) * ease(p);
       el.style.height = `${height.current}px`;
+      // WebKit scrolls the clipped groups to a choice focused by a script or an assistive click,
+      // preventScroll or not: they open from their top.
+      el.scrollTop = 0;
       hold();
       if (p < 1) frame = requestAnimationFrame(draw);
       else finish();

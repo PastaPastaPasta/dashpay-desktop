@@ -328,6 +328,34 @@ test("opening More filters moves focus to the tax category's choice: by touch wi
   await expect(page.getByTestId("tx-filter-tax-income")).toBeFocused();
 });
 
+test("opened by a script or an assistive click, the groups open from their top in every frame", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  await openSheet(page);
+  const tops = await page.evaluate(async () => {
+    const g = document.querySelector<HTMLElement>('[data-testid="tx-filter-more-groups"]')!;
+    const row = document.querySelector<HTMLButtonElement>('[data-testid="tx-filter-more"]')!;
+    const seen: number[] = [];
+    let on = true;
+    const tick = () =>
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          if (!on) return;
+          seen.push(g.scrollTop);
+          tick();
+        }, 0),
+      );
+    row.click();
+    tick();
+    await new Promise((done) => setTimeout(done, 600));
+    on = false;
+    return seen;
+  });
+  expect(tops.length).toBeGreaterThan(0);
+  expect(Math.max(...tops), JSON.stringify(tops)).toBe(0);
+  await expect(page.getByTestId("tx-filter-tax-all")).toBeFocused();
+});
+
 test("two presses in one task open and close More filters", async ({ page }) => {
   await openPhone(page);
   await openActivity(page);
