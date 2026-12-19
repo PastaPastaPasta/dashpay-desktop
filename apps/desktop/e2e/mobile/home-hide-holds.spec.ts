@@ -593,3 +593,134 @@ for (const [state, extra] of [
     expect(outside.found, JSON.stringify(outside)).toEqual([]);
     await expect(eye(page)).toHaveAttribute("aria-pressed", "true");
   });
+
+// A press that reverses a toggle mid-fade starts a new cross-fade: the copy now leaving (the one that
+// was arriving) fades out from there and goes at its own fade's end; its cancelled arrival does not
+// end it at once.
+for (const first of ["hide", "show"] as const)
+  test(`reversing a ${first} mid-fade cross-fades back: the copy leaving runs its fade and goes at its end`, async ({ page }) => {
+    await openPhone(page, "shielded-syncing-pending");
+    await ready(page);
+    if (first === "show") {
+      await eye(page).tap();
+      await expect(page.locator('[data-testid="hide-leaving"]')).toHaveCount(0);
+    }
+    const run = await page.evaluate(async () => {
+      const amount = document.querySelector<HTMLElement>('[data-testid="hero-amount"]')!;
+      const button = document.querySelector<HTMLButtonElement>('[data-testid="compact-discreet"]')!;
+      button.click();
+      // Once the arriving copy's fade is running (a painted frame or more into it), press again.
+      const arriving = () => document.getAnimations().filter((a) => (a as CSSAnimation).animationName === "hide-layer-in");
+      for (let i = 0; i < 6; i++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        if (arriving().length && arriving().every((a) => Number(a.currentTime) > 0)) break;
+      }
+      const reversing = [...amount.querySelectorAll<HTMLElement>(".hide-layer")].find((l) => l.dataset.testid !== "hide-leaving")!;
+      const events: string[] = [];
+      for (const type of ["animationend", "animationcancel"])
+        reversing.addEventListener(type, (e) => events.push(`${type}:${(e as AnimationEvent).animationName}@${Math.round(performance.now() - t0)}`));
+      let gone = null as number | null;
+      new MutationObserver(() => {
+        if (gone === null && !reversing.isConnected) gone = Math.round(performance.now() - t0);
+      }).observe(document.body, { subtree: true, childList: true });
+      // Each painted frame, read just before paint: is the reversed copy drawn, and at what opacity.
+      const frames: { t: number; drawn: boolean; opacity: number }[] = [];
+      const marker = document.createElement("div");
+      marker.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;opacity:0";
+      document.body.appendChild(marker);
+      let on = true;
+      new ResizeObserver(() => {
+        if (on) frames.push({ t: Math.round(performance.now() - t0), drawn: reversing.isConnected, opacity: reversing.isConnected ? Number(getComputedStyle(reversing).opacity) : 0 });
+      }).observe(marker);
+      let flip = false;
+      const tick = () => {
+        flip = !flip;
+        marker.style.width = flip ? "2px" : "1px";
+        if (on) requestAnimationFrame(tick);
+      };
+      const t0 = performance.now();
+      button.click();
+      requestAnimationFrame(tick);
+      await new Promise((done) => setTimeout(done, 600));
+      on = false;
+      marker.remove();
+      return { events, gone, frames, leaving: reversing.dataset.testid ?? null };
+    });
+    const say = JSON.stringify(run);
+    expect(run.frames.length, say).toBeGreaterThan(0);
+    expect(run.frames[0].drawn, `the reversed copy is drawn in the first frame after the press ${say}`).toBe(true);
+    // It stays for its own 120 ms fade (a cancelled arrival ending it went within a frame, 35-90 ms), and
+    // an end it gets is its fade out's. A starved WebKit may draw no frame before the fallback takes it.
+    expect(run.gone, say).not.toBeNull();
+    expect(run.gone!, `it is not taken at once ${say}`).toBeGreaterThanOrEqual(100);
+    for (const e of run.events.filter((e) => e.startsWith("animationend"))) expect(e, say).toMatch(/^animationend:hide-layer-out/);
+    const drawn = run.frames.filter((f) => f.drawn).map((f) => f.opacity);
+    drawn.forEach((o, i) => i && expect(o, say).toBeLessThanOrEqual(drawn[i - 1] + 0.001));
+    await expect(page.locator('[data-testid="hide-leaving"]')).toHaveCount(0);
+    await expect(eye(page)).toHaveAttribute("aria-pressed", first === "hide" ? "false" : "true");
+  });
+
+test("a copy whose fade was cancelled and that is shown again in that frame fades out from 1 on the next hide", async ({ page }) => {
+  await openPhone(page, "shielded-syncing-pending");
+  await ready(page);
+  const reused = await page.evaluate(async () => {
+    const amount = document.querySelector<HTMLElement>('[data-testid="hero-amount"]')!;
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="compact-discreet"]')!;
+    const fades = () => document.getAnimations().filter((a) => (a as CSSAnimation).animationName === "hide-layer-out");
+    button.click();
+    for (let i = 0; i < 6; i++) {
+      await new Promise((done) => requestAnimationFrame(done));
+      if (fades().length && fades().every((a) => Number(a.currentTime) > 0)) break;
+    }
+    const figures = amount.querySelector<HTMLElement>('[data-testid="hide-leaving"]')!;
+    // The press to show comes in the dispatch of the cancel, so both land in one render.
+    const pressed = new Promise<void>((done) =>
+      figures.addEventListener("animationcancel", () => {
+        button.click();
+        done();
+      }, { once: true }),
+    );
+    for (const a of fades()) a.cancel();
+    await pressed;
+    await new Promise((done) => setTimeout(done, 600));
+    const same = amount.querySelector<HTMLElement>(".hide-layer") === figures;
+    // Hide again: each frame of the figures' fade, read just before paint.
+    const frames: number[] = [];
+    const marker = document.createElement("div");
+    marker.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;opacity:0";
+    document.body.appendChild(marker);
+    let on = true;
+    new ResizeObserver(() => {
+      if (on && figures.isConnected && figures.dataset.testid === "hide-leaving") frames.push(Number(getComputedStyle(figures).opacity));
+    }).observe(marker);
+    let flip = false;
+    const tick = () => {
+      flip = !flip;
+      marker.style.width = flip ? "2px" : "1px";
+      if (on) requestAnimationFrame(tick);
+    };
+    button.click();
+    getComputedStyle(figures).opacity;
+    const fade = figures.getAnimations().find((a) => (a as CSSAnimation).animationName === "hide-layer-out");
+    let start = -1;
+    if (fade) {
+      const at = fade.currentTime;
+      fade.currentTime = 0;
+      start = Number(getComputedStyle(figures).opacity);
+      fade.currentTime = at;
+    }
+    requestAnimationFrame(tick);
+    await new Promise((done) => setTimeout(done, 400));
+    on = false;
+    marker.remove();
+    return { same, inline: figures.style.animation, fade: !!fade, start, frames };
+  });
+  const say = JSON.stringify(reused);
+  expect(reused.same, `the figures' own element was shown again ${say}`).toBe(true);
+  expect(reused.fade, `its next hide runs its fade ${say}`).toBe(true);
+  expect(reused.start, `from 1 ${say}`).toBeGreaterThan(0.99);
+  const drawn = reused.frames;
+  drawn.forEach((o, i) => i && expect(o, say).toBeLessThanOrEqual(drawn[i - 1] + 0.001));
+  await expect(page.locator('[data-testid="hide-leaving"]')).toHaveCount(0);
+  await expect(eye(page)).toHaveAttribute("aria-pressed", "true");
+});

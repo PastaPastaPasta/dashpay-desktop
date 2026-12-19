@@ -21,14 +21,20 @@ export function HideSwap({ hidden, shown, masked, layer }: { hidden: boolean; sh
         inert={state.closing || undefined}
         data-testid={state.closing ? "hide-leaving" : undefined}
         onAnimationEnd={(e) => {
-          if (state.closing && e.target === e.currentTarget) state.end();
+          if (state.closing && e.target === e.currentTarget && e.animationName === "hide-layer-out") state.end();
         }}
         ref={(el) => {
-          if (!el || !state.closing) return;
-          // A cancelled fade (reduced motion turned on, a hidden ancestor) may not start again: the layer
-          // stays at its own opacity 0 until it is gone.
+          if (!el) return;
+          // A copy shown again (a press in the frame its fade was cancelled) fades as any other.
+          if (!state.closing) {
+            el.style.animation = "";
+            return;
+          }
+          // A cancelled fade out (reduced motion turned on, a hidden ancestor) may not start again: the
+          // layer stays at its own opacity 0 until it is gone. The arrival a reversed press cancels is
+          // not it: the copy fades out from there.
           const cancelled = (e: AnimationEvent) => {
-            if (e.target !== el) return;
+            if (e.target !== el || e.animationName !== "hide-layer-out") return;
             el.style.animation = "none";
             state.end();
           };
