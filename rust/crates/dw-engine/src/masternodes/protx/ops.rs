@@ -1486,13 +1486,15 @@ impl NetworkSession {
     /// A released collateral among `coins` that the library holds locked is
     /// unlocked there too: platform-wallet locks every known collateral
     /// again at each load. Returns those outpoints, so the caller's coin
-    /// read can clear their lock flags.
+    /// read can clear their lock flags, and the collaterals among `coins`
+    /// still held: those of `collaterals` and those the library holds
+    /// locked, released ones aside.
     pub(crate) async fn lock_collaterals(
         &self,
         fence: &CoinFence,
         collaterals: Vec<(OutPoint, u64)>,
         coins: &[WalletCoin],
-    ) -> Result<Vec<OutPoint>, EngineError> {
+    ) -> Result<(Vec<OutPoint>, HashSet<OutPoint>), EngineError> {
         let wallet = fence.wallet_id();
         let held: Vec<OutPoint> = (collaterals.into_iter())
             .filter(|(o, amount)| {
@@ -1505,11 +1507,11 @@ impl NetworkSession {
             .map(|c| c.utxo.outpoint)
             .collect();
         if held.is_empty() && library_locked.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), HashSet::new()));
         }
         let w = wallet.to_string();
         let registrations = self.hub.history.registrations_by_collateral(&wallet);
-        let (locked, release) = self
+        let (locked, release, live) = self
             .appdb_op(move |db| {
                 let active: HashSet<(String, u32)> = db
                     .locks(&w)?
@@ -1529,17 +1531,22 @@ impl NetworkSession {
                         changed = true;
                     }
                 }
-                let release: Vec<OutPoint> = (library_locked.into_iter())
-                    .filter(|o| released.contains(&format!("{RELEASED}{}-{}", o.txid, o.vout)))
+                let is_released =
+                    |o: &OutPoint| released.contains(&format!("{RELEASED}{}-{}", o.txid, o.vout));
+                let live: HashSet<OutPoint> = (held.iter().chain(&library_locked))
+                    .filter(|o| !is_released(o))
+                    .copied()
                     .collect();
-                Ok((changed, release))
+                let release: Vec<OutPoint> =
+                    (library_locked.into_iter()).filter(is_released).collect();
+                Ok((changed, release, live))
             })
             .await?;
         let unlocked = self.unlock_in_library(wallet, &release).await;
         if locked || unlocked.as_ref().is_ok_and(|u| !u.is_empty()) {
             self.hub.pump.mark_balances(wallet);
         }
-        unlocked
+        unlocked.map(|u| (u, live))
     }
 
     /// Takes `outpoints` out of the library's lock set for this session and,

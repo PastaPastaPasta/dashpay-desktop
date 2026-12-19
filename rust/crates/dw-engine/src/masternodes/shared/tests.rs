@@ -37,6 +37,7 @@ use crate::{DashNetwork, Engine, EngineConfig, ImportOptions, NetworkSession, Wa
 mod dissolve;
 mod key_change;
 mod marker;
+mod psbt;
 mod reads;
 mod recovery;
 mod standby;
