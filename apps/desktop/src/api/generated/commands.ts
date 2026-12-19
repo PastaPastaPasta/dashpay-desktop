@@ -4763,7 +4763,8 @@ export function giftCardOrders(walletId: string): Promise<Array<GiftOrder>> {
 
 /**
  * Creates a single-card order, recording it in the wallet before any payment.
- * A quote the wallet can't pay with its network fee is refused with
+ * A quote the wallet can't pay with its network fee, from the Dash wallet
+ * or with the Shielded balance, is refused with
  * `send.amount_exceeds_balance` (`needed`, fee included, and `available`)
  * and is not recorded.
  */

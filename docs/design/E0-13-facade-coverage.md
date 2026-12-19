@@ -109,7 +109,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::shield_payment_quote` | dw-engine/src/platform/shielded.rs | `shield_payment_quote` |
 | `DashPay::shield_quote` | dw-engine/src/platform/shielded.rs | `shield_quote` |
 | `DashPay::shielded_history` | dw-engine/src/platform/shielded.rs | `shielded_history` |
-| `DashPay::shielded_most` | dw-engine/src/platform/shielded.rs | `shielded_most` |
+| `DashPay::shielded_most` | dw-engine/src/platform/shielded.rs | `gift_card_create_order`, `gift_card_details`, `shielded_most` |
 | `DashPay::shielded_move` | dw-engine/src/platform/shielded.rs | `shielded_move` |
 | `DashPay::shielded_move_dismiss` | dw-engine/src/platform/shielded.rs | `shielded_move_dismiss` |
 | `DashPay::shielded_move_finish` | dw-engine/src/platform/shielded.rs | `shielded_move_finish` |
@@ -118,7 +118,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::shielded_receive_address` | dw-engine/src/platform/shielded.rs | `shielded_receive_address` |
 | `DashPay::shielded_send` | dw-engine/src/platform/shielded.rs | `shielded_send` |
 | `DashPay::shielded_send_quote` | dw-engine/src/platform/shielded.rs | `shielded_send_quote` |
-| `DashPay::shielded_status` | dw-engine/src/platform/shielded.rs | `shielded_status` |
+| `DashPay::shielded_status` | dw-engine/src/platform/shielded.rs | `gift_card_create_order`, `gift_card_details`, `shielded_status` |
 | `DashPay::shielded_sync` | dw-engine/src/platform/shielded.rs | `shielded_sync` |
 | `DashPay::shielded_sync_info` | dw-engine/src/platform/shielded.rs | `shielded_sync_info` |
 | `DashPay::shielded_token_quote` | dw-engine/src/platform/tokens.rs | `shielded_token_quote` |
