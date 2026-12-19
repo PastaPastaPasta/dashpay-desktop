@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type WheelEvent } from "react";
+import { flushSync } from "react-dom";
 import { setHomeMini, setHomeTotal } from "../app/homeTop";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { device } from "../app/device";
@@ -839,9 +840,10 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
       {looking && <HomeLookingRow title={card.title} />}
       {/* Put away, it collapses where it was; gone any other way (a card, a wallet switch), at once. */}
       <LeavingNotices list={REMOVED_JOIN} rows={join && joinShown ? [{ walletId, title: card.title }] : []} keyOf={(row) => row.walletId}>
-        {(row, leave) => (
+        {(row, leave, gone) => (
         <HomeJoinRow
           leave={leave}
+          onNotice={gone}
           title={row.title}
           onOpen={() => onAction("join")}
           onDismiss={() => {
@@ -929,8 +931,21 @@ function HomeLookingRow({ title }: { title: string }) {
   );
 }
 
-function HomeJoinRow({ title, onOpen, onDismiss, leave }: { title: string; onOpen: () => void; onDismiss: () => void; leave?: LeavingProps }) {
+function HomeJoinRow({ title, onOpen, onDismiss, leave, onNotice }: { title: string; onOpen: () => void; onDismiss: () => void; leave?: LeavingProps; onNotice?: () => void }) {
   const tr = useT();
+  const collapsing = leave?.["data-collapsing"] === true;
+  // Put away, it is gone once a notice comes into Home's tray: one hides it at once, even before a frame is drawn,
+  // and it is never drawn again to collapse anew when that notice goes.
+  useLayoutEffect(() => {
+    const tray = document.querySelector('[data-testid="home-notices"]');
+    if (!collapsing || !onNotice || !tray) return;
+    if ([...tray.children].some((notice) => !notice.hasAttribute("data-collapsing"))) return onNotice();
+    const arrivals = new MutationObserver((records) => {
+      if (records.some((r) => r.addedNodes.length > 0)) flushSync(onNotice);
+    });
+    arrivals.observe(tray, { childList: true });
+    return () => arrivals.disconnect();
+  }, [collapsing]);
   return (
     <div className="compact-only home-join-row card-l1" data-testid="home-join-row" {...leave}>
       <button type="button" className="home-join-open" data-testid="home-join-open" onClick={onOpen}>

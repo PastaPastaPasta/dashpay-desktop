@@ -1159,3 +1159,38 @@ for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", S
     await page.getByTestId("gift-order-details").click();
     await expectWhole(page.getByTestId("gift-order-details-sheet").getByTestId("gift-order-id"), "fixture-order-1");
   });
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`opening Accounts recovers CTX stuck in canSignIn after a transient load failure (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await expect(page.getByTestId("sidebar-settings")).toBeVisible();
+
+    // Seed a transient-failure canSignIn state before CTX is enabled so ctxState adopts it.
+    await page.evaluate(() => {
+      window.__dwFixture!.world.ctxGiftCards = {
+        account: { kind: "canSignIn", email: "ctx@example.invalid" },
+        pendingEmail: null,
+        orders: [],
+        nextOrderId: 1,
+      };
+    });
+
+    await page.getByTestId("sidebar-settings").click();
+    await ctxToggle(page).check({ timeout: 3000 });
+
+    await toStores(page);
+    await openMyCards(page);
+    await expect.poll(() =>
+      page.evaluate(() => window.__dwFixture!.calls.includes("ctx_gift_card_account")),
+    ).toBe(true);
+
+    // Backend recovers; opening Accounts should refetch and show CTX signed in.
+    await page.evaluate(() => {
+      window.__dwFixture!.world.ctxGiftCards!.account = { kind: "signedIn", email: "ctx@example.invalid" };
+    });
+
+    await page.getByTestId("gift-accounts-toggle").click();
+    await expect(page.getByTestId("gift-accounts-drawer")).toBeVisible();
+    await expect(page.getByTestId("ctx-account-panel").getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  });
+}

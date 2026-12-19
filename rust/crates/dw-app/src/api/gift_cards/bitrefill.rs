@@ -42,20 +42,25 @@ pub(in crate::api) enum ApiError {
 }
 
 /// Distinguishes permanent OAuth token rejections (`invalid_grant`,
-/// `invalid_client`) from transient network / WAF / 429 / 5xx failures so
-/// refresh tokens are not wiped on outages and purged dynamic clients can be
-/// re-registered once.
+/// `invalid_client`) from non-retryable rejections and transient outages
+/// (network errors, 408, 429, 5xx) so refresh tokens are not wiped on outages,
+/// purged dynamic clients can be re-registered once, and explicit sign-in can
+/// still recover from permanent non-standard token-endpoint failures.
 #[derive(Debug)]
 pub(in crate::api) enum TokenError {
     InvalidGrant(AppError),
     InvalidClient(AppError),
+    Rejected(AppError),
     Transient(AppError),
 }
 
 impl TokenError {
     pub fn into_app(self) -> AppError {
         match self {
-            Self::InvalidGrant(e) | Self::InvalidClient(e) | Self::Transient(e) => e,
+            Self::InvalidGrant(e)
+            | Self::InvalidClient(e)
+            | Self::Rejected(e)
+            | Self::Transient(e) => e,
         }
     }
 }
@@ -354,34 +359,42 @@ impl Bitrefill {
         )
         .await
         .map_err(|e| TokenError::Transient(e.into_app()))?;
-        let text = Zeroizing::new(String::from_utf8(bytes).map_err(|_| {
-            TokenError::Transient(fail("Bitrefill returned an unreadable response."))
-        })?);
         if !status.is_success() {
             let err = AppError::invalid_argument(format!(
                 "Bitrefill sign-in request failed (HTTP {}).",
                 status.as_u16()
             ));
+            if matches!(
+                status,
+                StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+            ) || status.is_server_error()
+            {
+                return Err(TokenError::Transient(err));
+            }
             if matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED) {
+                let text = Zeroizing::new(String::from_utf8_lossy(&bytes).into_owned());
                 let oauth_code = serde_json::from_str::<Value>(&text)
                     .ok()
                     .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned));
                 return match oauth_code.as_deref() {
                     Some("invalid_grant") => Err(TokenError::InvalidGrant(err)),
                     Some("invalid_client") => Err(TokenError::InvalidClient(err)),
-                    _ => Err(TokenError::Transient(err)),
+                    _ => Err(TokenError::Rejected(err)),
                 };
             }
-            return Err(TokenError::Transient(err));
+            return Err(TokenError::Rejected(err));
         }
+        let text = Zeroizing::new(String::from_utf8(bytes).map_err(|_| {
+            TokenError::Rejected(fail("Bitrefill returned an unreadable response."))
+        })?);
         let value: Value = serde_json::from_str(&text).map_err(|_| {
-            TokenError::Transient(fail("Bitrefill returned an unreadable JSON response."))
+            TokenError::Rejected(fail("Bitrefill returned an unreadable JSON response."))
         })?;
         let access = value
             .get("access_token")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| TokenError::Transient(fail("Bitrefill did not return an access token.")))?;
+            .ok_or_else(|| TokenError::Rejected(fail("Bitrefill did not return an access token.")))?;
         let refresh = value
             .get("refresh_token")
             .and_then(Value::as_str)
