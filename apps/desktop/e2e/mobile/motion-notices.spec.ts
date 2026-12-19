@@ -333,6 +333,45 @@ for (const ms of [0, 60, 150]) {
   });
 }
 
+for (const ms of [30, 90, 150])
+  test(`a notice arriving ${ms} ms into the last one's collapse, no offer behind: the arrival moves History down once, by its own room; nothing jumps at the end`, async ({ page }) => {
+    await noOffer(page);
+    await GAP.open(page);
+    await watchLeaving(page);
+    await watchHome(page);
+    const from = await historyAt(page);
+    await page.evaluate(
+      ({ ms, detail }) => {
+        document.querySelector<HTMLElement>('[data-testid="history-gap-not-now"]')!.click();
+        setTimeout(() => window.__dwFixture!.emit({ kind: "notice", network: null, code: "exportStagingNotDeleted", detail }), ms);
+      },
+      { ms, detail: STUCK },
+    );
+    await page.getByTestId("export-staging-banner").waitFor();
+    const shots = await homeShots(page);
+    expect((await lefts(page)).length).toBe(1);
+    // The arrival's own room: the notice, its gap and the tray's room above the first.
+    const arrived = await page.getByTestId("export-staging-banner").evaluate((el) => el.getBoundingClientRect().height + 12 + 4);
+    neverDown(shots, from, arrived);
+    noEndJump(shots);
+    await expect(page.getByTestId("export-staging-banner")).toBeVisible();
+  });
+
+for (const ms of [0, 60, 150])
+  test(`an export's notice, then the gap's ${ms} ms later, the join offer behind them: the offer takes the gap's place at once; nothing moves down`, async ({ page }) => {
+    await stack(page, 1, true);
+    await expect(page.locator(OFFER)).toHaveCount(1);
+    await watchLeaving(page);
+    await watchHome(page);
+    const from = await historyAt(page);
+    await pressEach(page, ["export", "gap"], ms);
+    await expect(page.locator(OFFER)).toBeVisible();
+    const shots = await homeShots(page);
+    expect((await lefts(page)).length).toBe(1);
+    neverDown(shots, from);
+    noEndJump(shots);
+  });
+
 test("a notice put away as another arrives in the same read: the new one is drawn at once, the old one collapses, and History only moves up after the arrival", async ({ page }) => {
   await noOffer(page);
   await GAP.open(page);

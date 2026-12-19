@@ -190,10 +190,14 @@ export function Leaving({ leaving, onGone, children }: { leaving: boolean; onGon
     for (const named of [el, ...el.querySelectorAll("[data-testid]")]) named.removeAttribute("data-testid");
     const height = el.getBoundingClientRect().height;
     const next = el.nextElementSibling;
-    // Against the parent's own top: a page pulled back as the row comes out moves both alike.
+    // Against the parent's own content: a page pulled back as the row comes out moves both alike, and the parent's
+    // padding (room that comes and goes with its rows, which the parent takes up itself) is no gap of the row's.
     const edge = () => {
       const box = parent.getBoundingClientRect();
-      return (next ? next.getBoundingClientRect().top : box.bottom) - box.top;
+      const style = getComputedStyle(parent);
+      const top = box.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
+      const bottom = box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom);
+      return (next ? next.getBoundingClientRect().top : bottom) - top;
     };
     const style = el.getAttribute("style");
     // Taking the row out to measure may pull a scrolled page back: it is put back as it was, before any paint.

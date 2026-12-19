@@ -749,14 +749,19 @@
 }
 
 /* The last notices the user puts away take the tray's room above them along: while every notice left is
-   collapsing (components/leavingRows.tsx), that room goes over the same 200 ms, so History never jumps
-   as the tray empties. The room is the tray's, so the last notice's own collapse leaves it out. */
+   collapsing (components/leavingRows.tsx, which leaves the tray's room to the tray), that room goes over the
+   same 200 ms, so History never jumps as the tray empties. */
 [data-layout="compact"] .page-overview .home-notices:has(> [data-collapsing]):not(:has(> :not([data-collapsing]))) {
   animation: compact-tray-leave 200ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
-[data-layout="compact"] .page-overview .home-notices > [data-collapsing]:only-child {
-  --leave-gap: 0px !important;
+/* Unless the join offer comes back in their place (compact-design.css): it brings its own room, so the tray's
+   goes at once, in the frame the offer is drawn. On a screen too short for the offer it stays away. */
+@media not all and (max-height: 720px) {
+  [data-layout="compact"] .page-overview:has(.home-join-row:not(.phrase-backup, .home-notice)) .home-notices:not(:has(> :not([data-collapsing]))) {
+    padding-top: 0;
+    animation: none;
+  }
 }
 
 @keyframes compact-tray-leave {
