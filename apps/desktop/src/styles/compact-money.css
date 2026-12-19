@@ -1581,7 +1581,9 @@
    are rows under it. */
 [data-layout="compact"] .page-receive {
   --receive-qr-side: min(70vw, 276px);
+  overflow-x: hidden;
   padding-bottom: calc(var(--dw-space-xxl) + var(--safe-bottom));
+  touch-action: pan-y pinch-zoom;
 }
 
 /* The kind switch spans the card under it, as Spend & buy's does: 36 high, with room above it for
