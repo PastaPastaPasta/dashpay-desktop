@@ -11614,6 +11614,17 @@ details[open]:not(.row-menu) > summary::before,
   justify-content: space-between;
 }
 
+/* A voting row's masternode: its name wraps anywhere, its service (an IPv6 address and port) stays whole, so the
+ * name's side is never narrower than the service. */
+.mg-roles-votes .mg-roles-pair > span:first-child {
+  min-width: min-content;
+  overflow-wrap: anywhere;
+}
+
+.mg-node-service {
+  overflow-wrap: break-word;
+}
+
 /* Username voting (MG-11): the tally rows, the choice list of the vote sheet. */
 .mg-name-lead-row {
   align-items: baseline;
@@ -11637,7 +11648,7 @@ details[open]:not(.row-menu) > summary::before,
 [data-testid="name-pane-masternodes"] .mg-roles-pair > span:first-child {
   flex: 0 0 auto;
   max-width: 50%;
-  min-width: 0;
+  min-width: min-content;
   overflow-wrap: anywhere;
 }
 

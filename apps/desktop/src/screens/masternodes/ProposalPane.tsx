@@ -13,7 +13,6 @@ import {
   isEnded,
   lastVoteLine,
   linkText,
-  nodeName,
   paneNote,
   shortAddress,
   statusChip,
@@ -21,7 +20,7 @@ import {
 } from "../../governance/model";
 import { useT, type Translate } from "../../i18n";
 import { useNodeNames } from "../../masternodes/queries";
-import { MoreMenu, StatusChip, useNowSecs, VoteBar } from "./common";
+import { MoreMenu, NodeName, StatusChip, useNowSecs, VoteBar } from "./common";
 
 /** Why Vote is disabled, or `null` (D18, §4.25.4). */
 function voteBlocked(t: Translate, row: ProposalRow, nodes: VotingMasternode[] | undefined, watchOnly: boolean): string | null {
@@ -104,7 +103,7 @@ export function ProposalPane({
               {nodes.map((n) => (
                 <li key={n.proTxHash} className="mg-roles-pair">
                   <span>
-                    {nodeName(n, names)}
+                    <NodeName node={n} names={names} />
                     {n.weight > 1 && <span className="mg-muted"> {t("masternodes.governance.pane.weight", { weight: String(n.weight) })}</span>}
                   </span>
                   <span className="mg-muted">{n.valid ? lastVoteLine(n, now) : t("masternodes.governance.pane.banned")}</span>
