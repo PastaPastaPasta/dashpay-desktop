@@ -4,6 +4,7 @@
 
 import { lock } from "../src/i18n/catalog/lock.ts";
 import { onboarding } from "../src/i18n/catalog/onboarding.ts";
+import { settings } from "../src/i18n/catalog/settings.ts";
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A catalog string as a pattern source: each `{placeholder}` matches `fill`. */
@@ -24,6 +25,10 @@ export function wrongPassphrase(left?: number | "any"): RegExp {
 
 /** The vault's wait after too many wrong passphrases. */
 export const tryAgainIn = new RegExp(pattern(lock.tryAgainIn, ".+"));
+
+/** Delete All's stop when every wallet went but the vault's own deletion failed with the storage
+ * class (its data folder could not be written); another class says another reason. */
+export const vaultKeptStorage = new RegExp(pattern(settings.security.vaultKept, escape(onboarding.failure.storage)));
 
 /** A recovery phrase's word that is not in the word list, named. */
 export const unknownWord = (word: string) => new RegExp(pattern(onboarding.phrase.unknownWord, escape(word)));

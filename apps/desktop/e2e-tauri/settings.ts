@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { LockStatus, UiSettings, WalletLoadStatus, WalletSummary } from "../src/api/generated/types";
 import { APP, CHAIN, driverGone, DWCLI, env, poll, startDriver, stopDriver, tid, TIMEOUT_MS, WebDriver } from "./driver.ts";
-import { wrongPassphrase } from "./copy.ts";
+import { vaultKeptStorage, wrongPassphrase } from "./copy.ts";
 
 const REGTEST = resolve(env("DW_REGTEST_SH"));
 const P2P = env("DW_REGTEST_P2P");
@@ -305,7 +305,7 @@ async function main() {
     await wd.press(tid("settings-wipe-passphrase-submit"));
     // The storage error is the blocker's; a vault the engine thought still had wallets would fail
     // with another class.
-    const kept = await waitText(tid("settings-wipe-error"), /the vault could not be fully deleted: .*\(storage\)/, "the vault's failed deletion on the sheet");
+    const kept = await waitText(tid("settings-wipe-error"), vaultKeptStorage, "the vault's failed deletion on the sheet");
     if ((await loadStates()).length !== 0) throw new Error("the wallets were not all removed before the vault");
     // The wallet list is empty, yet onboarding waits: the failure is on screen, not under it.
     if (await wd.find(tid("onboarding"))) throw new Error("onboarding covers the failed vault deletion");
