@@ -134,3 +134,33 @@ test("a favorite store leads Stores on a phone, starred from its row or its purc
   await page.goBack();
   await expect(page.getByTestId("explore-pinned")).toHaveCount(0);
 });
+
+test("a purchase page dismisses with a downward swipe from the top", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "funded", "light", "&network=mainnet", "android");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+
+  const pane = page.getByTestId("gift-purchase-pane");
+  const box = (await pane.boundingBox())!;
+  await page.evaluate(
+    async ({ x, y }) => {
+      const target = document.elementFromPoint(x, y)!;
+      const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+      const fire = (type: string, py: number, ended = false) =>
+        target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: ended ? [] : [at(py)], targetTouches: ended ? [] : [at(py)], changedTouches: [at(py)] }));
+      fire("touchstart", y + 100);
+      for (let i = 1; i <= 10; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 16));
+        fire("touchmove", y + 100 + 30 * i);
+      }
+      fire("touchend", y + 400, true);
+    },
+    { x: box.x + box.width / 2, y: box.y + 20 },
+  );
+  await expect(pane).toHaveCount(0);
+});
