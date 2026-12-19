@@ -164,6 +164,7 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
         blockTimeMs: nowMs,
         kind: "identityUpdate",
         summary: "Update identity keys: add 1 key, disable 1 key",
+        summaryAmount: null,
         warnings: ["masterKey"],
         fields: [
           { label: "Identity", value: id.identity, mono: true },
@@ -205,6 +206,7 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
         blockTimeMs: nowMs,
         kind: "batch",
         summary: "Governance vote and proposal comment (2 actions)",
+        summaryAmount: null,
         warnings: ["feeIncrease"],
         fields: [{ label: "Identity", value: id.identity, mono: true }],
         items: [
@@ -247,6 +249,7 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
         blockTimeMs: nowMs,
         kind: "dataContractUpdate",
         summary: "Update data contract",
+        summaryAmount: null,
         warnings: ["partialDescription"],
         fields: [
           { label: "Contract", value: PROPOSAL_CONTRACT, mono: true },
@@ -274,6 +277,7 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
       blockTimeMs: nowMs,
       kind: "identityCreditTransfer",
       summary: "Transfer 0.015 DASH (1,500,000,000 credits)",
+      summaryAmount: "0.015 DASH",
       warnings: ["movesFunds"],
       fields: [
         { label: "Recipient", value: RECIPIENT, mono: true },

@@ -13,6 +13,7 @@ import { useBackend, usePlatformActivity, usePlatformAddresses, usePlatformSendQ
 import { openActivity, useUi } from "../../app/ui";
 import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
+import { reviewDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -28,9 +29,10 @@ import { NotKept } from "../../app/KeptPage";
 /** `seen`: the Platform activity when Confirm opened (what a later read is compared with). */
 type Confirmed = { tip?: TipRecipient; quote: PlatformSendQuote; amount: WithdrawAmount; seen: readonly PlatformActivity[] | null | undefined };
 
-function Row({ label, testId, children, total, address }: { label: string; testId: string; children: ReactNode; total?: boolean; address?: boolean }) {
+/** `binds`: the total is what the grant binds, which the PIN step repeats. */
+function Row({ label, testId, children, total, binds, address }: { label: string; testId: string; children: ReactNode; total?: boolean; binds?: boolean; address?: boolean }) {
   return (
-    <div className={total ? "detail-row topup-total" : "detail-row"}>
+    <div className={total ? `detail-row topup-total${binds ? " review-summary-total" : ""}` : "detail-row"}>
       <dt className="detail-label">{label}</dt>
       <dd className={address ? "detail-value withdraw-to" : "detail-value"} data-testid={testId}>
         {children}
@@ -39,10 +41,12 @@ function Row({ label, testId, children, total, address }: { label: string; testI
   );
 }
 
-function ConfirmRows({ q, credits, who }: { q: PlatformSendQuote; credits: (c: string) => string; who?: string }) {
+function ConfirmRows({ q, credits, duffs, who }: { q: PlatformSendQuote; credits: (c: string) => string; duffs: (d: bigint) => string; who?: string }) {
   const t = useT();
   const recipientGets = String(BigInt(q.amountCredits) - BigInt(q.feeCredits));
-  const taken = q.feeFromAmount ? q.credits : String(BigInt(q.amountCredits) + BigInt(q.feeCredits));
+  // Not Max: the grant binds the amount and the fee bound (`credits`), "up to"; the Total rounds up to the
+  // duff, the amount down, and the fee is their difference, so the rows add up.
+  const bound = q.feeFromAmount ? null : reviewDuffs(BigInt(q.credits), [BigInt(q.credits) - BigInt(q.amountCredits)], BigInt(q.amountCredits));
   return (
     <>
       <dl className="detail-list topup-quote" data-testid="platform-send-confirm" {...summaryMark(t("components.pinStep.action.send", { amount: credits(q.amountCredits) }), t("components.pinStep.tail.send", { who: who ?? q.to }))}>
@@ -55,8 +59,8 @@ function ConfirmRows({ q, credits, who }: { q: PlatformSendQuote; credits: (c: s
         <Row label={C.rows.amount} testId="platform-send-confirm-amount">
           {q.feeFromAmount ? C.rows.amountEverything(credits(q.amountCredits)) : <bdi dir="ltr">{credits(q.amountCredits)}</bdi>}
         </Row>
-        <Row label={C.rows.fee} testId="platform-send-confirm-fee">
-          {C.feeValue(credits(q.feeCredits))}
+        <Row label={bound ? t("transfer.review.platformFeeAtMost") : C.rows.fee} testId="platform-send-confirm-fee">
+          {bound ? <bdi dir="ltr">{duffs(bound.feesTotal)}</bdi> : C.feeValue(credits(q.feeCredits))}
         </Row>
         {q.feeSource !== null && (
           <Row label={C.rows.feeSource} testId="platform-send-confirm-fee-source" address>
@@ -68,8 +72,8 @@ function ConfirmRows({ q, credits, who }: { q: PlatformSendQuote; credits: (c: s
             <bdi dir="ltr">{credits(recipientGets)}</bdi>
           </Row>
         )}
-        <Row label={q.feeFromAmount ? C.rows.totalExact : C.rows.total} testId="platform-send-confirm-total" total>
-          <bdi dir="ltr">{credits(taken)}</bdi>
+        <Row label={bound ? t("transfer.review.rows.totalAtMost") : C.rows.totalExact} testId="platform-send-confirm-total" total binds={!!bound}>
+          <bdi dir="ltr">{bound ? duffs(bound.taken) : credits(q.credits)}</bdi>
         </Row>
       </dl>
       <p className="field-hint" data-testid={q.feeFromAmount ? "platform-send-fee-from-amount" : "platform-send-fee-source"}>
@@ -88,6 +92,7 @@ function SendSheet({
   flow,
   confirmed,
   credits,
+  duffs,
   settled,
   activity,
   onClose,
@@ -99,6 +104,7 @@ function SendSheet({
   flow: PlatformSendFlow;
   confirmed: Confirmed | null;
   credits: (c: string) => string;
+  duffs: (d: bigint) => string;
   settled: Settled | null;
   activity: readonly PlatformActivity[] | null | undefined;
   onClose: (sent: boolean) => void;
@@ -122,7 +128,7 @@ function SendSheet({
         {step === "confirm" && q && confirmed && (
           <>
             <p className="sheet-text">{C.confirmText}</p>
-            <ConfirmRows q={q} credits={credits} who={confirmed.tip && tipName(confirmed.tip)} />
+            <ConfirmRows q={q} credits={credits} duffs={duffs} who={confirmed.tip && tipName(confirmed.tip)} />
             <div className="sheet-actions">
               <DashButton variant="tintedGray" size="large" data-testid="platform-send-cancel" disabled={flow.running} onClick={close}>
                 {C.cancel}
@@ -202,7 +208,8 @@ function useCredits(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   // Money leaving the wallet, exactly: every duff (trailing zeros trimmed on a phone).
-  return { shown, credits: (c: string) => (discreet ? shown.masked() : `${shown.exact(creditsToDuffs(c))} ${shown.name}`) };
+  const duffs = (d: bigint) => (discreet ? shown.masked() : `${shown.exact(Number(d))} ${shown.name}`);
+  return { shown, credits: (c: string) => duffs(BigInt(creditsToDuffs(c))), duffs };
 }
 
 /** The wallet's send when the form holds no Platform address to show it under (a lock took the page
@@ -210,7 +217,7 @@ function useCredits(network: NetworkInfo) {
 export function HeldPlatformSend({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const b = useBackend();
   const flow = useModel(sendFor(b, walletId));
-  const { credits } = useCredits(network);
+  const { credits, duffs } = useCredits(network);
   const activity = usePlatformActivity(walletId);
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const retry = async () => {
@@ -234,7 +241,7 @@ export function HeldPlatformSend({ walletId, network }: { walletId: string; netw
   }
   return (
     <>
-      <SendSheet flow={flow} confirmed={confirmed} credits={credits} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} />
+      <SendSheet flow={flow} confirmed={confirmed} credits={credits} duffs={duffs} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} />
       <GrantSheet grants={flow.grants} />
     </>
   );
@@ -255,7 +262,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   const b = useBackend();
   const prefs = useUi((s) => s.prefs);
   const flow = useModel(sendFor(b, walletId));
-  const { shown, credits } = useCredits(network);
+  const { shown, credits, duffs } = useCredits(network);
   const [max, setMax] = useState(false);
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const balance = usePlatformAddresses(walletId);
@@ -359,7 +366,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
 
   const sheet = (
     <>
-      {sheetOpen && !sentInBackground && <SendSheet flow={flow} confirmed={confirmed} credits={credits} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} onLeave={onLeave} />}
+      {sheetOpen && !sentInBackground && <SendSheet flow={flow} confirmed={confirmed} credits={credits} duffs={duffs} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} onLeave={onLeave} />}
       <GrantSheet grants={flow.grants} />
     </>
   );

@@ -432,11 +432,12 @@ pub struct TopUpFromPlatformQuote {
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub credits: u64,
-    /// The fee estimate, taken from the first input.
+    /// The fee estimate (dpp's minimum), taken from the first input.
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub fee_credits: u64,
-    /// `credits` and what the first input keeps for the fee.
+    /// `credits` and the most the fee can take (a bound on the fee
+    /// Platform meters): the grant's cap, shown as "Total, up to".
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub debit_credits: u64,

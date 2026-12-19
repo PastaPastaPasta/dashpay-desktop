@@ -116,7 +116,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::address_transitions::{self, Placeholder, Spend};
-use super::credit_costs::address_withdrawal_metered_bound;
+use super::credit_costs::{self, address_withdrawal_metered_bound};
 use super::credits::{TopUpFromPlatformOutcome, TopUpFromPlatformQuote, WithdrawAmount};
 use super::errors::{CreditsError, PlatformError};
 use super::flows::{FlowKind, GrantRequest, PendingDispatch};
@@ -1505,8 +1505,8 @@ impl MoveRecord {
     /// Its plan again, to sign the same transition: an exact retry of a
     /// send re-signs these terms whatever the balances are now (they only
     /// rose: a spend of them takes their nonces, and that settles it). What
-    /// the fee may take is what the fee source keeps now (`balances`).
-    fn replan(&self, balances: &BTreeMap<PlatformAddress, u64>) -> Option<Plan> {
+    /// the grant covers for the fee is `limits`' fee bound of its inputs.
+    fn replan(&self, limits: &Limits) -> Option<Plan> {
         let inputs: BTreeMap<_, _> = (self.inputs.iter())
             .map(|i| parse(&i.address).map(|a| (a, i.credits)))
             .collect::<Option<_>>()?;
@@ -1515,10 +1515,7 @@ impl MoveRecord {
             .or(self.inputs.first())
             .and_then(|i| parse(&i.address))?;
         let reserve = match self.inputs.iter().find(|i| i.fee_source) {
-            Some(i) if !self.fee_from_output => {
-                let now = balances.get(&fee_source).copied().unwrap_or(0);
-                now.max(i.before).saturating_sub(i.credits)
-            }
+            Some(_) if !self.fee_from_output => limits.fee_bound(inputs.len()),
             _ => 0,
         };
         Some(Plan {
@@ -2143,8 +2140,13 @@ pub(crate) struct Limits {
     pub(crate) band: u64,
     /// A bound on the fee Platform meters, `(base, per input)`: a
     /// withdrawal's fee source keeps at least it (#467); 0 for a transfer
-    /// and a top-up, whose reserve is all their fee source keeps.
+    /// and a top-up, whose fee source keeps the band.
     pub(crate) metered: (u64, u64),
+    /// The fee bound a grant covers, `(base, per input)` (#2276): a
+    /// transfer's and a top-up's ([`credit_costs::transfer_metered_bound`],
+    /// [`credit_costs::top_up_metered_bound`]); a withdrawal's and a
+    /// shield's is `metered`, which their fee source keeps.
+    pub(crate) bound: (u64, u64),
 }
 
 impl Limits {
@@ -2162,6 +2164,7 @@ impl Limits {
             fee_per_input: fees.address_funds_transfer_input_cost,
             band: 1,
             metered: address_withdrawal_metered_bound(version)?,
+            bound: address_withdrawal_metered_bound(version)?,
         })
     }
 
@@ -2187,6 +2190,7 @@ impl Limits {
             fee_per_input: fees.address_funds_transfer_input_cost,
             band: TRANSFER_FEE_BAND,
             metered: (0, 0),
+            bound: credit_costs::transfer_metered_bound(version),
         }
     }
 
@@ -2207,6 +2211,7 @@ impl Limits {
             fee_per_input: fees.address_funds_transfer_input_cost,
             band: TRANSFER_FEE_BAND,
             metered: (0, 0),
+            bound: credit_costs::top_up_metered_bound(version),
         }
     }
 
@@ -2228,6 +2233,7 @@ impl Limits {
             fee_per_input: 0,
             band: 1,
             metered: (reserve, 0),
+            bound: (reserve, 0),
         })
     }
 
@@ -2239,9 +2245,18 @@ impl Limits {
     /// What the fee source keeps for the fee of `inputs`: the band, and at
     /// least the metered bound (#467).
     pub(crate) fn keep(&self, inputs: usize) -> u64 {
-        let (base, per_input) = self.metered;
-        let metered = (per_input.saturating_mul(inputs as u64)).saturating_add(base);
+        let metered = credit_costs::metered_for(self.metered, inputs);
         self.fee(inputs).saturating_mul(self.band).max(metered)
+    }
+
+    /// A bound on the fee Platform meters for `inputs` (#2276), never below
+    /// dpp's estimate: what the grant of a transfer or a top-up covers for
+    /// its fee. Platform takes only the fee it meters, from what the fee
+    /// source keeps when the transition executes (a deposit after signing
+    /// included), so while the bound holds the debit stays within the
+    /// claims and it, whatever the fee source holds.
+    pub(crate) fn fee_bound(&self, inputs: usize) -> u64 {
+        credit_costs::metered_for(self.bound, inputs).max(self.fee(inputs))
     }
 }
 
@@ -2252,10 +2267,10 @@ pub(crate) struct Plan {
     pub(crate) inputs: BTreeMap<PlatformAddress, u64>,
     pub(crate) fee_source: PlatformAddress,
     pub(crate) fee: u64,
-    /// What the fee source keeps at the balances used by the plan. A
-    /// withdrawal keeps `Limits::keep(inputs.len())`. A transfer of a set
-    /// amount keeps the full remainder (at least the band), and a later
-    /// deposit adds to it. A transfer whose output pays the fee keeps none.
+    /// What the grant covers for the fee. A withdrawal's fee source keeps
+    /// `Limits::keep(inputs.len())`, and this is that. A transfer of a set
+    /// amount and a top-up cover `Limits::fee_bound` of their inputs
+    /// (#2276). A transfer whose output pays the fee covers none.
     pub(crate) reserve: u64,
     /// The one output pays the fee (a transfer's Max).
     pub(crate) fee_from_output: bool,
@@ -2451,12 +2466,11 @@ fn plan_from(
 ///
 /// An amount is [`plan`]'s with the fee source chosen to bound the fee:
 /// `DeductFromInput` takes Platform's metered fee from what the fee source
-/// keeps, all of it if need be (dpp
-/// `deduct_fee_from_inputs_and_outputs/v0/mod.rs:38-49`; nothing caps it),
-/// so of the addresses that can keep the band the plan takes the one left
-/// with the least, and [`Plan::reserve`] is that remainder: what the fee
-/// can take at these balances (a later deposit to it adds to that). It is refused only when no address can carry the amount
-/// and the band.
+/// keeps (dpp `deduct_fee_from_inputs_and_outputs/v0/mod.rs:38-49`), so of
+/// the addresses that can keep the band the plan takes the one left with
+/// the least, and [`Plan::reserve`] is the transfer's fee bound
+/// ([`Limits::fee_bound`], #2276). It is refused only when no address can
+/// carry the amount and the band.
 ///
 /// `All` (Max) moves every input `plan` would take, in full, to the one
 /// output, which pays the fee (`ReduceOutput`): the inputs give exactly
@@ -2486,6 +2500,7 @@ pub(crate) fn transfer_plan(
                 }
             }
         }
+        best.reserve = limits.fee_bound(best.inputs.len());
         return Ok(best);
     }
     let keep = limits.keep(candidates.len().max(1));
@@ -2563,14 +2578,13 @@ fn top_up_plan_from(
             count = taken;
             continue;
         }
-        // `DeductFromInput(0)` can take all input 0 keeps, not only the
-        // band: that remainder is what the grant covers.
-        let (source, claim) = planned.input_0();
-        let kept = balances.get(&source).copied().unwrap_or(0);
+        // `DeductFromInput(0)` takes the fee Platform meters from what
+        // input 0 keeps: the grant covers the fee bound (#2276).
+        let (source, _) = planned.input_0();
         return Ok(Plan {
             fee_source: source,
             fee: limits.fee(taken),
-            reserve: kept.saturating_sub(claim),
+            reserve: limits.fee_bound(taken),
             inputs: planned.inputs,
             fee_from_output: false,
         });
@@ -4193,7 +4207,7 @@ pub(crate) async fn cancel_quote(
     }
     let (planned, to) = match resend {
         Some(c) => (
-            c.replan(&BTreeMap::new())
+            c.replan(&Limits::transfer_at(net.version()))
                 .ok_or(PlatformError::Unavailable)?,
             c.to.clone(),
         ),
@@ -4368,7 +4382,7 @@ pub(crate) async fn send_quote(
             if h.state == PlatformActivityState::Pending && !h.reached(&seen) {
                 return Err(CreditsError::MovePending { id: h.id.clone() });
             }
-            let planned = h.replan(&balances).ok_or(PlatformError::Unavailable)?;
+            let planned = h.replan(&limits).ok_or(PlatformError::Unavailable)?;
             (planned, Some(h.id.clone()))
         }
         Some(h) if !h.reached(&seen) => {
@@ -4933,7 +4947,7 @@ pub(crate) async fn run(
         (Target::Platform(..), Some(id)) => {
             let held = (moves.iter()).find(|m| m.id == id);
             let planned =
-                (held.and_then(|h| h.replan(&balances))).ok_or(PlatformError::Unavailable)?;
+                (held.and_then(|h| h.replan(&limits))).ok_or(PlatformError::Unavailable)?;
             (held, planned)
         }
         _ => {
@@ -5016,7 +5030,7 @@ pub(crate) async fn run(
                     let resend = h.held_cancel(&moves);
                     check_cancel_links(&moves, h, resend)?;
                     match resend {
-                        Some(c) => c.replan(&balances).ok_or(PlatformError::Unavailable.into()),
+                        Some(c) => c.replan(&limits).ok_or(PlatformError::Unavailable.into()),
                         None if off => Err(flag()),
                         None => Ok(cancel_plan(h, &limits)?),
                     }

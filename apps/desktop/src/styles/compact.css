@@ -519,6 +519,10 @@
   padding: 0 var(--compact-gutter-start) calc(var(--dw-space-l) + var(--safe-bottom)) var(--compact-gutter-end);
 }
 
+[data-layout="compact"] :is(.sheet-body, .fold-sheet) > :is(.search-field, .ph-search):first-child {
+  margin-top: var(--dw-space-xs);
+}
+
 /* A sheet's actions stack full width, the confirming one on top, and stay above the home indicator. */
 [data-layout="compact"] .sheet-actions {
   flex-direction: column-reverse;
@@ -1473,6 +1477,7 @@
 [data-layout="compact"] .choice-list {
   display: flex;
   flex-direction: column;
+  flex: none;
   overflow: hidden;
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
@@ -1990,7 +1995,7 @@
   z-index: var(--z-raised);
   flex: none;
   margin: 0 calc(var(--dw-space-xxs) * -1);
-  padding: 0 var(--dw-space-xxs) var(--dw-space-s);
+  padding: var(--dw-space-xs) var(--dw-space-xxs) var(--dw-space-s);
   background: var(--dw-role-card);
 }
 
@@ -2011,7 +2016,6 @@
 
 /* The list scrolls with the sheet, not inside a box of its own. */
 [data-layout="compact"] .choice-list.sheet-fill {
-  flex: none;
   overflow: visible;
 }
 

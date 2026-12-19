@@ -9083,5 +9083,127 @@ fn swap_memo_enforces_size_and_maya_output_order() {
     );
 }
 
+/// A special transaction's sighash commits to a payload the review does
+/// not show: the wallet does not offer to sign one, signs none, and
+/// broadcasts none spending its coins, signed elsewhere or not. The same
+/// payment as a plain transaction signs and broadcasts as before.
+#[test]
+fn psbt_special_transactions_are_neither_signed_nor_broadcast() {
+    use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+    let f = fixture(false);
+    let prev = f.credit_with_prev(110, COIN);
+    let plain = psbt_spending(&prev, &[(FOREIGN, COIN - 1_000)]);
+    let mut special = plain.clone();
+    special.unsigned_tx.version = 3;
+    special.unsigned_tx.special_transaction_payload =
+        Some(TransactionPayload::RawPayloadType(1, vec![0x42; 32]));
+    let signability = |psbt: &dw_psbt::PartiallySignedTransaction| {
+        f.engine
+            .block_on(f.session.analyze_psbt(Some(f.wallet), psbt.clone()))
+            .unwrap()
+            .signability
+    };
+    let refused = |r: PsbtFailure| match r {
+        PsbtFailure::Invalid(why) => assert!(why.contains("special transaction"), "{why}"),
+        other => panic!("expected a special transaction refused, got {other:?}"),
+    };
+
+    assert_eq!(signability(&special), PsbtSignability::WatchOnly);
+    refused(psbt_failure(f.sign_psbt(&special, f.spend_grant(COIN))));
+    let mut signed_elsewhere = special.clone();
+    signed_elsewhere.inputs[0].final_script_sig = Some(dashcore::ScriptBuf::from(vec![0x51]));
+    refused(psbt_failure(
+        f.engine
+            .block_on(f.session.broadcast_psbt(signed_elsewhere)),
+    ));
+
+    assert_eq!(signability(&plain), PsbtSignability::CanSign);
+    let mut signed = f.sign_psbt(&plain, f.spend_grant(COIN)).unwrap();
+    assert!(dw_psbt::finalize(&mut signed));
+    assert_eq!(
+        psbt_failure(f.engine.block_on(f.session.broadcast_psbt(signed))),
+        PsbtFailure::NoPeers
+    );
+}
+
+/// A coin the user locked by hand is no hold of the wallet's: a PSBT
+/// spending it is offered for signing, signs, and broadcasts up to the
+/// network as before.
+#[test]
+fn psbt_a_coin_locked_by_hand_still_signs() {
+    let f = fixture(false);
+    let prev = f.credit_with_prev(110, COIN);
+    let coin = OutPoint::new(prev.txid(), 0);
+    f.engine
+        .block_on(f.session.lock_outpoints(f.wallet, vec![coin]))
+        .unwrap();
+    let psbt = psbt_spending(&prev, &[(FOREIGN, COIN - 1_000)]);
+    let analysis = f
+        .engine
+        .block_on(f.session.analyze_psbt(Some(f.wallet), psbt.clone()))
+        .unwrap();
+    assert_eq!(analysis.signability, PsbtSignability::CanSign);
+    let mut signed = f.sign_psbt(&psbt, f.spend_grant(COIN)).unwrap();
+    assert!(dw_psbt::finalize(&mut signed));
+    assert_eq!(
+        psbt_failure(f.engine.block_on(f.session.broadcast_psbt(signed))),
+        PsbtFailure::NoPeers
+    );
+}
+
+/// The hardware wallet's PSBT signing refuses a coin a masternode row
+/// holds (here a shared session's reservation) before the spend cap or the
+/// device is asked; a coin locked by hand reaches the cap
+/// (`trezor_psbt_accepts_a_manual_lock_but_still_checks_the_spend_cap`).
+#[test]
+fn trezor_psbt_refuses_a_coin_held_for_a_masternode() {
+    let fixture = trezor_fixture();
+    let prev = fixture.credit_with_prev(110, COIN);
+    let coin = OutPoint::new(prev.txid(), 0);
+    let psbt = psbt_spending(&prev, &[(FOREIGN, COIN - 1_000)]);
+    let session = dw_appdb::SharedSessionRow {
+        id: "ab".repeat(32),
+        kind: "registration".into(),
+        role: "coordinator".into(),
+        envelope: "{}".into(),
+        my_shares: "{}".into(),
+        contribution: None,
+        reserved: format!("[\"{coin}\"]"),
+        approved_terms: None,
+        base_keys: None,
+        signed_tx: None,
+        txid: None,
+        out_at: None,
+        abandon_txid: None,
+        created_at: 1,
+        updated_at: 1,
+        last_error: None,
+        abandon_tx: None,
+        abandon_log: None,
+        legacy_bound: false,
+        resend_marked: false,
+    };
+    let db = fixture.session.live().unwrap().appdb;
+    db.insert_shared_session_durable(&fixture.wallet.to_string(), &session, 1)
+        .unwrap();
+    fixture
+        .engine
+        .block_on(fixture.session.lock_outpoints(fixture.wallet, vec![coin]))
+        .unwrap();
+    let result = fixture.engine.block_on(fixture.session.trezor_sign_psbt(
+        fixture.wallet,
+        psbt,
+        fixture.spend_grant(COIN - 1_000),
+        "payment".into(),
+    ));
+    match psbt_failure(result) {
+        PsbtFailure::Invalid(why) => assert!(
+            why.contains(&coin.to_string()) && why.contains("masternode"),
+            "{why}"
+        ),
+        other => panic!("expected {coin} held for a masternode, got {other:?}"),
+    }
+}
+
 #[path = "route_tests.rs"]
 mod route_tests;

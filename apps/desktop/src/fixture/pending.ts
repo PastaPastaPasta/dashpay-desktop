@@ -28,6 +28,9 @@ const MULTI_INPUT_MOVE_RESERVE = 10_000_000n;
 /** A send's fee estimate (dpp's: 500,000 per input, 6,000,000 for the output, one input); the least
  * a send pays (dpp's minimum output). The fee is taken from its source address, whatever it holds then. */
 const SEND_FEE_CREDITS = 6_500_000n;
+/** The engine's bound on the fee Platform meters for a transfer of `inputs` to one output
+ * (`credit_costs::transfer_metered_bound` at the fixture's fee version, rounded up). */
+const sendFeeBound = (inputs: number) => 40_000_000n + 31_500_000n * BigInt(inputs);
 const SEND_MIN_CREDITS = 500_000n;
 /** The least a held move or contact payment has a cancel at: the cancel's output, less three times its
  * fee estimate, must reach a send's least (the engine's `cancel_plan`). */
@@ -84,25 +87,29 @@ export interface SendOperation {
   source: SendSource | null;
 }
 
-/** A send's fee source: the address and what it gives to the inputs. */
+/** A send's fee source: the address and what it gives to the inputs; `inputs`, how many addresses
+ * the send takes. */
 export interface SendSource {
   address: string;
   gives: bigint;
   keeps: bigint;
+  inputs: number;
 }
 
 /** How a send of `credits` is planned on the balances now: inputs largest first; the fee comes from
  * the first address that keeps enough for it after giving (`null`: the balances cannot carry it). */
 function sendPlan(p: PlatformWorld, credits: bigint): SendSource | null {
   let left = credits;
+  let inputs = 0;
   let source: SendSource | null = null;
   for (const a of [...p.addresses].sort((x, y) => Number(BigInt(y.credits) - BigInt(x.credits)))) {
     const gives = left < BigInt(a.credits) ? left : BigInt(a.credits);
     left -= gives;
+    if (gives > 0n) inputs += 1;
     const keeps = BigInt(a.credits) - gives;
-    if (source === null && keeps >= SEND_FEE_CREDITS) source = { address: a.address, gives, keeps };
+    if (source === null && keeps >= SEND_FEE_CREDITS) source = { address: a.address, gives, keeps, inputs: 0 };
   }
-  return left > 0n ? null : source;
+  return left > 0n || source === null ? null : { ...source, inputs: Math.max(inputs, 1) };
 }
 
 export interface PlatformWorld {
@@ -583,14 +590,14 @@ function recipient(world: Ctx["world"], p: PlatformWorld, to: string): string {
 }
 
 /** The terms of a nominal send of `credits` to `to` as the fixture's quote plans one: one input (the
- * largest address), which pays the fee, so the fee can take all it keeps after the send. */
-export function sendTerms(to: string, credits: bigint, inputs = "in-1", source = BigInt(ADDRESSES[0].credits), feeSource = ADDRESSES[0].address): SendTerms {
-  const kept = source - credits;
+ * largest address), which pays the fee; the grant covers the transfer's fee bound. */
+export function sendTerms(to: string, credits: bigint, inputs = "in-1", _source = BigInt(ADDRESSES[0].credits), feeSource = ADDRESSES[0].address): SendTerms {
+  const cover = sendFeeBound(1);
   return {
     to,
     amount: { kind: "credits", credits: String(credits) },
     inputs,
-    quote: { credits: String(credits + kept), amountCredits: String(credits), feeCredits: String(SEND_FEE_CREDITS), feeSourceCredits: String(kept), feeSource, feeFromAmount: false, to, grant: { maxDuffs: 0, maxCredits: String(credits + kept) } },
+    quote: { credits: String(credits + cover), amountCredits: String(credits), feeCredits: String(SEND_FEE_CREDITS), feeSourceCredits: String(cover), feeSource, feeFromAmount: false, to, grant: { maxDuffs: 0, maxCredits: String(credits + cover) } },
   };
 }
 
@@ -663,8 +670,9 @@ function sendQuote(ctx: Ctx, walletId: string, to: string, amount: WithdrawAmoun
   if (credits < SEND_MIN_CREDITS) throw fail("credits.send_out_of_range", "below the minimum", { kind: "creditMinimum", min: String(SEND_MIN_CREDITS) });
   const source = sendPlan(p, credits);
   if (source === null) throw short(credits + SEND_FEE_CREDITS);
-  const debit = credits + source.keeps;
-  return keep({ credits: String(debit), amountCredits: String(credits), feeCredits: String(SEND_FEE_CREDITS), feeSourceCredits: String(source.keeps), feeSource: source.address, feeFromAmount: false, to: address, grant: grant(debit) }, null, source);
+  const cover = sendFeeBound(source.inputs);
+  const debit = credits + cover;
+  return keep({ credits: String(debit), amountCredits: String(credits), feeCredits: String(SEND_FEE_CREDITS), feeSourceCredits: String(cover), feeSource: source.address, feeFromAmount: false, to: address, grant: grant(debit) }, null, source);
 }
 
 /** A send's outcome, from its activity row and terms. */

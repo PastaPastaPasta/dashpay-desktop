@@ -611,9 +611,9 @@ test("C-funding F4, F7, F22: paid from the Platform balance, a start waits on an
   await page.getByTestId("join-create").click();
   await payFrom(page, "platform");
   await chooseName(page, LABEL);
-  // Confirm: what leaves the Platform balance, the identity's funding and the fee.
+  // Confirm: the most that leaves the Platform balance (the grant's cap), the identity's funding and the fee bound.
   await expect(page.getByTestId("registration-cost")).toContainText(
-    "About 0.020415 tDASH leaves your Platform balance, including a fee of about 0.000415 tDASH. Your DashPay balance starts at 0.02 tDASH.",
+    "Up to 0.024815 tDASH leaves your Platform balance, including a fee of up to 0.004815 tDASH. Your DashPay balance starts at 0.02 tDASH.",
   );
   expect(await seriousAxeViolations(page)).toEqual([]);
   await authorize(page, page.getByTestId("registration-pay"));
@@ -758,7 +758,7 @@ test("C-funding F22: a Platform run whose plan changed says so, and Continue goe
   await page.getByTestId("registration-reconfirm").click();
   // Confirm for the same name from the Platform balance, with the new quote; nothing starts by itself.
   await expect(page.getByTestId("registration-cost")).toContainText(
-    "About 0.02042 tDASH leaves your Platform balance, including a fee of about 0.00042 tDASH. Your DashPay balance starts at 0.02 tDASH.",
+    "Up to 0.02513 tDASH leaves your Platform balance, including a fee of up to 0.00513 tDASH. Your DashPay balance starts at 0.02 tDASH.",
   );
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   expect(await calls(page, "registration_quote")).toBeGreaterThan(quotes);
@@ -779,7 +779,7 @@ test("C-funding F4: a start refused for a changed cost writes nothing, and Pay w
   await page.getByTestId("registration-name-field").fill(LABEL);
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").click();
-  await expect(page.getByTestId("registration-cost")).toContainText("including a fee of about 0.000415 tDASH.");
+  await expect(page.getByTestId("registration-cost")).toContainText("including a fee of up to 0.004815 tDASH.");
   // The balances change after the quote: no address alone pays now, so the plan takes two inputs.
   await page.evaluate(() => {
     const p = window.__dwFixture!.world.pending.platform!;
@@ -793,7 +793,7 @@ test("C-funding F4: a start refused for a changed cost writes nothing, and Pay w
   await expect(page.getByTestId("registration-error")).toHaveText("The fee changed. Review it and confirm again. Nothing was paid.");
   // The new cost, read after the refusal, is the one Pay pays.
   await expect(page.getByTestId("registration-cost")).toContainText(
-    "About 0.02042 tDASH leaves your Platform balance, including a fee of about 0.00042 tDASH. Your DashPay balance starts at 0.02 tDASH.",
+    "Up to 0.02513 tDASH leaves your Platform balance, including a fee of up to 0.00513 tDASH. Your DashPay balance starts at 0.02 tDASH.",
   );
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   expect(await calls(page, "start_registration")).toBe(1);

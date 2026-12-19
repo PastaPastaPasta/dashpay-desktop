@@ -239,6 +239,9 @@
 /* A ring shows for a keyboard only (app/layout.ts marks <html data-input>): a tap, or focus moved
    by a sheet opening, draws none; fields show their own focused border. */
 [data-layout="compact"]:not([data-input="keyboard"]) :focus-visible,
+[data-layout="compact"]:not([data-input="keyboard"]) .search-field:focus-within,
+[data-layout="compact"]:not([data-input="keyboard"]) .pay-from-row:has(input:focus-visible),
+[data-layout="compact"]:not([data-input="keyboard"]) .filter-sheet-option:has(input:focus-visible),
 [data-layout="compact"]:not([data-input="keyboard"]) .sheet [data-result-action]:focus {
   outline: none;
 }
@@ -277,12 +280,12 @@
 /* The secondary (tinted) style reads as a button, not a wash: a clear tint, and a deeper one while
    pressed; the grey one the same on the neutral ink. */
 [data-layout="compact"] .dash-button-tintedBlue:not(:disabled) {
-  background: var(--ph-tint-button);
+  background-color: var(--ph-tint-button);
   color: var(--ph-tint-button-text);
 }
 
 [data-layout="compact"] .dash-button-tintedBlue[data-pressed]:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--ph-tint-button-pressed);
+  background-color: var(--ph-tint-button-pressed);
   filter: none;
 }
 

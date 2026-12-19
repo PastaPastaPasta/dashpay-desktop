@@ -151,4 +151,24 @@ describe("mergeStoreRows", () => {
     const near = dir("Zed Cafe", { kind: "physical", nearest: { id: 2, address: [], city: null, territory: null, coord: { lat: 0, lon: 0 }, distanceKm: 1, phone: null } });
     expect(names(mergeStoreRows([near, both], true, [gift("acme", "Acme")], q({ scope: "all", sort: "distance", located: true })).rows)).toEqual(["Zed Cafe", "Acme", "Bo"]);
   });
+
+  it("keys each nearby search location uniquely and attaches the live gift card offer to every location", () => {
+    const a = dir("Starbucks", { merchantId: "sbux", rowId: 10, kind: "both" });
+    const b = dir("Starbucks", { merchantId: "sbux", rowId: 11, kind: "both" });
+    const { rows, count } = mergeStoreRows([a, b], true, [gift("starbucks", "Starbucks", 350), gift("acme", "Acme", 200)], q({ scope: "nearby", text: "star" }));
+    expect(rows.map((r) => r.key)).toEqual(["d:sbux:10", "d:sbux:11"]);
+    expect(rows.every((r) => r.gift?.bestDiscountBps === 350)).toBe(true);
+    expect(count).toBe(0);
+  });
+
+  it("omits provider-only online rows when browsing a map viewport on All, and keeps per-row keys on placeholder frames", () => {
+    const a = dir("Starbucks", { merchantId: "sbux", rowId: 10, kind: "both" });
+    const b = dir("Starbucks", { merchantId: "sbux", rowId: 11, kind: "both" });
+    const bounded = mergeStoreRows([a, b], true, [gift("starbucks", "Starbucks", 350), gift("acme", "Acme", 200)], q({ scope: "all", text: "star", bounded: true }));
+    expect(bounded.rows.map((r) => r.key)).toEqual(["d:sbux:10", "d:sbux:11"]);
+    expect(bounded.count).toBe(0);
+    // Even if scope flips back while placeholder data still holds duplicate brands, keys stay unique.
+    const placeholder = mergeStoreRows([a, b], true, [gift("starbucks", "Starbucks", 350)], q({ scope: "nearby", text: "" }));
+    expect(placeholder.rows.map((r) => r.key)).toEqual(["d:sbux:10", "d:sbux:11"]);
+  });
 });

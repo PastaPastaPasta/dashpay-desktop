@@ -64,15 +64,18 @@ pub(crate) struct RegisterPlan {
     pub(crate) inputs: BTreeMap<PlatformAddress, (u32, u64)>,
     /// What the identity receives: the claims' sum, with no change output.
     pub(crate) funding_credits: u64,
-    /// dpp's minimum fee for these inputs and keys, shown as "about".
+    /// dpp's minimum fee for these inputs and keys.
     pub(crate) fee_credits: u64,
-    /// What input 0 keeps unclaimed for the fee.
+    /// What the grant covers for the fee (#2276): [`register_metered`] of
+    /// these inputs and keys. Platform takes only the fee it meters, from
+    /// what input 0 keeps when the create executes. Input 0 keeps at least
+    /// [`REGISTER_FEE_BAND`] times `fee_credits` unclaimed.
     pub(crate) fee_reserve_credits: u64,
 }
 
 impl RegisterPlan {
-    /// The planned debit, which sizes the grant: Platform meters the fee
-    /// from input 0 with no ceiling, so it is not a bound on the loss.
+    /// The planned debit, which sizes the grant: the funding and the fee
+    /// bound, all the create can take while the bound holds.
     pub(crate) fn debit_credits(&self) -> u64 {
         self.funding_credits
             .saturating_add(self.fee_reserve_credits)
@@ -94,21 +97,30 @@ pub(crate) fn register_fee(version: &PlatformVersion, inputs: usize, keys: usize
         )
 }
 
+/// A bound on the fee Platform meters for an identity create from
+/// `inputs` addresses creating `keys` keys, with no output
+/// ([`super::credit_costs::create_metered_bound`]), never below dpp's
+/// minimum.
+pub(crate) fn register_metered(version: &PlatformVersion, inputs: usize, keys: usize) -> u64 {
+    let bound = super::credit_costs::create_metered_bound(version, keys);
+    super::credit_costs::metered_for(bound, inputs).max(register_fee(version, inputs, keys))
+}
+
 /// The least an identity created from addresses receives.
 pub(crate) fn min_funding(version: &PlatformVersion) -> u64 {
     (version.dpp.state_transitions.address_funds).min_identity_funding_amount
 }
 
 /// The input-0 plan of an identity receiving `funding` over the proved
-/// `balances`; with its fee estimate and the reserve input 0 keeps, the
-/// band of the fee for exactly the inputs the plan takes. Refused, before
-/// anything is written, when no plan meets dpp's input and funding minimums.
+/// `balances`, input 0 keeping the band of the fee for exactly the inputs
+/// the plan takes; with its fee estimate. Refused, before anything is
+/// written, when no plan meets dpp's input and funding minimums.
 fn register_inputs(
     balances: &BTreeMap<PlatformAddress, u64>,
     funding: u64,
     keys: usize,
     version: &PlatformVersion,
-) -> Result<(Input0Plan, u64, u64), PlatformError> {
+) -> Result<(Input0Plan, u64), PlatformError> {
     let funds = &version.dpp.state_transitions;
     let min_input = funds.address_funds.min_input_amount;
     let amount = WithdrawAmount::Credits { credits: funding };
@@ -147,7 +159,7 @@ fn register_inputs(
         };
         let taken = planned.inputs.len();
         if taken == inputs {
-            break Ok((planned, register_fee(version, taken, keys), rules.reserve));
+            break Ok((planned, register_fee(version, taken, keys)));
         }
         // The reserve is three fees for the inputs the plan takes. One sized
         // for more left the addresses before input 0 out: plan again for
@@ -176,7 +188,7 @@ fn register_inputs(
             let from: BTreeMap<_, _> = (balances.range(*first..)).map(|(a, c)| (*a, *c)).collect();
             match input0::plan(&from, amount, &rules) {
                 Ok(planned) if planned.inputs.len() == inputs => {
-                    return Ok((planned, register_fee(version, inputs, keys), rules.reserve));
+                    return Ok((planned, register_fee(version, inputs, keys)));
                 }
                 _ => {}
             }
@@ -202,8 +214,8 @@ pub(crate) fn register_plan(
         .filter(|(a, _)| nonces.get(*a) != Some(&u32::MAX))
         .map(|(a, c)| (*a, *c))
         .collect();
-    let (planned, fee_credits, fee_reserve_credits) =
-        register_inputs(&usable, funding, keys, version)?;
+    let (planned, fee_credits) = register_inputs(&usable, funding, keys, version)?;
+    let fee_reserve_credits = register_metered(version, planned.inputs.len(), keys);
     let inputs: BTreeMap<_, _> = (planned.inputs.into_iter())
         .map(|(address, credits)| {
             let nonce = nonces.get(&address).ok_or(PlatformError::Unavailable)?;

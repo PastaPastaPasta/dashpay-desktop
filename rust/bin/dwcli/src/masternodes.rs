@@ -1358,7 +1358,43 @@ fn command(
         }
         MnCommand::Names { wallet: w } => {
             let w = wallet(session, w)?;
-            value(engine.block_on(session.governance().contested_names(w))?)
+            let gov = session.governance();
+            let all = engine.block_on(async {
+                let mut merged = gov.contested_names(w, None).await?;
+                let mut seen: std::collections::HashSet<String> =
+                    merged.contests.iter().map(|c| c.label.clone()).collect();
+                let mut prev_cursor: Option<String> = None;
+                while let Some(cursor) = merged.next_cursor.take() {
+                    if prev_cursor.as_deref() == Some(cursor.as_str()) {
+                        break;
+                    }
+                    prev_cursor = Some(cursor.clone());
+                    let next = gov.contested_names(w, Some(cursor)).await?;
+                    for c in next.contests {
+                        if seen.insert(c.label.clone()) {
+                            merged.contests.push(c);
+                        }
+                    }
+                    for nv in next.voters {
+                        if let Some(existing) = merged
+                            .voters
+                            .iter_mut()
+                            .find(|v| v.pro_tx_hash == nv.pro_tx_hash)
+                        {
+                            for s in nv.current {
+                                if !existing.current.iter().any(|e| e.label == s.label) {
+                                    existing.current.push(s);
+                                }
+                            }
+                        } else {
+                            merged.voters.push(nv);
+                        }
+                    }
+                    merged.next_cursor = next.next_cursor;
+                }
+                Ok::<_, dw_engine::governance::GovernanceError>(merged)
+            })?;
+            value(all)
         }
         MnCommand::VoteName {
             label,

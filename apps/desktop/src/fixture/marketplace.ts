@@ -29,6 +29,8 @@ interface Deps {
   identityOf: (w: World, walletId: string, identity: string) => World["dashpay"]["identities"][number];
   writeLease: (ctx: Ctx, walletId: string, grant: string, flows: FlowKindName[], quote: bigint) => () => void;
   isIdentityId: (s: string) => boolean;
+  /** `identity` when it is one of this wallet's, else `null`. */
+  ownIdentity: (w: World, walletId: string, identity: string) => World["dashpay"]["identities"][number] | null;
   /** The owner of a DPNS name outside the marketplace world (the DashPay directory's), if any. */
   domainOwner: (w: World, walletId: string, label: string) => string | null;
 }
@@ -100,6 +102,26 @@ export function marketplaceHandlers(d: Deps): Handlers {
     const n = market(w).names.find((x) => x.normalizedLabel === name.trim().toLowerCase());
     if (!n) throw d.fail("invalid_argument", `no such name: ${name}`);
     return n;
+  };
+  /** A name of the wallet's own identity is a DPNS name like any other, listed here or not. */
+  const ownName = (w: World, walletId: string, identity: string, name: string) => {
+    const label = d.identityOf(w, walletId, identity).names.find((n) => n.toLowerCase() === name.trim().toLowerCase());
+    if (label !== undefined && !market(w).names.some((x) => x.normalizedLabel === label.toLowerCase())) {
+      market(w).names = [...market(w).names, entry(label, identity, null, 90)].sort((a, b) => a.normalizedLabel.localeCompare(b.normalizedLabel));
+    }
+    return find(w, name);
+  };
+  /** platform-wallet's bookkeeping after a transfer: the sender loses the label, and with it a main
+   * name; a recipient that is the wallet's own gains it. */
+  const moveLabel = (w: World, walletId: string, from: string, to: string, label: string) => {
+    const sender = d.identityOf(w, walletId, from);
+    sender.names = sender.names.filter((n) => n.toLowerCase() !== label.toLowerCase());
+    if (sender.mainName?.toLowerCase() === label.toLowerCase()) sender.mainName = sender.names[0] ?? null;
+    const recipient = d.ownIdentity(w, walletId, to);
+    if (recipient && !recipient.names.some((n) => n.toLowerCase() === label.toLowerCase())) {
+      recipient.names = [...recipient.names, label];
+      recipient.mainName ??= label;
+    }
   };
   const record = (w: World, n: MarketplaceName, e: MarketplaceHistoryEvent) => {
     (market(w).history[n.normalizedLabel] ??= []).unshift(e);
@@ -190,10 +212,12 @@ export function marketplaceHandlers(d: Deps): Handlers {
     marketplace_transfer: ({ walletId, identity, name, recipient, grant }, ctx) => {
       identityArg(identity);
       identityArg(recipient);
-      const n = find(ctx.world, name);
+      const n = ownName(ctx.world, walletId, identity, name);
       owned(n, identity);
       if (recipient === identity) throw d.fail("invalid_argument", "the recipient already owns this name");
-      charge(ctx, walletId, identity, grant, DOCUMENT_10K_CREDITS)();
+      const spend = charge(ctx, walletId, identity, grant, DOCUMENT_10K_CREDITS);
+      moveLabel(ctx.world, walletId, identity, recipient, n.label);
+      spend();
       record(ctx.world, n, event("transferred", 0, { from: identity, to: recipient }));
       return update(ctx.world, n, { ownerId: recipient, price: null, transferredAtMs: NOW_MS });
     },

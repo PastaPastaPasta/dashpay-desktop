@@ -436,7 +436,7 @@ export const dashpay = {
       fromCredits: "Paid from your DashPay balance: up to {amount}",
       /** Paid from the Platform balance (C-funding F9). `total`, `funding` and `fee` are amounts:
        * `funding` what the identity receives, exactly; `fee` the Platform fee, about; `total` both. */
-      fromPlatform: "About {total} leaves your Platform balance, including a fee of about {fee}. Your DashPay balance starts at {funding}.",
+      fromPlatform: "Up to {total} leaves your Platform balance, including a fee of up to {fee}. Your DashPay balance starts at {funding}.",
       /** Paid from the Shielded balance (C-funding F20). Every placeholder is an amount with its
        * unit. */
       shielded: {
@@ -831,8 +831,7 @@ export const dashpay = {
      * `total` and `fee` are amounts; `address` is the address the fee is taken from. */
     fromPlatform: {
       you: "your DashPay balance",
-      confirm: "Top up {identity} with {amount} from Platform? About {total} leaves it, including a fee of about {fee} from {address}.",
-      fee: "Estimated Platform fee",
+      confirm: "Top up {identity} with {amount} from Platform? Up to {total} leaves it, including a fee of up to {fee} from {address}.",
       pending: {
         title: "Top-up sent",
         text: "This top-up may still go through. Don't top up from Platform again until it's done.",

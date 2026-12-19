@@ -162,7 +162,11 @@ export type AtmQuery = { text: string, filter: AtmFilter, at: Coord | null,
 /**
  * Only within this distance of `at` (kilometres, 1 to 500); `None` for anywhere.
  */
-radiusKm: number | null, sort: ExploreSort, offset: number, limit: number, };
+radiusKm: number | null,
+/**
+ * Map viewport to search within (degrees); replaces `radius_km`.
+ */
+bounds: Bounds | null, sort: ExploreSort, offset: number, limit: number, };
 
 export type AtmSummary = { id: number, name: string, manufacturer: string | null, kind: AtmKind, address: Array<string>, city: string | null, territory: string | null, postcode: string | null, coord: Coord, distanceKm: number | null, phone: string | null, hasWebsite: boolean, };
 
@@ -456,6 +460,11 @@ export type BitrefillOrderStatus = "unpaid" | "processing" | "complete" | "faile
 export type BitrefillPackage = { packageValue: string, faceMinor: number, paymentMinor: number | null, };
 
 export type BitrefillPurchase = { merchantId: string, merchantName: string, currency: string, packageValue: string, faceMinor: number, paymentMinor: number | null, email: string | null, guest: boolean, };
+
+/**
+ * A geographic box on the map (degrees). `west > east` crosses the antimeridian.
+ */
+export type Bounds = { south: number, north: number, west: number, east: number, };
 
 /**
  * The network accepted the transaction.
@@ -1129,7 +1138,7 @@ own: boolean, contenders: Array<NameContender>, lockVotes: number | null, abstai
  * soonest ending first, the voters in list order, and the votes a
  * masternode has per poll (one and its changes).
  */
-export type ContestedNames = { contests: Array<ContestedName>, voters: Array<NameVoter>, votesAllowed: number, };
+export type ContestedNames = { contests: Array<ContestedName>, voters: Array<NameVoter>, votesAllowed: number, nextCursor: string | null, };
 
 export type Coord = { lat: number, lon: number, };
 
@@ -2729,13 +2738,17 @@ export type MerchantQuery = {
  */
 text: string, scope: MerchantScope, payment: PaymentFilter,
 /**
- * Where distances are measured from. `nearby` needs it.
+ * Where distances are measured from. `nearby` needs it unless `bounds` is set.
  */
 at: Coord | null,
 /**
  * `nearby`: how far to look (kilometres, 1 to 500).
  */
 radiusKm: number | null,
+/**
+ * Map viewport to search within (degrees); replaces `radius_km` on `nearby` and `all`.
+ */
+bounds: Bounds | null,
 /**
  * Only this state, province or region (`all` and `online`).
  */
@@ -2747,11 +2760,12 @@ territory: string | null, sort: ExploreSort, offset: number, limit: number, };
 export type MerchantScope = "online" | "nearby" | "all";
 
 /**
- * One merchant (brand) in a list, with the location nearest the query's point.
+ * One merchant row in a list: a grouped brand (with its nearest location) when browsing, or a
+ * single physical location when searching `nearby` or within map `bounds`.
  */
 export type MerchantSummary = { merchantId: string,
 /**
- * One of the merchant's rows (the nearest location's when it has one): `explore_open` takes it.
+ * One of the merchant's rows (the nearest or returned location's when it has one): `explore_open` takes it.
  */
 rowId: number, name: string, kind: MerchantKind, payment: PaymentMethod,
 /**
@@ -2759,11 +2773,11 @@ rowId: number, name: string, kind: MerchantKind, payment: PaymentMethod,
  */
 discountBps: number,
 /**
- * Physical locations in the database.
+ * Physical locations represented by this row (the brand total when grouped, `1` for a per-location row).
  */
 locations: number,
 /**
- * The nearest location, when the merchant has a shop.
+ * The nearest location when grouped, or the row's own location in per-location mode.
  */
 nearest: ExploreLocation | null, hasLogo: boolean, };
 
@@ -3720,16 +3734,17 @@ export type PlatformRegistrationQuote = {
  */
 fundingCredits: string,
 /**
- * The network fee, about: Platform meters it.
+ * The network fee's estimate (dpp's minimum).
  */
 feeCredits: string,
 /**
- * What stays on the first address for that fee.
+ * The most the fee can take, shown as "up to": a bound on the fee
+ * Platform meters for this create.
  */
 feeReserveCredits: string,
 /**
- * The planned debit (the funding and the reserve), which sizes the
- * grant; not shown, and not a bound: Platform meters the fee.
+ * The funding and `feeReserveCredits`: the grant's cap, shown as
+ * "Total, up to".
  */
 debitCredits: string, };
 
@@ -3768,9 +3783,8 @@ winnerKnown?: boolean, };
  */
 export type PlatformSendQuote = {
 /**
- * The planned debit, the grant's cap: the amount and, unless the
- * amount pays the fee, `feeSourceCredits`. Not a ceiling Platform
- * enforces.
+ * The grant's cap: the amount and, unless the amount pays the fee,
+ * `feeSourceCredits`, shown as "Total, up to".
  */
 credits: string,
 /**
@@ -3783,9 +3797,9 @@ amountCredits: string,
  */
 feeCredits: string,
 /**
- * What `feeSource` keeps after the send, as the quote read it: the
- * fee Platform meters may take all of it, and a later deposit to that
- * address too; `null` for Max, where it comes out of the amount.
+ * The most the fee can take: a bound on the fee Platform meters for
+ * this transfer, taken from `feeSource`; `null` for Max, where it comes
+ * out of the amount.
  */
 feeSourceCredits: string | null,
 /**
@@ -4361,12 +4375,21 @@ totalDuffs: number,
  */
 remainingCredits: string,
 /**
+ * What the registration's Platform writes take: the names and the
+ * profile (and, funded from the Dash wallet or an invitation, the
+ * identity create and the inviter's contact request). A Platform- or
+ * Shielded-funded identity pays them out of its funding.
+ */
+writesCredits: string,
+/**
  * What the funding can spend now (the set the start checks the total
  * against); 0 for funding that is not the Core balance.
  */
 availableDuffs: number,
 /**
- * The grant to ask for.
+ * The grant to ask for: from the Platform or Shielded balance, the
+ * funding alone (`platform.debitCredits`, the denomination), which
+ * pays the names and the profile too.
  */
 grant: GrantRequest,
 /**
@@ -5497,7 +5520,7 @@ expiresAtSecs: number,
 /**
  * UNIX milliseconds: Platform's block time when read.
  */
-blockTimeMs: number, kind: string, summary: string, warnings: Array<SignWarning>, fields: Array<SignField>, items: Array<SignItem>, rawFieldsJson: string, descriptionComplete: boolean, userFeeIncrease: number, grant: GrantPurposeSpec, };
+blockTimeMs: number, kind: string, summary: string, summaryAmount: string | null, warnings: Array<SignWarning>, fields: Array<SignField>, items: Array<SignItem>, rawFieldsJson: string, descriptionComplete: boolean, userFeeIncrease: number, grant: GrantPurposeSpec, };
 
 /**
  * High-visibility warning flags rendered on the `dashpay://sign` sheet.
@@ -5830,11 +5853,12 @@ export type TopUpFromPlatformQuote = {
  */
 credits: string,
 /**
- * The fee estimate, taken from the first input.
+ * The fee estimate (dpp's minimum), taken from the first input.
  */
 feeCredits: string,
 /**
- * `credits` and what the first input keeps for the fee.
+ * `credits` and the most the fee can take (a bound on the fee
+ * Platform meters): the grant's cap, shown as "Total, up to".
  */
 debitCredits: string,
 /**

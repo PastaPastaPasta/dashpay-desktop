@@ -714,16 +714,7 @@ fn read_timestamp(bytes: &[u8], what: &str) -> Result<u64, Refusal> {
 /// C0 and C1 controls, DEL, and the bidirectional marks, embeddings,
 /// overrides and isolates.
 fn is_forbidden_in_label(c: char) -> bool {
-    matches!(
-        u32::from(c),
-        0x00..=0x1F
-            | 0x7F..=0x9F
-            | 0x061C
-            | 0x200E
-            | 0x200F
-            | 0x202A..=0x202E
-            | 0x2066..=0x2069
-    )
+    crate::text::is_control_or_bidi(c)
 }
 
 /// Parses an App Connect v2 URI on either carrier, surrounding whitespace

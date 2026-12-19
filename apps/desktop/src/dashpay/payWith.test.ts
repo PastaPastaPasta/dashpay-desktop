@@ -174,18 +174,20 @@ describe("the fixture's Shielded quote", () => {
     expect(shieldedReadiness(world({ balance: "1000", notes: undefined })).change).toBeNull();
   });
 
-  it("asks nothing in duffs and a grant for the denomination and the name", () => {
+  it("asks nothing in duffs and a grant for the denomination, which pays the name too", () => {
     const quote = shieldedQuote("alice-77", world());
-    const maxCredits = String(costs("alice-77").credits + SHIELDED_DENOMINATION);
+    const maxCredits = String(SHIELDED_DENOMINATION);
     expect(quote).toMatchObject({ totalDuffs: 0, availableDuffs: 0, grant: { maxDuffs: 0, maxCredits } });
-    expect(shieldedQuote("alice-77", undefined).grant.maxCredits).toBe(String(costs("alice-77").credits));
+    expect(quote.writesCredits).toBe(String(costs("alice-77").credits));
+    expect(shieldedQuote("alice-77", undefined).grant.maxCredits).toBe("0");
   });
 
-  it("asks a grant for the temporary name too, as the start does", () => {
+  it("counts the temporary name in what the identity writes, as the start does", () => {
     const quote = shieldedQuote("alice", world({ balance: String(SHIELDED_DENOMINATION), notes: undefined }), "alice2");
     expect(quote.readiness?.denomination).toBe("25000000000");
     expect(quote.readiness?.checks.find((c) => c.check === "balance")?.ready).toBe(false);
-    expect(BigInt(quote.grant.maxCredits)).toBeGreaterThan(25_000_000_000n);
+    expect(quote.grant.maxCredits).toBe("25000000000");
+    expect(BigInt(quote.writesCredits)).toBeGreaterThan(costs("alice").credits);
   });
 });
 

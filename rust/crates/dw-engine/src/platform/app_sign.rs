@@ -91,6 +91,9 @@ pub struct SignSheet {
     pub kind: String,
     /// Plain-language summary of what the transition does.
     pub summary: String,
+    /// Engine-formatted DASH amount within `summary`, if any, so the PIN step
+    /// never highlights contract-supplied text as an amount.
+    pub summary_amount: Option<String>,
     /// High-visibility warnings (MASTER key, fee increase, funds, partial description).
     pub warnings: Vec<SignWarning>,
     /// Structured labeled fields.
@@ -598,6 +601,7 @@ pub(crate) async fn sheet_with_net(
         block_time_ms,
         kind: desc.kind,
         summary: desc.summary,
+        summary_amount: desc.summary_amount,
         warnings: desc.warnings,
         fields: desc.fields,
         items: desc.items,
