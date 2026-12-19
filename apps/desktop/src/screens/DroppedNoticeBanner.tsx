@@ -38,7 +38,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
   const one = txids.length === 1 ? { txid: txids[0], amount: rows.reduce((sum, n) => sum + n.amount, 0) } : null;
   const notice = rows.length === 0 ? null : { key: txids.join(","), txids, one };
   const amount = (duffs: number) => <AmountText text={discreet ? display.masked() : (display.phone ? display.brief(duffs, false) : display.exact(duffs, false))} unitName={display.name} glyph={false} />;
-  const dismiss = async () => {
+  const dismiss = async (from: Element) => {
     if (!notice) return;
     setBusy(true);
     setProblem(null);
@@ -47,7 +47,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
     try {
       await b.dismissDroppedNotices(walletId, notice.txids);
       await client.invalidateQueries({ queryKey: keys.droppedNotices(walletId) });
-      if (compact) focusHomeOnceGone("dropped-notice");
+      if (compact) focusHomeOnceGone(from);
     } catch (e) {
       unmarkRemoved(REMOVED_DROPPED, notice.key);
       setProblem(errorMessage(e));
@@ -72,7 +72,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
         titleTestId="dropped-notice-text"
         onOpen={details}
         openTestId="dropped-notice-details"
-        onDismiss={() => void dismiss()}
+        onDismiss={(e) => void dismiss(e.currentTarget)}
         dismissTestId="dropped-notice-dismiss"
         dismissLabel={tr("activity.invalidSource.dismiss")}
         dismissDisabled={busy}
@@ -107,7 +107,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
         >
           {tr("activity.invalidSource.details")}
         </DashButton>
-        <button type="button" className="notice-dismiss" data-testid="dropped-notice-dismiss" aria-label={tr("activity.invalidSource.dismiss")} disabled={busy} onClick={() => void dismiss()}>
+        <button type="button" className="notice-dismiss" data-testid="dropped-notice-dismiss" aria-label={tr("activity.invalidSource.dismiss")} disabled={busy} onClick={(e) => void dismiss(e.currentTarget)}>
           <VectorIcon name="close" size={16} />
         </button>
       </div>

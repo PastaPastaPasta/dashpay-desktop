@@ -63,7 +63,7 @@ import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { PendingTransfersPart, TransferAttention, usePendingAmounts } from "./UnfinishedTransfersCard";
 import { RouteFinishPart, RouteSheet, useRouteHistory } from "./RoutePending";
 import { LeavingNotices, NoticeRow, offerWaits } from "./HomeNotice";
-import { markRemoved, unmarkRemoved, type LeavingProps } from "../components/leavingRows";
+import { markRemoved, type LeavingProps } from "../components/leavingRows";
 import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
@@ -1026,19 +1026,20 @@ function HomeInvitationCard() {
   const [dismissBusy, setDismissBusy] = useState(false);
   const [dismissProblem, setDismissProblem] = useState<string | null>(null);
   const compact = useCompact();
-  const dismiss = async (link: Invitation) => {
+  const dismiss = async (link: Invitation, from: Element) => {
     if (dismissBusy) return;
     setDismissBusy(true);
     setDismissProblem(null);
-    // A phone's notice collapses once it goes (LeavingNotices), and focus is given a place on Home.
-    if (compact) markRemoved(REMOVED_INVITATION, link.id);
     try {
       await b.dismissStashedLink(link.id);
-      if (compact) focusHomeOnceGone("home-invitation-card");
+      // A phone's notice collapses as the re-read drops it (LeavingNotices), and focus is given a place on Home.
+      if (compact) {
+        markRemoved(REMOVED_INVITATION, link.id);
+        focusHomeOnceGone(from);
+      }
       void client.invalidateQueries({ queryKey: SAVED_LINKS_KEY });
       void client.invalidateQueries({ queryKey: dashpayKeys.invitation(link.id) });
     } catch (e) {
-      unmarkRemoved(REMOVED_INVITATION, link.id);
       setDismissProblem(errorMessage(e));
     } finally {
       setDismissBusy(false);
@@ -1058,7 +1059,7 @@ function HomeInvitationCard() {
         title={tr("home.invitation.title")}
         onOpen={() => claim(link)}
         openTestId="home-invitation-claim"
-        onDismiss={() => void dismiss(link)}
+        onDismiss={(e) => void dismiss(link, e.currentTarget)}
         dismissTestId="home-invitation-dismiss"
         dismissLabel={tr("home.invitation.dismiss")}
         dismissDisabled={dismissBusy}
@@ -1081,7 +1082,7 @@ function HomeInvitationCard() {
       {dismissProblem && <p className="form-problem" role="alert" data-testid="home-invitation-error">{dismissProblem}</p>}
       <div className="card-actions">
         <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={() => claim(invitation)}>{tr("home.invitation.claim")}</DashButton>
-        <DashButton variant="tintedGray" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss(invitation)}>{tr("home.invitation.dismiss")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={(e) => void dismiss(invitation, e.currentTarget)}>{tr("home.invitation.dismiss")}</DashButton>
       </div>
     </section>
   );

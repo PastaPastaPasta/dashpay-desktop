@@ -40,11 +40,11 @@ export function ExportStagingBanner() {
             </p>
           </div>
           <div className="protocol-advisory-actions">
-            <DashButton variant="tintedGray" size="small" data-testid="export-staging-dismiss" onClick={() => {
+            <DashButton variant="tintedGray" size="small" data-testid="export-staging-dismiss" onClick={(e) => {
                 markRemoved(REMOVED_STAGING, path);
                 dismissExportStaging(path);
                 // A phone gives focus a place on Home; a window's is as it was.
-                if (compact) focusHomeOnceGone("export-staging-banner");
+                if (compact) focusHomeOnceGone(e.currentTarget);
               }}>
               {tr("home.exportStaging.dismiss")}
             </DashButton>

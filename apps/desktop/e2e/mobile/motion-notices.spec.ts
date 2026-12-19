@@ -478,6 +478,19 @@ test("two stuck exports, the first dismissed: it collapses in its place, the oth
   await expect(page.getByTestId("export-staging-path")).toHaveText("/home/user/.local/share/dashpay/export-2.tmp");
 });
 
+test("two stuck exports, the second dismissed: focus is given Home's place, the first notice's Dismiss, not held for the one still standing", async ({ page }) => {
+  await noOffer(page);
+  await home(page, "funded");
+  await staging(page, STUCK);
+  await staging(page, "/home/user/.local/share/dashpay/export-2.tmp");
+  await expect(page.getByTestId("export-staging-banner")).toHaveCount(2);
+  await settle(page);
+  await page.getByTestId("export-staging-dismiss").nth(1).tap();
+  await expect(page.getByTestId("export-staging-banner")).toHaveCount(1);
+  await expect(page.getByTestId("export-staging-path")).toHaveText(STUCK);
+  await expect.poll(() => focusedId(page)).toBe("export-staging-dismiss");
+});
+
 // ——— The join offer ———
 
 const OFFER_ROW: Surface = {
@@ -565,6 +578,7 @@ for (const { n, command } of ASKS) {
     await expect(n.row(page)).toBeVisible();
     await page.waitForTimeout(400);
     expect(await lefts(page)).toEqual([]);
+    expect(await focusedId(page), "a failed dismissal gives focus no place").not.toBe("page-home");
     await page.evaluate((c) => window.__dwFixture!.fail(c as never, null), command);
     if (n.id === "dropped-notice") {
       // Gone by the data now (another device, a refresh): unmarked, it goes at once.
@@ -617,6 +631,25 @@ for (const { n, command } of ASKS) {
     expect(await pageHolds(page, n.text)).toBe(false);
   });
 }
+
+test("the dropped payment's ×, its notice read away before the engine answers: it collapses, and focus is given Home's place", async ({ page }) => {
+  await noOffer(page);
+  await DROPPED.open(page);
+  await page.evaluate(() => void ((window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold("dismiss_dropped_notices")));
+  await watchLeaving(page);
+  await DROPPED.remove(page);
+  // The engine has dismissed it and its history change comes before its answer: the re-read drops the notice.
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.droppedSeen = w.rows.map((r) => r.txid);
+    f.emit({ kind: "historyChanged", network: f.world.launch.network.dirName, walletId: w.summary.walletId, txids: [] });
+  });
+  await expect.poll(async () => (await lefts(page)).length).toBe(1);
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+  await expect(page.locator(TRAY)).toBeEmpty();
+  await expect.poll(() => focusedId(page)).toBe("page-home");
+});
 
 test("a lock mid-collapse drops the notice at once: nothing of its text is left on the page", async ({ page }) => {
   await noOffer(page);

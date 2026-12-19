@@ -93,10 +93,10 @@ export function HistoryGapNotice() {
               </>
             ),
           }}
-          onDismiss={() => {
+          onDismiss={(e) => {
             markRemoved(REMOVED_GAP, g.walletIds.join(","));
             model.notNow(g.walletIds);
-            focusHomeOnceGone("history-gap-notice");
+            focusHomeOnceGone(e.currentTarget);
           }}
           dismissTestId="history-gap-not-now"
           dismissLabel={HistoryGapText.notNow}

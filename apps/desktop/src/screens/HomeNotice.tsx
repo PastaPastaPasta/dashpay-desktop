@@ -3,7 +3,7 @@
 // button for an action that may sign or send, and × when it can be put away. What a notice has to say
 // beyond its title is in the sheet it opens.
 
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useUi } from "../app/ui";
 import { AmountText, DashButton, drawsGlyph } from "../components/basics";
@@ -93,7 +93,7 @@ export type NoticeRowProps = {
   /** An action that may sign or send at once: its own button, and the row itself opens nothing. While it
    * is off, why is said on the row's second line, in the caption's place. */
   action?: { label: string; testId: string; run: () => void; disabled?: boolean; why?: string | null };
-  onDismiss?: () => void;
+  onDismiss?: (event: MouseEvent<HTMLButtonElement>) => void;
   dismissTestId?: string;
   dismissLabel?: string;
   dismissDisabled?: boolean;

@@ -31,11 +31,11 @@ export function UpgradeNoticeBanner() {
         </p>
       </div>
       <div className="protocol-advisory-actions">
-        <DashButton variant="tintedGray" size="small" data-testid="upgrade-notice-dismiss" onClick={() => {
+        <DashButton variant="tintedGray" size="small" data-testid="upgrade-notice-dismiss" onClick={(e) => {
             markRemoved(REMOVED_UPGRADE, notice.key);
             dismiss();
             // A phone gives focus a place on Home; a window's is as it was.
-            if (compact) focusHomeOnceGone("upgrade-notice");
+            if (compact) focusHomeOnceGone(e.currentTarget);
           }}>
           {tr("storeUpgrade.notice.dismiss")}
         </DashButton>

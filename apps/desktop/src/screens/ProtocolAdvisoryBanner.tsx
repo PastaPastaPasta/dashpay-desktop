@@ -48,10 +48,11 @@ export function focusHomeAfterDismiss(doc: Document = document) {
   page.focus({ preventScroll: true });
 }
 
-/** After the user put away the notice `testId`: once it has gone or started to leave (its removal may first wait
- * on the engine, or the re-read it brings), focus lost with it is given Home's place for it. */
-export function focusHomeOnceGone(testId: string) {
-  const notice = document.querySelector(`[data-testid="home-notices"] > [data-testid="${testId}"]`);
+/** After the user put away the notice holding `from` (taken at the press: a notice that starts to leave loses its
+ * test ids, and two may share them): once it has gone or started to leave (its removal may first wait on the
+ * engine, or the re-read it brings), focus lost with it is given Home's place for it. */
+export function focusHomeOnceGone(from: Element) {
+  const notice = from.closest('[data-testid="home-notices"] > *');
   if (!notice) return;
   let frames = 0;
   const check = () => {
@@ -118,10 +119,10 @@ export function ProtocolAdvisoryBanner({ network }: { network: NetworkInfo }) {
           variant="tintedGray"
           size="small"
           data-testid="protocol-advisory-dismiss"
-          onClick={() => {
+          onClick={(e) => {
             markRemoved(REMOVED_ADVISORY, dir);
             dismissProtocolAdvisory(dir);
-            focusHomeOnceGone("protocol-advisory-banner");
+            focusHomeOnceGone(e.currentTarget);
           }}
         >
           {tr("home.advisory.dismiss")}
