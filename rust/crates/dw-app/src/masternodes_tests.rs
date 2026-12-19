@@ -625,7 +625,10 @@ fn an_attached_key_is_in_no_read_and_no_event() {
             "governance_voting_masternodes",
             json!({ "walletId": wallet, "proposal": hash("aa") }),
         ),
-        demo.call("governance_contested_names", json!({ "walletId": wallet })),
+        demo.call(
+            "governance_contested_names",
+            json!({ "walletId": wallet, "cursor": null }),
+        ),
     ];
     let events = events.lock().unwrap().join("\n");
     for read in reads {
