@@ -1049,6 +1049,16 @@
   padding-inline: 0;
 }
 
+/* Decimal places for a unit with no choice of places opens nothing: no chevron, its column kept so
+   nothing moves when it enables again, and its value dimmed with its name (as Coins does, B-36). */
+[data-layout="compact"] .page-settings [data-testid="settings-decimals-row"]:disabled > .ph-item-chevron {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .page-settings [data-testid="settings-decimals-row"]:disabled > .choice-row-value {
+  color: var(--dw-role-text-tertiary);
+}
+
 /* The network picker's own name repeats its group's: a phone shows the control alone. */
 [data-layout="compact"] .page-settings .network-picker .settings-row-title {
   display: none;
