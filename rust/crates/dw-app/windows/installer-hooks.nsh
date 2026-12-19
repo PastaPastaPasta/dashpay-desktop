@@ -258,6 +258,17 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Tauri's deep-link bundle registration predates the option separator. Rewrite
+; the handlers after installation so new installs and upgrades both use the
+; same argument boundary as the app's launch parser.
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr HKCU "Software\Classes\dash\shell\open\command" "" '"$INSTDIR\${DW_MAIN_EXE}" -- "%1"'
+  WriteRegStr HKCU "Software\Classes\pay\shell\open\command" "" '"$INSTDIR\${DW_MAIN_EXE}" -- "%1"'
+  WriteRegStr HKCU "Software\Classes\dashwallet\shell\open\command" "" '"$INSTDIR\${DW_MAIN_EXE}" -- "%1"'
+  WriteRegStr HKCU "Software\Classes\dashpay\shell\open\command" "" '"$INSTDIR\${DW_MAIN_EXE}" -- "%1"'
+  WriteRegStr HKCU "Software\Classes\dash-key\shell\open\command" "" '"$INSTDIR\${DW_MAIN_EXE}" -- "%1"'
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro DW_QUIT_BEFORE_TAURI_CHECK "un."
 !macroend

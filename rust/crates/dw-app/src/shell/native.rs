@@ -362,7 +362,7 @@ const FLAG_ARGS: &[&str] = &[
 /// own. From a link on, every piece is that link, joined again with `|`
 /// (`pay:…?label=a|dash:…` stays one payment link). A forwarded Windows
 /// launch thus carries at most one link, which is what the registered
-/// `"%1"` handler passes; arguments after a link are not supported there.
+/// `-- "%1"` handler passes; arguments after a link are not supported there.
 pub fn rejoin_split_args(args: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(args.len());
     let mut i = 0;
@@ -382,6 +382,11 @@ pub fn rejoin_split_args(args: Vec<String>) -> Vec<String> {
     };
     while i < args.len() {
         let arg = &args[i];
+        if arg == "--" {
+            out.push(arg.clone());
+            i += 1;
+            continue;
+        }
         if super::links::link_scheme(arg).is_some() {
             out.push(args[i..].join("|"));
             break;
@@ -554,6 +559,8 @@ mod tests {
         // No link: nothing changes.
         let flags = vec![exe.clone(), "--datadir".into(), "C:\\w".into()];
         assert_eq!(rejoin_split_args(flags.clone()), flags);
+        let separated = vec![exe.clone(), "--".into(), "dashwallet://scanqr".into()];
+        assert_eq!(rejoin_split_args(separated.clone()), separated);
     }
 
     #[test]
@@ -663,7 +670,7 @@ mod tests {
     }
 
     /// CI's Windows deep-link leg (`ci/github/deep-links.sh`), as the
-    /// running app receives it. The OS starts `"dashpay-desktop.exe" "%1"` with
+    /// running app receives it. The OS starts `"dashpay-desktop.exe" -- "%1"` with
     /// the link after the Windows shell gave it a `/`; that launch's plugin
     /// sends `{cwd}|{argv joined with |}` (tauri-plugin-single-instance
     /// 2.5.3, windows.rs), and the running app's plugin splits it at every
