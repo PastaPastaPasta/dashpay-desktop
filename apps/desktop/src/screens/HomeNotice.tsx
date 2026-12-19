@@ -3,11 +3,12 @@
 // button for an action that may sign or send, and × when it can be put away. What a notice has to say
 // beyond its title is in the sheet it opens.
 
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useUi } from "../app/ui";
 import { AmountText, DashButton, drawsGlyph } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "../components/icons/vector";
+import { Leaving, useLeavingRows, type LeavingProps } from "../components/leavingRows";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
@@ -92,7 +93,7 @@ export type NoticeRowProps = {
   /** An action that may sign or send at once: its own button, and the row itself opens nothing. While it
    * is off, why is said on the row's second line, in the caption's place. */
   action?: { label: string; testId: string; run: () => void; disabled?: boolean; why?: string | null };
-  onDismiss?: () => void;
+  onDismiss?: (event: MouseEvent<HTMLButtonElement>) => void;
   dismissTestId?: string;
   dismissLabel?: string;
   dismissDisabled?: boolean;
@@ -103,9 +104,11 @@ export type NoticeRowProps = {
   problemTestId?: string;
   /** One of Home's transfer lines (TransferAttention's), as a window's card holds them: `data-transfer-attention`. */
   transferAttention?: boolean;
+  /** Its root's part in a collapse (`LeavingNotices`). */
+  leave?: LeavingProps;
 };
 
-export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, details, action, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId, transferAttention }: NoticeRowProps) {
+export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, details, action, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId, transferAttention, leave }: NoticeRowProps) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const titleId = useId();
@@ -155,7 +158,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
     </>
   );
   return (
-    <section className="home-join-row home-notice card-l1" data-testid={testId} data-transfer-attention={transferAttention || undefined}>
+    <section className="home-join-row home-notice card-l1" data-testid={testId} data-transfer-attention={transferAttention || undefined} {...leave}>
       {/* Announced once, the title only: a button's contents are not announced as a region. */}
       <span className="sr-only" role="status">
         {title}
@@ -194,4 +197,26 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
       )}
     </section>
   );
+}
+
+/** Notices the user can put away: one whose removal was marked (`markRemoved(list, key)`) collapses where it
+ * was once it goes, on a phone (components/leavingRows.tsx); one gone any other way goes at once. `children`
+ * draws a notice from its row, giving its root the collapse's props. */
+export function LeavingNotices<T>({ list, rows, keyOf, when, children }: { list: string; rows: readonly T[]; keyOf: (row: T) => string; when?: (row: T) => boolean; children: (row: T, leave: LeavingProps) => ReactNode }) {
+  const leaving = useLeavingRows(list, rows, keyOf, { when });
+  return leaving.shown.map(({ row, key, leaving: going }) => (
+    <Leaving key={key} leaving={going} onGone={() => leaving.done(key)}>
+      {(leave) => children(row, leave)}
+    </Leaving>
+  ));
+}
+
+/** Whether this notice going would bring back Home's join offer, which hides while any notice stands
+ * (compact-design.css): it is the last notice standing and the offer is drawn, on a screen tall enough to show
+ * it. Then the offer takes its place at once, rather than coming in under the notice's collapse. */
+export function offerWaits(): boolean {
+  const tray = document.querySelector('[data-testid="home-notices"]');
+  if (!tray || window.matchMedia("(max-height: 720px)").matches) return false;
+  const standing = [...tray.children].filter((notice) => !notice.hasAttribute("data-collapsing"));
+  return standing.length <= 1 && document.querySelector(".page-overview .home-join-row:not(.phrase-backup, .home-notice, [data-collapsing])") !== null;
 }

@@ -2380,8 +2380,9 @@
   }
 }
 
-/* One notice at a time above History: something that needs the user puts the join offer away. */
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row:not(.phrase-backup, .home-notice) {
+/* One notice at a time above History: something that needs the user puts the join offer away (a notice
+   that is leaving no longer does). */
+[data-layout="compact"] .page-overview:has(.home-notices > :not([data-collapsing])) .home-join-row:not(.phrase-backup, .home-notice) {
   display: none;
 }
 
