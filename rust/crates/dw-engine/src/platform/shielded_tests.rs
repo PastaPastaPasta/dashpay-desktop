@@ -577,6 +577,8 @@ pub(crate) struct FakeShielded {
     all_notes: Mutex<Option<Vec<ShieldedNote>>>,
     /// The wallet's Core legs of moves to and from the pool.
     pub(super) legs: CoreLegs,
+    /// The wallet's shield locks that may have paid someone else.
+    pub(super) paying: Vec<CoreLeg>,
     /// `all_notes` cannot be read.
     notes_unreadable: AtomicBool,
     /// How many times `all_notes` was read.
@@ -846,6 +848,7 @@ impl Default for FakeShielded {
             holds: Mutex::default(),
             all_notes: Mutex::default(),
             legs: CoreLegs::default(),
+            paying: Vec::new(),
             notes_unreadable: AtomicBool::new(false),
             notes_reads: AtomicU32::new(0),
             after_failure: Mutex::default(),
@@ -1719,6 +1722,10 @@ impl ShieldedLib for FakeShielded {
 
     async fn core_legs(&self) -> CoreLegs {
         self.legs.clone()
+    }
+
+    async fn paying_locks(&self) -> Vec<CoreLeg> {
+        self.paying.clone()
     }
 
     async fn all_notes(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
@@ -8424,6 +8431,9 @@ mod drain_lib_tests;
 
 #[path = "core_max_tests.rs"]
 mod core_max_tests;
+
+#[path = "shielded_paid_from_core_tests.rs"]
+mod paid_from_core_tests;
 
 #[path = "core_max_lib_tests.rs"]
 mod core_max_lib_tests;

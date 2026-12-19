@@ -20,6 +20,7 @@ export const SIGN_SHEETS: Record<"charterElected" | "charterProposal", EngineSig
     "appOwner": "6dV6s3a6Qyr6n3fn1wWmjzc3FanqhnBV2V57469MiPog",
     "kind": "batch",
     "summary": "#1: Create electedCharter document with a 0.5 DASH (50000000000 credits) contest deposit",
+    "summaryAmount": "0.5 DASH",
     "warnings": [
       "movesFunds",
       "partialDescription"
@@ -100,6 +101,7 @@ export const SIGN_SHEETS: Record<"charterElected" | "charterProposal", EngineSig
     "appOwner": "6dV6s3a6Qyr6n3fn1wWmjzc3FanqhnBV2V57469MiPog",
     "kind": "batch",
     "summary": "#1: Create submittedCharter document",
+    "summaryAmount": null,
     "warnings": [
       "partialDescription"
     ],

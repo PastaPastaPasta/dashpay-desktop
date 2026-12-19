@@ -26,5 +26,6 @@ pub mod qr;
 mod qurl;
 pub mod redact;
 pub mod sign;
+pub mod text;
 
 pub use dashcore::Network;

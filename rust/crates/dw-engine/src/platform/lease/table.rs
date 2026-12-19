@@ -1179,6 +1179,19 @@ impl Lease {
         Ok(charge)
     }
 
+    /// Gives back up to `amount` of `purpose`'s charges of the current
+    /// generation ([`Budget::release`]): a registration paid from the
+    /// Platform addresses or the Shielded balance draws its names and
+    /// profile on its create's charge once the identity exists (#2276).
+    pub(crate) fn release(&self, purpose: BudgetPurpose, amount: u64) {
+        self.table.with_j(|i, fx| {
+            if let Some(b) = (i.leases.get_mut(&self.id)).and_then(|e| e.budget_mut(purpose)) {
+                b.release(amount);
+                fx.changed(self.id);
+            }
+        });
+    }
+
     pub(crate) fn refund(&self, purpose: BudgetPurpose, charge: Charge) {
         self.table.with_j(|i, fx| {
             if let Some(e) = i.leases.get_mut(&self.id) {

@@ -332,6 +332,7 @@ fn limits() -> Limits {
         fee_per_input: 1,
         band: 1,
         metered: (0, 0),
+        bound: (0, 0),
     }
 }
 
@@ -2667,7 +2668,7 @@ fn a_send_is_refused_only_when_the_amount_and_band_do_not_fit() {
     assert_eq!(p.inputs, balances(&[(1, amount)]));
     assert_eq!(
         (p.fee, p.reserve, p.may_lose()),
-        (l.fee(1), l.keep(1), amount + l.keep(1))
+        (l.fee(1), l.fee_bound(1), amount + l.fee_bound(1))
     );
     let short = balances(&[(1, amount + l.keep(1) - 1)]);
     assert_eq!(
@@ -2743,18 +2744,19 @@ fn a_send_pays_the_recipient_and_shows_as_a_send() {
     let one = WithdrawAmount::Credits { credits: DASH };
     let quote = w.send_quote(one, &to).unwrap();
     let l = Limits::transfer_at(PlatformVersion::latest());
-    // The fee may take all its source keeps: the 2 DASH left on `a`.
+    // The grant covers the transfer's fee bound, not the 2 DASH left on
+    // `a` (#2276).
     assert_eq!(
         (
             quote.amount_credits,
             quote.fee_credits,
             quote.fee_source_credits
         ),
-        (DASH, l.fee(1), Some(2 * DASH))
+        (DASH, l.fee(1), Some(l.fee_bound(1)))
     );
     assert_eq!(
         (quote.credits, quote.to.as_str(), quote.retry_of.as_deref()),
-        (3 * DASH, to.as_str(), None)
+        (DASH + l.fee_bound(1), to.as_str(), None)
     );
     assert!(!quote.fee_from_amount);
     assert_eq!(quote.grant.max_credits, quote.credits);
@@ -3221,25 +3223,27 @@ fn the_quote_refuses_beside_a_hold() {
     assert!(w.send_quote(one, &to).unwrap().retry_of.is_some());
 }
 
-/// `DeductFromInput` takes the metered fee from all the fee source
-/// keeps (the pin caps nothing lower). The plan picks the source that
-/// keeps the least, and that remainder is the bound the quote states and
-/// the grant covers; a fee above three times the estimate is taken within
-/// it.
+/// `DeductFromInput` takes the metered fee from what the fee source keeps.
+/// The plan still picks the source that keeps the least, but the grant
+/// covers the transfer's fee bound for its inputs (#2276), not that
+/// remainder; a fee above three times the estimate is taken within it.
 #[test]
-fn the_fee_bound_is_what_the_fee_source_keeps() {
+fn the_grant_covers_the_transfer_fee_bound() {
     let l = Limits::transfer_at(PlatformVersion::latest());
+    assert!(l.fee_bound(1) > l.keep(1), "the bound is above the band");
+    assert!(l.fee_bound(2) > l.fee_bound(1));
     let small = DASH * 3 / 10;
     let b = balances(&[(1, 10 * DASH), (2, small)]);
     let quarter = WithdrawAmount::Credits { credits: DASH / 4 };
     let p = transfer_plan(&b, quarter, &l).unwrap();
     assert_eq!((p.fee_source, p.inputs.len()), (address(2), 1));
-    assert_eq!(p.reserve, small - DASH / 4);
+    assert_eq!(p.reserve, l.fee_bound(1));
+    assert_eq!(p.may_lose(), DASH / 4 + l.fee_bound(1));
     // A source too small to carry it alone gives what it can and keeps the
-    // band; the largest gives the rest.
+    // band; the largest gives the rest. The grant covers two inputs' bound.
     let b = balances(&[(1, 10 * DASH), (2, DASH / 10)]);
     let p = transfer_plan(&b, quarter, &l).unwrap();
-    assert_eq!((p.fee_source, p.reserve), (address(2), l.keep(2)));
+    assert_eq!((p.fee_source, p.reserve), (address(2), l.fee_bound(2)));
     assert_eq!(p.credits(), DASH / 4);
 
     let w = World::new();
@@ -3252,7 +3256,8 @@ fn the_fee_bound_is_what_the_fee_source_keeps() {
         .send_quote(WithdrawAmount::Credits { credits: DASH }, &to)
         .unwrap();
     assert!(fee > l.keep(1), "above the band");
-    assert_eq!(quote.fee_source_credits, Some(2 * DASH));
+    assert_eq!(quote.fee_source_credits, Some(l.fee_bound(1)));
+    assert_eq!(quote.credits, DASH + l.fee_bound(1));
     assert_eq!(quote.fee_source, Some(a.to_bech32m_string(w.network())));
     let out = w
         .confirm(&quote.operation, &w.f.grant(quote.credits))
@@ -3275,14 +3280,17 @@ fn the_fee_bound_is_what_the_fee_source_keeps() {
     assert_eq!(w.net.credits(them), DASH + left - fee);
 }
 
-/// What the fee source keeps is a snapshot, not a ceiling. A
-/// deposit to it after the send is signed pays a larger metered fee when
-/// the original lands late, so the gross debit passes the quote's planned
-/// debit, its grant's cap. The outcome reads the inputs' fall, which the
-/// deposit offsets: an "about" figure, never above the gross debit.
+/// A deposit to the fee source after the send is signed pays a larger
+/// metered fee when the original lands late. The grant covers the
+/// transfer's fee bound, not what the fee source kept at the quote, so the
+/// gross debit stays within the quote's total, its grant's cap, while the
+/// metered fee is within the bound (#2276). The outcome reads the inputs'
+/// fall, which the deposit offsets: an "about" figure, never above the
+/// gross debit.
 #[test]
-fn a_deposit_after_signing_can_pay_a_larger_fee() {
-    let estimate = Limits::transfer_at(PlatformVersion::latest()).fee(1);
+fn a_deposit_after_signing_stays_within_the_grant() {
+    let limits = Limits::transfer_at(PlatformVersion::latest());
+    let estimate = limits.fee(1);
     let w = World::new();
     let a = w.address(0);
     let (them, to) = w.theirs(9);
@@ -3291,7 +3299,7 @@ fn a_deposit_after_signing_can_pay_a_larger_fee() {
     let quote = w.send_quote(one, &to).unwrap();
     assert_eq!(
         (quote.fee_source_credits, quote.credits),
-        (Some(3 * estimate), DASH + 3 * estimate)
+        (Some(limits.fee_bound(1)), DASH + limits.fee_bound(1))
     );
     assert_eq!(quote.fee_source, Some(a.to_bech32m_string(w.network())));
     w.net.then(Act::Lost);
@@ -3306,7 +3314,8 @@ fn a_deposit_after_signing_can_pay_a_larger_fee() {
     w.lands(0);
     let gross = before + deposit - w.net.credits(a);
     assert_eq!((gross, w.net.credits(them)), (DASH + 5 * estimate, DASH));
-    assert!(gross > quote.credits, "the planned debit is no ceiling");
+    assert!(5 * estimate <= limits.fee_bound(1));
+    assert!(gross <= quote.credits, "the grant covers the bound");
     let row = w.activity().into_iter().find(|r| r.id == sent.id).unwrap();
     assert_eq!(row.state, PlatformActivityState::Done);
     assert_eq!(
@@ -3332,7 +3341,8 @@ fn a_deposit_elsewhere_after_the_quote_refuses_the_reviewed_send() {
     let one = WithdrawAmount::Credits { credits: DASH };
     let quote = w.send_quote(one, &to).unwrap();
     assert_eq!(quote.fee_source, Some(a.to_bech32m_string(w.network())));
-    assert_eq!(quote.credits, 3 * DASH);
+    let bound = Limits::transfer_at(PlatformVersion::latest()).fee_bound(1);
+    assert_eq!(quote.credits, DASH + bound);
     w.net.fund(b, DASH + 3 * estimate);
     let grant = w.f.grant(quote.credits);
     let e = w.confirm(&quote.operation, &grant).unwrap_err();
@@ -3348,33 +3358,24 @@ fn a_deposit_elsewhere_after_the_quote_refuses_the_reviewed_send() {
 }
 
 /// A deposit to the quoted fee source itself leaves the reviewed plan's fee
-/// as it was (Confirm said a later deposit to it is reachable), so the fee
-/// check passes. The deposit still raises the planned debit by what the
-/// source now keeps: under the quote's own grant that is
-/// `platform.grant_exceeded`, nothing signed; under a grant that covers it,
-/// the send goes.
+/// source as it was, so the fee check passes, and the debit the grant
+/// covers is the amount and the fee bound whatever the source keeps
+/// (#2276): the send goes under the quote's own grant.
 #[test]
 fn a_deposit_to_the_quoted_fee_source_keeps_the_reviewed_fee() {
     let estimate = Limits::transfer_at(PlatformVersion::latest()).fee(1);
     let one = WithdrawAmount::Credits { credits: DASH };
-    let deposited = |grant: &dyn Fn(&World, u64) -> String| {
-        let w = World::new();
-        let a = w.address(0);
-        let (them, to) = w.theirs(9);
-        w.net.fund(a, 3 * DASH);
-        let quote = w.send_quote(one, &to).unwrap();
-        w.net.fund(a, 2 * estimate);
-        let grant = grant(&w, quote.credits);
-        let out = w.confirm(&quote.operation, &grant);
-        (w, them, grant, out)
-    };
-    let (w, them, grant, out) = deposited(&|w, cap| w.f.grant(cap));
-    assert_eq!(out.unwrap_err().code(), "platform.grant_exceeded");
-    assert!(w.f.unused(&grant));
-    assert!(w.net.sent.lock().unwrap().is_empty());
-    assert_eq!(w.net.credits(them), 0);
-    let (w, them, _, out) = deposited(&|w, _| w.f.grant(20 * DASH));
-    out.unwrap();
+    let w = World::new();
+    let a = w.address(0);
+    let (them, to) = w.theirs(9);
+    w.net.fund(a, 3 * DASH);
+    let quote = w.send_quote(one, &to).unwrap();
+    w.net.fund(a, 2 * estimate);
+    let out = w.confirm(&quote.operation, &w.f.grant(quote.credits));
+    assert_eq!(
+        out.unwrap().credits,
+        DASH + w.net.fee.load(Ordering::SeqCst)
+    );
     assert_eq!(w.net.credits(them), DASH);
     assert_eq!(w.net.sent.lock().unwrap().len(), 1);
 }

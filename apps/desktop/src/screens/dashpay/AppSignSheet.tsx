@@ -119,7 +119,7 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
         void flow.approve();
       }}
     >
-      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(sheet.summary)}>
+      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(sheet.summary, "", undefined, sheet.summaryAmount ?? "")}>
         {sheet.summary}
       </p>
       {sheet.warnings.length > 0 && (
