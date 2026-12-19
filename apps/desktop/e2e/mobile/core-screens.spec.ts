@@ -28,6 +28,7 @@ test("Activity: one search line; the filters live in a sheet and show as chips t
   await expect(page.getByTestId("tx-filter-sheet")).toBeVisible();
   await page.getByTestId("tx-filter-type-received").check();
   await page.getByTestId("tx-filter-date-thisYear").check();
+  await page.getByTestId("tx-filter-more").tap();
   const slips = await page.getByTestId("tx-filter-sheet").evaluate((sheet) =>
     [...sheet.querySelectorAll<HTMLElement>(".filter-sheet-legend")].map((legend) => {
       const words = document.createRange();
@@ -60,6 +61,7 @@ test("Activity: the minimum amount filters in the sheet, and Clear all takes eve
   await openPhone(page);
   await openActivity(page);
   await page.getByTestId("tx-filter-open").tap();
+  await page.getByTestId("tx-filter-more").tap();
   await page.getByTestId("tx-filter-min").fill("1");
   await expect(page.getByTestId("tx-filter-min")).toHaveAttribute("inputmode", "decimal");
   await page.getByTestId("tx-filter-type-sent").check();
@@ -162,6 +164,7 @@ test("Activity: every filter choice in the sheet takes a 44 pt press", async ({ 
   await openPhone(page);
   await openActivity(page);
   await page.getByTestId("tx-filter-open").tap();
+  await page.getByTestId("tx-filter-more").tap();
   await settle(page);
   const options = page.getByTestId("tx-filter-sheet").locator(".filter-sheet-option");
   for (let i = 0; i < (await options.count()); i++) expect((await options.nth(i).boundingBox())!.height).toBeGreaterThanOrEqual(44);
