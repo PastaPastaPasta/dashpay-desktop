@@ -246,15 +246,20 @@ for (const [name, extra] of [
       const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
       w.__land = [];
       w.__landRun = true;
-      // Read in the task after each frame: what that frame painted, after its own frame work.
+      // Read in the task after each frame: what that frame painted, after its own frame work. A read
+      // after a task that changed the page since the frame (a read arriving) is a layout no frame drew,
+      // since the next frame's work runs before it is drawn: it is skipped.
+      let changed = false;
+      new MutationObserver(() => (changed = true)).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
       const loop = () =>
-        requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          changed = false;
           setTimeout(() => {
             const el = document.querySelector('[data-testid="settings-privacy"]');
-            w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
+            if (!changed) w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
             if (w.__landRun) loop();
-          }, 0),
-        );
+          }, 0);
+        });
       loop();
     });
     await open.tap();
