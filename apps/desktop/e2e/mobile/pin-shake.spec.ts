@@ -215,7 +215,7 @@ const SURFACES: Surface[] = [
     status: "vote-pin-status",
     open: async (page, extra) => {
       await openPhone(page, "governance", "light", `&unlock=pin-nobio${extra}`);
-      // Slowly, the hub's rows move as the wallet's masternodes arrive: let them land first.
+      // Under a slow engine the hub is given time to load before a row is opened.
       await tab(page, "more");
       await page.getByTestId("page-more").waitFor();
       await page.waitForTimeout(2000);
@@ -268,14 +268,17 @@ test("checked slowly under reduced motion: six while it is checked, none from th
   await page.waitForTimeout(300);
   const frames = await stopFrames(page);
   const say = JSON.stringify(frames.map(({ filled, count, shaking, keysOff, line }) => ({ filled, count, shaking, keysOff, line })));
-  // The pad hears the refusal as its keys come back (the caller's line may say it a frame before).
+  // The refusal is the first frame after the last key without the six; the caller's line may be
+  // painted over the six one frame before it, no more.
   const last = frames.findIndex((f) => f.count !== String(WRONG.length - 1));
-  const refused = frames.findIndex((f, i) => i > last && !f.keysOff);
+  const refused = frames.findIndex((f, i) => i > last && f.filled !== 6);
   expect(last, say).toBeGreaterThan(0);
   expect(refused, say).toBeGreaterThan(last);
-  expect(frames[refused].line, say).toBe("Wrong PIN");
-  for (const f of frames.slice(last, refused)) expect(f.filled, say).toBe(6);
-  for (const f of frames.slice(refused)) expect(f.filled, say).toBe(0);
+  expect(frames.slice(last, refused).filter((f) => f.line !== "").length, say).toBeLessThanOrEqual(1);
+  for (const f of frames.slice(refused)) {
+    expect(f.filled, say).toBe(0);
+    expect(f.line, say).toBe("Wrong PIN");
+  }
   expect(frames.some((f) => f.shaking), say).toBe(false);
 });
 
