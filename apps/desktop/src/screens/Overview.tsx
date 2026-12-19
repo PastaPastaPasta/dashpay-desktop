@@ -744,8 +744,9 @@ function HeroFiat({ fiat, duffs, hidden, settling }: { fiat: Fiat; duffs: number
 function HomeDashPayCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const b = useBackend();
   const { inputs, retry } = useStatusInputs(walletId, network);
-  // A phone says it is looking while the status is still read, so the card that follows takes its
-  // place rather than arriving; one that resolves to nothing leaves its room while Home is shown.
+  // A phone says it is looking while the status is still read, so a card or join row takes its place
+  // rather than arriving; if the first read resolves to nothing, the Looking row clears without
+  // leaving an empty spacer above History.
   const phone = device.info.mobile;
   const kept = useHomeCardHintOnce(phone, network.dirName, walletId);
   const read = homeCard(inputs);
@@ -753,9 +754,10 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
   const statusPending = homeCardPending(inputs);
   const [answered, setAnswered] = useState(false);
   if (!answered && !statusPending) setAnswered(true);
-  const hint = answered || !statusPending ? null : kept;
-  const card = !phone ? read : hint === "none" ? null : (read ?? (unread || hint !== null ? lookingCard() : null));
-  const room = useKeptRoom(phone, card !== null && (hint === null || card.state !== "looking"), card !== null);
+  const firstPending = !answered && statusPending;
+  const hint = firstPending ? kept : null;
+  const card = !phone ? read : hint === "none" ? null : (read ?? (unread || firstPending ? lookingCard() : null));
+  const room = useKeptRoom(phone, card !== null && (!firstPending || card.state !== "looking"), card !== null);
   // DP1-10 D8: "Buy credits" (and the voting card's Top up) opens My Profile with the top-up sheet.
   const onAction = (kind: CardActionKind) => {
     if (identityCardAction(b, walletId, inputs.main, kind, card)) return;

@@ -49,9 +49,43 @@ test("#1703: a request row beside the pane keeps the sender's name and username 
   expect(errors).toEqual([]);
 });
 
+test("the own profile tops the list and opens My profile, where another username is added", async ({ page }) => {
+  const errors = await openContacts(page);
+  const me = page.getByTestId("contacts-me");
+  const main = await page.evaluate(() => {
+    const d = window.__dwFixture!.world.dashpay;
+    const id = d.identities.find((i) => i.identity === (d.status as { main: string }).main)!;
+    return { name: id.profile?.displayName?.trim() || id.mainName!, username: `@${id.mainName}` };
+  });
+  await expect(page.getByTestId("contacts-list").locator(":scope > *").first()).toHaveAttribute("data-testid", "contacts-me");
+  await expect(me.getByRole("heading", { level: 2 })).toHaveText("My profile");
+  await expect(page.getByTestId("contacts-me-name")).toHaveText(main.name);
+  await expect(page.getByTestId("contacts-me-username")).toHaveText(main.username);
+  await expect(page.getByTestId("contacts-me-action")).toHaveText("Manage usernames");
+  // A search lists who matches it: the own card leaves while the field holds text.
+  await search(page).fill("gr");
+  await expect(me).toHaveCount(0);
+  await search(page).fill("");
+  await expect(me).toBeVisible();
+  await page.getByTestId("contacts-me-open").click();
+  await expect(page.getByTestId("page-profile")).toBeVisible();
+  await expect(page.getByTestId("profile-add-username")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("an identity without a username is pointed to choose one on My profile", async ({ page }) => {
+  const errors = await openContacts(page, "dashpay-no-username");
+  await expect(page.getByTestId("contacts-me-action")).toHaveText("Choose a username");
+  await page.getByTestId("contacts-me-open").click();
+  await expect(page.getByTestId("page-profile")).toBeVisible();
+  await expect(page.getByTestId("profile-choose-name")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the rows' names, chips and notes", async ({ page }) => {
   const errors = await openContacts(page);
   await expect(page.getByTestId("page-contacts").locator("h2.contacts-group-title")).toHaveText([
+    "My profile",
     "Contact requests (2)",
     "My contacts",
     "Pending requests",
