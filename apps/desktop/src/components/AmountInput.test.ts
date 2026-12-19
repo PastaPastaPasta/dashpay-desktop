@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMOUNT_FIT_FLOOR, AMOUNT_SCALE_PASSES, fittedPx, fittedSize, keyed, onRoom, overflowOf, scalable, scaleDown, stepDown } from "./AmountInput";
+import { AMOUNT_FIT_FLOOR, AMOUNT_SCALE_PASSES, digitWidths, fittedPx, fittedSize, keyed, onRoom, overflowOf, scalable, scaleDown, stepDown } from "./AmountInput";
 
 describe("the amount keypad", () => {
   it("types digits and one decimal point", () => {
@@ -62,6 +62,16 @@ describe("an amount that runs past its room after the unit", () => {
   it("measures the overflow from the field's text or the sizer's copy, whichever runs further", () => {
     expect(overflowOf({ scrollWidth: 182, clientWidth: 182 }, { scrollWidth: 182, clientWidth: 174 })).toBe(8);
     expect(overflowOf({ scrollWidth: 120, clientWidth: 100 }, { scrollWidth: 100, clientWidth: 100 })).toBe(20);
+  });
+
+  it("ignores input caret overflow while the shrink-wrapped sizer still has room in its track", () => {
+    const [fieldW, sizerW] = digitWidths({ scrollWidth: 171, clientWidth: 169 }, { scrollWidth: 169, clientWidth: 169 }, 226.4);
+    expect(stepDown("s", fieldW, sizerW)).toBeNull();
+    expect(scaleDown(22, fieldW, sizerW)).toBeNull();
+
+    const [clampedField, clampedSizer] = digitWidths({ scrollWidth: 230, clientWidth: 226 }, { scrollWidth: 230, clientWidth: 226 }, 226.4);
+    expect(stepDown("s", clampedField, clampedSizer)).toBe("xs");
+    expect(scaleDown(22, clampedField, clampedSizer)).toBeLessThan(22);
   });
 });
 

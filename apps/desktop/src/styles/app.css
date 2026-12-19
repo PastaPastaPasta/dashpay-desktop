@@ -237,7 +237,7 @@ select.verbatim,
 }
 
 :where(:root:not([data-layout="compact"])) .toolbar {
-  height: 56px;
+  height: var(--shell-toolbar-height);
   padding: 0 var(--dw-space-xl);
   border-bottom: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card);
@@ -582,6 +582,9 @@ select.verbatim,
   --shell-sidebar-width: var(--dw-layout-sidebar-ideal-width);
   --shell-rail-width: 64px;
   --shell-content-left: 0px;
+  --shell-toolbar-height: 56px;
+  /* The window layout's page: what the toolbar and the status bar leave of the window's height. */
+  --shell-page-height: calc(100vh - var(--shell-toolbar-height) - var(--dw-layout-status-bar-height));
 }
 
 :root:has(.sidebar.is-collapsed) {
