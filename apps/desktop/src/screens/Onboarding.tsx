@@ -535,34 +535,44 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
   const file = model.file!;
   const [path, setPath] = useState(file.path);
   const [chooseError, setChooseError] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const confirming = file.step === "confirming";
   const reading = file.step === "inspecting";
+  const busy = browsing || confirming || reading;
   const plan = file.plan;
   const choose = async () => {
+    if (busy) return;
     setChooseError(null);
     const generation = file.generation;
+    setBrowsing(true);
     try {
       const chosen = await chooseFilePath(backend, "walletFile", false, null);
       // The user left this selection while the dialog was open.
       if (chosen === null || generation !== file.generation || model.step !== "restoreFile") return;
       setPath(chosen);
+      file.noteChosen(chosen);
       await file.inspect(chosen);
     } catch (e) {
       setChooseError(fileErrorText(e));
+    } finally {
+      setBrowsing(false);
     }
   };
-  if (file.step === "path" || reading || !plan || !file.info)
+  if (file.step === "path" || confirming || reading || !plan || !file.info)
     return (
       <>
         <Title>{t("onboarding.file.title")}</Title>
         <p className="onboarding-text">{t("onboarding.file.text")}</p>
         <form
           className="onboarding-form form-stack"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            void file.inspect(path);
+            setChooseError(null);
+            const confirmed = await file.inspect(path);
+            if (confirmed !== null) setPath(confirmed);
           }}
         >
-          <DashButton type="button" variant="tintedBlue" size="large" fill data-autofocus data-testid="restore-file-choose" disabled={reading} onClick={() => void choose()}>
+          <DashButton type="button" variant="tintedBlue" size="large" fill data-autofocus data-testid="restore-file-choose" disabled={busy} onClick={() => void choose()}>
             {t("onboarding.file.choose")}
           </DashButton>
           {device.info.capabilities.fileManager && <div className="form-field">
@@ -574,7 +584,7 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
               autoComplete="off"
               spellCheck={false}
               value={path}
-              disabled={reading}
+              disabled={busy}
               aria-describedby={`${id}-path-help`}
               onChange={(e) => setPath(e.target.value)}
             />
@@ -582,13 +592,18 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
               {t("onboarding.file.pathHelp")}
             </p>
           </div>}
+          {confirming && (
+            <p className="form-hint" role="status" data-testid="restore-file-confirming">
+              {t("onboarding.file.confirmInDialog")}
+            </p>
+          )}
           {(file.error || chooseError) && (
             <p className="form-problem" role="alert" data-testid="restore-file-error">
               {chooseError ?? file.error}
             </p>
           )}
-          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="restore-file-inspect" disabled={reading || path.trim() === ""}>
-            {reading ? t("onboarding.file.inspecting") : t("onboarding.file.inspect")}
+          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="restore-file-inspect" disabled={busy || (path.trim() === "" && !file.isChosen(path))}>
+            {confirming ? t("onboarding.file.confirming") : reading ? t("onboarding.file.inspecting") : t("onboarding.file.inspect")}
           </DashButton>
         </form>
       </>

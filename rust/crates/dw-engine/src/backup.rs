@@ -345,9 +345,21 @@ fn base64_value(v: &serde_json::Value) -> Option<Vec<u8>> {
 
 /// The header of a `.dwbackup` file (no decryption).
 pub fn read_header(path: &Path) -> Result<BackupHeader, EngineError> {
+    let meta = std::fs::metadata(path).map_err(|e| BackupFailure::Corrupt(e.to_string()))?;
+    if !meta.is_file() {
+        return Err(BackupFailure::Corrupt("not a regular file".into()).into());
+    }
+    let file = std::fs::File::open(path).map_err(|e| BackupFailure::Corrupt(e.to_string()))?;
+    if !file
+        .metadata()
+        .map_err(|e| BackupFailure::Corrupt(e.to_string()))?
+        .is_file()
+    {
+        return Err(BackupFailure::Corrupt("not a regular file".into()).into());
+    }
     let mut start = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(64 * 1024).read_to_end(&mut start))
+    file.take(64 * 1024)
+        .read_to_end(&mut start)
         .map_err(|e| BackupFailure::Corrupt(e.to_string()))?;
     let (header, _, _) = split_header(&start)?;
     Ok(header)

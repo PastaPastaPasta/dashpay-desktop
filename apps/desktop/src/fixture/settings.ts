@@ -7,7 +7,7 @@
 // backup's crypto (the passphrase that wrapped it is kept in the clear), and the leases of a
 // closed or removed wallet, which the engine revokes.
 
-import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
+import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, FilePurpose, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { defaultAutoLockSecs } from "../settings/autoLock";
 import { noIdentity } from "./dashpay";
@@ -306,6 +306,28 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     ctx.emit({ kind: "walletCreated", network: network(world), walletId });
     return walletId;
   };
+  const unchosenPathError = () => fail("invalid_argument", "path must be chosen through the file dialog");
+  const isChosen = (w: World, path: string, allowed: readonly FilePurpose[]) =>
+    w.tools.files.chosen.some((c) => c.path === path && allowed.includes(c.purpose));
+  const recordListedBackup = (w: World, path: string) => {
+    if (!w.tools.files.listedBackups.includes(path)) w.tools.files.listedBackups.push(path);
+  };
+  const requireChosenOrListedBackup = (w: World, path: string) => {
+    if (!path) throw unchosenPathError();
+    if (isChosen(w, path, ["walletFile", "walletBackup"])) return;
+    if (w.tools.files.listedBackups.includes(path) && w.settings.files[path] && path.startsWith(`${FIXTURE_BACKUP_DIR}/`)) {
+      const name = path.slice(FIXTURE_BACKUP_DIR.length + 1);
+      try {
+        if (backupDestination(name) === path) return;
+      } catch {
+        // Fall through to refusal.
+      }
+    }
+    throw unchosenPathError();
+  };
+  const requireChosenWalletFile = (w: World, path: string) => {
+    if (!path || !isChosen(w, path, ["walletFile"])) throw unchosenPathError();
+  };
   const file = (w: World, path: string, code: AppError["code"]) => {
     const f = w.settings.files[path];
     if (!f) throw fail(code, `${path}: no such file`);
@@ -464,11 +486,13 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (world.settings.files[destPath]) throw fail("backup.destination_unwritable", `${destPath} exists`);
       const createdAt = secs(FIXTURE_NOW);
       world.settings.files[destPath] = backupFile([{ walletId, name: w.summary.name, phrase: world.phrases[walletId] ?? null }], passphrase, createdAt, false);
+      recordListedBackup(world, destPath);
       return { path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false, shared: sharedAnswer(world) };
     },
     restore_backup: ({ path, passphrase }, ctx) => {
       const { world } = ctx;
       if (world.restored) throw restoreOnly();
+      requireChosenOrListedBackup(world, path);
       const f = file(world, path, "io");
       if (f.info.kind !== "dwBackup" || !f.wallets) throw fail("backup.corrupt", "not a backup");
       if (f.info.network?.dirName !== network(world)) throw fail("backup.network_mismatch", "a backup of another network");
@@ -479,8 +503,13 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (known) throw fail("backup.already_exists", "the wallet already exists", { kind: "wallet", walletId: known.walletId });
       return f.wallets.map((b) => register(ctx, b.walletId, b.name, b.phrase));
     },
-    automatic_backups: ({ walletId }, { world }) =>
-      world.settings.backups.filter((b) => b.automatic && (walletId === null || b.walletId === walletId)).toSorted((a, b) => b.createdAt - a.createdAt),
+    automatic_backups: ({ walletId }, { world }) => {
+      const listed = world.settings.backups
+        .filter((b) => b.automatic && (walletId === null || b.walletId === walletId))
+        .toSorted((a, b) => b.createdAt - a.createdAt);
+      for (const b of listed) recordListedBackup(world, b.path);
+      return listed;
+    },
     automatic_backup_failures: (_, { world }) =>
       world.settings.backupFailures.filter((f) => world.wallets.some((w) => w.summary.walletId === f.walletId)),
     backup_directory: () => FIXTURE_BACKUP_DIR,
@@ -511,6 +540,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       return { keep, directory: FIXTURE_BACKUP_DIR };
     },
     read_backup_header: ({ path }, { world }) => {
+      requireChosenOrListedBackup(world, path);
       const f = file(world, path, "io");
       if (f.info.kind !== "dwBackup" || !f.wallets) throw fail("backup.corrupt", "not a backup");
       const header: BackupFileHeader = {
@@ -527,12 +557,14 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
 
     // Dash Core imports and exports (QT-106 to QT-109)
     inspect_wallet_file: ({ path }, { world }) => {
+      requireChosenOrListedBackup(world, path);
       const f = file(world, path, "compat.file_unreadable");
       if (f.refusal) throw fail(f.refusal, "fixture: refused on purpose");
       return f.info;
     },
     import_dump_wallet: ({ path, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
+      requireChosenWalletFile(ctx.world, path);
       const f = file(ctx.world, path, "compat.file_unreadable");
       if (f.info.kind !== "dumpWallet") throw fail("compat.unsupported_format", "not a dumpwallet file");
       if (f.info.network && f.info.network.dirName !== network(ctx.world))
@@ -542,6 +574,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     import_wallet_dat: ({ path, walletPassphrase, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
+      requireChosenWalletFile(ctx.world, path);
       const f = file(ctx.world, path, "compat.file_unreadable");
       if (f.info.kind !== "walletDatSqlite" && f.info.kind !== "walletDatBdb") throw fail("compat.unsupported_format", "not a wallet.dat");
       if (f.refusal) throw fail(f.refusal, "fixture: refused on purpose");

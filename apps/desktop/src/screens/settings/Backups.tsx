@@ -406,31 +406,42 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const [path, setPath] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [name, setName] = useState("");
+  const [browsing, setBrowsing] = useState(false);
   const id = useId();
   const plan = model.plan;
-  const working = model.step === "inspecting" || model.step === "working";
+  const confirming = model.step === "confirming";
+  const working = browsing || confirming || model.step === "inspecting" || model.step === "working";
+  const focusStep = model.step === "confirming" || model.step === "inspecting" ? "path" : model.step;
   const t = useT();
   // The system's open dialog fills the path; a cancel leaves it as it was.
   const browse = async () => {
+    if (working) return;
     setBrowseProblem(null);
     model.clearError();
+    setBrowsing(true);
     try {
       const chosen = await chooseFilePath(backend, "walletFile", false, null);
-      if (chosen) setPath(chosen);
+      if (chosen !== null) {
+        setPath(chosen);
+        model.noteChosen(chosen);
+      }
     } catch (e) {
       setBrowseProblem(fileErrorText(e));
+    } finally {
+      setBrowsing(false);
     }
   };
   const [browseProblem, setBrowseProblem] = useState<string | null>(null);
   return (
-    <Sheet title={t("settings.backups.importFileTitle")} width="medium" testId="settings-import-file-sheet" focusKey={model.step} closable={!working} onClose={onClose}>
-      {(model.step === "path" || model.step === "inspecting") && (
+    <Sheet title={t("settings.backups.importFileTitle")} width="medium" testId="settings-import-file-sheet" focusKey={focusStep} closable={!working} onClose={onClose}>
+      {(model.step === "path" || confirming || model.step === "inspecting") && (
         <form
           className="secret-form"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             setBrowseProblem(null);
-            void model.inspect(path);
+            const confirmed = await model.inspect(path);
+            if (confirmed !== null) setPath(confirmed);
           }}
         >
           {/* A phone picks the file; a computer can also type its path. */}
@@ -441,15 +452,20 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           ) : <div className="form-field">
             <label htmlFor={`${id}-path`}>{t("settings.backups.filePathLabel")}</label>
             <span className="amount-entry">
-              <input id={`${id}-path`} className="mono" data-testid="settings-import-path" data-autofocus autoComplete="off" spellCheck={false} value={path} onChange={(e) => setPath(e.target.value)} />
+              <input id={`${id}-path`} className="mono" data-testid="settings-import-path" data-autofocus autoComplete="off" spellCheck={false} disabled={working} value={path} onChange={(e) => setPath(e.target.value)} />
               <DashButton variant="tintedBlue" size="small" data-testid="settings-import-browse" disabled={working} onClick={() => void browse()}>
                 {t("settings.backups.browse")}
               </DashButton>
             </span>
           </div>}
+          {confirming && (
+            <p className="form-hint" role="status" data-testid="settings-import-confirming">
+              {t("settings.backups.confirmInDialog")}
+            </p>
+          )}
           <Problem text={browseProblem ?? model.error} testId="settings-import-error" />
           <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working}>
-            {t("settings.backups.continue")}
+            {confirming ? t("settings.backups.confirmingFile") : t("settings.backups.continue")}
           </DashButton>
         </form>
       )}
