@@ -552,6 +552,41 @@ test("the join offer's × as a notice arrives mid-collapse: the offer hides at o
   await expect(page.locator(OFFER)).toHaveCount(0);
 });
 
+for (const ms of [0, 60, 150])
+  test(`the join offer's ×, a notice arriving 60 ms later and put away ${ms} ms after it is drawn: the offer is never drawn again; the notice collapses; History moves down only with the arrival`, async ({ page }) => {
+    await OFFER_ROW.open(page);
+    await watchLeaving(page);
+    await watchHome(page);
+    const from = await historyAt(page);
+    await page.evaluate(
+      ({ ms, detail }) => {
+        document.querySelector<HTMLElement>('[data-testid="home-join-dismiss"]')!.click();
+        setTimeout(() => {
+          window.__dwFixture!.emit({ kind: "notice", network: null, code: "exportStagingNotDeleted", detail });
+          const drawn = () => {
+            const notice = document.querySelector<HTMLElement>('[data-testid="export-staging-banner"]');
+            if (!notice || notice.getClientRects().length === 0) return void requestAnimationFrame(drawn);
+            (window as unknown as { __room: number }).__room = notice.getBoundingClientRect().height + 12 + 4;
+            setTimeout(() => notice.querySelector<HTMLElement>('[data-testid="export-staging-dismiss"]')!.click(), ms);
+          };
+          requestAnimationFrame(drawn);
+        }, 60);
+      },
+      { ms, detail: STUCK },
+    );
+    await expect(page.locator(TRAY)).toBeEmpty();
+    const shots = await homeShots(page);
+    // Once hidden, the offer stays so: it is not drawn again, at its height or any other.
+    const hidden = shots.findIndex((s) => s.offer === null);
+    expect(hidden, tops(shots)).toBeGreaterThanOrEqual(0);
+    for (const s of shots.slice(hidden)) expect(s.offer, tops(shots)).toBeNull();
+    neverDown(shots, from, await page.evaluate(() => (window as unknown as { __room: number }).__room));
+    noEndJump(shots);
+    // Nothing waits behind the notice: it collapses too.
+    expect((await lefts(page)).length).toBe(2);
+    await expect(page.locator(OFFER)).toHaveCount(0);
+  });
+
 test("the join offer's × with no See all (an empty History): focus rests on Home, not on nothing", async ({ page }) => {
   await home(page, "empty-activity");
   await expect(page.getByTestId("history-see-all")).toHaveCount(0);

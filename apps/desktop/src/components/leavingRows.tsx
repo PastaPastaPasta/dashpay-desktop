@@ -233,6 +233,17 @@ export function Leaving({ leaving, onGone, children }: { leaving: boolean; onGon
     el.style.setProperty("--leave-height", `${height}px`);
     el.style.setProperty("--leave-gap", `${collapsed - away}px`);
   }, [exit.closing]);
+  // Hidden while it collapses (the join offer, once a notice puts it away), it has nothing left to show: it ends
+  // there, and is never drawn again to collapse anew.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !exit.closing || typeof ResizeObserver === "undefined") return;
+    const hidden = new ResizeObserver(() => {
+      if (el.getClientRects().length === 0) exit.end();
+    });
+    hidden.observe(el);
+    return () => hidden.disconnect();
+  }, [exit.closing]);
   if (gone) return null;
   if (!exit.closing) return children({ ref });
   return children({

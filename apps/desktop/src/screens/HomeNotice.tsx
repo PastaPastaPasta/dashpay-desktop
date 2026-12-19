@@ -218,5 +218,5 @@ export function offerWaits(): boolean {
   const tray = document.querySelector('[data-testid="home-notices"]');
   if (!tray || window.matchMedia("(max-height: 720px)").matches) return false;
   const standing = [...tray.children].filter((notice) => !notice.hasAttribute("data-collapsing"));
-  return standing.length <= 1 && document.querySelector(".page-overview .home-join-row:not(.phrase-backup, .home-notice)") !== null;
+  return standing.length <= 1 && document.querySelector(".page-overview .home-join-row:not(.phrase-backup, .home-notice, [data-collapsing])") !== null;
 }
