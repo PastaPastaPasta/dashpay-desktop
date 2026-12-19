@@ -7,13 +7,14 @@
 import { onlineManager } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
 import { useTopBarCuts } from "../../components/topBarCuts";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
-import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
+import { DEFAULT_SPEND_FILTERS, defaultSpendScope, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
 import { useCachedLogos, useGiftCardNames, useMerchant, useMerchants, useTerritories } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGiftCountry } from "../giftCards/GiftCards";
@@ -48,7 +49,7 @@ export function SpendTab({
   const t = useT();
   const compact = useCompact();
   const spot = useExploreSpot();
-  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : (lastScope ?? (compact ? "nearby" : "all"))));
+  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : (lastScope ?? defaultSpendScope(device.info.mobile))));
   const [filters, setFiltersState] = useState<SpendFilters>(() => (everything ? (lastFilters = { ...lastFilters, payment: "any", territory: null }) : lastFilters));
   const [text, setText] = useState("");
   const query = useDeferredValue(text);
