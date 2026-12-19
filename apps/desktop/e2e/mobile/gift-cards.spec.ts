@@ -134,3 +134,78 @@ test("a favorite store leads Stores on a phone, starred from its row or its purc
   await page.goBack();
   await expect(page.getByTestId("explore-pinned")).toHaveCount(0);
 });
+
+// A wallet with only a Shielded balance buys a card as any other (e2e/gift-shielded.spec.ts has the
+// cases): on a phone the purchase says no shortfall, the review is the ordinary one and one Send pays.
+// While the Dash moves underneath, the review stays as any send in progress (nothing in it moves), and
+// its status says the send takes longer. No sheet of a move shows.
+test("a Shielded-only wallet buys a CTX card on a phone through the ordinary review, with one Send", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.coins = w.coins.map((c) => ({ ...c, spendable: false }));
+    f.world.ctxPaymentRequest = "acknowledged";
+    f.world.rates.settings = { enabled: true, currency: "USD", disclosed: true };
+    f.world.rates.cached = [{ code: "USD", price: "190", rateAt: Math.floor(Date.now() / 1000), source: "ctx" }];
+    f.emit({ kind: "rates" });
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
+  });
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByRole("button", { name: "$25" }).tap();
+  await expect(page.getByTestId("gift-summary")).toBeVisible();
+  await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).tap();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).tap();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").tap();
+  const checkout = page.getByTestId("ctx-request-checkout");
+  await expect(checkout).toContainText("0.12345678");
+  await expect(checkout.locator(".form-problem")).toHaveCount(0);
+  await checkout.getByRole("button", { name: "Continue to Pay" }).tap();
+  await page.getByTestId("pay-confirm").waitFor();
+  await expect(page.getByTestId("pay-confirm-request-name")).toHaveText("CTX");
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  const send = page.getByTestId("pay-confirm-send");
+  // Where Send rests once the sheet is up and it is in view: it stays there while the payment waits.
+  await send.scrollIntoViewIfNeeded();
+  let before = await send.boundingBox();
+  await expect(async () => {
+    const was = before;
+    await page.waitForTimeout(150);
+    before = await send.boundingBox();
+    expect(before).toEqual(was);
+  }).toPass();
+  await send.tap();
+
+  await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Sending… This can take a minute." })).toHaveCount(1);
+  await expect(send).toHaveText("Sending…");
+  expect(await send.boundingBox()).toEqual(before);
+  await expect(page.getByTestId("transfer-body")).toHaveCount(0);
+  await expect(page.getByTestId("shielded-body")).toHaveCount(0);
+  const calls = () => page.evaluate(() => window.__dwFixture!.calls);
+  expect((await calls()).filter((c) => c === "unshield_to_core")).toHaveLength(1);
+  expect(await calls()).not.toContain("ctx_gift_card_request_broadcast");
+
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    const txid = "5d".repeat(32);
+    const unconfirmed = w.rows.find((r) => r.status.kind === "unconfirmed")!;
+    w.coins = [...w.coins, { ...w.coins[0], outpoint: { txid, vout: 0 }, amount: 13_000_000, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, isChange: false, spendable: false, reserved: false, userLocked: false }];
+    w.rows.unshift({ ...unconfirmed, txid, txType: "platformTransfer", category: "platform", amount: 13_000_000, label: null });
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
+  });
+  await expect(page.getByTestId("gift-fulfilling")).toBeVisible({ timeout: 15_000 });
+  expect((await calls()).filter((c) => c === "ctx_gift_card_request_broadcast")).toHaveLength(1);
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
+});

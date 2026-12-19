@@ -13,6 +13,7 @@ import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { FavoriteStar } from "./FavoriteStar";
+import { comingCovers, coveredWith, useShieldedReach } from "./funding";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
@@ -383,7 +384,7 @@ export function PurchasePane({
 
   const needsBitrefillGuestEmail = chosen?.provider === "bitrefill" && !chosen.accountSignedIn;
   useEffect(() => setQuotedShort(null), [cents, chosen?.provider]);
-  const estimatedShort =
+  const dashShort =
     chosen && !wallet.watchOnly
       ? shortfall(
           estimateDuffs(chosen.paymentCents, chosen.provider === "bitrefill" ? chosen.currency : "USD", rates, Date.now()),
@@ -391,6 +392,10 @@ export function PurchasePane({
           false,
         )
       : null;
+  // What the Dash wallet lacks the Shielded balance may pay (funding.ts): the card is short only of both,
+  // and of neither while the Shielded balance is still being read.
+  const shielded = useShieldedReach(wallet.walletId, dashShort !== null);
+  const estimatedShort = dashShort && shielded !== undefined && !coveredWith(dashShort, shielded) && !comingCovers(wallet.walletId, dashShort) ? dashShort : null;
   const short = estimatedShort ?? quotedShort;
   const blocker = quoteBlocker(chosen, {
     busy,
