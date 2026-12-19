@@ -1,14 +1,19 @@
 import { useId } from "react";
 import { useCompact } from "../app/layout";
-import { NoticeRow } from "./HomeNotice";
+import { LeavingNotices, NoticeRow, offerWaits } from "./HomeNotice";
+import { focusHomeOnceGone } from "./ProtocolAdvisoryBanner";
 import { useQueryClient } from "@tanstack/react-query";
 import { keys, useBackend, useHistoryGap, useWallets } from "../api/queries";
 import { DashButton } from "../components/basics";
+import { markRemoved } from "../components/leavingRows";
 import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { historyGapModel, HistoryGapText } from "../tools/historyGap";
 import { RepairText } from "../tools/repair";
+
+/** The notice the user put away (Not now): it collapses out of Home's notices. */
+const REMOVED_GAP = "home-history-gap";
 
 /** Says which open wallets' history starts before the stored block data, and offers Repair's reset. */
 export function HistoryGapNotice() {
@@ -22,7 +27,8 @@ export function HistoryGapNotice() {
   const titleId = useId();
   const { state } = model;
   const compact = useCompact();
-  if (!gap.data || gap.data.walletIds.length === 0 || model.hides(gap.data.walletIds)) return null;
+  const shown = !!gap.data && gap.data.walletIds.length > 0 && !model.hides(gap.data.walletIds);
+  if (!shown && !compact) return null;
   const working = state.kind === "working";
   const confirm = state.kind === "confirming" && (
     <Sheet title={RepairText.resetChainData} width="small" testId="history-gap-confirm" onClose={() => model.dismiss()}>
@@ -51,7 +57,10 @@ export function HistoryGapNotice() {
   if (compact)
     return (
       <>
+        <LeavingNotices list={REMOVED_GAP} rows={shown ? [gap.data!] : []} keyOf={(g) => g.walletIds.join(",")} when={() => !shown && !offerWaits()}>
+          {(g, leave) => (
         <NoticeRow
+          leave={leave}
           testId="history-gap-notice"
           icon="warning"
           tone="reward"
@@ -62,7 +71,7 @@ export function HistoryGapNotice() {
             body: (close) => (
               <>
                 <p className="sheet-text" data-testid="history-gap-text">
-                  {HistoryGapText.body(gap.data!, list)}
+                  {HistoryGapText.body(g, list)}
                 </p>
                 <p className="sheet-text" data-testid="history-gap-action">
                   {HistoryGapText.action}
@@ -84,14 +93,20 @@ export function HistoryGapNotice() {
               </>
             ),
           }}
-          onDismiss={() => model.notNow(gap.data!.walletIds)}
+          onDismiss={() => {
+            markRemoved(REMOVED_GAP, g.walletIds.join(","));
+            model.notNow(g.walletIds);
+            focusHomeOnceGone("history-gap-notice");
+          }}
           dismissTestId="history-gap-not-now"
           dismissLabel={HistoryGapText.notNow}
           dismissDisabled={working}
           problem={state.kind === "failed" ? state.text : null}
           problemTestId="history-gap-error"
         />
-        {confirm}
+          )}
+        </LeavingNotices>
+        {shown && confirm}
       </>
     );
   return (
@@ -103,7 +118,7 @@ export function HistoryGapNotice() {
       <div className="protocol-advisory-body" role="status">
         <h2 className="history-gap-title" id={titleId}>{HistoryGapText.title}</h2>
         <p className="protocol-advisory-text" data-testid="history-gap-text">
-          {HistoryGapText.body(gap.data, list)}
+          {HistoryGapText.body(gap.data!, list)}
         </p>
         <p className="protocol-advisory-text" data-testid="history-gap-action">
           {HistoryGapText.action}

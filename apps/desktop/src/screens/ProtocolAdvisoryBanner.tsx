@@ -2,7 +2,9 @@ import { useState } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useProtocolCompatibility } from "../api/queries";
 import { DashButton } from "../components/basics";
+import { markRemoved } from "../components/leavingRows";
 import { focusIsLost } from "../components/sheet";
+import { LeavingNotices, offerWaits } from "./HomeNotice";
 import { useT } from "../i18n";
 import {
   dismissProtocolAdvisory,
@@ -28,7 +30,8 @@ export function focusHomeAfterDismiss(doc: Document = document) {
     }
   }
   const notices = doc.querySelector<HTMLElement>('[data-testid="home-notices"]');
-  const nextNotice = notices?.querySelector<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])');
+  // In a notice still there, not one that is leaving: that takes no focus.
+  const nextNotice = notices?.querySelector<HTMLElement>(':scope > :not([data-collapsing]) :is(button:not([disabled]), [href], [tabindex]:not([tabindex="-1"]))');
   if (nextNotice) {
     nextNotice.focus({ preventScroll: true });
     return;
@@ -45,6 +48,22 @@ export function focusHomeAfterDismiss(doc: Document = document) {
   page.focus({ preventScroll: true });
 }
 
+/** After the user put away the notice `testId`: once it has gone or started to leave (its removal may first wait
+ * on the engine, or the re-read it brings), focus lost with it is given Home's place for it. */
+export function focusHomeOnceGone(testId: string) {
+  const notice = document.querySelector(`[data-testid="home-notices"] > [data-testid="${testId}"]`);
+  if (!notice) return;
+  let frames = 0;
+  const check = () => {
+    if (!notice.isConnected || notice.hasAttribute("data-collapsing")) focusHomeAfterDismiss();
+    else if (++frames < 600) requestAnimationFrame(check);
+  };
+  requestAnimationFrame(check);
+}
+
+/** The advisory the user dismissed: it collapses out of Home's notices. */
+const REMOVED_ADVISORY = "home-advisory";
+
 export function ProtocolAdvisoryBanner({ network }: { network: NetworkInfo }) {
   const backend = useBackend();
   const compat = useProtocolCompatibility();
@@ -53,13 +72,16 @@ export function ProtocolAdvisoryBanner({ network }: { network: NetworkInfo }) {
   const [problem, setProblem] = useState(false);
   const [opening, setOpening] = useState(false);
 
-  if (compat.isError || !shouldShowProtocolAdvisory(compat.data, dismissed)) return null;
+  const shown = !compat.isError && shouldShowProtocolAdvisory(compat.data, dismissed);
 
   return (
+    <LeavingNotices list={REMOVED_ADVISORY} rows={shown ? [network.dirName] : []} keyOf={(dir) => dir} when={() => !offerWaits()}>
+      {(dir, leave) => (
     <section
       className="protocol-advisory-banner card-l1"
       data-testid="protocol-advisory-banner"
       aria-label={tr("home.advisory.label")}
+      {...leave}
     >
       <svg className="protocol-advisory-icon" viewBox="0 0 20 20" aria-hidden="true">
         <circle cx="10" cy="10" r="7.5" />
@@ -97,13 +119,16 @@ export function ProtocolAdvisoryBanner({ network }: { network: NetworkInfo }) {
           size="small"
           data-testid="protocol-advisory-dismiss"
           onClick={() => {
-            dismissProtocolAdvisory(network.dirName);
-            requestAnimationFrame(() => focusHomeAfterDismiss());
+            markRemoved(REMOVED_ADVISORY, dir);
+            dismissProtocolAdvisory(dir);
+            focusHomeOnceGone("protocol-advisory-banner");
           }}
         >
           {tr("home.advisory.dismiss")}
         </DashButton>
       </div>
     </section>
+      )}
+    </LeavingNotices>
   );
 }
