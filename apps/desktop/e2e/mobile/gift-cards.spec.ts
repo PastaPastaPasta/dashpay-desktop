@@ -135,6 +135,172 @@ test("a favorite store leads Stores on a phone, starred from its row or its purc
   await expect(page.getByTestId("explore-pinned")).toHaveCount(0);
 });
 
+test("a purchase page dismisses with a downward swipe from the top", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "funded", "light", "&network=mainnet", "android");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+
+  const pane = page.getByTestId("gift-purchase-pane");
+  const box = (await pane.boundingBox())!;
+  await page.evaluate(
+    async ({ x, y }) => {
+      const target = document.querySelector<HTMLElement>('[data-testid="gift-purchase-pane"]')!;
+      const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+      const fire = (type: string, py: number, ended = false) =>
+        target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: ended ? [] : [at(py)], targetTouches: ended ? [] : [at(py)], changedTouches: [at(py)] }));
+      fire("touchstart", y + 100);
+      for (let i = 1; i <= 10; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 16));
+        fire("touchmove", y + 100 + 30 * i);
+      }
+      fire("touchend", y + 400, true);
+    },
+    { x: box.x + box.width / 2, y: box.y + 20 },
+  );
+  await expect(pane).toHaveCount(0);
+});
+
+test("a purchase page keeps its content scroll when swiped down below the top", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "funded", "light", "&network=mainnet", "android");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+
+  const pane = page.getByTestId("gift-purchase-pane");
+  const scroller = page.locator("main.page");
+  await scroller.evaluate((el) => {
+    el.scrollTop = Math.min(200, el.scrollHeight - el.clientHeight);
+  });
+  const before = await scroller.evaluate((el) => el.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  const form = pane.locator("form");
+  const box = (await form.boundingBox())!;
+  const movePrevented = await page.evaluate(
+    async ({ x, y }) => {
+      const target = document.elementFromPoint(x, y)!;
+      const touch = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+      let prevented = false;
+      target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch(y)], targetTouches: [touch(y)], changedTouches: [touch(y)] }));
+      for (let i = 1; i <= 8; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 16));
+        const current = touch(y + 30 * i);
+        const move = new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [current], targetTouches: [current], changedTouches: [current] });
+        target.dispatchEvent(move);
+        prevented = move.defaultPrevented;
+      }
+      const ended = touch(y + 240);
+      target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [ended] }));
+      return prevented;
+    },
+    { x: box.x + box.width / 2, y: box.y + 24 },
+  );
+  await expect(pane).toHaveCount(1);
+  expect(movePrevented).toBe(false);
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(before);
+});
+
+test("the purchase quote bar stays pinned while the pane follows a drag", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "funded", "light", "&network=mainnet", "android");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+  await page.locator("main.page").evaluate((el) => { el.scrollTop = 0; });
+
+  const pane = page.getByTestId("gift-purchase-pane");
+  const form = pane.locator("form");
+  const box = (await form.boundingBox())!;
+  const quote = page.getByTestId("gift-quote-submit");
+  const initialQuoteBox = (await quote.boundingBox())!;
+  await page.locator("main.page").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const quoteHit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-testid="gift-quote-submit"]')?.dataset.testid, {
+    x: initialQuoteBox.x + initialQuoteBox.width / 2,
+    y: initialQuoteBox.y + initialQuoteBox.height / 2,
+  });
+  expect(quoteHit).toBe("gift-quote-submit");
+  await page.locator("main.page").evaluate((el) => { el.scrollTop = 0; });
+  const dragState = await page.evaluate(
+    async ({ x, y }) => {
+      const target = document.querySelector<HTMLElement>('[data-testid="gift-purchase-pane"]')!;
+      const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+      const start = at(y);
+      target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [start], targetTouches: [start], changedTouches: [start] }));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const moved = at(y + 40);
+      const move = new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [moved], targetTouches: [moved], changedTouches: [moved] });
+      target.dispatchEvent(move);
+      const quoteY = document.querySelector<HTMLElement>('[data-testid="gift-quote-submit"]')?.getBoundingClientRect().y ?? 0;
+      const contentTransform = getComputedStyle(document.querySelector<HTMLElement>(".gift-detail-head")!).transform;
+      const cardTransform = getComputedStyle(target, "::before").transform;
+      target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [moved] }));
+      return { cardTransform, contentTransform, quoteY, prevented: move.defaultPrevented };
+    },
+    { x: box.x + box.width / 2, y: box.y + 24 },
+  );
+  expect(Math.abs(dragState.quoteY - initialQuoteBox.y)).toBeLessThan(2);
+  expect(dragState.cardTransform).not.toBe("none");
+  expect(dragState.contentTransform).not.toBe("none");
+  expect(dragState.prevented).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(pane).not.toHaveAttribute("data-sheet-dragging");
+  await expect(pane).toHaveCount(1);
+});
+
+test("purchase controls keep their own downward touch gestures", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "funded", "light", "&network=mainnet", "android");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+  const pane = page.getByTestId("gift-purchase-pane");
+  await expect(page.getByTestId("gift-custom-input")).toBeVisible();
+
+  const moveFrom = async (testId: string) => {
+    const control = page.getByTestId(testId);
+    const box = (await control.boundingBox())!;
+    return page.evaluate(
+      async ({ testId, x, y }) => {
+        const target = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+        const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+        const start = at(y + 4);
+        target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [start], targetTouches: [start], changedTouches: [start] }));
+        let prevented = false;
+        for (let i = 1; i <= 8; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 16));
+          const moved = at(y + 4 + 30 * i);
+          const event = new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [moved], targetTouches: [moved], changedTouches: [moved] });
+          target.dispatchEvent(event);
+          prevented = prevented || event.defaultPrevented;
+        }
+        const ended = at(y + 244);
+        target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [ended] }));
+        return prevented;
+      },
+      { testId, x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    );
+  };
+
+  expect(await moveFrom("gift-custom-input")).toBe(false);
+  await expect(pane).toHaveCount(1);
+  expect(await moveFrom("gift-quote-submit")).toBe(false);
+  await expect(pane).toHaveCount(1);
+});
+
 // A wallet with only a Shielded balance buys a card as any other (e2e/gift-shielded.spec.ts has the
 // cases): on a phone the purchase says no shortfall, the review is the ordinary one and one Send pays.
 // While the Dash moves underneath, the review stays as any send in progress (nothing in it moves), and

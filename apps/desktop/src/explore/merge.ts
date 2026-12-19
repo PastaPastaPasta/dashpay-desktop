@@ -29,6 +29,30 @@ export interface MergeQuery {
   /** Whether a place is chosen: the directory then sorts by distance. */
   located: boolean;
   territory: string | null;
+  /** Whether results are constrained to a map viewport (physical places only). */
+  bounded?: boolean;
+}
+
+/** Brand ids that appear more than once in `items` (per-location search results, or a placeholder
+ * frame right after leaving one). */
+export function duplicateMerchantIds(items: readonly Pick<MerchantSummary, "merchantId">[]): Set<string> {
+  const seen = new Set<string>();
+  const dupes = new Set<string>();
+  for (const m of items) {
+    if (seen.has(m.merchantId)) dupes.add(m.merchantId);
+    else seen.add(m.merchantId);
+  }
+  return dupes;
+}
+
+/** A directory row's stable key (and map pin id): per brand when grouped, per row when listing
+ * individual locations or when a brand appears more than once. */
+export function directoryRowKey(
+  d: Pick<MerchantSummary, "merchantId" | "rowId">,
+  perLocation: boolean,
+  duplicates?: ReadonlySet<string>,
+): string {
+  return perLocation || duplicates?.has(d.merchantId) ? `d:${d.merchantId}:${d.rowId}` : `d:${d.merchantId}`;
 }
 
 /** A provider row's key without its variant suffix ("name#bitrefill:id"). */
@@ -103,7 +127,7 @@ export function offerFor(d: Pick<MerchantSummary, "name" | "payment">, offers: O
  * (another PiggyCards brand, a Bitrefill card in another currency) is a row of its own, as it is a
  * different card. */
 export function giftOnly(catalog: readonly UnifiedMerchant[], matched: ReadonlySet<string>, q: MergeQuery): UnifiedMerchant[] {
-  if (q.scope === "nearby" || q.payment === "dash" || q.territory) return [];
+  if (q.scope === "nearby" || q.bounded || q.payment === "dash" || q.territory) return [];
   const text = q.text.trim();
   return catalog.filter((m) => !(m.key === baseKey(m.key) && matched.has(m.key)) && (!text || matchesMerchantSearch(m.name, text)));
 }
@@ -127,10 +151,12 @@ export function mergeStoreRows(
     const m = offerFor({ name, payment: "giftCard" }, offers);
     if (m) matched.add(m.key);
   }
+  const perLocation = q.text.trim() !== "" && (q.scope === "nearby" || (q.scope !== "online" && !!q.bounded));
+  const dupes = duplicateMerchantIds(directory);
   const dirRows: StoreRow[] = directory.map((d) => {
     const gift = offerFor(d, offers);
     if (gift) matched.add(gift.key);
-    return { key: `d:${d.merchantId}`, name: d.name, directory: d, gift };
+    return { key: directoryRowKey(d, perLocation, dupes), name: d.name, directory: d, gift };
   });
   const only = giftOnly(catalog, matched, q).map((m): StoreRow => ({ key: `g:${m.key}`, name: m.name, directory: null, gift: m }));
   const moved = dirRows.filter((r) => waits(r, q));
