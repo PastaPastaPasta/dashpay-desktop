@@ -2534,13 +2534,6 @@ export type Located = { "kind": "found", at: GeoPoint,
 recent: boolean, } | { "kind": "denied" } | { "kind": "dismissed" } | { "kind": "off" } | { "kind": "unavailable" };
 
 /**
- * The folder of the app's log files and whether the file manager took it
- * (`open_logs_directory`). A failed open still names the folder, so the
- * renderer can show its path to copy.
- */
-export type LogsFolder = { path: string, opened: boolean, };
-
-/**
  * How finishing one transfer ended.
  */
 export type LockFinish = { "kind": "applied" } | { "kind": "reportedUsed" } | { "kind": "checking" } | { "kind": "proofWaiting" } | { "kind": "notApplied", error: string, };
@@ -2628,6 +2621,13 @@ osKeyRetirementPending?: boolean,
  * passphrase it had; deleting the vault keeps them. Absent when 0.
  */
 replacedVaultCopies?: number, };
+
+/**
+ * The folder of the app's log files and whether the file manager took it
+ * (`open_logs_directory`). A failed open still names the folder, so the
+ * renderer can show its path to copy.
+ */
+export type LogsFolder = { path: string, opened: boolean, };
 
 /**
  * What `mn_shared_send_maintenance` handed off: a dissolution as a ProTx

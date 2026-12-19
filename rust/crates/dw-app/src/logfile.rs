@@ -93,7 +93,9 @@ impl Rotating {
         Ok(())
     }
 
-    /// Sets the file aside. It is closed first: Windows renames no open file.
+    /// Sets the file aside. It is closed first: Windows renames no open
+    /// file. A file that cannot be set aside is emptied instead, so the
+    /// log stays bounded and goes on.
     fn rotate(&mut self) -> io::Result<()> {
         self.file = None;
         let dir = dir(&self.root);
@@ -101,7 +103,12 @@ impl Rotating {
         for n in (1..KEPT).rev() {
             let _ = std::fs::rename(set_aside(&dir, n), set_aside(&dir, n + 1));
         }
-        std::fs::rename(dir.join(NAME), set_aside(&dir, 1))?;
+        if std::fs::rename(dir.join(NAME), set_aside(&dir, 1)).is_err() {
+            let _ = OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(dir.join(NAME));
+        }
         self.reopen()
     }
 
@@ -242,14 +249,31 @@ mod tests {
             "the oldest files go"
         );
 
+        // A file that cannot be set aside (folders hold every older name)
+        // is emptied: the log stays bounded and goes on.
+        for n in 1..=KEPT {
+            let held = set_aside(&dir(root), n);
+            std::fs::remove_file(&held).unwrap();
+            std::fs::create_dir(&held).unwrap();
+            std::fs::write(held.join("held"), b"").unwrap();
+        }
+        LogFile.write_all(line(6).as_bytes()).unwrap();
+        assert_eq!(read(root, NAME), line(6));
+        for n in 1..=KEPT {
+            std::fs::remove_dir_all(set_aside(&dir(root), n)).unwrap();
+        }
+        LogFile.write_all(line(7).as_bytes()).unwrap();
+        assert_eq!(read(root, "dashpay.1.log"), line(6));
+        assert_eq!(read(root, NAME), line(7));
+
         // An event logged from inside the sink is dropped, not waited for.
         with_sink(|_| LogFile.write_all(b"nested\n").unwrap()).unwrap();
-        assert_eq!(read(root, NAME), line(5));
+        assert_eq!(read(root, NAME), line(7));
 
         // A later launch appends to the file it finds.
         open_with(root, 64).unwrap();
         LogFile.write_all(b"next launch\n").unwrap();
-        assert_eq!(read(root, NAME), format!("{}next launch\n", line(5)));
+        assert_eq!(read(root, NAME), format!("{}next launch\n", line(7)));
 
         // A folder deleted while the app runs is made again when asked for.
         std::fs::remove_dir_all(dir(root)).unwrap();

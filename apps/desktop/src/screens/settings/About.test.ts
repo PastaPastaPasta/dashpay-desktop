@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ProjectLinkName } from "../../api/generated/types";
 import { CopyValue } from "../../components/detail";
-import { FIXTURE_LOGS_DIR, HANDLERS } from "../../fixture/handlers";
+import { HANDLERS } from "../../fixture/handlers";
+import { FIXTURE_LOGS_DIR } from "../../fixture/settings";
 import { t } from "../../i18n";
 import { failedLinkUrl, fullBuild, LinkOpener, LogsFolderNote, LogsFolderOpener, ProjectLinksView, releaseVersion, versionWithCommit } from "./About";
 

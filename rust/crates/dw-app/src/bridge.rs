@@ -47,7 +47,9 @@ use std::sync::mpsc::{self, RecvTimeoutError, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dw_engine::{DashNetwork, EngineEvent, EventSink, NoticeCode, PlatformChange};
+use dw_engine::{
+    DashNetwork, EngineEvent, EventSink, NoticeCode, PlatformChange, SyncPhase, SyncSnapshot,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 use ts_rs::TS;
@@ -665,6 +667,73 @@ impl EventMemory {
 
 type EventObserver = Arc<dyn Fn(&AppEvent) + Send + Sync>;
 
+/// What the log says of a network's sync. A line is logged when one of
+/// these changes, not at every height, so a report shows when the wallet
+/// stopped being caught up, in which phase, and whether it had peers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SyncMark {
+    running: bool,
+    caught_up: bool,
+    active_phase: Option<SyncPhase>,
+    has_peers: bool,
+}
+
+/// The sync line of each network, as last logged.
+#[derive(Default)]
+struct SyncLog(Mutex<HashMap<String, SyncMark>>);
+
+impl SyncLog {
+    /// Logs `snapshot` when its [`SyncMark`] differs from the last logged
+    /// one of `network`. Returns whether it did.
+    fn note(&self, network: &DashNetwork, snapshot: &SyncSnapshot) -> bool {
+        let mark = SyncMark {
+            running: snapshot.running,
+            caught_up: snapshot.caught_up,
+            active_phase: snapshot.active_phase,
+            has_peers: snapshot.connected_peers > 0,
+        };
+        let network = network.dir_name();
+        {
+            let mut last = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if last.get(&network) == Some(&mark) {
+                return false;
+            }
+            last.insert(network.clone(), mark);
+        }
+        tracing::info!(
+            network = %network,
+            running = snapshot.running,
+            caught_up = snapshot.caught_up,
+            phase = ?snapshot.active_phase,
+            peers = snapshot.connected_peers,
+            tip = ?snapshot.tip_height,
+            secs_since_progress = ?snapshot.seconds_since_progress,
+            phases = %sync_phases(snapshot),
+            "sync"
+        );
+        true
+    }
+}
+
+/// Each phase as `Filters 101/103`, with `done` after a finished one.
+fn sync_phases(snapshot: &SyncSnapshot) -> String {
+    let height = |h: Option<u32>| h.map_or_else(|| "-".to_owned(), |h| h.to_string());
+    snapshot
+        .phases
+        .iter()
+        .map(|p| {
+            format!(
+                "{:?} {}/{}{}",
+                p.phase,
+                height(p.current_height),
+                height(p.target_height),
+                if p.done { " done" } else { "" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The engine's sink: hands each event to the forwarder thread.
 pub struct TauriSink {
     tx: mpsc::SyncSender<AppEvent>,
@@ -675,6 +744,7 @@ pub struct TauriSink {
     /// Optional non-blocking host observer notified before the bounded UI queue
     /// (e.g. so WalletConnect drops in-memory keys even on auto-lock).
     observer: Option<EventObserver>,
+    sync_log: SyncLog,
 }
 
 impl TauriSink {
@@ -734,12 +804,23 @@ impl TauriSink {
             overflowed,
             memory,
             observer: None,
+            sync_log: SyncLog::default(),
         })
     }
 }
 
 impl EventSink for TauriSink {
     fn emit(&self, event: EngineEvent) {
+        // For the log file: the sync's turns and every notice.
+        match &event {
+            EngineEvent::Sync { network, snapshot } => {
+                self.sync_log.note(network, snapshot);
+            }
+            EngineEvent::Notice { code, detail, .. } => {
+                tracing::info!(code = ?code, detail = %detail, "notice");
+            }
+            _ => {}
+        }
         let event = AppEvent::from(event);
         self.memory.record(&event);
         if let Some(observer) = &self.observer {
@@ -770,6 +851,65 @@ mod tests {
 
     fn json(e: EngineEvent) -> serde_json::Value {
         serde_json::to_value(AppEvent::from(e)).unwrap()
+    }
+
+    /// The log gets a sync line when the wallet starts or stops being
+    /// caught up, changes phase or loses its peers, and none for a height.
+    #[test]
+    fn the_sync_log_notes_turns_not_heights() {
+        use dw_engine::SyncPhaseProgress;
+        let snapshot = |caught_up: bool, peers: u32, filters: u32| SyncSnapshot {
+            running: true,
+            phases: vec![
+                SyncPhaseProgress {
+                    phase: SyncPhase::Headers,
+                    current_height: Some(101),
+                    target_height: Some(101),
+                    done: true,
+                },
+                SyncPhaseProgress {
+                    phase: SyncPhase::Filters,
+                    current_height: Some(filters),
+                    target_height: Some(103),
+                    done: false,
+                },
+                SyncPhaseProgress {
+                    phase: SyncPhase::Masternodes,
+                    current_height: None,
+                    target_height: None,
+                    done: false,
+                },
+            ],
+            active_phase: (!caught_up).then_some(SyncPhase::Filters),
+            tip_height: Some(101),
+            tip_time: None,
+            chainlock_height: None,
+            connected_peers: peers,
+            caught_up,
+            seconds_since_progress: None,
+        };
+        let log = SyncLog::default();
+        let testnet = DashNetwork::Testnet;
+        assert!(log.note(&testnet, &snapshot(true, 8, 101)));
+        assert!(!log.note(&testnet, &snapshot(true, 7, 101)), "peers remain");
+        assert!(
+            log.note(&testnet, &snapshot(false, 8, 101)),
+            "not caught up"
+        );
+        assert!(!log.note(&testnet, &snapshot(false, 8, 102)), "a height");
+        assert!(log.note(&testnet, &snapshot(false, 0, 102)), "no peers");
+        assert!(
+            log.note(&testnet, &snapshot(true, 8, 103)),
+            "caught up again"
+        );
+        assert!(
+            log.note(&DashNetwork::Mainnet, &snapshot(true, 8, 103)),
+            "each network has its own line"
+        );
+        assert_eq!(
+            sync_phases(&snapshot(false, 8, 101)),
+            "Headers 101/101 done, Filters 101/103, Masternodes -/-"
+        );
     }
 
     #[test]

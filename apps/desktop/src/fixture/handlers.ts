@@ -53,7 +53,7 @@ import { landHeldTopUp as landTopUp, topUpHandlers, type TopUpDeps } from "./top
 import { ratesHandlers } from "./rates";
 import { updatesHandlers } from "./updates";
 import { identitiesHandlers } from "./identities";
-import { FIXTURE_DATA_DIR, isClosed, restoreOnly, settingsHandlers } from "./settings";
+import { FIXTURE_DATA_DIR, FIXTURE_LOGS_DIR, isClosed, restoreOnly, settingsHandlers } from "./settings";
 import { offersEarlierRestore, storageInUseError, storeNotPrivateError, storeRefusedError, storeRestoreError, storeRetryError } from "./errors";
 import type { RestoredNetworkInfo } from "../api/storeOpen";
 import { AVATAR_PNG, emptyWallet, MAX_REPORT_WALLETS, type FixtureGrant, type World } from "./scenarios";
@@ -71,9 +71,6 @@ export interface Ctx {
 export type Handlers = { [K in CommandName]?: (args: CommandArgs[K], ctx: Ctx) => CommandResults[K] };
 
 /** dw-app's `ProjectLinkName::url` table, for the fixture's failed opens. */
-/** The folder `open_logs_directory` names. */
-export const FIXTURE_LOGS_DIR = `${FIXTURE_DATA_DIR}/logs`;
-
 const PROJECT_LINKS = {
   sourceCode: "https://github.com/PastaPastaPasta/dashwallet-desktop",
   issues: "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
