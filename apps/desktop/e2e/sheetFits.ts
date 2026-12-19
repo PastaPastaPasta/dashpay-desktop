@@ -211,17 +211,22 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
 async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
   await page.evaluate(() => document.fonts.ready);
   // A phone's page slides in from its side, a sheet up from the foot: read them once they have come to rest, their
-  // animations done and their boxes still for two frames (a pushed page or a sheet can stand mid-way a frame or two
-  // after its animation reports finished).
+  // animations done, no transform left on them, and their boxes still for two frames. Under load WebKit can report a
+  // slide finished while the page or sheet still stands where its last frame put it, for 100 ms or more.
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
   await page.evaluate(() => new Promise<void>((done) => {
+    const moving = () => [document.querySelector("main.page") ?? document.body, ...document.querySelectorAll(".sheet-scrim > .sheet")];
     const at = () =>
-      [document.querySelector("main.page") ?? document.body, ...document.querySelectorAll(".sheet-scrim > .sheet")]
+      moving()
         .map((el) => {
           const r = el.getBoundingClientRect();
           return `${r.left} ${r.top} ${r.width} ${r.height}`;
         })
         .join("|");
+    const placed = () => moving().every((el) => {
+      const t = getComputedStyle(el).transform;
+      return t === "none" || new DOMMatrix(t).isIdentity;
+    });
     let last = at();
     let still = 0;
     let frames = 0;
@@ -229,7 +234,7 @@ async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis
       const now = at();
       still = now === last ? still + 1 : 0;
       last = now;
-      if (still >= 2 || ++frames > 60) done();
+      if ((still >= 2 && placed()) || ++frames > 60) done();
       else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

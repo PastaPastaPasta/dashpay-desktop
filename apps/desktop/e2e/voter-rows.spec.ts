@@ -1,5 +1,5 @@
 import { test } from "@playwright/test";
-import { LANGS, openPane, rowsAsWithoutTheRules, shortRowsUnwrapped, votersFit, votersFitAroundFlip, type Pane } from "./voterRows";
+import { LANGS, NO_SERVICE_LABELS, openPane, rowsAsWithoutTheRules, shortRowsUnwrapped, votersFit, votersFitAroundFlip, type Pane } from "./voterRows";
 
 // In a window: a voting row's 64-character node name and its IPv6 service in a proposal's and a contested
 // username's "Your masternodes" (voterRows.ts), in every language; the widths around where a row's status takes its
@@ -29,10 +29,8 @@ for (const pane of ["proposal", "name"] as Pane[]) {
     });
 }
 
-// Rows without a service, the fixture's own name, a two-word label and one-word labels of 8 to 24 characters: box for
-// box as without this change's rules (taken out of the page's style sheets in the same run), at the narrowest window
-// and two wider ones.
-const NO_SERVICE_LABELS = [null, "Home node", "Brussels", "Luxembourgnd", "Amsterdamnode", "Frankfurtmainnod", "Bremerhavenlighthousenod"];
+// Rows without a service (NO_SERVICE_LABELS): box for box as without this change's rules (taken out of the page's style
+// sheets in the same run), at the narrowest window and two wider ones.
 for (const pane of ["proposal", "name"] as Pane[])
   for (const label of NO_SERVICE_LABELS)
     for (const [width, height] of SIZES)

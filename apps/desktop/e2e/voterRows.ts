@@ -21,6 +21,9 @@ const ROWS: Record<Pane, string> = {
 
 export type Voters = { label: string; service: string | null };
 export const LONG_VOTERS: Voters = { label: LONG_WALLET, service: IPV6 };
+/** Labels for rows without a service: the fixture's own name, a two-word label, one-word labels of 8 to 24 characters
+ * and a 64-character one with no space. */
+export const NO_SERVICE_LABELS = [null, "Home node", "Brussels", "Luxembourgnd", "Amsterdamnode", "Frankfurtmainnod", "Bremerhavenlighthousenod", LONG_WALLET];
 
 /** Every voting masternode of this pane gets `label` and `service` in the wallet's masternode list, as the list can
  * hold them; the list is then read again. */
