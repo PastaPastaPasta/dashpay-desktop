@@ -530,6 +530,7 @@ fn query(scope: MerchantScope, at: Option<Coord>) -> MerchantQuery {
         payment: PaymentFilter::Any,
         at,
         radius_km: None,
+        bounds: None,
         territory: None,
         sort: ExploreSort::Distance,
         offset: 0,
@@ -578,6 +579,168 @@ fn nearby_groups_brands_at_their_nearest_location() {
         store.merchants(&query(MerchantScope::Nearby, None)),
         Err(QueryError::Invalid(_))
     ));
+}
+
+#[test]
+fn searching_nearby_lists_every_matching_location_not_just_the_closest() {
+    let (_tmp, store) = installed_store();
+    // Both Bean Co locations (New York and Newark) are within 32 km of Times Square.
+    let mut q = query(MerchantScope::Nearby, Some(TIMES_SQ));
+    q.text = "bean".into();
+    let page = store.merchants(&q).unwrap();
+    assert_eq!(page.total, 2);
+    assert_eq!(page.items.len(), 2);
+    assert_ne!(page.items[0].row_id, page.items[1].row_id);
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|m| m.nearest.as_ref().unwrap().city.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("New York"), Some("Newark")]
+    );
+    // Payment filter (gift card) and discount/name sorts keep every matching location nearest first.
+    q.payment = PaymentFilter::GiftCard;
+    q.sort = ExploreSort::Discount;
+    let gift_page = store.merchants(&q).unwrap();
+    assert_eq!(gift_page.total, 2);
+    assert_eq!(
+        gift_page
+            .items
+            .iter()
+            .map(|m| m.nearest.as_ref().unwrap().city.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("New York"), Some("Newark")]
+    );
+    // A tight radius still excludes the farther location.
+    q.radius_km = Some(2.0);
+    let tight = store.merchants(&q).unwrap();
+    assert_eq!(tight.total, 1);
+    assert_eq!(tight.items[0].nearest.as_ref().unwrap().city.as_deref(), Some("New York"));
+    // Searching All without map bounds stays grouped by brand (1 row).
+    let mut all_q = query(MerchantScope::All, Some(TIMES_SQ));
+    all_q.text = "bean".into();
+    let all_page = store.merchants(&all_q).unwrap();
+    assert_eq!(all_page.total, 1);
+    assert_eq!(all_page.items.len(), 1);
+}
+
+#[test]
+fn map_bounds_explore_other_regions_on_nearby_all_and_atms() {
+    let (_tmp, store) = installed_store();
+    let caracas = Bounds {
+        south: 10.0,
+        north: 11.0,
+        west: -67.5,
+        east: -66.0,
+    };
+    // From Times Square, panning the map to Caracas finds Panahogar on both Nearby and All.
+    for scope in [MerchantScope::Nearby, MerchantScope::All] {
+        let mut q = query(scope, Some(TIMES_SQ));
+        q.bounds = Some(caracas);
+        let page = store.merchants(&q).unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].name, "Panahogar");
+        assert!(page.items[0].nearest.as_ref().unwrap().distance_km.unwrap() > 3000.0);
+    }
+    // Searching inside map bounds on All lists every matching location in the viewport,
+    // ordered from the viewport's centre (Newark first when centred on Newark).
+    let mut q = query(MerchantScope::All, Some(TIMES_SQ));
+    q.text = "bean".into();
+    q.bounds = Some(Bounds {
+        south: 40.70,
+        north: 40.77,
+        west: -74.35,
+        east: -73.95,
+    });
+    let page = store.merchants(&q).unwrap();
+    assert_eq!(page.total, 2);
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|m| m.nearest.as_ref().unwrap().city.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("Newark"), Some("New York")]
+    );
+    // Bounds covering (0, 0) never pull in unlocated online rows.
+    let mut world = query(MerchantScope::All, Some(TIMES_SQ));
+    world.bounds = Some(Bounds {
+        south: -90.0,
+        north: 90.0,
+        west: -180.0,
+        east: 180.0,
+    });
+    let world_page = store.merchants(&world).unwrap();
+    assert!(!world_page.items.iter().any(|m| m.name == "Cloudzy"));
+    // Invalid bounds are rejected.
+    let mut bad = query(MerchantScope::Nearby, Some(TIMES_SQ));
+    bad.bounds = Some(Bounds {
+        south: 50.0,
+        north: 40.0,
+        west: -74.0,
+        east: -73.0,
+    });
+    assert!(matches!(store.merchants(&bad), Err(QueryError::Invalid(_))));
+    // ATMs also follow map bounds to another region (Athens from Times Square).
+    let athens = store
+        .atms(&AtmQuery {
+            text: String::new(),
+            filter: AtmFilter::Any,
+            at: Some(TIMES_SQ),
+            radius_km: Some(32.0),
+            bounds: Some(Bounds {
+                south: 37.5,
+                north: 38.5,
+                west: 23.0,
+                east: 24.5,
+            }),
+            sort: ExploreSort::Distance,
+            offset: 0,
+            limit: 10,
+        })
+        .unwrap();
+    assert_eq!(athens.total, 1);
+    assert_eq!(athens.items[0].name, "Athens Metro");
+    // Antimeridian bounds work across +/-180 longitude.
+    let c = Connection::open(store.dir.join("mainnet.db")).unwrap();
+    c.execute_batch(
+        "INSERT INTO merchant (merchantId, name, paymentMethod, type, address1, city, territory, latitude, longitude)
+           VALUES ('fiji', 'Island Coffee', 'gift card', 'physical', '1 Reef Rd', 'Suva', 'Central', -18.14, 178.44),
+                  ('tonga', 'Island Coffee', 'gift card', 'physical', '2 Coral Rd', 'Nuku', 'Tongatapu', -21.14, -175.20);
+         INSERT INTO merchant_fts(docid, name) SELECT id, name FROM merchant WHERE merchantId IN ('fiji', 'tonga');",
+    )
+    .unwrap();
+    drop(c);
+    let mut pac = query(MerchantScope::Nearby, Some(TIMES_SQ));
+    pac.text = "island".into();
+    pac.bounds = Some(Bounds {
+        south: -25.0,
+        north: -15.0,
+        west: 175.0,
+        east: -170.0,
+    });
+    let pac_page = store.merchants(&pac).unwrap();
+    assert_eq!(pac_page.total, 2);
+    // Nearby radius search also wraps across +/-180 longitude.
+    let c = Connection::open(store.dir.join("mainnet.db")).unwrap();
+    c.execute_batch(
+        "INSERT INTO merchant (merchantId, name, paymentMethod, type, address1, city, territory, latitude, longitude)
+           VALUES ('dateline', 'Dateline Cafe', 'gift card', 'physical', '1 West Ave', 'Taveuni', 'Northern', -16.85, -179.90);
+         INSERT INTO merchant_fts(docid, name) SELECT id, name FROM merchant WHERE merchantId = 'dateline';",
+    )
+    .unwrap();
+    drop(c);
+    let mut near_dl = query(
+        MerchantScope::Nearby,
+        Some(Coord {
+            lat: -16.85,
+            lon: 179.95,
+        }),
+    );
+    near_dl.radius_km = Some(30.0);
+    near_dl.text = "dateline".into();
+    let dl_page = store.merchants(&near_dl).unwrap();
+    assert_eq!(dl_page.total, 1);
+    assert_eq!(dl_page.items[0].name, "Dateline Cafe");
 }
 
 #[test]
@@ -768,6 +931,7 @@ fn atms_filter_by_kind_distance_and_text() {
         filter: AtmFilter::Any,
         at: Some(TIMES_SQ),
         radius_km: None,
+        bounds: None,
         sort: ExploreSort::Distance,
         offset: 0,
         limit: 10,
@@ -871,6 +1035,7 @@ fn installs_the_published_archive() {
             filter: AtmFilter::Any,
             at: Some(TIMES_SQ),
             radius_km: None,
+            bounds: None,
             sort: ExploreSort::Distance,
             offset: 0,
             limit: 5,

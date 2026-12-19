@@ -182,7 +182,7 @@ export function useExploreSpot(): ExploreSpot | null {
 /** One line over the list: the place it is near ("Chicago, Illinois"), which opens the place
  * sheet, and how many it lists. Online, the count alone. Always one line tall, counted or not, so
  * nothing moves when the count arrives. */
-export function LocationBar({ current, place = true, count, onChange, testId }: { current: ExploreSpot | null; place?: boolean; count: string | null; onChange: () => void; testId: string }) {
+export function LocationBar({ current, place = true, area = false, count, onChange, testId }: { current: ExploreSpot | null; place?: boolean; area?: boolean; count: string | null; onChange: () => void; testId: string }) {
   const t = useT();
   if (!place)
     return (
@@ -193,7 +193,7 @@ export function LocationBar({ current, place = true, count, onChange, testId }: 
   return (
     <button type="button" className="explore-location" data-testid={testId} onClick={onChange}>
       <Glyph20>{EXPLORE_ICONS.pin}</Glyph20>
-      <span className="explore-location-text">{current ? (current.label ?? t("explore.location.yourLocation")) : t("explore.location.title")}</span>
+      <span className="explore-location-text">{area ? t("explore.location.mapArea") : current ? (current.label ?? t("explore.location.yourLocation")) : t("explore.location.title")}</span>
       {count && (
         <span className="explore-location-count" aria-live="polite" data-testid={`${testId}-count`}>
           {count}
@@ -208,7 +208,7 @@ export function LocationBar({ current, place = true, count, onChange, testId }: 
  * city or ZIP code found in the directory's own addresses. Refused where the OS no longer asks, the
  * same button opens the app's settings instead (where the shell can), then asks again; with location
  * off for the whole phone, it opens the system's location switch (where the shell can). */
-export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void }) {
+export function PlaceSheet({ net, onPick, onClose }: { net: string; onPick?: () => void; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"locate" | "locating" | "settings" | "turnOn">("locate");
@@ -233,6 +233,7 @@ export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void 
     if (found.kind === "found") {
       const here = { at: found.at, label: null };
       setExploreSpot(here);
+      onPick?.();
       onClose();
       // The OS's recent fix shows at once; a newer one replaces it unless another place was chosen.
       if (found.recent)
@@ -291,6 +292,7 @@ export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void 
                 className="explore-place-row"
                 onClick={() => {
                   setExploreSpot({ at: p.coord, label: p.label });
+                  onPick?.();
                   onClose();
                 }}
               >

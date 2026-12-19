@@ -2,7 +2,7 @@
 // list queries a screen state stands for, and the Buy Dash providers.
 
 import { addressLines } from "../format/addressLines";
-import type { AtmFilter, AtmQuery, BuyProvider, ExploreSort, MerchantQuery, MerchantScope, MerchantSummary, PaymentFilter, ProviderOffer } from "../api/generated/types";
+import type { AtmFilter, AtmQuery, Bounds, BuyProvider, ExploreSort, MerchantQuery, MerchantScope, MerchantSummary, PaymentFilter, ProviderOffer } from "../api/generated/types";
 import { systemRegionLocale } from "../i18n";
 import type { UnifiedMerchant } from "../screens/giftCards/model";
 
@@ -56,23 +56,55 @@ export function filtersChanged(f: SpendFilters, scope: MerchantScope): number {
 
 const PAGE = 30;
 
-export function merchantQuery(text: string, scope: MerchantScope, f: SpendFilters, at: { lat: number; lon: number } | null, unit: DistanceUnit, offset: number): MerchantQuery {
+/** Whether a merchant query lists every matching physical location rather than one row per brand. */
+export function isPerLocation(scope: MerchantScope, text: string, bounds: Bounds | null): boolean {
+  return text.trim() !== "" && (scope === "nearby" || (scope !== "online" && bounds !== null));
+}
+
+export function merchantQuery(
+  text: string,
+  scope: MerchantScope,
+  f: SpendFilters,
+  at: { lat: number; lon: number } | null,
+  unit: DistanceUnit,
+  offset: number,
+  bounds: Bounds | null = null,
+): MerchantQuery {
+  const activeBounds = scope === "online" ? null : bounds;
   return {
     text: text.trim(),
     scope,
     payment: f.payment,
     at: at ? { lat: at.lat, lon: at.lon } : null,
-    radiusKm: scope === "nearby" ? radiusSteps(unit)[f.radiusStep].km : null,
-    territory: scope === "nearby" ? null : f.territory,
+    radiusKm: scope === "nearby" && !activeBounds ? radiusSteps(unit)[f.radiusStep].km : null,
+    bounds: activeBounds,
+    territory: scope === "nearby" || activeBounds ? null : f.territory,
     sort: f.sort,
     offset,
     limit: PAGE,
   };
 }
 
-/** ATMs near the chosen place, within `radiusKm` of it (`null`: anywhere, nearest first). */
-export function atmQuery(text: string, filter: AtmFilter, at: { lat: number; lon: number } | null, offset: number, radiusKm: number | null = null): AtmQuery {
-  return { text: text.trim(), filter, at: at ? { lat: at.lat, lon: at.lon } : null, radiusKm: at ? radiusKm : null, sort: "distance", offset, limit: PAGE };
+/** ATMs near the chosen place, within `radiusKm` of it (`null`: anywhere, nearest first), or
+ * within the map's viewport (`bounds`). */
+export function atmQuery(
+  text: string,
+  filter: AtmFilter,
+  at: { lat: number; lon: number } | null,
+  offset: number,
+  radiusKm: number | null = null,
+  bounds: Bounds | null = null,
+): AtmQuery {
+  return {
+    text: text.trim(),
+    filter,
+    at: at ? { lat: at.lat, lon: at.lon } : null,
+    radiusKm: at && !bounds ? radiusKm : null,
+    bounds,
+    sort: "distance",
+    offset,
+    limit: PAGE,
+  };
 }
 
 /** How far "near" reaches by default, the same for Stores and ATMs. */

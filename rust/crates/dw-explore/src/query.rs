@@ -42,6 +42,44 @@ impl Coord {
     }
 }
 
+/// A geographic box on the map (degrees). `west > east` crosses the antimeridian.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Bounds {
+    pub south: f64,
+    pub north: f64,
+    pub west: f64,
+    pub east: f64,
+}
+
+impl Bounds {
+    fn valid(self) -> bool {
+        self.south.is_finite()
+            && self.north.is_finite()
+            && self.west.is_finite()
+            && self.east.is_finite()
+            && self.south.abs() <= 90.0
+            && self.north.abs() <= 90.0
+            && self.south <= self.north
+            && self.west.abs() <= 180.0
+            && self.east.abs() <= 180.0
+    }
+
+    /// The box's midpoint, wrapping across the antimeridian when `west > east`.
+    pub fn center(self) -> Coord {
+        let lat = (self.south + self.north) / 2.0;
+        let mut lon = if self.west <= self.east {
+            (self.west + self.east) / 2.0
+        } else {
+            (self.west + self.east + 360.0) / 2.0
+        };
+        if lon > 180.0 {
+            lon -= 360.0;
+        }
+        Coord { lat, lon }
+    }
+}
+
 /// Which merchants: those that sell online, those with a shop near a point, or every one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -83,6 +121,9 @@ pub struct MerchantQuery {
     pub at: Option<Coord>,
     /// `nearby`: how far to look (kilometres, 1 to 500).
     pub radius_km: Option<f64>,
+    /// Map viewport to search within (degrees); replaces `radius_km` on `nearby` and `all`.
+    #[serde(default)]
+    pub bounds: Option<Bounds>,
     /// Only this state, province or region (`all` and `online`).
     pub territory: Option<String>,
     pub sort: ExploreSort,
@@ -198,6 +239,9 @@ pub struct AtmQuery {
     pub at: Option<Coord>,
     /// Only within this distance of `at` (kilometres, 1 to 500); `None` for anywhere.
     pub radius_km: Option<f64>,
+    /// Map viewport to search within (degrees); replaces `radius_km`.
+    #[serde(default)]
+    pub bounds: Option<Bounds>,
     pub sort: ExploreSort,
     pub offset: u32,
     pub limit: u32,
@@ -285,10 +329,10 @@ fn fts_expr(text: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
-/// The SQL's ordering distance: squared degrees with longitude scaled by `k`.
+/// The SQL's ordering distance: squared degrees with longitude scaled by `k` and antimeridian wrap.
 fn d2_sql(table: &str) -> String {
     format!(
-        "(({table}.latitude - :lat) * ({table}.latitude - :lat) + ({table}.longitude - :lon) * :k * ({table}.longitude - :lon) * :k)"
+        "(({table}.latitude - :lat) * ({table}.latitude - :lat) + MIN(ABS({table}.longitude - :lon), 360.0 - ABS({table}.longitude - :lon)) * :k * MIN(ABS({table}.longitude - :lon), 360.0 - ABS({table}.longitude - :lon)) * :k)"
     )
 }
 
@@ -314,14 +358,39 @@ impl Sql {
     fn bbox(&mut self, table: &str, at: Coord, radius_km: f64) {
         let dlat = radius_km / 111.32;
         let dlon = radius_km / (111.32 * at.lat.to_radians().cos().max(0.01));
-        self.clauses.push(format!(
-            "{table}.latitude BETWEEN :s AND :n AND {table}.longitude BETWEEN :w AND :e"
-        ));
+        let south = (at.lat - dlat).max(-90.0);
+        let north = (at.lat + dlat).min(90.0);
+        let (west, east) = if dlon >= 180.0 {
+            (-180.0, 180.0)
+        } else {
+            let mut w = at.lon - dlon;
+            let mut e = at.lon + dlon;
+            if w < -180.0 {
+                w += 360.0;
+            }
+            if e > 180.0 {
+                e -= 360.0;
+            }
+            (w, e)
+        };
+        self.bounds(table, Bounds { south, north, west, east });
+    }
+
+    fn bounds(&mut self, table: &str, b: Bounds) {
+        if b.west <= b.east {
+            self.clauses.push(format!(
+                "{table}.latitude BETWEEN :s AND :n AND {table}.longitude BETWEEN :w AND :e AND ({table}.latitude <> 0 OR {table}.longitude <> 0)"
+            ));
+        } else {
+            self.clauses.push(format!(
+                "{table}.latitude BETWEEN :s AND :n AND ({table}.longitude >= :w OR {table}.longitude <= :e) AND ({table}.latitude <> 0 OR {table}.longitude <> 0)"
+            ));
+        }
         self.params.extend([
-            (":s", Value::Real(at.lat - dlat)),
-            (":n", Value::Real(at.lat + dlat)),
-            (":w", Value::Real(at.lon - dlon)),
-            (":e", Value::Real(at.lon + dlon)),
+            (":s", Value::Real(b.south)),
+            (":n", Value::Real(b.north)),
+            (":w", Value::Real(b.west)),
+            (":e", Value::Real(b.east)),
         ]);
     }
 
@@ -399,6 +468,13 @@ fn check_radius(r: Option<f64>) -> Result<Option<f64>, QueryError> {
     }
 }
 
+fn check_bounds(b: Option<Bounds>) -> Result<Option<Bounds>, QueryError> {
+    match b {
+        Some(b) if !b.valid() => Err(QueryError::Invalid("Map bounds are out of range.")),
+        b => Ok(b),
+    }
+}
+
 const LOGO_SQL: &str = "EXISTS (SELECT 1 FROM merchant x WHERE x.merchantId = m.merchantId AND x.logoLocation IS NOT NULL AND x.logoLocation <> '')";
 const DISCOUNT_SQL: &str = "COALESCE((SELECT MAX(g.savingsPercentage) FROM gift_card_providers g WHERE g.merchantId = m.merchantId AND g.active = 1), m.savingsPercentage, 0)";
 
@@ -412,22 +488,40 @@ impl Store {
             .map_err(QueryError::Db)
     }
 
-    /// Merchants, one row per brand, with the location nearest `q.at`.
+    /// Merchants: one row per brand when browsing, or one row per matching location when searching
+    /// `nearby` or a map viewport (`bounds`). Distances are measured from `q.at`; when `bounds` is
+    /// given, results order from the viewport's centre.
     pub fn merchants(&self, q: &MerchantQuery) -> Result<MerchantPage, QueryError> {
         let limit = check_page(q.offset, q.limit)?;
         check_at(q.at)?;
         let radius = check_radius(q.radius_km)?;
-        let mut sql = Sql::new(q.at);
+        let bounds = check_bounds(q.bounds)?;
+        let active_bounds = if q.scope == MerchantScope::Online {
+            None
+        } else {
+            bounds
+        };
+        let anchor = active_bounds.map(Bounds::center).or(q.at);
+        let mut sql = Sql::new(anchor);
         sql.clauses.push("m.active = 1 AND m.merchantId IS NOT NULL AND m.merchantId <> '' AND m.redeemType IS NOT 'url'".into());
         match q.scope {
             MerchantScope::Online => sql.clauses.push("m.type IN ('online', 'both')".into()),
             MerchantScope::Nearby => {
-                let at =
-                    q.at.ok_or(QueryError::Invalid("Nearby needs a location."))?;
                 sql.clauses.push("m.type IN ('physical', 'both')".into());
-                sql.bbox("m", at, radius.unwrap_or(32.0));
+                if let Some(b) = active_bounds {
+                    sql.bounds("m", b);
+                } else {
+                    let at =
+                        q.at.ok_or(QueryError::Invalid("Nearby needs a location."))?;
+                    sql.bbox("m", at, radius.unwrap_or(32.0));
+                }
             }
-            MerchantScope::All => {}
+            MerchantScope::All => {
+                if let Some(b) = active_bounds {
+                    sql.clauses.push("m.type IN ('physical', 'both')".into());
+                    sql.bounds("m", b);
+                }
+            }
         }
         match q.payment {
             PaymentFilter::Any => {}
@@ -444,38 +538,66 @@ impl Store {
             sql.clauses.push("m.territory = :territory".into());
             sql.param(":territory", Value::Text(t.to_owned()));
         }
-        if let Some(fts) = fts_expr(&q.text) {
+        let has_search = if let Some(fts) = fts_expr(&q.text) {
             sql.clauses.push(
                 "m.id IN (SELECT docid FROM merchant_fts WHERE merchant_fts MATCH :fts)".into(),
             );
             sql.param(":fts", Value::Text(fts));
+            true
         } else if !q.text.trim().is_empty() {
             return Ok(MerchantPage {
                 items: Vec::new(),
                 total: 0,
                 offset: q.offset,
             });
-        }
+        } else {
+            false
+        };
+        let per_location = has_search && (q.scope == MerchantScope::Nearby || active_bounds.is_some());
         let d2 = d2_sql("m");
-        let order = match (q.sort, q.at) {
-            (ExploreSort::Distance, Some(_)) => "d2, m.name COLLATE NOCASE, m.merchantId",
-            (ExploreSort::Discount, _) => "discount DESC, m.name COLLATE NOCASE, m.merchantId",
-            _ => "m.name COLLATE NOCASE, m.merchantId",
+        let order = match (q.sort, anchor, per_location) {
+            (ExploreSort::Distance, Some(_), true) => "d2, m.name COLLATE NOCASE, m.merchantId, m.id",
+            (ExploreSort::Distance, Some(_), false) => "d2, m.name COLLATE NOCASE, m.merchantId",
+            (ExploreSort::Discount, Some(_), true) => "discount DESC, m.name COLLATE NOCASE, d2, m.merchantId, m.id",
+            (ExploreSort::Discount, _, true) => "discount DESC, m.name COLLATE NOCASE, m.merchantId, m.id",
+            (ExploreSort::Discount, _, false) => "discount DESC, m.name COLLATE NOCASE, m.merchantId",
+            (_, Some(_), true) => "m.name COLLATE NOCASE, d2, m.merchantId, m.id",
+            (_, _, true) => "m.name COLLATE NOCASE, m.merchantId, m.id",
+            (_, _, false) => "m.name COLLATE NOCASE, m.merchantId",
         };
         let filter = sql.filter();
         let at = q.at;
-        // SQLite fills bare columns from the row MIN() picked: each brand's nearest location.
-        let list = format!(
-            "SELECT m.merchantId, m.name, m.type, m.paymentMethod, m.id, m.address1, m.address2, m.address3, m.city, m.territory,
-                    m.latitude, m.longitude, m.phone, {DISCOUNT_SQL} AS discount, COUNT(*) AS n,
-                    MIN(CASE WHEN m.type = 'online' THEN 1e18 ELSE {d2} END) AS d2,
-                    {LOGO_SQL} AS has_logo,
-                    SUM(m.type <> 'online') AS physical, SUM(m.type <> 'physical') AS online
-             FROM merchant m WHERE {filter}
-             GROUP BY m.merchantId ORDER BY {order} LIMIT {limit} OFFSET {}",
-            q.offset
-        );
-        let count = format!("SELECT COUNT(DISTINCT m.merchantId) FROM merchant m WHERE {filter}");
+        let (list, count) = if per_location {
+            (
+                format!(
+                    "SELECT m.merchantId, m.name, m.type, m.paymentMethod, m.id, m.address1, m.address2, m.address3, m.city, m.territory,
+                            m.latitude, m.longitude, m.phone, {DISCOUNT_SQL} AS discount,
+                            CASE WHEN m.type = 'online' THEN 1e18 ELSE {d2} END AS d2,
+                            {LOGO_SQL} AS has_logo,
+                            CASE WHEN m.type <> 'online' THEN 1 ELSE 0 END AS physical,
+                            CASE WHEN m.type <> 'physical' THEN 1 ELSE 0 END AS online
+                     FROM merchant m WHERE {filter}
+                     ORDER BY {order} LIMIT {limit} OFFSET {}",
+                    q.offset
+                ),
+                format!("SELECT COUNT(*) FROM merchant m WHERE {filter}"),
+            )
+        } else {
+            // SQLite fills bare columns from the row MIN() picked: each brand's nearest location.
+            (
+                format!(
+                    "SELECT m.merchantId, m.name, m.type, m.paymentMethod, m.id, m.address1, m.address2, m.address3, m.city, m.territory,
+                            m.latitude, m.longitude, m.phone, {DISCOUNT_SQL} AS discount, COUNT(*) AS n,
+                            MIN(CASE WHEN m.type = 'online' THEN 1e18 ELSE {d2} END) AS d2,
+                            {LOGO_SQL} AS has_logo,
+                            SUM(m.type <> 'online') AS physical, SUM(m.type <> 'physical') AS online
+                     FROM merchant m WHERE {filter}
+                     GROUP BY m.merchantId ORDER BY {order} LIMIT {limit} OFFSET {}",
+                    q.offset
+                ),
+                format!("SELECT COUNT(DISTINCT m.merchantId) FROM merchant m WHERE {filter}"),
+            )
+        };
         self.query(|c| {
             let mut stmt = c.prepare_cached(&list)?;
             let items = stmt
@@ -568,7 +690,9 @@ impl Store {
         let limit = check_page(q.offset, q.limit)?;
         check_at(q.at)?;
         let radius = check_radius(q.radius_km)?;
-        let mut sql = Sql::new(q.at);
+        let bounds = check_bounds(q.bounds)?;
+        let anchor = bounds.map(Bounds::center).or(q.at);
+        let mut sql = Sql::new(anchor);
         sql.clauses
             .push("a.active = 1 AND a.latitude IS NOT NULL AND a.longitude IS NOT NULL".into());
         match q.filter {
@@ -580,7 +704,9 @@ impl Store {
                 .clauses
                 .push("a.type IN ('Sell Only', 'Buy and Sell')".into()),
         }
-        if let (Some(at), Some(r)) = (q.at, radius) {
+        if let Some(b) = bounds {
+            sql.bounds("a", b);
+        } else if let (Some(at), Some(r)) = (q.at, radius) {
             sql.bbox("a", at, r);
         }
         if let Some(fts) = fts_expr(&q.text) {
@@ -594,7 +720,7 @@ impl Store {
                 offset: q.offset,
             });
         }
-        let order = match (q.sort, q.at) {
+        let order = match (q.sort, anchor) {
             (ExploreSort::Distance, Some(_)) => "d2, a.name COLLATE NOCASE, a.id",
             _ => "a.name COLLATE NOCASE, a.id",
         };

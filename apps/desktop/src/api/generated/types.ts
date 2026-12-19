@@ -162,7 +162,11 @@ export type AtmQuery = { text: string, filter: AtmFilter, at: Coord | null,
 /**
  * Only within this distance of `at` (kilometres, 1 to 500); `None` for anywhere.
  */
-radiusKm: number | null, sort: ExploreSort, offset: number, limit: number, };
+radiusKm: number | null,
+/**
+ * Map viewport to search within (degrees); replaces `radius_km`.
+ */
+bounds: Bounds | null, sort: ExploreSort, offset: number, limit: number, };
 
 export type AtmSummary = { id: number, name: string, manufacturer: string | null, kind: AtmKind, address: Array<string>, city: string | null, territory: string | null, postcode: string | null, coord: Coord, distanceKm: number | null, phone: string | null, hasWebsite: boolean, };
 
@@ -456,6 +460,11 @@ export type BitrefillOrderStatus = "unpaid" | "processing" | "complete" | "faile
 export type BitrefillPackage = { packageValue: string, faceMinor: number, paymentMinor: number | null, };
 
 export type BitrefillPurchase = { merchantId: string, merchantName: string, currency: string, packageValue: string, faceMinor: number, paymentMinor: number | null, email: string | null, guest: boolean, };
+
+/**
+ * A geographic box on the map (degrees). `west > east` crosses the antimeridian.
+ */
+export type Bounds = { south: number, north: number, west: number, east: number, };
 
 /**
  * The network accepted the transaction.
@@ -2736,6 +2745,10 @@ at: Coord | null,
  * `nearby`: how far to look (kilometres, 1 to 500).
  */
 radiusKm: number | null,
+/**
+ * Map viewport to search within (degrees); replaces `radius_km` on `nearby` and `all`.
+ */
+bounds: Bounds | null,
 /**
  * Only this state, province or region (`all` and `online`).
  */
