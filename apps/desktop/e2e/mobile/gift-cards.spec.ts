@@ -149,7 +149,7 @@ test("a purchase page dismisses with a downward swipe from the top", async ({ pa
   const box = (await pane.boundingBox())!;
   await page.evaluate(
     async ({ x, y }) => {
-      const target = document.elementFromPoint(x, y)!;
+      const target = document.querySelector<HTMLElement>('[data-testid="gift-purchase-pane"]')!;
       const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
       const fire = (type: string, py: number, ended = false) =>
         target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: ended ? [] : [at(py)], targetTouches: ended ? [] : [at(py)], changedTouches: [at(py)] }));
@@ -184,22 +184,27 @@ test("a purchase page keeps its content scroll when swiped down below the top", 
   expect(before).toBeGreaterThan(0);
   const form = pane.locator("form");
   const box = (await form.boundingBox())!;
-  await page.evaluate(
+  const movePrevented = await page.evaluate(
     async ({ x, y }) => {
       const target = document.elementFromPoint(x, y)!;
       const touch = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+      let prevented = false;
       target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch(y)], targetTouches: [touch(y)], changedTouches: [touch(y)] }));
       for (let i = 1; i <= 8; i++) {
         await new Promise((resolve) => setTimeout(resolve, 16));
         const current = touch(y + 30 * i);
-        target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [current], targetTouches: [current], changedTouches: [current] }));
+        const move = new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [current], targetTouches: [current], changedTouches: [current] });
+        target.dispatchEvent(move);
+        prevented = move.defaultPrevented;
       }
       const ended = touch(y + 240);
       target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [ended] }));
+      return prevented;
     },
     { x: box.x + box.width / 2, y: box.y + 24 },
   );
   await expect(pane).toHaveCount(1);
+  expect(movePrevented).toBe(false);
   expect(await scroller.evaluate((el) => el.scrollTop)).toBe(before);
 });
 
@@ -212,26 +217,32 @@ test("the purchase quote bar stays pinned while the pane follows a drag", async 
   await fromMore(page, "explore-spend");
   await page.getByTestId("explore-scope-all").tap();
   await openGiftOnPhone(page, "hudson market");
+  await page.locator("main.page").evaluate((el) => { el.scrollTop = 0; });
 
   const pane = page.getByTestId("gift-purchase-pane");
   const form = pane.locator("form");
   const box = (await form.boundingBox())!;
   const quote = page.getByTestId("gift-quote-submit");
   const initialQuoteBox = (await quote.boundingBox())!;
-  await page.evaluate(
+  const dragState = await page.evaluate(
     async ({ x, y }) => {
-      const target = document.elementFromPoint(x, y)!;
+      const target = document.querySelector<HTMLElement>('[data-testid="gift-purchase-pane"]')!;
       const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
       const start = at(y);
       target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [start], targetTouches: [start], changedTouches: [start] }));
       await new Promise((resolve) => setTimeout(resolve, 16));
       const moved = at(y + 80);
-      target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [moved], targetTouches: [moved], changedTouches: [moved] }));
+      const move = new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [moved], targetTouches: [moved], changedTouches: [moved] });
+      target.dispatchEvent(move);
+      const quoteY = document.querySelector<HTMLElement>('[data-testid="gift-quote-submit"]')?.getBoundingClientRect().y ?? 0;
+      const contentTransform = getComputedStyle(document.querySelector<HTMLElement>(".gift-detail-head")!).transform;
+      target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [moved] }));
+      return { contentTransform, quoteY, prevented: move.defaultPrevented };
     },
     { x: box.x + box.width / 2, y: box.y + 24 },
   );
-  const quoteBox = (await quote.boundingBox())!;
-  expect(Math.abs(quoteBox.y - initialQuoteBox.y)).toBeLessThan(2);
-  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  expect(Math.abs(dragState.quoteY - initialQuoteBox.y)).toBeLessThan(2);
+  expect(dragState.contentTransform).not.toBe("none");
+  expect(dragState.prevented).toBe(true);
   await expect(pane).toHaveCount(1);
 });

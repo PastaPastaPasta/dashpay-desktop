@@ -92,6 +92,7 @@ export function useSheetDrag(
         else scrim.style.removeProperty("--sheet-shown");
       }
     };
+    const dragHeight = () => scrollRoot instanceof HTMLElement ? Math.min(sheet.offsetHeight, scrollRoot.clientHeight) : sheet.offsetHeight;
 
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) {
@@ -125,6 +126,7 @@ export function useSheetDrag(
         if (Math.abs(dx) > Math.abs(dy) || (!start.header && dy < 0)) return void (start = null);
         dragging = true;
         sheet.style.animation = "none";
+        if (options.transformChildren) sheet.setAttribute("data-sheet-dragging", "true");
       }
       e.preventDefault();
       const dt = Math.max(1, e.timeStamp - last.t);
@@ -141,15 +143,24 @@ export function useSheetDrag(
       start = null;
       dragging = false;
       if (!was) return;
-      if (canClose.current && dismissed(offset, velocity, sheet.offsetHeight)) {
-        place(sheet.offsetHeight, OUT_MS, "ease-in");
+      const height = dragHeight();
+      if (canClose.current && dismissed(offset, velocity, height)) {
+        place(height, OUT_MS, "ease-in");
         setTimeout(() => {
           close.current();
           // A sheet may refuse (a busy step, a question first): still there a frame later, it comes back.
-          requestAnimationFrame(() => requestAnimationFrame(() => sheet.isConnected && place(0, BACK_MS)));
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (sheet.isConnected) {
+              place(0, BACK_MS);
+              setTimeout(() => sheet.removeAttribute("data-sheet-dragging"), BACK_MS);
+            } else {
+              sheet.removeAttribute("data-sheet-dragging");
+            }
+          }));
         }, OUT_MS);
       } else {
         place(0, BACK_MS);
+        if (options.transformChildren) setTimeout(() => sheet.removeAttribute("data-sheet-dragging"), BACK_MS);
       }
       offset = 0;
     };
@@ -165,6 +176,7 @@ export function useSheetDrag(
       sheet.removeEventListener("touchcancel", onEnd);
       sheet.style.removeProperty("--sheet-drag-offset");
       sheet.style.removeProperty("--sheet-drag-transition");
+      sheet.removeAttribute("data-sheet-dragging");
     };
   }, [panel, enabled, options.backdrop, options.scrollRootSelector, options.transformChildren]);
 }
