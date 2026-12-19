@@ -107,6 +107,7 @@ interface Shot {
   /** How far the collapses still under way have to go: each one's height and gap, and the tray's room while it goes. */
   remaining: number;
   tray: { padding: number; animation: string };
+  at: number;
 }
 /** Every frame from now (read in a task after each rAF): History's place, the join offer's, what is collapsing,
  * and the tray's padding and animation. */
@@ -137,6 +138,7 @@ function watchHome(page: Page) {
           leaving: leaving.reduce((sum, el) => sum + height(el) + parseFloat(getComputedStyle(el).marginTop), 0),
           remaining: leaving.reduce((sum, el) => sum + share(el), 0) + (t.animationName === "compact-tray-leave" ? parseFloat(t.paddingTop) : 0),
           tray: { padding: parseFloat(t.paddingTop), animation: t.animationName },
+          at: performance.now(),
         });
         requestAnimationFrame(() => setTimeout(read, 0));
       };
@@ -178,10 +180,16 @@ function neverDown(shots: Shot[], from: number, arrival = 0) {
     expect(step, `frame ${i}: History moves down ${tops(shots)}`).toBeLessThanOrEqual(0.5);
   }
 }
-/** No jump as the last collapse ends: the frame after it moves History no further than the collapses still had to go. */
+/** No jump as the last collapse ends: the frame after it moves History no further than the collapses still had to go.
+ * Unless the page dropped frames there (50 ms or more between the two): a whole collapse, or the offer's swap, may
+ * then fall between them, as #2607's helper allows. */
 function noEndJump(shots: Shot[]) {
   const last = shots.findLastIndex((s) => s.collapsing > 0);
   if (last < 0 || last + 1 >= shots.length) return;
+  if (shots[last + 1].at - shots[last].at >= 50) {
+    test.info().annotations.push({ type: "frames dropped at the end", description: tops(shots) });
+    return;
+  }
   expect(Math.abs(shots[last + 1].history - shots[last].history), `the end: ${tops(shots)}`).toBeLessThanOrEqual(shots[last].remaining + 1.5);
 }
 const focusedId = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? document.activeElement?.tagName ?? "none");
