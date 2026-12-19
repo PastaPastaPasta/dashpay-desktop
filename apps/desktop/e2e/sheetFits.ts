@@ -210,14 +210,18 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
  * sideways (but the rows that do so by design), nor the page. */
 async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
   await page.evaluate(() => document.fonts.ready);
-  // A phone's page slides in from its side: read it once it has come to rest, its animations done and its box still
-  // for two frames (a pushed page can stand mid-slide a frame or two after its animation reports finished).
+  // A phone's page slides in from its side, a sheet up from the foot: read them once they have come to rest, their
+  // animations done and their boxes still for two frames (a pushed page or a sheet can stand mid-way a frame or two
+  // after its animation reports finished).
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
   await page.evaluate(() => new Promise<void>((done) => {
-    const at = () => {
-      const r = (document.querySelector("main.page") ?? document.body).getBoundingClientRect();
-      return `${r.left} ${r.top} ${r.width}`;
-    };
+    const at = () =>
+      [document.querySelector("main.page") ?? document.body, ...document.querySelectorAll(".sheet-scrim > .sheet")]
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return `${r.left} ${r.top} ${r.width} ${r.height}`;
+        })
+        .join("|");
     let last = at();
     let still = 0;
     let frames = 0;
