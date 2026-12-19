@@ -107,10 +107,15 @@ export function Notice({ tone, testId, children, action, id }: { tone: "info" | 
   );
 }
 
+/** A voting row's class: a row whose masternode has a service is marked, so its name may wrap and its service stays
+ * whole (app.css); a row without one is left as it was. */
+export const voterRowClass = (node: Parameters<typeof nodeNameParts>[0], names?: NodeNames) =>
+  nodeNameParts(node, names).service ? "mg-roles-pair mg-voter-row-service" : "mg-roles-pair";
+
 /** A voting row's masternode: its name wraps where it must, its service (an IPv6 address and port, say) stays whole. */
 export function NodeName({ node, names }: { node: Parameters<typeof nodeNameParts>[0]; names?: NodeNames }) {
   const t = useT();
   const { name, service } = nodeNameParts(node, names);
   if (!service) return <span className="mg-voter-name">{name}</span>;
-  return <>{t.rich("masternodes.governance.withService", { name: <span className="mg-voter-name mg-voter-name-wraps">{name}</span>, service: <span className="mg-voter-service">{service}</span> })}</>;
+  return <>{t.rich("masternodes.governance.withService", { name: <span className="mg-voter-name">{name}</span>, service: <span className="mg-voter-service">{service}</span> })}</>;
 }
