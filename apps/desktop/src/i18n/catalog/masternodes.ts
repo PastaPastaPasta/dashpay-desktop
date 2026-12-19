@@ -1028,6 +1028,8 @@ export const masternodes = {
     empty: "No usernames are being voted on",
     emptyHelp: "A vote starts when a second identity asks for a name someone has asked for.",
     loading: "Reading the votes on usernames from Platform…",
+    loadingMore: "Loading more usernames…",
+    loadMoreFailed: "Could not load more usernames.",
     failed: "Couldn't read the votes on usernames",
     /** A later read failed: the tab keeps the last one it had. */
     stale: "These votes may be out of date.",

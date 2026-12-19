@@ -25,7 +25,13 @@ export interface GiftActions {
   onBuy: (m: UnifiedMerchant) => void;
 }
 
-export function MerchantDetailView({ net, id, at, gift, inSheet = false }: { net: string; id: string; at: Coord | null; gift: GiftActions; inSheet?: boolean }) {
+function orderLocations(locations: readonly ExploreLocation[], focused?: ExploreLocation | null): readonly ExploreLocation[] {
+  if (!focused) return locations;
+  const chosen = locations.find((l) => l.id === focused.id) ?? focused;
+  return [chosen, ...locations.filter((l) => l.id !== chosen.id)];
+}
+
+export function MerchantDetailView({ net, id, at, gift, focused = null, inSheet = false }: { net: string; id: string; at: Coord | null; gift: GiftActions; focused?: ExploreLocation | null; inSheet?: boolean }) {
   const t = useT();
   const detail = useMerchant(net, id, at);
   if (detail.isPending)
@@ -42,16 +48,17 @@ export function MerchantDetailView({ net, id, at, gift, inSheet = false }: { net
         <p className="explore-muted">{detail.isError ? t("explore.list.failed") : t("explore.merchant.notFound")}</p>
       </div>
     );
-  return <Detail net={net} d={detail.data} gift={gift} inSheet={inSheet} />;
+  return <Detail net={net} d={detail.data} gift={gift} focused={focused} inSheet={inSheet} />;
 }
 
-function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gift: GiftActions; inSheet: boolean }) {
+function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDetail; gift: GiftActions; focused: ExploreLocation | null; inSheet: boolean }) {
   const t = useT();
   const distance = useDistance();
   const m = d.summary;
-  const nearest = d.locations[0] ?? null;
+  const locations = orderLocations(d.locations, focused);
+  const nearest = locations[0] ?? null;
   // One place: its directions and call are the sheet's; several: each place has its own.
-  const several = d.locations.length > 1;
+  const several = locations.length > 1;
   const dash = m.payment === "dash";
   const offer = gift.offer;
   // The live offers, and the directory's word for a seller they lack (PiggyCards before sign-in).
@@ -91,7 +98,7 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
 
       {sellers.length > 0 && <Sellers providers={sellers} />}
 
-      <Locations m={m} locations={d.locations} />
+      <Locations m={m} locations={locations} />
 
       {(dash || offer || gift.loading || piggySignIn) && (
         <ActionBar className="explore-detail-cta">
@@ -172,15 +179,16 @@ function Locations({ m, locations }: { m: MerchantSummary; locations: readonly E
 
 /** Where a merchant bought by gift card is, under its purchase: how far, directions, its website,
  * a call, and its places. Nothing while the directory reads it. */
-export function MerchantPlaces({ net, id, at }: { net: string; id: string; at: Coord | null }) {
+export function MerchantPlaces({ net, id, at, focused = null }: { net: string; id: string; at: Coord | null; focused?: ExploreLocation | null }) {
   const t = useT();
   const distance = useDistance();
   const detail = useMerchant(net, id, at);
   const d = detail.data;
   if (!d) return null;
   const m = d.summary;
-  const nearest = d.locations[0] ?? null;
-  const several = d.locations.length > 1;
+  const locations = orderLocations(d.locations, focused);
+  const nearest = locations[0] ?? null;
+  const several = locations.length > 1;
   const kindLine =
     m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
   return (
@@ -198,7 +206,7 @@ export function MerchantPlaces({ net, id, at }: { net: string; id: string; at: C
         phone={!several && (nearest ? nearest.phone : d.phone) !== null}
         testId="gift-merchant-actions"
       />
-      <Locations m={m} locations={d.locations} />
+      <Locations m={m} locations={locations} />
     </div>
   );
 }

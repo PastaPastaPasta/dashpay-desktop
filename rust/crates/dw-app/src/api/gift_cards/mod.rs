@@ -16,11 +16,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use dashcore::{Network, hashes::sha256};
+use dw_engine::platform::ShieldedSpendKind;
 use dw_engine::{
     DashNetwork, EngineError, NetworkSession, PreparedOutput, Recipient, SendFailure, WalletId,
 };
 use dw_uri::core::handle_uri;
-use dw_vault::{KeyringOsStore, LockState, OsSecretStore};
+use dw_vault::{CREDITS_PER_DUFF, KeyringOsStore, LockState, OsSecretStore};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
@@ -1458,10 +1459,35 @@ where
     Ok(())
 }
 
+/// What a move from Shielded brings to the Dash wallet on top of what a
+/// payment lacks: the payment's fee grows with the coin the move adds. The
+/// renderer moves it with what is missing (funding.ts `FEE_ROOM`).
+const SHIELDED_FEE_ROOM: u64 = 2_000;
+
+/// Whether what the Shielded balance brings to the Dash wallet (`reach`,
+/// duffs) pays what a payment of `needed` lacks over `available`. An amount
+/// past `u64` is never covered.
+fn shielded_covers(needed: u64, available: u64, reach: u64) -> bool {
+    (needed.saturating_sub(available).checked_add(SHIELDED_FEE_ROOM)).is_some_and(|lacks| reach >= lacks)
+}
+
+/// The most a move brings from the wallet's Shielded balance to its Dash
+/// wallet, in duffs; 0 where the wallet can't spend from Shielded now.
+async fn shielded_reach(session: &Arc<NetworkSession>, wallet: WalletId) -> u64 {
+    let dashpay = session.dashpay(wallet);
+    match dashpay.shielded_status().await {
+        Ok(status) if status.active && status.ready && status.spends_available => {}
+        _ => return 0,
+    }
+    (dashpay.shielded_most(ShieldedSpendKind::Core).await).map_or(0, |most| most.whole / CREDITS_PER_DUFF)
+}
+
 /// Refuses a quote the wallet can't pay with its network fee, as the Pay
 /// step's coin selection would: `send.amount_exceeds_balance` with what the
-/// payment needs, fee included, and what the wallet can spend. Anything
-/// else the estimate says is left to the Pay step.
+/// payment needs, fee included, and what the wallet can spend. A quote the
+/// Dash wallet falls short for and the Shielded balance covers passes: the
+/// Pay step moves what is missing to the Dash wallet first. Anything else
+/// the estimate says is left to the Pay step.
 async fn check_affordable(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -1485,11 +1511,15 @@ async fn check_affordable(
         }
         _ => return Ok(()),
     };
+    let needed = invoice.duffs.saturating_add(fee);
+    if shielded_covers(needed, available, shielded_reach(session, wallet).await) {
+        return Ok(());
+    }
     let mut short = AppError::from(EngineError::Send(SendFailure::AmountExceedsBalance {
         available,
     }));
     short.data = Some(ErrorData::Duffs {
-        needed: Some(invoice.duffs.saturating_add(fee)),
+        needed: Some(needed),
         available,
     });
     Err(short)
@@ -1775,10 +1805,11 @@ commands! {
     }
 
     /// Creates a single-card order, recording it in the wallet before any payment.
-    /// A quote the wallet can't pay with its network fee is refused with
+    /// A quote the wallet can't pay with its network fee, from the Dash wallet
+    /// or with the Shielded balance, is refused with
     /// `send.amount_exceeds_balance` (`needed`, fee included, and `available`)
     /// and is not recorded.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate", "DashPay::shielded_status", "DashPay::shielded_most")]
     fn gift_card_create_order(state, wallet_id: String, brand: String, product_id: u32, cents: u32) -> GiftOrder {
         checked_id(&brand)?;
         let ctx = Context::open(&state, &wallet_id).await?;
@@ -1828,7 +1859,7 @@ commands! {
     /// Reads fulfillment for a known order. Codes and PINs are fetched on demand.
     /// A quote that first arrives here and that the wallet can't pay is refused
     /// as `giftCardCreateOrder` refuses it, and is not kept.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate", "DashPay::shielded_status", "DashPay::shielded_most")]
     fn gift_card_details(state, wallet_id: String, order_id: String) -> GiftOrderDetails {
         let ctx = Context::open(&state, &wallet_id).await?;
         ctx.details(&state, &order_id).await

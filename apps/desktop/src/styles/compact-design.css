@@ -239,6 +239,9 @@
 /* A ring shows for a keyboard only (app/layout.ts marks <html data-input>): a tap, or focus moved
    by a sheet opening, draws none; fields show their own focused border. */
 [data-layout="compact"]:not([data-input="keyboard"]) :focus-visible,
+[data-layout="compact"]:not([data-input="keyboard"]) .search-field:focus-within,
+[data-layout="compact"]:not([data-input="keyboard"]) .pay-from-row:has(input:focus-visible),
+[data-layout="compact"]:not([data-input="keyboard"]) .filter-sheet-option:has(input:focus-visible),
 [data-layout="compact"]:not([data-input="keyboard"]) .sheet [data-result-action]:focus {
   outline: none;
 }

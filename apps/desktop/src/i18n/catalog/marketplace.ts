@@ -79,6 +79,7 @@ export const marketplace = {
     changedHands: "@{name} has a new owner since it was registered. Enter the user's ID instead.",
     self: "That identity already owns this username.",
     confirm: "Give {name} to {who}?",
+    last: "This is your only username. Without one, nobody can find you by name.",
     final: "Only the new owner can give it back. This takes a small fee from your DashPay balance.",
   },
   done: {

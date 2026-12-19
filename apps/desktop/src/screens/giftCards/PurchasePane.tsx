@@ -2,17 +2,20 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
 import { useBackend, usePlainSpendable } from "../../api/queries";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
+import { useSheetDrag } from "../../components/sheetDrag";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { MINUS } from "../../format/amount";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { FavoriteStar } from "./FavoriteStar";
+import { comingCovers, coveredWith, useShieldedReach } from "./funding";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
@@ -135,8 +138,17 @@ export function PurchasePane({
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
+  const compact = useCompact();
+  const pane = useRef<HTMLElement>(null);
   // On a phone the merchant covers the list as a page of its own: back returns to the merchants.
   useBackHandler(true, onClose, { page: true });
+  // The purchase page behaves like a phone sheet at its scroll origin: a downward swipe dismisses
+  // it, while fields and content that has been scrolled down keep their own touch gestures.
+  useSheetDrag(pane, compact, true, onClose, {
+    backdrop: false,
+    scrollRootSelector: ".page",
+    transformChildren: true,
+  });
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -383,7 +395,7 @@ export function PurchasePane({
 
   const needsBitrefillGuestEmail = chosen?.provider === "bitrefill" && !chosen.accountSignedIn;
   useEffect(() => setQuotedShort(null), [cents, chosen?.provider]);
-  const estimatedShort =
+  const dashShort =
     chosen && !wallet.watchOnly
       ? shortfall(
           estimateDuffs(chosen.paymentCents, chosen.provider === "bitrefill" ? chosen.currency : "USD", rates, Date.now()),
@@ -391,6 +403,10 @@ export function PurchasePane({
           false,
         )
       : null;
+  // What the Dash wallet lacks the Shielded balance may pay (funding.ts): the card is short only of both,
+  // and of neither while the Shielded balance is still being read.
+  const shielded = useShieldedReach(wallet.walletId, dashShort !== null);
+  const estimatedShort = dashShort && shielded !== undefined && !coveredWith(dashShort, shielded) && !comingCovers(wallet.walletId, dashShort) ? dashShort : null;
   const short = estimatedShort ?? quotedShort;
   const blocker = quoteBlocker(chosen, {
     busy,
@@ -491,7 +507,7 @@ export function PurchasePane({
     (merchant.piggy === null || piggySignedIn);
 
   return (
-    <aside className="gift-detail-pane" aria-label={merchant.name} data-testid="gift-purchase-pane">
+    <aside ref={pane} className="gift-detail-pane gift-detail-pane--drag-children" aria-label={merchant.name} data-testid="gift-purchase-pane">
       <DashButton variant="tintedGray" size="small" className="gift-back" onClick={onClose} data-testid="gift-back">
         ← {t("giftCards.backToMerchants")}
       </DashButton>

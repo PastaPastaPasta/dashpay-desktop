@@ -213,3 +213,21 @@ test("ATMs near a place far from all of them: none near, the nearest beyond, the
   await expect(page.getByTestId("explore-atms-empty")).toHaveCount(0);
   await expect(page.getByTestId("explore-atm-row").first()).toBeVisible();
 });
+
+test("searching Nearby on a phone shows every nearby location of a gift card merchant", async ({ page }) => {
+  await openExplore(page, "light");
+  await chooseNewYork(page, "explore-location");
+  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+  await page.getByTestId("explore-search").fill("hudson");
+  const rows = page.getByTestId("explore-merchant-row");
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId("explore-location-count")).toHaveText("3 locations");
+  await expect(rows.nth(0)).toContainText("250 W 57th St");
+  await expect(rows.nth(1)).toContainText("405 Broadway");
+  await expect(rows.nth(2)).toContainText("1 Journal Sq");
+  expect(await horizontalOverflow(page)).toEqual([]);
+  await rows.nth(1).tap();
+  const buying = page.getByTestId("gift-purchase-pane");
+  await expect(buying).toBeVisible();
+  await expect(buying.getByTestId("explore-locations").locator("li").first()).toContainText("405 Broadway");
+});

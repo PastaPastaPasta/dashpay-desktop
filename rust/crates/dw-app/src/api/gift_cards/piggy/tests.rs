@@ -1052,6 +1052,21 @@ fn a_quote_the_wallet_cannot_pay_is_refused_with_what_it_needs() {
     assert!(tauri::async_runtime::block_on(check_affordable(&session, wallet, &unreadable)).is_ok());
 }
 
+/// What the Dash wallet lacks the Shielded balance may pay: the quote
+/// passes where a move from Shielded brings what is missing and the room
+/// for the payment's fee, and not a duff below.
+#[test]
+fn a_quote_the_shielded_balance_covers_is_not_refused() {
+    use crate::api::gift_cards::{SHIELDED_FEE_ROOM, shielded_covers};
+    let needed = 12_345_678 + 226;
+    assert!(shielded_covers(needed, 0, needed + SHIELDED_FEE_ROOM));
+    assert!(!shielded_covers(needed, 0, needed + SHIELDED_FEE_ROOM - 1));
+    assert!(shielded_covers(needed, 5_000_000, needed - 5_000_000 + SHIELDED_FEE_ROOM));
+    assert!(!shielded_covers(needed, 5_000_000, needed - 5_000_000));
+    assert!(!shielded_covers(needed, 0, 0));
+    assert!(!shielded_covers(u64::MAX, 0, u64::MAX));
+}
+
 #[test]
 fn barcode_links_are_read_not_fetched() {
     use crate::api::gift_cards::{BarcodeFormat, GiftBarcode};
