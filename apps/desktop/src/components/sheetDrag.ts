@@ -138,6 +138,7 @@ export function useSheetDrag(
       }
       const target = e.target as Element;
       if (ownsDrag(target, sheet)) return void (start = null);
+      if (options.transformChildren && target.closest(".action-bar")) return void (start = null);
       const header = target.closest(".sheet-header") !== null && target.closest("button, a") === null;
       if (!header && ((scrollRoot instanceof HTMLElement && scrollRoot.scrollTop > 0) || inScrolledContent(target, sheet))) {
         return void (start = null);
@@ -217,15 +218,9 @@ export function useSheetDrag(
       sheet.removeEventListener("touchcancel", onEnd);
       sheet.style.removeProperty("--sheet-drag-offset");
       sheet.style.removeProperty("--sheet-drag-transition");
-      sheet.style.removeProperty("transform");
-      sheet.style.removeProperty("transition");
       sheet.removeAttribute("data-sheet-dragging");
       clearDraggingTimer();
       clearDismissTimer();
-      if (options.backdrop !== false && scrim) {
-        scrim.style.removeProperty("--sheet-shown");
-        scrim.style.removeProperty("transition");
-      }
     };
   }, [panel, enabled, options.backdrop, options.scrollRootSelector, options.transformChildren]);
 }
