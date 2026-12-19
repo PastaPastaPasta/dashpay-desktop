@@ -425,6 +425,14 @@
   position: static;
 }
 
+/* The purchase pane contains a compact fixed quote bar. Move the pane's content around that bar
+   during a sheet drag so the bar stays pinned to the viewport. */
+[data-layout="compact"] .page-explore .gift-detail-pane--drag-children > :not(.action-bar-inline):not(form),
+[data-layout="compact"] .page-explore .gift-detail-pane--drag-children > form > :not(.action-bar-inline) {
+  transform: translateY(var(--sheet-drag-offset, 0px));
+  transition: var(--sheet-drag-transition, none);
+}
+
 [data-layout="compact"] .page-explore :is(.gift-chip-btn, .gift-preset-btn) {
   min-height: 48px;
 }

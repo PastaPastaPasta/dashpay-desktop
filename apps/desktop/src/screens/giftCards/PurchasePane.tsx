@@ -143,7 +143,11 @@ export function PurchasePane({
   useBackHandler(true, onClose, { page: true });
   // The purchase page behaves like a phone sheet at its scroll origin: a downward swipe dismisses
   // it, while fields and content that has been scrolled down keep their own touch gestures.
-  useSheetDrag(pane, compact, true, onClose);
+  useSheetDrag(pane, compact, true, onClose, {
+    backdrop: false,
+    scrollRootSelector: ".page",
+    transformChildren: true,
+  });
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -498,7 +502,7 @@ export function PurchasePane({
     (merchant.piggy === null || piggySignedIn);
 
   return (
-    <aside ref={pane} className="gift-detail-pane" aria-label={merchant.name} data-testid="gift-purchase-pane">
+    <aside ref={pane} className="gift-detail-pane gift-detail-pane--drag-children" aria-label={merchant.name} data-testid="gift-purchase-pane">
       <DashButton variant="tintedGray" size="small" className="gift-back" onClick={onClose} data-testid="gift-back">
         ← {t("giftCards.backToMerchants")}
       </DashButton>

@@ -164,3 +164,74 @@ test("a purchase page dismisses with a downward swipe from the top", async ({ pa
   );
   await expect(pane).toHaveCount(0);
 });
+
+test("a purchase page keeps its content scroll when swiped down below the top", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "funded", "light", "&network=mainnet", "android");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+
+  const pane = page.getByTestId("gift-purchase-pane");
+  const scroller = page.locator("main.page");
+  await scroller.evaluate((el) => {
+    el.scrollTop = Math.min(200, el.scrollHeight - el.clientHeight);
+  });
+  const before = await scroller.evaluate((el) => el.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  const form = pane.locator("form");
+  const box = (await form.boundingBox())!;
+  await page.evaluate(
+    async ({ x, y }) => {
+      const target = document.elementFromPoint(x, y)!;
+      const touch = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+      target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch(y)], targetTouches: [touch(y)], changedTouches: [touch(y)] }));
+      for (let i = 1; i <= 8; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 16));
+        const current = touch(y + 30 * i);
+        target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [current], targetTouches: [current], changedTouches: [current] }));
+      }
+      const ended = touch(y + 240);
+      target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [ended] }));
+    },
+    { x: box.x + box.width / 2, y: box.y + 24 },
+  );
+  await expect(pane).toHaveCount(1);
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(before);
+});
+
+test("the purchase quote bar stays pinned while the pane follows a drag", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "funded", "light", "&network=mainnet", "android");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+
+  const pane = page.getByTestId("gift-purchase-pane");
+  const form = pane.locator("form");
+  const box = (await form.boundingBox())!;
+  const quote = page.getByTestId("gift-quote-submit");
+  const initialQuoteBox = (await quote.boundingBox())!;
+  await page.evaluate(
+    async ({ x, y }) => {
+      const target = document.elementFromPoint(x, y)!;
+      const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+      const start = at(y);
+      target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [start], targetTouches: [start], changedTouches: [start] }));
+      await new Promise((resolve) => setTimeout(resolve, 16));
+      const moved = at(y + 80);
+      target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [moved], targetTouches: [moved], changedTouches: [moved] }));
+    },
+    { x: box.x + box.width / 2, y: box.y + 24 },
+  );
+  const quoteBox = (await quote.boundingBox())!;
+  expect(Math.abs(quoteBox.y - initialQuoteBox.y)).toBeLessThan(2);
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await expect(pane).toHaveCount(1);
+});
