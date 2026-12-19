@@ -553,7 +553,8 @@
           "current": []
         }
       ],
-      "votesAllowed": 5
+      "votesAllowed": 5,
+      "nextCursor": null
     },
     "governance_vote_name": [
       {
