@@ -129,6 +129,13 @@ export function giveWay() {
   endMorphs();
 }
 
+/** Something drawn for a moment only (a refused PIN's dots while they shake): `end` runs when the app is
+ * left, the wallet locks or a sheet opens, as for what closes in place. Returns the unregister. */
+export function untilGiveWay(end: () => void): () => void {
+  closing.add(end);
+  return () => void closing.delete(end);
+}
+
 /** A phone's menu or pane that closes in place rather than by a copy: it stays mounted, inert, for its
  * exit (`closing`), then goes; `end` ends it early (the exit's `animationend`). It closes in one frame
  * when `animate` is false, under reduced motion, while a secret view is up (`useSecretScreen`), and when
