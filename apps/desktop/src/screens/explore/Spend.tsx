@@ -7,14 +7,18 @@
 import { onlineManager } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { lockUnconfirmed, useWalletGateClosed, walletGateClosed } from "../../api/lockGate";
+import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
+import { isShellCovered, useShellCovered } from "../../app/returnCover";
 import { useTopBarCuts } from "../../components/topBarCuts";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
-import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
+import { DEFAULT_SPEND_FILTERS, defaultSpendScope, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
 import { useCachedLogos, useGiftCardNames, useMerchant, useMerchants, useTerritories } from "../../explore/queries";
+import { armLocateOnReturn, autoLocateExploreSpot, consumeLocateOnReturn, locateExploreSpot, shouldAutoLocateExplore } from "../../explore/spot";
 import { useT } from "../../i18n";
 import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGiftCountry } from "../giftCards/GiftCards";
 import { FavoriteStar } from "../giftCards/FavoriteStar";
@@ -24,7 +28,22 @@ import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
 import { useGiftCardsAutoOn } from "./giftAutoOn";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView, MerchantPlaces, type GiftActions } from "./MerchantDetail";
-import { DropdownField, EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, PNG_DATA_URL, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
+import {
+  DropdownField,
+  EXPLORE_ICONS,
+  ExploreLogo,
+  Glyph20,
+  LocationBar,
+  MerchantBadges,
+  PlaceSheet,
+  PNG_DATA_URL,
+  SearchBox,
+  SkeletonRows,
+  useDistance,
+  useExploreLocateFailure,
+  useExploreLocating,
+  useExploreSpot,
+} from "./parts";
 
 let lastScope: MerchantScope | null = null;
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
@@ -48,7 +67,11 @@ export function SpendTab({
   const t = useT();
   const compact = useCompact();
   const spot = useExploreSpot();
-  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : (lastScope ?? (compact ? "nearby" : "all"))));
+  const locating = useExploreLocating();
+  const locateFailure = useExploreLocateFailure();
+  const shellCovered = useShellCovered();
+  const gateClosed = useWalletGateClosed();
+  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : (lastScope ?? defaultSpendScope(device.info.mobile))));
   const [filters, setFiltersState] = useState<SpendFilters>(() => (everything ? (lastFilters = { ...lastFilters, payment: "any", territory: null }) : lastFilters));
   const [text, setText] = useState("");
   const query = useDeferredValue(text);
@@ -73,6 +96,23 @@ export function SpendTab({
     setFiltersState(f);
   };
   const needsPlace = scope === "nearby" && !spot;
+  const locatingPlace = needsPlace && (locating || shouldAutoLocateExplore());
+  useEffect(() => {
+    if (!needsPlace || shellCovered || gateClosed || lockUnconfirmed()) return;
+    const ready = () => document.visibilityState === "visible" && !isShellCovered() && !walletGateClosed() && !lockUnconfirmed();
+    const run = () => {
+      if (!ready()) return;
+      if (shouldAutoLocateExplore()) autoLocateExploreSpot();
+      else if (consumeLocateOnReturn()) void locateExploreSpot();
+    };
+    run();
+    document.addEventListener("visibilitychange", run);
+    window.addEventListener("focus", run);
+    return () => {
+      document.removeEventListener("visibilitychange", run);
+      window.removeEventListener("focus", run);
+    };
+  }, [needsPlace, shellCovered, gateClosed]);
   const at = scope === "online" ? null : (spot?.at ?? null);
   const q = merchantQuery(query, scope, filters, at, unit, 0);
   const list = useMerchants(net, q, !needsPlace);
@@ -190,20 +230,67 @@ export function SpendTab({
           </button>
         ))}
       </div>
-      <LocationBar current={spot} place={scope !== "online"} count={counted} onChange={() => setPlaceOpen(true)} testId="explore-location" />
+      <LocationBar current={spot} place={scope !== "online"} locating={locating || locatingPlace} count={counted} onChange={() => setPlaceOpen(true)} testId="explore-location" />
     </div>
   );
 
   let body;
-  if (needsPlace)
+  if (locatingPlace) body = <SkeletonRows />;
+  else if (needsPlace) {
+    const denied = locateFailure === "denied";
+    const off = locateFailure === "off";
+    const unavailable = locateFailure === "unavailable";
+    const message = denied
+      ? t("explore.location.denied")
+      : off
+        ? t("explore.location.off")
+        : unavailable
+          ? t("explore.location.unavailable")
+          : t("explore.location.needPlace");
     body = (
       <div className="explore-empty card-l1" data-testid="explore-need-place">
         <span className="explore-empty-icon" aria-hidden="true">
           <Glyph20>{EXPLORE_ICONS.pin}</Glyph20>
         </span>
-        <p className="explore-muted">{t("explore.location.needPlace")}</p>
+        <p className="explore-muted" role={locateFailure ? "status" : undefined}>{message}</p>
+        {denied && device.info.capabilities.appSettings && (
+          <DashButton
+            variant="tintedBlue"
+            data-testid="explore-need-place-settings"
+            onClick={() => {
+              armLocateOnReturn();
+              void device.openAppSettings().then((opened) => {
+                if (!opened) consumeLocateOnReturn();
+              });
+            }}
+          >
+            <Glyph20>{EXPLORE_ICONS.settings}</Glyph20>
+            {t("explore.location.settings")}
+          </DashButton>
+        )}
+        {off && device.info.capabilities.locationSettings && (
+          <DashButton
+            variant="tintedBlue"
+            data-testid="explore-need-place-turn-on"
+            onClick={() => {
+              armLocateOnReturn();
+              void device.openLocationSettings().then((opened) => {
+                if (!opened) consumeLocateOnReturn();
+              });
+            }}
+          >
+            <Glyph20>{EXPLORE_ICONS.settings}</Glyph20>
+            {t("explore.location.turnOn")}
+          </DashButton>
+        )}
+        {unavailable && (
+          <DashButton variant="tintedBlue" data-testid="explore-need-place-retry" onClick={() => void locateExploreSpot()}>
+            {t("explore.setup.retry")}
+          </DashButton>
+        )}
       </div>
     );
+  }
   else if (list.isError)
     body = (
       <div className="explore-empty card-l1" role="alert" data-testid="explore-list-failed">

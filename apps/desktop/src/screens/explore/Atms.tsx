@@ -11,7 +11,7 @@ import { useAtms } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { placeLines, PlaceRow } from "./MerchantDetail";
-import { AtmBadge, EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
+import { AtmBadge, EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreLocating, useExploreSpot } from "./parts";
 
 let lastFilter: AtmFilter = "any";
 
@@ -19,6 +19,7 @@ export function AtmsTab({ net }: { net: string }) {
   const t = useT();
   const compact = useCompact();
   const spot = useExploreSpot();
+  const locating = useExploreLocating();
   const [filter, setFilterState] = useState<AtmFilter>(lastFilter);
   const [text, setText] = useState("");
   const query = useDeferredValue(text);
@@ -145,7 +146,7 @@ export function AtmsTab({ net }: { net: string }) {
               </button>
             ))}
           </div>
-          <LocationBar current={spot} count={list.isPending ? null : t("explore.list.atmResults", { count: total })} onChange={() => setPlaceOpen(true)} testId="explore-atm-location" />
+          <LocationBar current={spot} locating={locating} count={list.isPending ? null : t("explore.list.atmResults", { count: total })} onChange={() => setPlaceOpen(true)} testId="explore-atm-location" />
         </div>
         {split && map}
         {body}
