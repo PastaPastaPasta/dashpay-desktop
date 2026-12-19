@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { fixtureUrl } from "../helpers";
+import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // A phone's General keeps the look and the language. How amounts look, their unit and decimal places,
@@ -47,11 +48,12 @@ test("a unit and decimal places chosen in a window's General are the phone's Amo
   await page.getByTestId("settings-unit-row").tap();
   await page.getByTestId("settings-unit-duffs").tap();
   await expect(page.getByTestId("settings-unit-row")).toContainText("duffs");
-  await page.evaluate(() => {
-    (window as unknown as { before?: true }).before = true;
-    window.__dwFixture!.relaunch();
-  });
-  await page.waitForFunction(() => !(window as unknown as { before?: true }).before && !!document.querySelector('[data-testid="compact-topbar"]'));
+  // Quit and relaunch: the choice is on disk, read once the wallet is unlocked again.
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
   await fromMore(page, "settings-advanced");
   await expect(page.getByTestId("settings-unit-row")).toContainText("duffs");
