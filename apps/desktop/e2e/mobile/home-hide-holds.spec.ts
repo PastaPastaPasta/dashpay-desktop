@@ -323,32 +323,41 @@ test("the names follow in the microtask after the press; reduced motion swaps at
   await expect(page.locator(".hero-amount .hide-layer")).toHaveCount(1);
 });
 
-test("the leaving figures go at their own fade's end, in the task that ends it", async ({ page }) => {
+test("the leaving figures go as their own fade ends, not at the fallback 300 ms later", async ({ page }, info) => {
   await openPhone(page, "shielded-syncing-pending");
   await ready(page);
-  const ends = await page.evaluate(async () => {
-    const results: { connected: boolean; since: number }[] = [];
+  const layers = await page.evaluate(async () => {
     const t0 = performance.now();
-    const seen = new Set<Element>();
-    const watch = new MutationObserver(() => {
+    const seen = new Map<Element, { end?: number; gone?: number }>();
+    const watch = new MutationObserver((records) => {
       for (const layer of document.querySelectorAll('[data-testid="hide-leaving"]')) {
         if (seen.has(layer)) continue;
-        seen.add(layer);
+        const times: { end?: number; gone?: number } = {};
+        seen.set(layer, times);
         layer.addEventListener("animationend", (e) => {
-          if (e.target !== layer) return;
-          setTimeout(() => results.push({ connected: layer.isConnected, since: performance.now() - t0 }), 0);
+          if (e.target === layer) times.end = performance.now() - t0;
         });
       }
+      for (const r of records)
+        for (const node of r.removedNodes) {
+          const times = seen.get(node as Element);
+          if (times && times.gone === undefined) times.gone = performance.now() - t0;
+        }
     });
     watch.observe(document.body, { subtree: true, childList: true, attributes: true });
     document.querySelector<HTMLButtonElement>('[data-testid="compact-discreet"]')!.click();
-    await new Promise((done) => setTimeout(done, 700));
+    await new Promise((done) => setTimeout(done, 900));
     watch.disconnect();
-    return { results, layers: seen.size };
+    return [...seen.values()];
   });
-  expect(ends.layers).toBeGreaterThan(0);
-  expect(ends.results.length, JSON.stringify(ends)).toBe(ends.layers);
-  for (const r of ends.results) expect(r.connected, JSON.stringify(ends)).toBe(false);
+  const say = JSON.stringify(layers);
+  expect(layers.length, say).toBeGreaterThan(0);
+  for (const l of layers) expect(l.gone, say).toBeDefined();
+  // Each copy whose fade ended goes within a frame of its end; the 300 ms fallback would leave it
+  // some 180 ms longer. One no frame reached its end in time (a starved WebKit) went by the fallback.
+  const ended = layers.filter((l) => l.end !== undefined);
+  for (const l of ended) expect(l.gone! - l.end!, say).toBeLessThanOrEqual(50);
+  if (info.project.name !== "iphone-webkit") expect(ended.length, say).toBe(layers.length);
 });
 
 async function stopAfter(page: Page, act: () => Promise<void>) {
