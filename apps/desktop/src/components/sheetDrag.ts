@@ -219,7 +219,6 @@ export function useSheetDrag(
       sheet.style.removeProperty("--sheet-drag-transition");
       sheet.style.removeProperty("transform");
       sheet.style.removeProperty("transition");
-      sheet.style.removeProperty("animation");
       sheet.removeAttribute("data-sheet-dragging");
       clearDraggingTimer();
       clearDismissTimer();
