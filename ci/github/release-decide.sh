@@ -58,7 +58,7 @@ kind=$("$here/release-publish.sh" classify)
 publish=false
 if [[ "$kind" == skip ]]; then
   echo "decide: $event on $ref publishes nothing"
-elif [[ "$repo" != PastaPastaPasta/dashwallet-desktop ]]; then
+elif [[ "$repo" != PastaPastaPasta/dashpay-desktop ]]; then
   echo "decide: $repo is not the release repository; publishing nothing"
 else
   [[ "$(git rev-parse --is-shallow-repository)" == false ]] || { echo "::error::decide: shallow checkout; cannot check ancestry" >&2; exit 1; }
@@ -112,7 +112,7 @@ fi
 sign_macos=false
 if [[ "$event" == push && "${DW_RC_MACOS_SIGNING:-}" != 0 ]]; then
   if [[ "$publish" == true && "$signed_rc" == false && "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] ||
-    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashwallet-desktop ]] &&
+    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashpay-desktop ]] &&
       [[ "$(git rev-parse --is-shallow-repository)" == false ]] && git merge-base --is-ancestor "$sha" refs/remotes/origin/main; }; then
     sign_macos=true
   fi
@@ -132,7 +132,7 @@ fi
 sign_android=false
 if [[ "$mobile" == true && "$event" == push ]]; then
   if [[ "$publish" == true && "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] ||
-    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashwallet-desktop ]] &&
+    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashpay-desktop ]] &&
       [[ "$(git rev-parse --is-shallow-repository)" == false ]] && git merge-base --is-ancestor "$sha" refs/remotes/origin/main; }; then
     sign_android=true
   fi

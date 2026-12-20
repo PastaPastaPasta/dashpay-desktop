@@ -583,7 +583,7 @@ jobs:
         run: |
           ci/release/sign-rc-feed.sh --version "$VERSION" --dist-dir "$RUNNER_TEMP/dist" \
             --mac-archive "$RUNNER_TEMP/rc-feed-macos/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" \
-            --out-dir "$RUNNER_TEMP/rc-feed" --repo "$GITHUB_REPOSITORY"
+            --out-dir "$RUNNER_TEMP/rc-feed" --repo PastaPastaPasta/dashwallet-desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dashpay-desktop-rc-feed-v${{ env.VERSION }}
