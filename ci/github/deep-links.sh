@@ -305,7 +305,8 @@ esac
 
 # An AppImage (U-01 D26): nothing is registered until the app runs, which then claims each
 # scheme that has no handler, for its own file. A stand-in runs the extracted binary with
-# $APPIMAGE and $APPDIR set, as the AppImage runtime does; its path has a space and a `$`, so the
+# $APPIMAGE and $APPDIR set, as the AppImage runtime does, and with a `--` before the arguments,
+# as its AppRun does from the bundled `Exec=dashpay-desktop -- %u`; its path has a space and a `$`, so the
 # entry runs it through a plain symlink. A handler the user chose (pay:) and one an installed
 # app's entry declares (dash:, a system mimeinfo.cache) are left alone.
 if [[ "$os" == linux ]]; then
@@ -324,7 +325,7 @@ if [[ "$os" == linux ]]; then
   done
   appimage="$work/My Apps/Dash \$Wallet.AppImage"
   mkdir -p "$work/My Apps"
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$exe" > "$appimage"
+  printf '#!/bin/sh\nexec "%s" -- "$@"\n' "$exe" > "$appimage"
   chmod +x "$appimage"
   step "AppImage launch"
   # The bundle's GTK hook (linuxdeploy-plugin-gtk) puts its own share/ first, whose

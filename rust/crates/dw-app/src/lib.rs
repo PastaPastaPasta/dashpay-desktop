@@ -408,7 +408,7 @@ fn run_desktop() {
     {
         eprintln!("dw-app: startup before-run {ms}");
     }
-    let mut launch = match launch::parse(std::env::args().skip(1)) {
+    let mut launch = match launch::parse(shell::appimage::launch_args()) {
         Ok(ParseOutcome::Run(o)) => *o,
         Ok(ParseOutcome::Help) => {
             println!("{}", launch::usage());
