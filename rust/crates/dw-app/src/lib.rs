@@ -41,7 +41,6 @@ pub mod updates;
 #[cfg(test)]
 mod upgrade_path_tests;
 
-#[cfg(desktop)]
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
