@@ -1241,15 +1241,23 @@ check "decide: DW_SIGN_RC=1 leaves a candidate off main, a dry run, main and a d
 check "decide: a stable tag is detached whatever DW_SIGN_RC says, and never signed_rc" \
   '[[ $(detached push refs/tags/v0.1.0 "$c2" "") == true && $(DW_SIGN_RC=1 signed_rc push refs/tags/v0.1.0 "$c2" "") == false && $(DW_ALLOW_UNSIGNED_STABLE=1 detached push refs/tags/v0.1.0 "$c2" "") == false ]]'
 sign_macos() { decide "$@" > /dev/null; sed -n 's/^sign_macos=//p' "$work/decide.out"; }
+rc_feed() { decide "$@" > /dev/null; sed -n 's/^rc_feed=//p' "$work/decide.out"; }
 check "decide: every candidate on main gets CI's macOS signing by default (sign_macos=true), and stays not detached" \
   '[[ $(sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == true && $(detached push refs/tags/v0.1.0-rc.1 "$c2" "") == false ]]'
 check "decide: DW_RC_MACOS_SIGNING=0 turns candidate macOS signing off; DW_SIGN_RC=1 (the detached path) replaces it" \
   '[[ $(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == false && $(DW_SIGN_RC=1 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == false && $(DW_RC_MACOS_SIGNING=1 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == true ]]'
-check "decide: no CI macOS signing for a candidate off main, a stable tag, a dry run, main, a schedule or a dispatch" \
-  '[[ "$(sign_macos push refs/tags/v0.1.0-rc.1 "$side" "") $(sign_macos push refs/tags/v0.1.0 "$c2" "") $(sign_macos push refs/tags/v0.0.0-rel8 "$c2" "") $(sign_macos push refs/heads/main "$c2" "") $(sign_macos schedule refs/heads/main "$c2" "") $(sign_macos workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "")" == "false false false false false false" ]]'
+check "decide: no CI macOS signing for a candidate off main, a dry run, main, a schedule or a dispatch" \
+  '[[ "$(sign_macos push refs/tags/v0.1.0-rc.1 "$side" "") $(sign_macos push refs/tags/v0.0.0-rel8 "$c2" "") $(sign_macos push refs/heads/main "$c2" "") $(sign_macos schedule refs/heads/main "$c2" "") $(sign_macos workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "")" == "false false false false false" ]]'
+check "decide: a stable tag on main gets CI's macOS signing by default and stays detached, with the stable updater and no candidate feed" \
+  '[[ "$(sign_macos push refs/tags/v0.1.0 "$c2" "") $(detached push refs/tags/v0.1.0 "$c2" "") $(signed_stable push refs/tags/v0.1.0 "$c2" "") $(rc_feed push refs/tags/v0.1.0 "$c2" "") $(DW_RC_UPDATER=1 rc_feed push refs/tags/v0.1.0 "$c2" "")" == "true true true false false" ]]'
+check "decide: DW_RC_MACOS_SIGNING=0 and DW_SIGN_RC=1 leave a stable tag's CI macOS signing on" \
+  '[[ "$(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.1.0 "$c2" "") $(DW_SIGN_RC=1 sign_macos push refs/tags/v0.1.0 "$c2" "")" == "true true" ]]'
+check "decide: DW_STABLE_MACOS_LOCAL=1 leaves a stable tag's macOS app to the signer (still detached), and candidates alone" \
+  '[[ "$(DW_STABLE_MACOS_LOCAL=1 sign_macos push refs/tags/v0.1.0 "$c2" "") $(DW_STABLE_MACOS_LOCAL=1 detached push refs/tags/v0.1.0 "$c2" "") $(DW_STABLE_MACOS_LOCAL=1 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") $(DW_STABLE_MACOS_LOCAL=0 sign_macos push refs/tags/v0.1.0 "$c2" "")" == "false true true true" ]]'
+check "decide: no CI macOS signing for a stable tag off main, an unsigned stable override or a stable tag dispatch" \
+  '[[ "$(sign_macos push refs/tags/v0.1.0 "$side" "") $(DW_ALLOW_UNSIGNED_STABLE=1 sign_macos push refs/tags/v0.1.0 "$c2" "") $(DW_ALLOW_UNSIGNED_STABLE=1 DW_SIGNING_REQUIRED=1 sign_macos push refs/tags/v0.1.0 "$c2" "") $(sign_macos workflow_dispatch refs/tags/v0.1.0 "$c2" "")" == "false false true false" ]]'
 check "decide: a vX.Y.Z-signcheck.N tag on main rehearses CI macOS signing and publishes nothing; off main or in another repository it signs nothing" \
   '[[ $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "") == true && $(decide push refs/tags/v0.0.0-signcheck.1 "$c2" "") == "false true" && $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$side" "") == false && $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "" someone/dashwallet-desktop) == false && $(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "") == false && $(sign_macos push refs/tags/v0.0.0-signcheck "$c2" "") == false ]]'
-rc_feed() { decide "$@" > /dev/null; sed -n 's/^rc_feed=//p' "$work/decide.out"; }
 check "decide: every candidate CI signs on main gets the candidate update feed (rc_feed=true); DW_RC_UPDATER=0 turns it off" \
   '[[ $(rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") == true && $(DW_RC_UPDATER=0 rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") == false && $(DW_RC_UPDATER=1 rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") == true ]]'
 check "decide: no candidate feed without CI macOS signing (DW_RC_MACOS_SIGNING=0, DW_SIGN_RC=1), off main, on a stable tag, a dry run, main, a schedule or a dispatch" \
@@ -2949,6 +2957,88 @@ FGH
   check "L3: fetch-unsigned.sh refuses world-writable existing --sigs-dir" \
     '[[ $fu_rc -ne 0 && ! -d "$fu/out-ww" ]] && grep -q "group- or world-writable" "$fu/ww.out"'
 
+  # A stable tag whose macOS app CI signed: fetch-ci-macos.sh takes release.yml's macos-signed-<tag> in place of
+  # sign-macos.sh, once the run, the attestation and the detached signature over the attested unsigned app all check out
+  fc=$e2e/fetch-ci-macos
+  fc_tar=dashpay-desktop-0.1.0-macos-ci-signed.tar
+  fc_dmg=dashpay-desktop-0.1.0-macos-universal.dmg
+  fc_app=dashpay-desktop-0.1.0-macos-universal.app.tar.gz
+  fc_bundle() { # fc_bundle <name>: a macos-signed artifact as macos-sign packs it, in $fc/<name>/src (tree in $fc/<name>/tree)
+    mkdir -p "$fc/$1/tree/dist" "$fc/$1/tree/feed" "$fc/$1/src"
+    cp -R "$e2e/sigs/osx" "$fc/$1/tree/osx"
+    cp "$e2e/work/$fc_dmg" "$fc/$1/tree/dist/"
+    cp "$e2e/work/$fc_app" "$fc/$1/tree/feed/"
+  }
+  fc_pack() { COPYFILE_DISABLE=1 tar -cf "$fc/$1/src/$fc_tar" -C "$fc/$1/tree" osx dist feed; }
+  fc_add() { # fc_add <name> <member name> <file>: appends a member under any name, as a hostile archive could
+    python3 -I -c 'import sys, tarfile; tf = tarfile.open(sys.argv[1], "a:"); tf.add(sys.argv[3], arcname=sys.argv[2]); tf.close()' \
+      "$fc/$1/src/$fc_tar" "$2" "$3"
+  }
+  fc_direct() { # fc_direct <name> <src name> [tag] [env...]: runs on the dirs already in $fc/<name>; sets $fc_rc
+    local name=$1 src=$2 tag=${3:-v0.1.0}; shift 3 || shift $#
+    fc_rc=0
+    env PATH="$fu/bin:$PATH" FU_SRC_DIR="$fc/$src/src" FU_REMOTE_SHA="$fu_sha" "$@" \
+      "$here/../release/fetch-ci-macos.sh" --tag "$tag" --tag-sha "$fu_sha" --run-id 555 --repo o/r \
+      --unsigned-dir "$fc/$name/u" --sigs-dir "$fc/$name/s" --out-dir "$fc/$name/o" > "$fc/$name.out" 2>&1 || fc_rc=$?
+  }
+  fc_fresh() { # fc_fresh <name>: fresh copies of fetch-unsigned's output in $fc/<name>
+    rm -rf "$fc/$1/u" "$fc/$1/s" "$fc/$1/o" && mkdir -p "$fc/$1"
+    cp -R "$fu/out-ok" "$fc/$1/u" && cp -R "$fu/sigs-ok" "$fc/$1/s"
+  }
+  fc_run() { # fc_run <name> [tag] [env...]: sets $fc_rc; output in $fc/<name>.out
+    local name=$1; shift
+    fc_fresh "$name" && fc_direct "$name" "$name" "$@"
+  }
+  fc_none() { [[ ! -e "$fc/$1/s/osx" && ! -e "$fc/$1/o" ]]; }
+  fc_bundle ok && fc_pack ok && fc_run ok
+  check "fetch-ci-macos: a stable tag takes CI's detached signature, signed dmg and notarized app archive where sign-macos.sh would write them" \
+    '[[ $fc_rc -eq 0 ]] && diff -qr "$e2e/sigs/osx" "$fc/ok/s/osx" && cmp -s "$fc/ok/o/dist/$fc_dmg" "$e2e/work/$fc_dmg" && cmp -s "$fc/ok/o/feed/$fc_app" "$e2e/work/$fc_app" && grep -q "fetch-ci-macos: done" "$fc/ok.out"'
+  if [[ $fc_rc -ne 0 ]]; then cat "$fc/ok.out" >&2 || true; fi
+  fc_run ok v0.1.0 FU_FAIL_ATTEST=1
+  check "fetch-ci-macos: refuses an archive whose attestation fails, and writes nothing" \
+    '[[ $fc_rc -ne 0 ]] && fc_none ok && grep -q "attestation mismatch" "$fc/ok.out"'
+  fc_run ok v0.1.0 FU_RUN_SHA="$fu_moved"
+  check "fetch-ci-macos: refuses a run that built another commit, and writes nothing" \
+    '[[ $fc_rc -ne 0 ]] && fc_none ok && grep -q "built another commit" "$fc/ok.out"'
+  fc_run ok v0.1.0-rc.1 FU_RUN_BRANCH=v0.1.0-rc.1
+  check "fetch-ci-macos: takes only a stable tag" '[[ $fc_rc -ne 0 ]] && fc_none ok && grep -q "must be a stable vX.Y.Z" "$fc/ok.out"'
+  fc_run ok && fc_first_rc=$fc_rc
+  rm -rf "$fc/again" && cp -R "$fc/ok" "$fc/again"
+  fc_direct again ok
+  check "fetch-ci-macos: never writes over a macOS signature already made (sign-macos.sh, or a first fetch)" \
+    '[[ $fc_first_rc -eq 0 && $fc_rc -ne 0 ]] && grep -q "already exists" "$fc/again.out" && cmp -s "$fc/again/o/dist/$fc_dmg" "$e2e/work/$fc_dmg"'
+  fc_bundle swapped && cp "$e2e/unsigned/dashpay-desktop-0.1.0-macos-unsigned.tar.gz" "$fc/swapped/tree/feed/$fc_app" && fc_pack swapped && fc_run swapped
+  check "fetch-ci-macos: refuses an app archive that is not the attested unsigned app with the detached signature" \
+    '[[ $fc_rc -ne 0 ]] && fc_none swapped && grep -q "is not the attested unsigned app" "$fc/swapped.out"'
+  fc_bundle extra && printf 'x\n' > "$fc/extra/tree/dist/dashpay-desktop-0.1.0-windows-x64-setup.exe" && fc_pack extra && fc_run extra
+  check "fetch-ci-macos: refuses a file that is not the macOS signature, dmg or app archive" \
+    '[[ $fc_rc -ne 0 ]] && fc_none extra && grep -q "unexpected file" "$fc/extra.out"'
+  fc_bundle link && ln -s /etc/hosts "$fc/link/tree/osx/DashPay Desktop.app/evil-link" && fc_pack link && fc_run link
+  check "fetch-ci-macos: refuses a link in the archive" \
+    '[[ $fc_rc -ne 0 ]] && fc_none link && grep -q "not a regular file" "$fc/link.out"'
+  fc_bundle two && cp "$fc/two/tree/dist/$fc_dmg" "$fc/two/src/$fc_dmg" && fc_pack two && fc_run two
+  check "fetch-ci-macos: refuses an artifact that holds anything beside the one archive" \
+    '[[ $fc_rc -ne 0 ]] && fc_none two && grep -q "must hold exactly" "$fc/two.out"'
+  fc_bundle trav && fc_pack trav && fc_add trav "osx/DashPay Desktop.app/../../../escaped" "$e2e/work/$fc_dmg" && fc_run trav
+  check "fetch-ci-macos: refuses a member path that leaves the archive, and writes nothing" \
+    '[[ $fc_rc -ne 0 ]] && fc_none trav && grep -q "refusing path" "$fc/trav.out"'
+  fc_bundle dup && fc_pack dup && fc_add dup "dist//$fc_dmg" "$e2e/unsigned/$fc_dmg" && fc_run dup
+  check "fetch-ci-macos: refuses a file that is in the archive twice" \
+    '[[ $fc_rc -ne 0 ]] && fc_none dup && grep -q "in the archive twice" "$fc/dup.out"'
+  fc_bundle nomanifest && rm "$fc/nomanifest/tree/osx/DashPay Desktop.app/manifest.json" && fc_pack nomanifest && fc_run nomanifest
+  check "fetch-ci-macos: refuses an archive without the detached signature's manifest" \
+    '[[ $fc_rc -ne 0 ]] && fc_none nomanifest && grep -q "the archive lacks" "$fc/nomanifest.out"'
+  fc_fresh changed
+  printf 'x' >> "$fc/changed/u/dashpay-desktop-0.1.0-macos-unsigned.tar.gz"
+  fc_direct changed ok
+  check "fetch-ci-macos: refuses an unsigned app archive changed since fetch-unsigned.sh verified it" \
+    '[[ $fc_rc -ne 0 ]] && fc_none changed && grep -q "changed since fetch-unsigned.sh verified it" "$fc/changed.out"'
+  fc_fresh sums
+  printf '%064d  extra\n' 0 >> "$fc/sums/s/unsigned.SHA256SUMS"
+  fc_direct sums ok
+  check "fetch-ci-macos: refuses a signatures directory whose unsigned.SHA256SUMS is not fetch-unsigned.sh's" \
+    '[[ $fc_rc -ne 0 ]] && fc_none sums && grep -q "differs from" "$fc/sums.out"'
+
   # Signed release candidate: fetch-unsigned takes a vX.Y.Z-rc.N tag; sign-checksums signs 7 files without a feed
   fu_rc=0
   PATH="$fu/bin:$PATH" FU_SRC_DIR="$e2e/rc-unsigned" FU_REMOTE_SHA="$fu_sha" FU_RUN_BRANCH=v0.1.0-rc.1 \
@@ -3164,8 +3254,8 @@ d = re.search(r"(?m)^  decide:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
 assert d and "DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}" in d.group(1), "decide step does not pass DW_SIGN_RC"
 assert "detached: ${{ steps.kind.outputs.detached }}" in d.group(1), "decide does not output detached"
 gated = re.findall(r"if: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' \}\}", text)
-assert gated and gated.count("detached") == 7 and gated.count("rc_feed") == 3 and set(gated) == {"detached", "rc_feed"}, \
-    f"signing-input/wait steps must key on detached, the candidate feed's on rc_feed: {gated}"
+assert gated and gated.count("detached") == 11 and gated.count("rc_feed") == 3 and set(gated) == {"detached", "rc_feed"}, \
+    f"signing-input/wait steps (a stable tag's macos-sign steps included) must key on detached, the candidate feed's on rc_feed: {gated}"
 upd = re.findall(r"DW_ENABLE_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true'", text)
 assert upd == ["signed_stable"] * 4, \
     f"DW_ENABLE_UPDATER must follow signed_stable on the macOS build and bundle, Windows and Linux: {upd}"
@@ -3201,11 +3291,39 @@ assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["release-signing"]
 for banned in ("tauri-build", "pnpm", "rustup", "cargo", "npm ", "setup-node", "rust-cache", "pinned-sources"):
     assert banned not in job, f"macos-sign must build nothing and install nothing ({banned})"
 assert "ci/release/sign-macos-dmg.sh --dmg \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job
-assert re.search(r"name: macos-unsigned-dmg\n\s+path: \$\{\{ runner\.temp \}\}/dist\n", job), "macos-sign must download macos-unsigned-dmg"
-assert re.search(r"name: dist-macos\n\s+path: \$\{\{ runner\.temp \}\}/dist/\n\s+if-no-files-found: error\n", job), "macos-sign must upload dist-macos"
+assert re.search(r"if: \$\{\{ needs\.decide\.outputs\.detached != 'true' \}\}\n\s+with:\n\s+name: macos-unsigned-dmg\n\s+path: \$\{\{ runner\.temp \}\}/dist\n", job), \
+    "macos-sign must download a candidate's macos-unsigned-dmg"
+assert re.search(r"if: \$\{\{ needs\.decide\.outputs\.detached != 'true' \}\}\n\s+with:\n\s+name: dist-macos\n\s+path: \$\{\{ runner\.temp \}\}/dist/\n\s+if-no-files-found: error\n", job), \
+    "macos-sign must upload a candidate's signed dmg as dist-macos, and never a stable tag's"
 mj = re.search(r"(?m)^  macos:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
-assert mj and "name: ${{ needs.decide.outputs.sign_macos == 'true' && 'macos-unsigned-dmg' || 'dist-macos' }}" in mj.group(1), \
-    "the macos job must keep a candidate's unsigned dmg out of dist-*"
+assert mj and "name: ${{ needs.decide.outputs.sign_macos == 'true' && needs.decide.outputs.detached != 'true' && 'macos-unsigned-dmg' || 'dist-macos' }}" in mj.group(1), \
+    "the macos job must keep a candidate's unsigned dmg out of dist-*, and a stable tag's unsigned dmg in it"
+# A stable tag (detached): macos-sign signs the unsigned .app archive in the detached form (sign-macos.sh), packs the
+# detached signature, signed dmg and notarized app archive into one tar, and publish attests it with the unsigned inputs.
+assert "DW_STABLE_MACOS_LOCAL: ${{ vars.DW_STABLE_MACOS_LOCAL }}" in d.group(1), "decide step does not pass DW_STABLE_MACOS_LOCAL"
+assert re.search(r"if: \$\{\{ needs\.decide\.outputs\.detached == 'true' \}\}\n\s+with:\n\s+name: unsigned-macos-v\$\{\{ env\.VERSION \}\}\n\s+path: \$\{\{ runner\.temp \}\}/unsigned-macos\n", job), \
+    "macos-sign must download a stable tag's unsigned .app archive"
+ms_steps = re.split(r"(?m)^      - ", job)[1:]
+def ms_step(needle):
+    hits = [s for s in ms_steps if needle in s]
+    assert len(hits) == 1, f"{needle!r} is in {len(hits)} macos-sign steps, expected 1"
+    return hits[0]
+stable_sign = ms_step("ci/release/sign-macos.sh --version \"$VERSION\" --unsigned-dir \"$in\"")
+assert "if: ${{ needs.decide.outputs.detached == 'true' }}" in stable_sign, "the stable signing step must key on detached"
+assert "if: ${{ needs.decide.outputs.detached != 'true' }}" in ms_step("ci/release/sign-macos-dmg.sh"), "the candidate signing step must not run on a stable tag"
+assert [s for s in ms_steps if "secrets." in s] == [ms_step("ci-signing-keys.sh apple")], "only the import step may see the Apple secrets"
+assert sorted(re.findall(r"secrets\.(\w+)", job)) == ["APPLE_API_KEY_P8", "APPLE_CERTIFICATE", "APPLE_CERTIFICATE_PASSWORD"], \
+    "macos-sign sees the same three Apple secrets on a candidate and a stable tag"
+assert ms_steps.index(ms_step("ci-signing-keys.sh apple")) < ms_steps.index(stable_sign) < ms_steps.index(ms_step("ci-signing-keys.sh cleanup"))
+pack = ms_step("-macos-ci-signed.tar")
+assert "if: ${{ needs.decide.outputs.detached == 'true' }}" in pack and '-C "$RUNNER_TEMP/ci-macos" osx dist feed' in pack
+assert 'hdiutil attach "$SIGNED_DMG"' in ms_step("launch-macos-signed \"$RUNNER_TEMP/launch\""), "the launch check opens the dmg this run signed"
+assert re.search(r"if: \$\{\{ needs\.decide\.outputs\.detached == 'true' \}\}\n\s+with:\n\s+name: macos-signed-v\$\{\{ env\.VERSION \}\}\n\s+path: \$\{\{ runner\.temp \}\}/macos-signed/\n\s+if-no-files-found: error\n", job), \
+    "macos-sign must upload a stable tag's signed app as macos-signed-v<version>"
+assert re.search(r"if: \$\{\{ needs\.decide\.outputs\.detached == 'true' && needs\.decide\.outputs\.sign_macos == 'true' \}\}\n\s+with:\n\s+name: macos-signed-v\$\{\{ env\.VERSION \}\}\n", m.group(1)), \
+    "publish must download a stable tag's CI-signed macOS app"
+assert 'cp "$RUNNER_TEMP/macos-signed/dashpay-desktop-$VERSION-macos-ci-signed.tar" "$RUNNER_TEMP/unsigned-attest/"' in m.group(1), \
+    "publish must attest a stable tag's CI-signed macOS app with the unsigned inputs"
 assert re.search(r"- name: Remove the keychain and the API key\n\s+if: always\(\)\n\s+run: ci/release/ci-signing-keys.sh cleanup\n", job), "macos-sign must always clean up its keys"
 ck = re.search(r"(?m)^  checksums:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
 assert ck and "    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom, android, android-sign, ios]\n" in ck.group(1), \

@@ -4,7 +4,8 @@ Every file the release workflow publishes carries a GitHub build attestation: a 
 GitHub Actions for this repository, that the file was built or assembled by `.github/workflows/release.yml`
 (or `.github/workflows/release-publish-signed.yml` for detached-signed releases and candidates) from a given commit.
 Signed stable releases (starting with 1.0) also carry a detached PGP signature (`SHA256SUMS.asc`), Apple
-Developer ID signing and notarization on macOS, and Windows Authenticode signing.
+Developer ID signing and notarization on macOS (by default in the release workflow's `macos-sign` job, checked
+against the pinned team before publishing), and Windows Authenticode signing.
 
 A release candidate (`vX.Y.Z-rc.N`) is not that. From rc.6 on, the default candidate's macOS disk image is
 signed with a Developer ID Application certificate, notarized by Apple and stapled, in the release workflow's
