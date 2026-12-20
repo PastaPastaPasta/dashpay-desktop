@@ -1,13 +1,14 @@
 # Release artifacts and continuous delivery (0.1: RELEASE-PLAN §1, PK-01/PK-02, DEC-1058;
 # 1.0 detached-sigs model: docs/release/SIGNING.md).
 #
-# The build jobs hold no signing secret. Only macos-sign, dashpay-desktop-rc-feed and android-sign, on release candidates,
-# reach CI's keys (the `release-signing` environment): Apple's, the candidate updater key and the candidate Android key.
-# All three build nothing. Every trigger but a pull request builds
-# the unsigned Tauri app in release mode, without the `selftest` feature, one job per OS:
+# The build jobs hold no signing secret. Only macos-sign (on release candidates and stable tags), and
+# dashpay-desktop-rc-feed and android-sign (on release candidates), reach CI's keys (the `release-signing` environment):
+# Apple's, the candidate updater key and the candidate Android key. All three build nothing. Every trigger but a pull
+# request builds the unsigned Tauri app in release mode, without the `selftest` feature, one job per OS:
 #   macos    a universal .dmg (aarch64 + x86_64, each compiled in its own macos-build job), ad-hoc signed ("-");
-#            on stable vX.Y.Z tags also packs dashpay-desktop-<version>-macos-unsigned.tar.gz for local detached signing;
-#            on a candidate, macos-sign then signs, notarizes and staples it with CI's Developer ID;
+#            on stable vX.Y.Z tags also packs dashpay-desktop-<version>-macos-unsigned.tar.gz (detached signing input);
+#            macos-sign then signs, notarizes and staples it with CI's Developer ID (a candidate's dmg in place; a
+#            stable tag's app as a detached signature, notarized app archive and signed dmg, macos-signed-v<version>);
 #   windows  an unsigned NSIS .exe installer;
 #   linux    an x86_64 AppImage and .deb, built on ubuntu-22.04 so they need glibc 2.35 at most; the
 #            AppImage bundles the pinned WebKitGTK the webkitgtk job builds on 22.04 (#2160), not 22.04's own;
@@ -53,8 +54,9 @@
 #                             candidate update feed, which also moves dashpay-desktop-rc-feed; plus the signed APK
 #                             with its Gradle SBOM and the unsigned IPA (13), each when its job succeeded, with an
 #                             install section in the notes;
-#   push of a tag vX.Y.Z      fails closed by default: attests the unsigned build artifacts and waits
-#                             for local detached signing + release-publish-signed.yml (docs/release/SIGNING.md);
+#   push of a tag vX.Y.Z      fails closed by default: attests the unsigned build artifacts and CI's macOS signature
+#                             (macos-sign) and waits for the rest of the detached signing + release-publish-signed.yml
+#                             (docs/release/SIGNING.md);
 #                             publishes the 8 unsigned assets only when DW_ALLOW_UNSIGNED_STABLE=1 is set
 #                             (and DW_SIGNING_REQUIRED != 1);
 #   anything else             builds and uploads CI artifacts only: the schedule and workflow_dispatch (the phone
@@ -63,11 +65,17 @@
 #
 # On stable vX.Y.Z tags only, the build jobs pass DW_ENABLE_UPDATER=1 to ci/github/tauri-build.sh so
 # the compiled app embeds the stable update manifest URL (public config only; no private keys in CI).
-# For a stable tag, macOS Developer ID + notarization, Windows Authenticode and PGP SHA256SUMS.asc are all
-# signed locally by the release signer and re-attached via ci/github/release-attach.sh /
-# .github/workflows/release-publish-signed.yml. A stable release never carries latest.json; its stable update
-# manifest (stable-update.json and .asc), signed offline by the owner with the other detached signatures, is published
-# with it (scripts/sign-stable-release.sh, docs/release/STABLE-UPDATES.md).
+# For a stable tag, macos-sign signs, notarizes and staples the macOS app with CI's Developer ID (decide: sign_macos)
+# in the detached form the signer's Mac would make (ci/release/sign-macos.sh): the detached signature osx/, the
+# notarized .app.tar.gz and the signed .dmg, uploaded as macos-signed-v<version> and attested by publish with the
+# unsigned inputs. The signer takes them with ci/release/fetch-ci-macos.sh instead of signing macOS, and signs
+# Windows Authenticode, PGP SHA256SUMS.asc (which lists CI's dmg and app archive) and the stable update manifest
+# locally as before; everything is re-attached and checked by ci/github/release-attach.sh /
+# .github/workflows/release-publish-signed.yml. The repository variable DW_STABLE_MACOS_LOCAL=1, set before the tag
+# is pushed, turns macos-sign off for stable tags, and the signer signs macOS on the Mac (sign-macos.sh) as before.
+# A stable release never carries latest.json; its stable update manifest (stable-update.json and .asc), signed offline
+# by the owner with the other detached signatures, is published with it (scripts/sign-stable-release.sh,
+# docs/release/STABLE-UPDATES.md).
 #
 # A release candidate opts in to the same detached signing when the repository variable DW_SIGN_RC=1
 # is set before its tag is pushed (decide: signed_rc, docs/release/RC-SIGNING.md): the run packs the
@@ -75,10 +83,10 @@
 # candidate as a prerelease with signed macOS and Windows bundles and SHA256SUMS.asc, and no updater feed.
 #
 # Every other candidate gets a Developer ID-signed, notarized and stapled .dmg in the run itself (decide:
-# sign_macos; DW_RC_MACOS_SIGNING=0 turns it off): the macos job uploads its dmg as macos-unsigned-dmg, and the
-# macos-sign job, in the `release-signing` environment, signs it and uploads dist-macos for checksums. It builds
-# nothing, so no dependency's build code runs beside the Apple credentials. A tag vX.Y.Z-signcheck.N on a commit
-# of main rehearses it and publishes nothing.
+# sign_macos; DW_RC_MACOS_SIGNING=0 turns it off for candidates, never for a stable tag): the macos job uploads its
+# dmg as macos-unsigned-dmg, and the macos-sign job, in the `release-signing` environment, signs it and uploads
+# dist-macos for checksums. It builds nothing, so no dependency's build code runs beside the Apple credentials. A tag
+# vX.Y.Z-signcheck.N on a commit of main rehearses it and publishes nothing.
 #
 # Those candidates also get the candidate update feed (decide: rc_feed; DW_RC_UPDATER=0 turns it off;
 # docs/release/updater.md): the build jobs pass DW_RC_UPDATER=1 to ci/github/tauri-build.sh, which embeds the
@@ -281,6 +289,7 @@ jobs:
           DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}
           DW_RC_MACOS_SIGNING: ${{ vars.DW_RC_MACOS_SIGNING }}
           DW_RC_UPDATER: ${{ vars.DW_RC_UPDATER }}
+          DW_STABLE_MACOS_LOCAL: ${{ vars.DW_STABLE_MACOS_LOCAL }}
         run: ci/github/release-decide.sh
 
   # The universal app's two architectures compile on their own runners, side by side: each one's dw-app compile and
@@ -329,7 +338,7 @@ jobs:
       - name: pnpm install
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
-      # Stable vX.Y.Z tags embed the stable update manifest URL (DW_ENABLE_UPDATER=1); signing happens offline.
+      # Stable vX.Y.Z tags embed the stable update manifest URL (DW_ENABLE_UPDATER=1); no key is in this job.
       - name: pnpm tauri build (${{ matrix.target }}, no bundle)
         working-directory: apps/desktop
         env:
@@ -457,10 +466,11 @@ jobs:
           data=$(mktemp -d)
           read -ra args <<<"$LAUNCH_ARGS"
           ci/github/macos-launch-screenshot.sh launch-macos "$RUNNER_TEMP/launch" 30 "$APP" --datadir "$data" "${args[@]}"
-      # A candidate's dmg goes to macos-sign under a name checksums never collects; macos-sign uploads dist-macos.
+      # A candidate's dmg goes to macos-sign under a name checksums never collects; macos-sign uploads dist-macos. A
+      # stable tag's unsigned dmg stays dist-macos, listed in unsigned.SHA256SUMS; macos-sign signs the .app archive.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ needs.decide.outputs.sign_macos == 'true' && 'macos-unsigned-dmg' || 'dist-macos' }}
+          name: ${{ needs.decide.outputs.sign_macos == 'true' && needs.decide.outputs.detached != 'true' && 'macos-unsigned-dmg' || 'dist-macos' }}
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -470,11 +480,18 @@ jobs:
           path: ${{ runner.temp }}/launch/
           if-no-files-found: warn
 
-  # Release candidates (decide: sign_macos): CI's Developer ID signs, notarizes and staples the dmg the macos
-  # job built, and replaces dist-macos with it before checksums (docs/release/RC-SIGNING.md). The only job that
+  # CI's Developer ID signs, notarizes and staples the app the macos job built (decide: sign_macos). The only job that
   # sees the Apple credentials; it builds nothing and installs no dependency.
+  #   a release candidate  signs the dmg in place (sign-macos-dmg.sh) and replaces dist-macos with it before checksums
+  #                        (docs/release/RC-SIGNING.md);
+  #   a stable tag         (detached) signs the unsigned .app archive exactly as the signer's Mac would (sign-macos.sh:
+  #                        the detached signature osx/, the notarized .app.tar.gz and the signed dmg) and uploads the
+  #                        three as macos-signed-v<version>, which publish attests; the signer takes them with
+  #                        ci/release/fetch-ci-macos.sh in place of signing (docs/release/SIGNING.md). dist-macos stays
+  #                        the unsigned dmg that unsigned.SHA256SUMS lists. DW_STABLE_MACOS_LOCAL=1 skips this job and
+  #                        leaves the stable app to the signer's Mac.
   macos-sign:
-    name: macOS Developer ID signing and notarization (release candidates)
+    name: macOS Developer ID signing and notarization
     needs: [decide, macos]
     if: ${{ needs.decide.outputs.sign_macos == 'true' && github.event_name == 'push' }}
     environment: release-signing
@@ -486,9 +503,15 @@ jobs:
           persist-credentials: false
       - run: ci/github/release-version.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.decide.outputs.detached != 'true' }}
         with:
           name: macos-unsigned-dmg
           path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.decide.outputs.detached == 'true' }}
+        with:
+          name: unsigned-macos-v${{ env.VERSION }}
+          path: ${{ runner.temp }}/unsigned-macos
       - name: Import CI's Developer ID certificate and notary API key
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -496,6 +519,7 @@ jobs:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: ci/release/ci-signing-keys.sh apple docs/release/signing-identities.json
       - name: Sign, notarize and staple the app and the dmg
+        if: ${{ needs.decide.outputs.detached != 'true' }}
         env:
           APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
@@ -508,6 +532,27 @@ jobs:
           ci/release/sign-macos-dmg.sh --dmg "$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg" \
             --identity "$APPLE_SIGNING_IDENTITY" \
             --api-key-path "$APPLE_API_KEY_PATH" --api-key-id "$APPLE_API_KEY_ID" --api-issuer "$APPLE_API_ISSUER_ID"
+          echo "SIGNED_DMG=$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg" >> "$GITHUB_ENV"
+      # A stable tag: the signer's step 3, on the archive the macos job packed. sign-macos.sh checks it against
+      # unsigned.SHA256SUMS right before signing; here that list holds the archive as downloaded.
+      - name: Sign, notarize and staple the stable app, extract its detached signature, and build the dmg
+        if: ${{ needs.decide.outputs.detached == 'true' }}
+        env:
+          APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
+        run: |
+          [[ -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER_ID" ]] || {
+            echo "::error::APPLE_API_KEY_ID and APPLE_API_ISSUER_ID are not set in the release-signing environment" >&2
+            exit 1
+          }
+          in="$RUNNER_TEMP/unsigned-macos"
+          (cd "$in" && shasum -a 256 "dashpay-desktop-$VERSION-macos-unsigned.tar.gz" > unsigned.SHA256SUMS)
+          ls -l "$in"
+          ci/release/sign-macos.sh --version "$VERSION" --unsigned-dir "$in" \
+            --sigs-dir "$RUNNER_TEMP/ci-macos" --out-dir "$RUNNER_TEMP/ci-macos" \
+            --identity "$APPLE_SIGNING_IDENTITY" \
+            --api-key-path "$APPLE_API_KEY_PATH" --api-key-id "$APPLE_API_KEY_ID" --api-issuer "$APPLE_API_ISSUER_ID"
+          echo "SIGNED_DMG=$RUNNER_TEMP/ci-macos/dist/dashpay-desktop-$VERSION-macos-universal.dmg" >> "$GITHUB_ENV"
       - name: Remove the keychain and the API key
         if: always()
         run: ci/release/ci-signing-keys.sh cleanup
@@ -523,6 +568,15 @@ jobs:
           name: dashpay-desktop-rc-feed-macos
           path: ${{ runner.temp }}/rc-feed-macos/
           if-no-files-found: error
+      # One tar keeps the signature tree's names ("osx/DashPay Desktop.app/...") and gives publish one file to attest.
+      # COPYFILE_DISABLE: no AppleDouble "._" entries for files that carry extended attributes.
+      - name: Pack the stable app's detached signature, signed dmg and notarized app archive
+        if: ${{ needs.decide.outputs.detached == 'true' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/macos-signed"
+          COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/macos-signed/dashpay-desktop-$VERSION-macos-ci-signed.tar" \
+            -C "$RUNNER_TEMP/ci-macos" osx dist feed
+          tar -tvf "$RUNNER_TEMP/macos-signed/dashpay-desktop-$VERSION-macos-ci-signed.tar"
       # The hardened runtime is new to this app: launch the signed app as a user gets it, out of the signed dmg.
       - name: Launch the signed app and take a screenshot
         env:
@@ -530,16 +584,23 @@ jobs:
         run: |
           mnt="$RUNNER_TEMP/dmg-mnt"
           mkdir -p "$mnt" "$RUNNER_TEMP/app"
-          hdiutil attach "$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg" -mountpoint "$mnt" -nobrowse -readonly
+          hdiutil attach "$SIGNED_DMG" -mountpoint "$mnt" -nobrowse -readonly
           cp -R "$mnt/DashPay Desktop.app" "$RUNNER_TEMP/app/"
           hdiutil detach "$mnt"
           data=$(mktemp -d)
           read -ra args <<<"$LAUNCH_ARGS"
           ci/github/macos-launch-screenshot.sh launch-macos-signed "$RUNNER_TEMP/launch" 30 "$RUNNER_TEMP/app/DashPay Desktop.app" --datadir "$data" "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ needs.decide.outputs.detached != 'true' }}
         with:
           name: dist-macos
           path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ needs.decide.outputs.detached == 'true' }}
+        with:
+          name: macos-signed-v${{ env.VERSION }}
+          path: ${{ runner.temp }}/macos-signed/
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -1124,7 +1185,8 @@ jobs:
     needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom, android, android-sign, ios]
     # Every result is checked by name, not with failure(), so that a failed Flatpak can pass: only on a push of
     # main or of a keyless release candidate (publish, not stable_tag, not detached). macos-sign is skipped
-    # unless a candidate is signed; any other failure, macos-sign's included, still stops here.
+    # unless CI signs the macOS app (a candidate, or a stable tag); any other failure, macos-sign's included, still
+    # stops here.
     if: ${{ !cancelled() && needs.decide.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.sbom.result == 'success' && needs.macos-sign.result != 'failure' && (needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success') && (needs.flatpak.result == 'success' || ((needs.flatpak.result == 'failure' || needs.flatpak.result == 'cancelled') && github.event_name == 'push' && needs.decide.outputs.publish == 'true' && needs.decide.outputs.stable_tag != 'true' && needs.decide.outputs.detached != 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1216,6 +1278,12 @@ jobs:
         with:
           name: unsigned-signing-inputs-v${{ env.VERSION }}
           path: ${{ runner.temp }}/unsigned-macos
+      # A stable tag's macOS app as macos-sign signed it: attested with the unsigned inputs, for fetch-ci-macos.sh.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.decide.outputs.detached == 'true' && needs.decide.outputs.sign_macos == 'true' }}
+        with:
+          name: macos-signed-v${{ env.VERSION }}
+          path: ${{ runner.temp }}/macos-signed
       # The candidate's update feed: release-publish.sh verifies it against the pinned candidate key, adds it to the
       # candidate's release and moves dashpay-desktop-rc-feed to it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1231,12 +1299,17 @@ jobs:
       # (signed_rc); both set `detached`. Keyless candidates and main pushes publish directly as before.
       - name: Check whether this tag waits for detached signatures
         if: ${{ needs.decide.outputs.detached == 'true' }}
+        env:
+          SIGN_MACOS: ${{ needs.decide.outputs.sign_macos }}
         run: |
           mkdir -p "$RUNNER_TEMP/unsigned-attest"
           cp "$RUNNER_TEMP/release"/* "$RUNNER_TEMP/unsigned-macos"/* "$RUNNER_TEMP/unsigned-attest/"
+          if [[ "$SIGN_MACOS" == true ]]; then
+            cp "$RUNNER_TEMP/macos-signed/dashpay-desktop-$VERSION-macos-ci-signed.tar" "$RUNNER_TEMP/unsigned-attest/"
+          fi
           echo "WAIT_FOR_SIGS=1" >> "$GITHUB_ENV"
-          echo "::notice::Tag v$VERSION holds unsigned binaries until detached signatures are attached (fail closed). Sign locally and run release-publish-signed.yml (docs/release/SIGNING.md; a candidate: RC-SIGNING.md, whose fallback section publishes it keyless instead), or set DW_ALLOW_UNSIGNED_STABLE=1 only for an explicit unsigned stable override."
-      - name: Attest unsigned build inputs (for local verification before signing)
+          echo "::notice::Tag v$VERSION holds unsigned binaries until detached signatures are attached (fail closed). Sign locally (a stable tag's macOS app: take CI's signature with ci/release/fetch-ci-macos.sh, unless DW_STABLE_MACOS_LOCAL=1) and run release-publish-signed.yml (docs/release/SIGNING.md; a candidate: RC-SIGNING.md, whose fallback section publishes it keyless instead), or set DW_ALLOW_UNSIGNED_STABLE=1 only for an explicit unsigned stable override."
+      - name: Attest unsigned build inputs and CI's macOS signature (for local verification before signing)
         if: ${{ env.WAIT_FOR_SIGS == '1' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

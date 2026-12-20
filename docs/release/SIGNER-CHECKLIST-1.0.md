@@ -38,9 +38,16 @@ create.
 ```sh
 setopt interactivecomments 2>/dev/null || true; export GPG_TTY=$(tty)
 brew install osslsigncode libp11 yubico-piv-tool ykman opensc gnupg gh jq pnpm
-export R=PastaPastaPasta/dashwallet-desktop
+export R=PastaPastaPasta/dashpay-desktop
 [ -d ~/src/dashwallet-desktop ] || git clone https://github.com/$R ~/src/dashwallet-desktop
 cd ~/src/dashwallet-desktop && git fetch origin && git switch --detach origin/main
+```
+
+CI signs the stable macOS app with its own Developer ID (B2), so this Mac needs no Apple identity. Only if the
+repository variable `DW_STABLE_MACOS_LOCAL=1` will be set for the tag (macOS signed here instead), check the Keychain
+identity and the notarization profile too:
+
+```sh
 security find-identity -v -p codesigning | grep 44RJ69WHFF   # expect: "Developer ID Application: … (44RJ69WHFF)"
 xcrun notarytool history --keychain-profile dash-notary >/dev/null && echo "notary profile ok"
 ```
@@ -135,7 +142,8 @@ it too.
 
 The `release-signing` environment keeps its five candidate secrets (`APPLE_CERTIFICATE`,
 `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8`, `RELEASE_PGP_PRIVATE_KEY`, `RELEASE_PGP_PASSPHRASE`). They are
-CI's own certificate and CI's own PGP key, for candidates only. Leave them.
+CI's own certificate and CI's own PGP key. The Apple certificate and API key also sign the stable macOS app (B1);
+the PGP key signs candidates only. Leave them.
 
 ### A3. The pinned keys (done)
 
@@ -203,12 +211,12 @@ Before you start, the PM confirms these:
 Keep the YubiKey plugged in. It holds both the PIV certificate (Windows) and the OpenPGP subkey (tag and
 `SHA256SUMS`).
 
-### B1. Tag and wait for the unsigned build (2 min, then a wait of about 30 to 60 minutes)
+### B1. Tag and wait for the build (2 min, then a wait of about 1 to 4 hours, Apple's notary service included)
 
 ```sh
 setopt interactivecomments 2>/dev/null || true; export GPG_TTY=$(tty)
 cd ~/src/dashwallet-desktop && git fetch origin --tags
-export R=PastaPastaPasta/dashwallet-desktop VERSION=1.0.0 TAG=v1.0.0
+export R=PastaPastaPasta/dashpay-desktop VERSION=1.0.0 TAG=v1.0.0
 export PGP_FPR=<the 40-hex fingerprint from A1>
 export REL_SHA=<the full commit the PM named>
 git merge-base --is-ancestor "$REL_SHA" origin/main &&
@@ -229,27 +237,31 @@ export RUN_ID && gh run watch "$RUN_ID" --repo "$R" --exit-status
 ```
 
 A green run ends with the notice that the tag holds unsigned binaries until signatures are attached. No release
-exists yet.
+exists yet. Its `macos-sign` job has already signed, notarized and stapled the macOS app with CI's Developer ID; B2
+takes that signature from the run.
 
-### B2. Sign everything on this Mac (8 min of PINs and passwords; notarization waits a few minutes)
+If the run is red because `macos-sign` failed (Apple's notary service down, an expired certificate), nothing was
+attested and B2 cannot start. For a passing outage, run `gh run rerun "$RUN_ID" --repo "$R" --failed`. To sign macOS on
+this Mac instead, run `gh variable set DW_STABLE_MACOS_LOCAL --body 1 --repo "$R"` and then `gh run rerun "$RUN_ID"
+--repo "$R"` (all jobs, so `decide` reads the variable again; the build starts over), and follow the
+`DW_STABLE_MACOS_LOCAL=1` paragraph under B2. Re-running only the failed jobs keeps CI signing.
+
+### B2. Sign everything else on this Mac (5 min of PINs and passwords)
 
 Paste the whole block. Prompts appear in this order:
 
-1. macOS may ask to let `codesign` use the Developer ID key: choose Always Allow.
-2. osslsigncode asks for `Password`: that is the **PIV PIN**.
-3. pinentry asks for the **OpenPGP card PIN**, for `SHA256SUMS` and then for the stable update manifest. Touch the
+1. osslsigncode asks for `Password`: that is the **PIV PIN**.
+2. pinentry asks for the **OpenPGP card PIN**, for `SHA256SUMS` and then for the stable update manifest. Touch the
    key if asked.
 
 ```sh
 export WORK="$HOME/dashpay-desktop-release-work/$TAG"
 export UNSIGNED="$WORK/unsigned" SIGS="$WORK/sigs" OUT="$WORK/out"
-export APPLE_IDENTITY=$(security find-identity -v -p codesigning | grep -o '"Developer ID Application: [^"]*(44RJ69WHFF)"' | head -n 1 | tr -d '"')
-echo "$APPLE_IDENTITY"
 rm -rf "$WORK" && mkdir -p "$OUT" &&
 ci/release/fetch-unsigned.sh --tag "$TAG" --tag-sha "$TAG_SHA" --run-id "$RUN_ID" --repo "$R" \
   --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" &&
-ci/release/sign-macos.sh --version "$VERSION" --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT" \
-  --identity "$APPLE_IDENTITY" --notary-profile dash-notary &&
+ci/release/fetch-ci-macos.sh --tag "$TAG" --tag-sha "$TAG_SHA" --run-id "$RUN_ID" --repo "$R" \
+  --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT" &&
 gpgconf --kill scdaemon &&
 ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT" \
   --pkcs11-module "$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib" \
@@ -268,7 +280,7 @@ export SIGS_COMMIT && echo "SIGS_COMMIT=$SIGS_COMMIT"
 What to expect, in order:
 
 - `fetch-unsigned: verified …`;
-- `"status": "Accepted"` twice from notarytool, then `source=Notarized Developer ID` and `sign-macos: done`;
+- `✓ Verification succeeded!` for `dashpay-desktop-1.0.0-macos-ci-signed.tar`, then `fetch-ci-macos: done`;
 - `Signature verification: ok`, `Succeeded` and `sign-windows: done`. If the PIV certificate is in slot 9a, not 9c,
   use `id=%01` in both URIs;
 - `gpg: Good signature` with `Primary key fingerprint` = `PGP_FPR`, and 8 lines of `SHA256SUMS`;
@@ -279,6 +291,25 @@ What to expect, in order:
 
 The `&&` chain stops at the first failure. The failing script prints why. Fix that, then paste the block again: it
 starts from a clean `$WORK`.
+
+**If `DW_STABLE_MACOS_LOCAL=1` was set for the tag**, the run has no CI macOS signature (`macos-signed-v1.0.0`), and
+this Mac signs macOS. The same applies if `fetch-ci-macos.sh` refuses CI's signature: the inputs `fetch-unsigned.sh`
+fetched are still good, and `sign-macos.sh` signs them here. In the block, put these two lines before `rm -rf "$WORK"`:
+
+```sh
+export APPLE_IDENTITY=$(security find-identity -v -p codesigning | grep -o '"Developer ID Application: [^"]*(44RJ69WHFF)"' | head -n 1 | tr -d '"')
+echo "$APPLE_IDENTITY"
+```
+
+and replace the `ci/release/fetch-ci-macos.sh …` line pair with
+
+```sh
+ci/release/sign-macos.sh --version "$VERSION" --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT" \
+  --identity "$APPLE_IDENTITY" --notary-profile dash-notary &&
+```
+
+macOS may then ask to let `codesign` use the Developer ID key (choose Always Allow), and notarytool prints
+`"status": "Accepted"` twice, then `source=Notarized Developer ID` and `sign-macos: done`.
 
 ### B3. Rehearse, then publish (2 min, plus two runs of about 10 to 20 minutes)
 
@@ -318,7 +349,7 @@ installer and dispatch `release-sign.yml`:
 
 ```sh
 setopt interactivecomments 2>/dev/null || true; export GPG_TTY=$(tty)
-export R=PastaPastaPasta/dashwallet-desktop TAG=v1.0.0-rc.N VERSION=1.0.0-rc.N PGP_FPR=<from A1>
+export R=PastaPastaPasta/dashpay-desktop TAG=v1.0.0-rc.N VERSION=1.0.0-rc.N PGP_FPR=<from A1>
 cd ~/src/dashwallet-desktop && git fetch origin --tags && git switch --detach "$TAG"
 export TAG_SHA=$(git rev-parse "$TAG^{commit}")
 export RUN_ID=$(gh run list --repo "$R" --workflow release.yml --branch "$TAG" --event push --limit 1 --json databaseId --jq '.[0].databaseId')
@@ -352,4 +383,4 @@ details.
 | Backup key fingerprint and public key | `pgp_backup_fingerprint`, `docs/release/release-backup-key.asc`, through `pin-release-keys.sh` (A3) | public |
 | `stable-update.json` and `.asc` | `$SIGS/stable/`, through `sign-stable-release.sh` (B2), then the release | public |
 | Detached signatures | branch `detached-sigs/<tag>` of this repository, through `push-detached-sigs.sh` | public |
-| Signed `.dmg` | draft release `staging-dmg-<tag>`, deleted after publishing | public |
+| Signed `.dmg` (CI's, from `fetch-ci-macos.sh`) | draft release `staging-dmg-<tag>`, deleted after publishing | public |

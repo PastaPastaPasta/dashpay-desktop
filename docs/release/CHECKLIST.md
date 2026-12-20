@@ -140,8 +140,8 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
 
 ## 6. What the workflow publishes
 
-The Release run on the tag (`.github/workflows/release.yml`; only a candidate's `macos-sign` job reaches signing
-secrets, CI's Apple credentials):
+The Release run on the tag (`.github/workflows/release.yml`; only the `macos-sign` job of a candidate or a stable tag
+reaches signing secrets, CI's Apple credentials):
 
 1. `decide` checks the commit is on `main` and outputs `stable_tag=true` for a pushed final tag `vX.Y.Z` on `main`.
    `macos`, `windows`, `linux` and `flatpak` build and launch-check the unsigned bundles (`macos` also packs
@@ -166,17 +166,20 @@ secrets, CI's Apple credentials):
      tag below, attests the unsigned build inputs (including `dashpay-desktop-X.Y.Z-rc.N-macos-unsigned.tar.gz` and
      `unsigned.SHA256SUMS`) and publishes nothing. `release-publish-signed.yml` later publishes the prerelease with
      9 assets: the 8 above with the `.dmg` and `.exe` signed, plus `SHA256SUMS.asc`; no macOS app archive.
-   - **On final `vX.Y.Z` (fail-closed default):** attests the unsigned build inputs (so the signer and
-     `release-publish-signed.yml` can `gh attestation verify` them) and holds back publishing until detached
-     signatures are attached. An explicit `DW_ALLOW_UNSIGNED_STABLE=1` repository variable overrides this only
+   - **On final `vX.Y.Z` (fail-closed default):** `macos-sign` signs, notarizes and staples the macOS app with CI's
+     Developer ID in the detached form (`macos-signed-vX.Y.Z`: the detached signature, the signed `.dmg` and the
+     notarized `.app.tar.gz`; `DW_STABLE_MACOS_LOCAL=1` leaves macOS to the signer's Mac). `publish` attests the
+     unsigned build inputs and that file (so the signer and `release-publish-signed.yml` can `gh attestation verify`
+     them) and holds back publishing until the other detached signatures are attached. An explicit `DW_ALLOW_UNSIGNED_STABLE=1` repository variable overrides this only
      when an unsigned pre-1.0 stable tag is explicitly intended.
 3. A tag does not touch `continuous` or the per-build releases of `main`.
-4. **Signed stable release publishing ([`SIGNING.md`](SIGNING.md)):** no Apple, Windows or PGP private keys live in
-   GitHub Actions. Pinned signer identities (`docs/release/signing-identities.json`, `docs/release/release-key.asc` and
+4. **Signed stable release publishing ([`SIGNING.md`](SIGNING.md)):** no Windows or PGP private key lives in GitHub
+   Actions; CI's Apple Developer ID (`release-signing`) signs the macOS app. Pinned signer identities (`docs/release/signing-identities.json`, `docs/release/release-key.asc` and
    `docs/release/release-backup-key.asc`) live in this repository at the tag and fail closed until populated. On
    stable `vX.Y.Z` tags, CI embeds only the stable update manifest URL (`DW_ENABLE_UPDATER=1`; the two OpenPGP keys
-   are pinned from `docs/release/`). The release signer signs locally on macOS (Dash Core Developer ID +
-   `notarytool`/`stapler`, YubiKey Authenticode via `osslsigncode`, and the release PGP key), stores the detached
+   are pinned from `docs/release/`). The release signer takes CI's macOS signature (`ci/release/fetch-ci-macos.sh`;
+   with `DW_STABLE_MACOS_LOCAL=1`, Dash Core Developer ID + `notarytool`/`stapler` on the Mac), signs locally on macOS
+   (YubiKey Authenticode via `osslsigncode`, and the release PGP key), stores the detached
    signatures on this repository's branch `detached-sigs/<tag>`, and runs `.github/workflows/release-publish-signed.yml` (on
    `--ref vX.Y.Z` in the secret-less `release` environment). That attaches and verifies every signature against
    the exact attested unsigned build and publishes all **12** final assets (all attested):
