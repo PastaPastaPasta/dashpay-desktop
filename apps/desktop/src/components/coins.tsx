@@ -321,12 +321,12 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   );
 }
 
-/** dash-qt's coin control summary; estimates carry "≈". */
-export function CoinSummary({ summary: s, shown }: { summary: CoinSelectionSummary; shown: Display }) {
+/** dash-qt's coin control summary; estimates carry "≈". `unseen`: its room is kept, empty, until there is one to show. */
+export function CoinSummary({ summary: s, shown, unseen = false }: { summary: CoinSelectionSummary; shown: Display; unseen?: boolean }) {
   const t = useT();
   const amount = (duffs: number) => <AmountText text={shown.exact(duffs)} unitName={shown.name} glyph={false} />;
   return (
-    <dl className="coin-summary" data-testid="coin-summary" aria-live="polite">
+    <dl className="coin-summary" data-testid="coin-summary" data-unseen={unseen || undefined} aria-live="polite">
       <div>
         <dt>{t("components.coins.quantity")}</dt>
         <dd>{s.quantity}</dd>

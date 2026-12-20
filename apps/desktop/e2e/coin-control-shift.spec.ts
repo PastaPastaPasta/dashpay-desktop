@@ -98,3 +98,53 @@ test("arrow keys move through Send with's choices without opening the coins; Cho
   await page.getByTestId("coin-choice").getByText("Selected coins", { exact: true }).click();
   await expect(page.getByTestId("coins-sheet")).toHaveCount(1);
 });
+
+test("Done keeps its place as the coins' summary is worked out: a press across the answer still closes the sheet", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.3");
+  await openPaySection(page, "pay-more-options");
+  await page.getByTestId("coin-choice-selected").check();
+  const sheet = page.getByTestId("coins-sheet");
+  const done = page.getByTestId("coins-done");
+  const coin = (amount: string) => page.getByTestId("coin-table").locator("tbody tr").filter({ has: page.getByRole("cell", { name: amount, exact: true }) }).locator("input");
+  const quantity = page.getByTestId("coin-summary").locator("dd").first();
+  const insufficient = page.getByTestId("coin-insufficient");
+  await expect(done).toBeVisible();
+  const place = (await done.boundingBox())!;
+  // The press goes down on Done, the summary of the coin just ticked arrives, the press comes up. Had Done
+  // moved in between, the press would end on nothing and the sheet would stay.
+  const pressAcrossSummary = async (amount: string, count: string, short: boolean) => {
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("coin_selection_summary"));
+    await coin(amount).check();
+    await expect(quantity).toBeHidden();
+    expect(await done.boundingBox()).toEqual(place);
+    await page.mouse.move(place.x + place.width / 2, place.y + place.height / 2);
+    await page.mouse.down();
+    await release.evaluate((r) => r());
+    await expect(quantity).toHaveText(count);
+    await (short ? expect(insufficient).toBeVisible() : expect(insufficient).toBeHidden());
+    expect(await done.boundingBox()).toEqual(place);
+    await page.mouse.up();
+    await expect(sheet).toHaveCount(0);
+  };
+  // One coin short of the payment: the summary and "Insufficient funds" arrive.
+  await pressAcrossSummary("0.19698287", "1", true);
+  await page.getByTestId("coin-choose").click();
+  await expect(insufficient).toBeVisible();
+  // A second covers it: the next summary arrives and the problem goes.
+  await pressAcrossSummary("2.50", "2", false);
+  await expect(page.getByTestId("coin-chosen")).toHaveText(/^2 coins · /);
+
+  // No coin chosen: their room stays, empty.
+  await page.getByTestId("coin-choose").click();
+  await coin("0.19698287").uncheck();
+  await coin("2.50").uncheck();
+  await expect(quantity).toBeHidden();
+  await expect(insufficient).toBeHidden();
+  expect(await done.boundingBox()).toEqual(place);
+  expect(errors).toEqual([]);
+});
