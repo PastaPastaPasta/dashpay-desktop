@@ -759,11 +759,25 @@ sign_rc() { # sign_rc KEY PASSWORD VERSION OUT [extra env...]: sets $srs
   rm -rf "$o"; srs=0
   env "$@" DASHPAY_DESKTOP_RC_UPDATER_KEY="$(cat "$work/rckeys/$key.key")" DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD="$pw" \
     "$rcroot/ci/release/sign-rc-feed.sh" --version "$v" --dist-dir "$work/tagdist" \
-    --mac-archive "$work/rc-mac/dashpay-desktop-$v-macos-universal.app.tar.gz" --out-dir "$o" --repo o/r > "$work/sign-rc.out" 2>&1 || srs=$?
+    --mac-archive "$work/rc-mac/dashpay-desktop-$v-macos-universal.app.tar.gz" --out-dir "$o" --repo PastaPastaPasta/dashwallet-desktop > "$work/sign-rc.out" 2>&1 || srs=$?
 }
 sign_rc candidate test-password "$rcv" "$work/rcfeed"
 check "sign-rc-feed: signs the AppImage, the installer and the notarized app archive into a verified latest.json on the candidate's own URLs" \
-  '[[ $srs -eq 0 && $(ls "$work/rcfeed" | wc -l) -eq 2 ]] && cmp -s "$work/rc-mac.app.tar.gz" "$work/rcfeed/dashpay-desktop-$rcv-macos-universal.app.tar.gz" && jq -e --arg v "$rcv" ".version == \$v and .platforms[\"linux-x86_64-appimage\"].url == (\"https://github.com/o/r/releases/download/v\" + \$v + \"/dashpay-desktop-\" + \$v + \"-linux-x86_64.AppImage\") and .platforms[\"darwin-aarch64-app\"].signature == .platforms[\"darwin-x86_64-app\"].signature" "$work/rcfeed/latest.json" > /dev/null && grep -q "verified all 4 platform signatures" "$work/sign-rc.out" && ! ls "$work/tagdist" | grep -q "\.sig$"'
+  '[[ $srs -eq 0 && $(ls "$work/rcfeed" | wc -l) -eq 2 ]] && cmp -s "$work/rc-mac.app.tar.gz" "$work/rcfeed/dashpay-desktop-$rcv-macos-universal.app.tar.gz" && jq -e --arg v "$rcv" ".version == \$v and .platforms[\"linux-x86_64-appimage\"].url == (\"https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v\" + \$v + \"/dashpay-desktop-\" + \$v + \"-linux-x86_64.AppImage\") and .platforms[\"darwin-aarch64-app\"].signature == .platforms[\"darwin-x86_64-app\"].signature" "$work/rcfeed/latest.json" > /dev/null && grep -q "verified all 4 platform signatures" "$work/sign-rc.out" && ! ls "$work/tagdist" | grep -q "\.sig$"'
+feed_url_rc=0
+python3 -I - "$work/rcfeed/latest.json" "$here/../../rust/crates/dw-app/src/updates.rs" > "$work/rc-feed-url.out" 2>&1 <<'PY' || feed_url_rc=$?
+import json, re, sys
+from pathlib import Path
+feed = json.loads(Path(sys.argv[1]).read_text())
+source = Path(sys.argv[2]).read_text()
+match = re.search(r'const RELEASES_DOWNLOAD:\s*&str\s*=\s*"([^"]+)"', source)
+assert match, "RELEASES_DOWNLOAD not found"
+prefix = match.group(1)
+urls = [platform["url"] for platform in feed["platforms"].values()]
+assert urls and all(url.startswith(prefix) for url in urls), (prefix, urls)
+PY
+check "sign-rc-feed: package URL bases match updates.rs RELEASES_DOWNLOAD" '[[ $feed_url_rc -eq 0 ]]'
+if [[ $feed_url_rc -ne 0 ]]; then cat "$work/rc-feed-url.out" >&2; fi
 check "sign-rc-feed: each signature's trusted comment names the candidate version (requireSignedVersion)" \
   '[[ $(jq -r ".platforms[].signature" "$work/rcfeed/latest.json" | while read -r sg; do base64 -d <<<"$sg" | sed -n 3p; done | grep -cE "[[:space:]]version:$rcv\$") -eq 4 ]]'
 check "sign-rc-feed: the key never reaches the output" '! grep -rqF "$(cat "$work/rckeys/candidate.key")" "$work/rcfeed" "$work/sign-rc.out"'
@@ -3281,6 +3295,8 @@ assert sorted(re.findall(r"secrets\.(\w+)", feed_job)) == ["DASHPAY_DESKTOP_RC_U
 assert [m for m in re.findall(r"secrets\.(\w+)", text) if "RC_UPDATER" in m] == ["DASHPAY_DESKTOP_RC_UPDATER_KEY", "DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD"], \
     "no other job may see the candidate key"
 assert "persist-credentials: false" in feed_job
+assert '--out-dir "$RUNNER_TEMP/rc-feed" --repo PastaPastaPasta/dashwallet-desktop' in feed_job, \
+    "candidate feed URLs must use the app's repository prefix"
 assert re.search(r"name: dashpay-desktop-rc-feed-v\$\{\{ env\.VERSION \}\}\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed/\n\s+if-no-files-found: error\n", feed_job)
 assert "    needs: [decide, checksums, script-tests, script-tests-macos, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
 assert "(needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success')" in m.group(1), \

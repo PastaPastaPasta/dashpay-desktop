@@ -112,6 +112,7 @@ if [[ "$mode" == classify ]]; then echo "$kind"; exit 0; fi
 
 : "${DIST:?set DIST}" "${VERSION:?set VERSION}" "${GITHUB_SHA:?}" "${GITHUB_REPOSITORY:?}"
 repo=$GITHUB_REPOSITORY
+feed_repo=PastaPastaPasta/dashwallet-desktop
 sha=$GITHUB_SHA
 out=${OUT:-$DIST/../publish}
 dry=${DRY_RUN:-}
@@ -233,7 +234,7 @@ if [[ -f "$DIST/SHA256SUMS.asc" ]]; then
 fi
 # 0 when the feed $1 names $VERSION and exactly this release's four platform downloads.
 pins_release_urls() {
-  jq -e --arg v "$VERSION" --arg p "https://github.com/$repo/releases/download/$tag/" \
+  jq -e --arg v "$VERSION" --arg p "https://github.com/$feed_repo/releases/download/$tag/" \
     '.version == $v
      and (.platforms | keys | sort) == ["darwin-aarch64-app","darwin-x86_64-app","linux-x86_64-appimage","windows-x86_64-nsis"]
      and .platforms["linux-x86_64-appimage"].url == ($p + "dashpay-desktop-" + $v + "-linux-x86_64.AppImage")
@@ -268,7 +269,7 @@ if ((${#feed[@]})); then
     pins_release_urls "$FEED/latest.json" || die "$FEED/latest.json does not pin exact release URLs for $tag"
     python3 -I "$here/verify-minisign.py" --pubkey "$(cat "$here/../../rust/crates/dw-app/dashpay-desktop-rc-updater.pub")" \
       --distinct-from-tauri "$here/../../rust/crates/dw-app/tauri.conf.json" --latest-json "$FEED/latest.json" \
-      --version "$VERSION" --files-dir "$DIST" --files-dir "$FEED" --repo "$repo" >&2 ||
+      --version "$VERSION" --files-dir "$DIST" --files-dir "$FEED" --repo "$feed_repo" >&2 ||
       die "$tag: the candidate feed does not verify against the pinned candidate updater key"
   fi
 fi
