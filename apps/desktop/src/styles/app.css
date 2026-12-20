@@ -4459,6 +4459,11 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
+.coin-summary[data-unseen],
+.coin-insufficient[data-unseen] {
+  visibility: hidden;
+}
+
 .coin-summary dt {
   color: var(--dw-role-text-secondary);
 }
