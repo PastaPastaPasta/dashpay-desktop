@@ -765,7 +765,10 @@ impl DashPay {
             match amount {
                 FundAmount::Duffs { duffs } => pool::shield_quote(&session, &lib, duffs).await,
                 FundAmount::All | FundAmount::QuotedAll { .. } => {
-                    pool::shield_max_quote(&session, wallet, &lib).await
+                    pool::shield_max_quote(&session, wallet, &lib, false).await
+                }
+                FundAmount::AllWithMixed => {
+                    pool::shield_max_quote(&session, wallet, &lib, true).await
                 }
             }
         })

@@ -53,7 +53,7 @@ fn paths(
         .map(|c| c.utxo.value())
         .sum();
     let core = engine
-        .block_on(crate::platform::core_max::read(session, &fence))
+        .block_on(crate::platform::core_max::read(session, &fence, false))
         .unwrap();
     drop(fence);
     Paths {

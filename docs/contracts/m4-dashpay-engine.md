@@ -1644,6 +1644,7 @@ pub enum WithdrawAmount {
 pub enum FundAmount {
     Duffs { duffs: u64 },
     All,
+    AllWithMixed,
     QuotedAll { coin_set: [u8 ; 32] },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1652,6 +1653,8 @@ pub struct CoreMax {
     pub left_duffs: u64,
     pub arriving_duffs: u64,
     pub coin_set: [u8 ; 32],
+    pub mixed_duffs: u64,
+    pub core_coin_set: [u8 ; 32],
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

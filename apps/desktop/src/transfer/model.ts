@@ -685,11 +685,27 @@ export type CoreRouteId = "coreToShielded" | "coreToPlatform";
 
 export const isCoreRoute = (route: RouteId): route is CoreRouteId => route === "coreToShielded" || route === "coreToPlatform";
 
-/** What a Core Max leaves in the Dash wallet, with its amount: the coins still arriving. */
+/** What a Core Max leaves in the Dash wallet, with its amount: the coins still arriving. A Max that
+ * includes mixed coins names that leg too: it moves in its own step, first. */
 export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) => string): string[] {
   const notes: string[] = [];
   if (max && max.arrivingDuffs > 0) notes.push(t("transfer.maxArriving", { arriving: fmt(max.arrivingDuffs) }));
+  if (max && max.mixedDuffs > 0) notes.push(t("transfer.maxMixed", { amount: fmt(max.mixedDuffs) }));
   return notes;
+}
+
+/** The pools as a core route reads them with mixed coins included: From, Max and the amount's bound
+ * all take the Dash wallet's coins and the whole movable CoinJoin account together, and what is in
+ * CoinJoin is no longer said apart. Off, or with nothing movable, the pools as they are. */
+export function withMixedPools(pools: Pools, on: boolean): Pools {
+  const movable = pools.mixed?.movable ?? 0;
+  if (!on || movable === 0 || pools.core === null) return pools;
+  return {
+    ...pools,
+    core: pools.core + movable,
+    coreCoins: pools.coreCoins == null ? pools.coreCoins : pools.coreCoins + movable,
+    coreGapCoinJoin: null,
+  };
 }
 
 /** The routes whose form is an amount with Max and a fee line. */
@@ -737,6 +753,9 @@ export class TransferModel extends Model {
   awaitingDefault = false;
   /** The wallet is on mainnet: the routes in `OFF_ON_MAINNET` are not offered. */
   mainnet = false;
+  /** Mixed (CoinJoin) coins count in a transfer from the Dash wallet: off unless the user turns it
+   * on, as Send keeps them apart until they are picked. */
+  includeMixed = false;
   /** The route whose flow the sheet opened. */
   private begun: RouteId | null = null;
   private mixingView: object | null = null;
@@ -762,8 +781,8 @@ export class TransferModel extends Model {
       platformToShielded: new QuoteLine((d) => api.platformShieldQuote(walletId, this.platformAmount(d)), timers),
     };
     this.wholeQuote = {
-      coreToShielded: () => api.shieldQuote(walletId, { kind: "all" }),
-      coreToPlatform: () => api.platformFundQuote(walletId, { kind: "all" }),
+      coreToShielded: () => api.shieldQuote(walletId, this.wholeAmount()),
+      coreToPlatform: () => api.platformFundQuote(walletId, this.wholeAmount()),
       platformToShielded: () => api.platformShieldQuote(walletId, { kind: "all" }),
     };
     for (const f of [flows.shielded, flows.fund, flows.move, flows.platformShield]) f.subscribe(() => this.onFlow());
@@ -788,9 +807,24 @@ export class TransferModel extends Model {
     return at !== undefined && this.maxText[route] === text && at.basis === basis && (at.bound === null || bound === null || at.bound === bound);
   }
 
+  /** A Core Max's amount: every funding coin, and the CoinJoin account's too while mixed coins are included. */
+  private wholeAmount(): FundAmount {
+    return this.includeMixed ? { kind: "allWithMixed" } : { kind: "all" };
+  }
+
   /** The amount typed on `route`: what Max filled stays a Core Max until it is edited. */
   private amountOf(route: CoreRouteId, duffs: number): FundAmount {
-    return this.isMax(route) ? { kind: "all" } : { kind: "duffs", duffs };
+    return this.isMax(route) ? this.wholeAmount() : { kind: "duffs", duffs };
+  }
+
+  /** Include mixed coins in transfers from the Dash wallet, or keep them apart: what Max filled was
+   * read without them (or with them), so it is an amount of its own now. */
+  setIncludeMixed(on: boolean) {
+    if (on === this.includeMixed) return;
+    this.includeMixed = on;
+    this.forgetMax("coreToShielded");
+    this.forgetMax("coreToPlatform");
+    this.changed();
   }
 
   /** Platform → Shielded's amount of `duffs`: Max's figure stays Max (`all`) until it is edited. */

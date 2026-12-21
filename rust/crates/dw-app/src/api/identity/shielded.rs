@@ -248,6 +248,7 @@ impl From<engine::ShieldedAddress> for ShieldedAddress {
 pub enum FundAmount {
     Duffs { duffs: u64 },
     All,
+    AllWithMixed,
     QuotedAll { coin_set: String },
 }
 
@@ -256,6 +257,7 @@ impl From<FundAmount> for engine::FundAmount {
         match a {
             FundAmount::Duffs { duffs } => Self::Duffs { duffs },
             FundAmount::All => Self::All,
+            FundAmount::AllWithMixed => Self::AllWithMixed,
             FundAmount::QuotedAll { coin_set } => {
                 let mut decoded = [0; 32];
                 match hex::decode_to_slice(coin_set, &mut decoded) {
@@ -276,6 +278,8 @@ pub struct CoreMax {
     pub left_duffs: u64,
     pub arriving_duffs: u64,
     pub coin_set: String,
+    pub mixed_duffs: u64,
+    pub core_coin_set: String,
 }
 
 impl From<engine::CoreMax> for CoreMax {
@@ -285,12 +289,16 @@ impl From<engine::CoreMax> for CoreMax {
             left_duffs,
             arriving_duffs,
             coin_set,
+            mixed_duffs,
+            core_coin_set,
         } = m;
         CoreMax {
             inputs,
             left_duffs,
             arriving_duffs,
             coin_set: hex::encode(coin_set),
+            mixed_duffs,
+            core_coin_set: hex::encode(core_coin_set),
         }
     }
 }
@@ -1107,6 +1115,8 @@ mod tests {
             left_duffs: 0,
             arriving_duffs: 0,
             coin_set,
+            mixed_duffs: 0,
+            core_coin_set: coin_set,
         });
         let wire = json!({ "kind": "quotedAll", "coinSet": quote.coin_set });
         let amount: FundAmount = serde_json::from_value(wire).unwrap();

@@ -101,7 +101,7 @@ fn shield_quoted(
 fn quote_of(fx: &Fixture, lib: &Arc<FakeShielded>) -> Result<ShieldQuote, ShieldedError> {
     let wallet = fx.wallet;
     run(fx, lib, move |s, lib| async move {
-        pool::shield_max_quote(&s, wallet, &*lib).await
+        pool::shield_max_quote(&s, wallet, &*lib, false).await
     })
 }
 
@@ -180,11 +180,14 @@ fn core_max_quote_and_execute_agree() {
 }
 
 fn core_max_quote(inputs: u32) -> crate::platform::credits::CoreMax {
+    let coin_set = super::super::core_max::coin_set(&account().coins);
     crate::platform::credits::CoreMax {
         inputs,
         left_duffs: 7_000_000,
         arriving_duffs: 1_500_000,
-        coin_set: super::super::core_max::coin_set(&account().coins),
+        coin_set,
+        mixed_duffs: 0,
+        core_coin_set: coin_set,
     }
 }
 
@@ -620,7 +623,12 @@ fn core_max_leaves_other_accounts() {
     .into_iter()
     .map(|(n, p)| (OutPoint::new(Txid::from_byte_array([n; 32]), 0), p))
     .collect();
-    let read = core_max::coins_of(snapshot, &account, dashcore::Network::Testnet);
+    let read = core_max::coins_of(
+        snapshot,
+        &account,
+        &Default::default(),
+        dashcore::Network::Testnet,
+    );
     let got: Vec<(u8, bool)> = (read.coins.iter())
         .map(|c| (c.outpoint.txid.to_byte_array()[0], c.held))
         .collect();
@@ -648,4 +656,148 @@ fn core_max_leaves_other_accounts() {
     assert_eq!(read.arriving_duffs, 2_000 + 7_000 + 9_000);
     assert_eq!(read.other_arriving_duffs, 16_000);
     assert_eq!(read.left_duffs, 13_000 + 14_000);
+}
+
+/// A CoinJoin account 0 coin (regtest) as a mixed Max reads it.
+fn mixed_coin(i: u32, value: u64) -> DrainCoin {
+    DrainCoin {
+        outpoint: OutPoint::new(Txid::from_byte_array([0x9d; 32]), i),
+        value,
+        path: DerivationPath::from_str(&format!("m/9'/1'/4'/0'/0/{i}")).unwrap(),
+        fully_mixed: true,
+        confirmed: true,
+        held: false,
+    }
+}
+
+/// A Max that includes mixed coins plans them beside the funding
+/// accounts' coins: the total is both legs', `mixed_duffs` names the
+/// CoinJoin leg, and `core_coin_set` is the set the core leg alone
+/// executes under. Without mixed coins in the read the plan is the
+/// core plan, its two sets the same.
+#[test]
+fn mixed_max_plan_names_both_legs() {
+    let core = vec![bip44(0, 300_000_000), bip44(1, 50_000_000)];
+    let plain = core_max::plan(
+        CoreCoins {
+            coins: core.clone(),
+            left_duffs: 40_000_000,
+            ..CoreCoins::default()
+        },
+        1_000_000,
+        None,
+    )
+    .unwrap();
+    assert_eq!(plain.max.mixed_duffs, 0);
+    assert_eq!(plain.max.core_coin_set, plain.max.coin_set);
+    assert_eq!(plain.max.left_duffs, 40_000_000);
+
+    let mut coins = core.clone();
+    coins.push(mixed_coin(0, 40_000_000));
+    let both = core_max::plan(
+        CoreCoins {
+            coins,
+            ..CoreCoins::default()
+        },
+        1_000_000,
+        None,
+    )
+    .unwrap();
+    assert_eq!(both.total_duffs, 390_000_000);
+    assert_eq!(both.max.mixed_duffs, 40_000_000);
+    assert_eq!(both.max.core_coin_set, core_max::coin_set(&core));
+    assert_ne!(both.max.core_coin_set, both.max.coin_set);
+    assert_eq!(both.max.left_duffs, 0);
+}
+
+/// The read with mixed coins included: CoinJoin account 0's final coin
+/// joins the plan marked mixed and no longer counts as left behind;
+/// without the mixed read it stays left, as today.
+#[test]
+fn mixed_read_takes_coinjoin_coins_only_when_included() {
+    use crate::coins::{CoinSnapshot, WalletCoin};
+    use dashcore::{Address, TxOut};
+    let coin = |n: u8, send_account: bool| {
+        let address = Address::from_str("yQWsoTNJq59DqBg4Z2Qup3k3qchPaWz29n")
+            .unwrap()
+            .assume_checked();
+        let txout = TxOut {
+            value: 1_000 * u64::from(n),
+            script_pubkey: address.script_pubkey(),
+        };
+        let outpoint = OutPoint::new(Txid::from_byte_array([n; 32]), 0);
+        let mut utxo = key_wallet::Utxo::new(outpoint, txout, address, 100, false);
+        utxo.is_confirmed = true;
+        WalletCoin {
+            utxo,
+            send_account,
+            coinjoin_account: !send_account,
+            counted_denomination: false,
+            is_change: false,
+            block_time: None,
+            chain_locked: false,
+            foreign_incoming: true,
+            own_unconfirmed: false,
+            user_locked: false,
+            dust_locked: false,
+            reserved: false,
+            mixing_held: false,
+            coinjoin_handoff: None,
+            lock_input: false,
+            unresolved_lock: false,
+            awaiting_history: false,
+            excluded: None,
+        }
+    };
+    let snapshot = || CoinSnapshot {
+        height: 200,
+        coins: vec![coin(1, true), coin(13, false)],
+        spend_unconfirmed: true,
+        excluded: Default::default(),
+        in_round: Vec::new(),
+    };
+    let at = |n: u8, p: &str| {
+        (
+            OutPoint::new(Txid::from_byte_array([n; 32]), 0),
+            Some(DerivationPath::from_str(p).unwrap()),
+        )
+    };
+    let account = [at(1, "m/44'/1'/0'/0/1")].into_iter().collect();
+    let mixed = [at(13, "m/9'/1'/4'/0'/0/0")].into_iter().collect();
+
+    let without = core_max::coins_of(
+        snapshot(),
+        &account,
+        &Default::default(),
+        dashcore::Network::Testnet,
+    );
+    assert_eq!(without.coins.len(), 1);
+    assert_eq!(without.left_duffs, 13_000);
+
+    let with = core_max::coins_of(snapshot(), &account, &mixed, dashcore::Network::Testnet);
+    assert_eq!(with.coins.len(), 2);
+    assert_eq!(with.left_duffs, 0);
+    let leg = with.coins.iter().find(|c| c.fully_mixed).unwrap();
+    assert_eq!(leg.value, 13_000);
+    assert!(!leg.held);
+}
+
+/// Each leg of a mixed Max is its own lock, so a leg that cannot clear
+/// the floor alone refuses the whole plan below the minimum, however
+/// large the other leg is.
+#[test]
+fn mixed_max_plan_refuses_a_leg_below_the_floor() {
+    let coins = vec![bip44(0, 300_000_000), mixed_coin(0, 10_000)];
+    let refused = core_max::plan(
+        CoreCoins {
+            coins,
+            ..CoreCoins::default()
+        },
+        1_000_000,
+        None,
+    );
+    assert!(
+        matches!(refused, Err(core_max::MaxRefusal::BelowMinimum { .. })),
+        "{refused:?}"
+    );
 }

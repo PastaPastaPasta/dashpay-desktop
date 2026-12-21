@@ -103,7 +103,7 @@ fn wallet_with_coins() -> Wallet {
 fn read(w: &Wallet) -> CoreCoins {
     w.engine.block_on(async {
         let fence = w.session.coin_fence(w.wallet).await.unwrap();
-        core_max::read(&w.session, &fence).await.unwrap()
+        core_max::read(&w.session, &fence, false).await.unwrap()
     })
 }
 

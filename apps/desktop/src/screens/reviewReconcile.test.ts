@@ -17,7 +17,7 @@ import { renderWith } from "./testMarkup";
 
 const to = "yS9g2k4M6n8P1q3R5t7V9w2X4y6Z8a1B3c";
 const grant = { maxDuffs: 0, maxCredits: "0" };
-const max = { inputs: 3, leftDuffs: 0, arrivingDuffs: 0, coinSet: "set" };
+const max = { inputs: 3, leftDuffs: 0, arrivingDuffs: 0, coinSet: "set", mixedDuffs: 0, coreCoinSet: "set" };
 const never = () => new Promise<never>(() => undefined);
 const b = new Proxy({}, { get: () => never }) as Backend;
 const network = { kind: "testnet", dirName: "testnet", unitName: "tDASH" } as const;

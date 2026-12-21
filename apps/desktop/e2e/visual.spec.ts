@@ -2070,6 +2070,24 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("transfer-picker-mixed")).toBeVisible();
     await shoot(page, "transfer-mixed-sources", theme);
   });
+
+  for (const size of [
+    { name: "window", viewport: null },
+    { name: "phone", viewport: { width: 390, height: 844 } },
+  ] as const) {
+    test(`visual transfer include mixed ${size.name} ${theme}`, async ({ page }) => {
+      if (size.viewport) await page.setViewportSize(size.viewport);
+      await page.goto(fixtureUrl("coinjoin-move", theme));
+      await openTransfer(page, "coreToShielded");
+      const toggle = page.getByTestId("transfer-include-mixed");
+      await expect(toggle).toBeVisible();
+      await expect(toggle).not.toBeChecked();
+      await shoot(page, `transfer-include-mixed-off-${size.name}`, theme);
+      await toggle.check();
+      await expect(page.getByTestId("transfer-include-mixed-note")).toBeVisible();
+      await shoot(page, `transfer-include-mixed-on-${size.name}`, theme);
+    });
+  }
 }
 
 // The page shell at a narrow, the default and a wide window: the column, header included, is
