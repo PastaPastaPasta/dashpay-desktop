@@ -1628,6 +1628,18 @@
   order: 2;
 }
 
+/* While its address is read, a Dash or Platform card keeps the room the address line, the status slot and Share
+   (where the phone has a share sheet, `<html data-share>`) take once it comes, the same in every language and text
+   size: nothing below the card moves when it does. */
+[data-layout="compact"] .page-receive .receive-card:has(> .receive-qr > :is([data-testid="receive-loading"], [data-testid="platform-receive-loading"]))::after {
+  content: "";
+  height: calc(var(--compact-tap) + var(--dw-type-footnote-line) + var(--dw-space-m));
+}
+
+[data-layout="compact"][data-share] .page-receive .receive-card:has(> .receive-qr > :is([data-testid="receive-loading"], [data-testid="platform-receive-loading"]))::after {
+  height: calc(var(--compact-tap) + var(--dw-type-footnote-line) + 2 * var(--dw-space-m) + var(--dw-space-xs) + 50px);
+}
+
 /* The payment is said on the code itself (ReceivedMoment); the window's line above it gives way. */
 [data-layout="compact"] .page-receive .receive-received {
   display: none;

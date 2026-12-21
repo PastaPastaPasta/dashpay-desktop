@@ -272,6 +272,8 @@ fn only_recorded_rows_are_kept_and_a_confirmed_one_stays_confirmed() {
 #[test]
 fn kept_rows_survive_the_database() {
     let db = dw_appdb::AppDb::open_in_memory().unwrap();
+    let dir = dw_testutil::private_tempdir();
+    let vault = super::shielded_metadata::test_vault(dir.path());
     let wallet = WalletId([5; 32]);
     let mut rows = recorded();
     rows.push(ShieldedActivityEntry {
@@ -287,11 +289,194 @@ fn kept_rows_survive_the_database() {
         kind: Kind::TokenUnshield { identity_id: None },
         ..recorded()[1].clone()
     });
-    write(&db, wallet, &rows).unwrap();
-    let mut back = read(&db, wallet).unwrap();
+    write(&db, &vault, wallet, &rows).unwrap();
+    let mut back = read(&db, &vault, wallet).unwrap();
     back.sort_by_key(|r| r.id);
     assert_eq!(back, rows);
-    assert!(read(&db, WalletId([6; 32])).unwrap().is_empty());
+    assert!(read(&db, &vault, WalletId([6; 32])).unwrap().is_empty());
+}
+
+const PRIVATE_RECIPIENT: &[u8] = b"fixture-wallet-shielded-recipient-57a9";
+const PRIVATE_MEMO: &[u8] = b"fixture-wallet-shielded-memo-491f";
+
+fn private_row() -> ShieldedActivityEntry {
+    ShieldedActivityEntry {
+        counterparty: Some(PRIVATE_RECIPIENT.to_vec()),
+        memo: Some(PRIVATE_MEMO.to_vec()),
+        ..recorded().remove(0)
+    }
+}
+
+fn assert_no_plaintext(dir: &std::path::Path) {
+    for name in ["app.sqlite", "app.sqlite-wal"] {
+        let bytes = match std::fs::read(dir.join(name)) {
+            Ok(bytes) => bytes,
+            Err(e) if name.ends_with("-wal") && e.kind() == std::io::ErrorKind::NotFound => {
+                continue;
+            }
+            Err(e) => panic!("could not read {name}: {e}"),
+        };
+        for secret in [PRIVATE_RECIPIENT, PRIVATE_MEMO] {
+            let hex = hex::encode(secret);
+            for needle in [secret, hex.as_bytes()] {
+                assert!(
+                    !bytes.windows(needle.len()).any(|window| window == needle),
+                    "private details found in {name}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn shielded_metadata_kept_rows_are_private_and_survive_locked_writes() {
+    use dw_vault::UnlockScope;
+    const PASS: &[u8] = b"shielded metadata fixture";
+
+    let dir = dw_testutil::private_tempdir();
+    let db = dw_appdb::AppDb::open(&dir.path().join("app.sqlite")).unwrap();
+    let vault = super::shielded_metadata::test_vault(dir.path());
+    let wallet = WalletId([5; 32]);
+    let row = private_row();
+    vault.lock();
+    write(&db, &vault, wallet, std::slice::from_ref(&row)).unwrap();
+    db.checkpoint_full().unwrap();
+    assert_no_plaintext(dir.path());
+
+    let mut generic = row.clone();
+    generic.counterparty = None;
+    generic.memo = None;
+    assert_eq!(read(&db, &vault, wallet).unwrap(), [generic.clone()]);
+
+    vault.unlock(PASS, UnlockScope::MixingOnly).unwrap();
+    assert_eq!(read(&db, &vault, wallet).unwrap(), [generic.clone()]);
+    generic.block_height = Some(120);
+    write(&db, &vault, wallet, &[generic]).unwrap();
+
+    vault.unlock(PASS, UnlockScope::Full).unwrap();
+    assert_eq!(
+        read(&db, &vault, wallet).unwrap(),
+        [ShieldedActivityEntry {
+            block_height: Some(120),
+            ..row
+        }],
+    );
+}
+
+#[test]
+fn shielded_metadata_wrong_vault_or_tampering_hides_only_private_fields() {
+    let dir = dw_testutil::private_tempdir();
+    let other = dw_testutil::private_tempdir();
+    let db = dw_appdb::AppDb::open_in_memory().unwrap();
+    let vault = super::shielded_metadata::test_vault(dir.path());
+    let wrong_vault = super::shielded_metadata::test_vault(other.path());
+    let wallet = WalletId([5; 32]);
+    let row = private_row();
+    write(&db, &vault, wallet, std::slice::from_ref(&row)).unwrap();
+
+    let mut generic = row.clone();
+    generic.counterparty = None;
+    generic.memo = None;
+    assert_eq!(read(&db, &wrong_vault, wallet).unwrap(), [generic.clone()]);
+
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let key = format!("shielded.history_row.{}", hex::encode(row.id));
+    let value = db.setting(&scope, &key).unwrap().unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&value).unwrap();
+    let seal = value["private"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("v1:")
+        .unwrap();
+    let mut seal: serde_json::Value = serde_json::from_str(seal).unwrap();
+    let mut ct = hex::decode(seal["ct"].as_str().unwrap()).unwrap();
+    ct[0] ^= 1;
+    seal["ct"] = serde_json::Value::String(hex::encode(ct));
+    value["private"] = serde_json::Value::String(format!("v1:{seal}"));
+    db.set_setting_durable(&scope, &key, Some(&value.to_string()))
+        .unwrap();
+    assert_eq!(read(&db, &vault, wallet).unwrap(), [generic]);
+}
+
+#[test]
+fn shielded_metadata_unlock_migrates_pending_and_kept_rows() {
+    use super::shielded_pool::{dispatch_activity, dispatch_activity_key};
+    use crate::platform::topup_tests::{PASS, fixture};
+
+    let f = fixture(true);
+    let dir = f.session.data_dir();
+    let db = &f.session.live().unwrap().appdb;
+    let row = private_row();
+    let scope = dw_appdb::local_scope(&f.wallet.to_string());
+    let name = format!("shielded.history_row.{}", hex::encode(row.id));
+    let hash = [0x63; 32];
+    let dispatch = dispatch_activity_key(hash);
+    let mut legacy = serde_json::json!({
+        "kind": row.kind.tag(),
+        "direction": 1,
+        "amount": row.amount,
+        "fee": row.fee,
+        "counterparty": hex::encode(PRIVATE_RECIPIENT),
+        "memo": hex::encode(PRIVATE_MEMO),
+        "block_height": row.block_height,
+        "status": 1,
+        "created_at_ms": row.created_at_ms,
+        "note_cmxs": row.note_cmxs.iter().map(hex::encode).collect::<Vec<_>>(),
+        "spent_nullifiers": row.spent_nullifiers.iter().map(hex::encode).collect::<Vec<_>>(),
+    });
+    db.set_setting_durable(
+        dw_appdb::GLOBAL_SCOPE,
+        super::shielded_metadata::MIGRATED,
+        None,
+    )
+    .unwrap();
+    db.set_setting_durable(&scope, &name, Some(&legacy.to_string()))
+        .unwrap();
+    legacy = serde_json::json!({
+        "amount": row.amount,
+        "fee": row.fee,
+        "counterparty": PRIVATE_RECIPIENT,
+        "memo": PRIVATE_MEMO,
+    });
+    db.set_setting_durable(&scope, &dispatch, Some(&legacy.to_string()))
+        .unwrap();
+    db.checkpoint_full().unwrap();
+    let before = std::fs::read(dir.join("app.sqlite")).unwrap();
+    let needle = hex::encode(PRIVATE_MEMO);
+    assert!(
+        before
+            .windows(needle.len())
+            .any(|window| window == needle.as_bytes())
+    );
+
+    f.session.vault().lock();
+    assert_eq!(read(db, f.session.vault(), f.wallet).unwrap()[0].memo, None);
+    assert!(
+        f.engine
+            .block_on(dispatch_activity(&f.session, f.wallet, vec![hash]))
+            .is_empty()
+    );
+    f.engine
+        .block_on(
+            f.session
+                .vault_op(|v| v.unlock(PASS, dw_vault::UnlockScope::Full)),
+        )
+        .unwrap();
+
+    assert_no_plaintext(dir);
+    assert_eq!(
+        read(db, f.session.vault(), f.wallet).unwrap().as_slice(),
+        std::slice::from_ref(&row)
+    );
+    let details = f
+        .engine
+        .block_on(dispatch_activity(&f.session, f.wallet, vec![hash]));
+    assert_eq!(
+        details[&hash].counterparty.as_deref(),
+        Some(PRIVATE_RECIPIENT)
+    );
+    assert_eq!(details[&hash].memo.as_deref(), Some(PRIVATE_MEMO));
+    assert_eq!(details[&hash].amount, row.amount);
 }
 
 /// Issues 2090 and 2098: an unlock another wallet of the install withdrew
@@ -312,6 +497,8 @@ fn kept_withdrawals_name_another_wallets_unlock_once() {
     const FEE: u64 = 190;
     const AT: u64 = OUT_AT / 1_000;
     let db = dw_appdb::AppDb::open_in_memory().unwrap();
+    let dir = dw_testutil::private_tempdir();
+    let vault = super::shielded_metadata::test_vault(dir.path());
     let (a, b, c) = (WalletId([5; 32]), WalletId([6; 32]), WalletId([7; 32]));
     let to = |n: u8| ScriptBuf::new_p2pkh(&PubkeyHash::from_byte_array([n; 20]));
     let withdrawal = |id: u8, n: u8, status: Status| ShieldedActivityEntry {
@@ -323,6 +510,7 @@ fn kept_withdrawals_name_another_wallets_unlock_once() {
     };
     write(
         &db,
+        &vault,
         a,
         &[
             withdrawal(1, 1, Status::Confirmed),
@@ -337,6 +525,7 @@ fn kept_withdrawals_name_another_wallets_unlock_once() {
     .unwrap();
     write(
         &db,
+        &vault,
         b,
         &[
             withdrawal(3, 2, Status::Confirmed),
