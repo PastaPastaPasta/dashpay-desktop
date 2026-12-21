@@ -122,12 +122,13 @@ for (const scale of [1, 1.3])
       expect(b.height, "one line").toBeLessThan(lh * 1.5);
     }
     expect((await box(amount)).y + (await box(amount)).height).toBeLessThanOrEqual(summary.y + 0.5);
-    // One line: the title's content box, inside the padding iOS gives it within the header.
-    const one = await sheet.locator(".sheet-title").evaluate((e) => {
-      const s = getComputedStyle(e);
-      return { content: e.getBoundingClientRect().height - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom), lh: parseFloat(s.lineHeight) };
+    // One line: count the title's text line boxes, excluding the header's padding.
+    const titleLines = await sheet.locator(".sheet-title").evaluate((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top * 100))).size;
     });
-    expect(one.content, "the title is one line").toBeLessThanOrEqual(one.lh + 1);
+    expect(titleLines, "the title is one line").toBe(1);
   });
 
 // The tabs come first for a keyboard and a screen reader too, not only on screen: each tab's own
