@@ -249,6 +249,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const wallet = walletOf(world, walletId);
       const chosen = account === null ? wallet.accounts.find((a) => a.active) : wallet.accounts.find((a) => a.id === account);
       if (!chosen) throw fail("Set up a PiggyCards account first.");
+      if (world.giftCardPasswordRefused) return (wallet.account = { kind: "codeSent", email: chosen.email });
       return activate(wallet, chosen.email);
     },
     gift_card_sign_out: ({ walletId }, { world }) => {

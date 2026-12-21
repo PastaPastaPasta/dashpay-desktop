@@ -1734,7 +1734,8 @@ commands! {
     }
 
     /// Signs in with a stored account's password: `account` (an id from
-    /// `giftCardAccounts`) becomes the active one, or the active one.
+    /// `giftCardAccounts`) becomes the active one, or the active one. If
+    /// PiggyCards refuses that password, starts email verification again.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows")]
     fn gift_card_sign_in(state, wallet_id: String, account: Option<String>) -> GiftAccount {
         let ctx = Context::open(&state, &wallet_id).await?;
