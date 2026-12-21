@@ -47,8 +47,12 @@ pub(super) fn can_show(vault: &Vault) -> bool {
     )
 }
 
-pub(crate) async fn migrate_best_effort(session: &NetworkSession) {
-    if let Err(e) = migrate(session).await {
+pub(crate) async fn migrate_best_effort(session: &std::sync::Arc<NetworkSession>) {
+    let runtime_session = std::sync::Arc::clone(session);
+    if let Err(e) = session
+        .on_runtime(async move { migrate(&runtime_session).await })
+        .await
+    {
         tracing::warn!(error = %e, "Shielded metadata migration did not complete");
     }
 }
