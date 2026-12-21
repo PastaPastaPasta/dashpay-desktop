@@ -251,7 +251,7 @@ if [[ -e "$sigs_dir/updater" ]]; then
   die "$sigs_dir/updater on stable $version: a stable release carries no latest.json; its update manifest is stable/ (scripts/sign-stable-release.sh)"
 fi
 stable_dir="$sigs_dir/stable"
-stable_url="https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v$version/"
+stable_url="https://github.com/dashpay/dashpay-desktop/releases/download/v$version/"
 stable_linux=dashpay-desktop-$version-linux-x86_64.AppImage
 stable_win=dashpay-desktop-$version-windows-x64-setup.exe
 stable_mac=dashpay-desktop-$version-macos-universal.app.tar.gz

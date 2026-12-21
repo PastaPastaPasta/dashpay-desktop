@@ -40,7 +40,7 @@ except ImportError:  # pragma: no cover
 
 PINNED = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}$")
 DOCKER = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
-RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.yml")
+RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-sign-stable.yml", "release-publish-signed.yml")
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
@@ -58,7 +58,7 @@ BUILD_TOOLS = re.compile(
     r"pip3?|apt-get|apt|brew|dpkg|flatpak-builder)(?=$|[\s;&|)`])",
     re.MULTILINE,
 )
-SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
+SIGNING_WORKFLOWS = ("release-sign.yml", "release-sign-stable.yml", "release-publish-signed.yml")
 BREW_PACKAGE_INSTALL = re.compile(
     r"(?:^|[;&|])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
     r"brew[ \t]+(?:install|reinstall|upgrade)[ \t]+[^\n;&|]+",

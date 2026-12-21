@@ -1,0 +1,222 @@
+# Sign a stable release's checksums and update manifest with the stable release key (docs/release/STABLE-SIGNING.md).
+#
+# Dispatch it on main, for a tag vX.Y.Z that release.yml has built and whose Windows signature is on
+# detached-sigs/<tag>:
+#
+#   gate   no environment and no secret: ci/release/stable-gate.sh decides whether the tag may be signed.
+#   sign   the only job that sees the stable key, through the `stable-signing` environment. That environment takes main
+#          only, so the workflow and scripts that run here are main's reviewed ones, never the tag's. It needs an
+#          approval from an account that did not start the run. The job builds nothing. It verifies the attested build
+#          and both platform signatures before it imports the key, and it cannot write to the repository.
+#   stage  no environment and no secret: puts the detached signatures on detached-sigs/<tag> and the signed .dmg in a
+#          draft release, where release-publish-signed.yml takes them.
+#
+# Nothing is published here. release-publish-signed.yml, dispatched on the tag, checks every signature again against the
+# identities pinned at the tag: once with dry_run=true, then to publish.
+name: Sign stable release
+run-name: Sign ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable tag to sign (v1.0.0)"
+        required: true
+        type: string
+      release_run_id:
+        description: "Actions run ID of the Release run that built the tag"
+        required: true
+        type: string
+      windows_sig_ref:
+        description: "Full 40-hex commit, the tip of detached-sigs/<tag>, holding the installer's Windows signature"
+        required: true
+        type: string
+      expedite_reason:
+        description: "Security fix, broken stable or first release only: why the candidate may soak 2 hours instead of 48"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-sign-stable
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: May this tag be signed?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    outputs:
+      tag_sha: ${{ steps.gate.outputs.tag_sha }}
+    steps:
+      - name: Dispatched on main
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::dispatch this workflow on main (got $GITHUB_REF)" >&2; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.release_run_id }}
+          EXPEDITE: ${{ inputs.expedite_reason }}
+          WIN_REF: ${{ inputs.windows_sig_ref }}
+        run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE"
+
+  sign:
+    name: Sign SHA256SUMS and the stable update manifest
+    needs: gate
+    environment: stable-signing
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+      issues: read
+    steps:
+      - name: Validate inputs
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_WIN_REF: ${{ inputs.windows_sig_ref }}
+          GATE_SHA: ${{ needs.gate.outputs.tag_sha }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::not on main" >&2; exit 1; }
+          [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must be vX.Y.Z" >&2; exit 1; }
+          [[ "$INPUT_WIN_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::windows_sig_ref must be a full 40-hex commit" >&2; exit 1; }
+          [[ "$GATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the gate named no commit" >&2; exit 1; }
+          {
+            echo "TAG=$INPUT_TAG"
+            echo "VERSION=${INPUT_TAG#v}"
+            echo "TAG_SHA=$GATE_SHA"
+            echo "UNSIGNED=$RUNNER_TEMP/unsigned"
+            echo "SIGS=$RUNNER_TEMP/sigs"
+            echo "OUT=$RUNNER_TEMP/out"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The approval can come long after the gate: the tag must still name the commit the gate passed.
+      - name: The tag still names the commit the gate passed
+        run: |
+          git fetch --quiet origin "+refs/tags/$TAG:refs/tags/$TAG"
+          now=$(git rev-parse "refs/tags/$TAG^{commit}")
+          [[ "$now" == "$TAG_SHA" ]] || { echo "::error::$TAG names $now, but the gate passed $TAG_SHA" >&2; exit 1; }
+          if grep -qx -- '-----BEGIN CERTIFICATE-----' docs/release/windows-ca.pem; then
+            echo "WIN_CA=docs/release/windows-ca.pem" >> "$GITHUB_ENV"
+          fi
+      # The approval, or a re-run of this job alone, can come long after the gate: a hold opened since then still counts.
+      - name: The gate still passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run_id }}
+          EXPEDITE: ${{ inputs.expedite_reason }}
+          WIN_REF: ${{ inputs.windows_sig_ref }}
+        run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE"
+      - name: Build pinned osslsigncode with runner OpenSSL and use runner GnuPG
+        run: bash ci/github/install-signing-tools.sh
+      - name: Download and attestation-verify the unsigned build and CI's macOS signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run_id }}
+        run: |
+          args=(--tag "$TAG" --tag-sha "$TAG_SHA" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS")
+          ci/release/fetch-unsigned.sh "${args[@]}"
+          mkdir -p "$OUT/dist" "$OUT/feed"
+          ci/release/fetch-ci-macos.sh "${args[@]}" --out-dir "$OUT"
+      - name: Attach the Windows signature from detached-sigs/${{ inputs.tag }}
+        env:
+          WIN_REF: ${{ inputs.windows_sig_ref }}
+        run: |
+          args=(--repo-url "https://github.com/$GITHUB_REPOSITORY.git" --commit "$WIN_REF" --tag "$TAG"
+            --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT")
+          [[ -z "${WIN_CA:-}" ]] || args+=(--ca-file "$WIN_CA")
+          ci/release/fetch-windows-signature.sh "${args[@]}"
+      - name: The signed installer is the pinned publisher's
+        run: |
+          args=(--exe "$OUT/dist/dashpay-desktop-$VERSION-windows-x64-setup.exe"
+            --leaf-hash "$(jq -r .windows_leaf_sha256 docs/release/signing-identities.json | tr '[:upper:]' '[:lower:]')")
+          [[ -z "${WIN_CA:-}" ]] || args+=(--ca-file "$WIN_CA")
+          ci/github/windows-verify-pinned.sh "${args[@]}"
+      - name: Copy the files no signature changes
+        run: |
+          for suffix in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do
+            cp "$UNSIGNED/dashpay-desktop-$VERSION-$suffix" "$OUT/dist/"
+          done
+      - name: Import the stable release key
+        env:
+          STABLE_PGP_PRIVATE_KEY: ${{ secrets.STABLE_PGP_PRIVATE_KEY }}
+          STABLE_PGP_PASSPHRASE: ${{ secrets.STABLE_PGP_PASSPHRASE }}
+        run: ci/release/ci-signing-keys.sh stable-pgp docs/release/signing-identities.json
+      - name: Sign SHA256SUMS and the stable update manifest
+        env:
+          STABLE_PGP_PASSPHRASE: ${{ secrets.STABLE_PGP_PASSPHRASE }}
+        run: |
+          fpr=$(jq -r .pgp_fingerprint docs/release/signing-identities.json)
+          ci/release/sign-checksums.sh --version "$VERSION" --dist-dir "$OUT/dist" --feed-dir "$OUT/feed" --sigs-dir "$SIGS" \
+            --gpg-key "$fpr" --passphrase-fd 3 3<<<"$STABLE_PGP_PASSPHRASE"
+          scripts/sign-stable-release.sh --version "$VERSION" --dir "$OUT/dist" --dir "$OUT/feed" --out "$SIGS/stable" \
+            --passphrase-fd 3 3<<<"$STABLE_PGP_PASSPHRASE"
+      - name: Remove the GnuPG home
+        if: ${{ always() }}
+        run: ci/release/ci-signing-keys.sh cleanup
+      - name: Pack the detached signatures and the signed .dmg
+        run: |
+          mkdir -p "$RUNNER_TEMP/stable-signed"
+          COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/stable-signed/signatures.tar" -C "$RUNNER_TEMP" sigs
+          cp "$OUT/dist/dashpay-desktop-$VERSION-macos-universal.dmg" "$RUNNER_TEMP/stable-signed/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stable-signed-${{ inputs.tag }}
+          path: ${{ runner.temp }}/stable-signed/
+          if-no-files-found: error
+          retention-days: 3
+
+  stage:
+    name: Stage the signatures for publishing
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      RUN_ID: ${{ inputs.release_run_id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: stable-signed-${{ inputs.tag }}
+          path: ${{ runner.temp }}/stable-signed
+      - name: Push detached-sigs/${{ inputs.tag }} and draft the signed .dmg
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          python3 -I ci/github/unpack-signatures.py "$RUNNER_TEMP/stable-signed/signatures.tar" "$RUNNER_TEMP/unpacked"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+          sigs_ref=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$RUNNER_TEMP/unpacked/sigs")
+          gh release delete "staging-dmg-$TAG" --repo "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
+          gh release create "staging-dmg-$TAG" "$RUNNER_TEMP/stable-signed/dashpay-desktop-${TAG#v}-macos-universal.dmg" \
+            --repo "$GITHUB_REPOSITORY" --draft --title "Staging signed dmg for $TAG" --notes "Deleted once $TAG is published."
+          echo "::notice::signatures for $TAG are at $sigs_ref. Rehearse first: gh workflow run release-publish-signed.yml --ref $TAG -f tag=$TAG -f release_run_id=$RUN_ID -f sigs_ref=$sigs_ref -f dry_run=true"
