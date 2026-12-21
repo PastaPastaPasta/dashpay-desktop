@@ -57,6 +57,19 @@ describe("shipped locales", () => {
     expect(overrides["activity.tx.contactFrom"]).not.toContain("@");
   });
 
+  it.each(SHIPPED_LOCALES)("translates the tax category labels in $tag, Internal as its own word", ({ overrides }) => {
+    const required = [...[...flatten(en).keys()].filter((key) => key.startsWith("activity.tax.")), "activity.list.taxCategory", "activity.list.allCategories"];
+    expect(required.length).toBe(10);
+    expect(required.filter((key) => !overrides[key])).toEqual([]);
+    expect(overrides["activity.tax.automatic"]).toContain("{category}");
+    const internal = String(overrides["activity.tax.internal"]);
+    for (const key of ["activity.tax.transferIn", "activity.tax.transferOut"]) {
+      const transfer = String(overrides[key]);
+      expect(transfer.split(/\s+/).filter((word) => internal.includes(word)), `${key}: ${transfer}`).toEqual([]);
+      expect(transfer.includes(internal), `${key}: ${transfer}`).toBe(false);
+    }
+  });
+
   it.each(SHIPPED_LOCALES)("translates the phone's one-line amount refusals in $tag", ({ overrides }) => {
     const required = [...flatten(en).keys()].filter((key) => key.startsWith("pay.amountLine."));
     expect(required.length).toBeGreaterThan(10);

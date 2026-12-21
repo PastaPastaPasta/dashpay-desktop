@@ -315,4 +315,5 @@ export const ko: Record<string, Message> = {
   "settings.tabs.currency": "현지 통화",
   "settings.currency.off": "끔",
   "contacts.pane.moreActions": "추가 작업",
+  "activity.list.taxCategory": "세금 분류", "activity.list.allCategories": "모든 분류", "activity.tax.title": "세금 분류", "activity.tax.automatic": "자동({category})", "activity.tax.income": "소득", "activity.tax.expense": "지출", "activity.tax.transferIn": "이체 입금", "activity.tax.transferOut": "이체 출금", "activity.tax.internal": "내부", "activity.tax.failed": "세금 분류를 저장할 수 없습니다. 다시 시도하세요.",
 };
