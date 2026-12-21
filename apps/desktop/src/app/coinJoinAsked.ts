@@ -1,6 +1,6 @@
 // Whether a wallet has asked for CoinJoin (history/activityTypes.ts `hasMixed`): a phone offers CoinJoin's
-// starting points only to such a wallet. Read from what the phone holds as it draws, never a read of its own:
-// a mark kept once a status read showed CoinJoin, and the status Home already read.
+// starting points only to such a wallet. Drawn from what the phone holds: a mark kept once a status read
+// showed CoinJoin, and the wallet's CoinJoin status, the one read Home and every CoinJoin screen share.
 
 import { useEffect } from "react";
 import type { CoinJoinStatus } from "../api/generated/types";
@@ -39,9 +39,9 @@ export function coinJoinAsked(walletId: string, status: CoinJoinStatus | null | 
   return marked(walletId) || hasMixed(status);
 }
 
-/** The predicate for a wallet, from the status already read (never a read of its own). */
+/** The predicate for a wallet; a screen opened before Home reads the status itself. */
 export function useCoinJoinAsked(walletId: string | null | undefined): boolean {
-  const status = useCoinJoinStatus(walletId ?? "", false).data;
+  const status = useCoinJoinStatus(walletId ?? "", !!walletId).data;
   useEffect(() => {
     if (walletId) rememberCoinJoinAsked(walletId, status);
   }, [walletId, status]);

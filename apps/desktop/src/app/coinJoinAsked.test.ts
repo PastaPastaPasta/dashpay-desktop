@@ -1,6 +1,11 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Backend } from "../api/backend";
 import type { CoinJoinStatus } from "../api/generated/types";
-import { coinJoinAsked, rememberCoinJoinAsked } from "./coinJoinAsked";
+import { BackendContext } from "../api/queries";
+import { coinJoinAsked, rememberCoinJoinAsked, useCoinJoinAsked } from "./coinJoinAsked";
 import { forgetWalletLocalState } from "./walletLocalState";
 
 const status = (over: { state?: CoinJoinStatus["state"] } & Partial<CoinJoinStatus["balances"]> = {}): CoinJoinStatus => {
@@ -50,5 +55,25 @@ describe("whether a wallet has asked for CoinJoin", () => {
     expect(coinJoinAsked("w-2", undefined)).toBe(false);
     forgetWalletLocalState("w-1");
     expect(coinJoinAsked("w-1", undefined)).toBe(false);
+  });
+
+  it("a screen drawn before Home, More say, reads the status itself and keeps the mark", async () => {
+    const noop = () => {};
+    vi.stubGlobal("window", { HTMLIFrameElement: class {} });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const reads: string[] = [];
+    const backend = { locale: "en-US", coinjoinStatus: async (id: string) => (reads.push(id), status({ state: "mixing" })) } as unknown as Backend;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const seen: boolean[] = [];
+    const Probe = () => (seen.push(useCoinJoinAsked("w-1")), null);
+    const root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: { addEventListener: noop, removeEventListener: noop }, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+    await act(async () => root.render(createElement(BackendContext.Provider, { value: backend }, createElement(QueryClientProvider, { client }, createElement(Probe)))));
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(reads).toEqual(["w-1"]);
+    expect(seen[0]).toBe(false);
+    expect(seen.at(-1)).toBe(true);
+    expect(coinJoinAsked("w-1", undefined)).toBe(true);
+    await act(async () => root.unmount());
+    client.clear();
   });
 });
