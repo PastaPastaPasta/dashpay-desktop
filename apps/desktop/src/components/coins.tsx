@@ -10,7 +10,7 @@ import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
 import { formatLocale, t as tNow, useT } from "../i18n";
 import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
-import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort, type CoinSortColumn } from "../tools/coins";
+import { coinLabel, coinStatus, columnTitle, type CoinColumn, type CoinGroup, type CoinSort, type CoinSortColumn } from "../tools/coins";
 import { AmountText, drawsGlyph } from "./basics";
 
 /** Coin Selection's view of the table. */
@@ -31,13 +31,6 @@ interface Props {
   onToggle: (key: string, on: boolean) => void;
   sort?: { column: CoinSortColumn; ascending: boolean; onSort: (column: CoinSortColumn) => void };
   detail?: CoinTableDetail;
-}
-
-function status(u: Utxo): string {
-  const why = notSelectable(u);
-  if (why !== null) return why;
-  if (u.receivedUnconfirmed) return tNow("components.coins.notLocked.short");
-  return u.coinjoinRounds !== null ? tNow("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? tNow("components.coins.change") : "";
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
@@ -265,14 +258,14 @@ export function CoinTable({ coins, shown, selected, onToggle, sort, detail }: Pr
     phone: "lead",
   };
   const conf: DataColumn<Utxo> = { id: "confirmations", header: t("tools.coins.columns.confirmations"), numeric: true, cell: (u) => u.confirmations, sortable: true };
-  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: status, cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
+  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: coinStatus, cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
   const columns: DataColumn<Utxo>[] = detail
     ? [
         check,
         { id: "amount", header: `${columnTitle("amount")} (${unit})`, label: columnTitle("amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title", sortable: true },
         // A change coin whose status already says "Change" does not say it twice; a locked, reserved
         // or unspendable change coin keeps its "(change)" beside that status.
-        { id: "label", header: columnTitle("label"), cell: coinLabel, phoneCell: (u) => (status(u) === tNow("components.coins.change") ? "" : coinLabel(u)), phone: "subtitle", sortable: true },
+        { id: "label", header: columnTitle("label"), cell: coinLabel, phoneCell: (u) => (coinStatus(u) === tNow("components.coins.change") ? "" : coinLabel(u)), phone: "subtitle", sortable: true },
         { id: "address", header: columnTitle("address"), className: "mono", cellProps: (u) => ({ title: u.address }), cell: (u) => shortAddress(u.address), sortable: true },
         { id: "rounds", header: columnTitle("rounds"), numeric: true, cell: (u) => u.coinjoinRounds ?? "—", sortable: true },
         { id: "date", header: columnTitle("date"), cell: coinDate, phoneCell: coinPhoneDate, phone: "trailingSub", sortable: true },

@@ -39,6 +39,13 @@ export const CoinText = {
 
 export const coinLabel = (u: Utxo) => (u.isChange ? CoinText.change : (u.label ?? ""));
 
+export function coinStatus(u: Utxo): string {
+  const why = notSelectable(u);
+  if (why !== null) return why;
+  if (u.receivedUnconfirmed) return t("components.coins.notLocked.short");
+  return u.coinjoinRounds !== null ? t("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? t("components.coins.change") : "";
+}
+
 /** A coin's amount as dash-qt copies it: in the display unit (U-04 D4), no separators. */
 export const plainAmount = (duffs: number, unit: Unit = "DASH") => format(unit, duffs, false, "never", false);
 
@@ -50,11 +57,7 @@ const VALUE: Record<CoinSortColumn, (u: Utxo) => number | string> = {
   date: (u) => u.timestamp ?? Number.MAX_SAFE_INTEGER,
   confirmations: (u) => u.confirmations,
   party: (u) => u.label || u.address,
-  status: (u) => {
-    const why = notSelectable(u);
-    if (why !== null) return why;
-    return u.receivedUnconfirmed ? t("components.coins.notLocked.short") : u.isChange ? t("components.coins.change") : "";
-  },
+  status: coinStatus,
 };
 
 export interface CoinSort {
