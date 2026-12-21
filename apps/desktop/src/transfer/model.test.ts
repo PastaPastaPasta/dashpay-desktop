@@ -17,7 +17,7 @@ import { engineMoveQuote, engineSpendQuote, moveThrough, NINE_NOTES, NOTE_SETS, 
 import { protocolBaseFee } from "../fixture/shielded";
 import { fakeVault } from "../tools/testApi";
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
-import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedLimit, shieldedRest, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
+import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedLimit, shieldedRest, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, withMixedPools, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
 import { MixAmountFlow } from "../coinjoin/mixAmount";
 import { showToast } from "../components/toast";
 
@@ -590,10 +590,11 @@ describe("Max", () => {
     const fmt = (d: number) => `${d} duffs`;
     const ARRIVING = "5000 duffs still arriving stays in your Dash wallet. Move it once it confirms.";
     it.each([
-      ["nothing left or arriving", { inputs: 2, leftDuffs: 0, arrivingDuffs: 0, coinSet: "fixture" }, []],
-      ["CoinJoin coins only", { inputs: 2, leftDuffs: 633, arrivingDuffs: 0, coinSet: "fixture" }, []],
-      ["coins still arriving only", { inputs: 2, leftDuffs: 0, arrivingDuffs: 5_000, coinSet: "fixture" }, [ARRIVING]],
-      ["both", { inputs: 2, leftDuffs: 633, arrivingDuffs: 5_000, coinSet: "fixture" }, [ARRIVING]],
+      ["nothing left or arriving", { inputs: 2, leftDuffs: 0, arrivingDuffs: 0, coinSet: "fixture", mixedDuffs: 0 }, []],
+      ["CoinJoin coins only", { inputs: 2, leftDuffs: 633, arrivingDuffs: 0, coinSet: "fixture", mixedDuffs: 0 }, []],
+      ["coins still arriving only", { inputs: 2, leftDuffs: 0, arrivingDuffs: 5_000, coinSet: "fixture", mixedDuffs: 0 }, [ARRIVING]],
+      ["both", { inputs: 2, leftDuffs: 633, arrivingDuffs: 5_000, coinSet: "fixture", mixedDuffs: 0 }, [ARRIVING]],
+      ["mixed coins included", { inputs: 3, leftDuffs: 0, arrivingDuffs: 0, coinSet: "both", mixedDuffs: 7_000 }, ["Continue moves the 7000 duffs of mixed coins first, in their own step. Then use Max again for the rest."]],
     ] as const)("%s", (_name, max, notes) => {
       expect(coreMaxNotes(max, fmt)).toEqual(notes);
     });
@@ -747,6 +748,63 @@ describe("Max", () => {
     first.resolve({ duffs: 3_000_000_000 });
     expect(await max).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("mixed coins in a transfer from the Dash wallet", () => {
+  it("are not included until the user includes them; including them makes Max a mixed quote", async () => {
+    const { t, quotes, shielded } = model();
+    expect(t.includeMixed).toBe(false);
+    quotes.shieldQuote.mockResolvedValue(coreMaxQuote(199_998_956));
+    t.start("coreToShielded");
+    await t.max("coreToShielded", 3_000_000_000, (d) => shielded.setText(String(d)), String);
+    expect(quotes.shieldQuote.mock.calls).toEqual([[WALLET_A, { kind: "all" }]]);
+    expect(t.isMax("coreToShielded")).toBe(true);
+    t.setIncludeMixed(true);
+    // What Max filled was read without mixed coins: an amount of its own now.
+    expect(t.isMax("coreToShielded")).toBe(false);
+    await t.max("coreToShielded", 3_400_000_000, (d) => shielded.setText(String(d)), String);
+    expect(quotes.shieldQuote.mock.calls.at(-1)).toEqual([WALLET_A, { kind: "allWithMixed" }]);
+    expect(t.isMax("coreToShielded")).toBe(true);
+    t.setIncludeMixed(false);
+    expect(t.isMax("coreToShielded")).toBe(false);
+  });
+
+  it("a Max still being read when the switch flips fills nothing: it was read under the other setting", async () => {
+    const { t, quotes, shielded } = model();
+    let answer!: (q: ShieldQuote) => void;
+    quotes.shieldQuote.mockReturnValue(new Promise<ShieldQuote>((r) => (answer = r)));
+    t.start("coreToShielded");
+    shielded.setText("");
+    const filled: number[] = [];
+    const max = t.max("coreToShielded", 3_000_000_000, (d) => filled.push(d), String);
+    t.setIncludeMixed(true);
+    answer(coreMaxQuote(199_998_956));
+    await max;
+    expect(filled).toEqual([]);
+    expect(t.isMax("coreToShielded")).toBe(false);
+  });
+
+  it("are off again each time the sheet opens, however the last one closed", () => {
+    const { t } = model();
+    t.start("coreToShielded");
+    t.setIncludeMixed(true);
+    t.close();
+    expect(t.includeMixed).toBe(false);
+    t.setIncludeMixed(true);
+    t.start("coreToPlatform");
+    expect(t.includeMixed).toBe(false);
+  });
+
+  it("From and Max read the same coins: the mixed pools add the whole movable CoinJoin account", () => {
+    const pools = { core: 100_000, coreCoins: 90_000, coreGapCoinJoin: "0.4 in CoinJoin", mixed: { duffs: 45_000, movable: 40_000, held: 0, mixing: false }, shielded: null, platform: null } satisfies Pools;
+    expect(withMixedPools(pools, false)).toBe(pools);
+    const on = withMixedPools(pools, true);
+    expect(on.core).toBe(140_000);
+    expect(on.coreCoins).toBe(130_000);
+    expect(on.coreGapCoinJoin).toBeNull();
+    expect(withMixedPools({ ...pools, mixed: { ...pools.mixed, movable: 0 } }, true).core).toBe(100_000);
+    expect(withMixedPools({ ...pools, core: null }, true).core).toBeNull();
   });
 });
 

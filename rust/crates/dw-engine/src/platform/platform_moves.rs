@@ -16,7 +16,12 @@
 //! compares the proved balances with the baseline the last read stored, at
 //! its proof height (a read older than the baseline decides nothing), and
 //! records a row for each address whose balance rose (`incoming`) or fell
-//! (`outgoing`); the first read records every funded address as incoming.
+//! (`outgoing`). On a restored/imported wallet (not marked `created_here`),
+//! the first read without a baseline seeds the current balances silently
+//! without emitting `incoming` rows, so pre-existing balances are never
+//! stamped with the sync time (deferring while a funded address is held).
+//! A wallet created on this device (`created_here`) records balances found
+//! on its first read as incoming.
 //! The rows, the moves the read settled and the new baseline are written in
 //! one durable transaction. A move's own spend is no `outgoing` row: while
 //! it is pending its inputs are not compared, and once it is done the first
@@ -3244,6 +3249,13 @@ impl Store {
         )
     }
 
+    /// Whether this wallet was created on this device (`Origin::CreatedHere`).
+    async fn created_here(&self) -> Result<bool, PlatformError> {
+        self.blocking(|db, scope| db.setting(scope, super::bringup::CREATED_HERE_KEY))
+            .await
+            .map(|v| v.is_some())
+    }
+
     async fn funds(&self) -> Result<Vec<FundRecord>, PlatformError> {
         Ok((self.all(FUND_PREFIX).await?.into_iter())
             .map(|(_, f)| f)
@@ -3500,8 +3512,10 @@ async fn observe(
     settle_with(moves, seen, exits);
     settle_payouts(moves, seen, docs);
     let baseline = store.baseline().await?;
+    let seed_silently = baseline.is_none() && !store.created_here().await?;
     let mut writes = Vec::new();
     let mut rows = 0;
+    let mut seeded = false;
     // A proof older than the baseline's (a node behind) decides nothing.
     if baseline.as_ref().is_none_or(|b| seen.height >= b.height) {
         // A pending move's inputs, and those of a group whose nonces are
@@ -3520,112 +3534,123 @@ async fn observe(
                     .cloned(),
             )
             .collect();
-        let mut unseen: BTreeMap<String, u64> = BTreeMap::new();
-        for input in moves.iter().flat_map(|m| &m.inputs) {
-            *unseen.entry(input.address.clone()).or_default() += input.unseen;
-        }
-        let mut arriving: BTreeMap<String, u64> = BTreeMap::new();
-        let mut expected: BTreeMap<String, u64> = BTreeMap::new();
-        for fund in funds.iter() {
-            *arriving.entry(fund.address.clone()).or_default() += fund.unseen;
-            *expected.entry(fund.address.clone()).or_default() += fund.expects();
-        }
-        for record in shielded.iter() {
-            *expected.entry(record.to.clone()).or_default() += record.expects();
-        }
-        let mut expecting = expected.clone();
-        let (mut found, next) = changes(
-            baseline.as_ref().map(|b| &b.balances),
-            &seen.balances(),
-            &held,
-            &mut unseen,
-            &mut arriving,
-            &mut expecting,
-            (unix_now(), seen.height),
-        );
-        // What the pending funds took of a rise, the oldest's first.
-        let mut took: BTreeMap<String, u64> = (expected.into_iter())
-            .map(|(a, e)| {
-                let left = expecting.get(&a).copied().unwrap_or(0);
-                (a, e - left)
-            })
-            .collect();
-        let now = now_nanos();
-        let mut pending: Vec<&mut FundRecord> =
-            funds.iter_mut().filter(|f| f.expects() > 0).collect();
-        pending.sort_by(|a, b| (a.at, &a.txid).cmp(&(b.at, &b.txid)));
-        for fund in pending {
-            if let Some(left) = took.get_mut(&fund.address) {
-                let n = fund.expects().min(*left);
-                fund.absorbed += n;
-                if n > 0 && shielded.iter().any(|r| r.to == fund.address) {
-                    fund.claims.push(Claim {
-                        at: now,
-                        credits: n,
-                    });
+        let balances = seen.balances();
+        // On a restored wallet's first read, defer seeding while any funded
+        // address is held so its pre-existing balance is not omitted from the
+        // baseline and falsely reported as incoming on the next read.
+        let defer_seed = seed_silently && balances.keys().any(|a| held.contains(a));
+        if !defer_seed {
+            let mut unseen: BTreeMap<String, u64> = BTreeMap::new();
+            for input in moves.iter().flat_map(|m| &m.inputs) {
+                *unseen.entry(input.address.clone()).or_default() += input.unseen;
+            }
+            let mut arriving: BTreeMap<String, u64> = BTreeMap::new();
+            let mut expected: BTreeMap<String, u64> = BTreeMap::new();
+            for fund in funds.iter() {
+                *arriving.entry(fund.address.clone()).or_default() += fund.unseen;
+                *expected.entry(fund.address.clone()).or_default() += fund.expects();
+            }
+            for record in shielded.iter() {
+                *expected.entry(record.to.clone()).or_default() += record.expects();
+            }
+            let mut expecting = expected.clone();
+            let (mut found, next) = changes(
+                baseline.as_ref().map(|b| &b.balances),
+                &balances,
+                &held,
+                &mut unseen,
+                &mut arriving,
+                &mut expecting,
+                (unix_now(), seen.height),
+            );
+            // What the pending funds took of a rise, the oldest's first.
+            let mut took: BTreeMap<String, u64> = (expected.into_iter())
+                .map(|(a, e)| {
+                    let left = expecting.get(&a).copied().unwrap_or(0);
+                    (a, e - left)
+                })
+                .collect();
+            let now = now_nanos();
+            let mut pending: Vec<&mut FundRecord> =
+                funds.iter_mut().filter(|f| f.expects() > 0).collect();
+            pending.sort_by(|a, b| (a.at, &a.txid).cmp(&(b.at, &b.txid)));
+            for fund in pending {
+                if let Some(left) = took.get_mut(&fund.address) {
+                    let n = fund.expects().min(*left);
+                    fund.absorbed += n;
+                    if n > 0 && shielded.iter().any(|r| r.to == fund.address) {
+                        fund.claims.push(Claim {
+                            at: now,
+                            credits: n,
+                        });
+                    }
+                    *left -= n;
                 }
-                *left -= n;
             }
-        }
-        for record in shielded.iter_mut().filter(|r| r.expects() > 0) {
-            if let Some(left) = took.get_mut(&record.to) {
-                let n = record.expects().min(*left);
-                record.absorb(n, now);
-                *left -= n;
+            for record in shielded.iter_mut().filter(|r| r.expects() > 0) {
+                if let Some(left) = took.get_mut(&record.to) {
+                    let n = record.expects().min(*left);
+                    record.absorb(n, now);
+                    *left -= n;
+                }
             }
-        }
-        // A done move's fall and an applied fund's rise, once read, are
-        // spent.
-        for input in moves.iter_mut().flat_map(|m| &mut m.inputs) {
-            if unseen.get(&input.address) == Some(&0) {
-                input.unseen = 0;
+            // A done move's fall and an applied fund's rise, once read, are
+            // spent.
+            for input in moves.iter_mut().flat_map(|m| &mut m.inputs) {
+                if unseen.get(&input.address) == Some(&0) {
+                    input.unseen = 0;
+                }
             }
-        }
-        for fund in funds.iter_mut() {
-            if arriving.get(&fund.address) == Some(&0) {
-                fund.unseen = 0;
+            for fund in funds.iter_mut() {
+                if arriving.get(&fund.address) == Some(&0) {
+                    fund.unseen = 0;
+                }
             }
-        }
-        // A done record's rise still to read is what this read found
-        // incoming on its address, as far as it reaches, the oldest
-        // record's first (they are stored in that order). The first read
-        // above the height it was settled done at that compares its
-        // address shows its credit: what that read did not find is no
-        // later rise's.
-        for record in shielded.iter_mut().filter(|r| r.unseen > 0) {
-            let row = (found.iter_mut()).find(|row| {
-                row.kind == PlatformActivityKind::Incoming
-                    && row.address.as_deref() == Some(record.to.as_str())
-            });
-            if let Some(row) = row {
-                let n = record.unseen.min(row.credits);
-                record.unseen -= n;
-                row.credits -= n;
+            // A done record's rise still to read is what this read found
+            // incoming on its address, as far as it reaches, the oldest
+            // record's first (they are stored in that order). The first read
+            // above the height it was settled done at that compares its
+            // address shows its credit: what that read did not find is no
+            // later rise's.
+            for record in shielded.iter_mut().filter(|r| r.unseen > 0) {
+                let row = (found.iter_mut()).find(|row| {
+                    row.kind == PlatformActivityKind::Incoming
+                        && row.address.as_deref() == Some(record.to.as_str())
+                });
+                if let Some(row) = row {
+                    let n = record.unseen.min(row.credits);
+                    record.unseen -= n;
+                    row.credits -= n;
+                }
+                if seen.height > record.done_height
+                    && seen.at.contains_key(&record.to)
+                    && !held.contains(&record.to)
+                {
+                    record.unclaimed += std::mem::take(&mut record.unseen);
+                }
             }
-            if seen.height > record.done_height
-                && seen.at.contains_key(&record.to)
-                && !held.contains(&record.to)
-            {
-                record.unclaimed += std::mem::take(&mut record.unseen);
+            if seed_silently {
+                found.retain(|row| row.kind != PlatformActivityKind::Incoming);
             }
-        }
-        found.retain(|row| row.credits > 0);
-        for row in &found {
-            let address = row.address.as_deref().unwrap_or("");
-            let key = format!("{ROW_PREFIX}{:020}/{:020}/{address}", row.at, seen.height);
-            writes.push((key, Some(json(row)?)));
-        }
-        rows = found.len();
-        let next = Baseline {
-            height: seen.height,
-            balances: next,
-        };
-        if baseline.as_ref() != Some(&next) {
-            writes.push((BASELINE_KEY.to_owned(), Some(json(&next)?)));
-            writes.push((LEGACY_SNAPSHOT_KEY.to_owned(), None));
+            found.retain(|row| row.credits > 0);
+            for row in &found {
+                let address = row.address.as_deref().unwrap_or("");
+                let key = format!("{ROW_PREFIX}{:020}/{:020}/{address}", row.at, seen.height);
+                writes.push((key, Some(json(row)?)));
+            }
+            rows = found.len();
+            let next = Baseline {
+                height: seen.height,
+                balances: next,
+            };
+            if baseline.as_ref() != Some(&next) {
+                writes.push((BASELINE_KEY.to_owned(), Some(json(&next)?)));
+                writes.push((LEGACY_SNAPSHOT_KEY.to_owned(), None));
+                seeded = baseline.is_none() && !next.balances.is_empty();
+            }
         }
     }
-    let mut changed = rows > 0;
+    let mut changed = rows > 0 || seeded;
     for (m, was) in moves.iter().zip(&before) {
         if m != was {
             writes.push(move_write(m)?);

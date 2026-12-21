@@ -18,9 +18,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use dw_bip70::{ACK_MEDIA_TYPE, MAX_MESSAGE_BYTES, PAYMENT_MEDIA_TYPE, REQUEST_MEDIA_TYPE, UrlPolicy};
-use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use dw_bip70::{
+    ACK_MEDIA_TYPE, MAX_MESSAGE_BYTES, PAYMENT_MEDIA_TYPE, REQUEST_MEDIA_TYPE, UrlPolicy,
+};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::{Client, Response, Url, redirect};
 
 /// The User-Agent the app's other HTTP clients send.
@@ -74,6 +76,8 @@ pub(crate) struct Transport {
     lookup: Option<Lookup>,
     #[cfg(test)]
     proxy: Option<Url>,
+    #[cfg(test)]
+    allow_loopback: bool,
 }
 
 impl Transport {
@@ -95,6 +99,8 @@ impl Transport {
             lookup: None,
             #[cfg(test)]
             proxy: None,
+            #[cfg(test)]
+            allow_loopback: policy == UrlPolicy::AllowHttpLoopback,
         }
     }
 
@@ -107,6 +113,14 @@ impl Transport {
         self
     }
 
+    /// Tests: install a resolver seam without allowing loopback addresses.
+    #[cfg(test)]
+    fn for_tests_strict(mut self, lookup: Lookup) -> Transport {
+        self.lookup = Some(lookup);
+        self.allow_loopback = false;
+        self
+    }
+
     /// Whether `url` is https (as the policy allows) and, guarded, names a
     /// host under the domains: never an IP literal. The tests' loopback stub
     /// passes under the tests' policy only.
@@ -114,23 +128,23 @@ impl Transport {
         if self.policy.check(url.as_str()).is_err() {
             return false;
         }
-        let Some(domains) = self.domains else {
-            return true;
-        };
-        if self.policy != UrlPolicy::HttpsOnly && matches!(url.host_str(), Some("127.0.0.1" | "localhost")) {
-            return true;
-        }
         let Some(host) = url.host_str() else {
             return false;
         };
-        if host.starts_with('[') || host.parse::<IpAddr>().is_ok() {
+        let host_without_brackets = host.trim_start_matches('[').trim_end_matches(']');
+        if let Ok(ip) = host_without_brackets.parse::<IpAddr>() {
+            #[cfg(test)]
+            if self.allow_loopback && is_test_loopback(ip) {
+                return true;
+            }
+            #[cfg(not(test))]
+            let _ = ip;
             return false;
         }
+        let Some(domains) = self.domains else {
+            return true;
+        };
         under(domains, host)
-    }
-
-    fn guarded_strictly(&self) -> bool {
-        self.domains.is_some() && self.policy == UrlPolicy::HttpsOnly
     }
 
     pub(crate) fn policy(&self) -> UrlPolicy {
@@ -157,16 +171,17 @@ impl Transport {
             None => redirect::Policy::none(),
         };
         let mut builder = crate::https::client_builder();
-        if let Some(domains) = self.domains.filter(|_| self.guarded_strictly()) {
-            builder = builder.dns_resolver(Arc::new(PublicOnly {
-                domains,
-                #[cfg(test)]
-                lookup: self.lookup,
-            }));
-        }
+        builder = builder.dns_resolver(Arc::new(PublicOnly {
+            domains: self.domains,
+            #[cfg(test)]
+            lookup: self.lookup,
+            #[cfg(test)]
+            allow_loopback: self.allow_loopback,
+        }));
         #[cfg(test)]
         if let Some(proxy) = &self.proxy {
-            builder = builder.proxy(reqwest::Proxy::all(proxy.clone()).map_err(|_| FetchFailure::Unreachable)?);
+            builder = builder
+                .proxy(reqwest::Proxy::all(proxy.clone()).map_err(|_| FetchFailure::Unreachable)?);
         }
         builder
             .user_agent(USER_AGENT)
@@ -199,7 +214,11 @@ impl Transport {
     /// POSTs a `Payment` and returns the `PaymentACK`'s bytes. A redirect
     /// is not followed (it reads as `Redirect`): the `Payment` is not sent
     /// on to a URL the request did not name.
-    pub(crate) async fn post_payment(&self, url: &Url, payment: Vec<u8>) -> Result<Vec<u8>, FetchFailure> {
+    pub(crate) async fn post_payment(
+        &self,
+        url: &Url,
+        payment: Vec<u8>,
+    ) -> Result<Vec<u8>, FetchFailure> {
         if !self.allows(url) {
             return Err(FetchFailure::Insecure);
         }
@@ -228,7 +247,13 @@ async fn read(mut response: Response, media_type: &str) -> Result<Vec<u8>, Fetch
     }
     let content_type = (response.headers().get(CONTENT_TYPE))
         .and_then(|v| v.to_str().ok())
-        .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase());
+        .map(|v| {
+            v.split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+        });
     if content_type.as_deref() != Some(media_type) {
         return Err(FetchFailure::WrongType);
     }
@@ -239,7 +264,11 @@ async fn read(mut response: Response, media_type: &str) -> Result<Vec<u8>, Fetch
         return Err(FetchFailure::TooLarge);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| FetchFailure::Interrupted)? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| FetchFailure::Interrupted)?
+    {
         if body.len() + chunk.len() > MAX_MESSAGE_BYTES {
             return Err(FetchFailure::TooLarge);
         }
@@ -251,32 +280,52 @@ async fn read(mut response: Response, media_type: &str) -> Result<Vec<u8>, Fetch
 /// Whether `host` is one of `domains` or a name under one.
 fn under(domains: &[&str], host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    domains.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+    domains
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
 }
 
-/// Resolves a name under `domains` to its public addresses only (none
-/// leaves it unresolved); any other name, a proxy's, as the system does.
+/// Resolves request names to public addresses only. For guarded transports,
+/// names outside the configured domains, such as a proxy, remain unrestricted.
 struct PublicOnly {
-    domains: &'static [&'static str],
+    domains: Option<&'static [&'static str]>,
     #[cfg(test)]
     lookup: Option<Lookup>,
+    #[cfg(test)]
+    allow_loopback: bool,
 }
 
 impl Resolve for PublicOnly {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_owned();
-        let guarded = under(self.domains, &host);
+        let guarded = self.domains.is_none_or(|domains| under(domains, &host));
         #[cfg(test)]
         let lookup = self.lookup;
+        #[cfg(test)]
+        let allow_loopback = self.allow_loopback;
         Box::pin(async move {
             #[cfg(test)]
             let found = match lookup {
-                Some(lookup) => lookup(&host).into_iter().map(|ip| SocketAddr::new(ip, 0)).collect(),
+                Some(lookup) => lookup(&host)
+                    .into_iter()
+                    .map(|ip| SocketAddr::new(ip, 0))
+                    .collect(),
                 None => system_lookup(host).await?,
             };
             #[cfg(not(test))]
             let found = system_lookup(host).await?;
-            let reachable: Vec<SocketAddr> = found.into_iter().filter(|a| !guarded || is_public(a.ip())).collect();
+            let reachable: Vec<SocketAddr> = found
+                .into_iter()
+                .filter(|a| {
+                    if !guarded || is_public(a.ip()) {
+                        return true;
+                    }
+                    #[cfg(test)]
+                    return allow_loopback && is_test_loopback(a.ip());
+                    #[cfg(not(test))]
+                    false
+                })
+                .collect();
             if reachable.is_empty() {
                 return Err("the name has no public address".into());
             }
@@ -285,11 +334,22 @@ impl Resolve for PublicOnly {
     }
 }
 
-async fn system_lookup(host: String) -> Result<Vec<SocketAddr>, Box<dyn std::error::Error + Send + Sync>> {
-    let found = tokio::task::spawn_blocking(move || (host.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<SocketAddr>>))
-        .await
-        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)??;
+async fn system_lookup(
+    host: String,
+) -> Result<Vec<SocketAddr>, Box<dyn std::error::Error + Send + Sync>> {
+    let found = tokio::task::spawn_blocking(move || {
+        (host.as_str(), 0)
+            .to_socket_addrs()
+            .map(Iterator::collect::<Vec<SocketAddr>>)
+    })
+    .await
+    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)??;
     Ok(found)
+}
+
+#[cfg(test)]
+fn is_test_loopback(ip: IpAddr) -> bool {
+    ip == IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
 }
 
 /// IANA's IPv4 special-purpose blocks, and multicast: refused whole,
@@ -326,11 +386,17 @@ pub(crate) fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(a) => {
             let bits = u32::from(a);
-            !V4_SPECIAL.iter().any(|&(net, len)| bits >> (32 - len) == u32::from_be_bytes(net) >> (32 - len))
+            !V4_SPECIAL
+                .iter()
+                .any(|&(net, len)| bits >> (32 - len) == u32::from_be_bytes(net) >> (32 - len))
         }
         IpAddr::V6(a) => {
             let s = a.segments();
-            let embedded = |hi: u16, lo: u16| IpAddr::V4(std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo)));
+            let embedded = |hi: u16, lo: u16| {
+                IpAddr::V4(std::net::Ipv4Addr::from(
+                    (u32::from(hi) << 16) | u32::from(lo),
+                ))
+            };
             if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
                 return is_public(embedded(s[6], s[7]));
             }
@@ -341,8 +407,85 @@ pub(crate) fn is_public(ip: IpAddr) -> bool {
                 return is_public(embedded(s[1], s[2]));
             }
             let protocol_assignments = s[0] == 0x2001 && s[1] < 0x0200;
-            let documentation = (s[0] == 0x2001 && s[1] == 0x0db8) || (s[0] == 0x3fff && s[1] < 0x1000);
+            let documentation =
+                (s[0] == 0x2001 && s[1] == 0x0db8) || (s[0] == 0x3fff && s[1] < 0x1000);
             !(protocol_assignments || documentation)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn private_addresses(_: &str) -> Vec<IpAddr> {
+        [
+            "127.0.0.1",
+            "10.0.0.1",
+            "192.168.1.1",
+            "169.254.1.1",
+            "::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+        ]
+        .into_iter()
+        .map(|ip| ip.parse().unwrap())
+        .collect()
+    }
+
+    fn public_address(_: &str) -> Vec<IpAddr> {
+        vec!["8.8.8.8".parse().unwrap()]
+    }
+
+    #[test]
+    fn private_addresses_are_rejected_by_the_general_resolver() {
+        let refused = [
+            "127.0.0.1",
+            "10.0.0.1",
+            "192.168.1.1",
+            "169.254.1.1",
+            "::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+        ];
+        let transport = Transport::new(UrlPolicy::HttpsOnly).for_tests_strict(private_addresses);
+        for ip in refused {
+            let host = if ip.contains(':') {
+                format!("[{ip}]")
+            } else {
+                ip.to_owned()
+            };
+            let url = Url::parse(&format!("https://{host}/request")).unwrap();
+            assert!(
+                !transport.allows(&url),
+                "literal address must be refused: {ip}"
+            );
+        }
+        let resolver = PublicOnly {
+            domains: None,
+            lookup: transport.lookup,
+            allow_loopback: transport.allow_loopback,
+        };
+        let result =
+            tauri::async_runtime::block_on(resolver.resolve("merchant.test".parse().unwrap()));
+        assert!(
+            result.is_err(),
+            "private addresses must never be returned to the client"
+        );
+    }
+
+    #[test]
+    fn a_public_address_is_returned_by_the_general_resolver() {
+        let transport = Transport::new(UrlPolicy::HttpsOnly).for_tests_strict(public_address);
+        let resolver = PublicOnly {
+            domains: None,
+            lookup: transport.lookup,
+            allow_loopback: transport.allow_loopback,
+        };
+        let addrs =
+            tauri::async_runtime::block_on(resolver.resolve("merchant.test".parse().unwrap()))
+                .unwrap()
+                .collect::<Vec<_>>();
+        assert_eq!(addrs, vec!["8.8.8.8:0".parse().unwrap()]);
     }
 }

@@ -23,15 +23,20 @@
 #                unsigned signing inputs and waits for release-publish-signed.yml like a stable tag, but
 #                never embeds the updater feed URL. Unset, a candidate stays keyless and publishes at once.
 # detached       signed_stable or signed_rc: the run packs signing inputs and waits for detached signatures.
-# sign_macos     CI's own Developer ID signs, notarizes and staples the macOS .dmg in the run (release.yml macos-sign,
-#                docs/release/RC-SIGNING.md): on every release candidate tag vX.Y.Z-rc.N that publishes and is not
-#                signed_rc, unless the repository variable DW_RC_MACOS_SIGNING=0 turns it off; and on a rehearsal tag
-#                vX.Y.Z-signcheck.N, in this repository, on a commit of origin/main, which builds and signs like a
-#                candidate and publishes nothing. Windows and Linux stay keyless, and the candidate publishes at once.
-# rc_feed        sign_macos, unless the repository variable DW_RC_UPDATER=0 turns it off: the candidate embeds the
-#                candidate update feed (tauri-build.sh DW_RC_UPDATER=1), macos-sign packs its notarized app archive, and
-#                the dashpay-desktop-rc-feed job, in the `release-signing` environment, signs the candidate's latest.json
-#                with CI's candidate updater key (docs/release/updater.md). A rehearsal tag signs it and publishes nothing.
+# sign_macos     CI's own Developer ID signs, notarizes and staples the macOS app in the run (release.yml macos-sign):
+#                - on every release candidate tag vX.Y.Z-rc.N that publishes and is not signed_rc, unless the repository
+#                  variable DW_RC_MACOS_SIGNING=0 turns it off, and on a rehearsal tag vX.Y.Z-signcheck.N, in this
+#                  repository, on a commit of origin/main, which builds and signs like a candidate and publishes nothing
+#                  (docs/release/RC-SIGNING.md). Windows and Linux stay keyless, and the candidate publishes at once;
+#                - on a signed_stable tag, unless the repository variable DW_STABLE_MACOS_LOCAL=1 leaves the macOS app to
+#                  the signer's Mac (DW_RC_MACOS_SIGNING does not apply). The tag stays detached: macos-sign makes the
+#                  detached signature, notarized app archive and signed dmg the signer would, and the Windows, PGP and
+#                  stable update manifest signatures are still made offline (docs/release/SIGNING.md).
+# rc_feed        sign_macos on a candidate or rehearsal tag (never a stable_tag), unless the repository variable
+#                DW_RC_UPDATER=0 turns it off: the candidate embeds the candidate update feed (tauri-build.sh
+#                DW_RC_UPDATER=1), macos-sign packs its notarized app archive, and the dashpay-desktop-rc-feed job, in the
+#                `release-signing` environment, signs the candidate's latest.json with CI's candidate updater key
+#                (docs/release/updater.md). A rehearsal tag signs it and publishes nothing.
 # mobile         build, not on a pull request or a push to main, and not on a stable tag vX.Y.Z (on main or not) or a
 #                signed_rc candidate: the run also builds the phone apps (release.yml android and ios;
 #                docs/release/MOBILE-CANDIDATES.md). Only a keyless candidate publishes them; the schedule, a dispatch and
@@ -58,7 +63,7 @@ kind=$("$here/release-publish.sh" classify)
 publish=false
 if [[ "$kind" == skip ]]; then
   echo "decide: $event on $ref publishes nothing"
-elif [[ "$repo" != PastaPastaPasta/dashwallet-desktop ]]; then
+elif [[ "$repo" != PastaPastaPasta/dashpay-desktop ]]; then
   echo "decide: $repo is not the release repository; publishing nothing"
 else
   [[ "$(git rev-parse --is-shallow-repository)" == false ]] || { echo "::error::decide: shallow checkout; cannot check ancestry" >&2; exit 1; }
@@ -112,14 +117,17 @@ fi
 sign_macos=false
 if [[ "$event" == push && "${DW_RC_MACOS_SIGNING:-}" != 0 ]]; then
   if [[ "$publish" == true && "$signed_rc" == false && "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] ||
-    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashwallet-desktop ]] &&
+    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashpay-desktop ]] &&
       [[ "$(git rev-parse --is-shallow-repository)" == false ]] && git merge-base --is-ancestor "$sha" refs/remotes/origin/main; }; then
     sign_macos=true
   fi
 fi
+if [[ "$signed_stable" == true && "${DW_STABLE_MACOS_LOCAL:-}" != 1 ]]; then
+  sign_macos=true
+fi
 
 rc_feed=false
-if [[ "$sign_macos" == true && "${DW_RC_UPDATER:-}" != 0 ]]; then
+if [[ "$sign_macos" == true && "$stable_tag" == false && "${DW_RC_UPDATER:-}" != 0 ]]; then
   rc_feed=true
 fi
 
@@ -132,7 +140,7 @@ fi
 sign_android=false
 if [[ "$mobile" == true && "$event" == push ]]; then
   if [[ "$publish" == true && "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] ||
-    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashwallet-desktop ]] &&
+    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashpay-desktop ]] &&
       [[ "$(git rev-parse --is-shallow-repository)" == false ]] && git merge-base --is-ancestor "$sha" refs/remotes/origin/main; }; then
     sign_android=true
   fi

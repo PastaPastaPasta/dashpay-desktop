@@ -5,9 +5,10 @@ way to do the same job: `.github/workflows/release-sign.yml` signs the macOS app
 runner, so after the one-time setup below the signer's own part of a candidate is the Windows signature (step 2
 of "Each candidate") and two approvals. The Windows installer is still signed on the YubiKey: its key cannot
 leave it. Both ways publish the same 9
-assets through `release-publish-signed.yml`, with the same checks. A stable `vX.Y.Z` is still signed locally
-([`SIGNING.md`](SIGNING.md)): CI's key never signs a stable release, and the stable update manifest is signed by
-the owner's keys only ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)).
+assets through `release-publish-signed.yml`, with the same checks. A stable `vX.Y.Z` is not signed by this workflow
+([`SIGNING.md`](SIGNING.md)): of a stable release CI signs only the macOS app, in `release.yml`'s `macos-sign` job with
+the same Apple credentials as below (unless `DW_STABLE_MACOS_LOCAL=1`); CI's PGP key never signs one, and the stable
+update manifest is signed by the owner's keys only ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)).
 
 The examples use `v1.0.0-rc.2`. Substitute the real tag everywhere.
 

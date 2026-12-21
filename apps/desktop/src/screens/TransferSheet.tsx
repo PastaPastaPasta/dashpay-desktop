@@ -25,7 +25,7 @@ import { useCoreGap } from "../payments/coreGap";
 import { CoinJoinFree, useCoinJoinFree } from "../components/CoinJoinFree";
 import type { CoreGapPart } from "../format/spendable";
 import { t, useT } from "../i18n";
-import { CompactOnly } from "../components/adaptive";
+import { CompactOnly, SwitchInput } from "../components/adaptive";
 import { Dropdown, DropdownChevron, type DropdownOption } from "../components/Dropdown";
 import { VectorIcon } from "../components/icons/vector";
 import { POOL_ICON } from "../components/poolIcon";
@@ -70,6 +70,7 @@ import {
   type RouteId,
   type TransferModel,
   unsupportedText,
+  withMixedPools,
 } from "../transfer/model";
 import { MIX_AMOUNT_COPY, mixCore } from "../coinjoin/mixAmount";
 import { useCoinJoinStatus, useMixingAction } from "../coinjoin/queries";
@@ -722,8 +723,17 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : shortfall;
   const mixing = useCoinJoinStatus(walletId).data;
   const pause = useMixingAction(walletId, network);
+  const b = useBackend();
   // Max from the Dash wallet is the engine's Core Max while the field holds what it filled.
   const coreMax = isCoreRoute(route) && t.isMax(route);
+  // Mixed coins included: `pools` here already counts the whole movable CoinJoin account in the Dash
+  // wallet's figure. A typed amount above what the Dash wallet alone holds can only move as a Max:
+  // the mixed leg takes the whole account, in its own step first.
+  const mixedMovable = t.includeMixed && isCoreRoute(route) ? (pools.mixed?.movable ?? 0) : 0;
+  const mixedProblem =
+    mixedMovable > 0 && !coreMax && amount != null && bound !== null && amount > bound - mixedMovable
+      ? tr("transfer.includeMixedMaxOnly", { amount: shown.phone ? phoneAmount(bound - mixedMovable) : fmt(bound - mixedMovable) })
+      : null;
   const maxRefused = line.state.kind === "refused" && (line.state.whole === true || coreMax);
   const refusal =
     line.state.kind !== "refused"
@@ -742,9 +752,9 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
       : feeText(route, line.state, fmt);
   // A refusal of this very amount: Continue would only meet it again.
   const refusedHere = line.state.kind === "refused" && line.state.amount === amount;
-  const ready = !blocked && amount != null && amountProblem === null && !refusedHere;
+  const ready = !blocked && amount != null && amountProblem === null && mixedProblem === null && !refusedHere;
   // Max's own refusal says why it moved nothing ahead of the typed amount's problem, until the amount is edited.
-  const read = maxRefused && refusal !== null ? refusal : (amountProblem ?? refusal);
+  const read = maxRefused && refusal !== null ? refusal : (amountProblem ?? mixedProblem ?? refusal);
   // While a new amount is being read, the line says what it said for the last one read: no refusal of an earlier
   // amount shows under this one, so the line keeps its words and its height until this amount's own come.
   const said = useRef<string | null>(null);
@@ -780,6 +790,13 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready || amount == null) return;
+        // A mixed Max moves its mixed leg first, in its own step: to Shielded directly, or to the
+        // Dash wallet on the way to Platform, where the next Max then includes those coins.
+        if (coreMax && mixedMovable > 0) {
+          t.close();
+          moveMixedFor(b, walletId).begin(route === "coreToShielded" ? "shielded" : "wallet");
+          return;
+        }
         if (route === "coreToPlatform") t.flows.fund.next(amount, coreMax);
         else if (route === "platformToShielded") void t.flows.platformShield.next(t.platformAmount(amount));
         else if (route === "coreToShielded") t.flows.shielded.next(coreMax ? { kind: "add", duffs: amount, all: true } : { kind: "add", duffs: amount });
@@ -844,6 +861,20 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat ph-amount-sub" testId="transfer-amount-fiat" />
         </CompactOnly>
       </div>
+      {isCoreRoute(route) && (pools.mixed?.movable ?? 0) > 0 && (
+        <>
+          <label className="checkbox-row">
+            <SwitchInput data-testid="transfer-include-mixed" checked={t.includeMixed} onChange={(e) => t.setIncludeMixed(e.target.checked)} />
+            {tr("transfer.includeMixed")}
+          </label>
+          {/* Said with the switch off too, so turning it on moves nothing on the sheet. */}
+          <p className="field-hint" data-testid="transfer-include-mixed-note">
+            {tr("transfer.includeMixedNote")}
+            {/* A mixed Max's Continue moves only the mixed coins: said here, before the move takes over the sheet. */}
+            {coreMax && mixedMovable > 0 && <> {tr("transfer.maxMixed", { amount: shown.phone ? phoneAmount(mixedMovable) : fmt(mixedMovable) })}</>}
+          </p>
+        </>
+      )}
       {/* A phone holds the limit's line on every route, empty where there is none, so picking a route never moves the sheet. */}
       {(phone || HOLDS_LIMIT.has(route)) && (
         <p className="transfer-limit ph-slot field-hint" data-testid="transfer-limit" aria-live="polite">
@@ -1004,7 +1035,8 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const compact = useCompact();
   const free = useCoinJoinFree(walletId, network, { moveInPlace: pools.mixed && pools.mixed.movable > 0 ? () => t.pick("from", "mixed", pools) : undefined, sheetsMounted: true });
   const routeNow = t.route;
-  const receive = useTransferReceive(t, routeNow, pools, walletId, network);
+  const receivePools = routeNow && routeNow !== "unsupported" && isCoreRoute(routeNow) ? withMixedPools(pools, t.includeMixed) : pools;
+  const receive = useTransferReceive(t, routeNow, receivePools, walletId, network);
   if (t.awaitingDefault)
     return (
       <>
@@ -1034,11 +1066,13 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const route = t.route;
   const why = route && route !== "unsupported" ? routeWhy(route, pools, t.flows) : null;
   const off = route === "platformToCore" && !routeActive(route, t.flows) ? platformToCoreOff(pools) : null;
+  // On a route from the Dash wallet with mixed coins included, From and Max read both sets together.
+  const shownPools = route && route !== "unsupported" && isCoreRoute(route) ? withMixedPools(pools, t.includeMixed) : pools;
   return (
     <>
-      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} />
+      <TransferEndpoints t={t} pools={shownPools} fmt={balanceFmt} receive={receive} />
       {/* What is in CoinJoin, beside the action that frees it in place (free coins: From becomes Mixed). */}
-      {compact && t.from === "core" && pools.coreGapCoinJoin && <CoinJoinFree text={pools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
+      {compact && t.from === "core" && shownPools.coreGapCoinJoin && <CoinJoinFree text={shownPools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (
@@ -1060,7 +1094,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
           <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} pending={pools.corePending} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
         </MixingStep>
       ) : route ? (
-        <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
+        <AmountForm key={route} t={t} route={route} pools={shownPools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}
     </>
   );

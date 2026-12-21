@@ -8,7 +8,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
-import type { FeePolicy, NetworkInfo } from "../../api/generated/types";
+import type { CoinSelectionSummary, FeePolicy, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useFeePolicy, useUtxos } from "../../api/queries";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
@@ -59,16 +59,20 @@ function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: s
   return null;
 }
 
+/** What the summary's kept room holds, unseen, while no coin is chosen. */
+const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, feeTolerancePerInput: 0, unavailable: [] };
+
 function Coins({ walletId, network, advanced, onChange, payAmount, plain = false }: Props) {
   const t = useT();
   const b = useBackend();
   const utxos = useUtxos(walletId, true);
   const selected = new Set(advanced.selected);
   const fee = feeMode(advanced);
+  const summed = !plain && advanced.selected.length > 0 && !!fee;
   const summary = useQuery({
     queryKey: ["coins", walletId, "summary", advanced.selected, payAmount, fee] as const,
     queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), payAmount === null ? [] : typeof payAmount === "number" ? (payAmount ? [payAmount] : []) : payAmount, fee!),
-    enabled: !plain && advanced.selected.length > 0 && !!fee,
+    enabled: summed,
   });
   const toggle = (key: string, on: boolean) =>
     onChange({ ...advanced, selected: on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key) });
@@ -76,15 +80,19 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
   if (utxos.isPending) return <LoadingState testId="coins-loading" text={t("pay.coins.loading")} />;
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
   if (utxos.data.length === 0) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
-  const s = plain ? undefined : summary.data;
+  const s = summed ? summary.data : undefined;
+  // The summary and its problem keep their room while there is none to show: Done, under them, never
+  // moves as an answer arrives, so a press on it that spans one still lands.
   return (
     <>
       <CoinTable coins={utxos.data} shown={shown} selected={selected} onToggle={toggle} />
-      {s && <CoinSummary summary={s} shown={shown} />}
-      {s?.insufficientFunds && (
-        <p className="form-problem" data-testid="coin-insufficient">
-          {t("pay.coins.insufficient")}
-        </p>
+      {!plain && (
+        <>
+          <CoinSummary summary={s ?? NO_SUMMARY} shown={shown} unseen={!s} />
+          <p className="form-problem coin-insufficient" data-testid="coin-insufficient" data-unseen={!s?.insufficientFunds || undefined}>
+            {t("pay.coins.insufficient")}
+          </p>
+        </>
       )}
     </>
   );

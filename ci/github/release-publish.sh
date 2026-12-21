@@ -43,7 +43,8 @@
 #   push to refs/heads/main      an immutable prerelease v<version>-dev.<run>+<short sha> with the run's
 #                                files, and the rolling prerelease `continuous` with stable names;
 #   push of a tag vX.Y.Z[-rc.N]  that tag's release: a full release for vX.Y.Z, a prerelease for -rc.N;
-#                                notes from docs/release/<X.Y.Z>-notes.md when it exists.
+#                                notes from docs/release/<X.Y.Z>-notes.md when it exists. prepare and publish
+#                                refuse a tag whose body would be over GitHub's 125,000 characters.
 # A commit that is not on origin/main never publishes, whatever the trigger or the tag says.
 #
 # `continuous` is replaced as one generation, with the previous one kept until everything has worked:
@@ -112,6 +113,7 @@ if [[ "$mode" == classify ]]; then echo "$kind"; exit 0; fi
 
 : "${DIST:?set DIST}" "${VERSION:?set VERSION}" "${GITHUB_SHA:?}" "${GITHUB_REPOSITORY:?}"
 repo=$GITHUB_REPOSITORY
+feed_repo=PastaPastaPasta/dashwallet-desktop
 sha=$GITHUB_SHA
 out=${OUT:-$DIST/../publish}
 dry=${DRY_RUN:-}
@@ -216,6 +218,9 @@ if ((${#mobile[@]})); then
 fi
 n_dist=$((${#files[@]} + ${#mobile[@]}))
 flatpak_note="The Linux Flatpak is missing from this build: its CI job failed, so there is no .flatpak and SHA256SUMS lists the other six files."
+verify_note="Attested by GitHub: \`gh attestation verify <file> --repo $repo\`. See docs/release/verifying.md."
+# GitHub refuses a release body over this many characters (HTTP 422, "body is too long"): v1.0.0-rc.62 published nothing.
+body_limit=125000
 cont_prefix=dashpay-desktop-continuous
 
 if [[ "$kind" == main ]]; then
@@ -233,7 +238,7 @@ if [[ -f "$DIST/SHA256SUMS.asc" ]]; then
 fi
 # 0 when the feed $1 names $VERSION and exactly this release's four platform downloads.
 pins_release_urls() {
-  jq -e --arg v "$VERSION" --arg p "https://github.com/$repo/releases/download/$tag/" \
+  jq -e --arg v "$VERSION" --arg p "https://github.com/$feed_repo/releases/download/$tag/" \
     '.version == $v
      and (.platforms | keys | sort) == ["darwin-aarch64-app","darwin-x86_64-app","linux-x86_64-appimage","windows-x86_64-nsis"]
      and .platforms["linux-x86_64-appimage"].url == ($p + "dashpay-desktop-" + $v + "-linux-x86_64.AppImage")
@@ -268,7 +273,7 @@ if ((${#feed[@]})); then
     pins_release_urls "$FEED/latest.json" || die "$FEED/latest.json does not pin exact release URLs for $tag"
     python3 -I "$here/verify-minisign.py" --pubkey "$(cat "$here/../../rust/crates/dw-app/dashpay-desktop-rc-updater.pub")" \
       --distinct-from-tauri "$here/../../rust/crates/dw-app/tauri.conf.json" --latest-json "$FEED/latest.json" \
-      --version "$VERSION" --files-dir "$DIST" --files-dir "$FEED" --repo "$repo" >&2 ||
+      --version "$VERSION" --files-dir "$DIST" --files-dir "$FEED" --repo "$feed_repo" >&2 ||
       die "$tag: the candidate feed does not verify against the pinned candidate updater key"
   fi
 fi
@@ -474,9 +479,28 @@ phone_notes() {
   fi
 }
 
+# A tag's release body: its notes file (or one line), then the Flatpak line and the phone section when this build has them.
+tag_body() {
+  local v=${tag#v} src
+  src="$here/../../docs/release/${v%%-*}-notes.md"
+  if [[ -f "$src" ]]; then cat "$src"; else echo "Release $tag. $verify_note"; fi
+  if ((flatpak_missing)); then printf '\n%s\n' "$flatpak_note"; fi
+  if ((phone)); then phone_notes; fi
+}
+
+# Refuse a tag whose release body GitHub would refuse, before anything is attested or created.
+body_fits() {
+  local v=${tag#v} n
+  n=$(tag_body | python3 -I -c 'import sys; print(len(sys.stdin.buffer.read().decode("utf-8")))') ||
+    die "$tag: cannot measure the release body"
+  ((n <= body_limit)) ||
+    die "$tag: the release body (docs/release/${v%%-*}-notes.md and the sections this build adds) is $n characters, over GitHub's limit of $body_limit; move older entries out of the notes file"
+}
+
 case "$mode" in
 prepare)
   rm -rf "$out"
+  if [[ "$kind" == tag ]]; then body_fits; fi
   mkdir -p "$out/attest" "$out/continuous"
   # Everything attested sits flat in attest/. The continuous files have the same bytes as the run's
   # (so one attestation covers both copies), except SHA256SUMS, which lists the continuous names.
@@ -521,7 +545,6 @@ publish)
       "$out/prepare-meta.json" >/dev/null ||
       die "$tag: staged $out was prepared for a different repo or trigger kind"
   fi
-  verify_note="Attested by GitHub: \`gh attestation verify <file> --repo $repo\`. See docs/release/verifying.md."
   if [[ "$kind" == tag ]]; then
     version=${tag#v}
     notes_src="$here/../../docs/release/${version%%-*}-notes.md"
@@ -529,11 +552,10 @@ publish)
     [[ ! -f "$notes_src" ]] || notes=(--notes-file "$notes_src")
     if ((flatpak_missing || phone)); then
       # The notes file stays as it is; the release gets a copy with the lines added.
-      if [[ -f "$notes_src" ]]; then cat "$notes_src"; else echo "Release $tag. $verify_note"; fi > "$out/release-notes.md"
-      if ((flatpak_missing)); then printf '\n%s\n' "$flatpak_note" >> "$out/release-notes.md"; fi
-      if ((phone)); then phone_notes >> "$out/release-notes.md"; fi
+      tag_body > "$out/release-notes.md"
       notes=(--notes-file "$out/release-notes.md")
     fi
+    body_fits
     want_n=$((n_dist + 1 + ${#asc[@]} + ${#feed[@]}))
     if complete_release "$tag" "$want_n"; then
       if ((require_signed)); then

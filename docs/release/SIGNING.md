@@ -1,12 +1,13 @@
 # Release signing runbook (stable 1.0+ — Dash Core detached-sigs model)
 
 Stable releases of DashPay Desktop follow the Dash Core signing model (`dashpay/dash` `contrib/` and
-`dashpay/dash-detached-sigs`): **for a stable release, no Apple, Windows, PGP, or stable updater private key
-enters GitHub Actions.** (Release candidates differ: CI holds an Apple Developer ID, a PGP key of its own and the
-candidate updater key; see below.) CI builds unsigned artifacts and attests them; the release signer signs locally on macOS using
-Dash Core's existing signing identities (macOS Developer ID keychain identity, YubiKey PIV code-signing
-certificate) plus the DashPay Desktop release PGP key, stores the small detached
-signatures in this repository on the branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`), and a
+`dashpay/dash-detached-sigs`): **for a stable release, no Windows, PGP, or stable updater private key enters GitHub
+Actions.** The one key CI uses for a stable release is CI's Apple Developer ID (team `44RJ69WHFF`), the same one that
+signs every release candidate (see [CI-signed macOS app](#ci-signed-macos-app-stable-tags) below). CI builds unsigned
+artifacts and attests them; the `macos-sign` job signs, notarizes and staples the macOS app in the detached form the
+signer's Mac would make; the release signer takes that macOS signature, signs Windows on the YubiKey PIV code-signing
+certificate, and signs `SHA256SUMS` and the stable update manifest with the DashPay Desktop release PGP key, stores
+the small detached signatures in this repository on the branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`), and a
 zero-secret verification/attach step (`ci/github/release-attach.sh` / `.github/workflows/release-publish-signed.yml`)
 verifies, re-attaches, attests, and publishes the final release. A stable release carries no `latest.json` and no
 minisign signature. Its stable update manifest is signed with the release key or the backup key on the signer's
@@ -24,8 +25,41 @@ rc.5). A candidate opts in to the detached path instead with the repository vari
 tag is pushed; it then publishes 9 assets (signed `.dmg` and `.exe`, `SHA256SUMS.asc`, no updater feed), signed on
 the signer's Mac ([`RC-SIGNING.md`](RC-SIGNING.md)) or by `release-sign.yml` in the `release-signing` environment
 with the Windows signature still made on the YubiKey ([`CI-SIGNING.md`](CI-SIGNING.md)). The `main` per-build
-prereleases and `continuous` are no longer published (merges stopped starting Release on 11-25). Stable releases
-are not signed in CI.
+prereleases and `continuous` are no longer published (merges stopped starting Release on 11-25). Of a stable
+release, CI signs only the macOS app.
+
+### CI-signed macOS app (stable tags)
+
+By default `release.yml` runs `macos-sign` on a stable tag `vX.Y.Z` too (decide: `sign_macos`), in the
+`release-signing` environment, with the same secrets and variables as a candidate (`APPLE_CERTIFICATE`,
+`APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8`; `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`). It builds nothing. It runs
+`ci/release/sign-macos.sh`, the script of step 3 below, on the unsigned `.app` archive the run packed, with CI's
+Developer ID and the App Store Connect API key in place of the signer's Keychain identity and `dash-notary` profile.
+That makes the three things step 3 makes on the Mac: the detached signature `osx/DashPay Desktop.app/`, the notarized
+`dashpay-desktop-<version>-macos-universal.app.tar.gz` that the stable update manifest names, and the signed,
+notarized, stapled `.dmg`. It launches the signed app out of the signed `.dmg` for 30 s, as for a candidate, and
+uploads the three in one file, `dashpay-desktop-<version>-macos-ci-signed.tar`, as the run artifact
+`macos-signed-v<version>`. The `publish` job attests that file with the unsigned inputs.
+
+The tag stays on the detached path (decide: `detached`): the run publishes nothing, and `dist-macos` and
+`unsigned.SHA256SUMS` still hold the unsigned `.dmg`. The signer runs `ci/release/fetch-ci-macos.sh` instead of
+`sign-macos.sh` in step 3. Everything after that is unchanged: the final `SHA256SUMS` and `SHA256SUMS.asc` list CI's
+signed `.dmg` and notarized `.app.tar.gz`, the stable update manifest is signed offline from those same files,
+`detached-sigs/<tag>` carries CI's `osx/` beside the YubiKey's `win/`, and `release-attach.sh` checks CI's signature
+exactly as it checks one made on the Mac (pinned team ID, notarization, staple, byte-identical re-attachment onto
+CI's attested unsigned app, the `.dmg`'s interior). Windows Authenticode, `SHA256SUMS.asc` and the stable update
+manifest are still signed only on the signer's machine; a stable release still never carries `latest.json`; and the
+stable app still embeds the stable update manifest URL (`DW_ENABLE_UPDATER=1`).
+
+To sign a stable tag's macOS app on the Mac instead, set the repository variable `DW_STABLE_MACOS_LOCAL=1` before
+the tag is pushed: `macos-sign` then skips the tag and step 3 runs `sign-macos.sh` as written. `DW_RC_MACOS_SIGNING`
+applies to candidates only, and `DW_ALLOW_UNSIGNED_STABLE=1` (an unsigned stable override) signs nothing.
+
+If `macos-sign` fails on a stable tag, `checksums` and `publish` do not run, so nothing is attested and step 2 cannot
+start. Re-run the failed jobs for a passing outage (`gh run rerun <run> --failed`, which keeps CI signing). To sign
+macOS on the Mac instead, set `DW_STABLE_MACOS_LOCAL=1` and re-run all jobs (`gh run rerun <run>`), so that `decide`
+reads the variable again; the build starts over. If `fetch-ci-macos.sh` refuses CI's signature in step 3, the inputs
+`fetch-unsigned.sh` verified are still good: sign them with `sign-macos.sh` as below.
 
 Every release build compiles from its checkout and the lockfiles: the `release.yml` build jobs restore no Rust or
 pnpm cache, nor any other Actions cache (runs on main write the caches a tag's run reads, and restoring one can
@@ -155,9 +189,10 @@ The copy-paste version of everything below, with the exact commands, is
      pinned with `ci/release/pin-release-keys.sh --pgp-fpr <FPR>` (checklist A3).
    - `docs/release/windows-ca.pem` (optional): the Windows CA roots for `osslsigncode verify -CAfile`. While it holds
      no certificate, the checks use Homebrew's CA bundle.
-3. **macOS Developer ID Application identity and notarization credentials on his Mac:** the Dash Core identity in
-   the login Keychain (`security find-identity -v -p codesigning`, team `44RJ69WHFF`) and a `notarytool` Keychain
-   profile `dash-notary`.
+3. **macOS Developer ID:** by default CI's, in the `release-signing` environment (the same certificate and API key
+   that sign candidates, team `44RJ69WHFF`; nothing new to set). Only with `DW_STABLE_MACOS_LOCAL=1`: the Dash Core
+   identity in the login Keychain on his Mac (`security find-identity -v -p codesigning`, team `44RJ69WHFF`) and a
+   `notarytool` Keychain profile `dash-notary`.
 4. **Windows YubiKey:** PIV slot `9c` (`pkcs11:id=%02`, or `9a` / `id=%01`), the committed
    `docs/release/windows-chain.pem`, and an RFC 3161 TSA (`http://timestamp.digicert.com`; Dash Core 24.0.3 used
    `http://timestamp.sectigo.com`). Single-pass signing of the NSIS installer, as in Dash Core.
@@ -170,19 +205,21 @@ The copy-paste version of everything below, with the exact commands, is
    ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). The `release` environment holds neither `TAURI_SIGNING_PRIVATE_KEY`
    nor `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 7. **Required pre-publish rehearsal (`dry_run=true`):** before **every** stable release, once `vX.Y.Z` is
-   signed locally and staged on `staging-dmg-vX.Y.Z`, run `release-publish-signed.yml` first with
+   signed and staged on `staging-dmg-vX.Y.Z`, run `release-publish-signed.yml` first with
    `-f dry_run=true`. That executes the **entire** `macos-15` verification and attachment pipeline, including:
    - confirming that the repacked `.app.tar.gz` deflate/zlib stream on `macos-15` is byte-identical to the
-     `.app.tar.gz` packed and signed on the release signer's Mac (catching any macOS/Python zlib implementation
-     drift before publication);
+     `.app.tar.gz` listed in `SHA256SUMS` (packed by `macos-sign`, and checked again by `fetch-ci-macos.sh` on the
+     signer's Mac; or packed on the signer's Mac with `DW_STABLE_MACOS_LOCAL=1`), catching any macOS/Python zlib
+     implementation drift before publication;
    - live Windows CA chain/CRL verification;
    - Apple Developer ID, notarization and `.dmg` layout checks.
 
    It stops cleanly **before** final attestation, public GitHub Release creation, and staging-draft cleanup.
 8. **Fail-closed default:** final stable tags (`vX.Y.Z`) fail closed automatically and wait for detached
-   signatures. No repo variable is required to enforce signing. (`DW_ALLOW_UNSIGNED_STABLE=1` is an explicit
-   escape hatch only if an unsigned pre-1.0 stable tag is ever needed. When it is set, CI also omits the updater
-   endpoint from all three platform builds, and the release is never Latest.)
+   signatures (CI's macOS signature included: it is fetched, checked and re-attached like the others). No repo
+   variable is required to enforce signing. (`DW_ALLOW_UNSIGNED_STABLE=1` is an explicit escape hatch only if an
+   unsigned pre-1.0 stable tag is ever needed. When it is set, CI signs nothing, omits the updater endpoint from all
+   three platform builds, and the release is never Latest.)
 
 ### Accepted risk (CI verification tooling)
 
@@ -239,13 +276,13 @@ Nothing about secrets or variables is read.
 # Install signing tools
 brew install osslsigncode libp11 yubico-piv-tool opensc gnupg gh jq
 
-# Verify macOS Developer ID identity in Keychain
+# Only for DW_STABLE_MACOS_LOCAL=1 (CI signs the stable macOS app otherwise): the Developer ID identity in Keychain
 security find-identity -v -p codesigning
 # Expected output includes:
 #   1) <SHA1> "Developer ID Application: <Dash Core Team Name> (<TEAM_ID>)"
 #      1 valid identities found
 
-# Store Apple notarization credentials once in the macOS login Keychain
+# Only for DW_STABLE_MACOS_LOCAL=1: store Apple notarization credentials once in the macOS login Keychain
 # (omit --password so notarytool prompts securely without saving it in shell history or ps args)
 xcrun notarytool store-credentials "dash-notary" \
   --apple-id "<apple-id@example.com>" \
@@ -275,7 +312,7 @@ ci/release/pin-release-keys.sh --pgp-fpr "<40_HEX_RELEASE_KEY_FPR>" --pgp-backup
 ```sh
 export VERSION=1.0.0
 export TAG="v${VERSION}"
-export REPO=PastaPastaPasta/dashwallet-desktop
+export REPO=PastaPastaPasta/dashpay-desktop
 export PGP_FPR="<40_HEX_PRIMARY_FPR>"
 
 git fetch origin
@@ -297,7 +334,9 @@ git push origin "$TAG"
 
 Wait for the `Release` workflow run on `$TAG` to finish green. Because final stable tags fail closed by default:
 - CI builds all 5 unsigned bundles, 2 SBOMs, `SHA256SUMS`, and `dashpay-desktop-1.0.0-macos-unsigned.tar.gz`.
-- The `publish` job attests the unsigned build inputs and holds back publishing (no unsigned GitHub release is
+- `macos-sign` signs, notarizes and staples the macOS app with CI's Developer ID (`macos-signed-v1.0.0`), unless
+  `DW_STABLE_MACOS_LOCAL=1` is set.
+- The `publish` job attests the unsigned build inputs (and `macos-signed-v1.0.0`'s file) and holds back publishing (no unsigned GitHub release is
   created). Record the Actions run ID:
 
 ```sh
@@ -338,7 +377,30 @@ ci/release/fetch-unsigned.sh \
 
 ---
 
-### Step 3 — Sign, notarize, staple, and detach-extract macOS
+### Step 3 — macOS: take CI's signature (default), or sign on the Mac
+
+**By default CI signed the macOS app** ([CI-signed macOS app](#ci-signed-macos-app-stable-tags)). Take its detached
+signature, signed `.dmg` and notarized `.app.tar.gz` from the Release run; no Apple credential is needed:
+
+```sh
+ci/release/fetch-ci-macos.sh \
+  --tag "$TAG" \
+  --tag-sha "$TAG_SHA" \
+  --run-id "$RUN_ID" \
+  --repo "$REPO" \
+  --unsigned-dir "$UNSIGNED" \
+  --sigs-dir "$SIGS" \
+  --out-dir "$OUT"
+```
+
+It checks the run as `fetch-unsigned.sh` does, verifies the artifact `macos-signed-$TAG` with `gh attestation verify`
+against `release.yml` at the tag, accepts only the detached signature, the `.dmg` and the `.app.tar.gz`, and checks
+that the detached signature applied to the attested unsigned app packs to exactly CI's `.app.tar.gz`. Only then does it
+write `$SIGS/osx/DashPay Desktop.app`, `$OUT/dist/dashpay-desktop-${VERSION}-macos-universal.dmg` and
+`$OUT/feed/dashpay-desktop-${VERSION}-macos-universal.app.tar.gz`, and it never writes over an existing one. Expected
+output ends with `fetch-ci-macos: done`.
+
+**With `DW_STABLE_MACOS_LOCAL=1` set for the tag** (the run has no `macos-signed-$TAG`), sign on the Mac.
 
 **Credential / device:** Dash Core `"Developer ID Application: ..."` identity in macOS Keychain + Apple
 notarization Keychain profile `"dash-notary"` (or `--api-key-path` / `--api-key-id` / `--api-issuer`).
