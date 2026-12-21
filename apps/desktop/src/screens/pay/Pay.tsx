@@ -981,11 +981,11 @@ export function Pay({
     ready,
     incomplete: !spec,
   };
-  // A phone's card says what arrives; a window says it here. A request's own amount is said in both.
+  // A phone's cards say the network and what arrives; a window says them here. A request's own amount is said in both.
   const externalAsks = external?.externalAmount && (
     <span data-testid="pay-external-uri-amount">{t("pay.external.uriAmountHint", { amount: external.externalAmount, symbol: external.symbol })}</span>
   );
-  const externalNote = !externalChoice ? undefined : phoneForm ? externalAsks : <>{t("pay.external.subtitle", { symbol: externalChoice.symbol })} {externalAsks}</>;
+  const externalNote = !externalChoice ? undefined : phoneForm ? externalAsks : <>{t("pay.recipient.kind.external", { chain: externalChoice.chainName })} · {t("pay.external.subtitle", { symbol: externalChoice.symbol })} {externalAsks}</>;
   const phoneLine = external ? (phoneForm ? externalLine : null) : amountLine;
   // To a username From comes first whatever it pays: picking a balance never moves the balances.
   const amountUnderFrom = address?.route === "shielded" || !!tip;
@@ -1119,7 +1119,7 @@ export function Pay({
                 <section className="pay-section">
                   <FromStep rows={[externalRow]} source="core" onChange={() => undefined} onFreeCoinJoin={freeCoinJoin.run} />
                 </section>
-                {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} onAsset={setExternalAssetId} /> : external.isEvm && (
+                {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} assetLabel={externalChoice?.label} onAsset={setExternalAssetId} /> : external.isEvm && (
                   <section className="pay-section">
                     <FormField label={t("pay.external.networkAsset")}>
                       {(p) => (
@@ -1129,6 +1129,7 @@ export function Pay({
                           invalid={p["aria-invalid"]}
                           testId="pay-external-evm-select"
                           value={externalAssetId}
+                          placeholder={externalChoice?.label}
                           options={EVM_CHOICES.map((c) => ({ value: c.assetId, label: c.label }))}
                           onChange={setExternalAssetId}
                         />

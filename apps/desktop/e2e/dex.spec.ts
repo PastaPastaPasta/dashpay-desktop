@@ -349,6 +349,18 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 }
 
+test("Pay names the network a token link or a Gnosis link pays on", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill("ethereum:0xaf88d065e77c8cc2239327c5edb3a432268e5831@42161/transfer?address=0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
+  await expect(page.getByTestId("pay-recipient-note")).toContainText("Arbitrum address");
+  await expect(page.getByTestId("pay-recipient-note")).toContainText("delivers USDC to this address");
+  await page.getByTestId("pay-recipient-clear").click();
+  await page.getByTestId("pay-address").fill("ethereum:0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA@100");
+  await expect(page.getByTestId("pay-recipient-note")).toContainText("Gnosis address");
+  await expect(page.getByTestId("pay-external-evm-select")).toContainText("xDAI (Gnosis)");
+});
+
 test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
   await page.getByTestId("sidebar-pay").click();

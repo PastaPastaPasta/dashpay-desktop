@@ -623,10 +623,12 @@ export function ExternalPhoneAmount({ shown, amount, discreet, line, inputRef }:
 
 /** Under From on a phone, in its card: the network and coin of an EVM address, and what arrives,
  * which a press types in instead. */
-export function ExternalPayRows({ amount, choices, assetId, onAsset }: {
+export function ExternalPayRows({ amount, choices, assetId, assetLabel, onAsset }: {
   amount: ExternalPayAmount;
   choices: readonly ExternalCryptoOption[];
   assetId: string;
+  /** The coin's name, one a link chose outside `choices` included. */
+  assetLabel: string | undefined;
   onAsset: (assetId: string) => void;
 }) {
   const t = useT();
@@ -646,7 +648,7 @@ export function ExternalPayRows({ amount, choices, assetId, onAsset }: {
           <span className="fold-row-text ph-item-title">
             <span className="fold-row-title">{t("pay.external.networkAsset")}</span>
           </span>
-          <span className="fold-row-value ph-item-value">{choices.find((c) => c.assetId === assetId)?.label}</span>
+          <span className="fold-row-value ph-item-value">{assetLabel}</span>
           <Chevron className="fold-row-chevron ph-item-chevron" />
         </button>
       )}
