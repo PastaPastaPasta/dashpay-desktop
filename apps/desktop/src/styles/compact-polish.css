@@ -494,6 +494,10 @@
 
 /* ------------------------------------------------------------------ username marketplace */
 
+[data-layout="compact"] .page-marketplace .top-intro-actions {
+  flex: 1 1 100%;
+}
+
 /* Names are one grouped list in the contacts' row pattern: the avatar, the name (and Yours), the
    price at the row's end, a separator inset past the avatar. */
 [data-layout="compact"] .marketplace-grid {
