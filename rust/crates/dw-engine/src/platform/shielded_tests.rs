@@ -1969,16 +1969,8 @@ impl ShieldedLib for FakeShielded {
     async fn core_coins(
         &self,
         _: &crate::coins::CoinFence,
-        include_mixed: bool,
     ) -> Result<super::core_max::CoreCoins, PlatformError> {
-        let mut read = self.core.lock().unwrap().clone();
-        if !include_mixed {
-            let (mixed, core): (Vec<_>, Vec<_>) =
-                read.coins.into_iter().partition(|c| c.fully_mixed);
-            read.left_duffs += mixed.iter().map(|c| c.value).sum::<u64>();
-            read.coins = core;
-        }
-        Ok(read)
+        Ok(self.core.lock().unwrap().clone())
     }
 
     async fn fund_core_max(

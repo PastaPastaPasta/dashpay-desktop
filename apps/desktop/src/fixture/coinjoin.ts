@@ -176,7 +176,7 @@ const RANGES: [keyof CoinJoinSettings, string, number, (s: CoinJoinSettings) => 
 // CoinJoin-account coins are its coins with mixing rounds; a chunk takes at most 500 of them above
 // 1000 duffs, largest first, and pays 1 duff a byte (MIN_FEE_PER_KB).
 const SWEEP_MIN_COIN = 1_000;
-const SWEEP_MAX_INPUTS = 500;
+export const SWEEP_MAX_INPUTS = 500;
 const sweepSize = (inputs: number) => 8 + (inputs < 253 ? 1 : 3) + inputs * 148 + 1 + 34;
 
 /** A plan's chunks' coins, in order, as one key. */

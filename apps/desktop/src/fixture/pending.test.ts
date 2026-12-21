@@ -691,6 +691,17 @@ describe("fixture Add from Dash wallet", () => {
     await expect(backend.platformFund(W, { kind: "allWithMixed" }, grant.id)).rejects.toMatchObject({ code: "credits.coins_changed" });
   });
 
+  it("counts the output a mixed move to the Dash wallet returns against Max's input cap", async () => {
+    const w = fixture.world.wallets[0];
+    const isCore = (u: (typeof w.coins)[number]) => u.coinjoinRounds === null && !u.coinjoinDenominated;
+    const c = w.coins.find((x) => isCore(x) && x.spendable && x.confirmations > 0)!;
+    const core = w.coins.filter((u) => isCore(u) && (u.confirmations > 0 || u.instantLocked)).length;
+    const more = Array.from({ length: 50 - core }, (_, i) => ({ ...c, outpoint: { txid: "f".repeat(64), vout: i }, amount: 1_000_000 }));
+    w.coins = [...w.coins, ...more, { ...c, outpoint: { txid: "e".repeat(64), vout: 9 }, amount: 40_000_000, coinjoinDenominated: true, coinjoinRounds: 4 }];
+    expect((await backend.platformFundQuote(W, { kind: "all" })).max!.inputs).toBe(50);
+    await expect(backend.platformFundQuote(W, { kind: "allWithMixed" })).rejects.toMatchObject({ code: "credits.too_many_inputs", data: { kind: "number", value: 51 } });
+  });
+
   it("refuses an amount below the minimum, more than the Core balance, and a new add while one is waiting", async () => {
     await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 56_000 })).rejects.toMatchObject({ code: "credits.below_minimum", data: { kind: "limit", duffs: 56_001 } });
     await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 9_000_000_000_000 })).rejects.toMatchObject({ code: "credits.funding_insufficient", data: { kind: "duffs" } });
@@ -811,6 +822,33 @@ describe("fixture Platform address funds on mainnet", () => {
     await expect(backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "1000000000" }, null)).rejects.toMatchObject(off);
     // The exact retry passes the flag; this fixture's payee is a testnet address, so the recipient check answers next.
     await expect(backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "1000000000" }, "ps-held")).rejects.toMatchObject({ code: "credits.recipient_invalid" });
+  });
+});
+
+describe("fixture Shield Max with mixed coins included", () => {
+  function coinjoinWallet() {
+    clearMocks();
+    const w = installFixture({ scenario: "coinjoin-move" }).world.wallets[0];
+    return { w, b: new IpcBackend("fixture"), id: w.summary.walletId };
+  }
+
+  it("takes what the drain to Shielded takes, its own shield, so two pool fees", async () => {
+    const { b, id } = coinjoinWallet();
+    const core = await b.shieldQuote(id, { kind: "all" });
+    const both = await b.shieldQuote(id, { kind: "allWithMixed" });
+    expect(core.max!.mixedDuffs).toBe(0);
+    expect(both.max!.mixedDuffs).toBeGreaterThan(0);
+    expect(both.totalDuffs).toBe(core.totalDuffs + both.max!.mixedDuffs);
+    expect(BigInt(both.poolFeeCredits)).toBe(2n * BigInt(core.poolFeeCredits));
+  });
+
+  it("is refused as the drain is: a held or an unconfirmed CoinJoin coin; with the switch off, not at all", async () => {
+    for (const [change, code] of [[{ reserved: true }, "shielded.coins_locked"], [{ confirmations: 0 }, "shielded.coins_unconfirmed"]] as const) {
+      const { w, b, id } = coinjoinWallet();
+      Object.assign(w.coins.find((u) => u.coinjoinRounds !== null)!, change);
+      await expect(b.shieldQuote(id, { kind: "allWithMixed" })).rejects.toMatchObject({ code });
+      await expect(b.shieldQuote(id, { kind: "all" })).resolves.toBeTruthy();
+    }
   });
 });
 

@@ -870,6 +870,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           {/* Said with the switch off too, so turning it on moves nothing on the sheet. */}
           <p className="field-hint" data-testid="transfer-include-mixed-note">
             {tr("transfer.includeMixedNote")}
+            {/* A mixed Max's Continue moves only the mixed coins: said here, before the move takes over the sheet. */}
+            {coreMax && mixedMovable > 0 && <> {tr("transfer.maxMixed", { amount: shown.phone ? phoneAmount(mixedMovable) : fmt(mixedMovable) })}</>}
           </p>
         </>
       )}
