@@ -3517,6 +3517,7 @@ select.verbatim,
 .sheet .connect-binding .check-row > span,
 .connect-group-name,
 [data-testid="marketplace-transfer-not-found"],
+[data-testid="marketplace-sell-sheet"] .verbatim,
 .saved-link-title,
 .sheet :is([data-testid="platform-cancel-body"], [data-testid="platform-cancel-outcome"] .sheet-text),
 :is([data-testid="mn-untrack-sheet"], [data-testid="mn-add-key-sheet"], [data-testid="mn-withdraw"]) .mg-sheet-body > p.mg-flush:first-child,
@@ -4766,7 +4767,7 @@ select.verbatim,
 }
 
 @media (hover: hover) {
-  .pay-from-row:hover:not(:has(input:checked)) {
+  .pay-from-row:hover:not(:has(input:checked)):not([data-disabled]) {
     background: var(--dw-role-field-fill);
   }
 }
@@ -4820,6 +4821,10 @@ select.verbatim,
 }
 
 .pay-from-row[data-blocked] .pay-from-name {
+  color: var(--dw-role-text-secondary);
+}
+
+.pay-with-source[data-disabled] .pay-from-name {
   color: var(--dw-role-text-secondary);
 }
 
@@ -10295,6 +10300,19 @@ details[open]:not(.row-menu) > summary::before,
 
 /* "Make your username private": a source's note, balance and reason, one line each. */
 .pay-with-source .topup-choice-buys > span {
+  display: block;
+}
+
+/* The registration source picker uses the same balance cards as the payment source picker on
+   regular windows. The phone keeps its compact radio cards and folds them into a sheet. */
+.pay-with-source .pay-from-source-details {
+  grid-column: 2;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.pay-with-source .pay-from-source-details > span {
   display: block;
 }
 

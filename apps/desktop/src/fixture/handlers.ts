@@ -918,7 +918,10 @@ export const HANDLERS: Handlers = {
     writeLease,
     isIdentityId,
     ownIdentity: (w, walletId, identity) => dashpay(w, walletId).identities.find((i) => i.identity === identity) ?? null,
-    domainOwner: (w, walletId, label) => dashpay(w, walletId).directory.find((u) => u.username === label)?.identity ?? null,
+    domainOwner: (w, walletId, label) => {
+      const dp = dashpay(w, walletId);
+      return dp.identities.find((i) => i.names.some((n) => n.toLowerCase() === label))?.identity ?? dp.directory.find((u) => u.username === label)?.identity ?? null;
+    },
   }),
   ...tokenHandlers({ fail, wallet, identityOf: (w, walletId, identity) => dashpay(w, walletId, identity) }),
   ...dexHandlers(send),

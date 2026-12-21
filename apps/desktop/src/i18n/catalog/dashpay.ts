@@ -191,6 +191,7 @@ export const dashpay = {
     confirm: "Confirm identity creation",
     message: "This creates a new identity without registering a username. Transferring a username later won’t move your old profile, contacts or balance.",
     cost: "Total payment",
+    sourceEstimate: "Estimated fee. You confirm the final amount on the next screen.",
     starts: "Your identity starts with about {amount}.",
     short: "You need at least {amount} to create this identity.",
     insufficient: "There isn’t enough available to create this identity.",
@@ -431,6 +432,7 @@ export const dashpay = {
         "The network votes on this username for {duration}. If it isn't approved, the voting fee isn't returned.",
       quoting: "Working out the fee…",
       quoteFailed: "Could not work out the fee.",
+      sourceEstimate: "Estimated fee. The final amount is confirmed after you choose a username.",
       shortfall: "You need at least {amount} to create this username.",
       /** `credits` is a number of credits. */
       fromCredits: "Paid from your DashPay balance: up to {amount}",

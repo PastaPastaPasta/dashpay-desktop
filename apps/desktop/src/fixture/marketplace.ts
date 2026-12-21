@@ -184,7 +184,7 @@ export function marketplaceHandlers(d: Deps): Handlers {
     },
     marketplace_set_price: ({ walletId, identity, name, price, grant }, ctx) => {
       identityArg(identity);
-      const n = find(ctx.world, name);
+      const n = ownName(ctx.world, walletId, identity, name);
       owned(n, identity);
       if (BigInt(price) <= 0n) throw d.fail("invalid_argument", "price must be above zero");
       charge(ctx, walletId, identity, grant, DOCUMENT_10K_CREDITS)();
