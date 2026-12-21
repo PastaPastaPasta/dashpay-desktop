@@ -724,8 +724,11 @@
   background: var(--dw-role-neutral-tint);
 }
 
-[data-layout="compact"] .amount-switch-line > .amount-toggle::before {
+[data-layout="compact"] {
   --money-glyph-swap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4v16m0-16L3.5 7.5M7 4l3.5 3.5M17 20V4m0 16-3.5-3.5M17 20l3.5-3.5'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] .amount-switch-line > .amount-toggle::before {
   content: "";
   position: absolute;
   inset-inline-end: 0;
@@ -2555,9 +2558,49 @@
 
 /* Only when Options follows to close the card: alone (a Shielded or Platform route has no Options),
    From keeps its four corners (B-09). */
-[data-layout="compact"] .page-pay .pay-section:has(> .pay-from > .pay-from-said:empty):has(+ .pay-options) [data-testid="pay-from-fold"] {
+[data-layout="compact"] .page-pay .pay-section:has(> .pay-from > .pay-from-said:empty):has(+ .pay-options) :is([data-testid="pay-from-fold"], [data-testid="pay-from-only"]) {
   border-end-start-radius: 0;
   border-end-end-radius: 0;
+}
+
+/* A payment a swap delivers: its rows close the same card. */
+[data-layout="compact"] .pay-external-rows > .fold-row:not(:last-child) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+[data-layout="compact"] .pay-external-rows > .fold-row + .fold-row {
+  position: relative;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+[data-layout="compact"] .pay-external-rows > .fold-row + .fold-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* What arrives is a switch as the amount's own second line is: the figure, a ⇅ after it. */
+[data-layout="compact"] .pay-external-receive > .fold-row-value {
+  color: var(--dw-role-text-secondary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .pay-external-receive::after {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: var(--dw-role-text-link);
+  -webkit-mask: var(--money-glyph-swap) center / contain no-repeat;
+  mask: var(--money-glyph-swap) center / contain no-repeat;
+}
+
+[data-layout="compact"] .pay-external-receive:disabled::after {
+  background: var(--dw-role-text-tertiary);
 }
 
 /* ------------------------------------------------------------------ transaction details */

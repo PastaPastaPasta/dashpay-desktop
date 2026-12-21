@@ -264,8 +264,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
-    await expect(page.getByTestId("pay-external-banner")).toBeVisible();
-    await expect(page.getByTestId("pay-external-banner")).toContainText("Bitcoin (BTC)");
+    await expect(page.getByTestId("pay-recipient-note")).toContainText("delivers BTC to this address");
+    await expect(page.getByTestId("pay-from")).toContainText("Dash wallet");
+    await expect(page.getByTestId("pay-from-shielded")).toHaveCount(0);
 
     await page.getByTestId("pay-amount").fill("0.5");
     await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
@@ -282,7 +283,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
-    await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+    await expect(page.getByTestId("pay-recipient-note")).toBeVisible();
     await page.getByTestId("pay-external-evm-select").click();
     await page.getByTestId("pay-external-evm-select-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831").click();
 
@@ -352,7 +353,7 @@ test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }
   await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-recipient").locator("input").fill("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.001");
-  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+  await expect(page.getByTestId("pay-recipient-note")).toBeVisible();
   await expect(page.getByTestId("pay-unit-asset")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.001");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();

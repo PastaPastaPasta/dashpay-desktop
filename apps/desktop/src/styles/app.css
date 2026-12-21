@@ -9159,27 +9159,6 @@ details[open]:not(.row-menu) > summary::before,
   padding: 0 var(--dw-layout-card-padding) var(--dw-space-m);
 }
 
-.pay-external-banner {
-  display: grid;
-  gap: var(--dw-space-s);
-  margin-top: var(--dw-space-m);
-  padding: var(--dw-space-m) var(--dw-space-l);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-accent-tint);
-  border: 1px solid var(--dw-role-accent-tint-strong);
-}
-
-.pay-external-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--dw-space-s);
-}
-
-.pay-external-banner p {
-  margin: 0;
-}
-
 .pay-external-amount-head {
   display: flex;
   align-items: center;

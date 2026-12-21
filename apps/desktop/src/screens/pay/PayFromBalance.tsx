@@ -61,6 +61,17 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>
+      {compact && rows.length === 1 && chosen ? (
+        // One balance can pay (a swap): the row says it, with no choice to open.
+        <div className="fold-row ph-item ph-row" data-testid="pay-from-only">
+          <span className="fold-row-text ph-item-title">
+            <span className="fold-row-title">{t("pay.contact.from.title")}</span>
+          </span>
+          <span className="fold-row-value ph-item-value">
+            <FromValue row={chosen} id={`${id}-${chosen.source}-detail`} />
+          </span>
+        </div>
+      ) : (
       <FoldOnPhone title={t("pay.contact.from.title")} value={chosen && <FromValue row={chosen} id={`${id}-${chosen.source}-detail`} />} testId="pay-from-fold" disabled={disabled}>
         {(close) => (
       <>
@@ -108,6 +119,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
       </>
         )}
       </FoldOnPhone>
+      )}
       {/* Beside the Dash wallet's figure that says what is in CoinJoin, the action that frees it. */}
       {compact && chosen?.source === "core" && chosen.freeable && onFreeCoinJoin && <CoinJoinFree text={chosen.freeable} onFree={onFreeCoinJoin} testId="pay-from-coinjoin-free" />}
       <div className="pay-from-said" data-testid="pay-from-said">
