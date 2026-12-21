@@ -730,7 +730,7 @@ function SourceChoice({ id, row, note, selected, wiz, onPick, regular = false }:
       <span className={regular ? "pay-from-source-details" : "topup-choice-buys"} id={`${id}-${row.source}-note`}>
         {note !== null && <span data-testid={`pay-with-${row.source}-note`}>{note}</span>}
         {row.balance !== null && (
-          <span className={`${regular ? "pay-from-balance" : "pay-with-balance"}`} data-testid={`pay-with-${row.source}-balance`}>
+          <span className={regular ? "pay-from-balance" : "pay-with-balance"} data-testid={`pay-with-${row.source}-balance`}>
             <bdi dir="ltr">{row.balance}</bdi>
           </span>
         )}
@@ -798,7 +798,7 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
     step.kind === "sources"
       ? { ...step, rows: step.rows.map(brief), platform: step.platform && brief(step.platform) }
       : { ...step, platform: step.platform && brief(step.platform) };
-  return { step: briefStep, rows: payWithRows(pay).map(brief), coreState, core };
+  return { step: briefStep, rows: payWithRows(pay).map(brief), coreState, core, platform, readiness };
 }
 
 /** A phone does not ask where a new username is paid from (owner: no user action needed for it):
@@ -826,7 +826,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const b = useBackend();
   const compact = useCompact();
   const [advanced, setAdvanced] = useState(false);
-  const { step, rows, coreState, core } = usePaySources(walletId, inputs, network, wiz.identityOnly);
+  const { step, rows, coreState, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly);
   const waitingForSync = isWaitingForSync(inputs.status);
   const skips = compact && !wiz.sourceDeferred && !waitingForSync;
   const leaving = skips && autoPicked.has(wiz.mode);
@@ -856,6 +856,13 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const preselect = step.kind === "sources" ? step.preselect : null;
   const offered = step.kind === "sources" ? [...step.rows, ...(advanced && step.platform ? [step.platform] : [])] : advanced && step.platform ? [step.platform] : [];
   const chosen = offered.find((r) => r.source === (wiz.source ?? preselect));
+  const platformQuote = platform && "quote" in platform ? platform.quote.platform : null;
+  const sourceTotal =
+    chosen?.source === "shielded" && readiness?.denomination !== null && readiness?.denomination !== undefined
+      ? creditsToDuffs(readiness.denomination)
+      : chosen?.source === "platform" && platformQuote !== null
+        ? creditsToDuffsUp(platformQuote.debitCredits)
+        : core?.totalDuffs ?? null;
   const shieldFirst = () => {
     if (waitingForSync) return;
     wiz.close();
@@ -890,20 +897,20 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
           </div>
         )}
         {offered.length > 0 && (
-          <fieldset className={`${compact ? "topup-choices pay-with-sources" : "pay-from"} pay-with-sources`} aria-labelledby={`${id}-title`}>
+          <fieldset className={`${compact ? "topup-choices" : "pay-from"} pay-with-sources`} aria-labelledby={`${id}-title`}>
             {offered.map((r) => (
               <SourceChoice key={r.source} id={id} row={r} note={wiz.identityOnly ? null : SOURCE_NOTE[r.source]?.() ?? null} selected={chosen === r} wiz={wiz} regular={!compact} />
             ))}
           </fieldset>
         )}
-        {step.kind !== "loading" && core !== null && (
-          <div className="registration-cost" data-testid="registration-source-cost">
-            <p className="registration-fee">
-              <span>{wiz.identityOnly ? t("dashpay.identityOnly.cost") : REG_COPY.confirm.offer.total}</span>
-              <span className="registration-fee-amount" data-testid="registration-source-total">{inputs.amount(core.totalDuffs)}</span>
-            </p>
-            <p className="registration-line">{wiz.identityOnly ? t("dashpay.identityOnly.message") : REG_COPY.confirm.sourceEstimate}</p>
-          </div>
+        {step.kind !== "loading" && sourceTotal !== null && (
+            <div className="registration-cost" data-testid="registration-source-cost">
+              <p className="registration-fee">
+                <span>{wiz.identityOnly ? t("dashpay.identityOnly.cost") : REG_COPY.confirm.offer.total}</span>
+                <span className="registration-fee-amount" data-testid="registration-source-total">{inputs.amount(sourceTotal)}</span>
+              </p>
+              <p className="registration-line">{wiz.identityOnly ? t("dashpay.identityOnly.sourceEstimate") : REG_COPY.confirm.sourceEstimate}</p>
+            </div>
         )}
         {step.platform !== null && !advanced && (
           <DashButton variant="tintedBlue" size="small" data-testid="privacy-advanced" onClick={() => setAdvanced(true)}>

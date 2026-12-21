@@ -4730,7 +4730,7 @@ select.verbatim,
 }
 
 @media (hover: hover) {
-  .pay-from-row:hover:not(:has(input:checked)) {
+  .pay-from-row:hover:not(:has(input:checked)):not([data-disabled]) {
     background: var(--dw-role-field-fill);
   }
 }

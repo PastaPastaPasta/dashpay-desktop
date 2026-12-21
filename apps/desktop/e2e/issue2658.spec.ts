@@ -36,3 +36,16 @@ for (const theme of ["light", "dark"] as const) {
     if (process.env.DW_ISSUE_SCREENSHOTS) await source.screenshot({ path: `${process.env.DW_ISSUE_SCREENSHOTS}/after-${theme}-identity.png`, animations: "disabled" });
   });
 }
+
+test("shielded funding shows its denomination when it is preselected", async ({ page }) => {
+  await page.goto(fixtureUrl("coinjoin-enabled", "light", "&network=testnet"));
+  await page.getByTestId("toolbar").waitFor();
+  await fontsReady(page);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+  await page.getByTestId("join-create").click();
+
+  const source = page.getByTestId("registration-pay-with");
+  await expect(source).toHaveAttribute("data-kind", "sources");
+  await expect(source.getByTestId("pay-with-shielded").getByRole("radio")).toBeChecked();
+  await expect(page.getByTestId("registration-source-total")).toHaveText("0.03 tDASH");
+});
