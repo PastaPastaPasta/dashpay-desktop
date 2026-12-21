@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { authorize } from "../helpers";
-import { leaveAndReturn, openPhone, settle, tab } from "./phone";
+import { openPhone, settle, tab } from "./phone";
 
 // A payment's sheet whose steps swap in place on a phone (Sheet's `stepKey`, components/sheetMorph.ts
 // `stepTravels`): pay a contact from a balance, send from Platform, send from Shielded, and the Shielded route.
@@ -409,11 +409,29 @@ for (const how of ["away", "resize"] as const)
     await expect.poll(() => page.evaluate((c) => window.__dwFixture!.calls.includes(c as never), CALL.platform), { timeout: 15_000 }).toBe(true);
     await page.waitForTimeout(500);
     await holdTravel(page, "platform");
+    // Leaving the app is timed in the page, in the outcome's first moment, while its guard certainly holds.
+    if (how === "away")
+      await page.evaluate((sheetId) => {
+        const W = window as unknown as { __away: { before: boolean; after: boolean; morph: boolean } | null };
+        W.__away = null;
+        new MutationObserver((_, seen) => {
+          const panel = document.querySelector<HTMLElement>(`[data-testid="${sheetId}"][data-morph]`);
+          if (!panel) return;
+          seen.disconnect();
+          const before = panel.hasAttribute("data-unarmed");
+          window.__dwFixture!.shellEvent({ kind: "presence", state: "away" });
+          window.__dwFixture!.shellEvent({ kind: "presence", state: "front" });
+          // The shell's word reaches the sheets within a frame; the guard's own 200 ms are far off.
+          requestAnimationFrame(() => requestAnimationFrame(() => (W.__away = { before, after: panel.hasAttribute("data-unarmed"), morph: panel.hasAttribute("data-morph") })));
+        }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-morph"] });
+      }, SHEET.platform);
     await release(0);
-    await expect(page.locator(`[data-testid="${SHEET.platform}"][data-morph]`)).toHaveCount(1, { timeout: 15_000 });
-    await expect(page.getByTestId("platform-send-outcome-title")).toBeVisible();
-    if (how === "away") await leaveAndReturn(page);
-    else {
+    await expect(page.getByTestId("platform-send-outcome-title")).toBeVisible({ timeout: 15_000 });
+    if (how === "away") {
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __away: unknown }).__away)).not.toBeNull();
+      expect(await page.evaluate(() => (window as unknown as { __away: unknown }).__away), "guarded and travelling before, neither after").toEqual({ before: true, after: false, morph: false });
+    } else {
+      await expect(page.locator(`[data-testid="${SHEET.platform}"][data-morph]`)).toHaveCount(1, { timeout: 15_000 });
       const v = page.viewportSize()!;
       await page.setViewportSize({ width: v.width, height: v.height - 120 });
     }
@@ -422,8 +440,6 @@ for (const how of ["away", "resize"] as const)
     expect(at.morph, "travelling").toBe(false);
     expect(at.animations, "animations left").toBe(0);
     expect(at.style ?? "").toBe("");
-    // Leaving the app takes the guard with the travel; a resize leaves the guard its 200 ms.
-    if (how === "away") expect(at.unarmed).toBe(false);
     await expect(page.getByTestId(SHEET.platform)).not.toHaveAttribute("data-unarmed");
     await page.getByTestId("platform-send-done").tap();
     await expect(page.getByTestId(SHEET.platform)).toHaveCount(0);
@@ -574,14 +590,12 @@ test("balance: the dimming does not close the sheet while it sends, and closes i
   await outcome(page, "balance", "notSent");
   const release = await holdCall(page, "balance");
   await authorize(page, page.getByTestId(GO.balance));
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("contact_pay" as never)), { timeout: 15_000 }).toBe(true);
-  await page.waitForTimeout(500);
+  await expect(page.locator(`[data-testid="${SHEET.balance}"]:not([data-unarmed], [data-morph]) [data-testid="pay-balance-body"][data-step="running"]`)).toHaveCount(1, { timeout: 15_000 });
   await pressDimming(page, "balance", info.project.name);
   await page.waitForTimeout(300);
   await expect(page.getByTestId(SHEET.balance), "held open while it sends").toBeVisible();
   await release(0);
-  await expect(page.getByTestId("pay-balance-outcome-title")).toBeVisible({ timeout: 15_000 });
-  await page.waitForTimeout(500);
+  await expect(page.locator(`[data-testid="${SHEET.balance}"]:not([data-unarmed], [data-morph]) [data-testid="pay-balance-outcome-title"]`)).toHaveCount(1, { timeout: 15_000 });
   await pressDimming(page, "balance", info.project.name);
   await expect(page.getByTestId(SHEET.balance)).toHaveCount(0);
 });
@@ -591,8 +605,7 @@ test("platform: the dimming takes a sending sheet away once the guard is over, a
   await outcome(page, "platform", "done");
   const release = await holdCall(page, "platform");
   await authorize(page, page.getByTestId(GO.platform));
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("platform_send" as never)), { timeout: 15_000 }).toBe(true);
-  await page.waitForTimeout(500);
+  await expect(page.locator(`[data-testid="${SHEET.platform}"]:not([data-unarmed], [data-morph]) [data-testid="platform-send-body"][data-step="running"]`)).toHaveCount(1, { timeout: 15_000 });
   await pressDimming(page, "platform", info.project.name);
   await expect(page.getByTestId(SHEET.platform)).toHaveCount(0);
   await release(0);
