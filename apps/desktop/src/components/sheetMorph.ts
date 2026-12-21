@@ -3,10 +3,16 @@
 // shows fades in. The sheet it replaces is gone in the same frame, as it always was: no copy of it is kept.
 // Only a sheet that opens as the other closes takes its place; any other sheet that opens, a lock or leaving
 // the app drops the place, and ends a sheet's travel at its own height (`giveWay`).
+// A sheet whose step changes in place (`Sheet`'s `stepKey`: a payment's confirm, its progress, its outcome) travels
+// the same way from the height its last step was painted at (`stepTravels`), its body fading in; nothing of the step
+// that left is kept either.
 
 /** How long a closed sheet's place waits for the sheet that opens in it (they swap in one commit). */
 export const PLACE_MS = 100;
 export const MORPH_MS = 200;
+/** How long a step that swapped in place keeps the height before it before travelling (`stepTravels`): a step that
+ * lasts less (a payment's Sending that answers at once) is travelled through, not to. */
+export const STEP_HOLD_MS = 100;
 
 let left: { testId: string; top: number; timer: ReturnType<typeof setTimeout> } | null = null;
 const running = new Set<() => void>();
@@ -51,7 +57,7 @@ const HELD_MS = 1_000;
  * ended (`travelled`) and 200 ms have passed since its first painted frame, however the travel ended. A pointer
  * that went down while it held presses nothing when it lifts, even after (its click is dropped), until a second
  * past the guard. `end`: the sheet goes. */
-function guardPresses(panel: HTMLElement): { travelled: () => void; end: () => void } {
+function guardPresses(panel: HTMLElement): { travelled: () => void; again: () => void; end: () => void } {
   const doc = panel.ownerDocument;
   let travelled = false;
   let timeUp = false;
@@ -94,6 +100,14 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; end: () => v
     for (const [id, lifted] of pressed) if (lifted) pressed.delete(id);
     settle();
   };
+  const listen = () => {
+    panel.addEventListener("keydown", noKey, true);
+    panel.addEventListener("keyup", noKey, true);
+    panel.addEventListener("pointerdown", down, true);
+    panel.addEventListener("click", click, true);
+    doc.addEventListener("pointerup", up, true);
+    doc.addEventListener("pointercancel", up, true);
+  };
   const stop = () => {
     panel.removeEventListener("keydown", noKey, true);
     panel.removeEventListener("keyup", noKey, true);
@@ -114,28 +128,44 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; end: () => v
     settle();
   };
   panel.dataset.unarmed = "";
-  panel.addEventListener("keydown", noKey, true);
-  panel.addEventListener("keyup", noKey, true);
-  panel.addEventListener("pointerdown", down, true);
-  panel.addEventListener("click", click, true);
-  doc.addEventListener("pointerup", up, true);
-  doc.addEventListener("pointercancel", up, true);
+  listen();
   // From its first painted frame: a frame callback runs before its frame is drawn, so the next one's runs after.
-  let frame = requestAnimationFrame(() => {
-    frame = requestAnimationFrame(() =>
-      later(() => {
-        timeUp = true;
-        arm();
-      }, MORPH_MS),
-    );
-  });
+  let frame = 0;
+  let clock: ReturnType<typeof setTimeout> | undefined;
+  const count = () => {
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        clock = setTimeout(() => {
+          timeUp = true;
+          arm();
+        }, MORPH_MS);
+      });
+    });
+  };
+  count();
   return {
     travelled: () => {
       travelled = true;
       arm();
     },
+    // A new step: it holds again, its 200 ms counted from that step's first painted frame; a pointer still down from
+    // before keeps its click dropped.
+    again: () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(clock);
+      travelled = false;
+      timeUp = false;
+      if (armed) {
+        armed = false;
+        panel.dataset.unarmed = "";
+        stop();
+        listen();
+      }
+      count();
+    },
     end: () => {
       cancelAnimationFrame(frame);
+      clearTimeout(clock);
       for (const t of timers) clearTimeout(t);
       timers.clear();
       pressed.clear();
@@ -159,17 +189,33 @@ export function morphInto(panel: HTMLElement, top: number): (() => void) | undef
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const box = panel.getBoundingClientRect();
   const from = Math.max(0, Math.min(box.bottom - top, scrim.clientHeight));
-  const to = box.height;
-  const easing = getComputedStyle(panel).getPropertyValue("--compact-ease").trim() || "ease-out";
+  const guard = guardPresses(panel);
+  const travelEnds = travel(panel, scrim, from, box.height, [...panel.querySelectorAll<HTMLElement>(":scope > .sheet-header .sheet-title, :scope > .sheet-body")], guard.travelled);
+  const end = () => {
+    running.delete(end);
+    travelEnds();
+    guard.end();
+  };
+  running.add(end);
+  return end;
+}
+
+/** `panel` in `scrim` travels from `from` px tall to `to`, its own height, in 200 ms with the sheet's easing, as
+ * `shown` fades in (morphInto). A change of the screen's height under it (the keyboard, a turn) ends the travel
+ * there; so does its animation's end, however it ends, and a moment past its length from its first painted frame.
+ * Then `travelled`. Returns what ends it at once. */
+function travel(panel: HTMLElement, scrim: HTMLElement, from: number, to: number, shown: readonly HTMLElement[], travelled: () => void, hold?: { ms: number; easing: string }): (() => void) & { left: () => number } {
+  const easing = hold?.easing ?? (getComputedStyle(panel).getPropertyValue("--compact-ease").trim() || "ease-out");
   const timing: KeyframeAnimationOptions = { duration: MORPH_MS, easing };
   // A sheet at the screen's height scrolls: what is below its fold stays there as it travels.
   const body = panel.querySelector<HTMLElement>(":scope > .sheet-body");
   const below = body ? belowFold(body) : 0;
   if (body && below > 0.5) body.style.setProperty("--morph-below", `${below}px`);
   panel.dataset.morph = from > to ? "shrink" : "grow";
-  const guard = guardPresses(panel);
-  const shown = [...panel.querySelectorAll<HTMLElement>(":scope > .sheet-header .sheet-title, :scope > .sheet-body")];
-  const parts = [panel.animate([{ height: `${from}px` }, { height: `${to}px` }], timing), ...shown.map((el) => el.animate([{ opacity: 0 }, { opacity: 1 }], timing))];
+  const parts = [
+    panel.animate([{ height: `${from}px` }, { height: `${to}px` }], hold ? { ...timing, delay: hold.ms, fill: "backwards" } : timing),
+    ...shown.map((el) => el.animate([{ opacity: 0 }, { opacity: 1 }], hold ? { duration: MORPH_MS, easing: "ease-out" } : timing)),
+  ];
   // The screen's height at the swap: a change from it, even in the first frame, ends the travel.
   const height = scrim.clientHeight;
   const sized = new ResizeObserver(() => {
@@ -191,22 +237,64 @@ export function morphInto(panel: HTMLElement, top: number): (() => void) | undef
     delete panel.dataset.morph;
     body?.style.removeProperty("--morph-below");
     for (const part of parts) part.cancel();
-    guard.travelled();
-  };
-  const end = () => {
-    running.delete(end);
-    travelEnds();
-    guard.end();
+    travelled();
   };
   parts[0].addEventListener("finish", travelEnds);
   parts[0].addEventListener("cancel", travelEnds);
   // Counted, as the guard is, from its first painted frame: a slow first frame is no stalled travel.
   let painted = requestAnimationFrame(() => {
-    painted = requestAnimationFrame(() => (late = setTimeout(overdue, MORPH_MS + 100)));
+    painted = requestAnimationFrame(() => (late = setTimeout(overdue, (hold?.ms ?? 0) + MORPH_MS + 100)));
   });
-  running.add(end);
   sized.observe(scrim);
-  return end;
+  return Object.assign(travelEnds, { left: () => Math.max(0, (hold?.ms ?? 0) - Number(parts[0].currentTime ?? 0)) });
+}
+
+/** A phone's sheet whose step changes in place (`Sheet`'s `stepKey`). At each change (`step`, given the height the
+ * sheet was last painted at) it keeps that height for a moment (STEP_HOLD_MS), then travels to its new one, its
+ * actions still at its foot, as the new step fades in. A change while it holds or travels goes on from where the
+ * sheet is to the newest step's height, never past it: a step that lasts less than the hold is travelled through. The
+ * credential step in it (a passphrase field) never fades and is never copied. Its controls take no press for 200 ms
+ * from each step's first painted frame (`guardPresses`, held again by a step that follows), under reduced motion too,
+ * which does not travel; its actions never move, so the guard does not wait for the travel. A lock, leaving the app,
+ * another sheet or the screen's height changing ends the travel at the sheet's real height; `end`, the sheet going,
+ * ends it all. */
+export function stepTravels(panel: HTMLElement): { step: (painted: number) => void; end: () => void } {
+  let guard: ReturnType<typeof guardPresses> | null = null;
+  let travelEnds: ReturnType<typeof travel> | null = null;
+  const end = () => {
+    running.delete(end);
+    travelEnds?.();
+    travelEnds = null;
+    guard?.end();
+    guard = null;
+  };
+  return {
+    step: (painted) => {
+      const scrim = panel.parentElement;
+      if (!scrim || !panel.isConnected) return;
+      // Still holding or travelling: from the height it is at now, read before that travel lets go of it, and what
+      // is left of its hold.
+      const from = Math.max(0, Math.min(travelEnds ? panel.getBoundingClientRect().height : painted, scrim.clientHeight));
+      const left = travelEnds ? travelEnds.left() : STEP_HOLD_MS;
+      travelEnds?.();
+      travelEnds = null;
+      if (guard) guard.again();
+      else guard = guardPresses(panel);
+      guard.travelled();
+      running.add(end);
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const to = panel.getBoundingClientRect().height;
+      if (Math.abs(to - from) < 0.5) return;
+      const shown = [...panel.querySelectorAll<HTMLElement>(":scope > .sheet-body > :not(.sheet-credential)")];
+      panel.dataset.stepTravel = "";
+      const ends = travel(panel, scrim, from, to, shown, () => {
+        delete panel.dataset.stepTravel;
+        if (travelEnds === ends) travelEnds = null;
+      }, { ms: left, easing: "ease-in-out" });
+      travelEnds = ends;
+    },
+    end,
+  };
 }
 
 /** How far what `body` scrolls reaches below its fold, to the fraction of a pixel. */

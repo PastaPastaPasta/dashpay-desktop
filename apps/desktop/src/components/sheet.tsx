@@ -29,7 +29,7 @@ import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
 import { appAway, giveWay, leaveBehind } from "./sheetExit";
-import { leavePlace, morphInto, takePlace } from "./sheetMorph";
+import { leavePlace, morphInto, stepTravels, takePlace } from "./sheetMorph";
 import { markAt, markSays, type StepSummary } from "./stepSummary";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
@@ -561,6 +561,7 @@ export function Sheet({
   inert = false,
   slideOut = false,
   takesPlaceOf,
+  stepKey,
   returnFocus,
   grants,
   children,
@@ -588,6 +589,10 @@ export function Sheet({
   /** On a phone, the sheets (by test id) whose place this one takes when it opens as one of them closes: it
    * starts where that one was and travels to its own height (sheetMorph.ts). */
   takesPlaceOf?: string | readonly string[];
+  /** On a phone, the step the sheet shows when its steps swap in place (a payment's confirm, progress and outcome):
+   * when it changes, the sheet travels from the height it had to its new one and the new step takes no press for a
+   * moment (sheetMorph.ts, `stepTravels`). */
+  stepKey?: string;
   children: ReactNode;
 }) {
   const t = useT();
@@ -681,6 +686,32 @@ export function Sheet({
       if (el?.parentElement && slides.current) leaveBehind(el.parentElement);
     };
   }, []);
+  // The height it was last painted at, read after each layout before its frame is drawn: where a new step travels from.
+  const travels = compact && !stepped && !inert && stepKey !== undefined;
+  const paintedHeight = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!el || !travels) return;
+    const sized = new ResizeObserver(() => (paintedHeight.current = el.getBoundingClientRect().height));
+    sized.observe(el);
+    return () => sized.disconnect();
+  }, [travels]);
+  const steps = useRef<ReturnType<typeof stepTravels> | null>(null);
+  const shownKey = useRef(stepKey);
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (stepKey === shownKey.current) return;
+    shownKey.current = stepKey;
+    const painted = paintedHeight.current;
+    if (!el || !travels || painted === null) return;
+    // Once what this commit's own layout effects set has been laid out too (a Details panel that keeps room above it
+    // renders again before paint): the height the step travels to is its last.
+    const key = stepKey;
+    queueMicrotask(() => {
+      if (shownKey.current === key && el.isConnected) (steps.current ??= stepTravels(el)).step(painted);
+    });
+  }, [stepKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => () => steps.current?.end(), []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
