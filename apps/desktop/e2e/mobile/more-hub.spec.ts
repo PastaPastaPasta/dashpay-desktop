@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, markCoinJoinAsked, openPhone, settle, tab } from "./phone";
+import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // The More hub as a phone app: the profile (or the way to join) first, the everyday group with
 // CoinJoin in it, the wallet's state, then Advanced; Settings, Tools, Help & support and Advanced as
@@ -126,11 +126,10 @@ test("search finds what sits under Advanced, in Tools and in Settings", async ({
   await expect(page.getByTestId("page-coinJoin")).toBeVisible();
 });
 
-test("a wallet that asked for CoinJoin keeps it in the everyday group, in Settings and in search", async ({ page }) => {
-  await markCoinJoinAsked(page);
-  await openPhone(page);
+test("a wallet that asked for CoinJoin (it holds CoinJoin coins) keeps it in the everyday group, in Settings and in search", async ({ page }) => {
+  await openPhone(page, "tools-coinjoin");
   await tab(page, "more");
-  await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
+  await expect(page.getByTestId("more-coinJoin")).toBeVisible();
   expect((await hubRows(page)).slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
   await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
   const search = page.getByTestId("more-search");
@@ -140,10 +139,11 @@ test("a wallet that asked for CoinJoin keeps it in the everyday group, in Settin
   await expect(page.getByTestId("settings-coinjoin")).toBeVisible();
 });
 
-test("a wallet holding CoinJoin coins is one that asked, from Home's status read", async ({ page }) => {
-  await openPhone(page, "tools-coinjoin");
+test("a mixing session keeps no record that the wallet asked for CoinJoin", async ({ page }) => {
+  await openPhone(page, "coinjoin-mixing", "light", "&coinjoin=on");
   await tab(page, "more");
   await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => /coinjoin/i.test(k) && !k.startsWith("dashpay.coinjoin.explainer.seen:")))).toEqual([]);
 });
 
 test("Settings is a list over the hub: a page opened from it comes back to it, the tab to the hub", async ({ page }) => {

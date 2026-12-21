@@ -31,11 +31,6 @@ export async function openActivity(page: Page) {
 
 /** Opens a More row by its test id suffix (`settings-general`, `coinJoin`, …), wherever the hub holds
  * it: on the hub, or in its Settings, Tools, Help & support or Advanced list. */
-/** The fixture wallet as one that asked for CoinJoin before (app/coinJoinAsked.ts): call before openPhone. */
-export async function markCoinJoinAsked(page: Page) {
-  await page.addInitScript((id) => localStorage.setItem(`dashpay.coinjoin.asked:${id}`, "1"), "a1".repeat(32));
-}
-
 export async function fromMore(page: Page, row: string) {
   await tab(page, "more");
   await page.getByTestId("page-more").waitFor();

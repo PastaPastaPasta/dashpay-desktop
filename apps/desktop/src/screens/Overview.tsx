@@ -2,7 +2,6 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 import { flushSync } from "react-dom";
 import { setHomeMini, setHomeTotal } from "../app/homeTop";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
-import { useCoinJoinAsked } from "../app/coinJoinAsked";
 import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
 import { useHomeReady } from "../app/unlockCover";
@@ -1193,7 +1192,6 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     return () => clearTimeout(timer);
   }, []);
   const coinjoin = useCoinJoinStatus(walletId).data;
-  useCoinJoinAsked(walletId);
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
   const hero = useHeroSync(walletId);

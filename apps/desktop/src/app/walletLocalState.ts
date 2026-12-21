@@ -1,7 +1,6 @@
 import { clearWalletTxNotes } from "../history/notes";
 import { forgetBackupReminder } from "./backupReminder";
 import { forgetBip39Restore } from "./bip39Restore";
-import { forgetCoinJoinAsked } from "./coinJoinAsked";
 import { forgetCreatedWallet } from "./createdWallet";
 import { forgetHomeCardHint } from "./homeCardHint";
 import { forgetJoinRow } from "./homeJoinRow";
@@ -53,7 +52,6 @@ export function forgetWalletLocalState(walletId: string): void {
   clearWalletTxNotes(walletId);
   forgetBackupReminder(walletId);
   forgetBip39Restore(walletId);
-  forgetCoinJoinAsked(walletId);
   forgetCreatedWallet(walletId);
   forgetJoinRow(walletId);
   forgetHomeCardHint(walletId, storageKeys());

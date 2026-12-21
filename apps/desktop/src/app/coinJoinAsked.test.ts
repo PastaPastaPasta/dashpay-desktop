@@ -4,9 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../api/backend";
 import type { CoinJoinStatus } from "../api/generated/types";
-import { BackendContext } from "../api/queries";
-import { coinJoinAsked, rememberCoinJoinAsked, useCoinJoinAsked } from "./coinJoinAsked";
-import { forgetWalletLocalState } from "./walletLocalState";
+import { BackendContext, keys } from "../api/queries";
+import { coinJoinAsked, useCoinJoinAsked } from "./coinJoinAsked";
 
 const status = (over: { state?: CoinJoinStatus["state"] } & Partial<CoinJoinStatus["balances"]> = {}): CoinJoinStatus => {
   const { state = "idle", ...balances } = over;
@@ -36,43 +35,47 @@ describe("whether a wallet has asked for CoinJoin", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("a wallet that never mixed has not, while its status loads or once it is read", () => {
-    expect(coinJoinAsked("w-1", undefined)).toBe(false);
-    expect(coinJoinAsked("w-1", status({ anonymizable: 5, plainMixable: 5 }))).toBe(false);
-    rememberCoinJoinAsked("w-1", status({ anonymizable: 5 }));
-    expect(store.size).toBe(0);
+    expect(coinJoinAsked("never", undefined)).toBe(false);
+    expect(coinJoinAsked("never", status({ anonymizable: 5, plainMixable: 5 }))).toBe(false);
   });
 
   it("a wallet mixing, holding CoinJoin coins or with CoinJoin history has", () => {
-    expect(coinJoinAsked("w-1", status({ state: "mixing" }))).toBe(true);
-    expect(coinJoinAsked("w-1", status({ coinjoinAccount: 3 }))).toBe(true);
-    expect(coinJoinAsked("w-1", status({ used: true }))).toBe(true);
+    expect(coinJoinAsked("mixing", status({ state: "mixing" }))).toBe(true);
+    expect(coinJoinAsked("coins", status({ coinjoinAccount: 3 }))).toBe(true);
+    expect(coinJoinAsked("history", status({ used: true }))).toBe(true);
   });
 
-  it("keeps the answer for the next draw before any status is read, per wallet, until the wallet is forgotten", () => {
-    rememberCoinJoinAsked("w-1", status({ used: true }));
-    expect(coinJoinAsked("w-1", undefined)).toBe(true);
-    expect(coinJoinAsked("w-1", status())).toBe(true);
-    expect(coinJoinAsked("w-2", undefined)).toBe(false);
-    forgetWalletLocalState("w-1");
-    expect(coinJoinAsked("w-1", undefined)).toBe(false);
+  it("once it has, it has for the session, per wallet, whatever a later read says, and nothing is stored", () => {
+    expect(coinJoinAsked("session", status({ state: "mixing" }))).toBe(true);
+    expect(coinJoinAsked("session", undefined)).toBe(true);
+    expect(coinJoinAsked("session", status())).toBe(true);
+    expect(coinJoinAsked("other", undefined)).toBe(false);
+    expect(store.size).toBe(0);
   });
 
-  it("a screen drawn before Home, More say, reads the status itself and keeps the mark", async () => {
+  it("a screen drawn before Home, More say, reads the status itself; no key is written", async () => {
     const noop = () => {};
     vi.stubGlobal("window", { HTMLIFrameElement: class {} });
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const reads: string[] = [];
-    const backend = { locale: "en-US", coinjoinStatus: async (id: string) => (reads.push(id), status({ state: "mixing" })) } as unknown as Backend;
+    let answer = status({ state: "mixing" });
+    const backend = { locale: "en-US", coinjoinStatus: async (id: string) => (reads.push(id), answer) } as unknown as Backend;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const seen: boolean[] = [];
-    const Probe = () => (seen.push(useCoinJoinAsked("w-1")), null);
+    const Probe = () => (seen.push(useCoinJoinAsked("first")), null);
     const root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: { addEventListener: noop, removeEventListener: noop }, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+    const settle = () => act(async () => new Promise((r) => setTimeout(r, 20)));
     await act(async () => root.render(createElement(BackendContext.Provider, { value: backend }, createElement(QueryClientProvider, { client }, createElement(Probe)))));
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(reads).toEqual(["w-1"]);
+    await settle();
+    expect(reads).toEqual(["first"]);
     expect(seen[0]).toBe(false);
     expect(seen.at(-1)).toBe(true);
-    expect(coinJoinAsked("w-1", undefined)).toBe(true);
+    answer = status();
+    await act(async () => void client.invalidateQueries({ queryKey: keys.coinjoinStatus("first") }));
+    await settle();
+    expect(reads).toEqual(["first", "first"]);
+    expect(seen.at(-1)).toBe(true);
+    expect([...store.keys()].filter((k) => k.includes("coinjoin"))).toEqual([]);
     await act(async () => root.unmount());
     client.clear();
   });

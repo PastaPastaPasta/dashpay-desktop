@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, markCoinJoinAsked, openPhone, openShortcutEditor, tab } from "./phone";
+import { fromMore, openPhone, openShortcutEditor, tab } from "./phone";
 
 // On a phone CoinJoin's starting points are there only for a wallet that asked for it (app/coinJoinAsked.ts);
 // every wallet finds it under Settings ▸ Advanced, and a CoinJoin shortcut already placed stays.
@@ -41,9 +41,8 @@ test("a CoinJoin shortcut already placed stays on the bar, opens CoinJoin, and s
   await expect(page.getByTestId("page-coinJoin")).toBeVisible();
 });
 
-test("a wallet that asked: CoinJoin is in the shortcut editor", async ({ page }) => {
-  await markCoinJoinAsked(page);
-  await openPhone(page);
+test("a wallet that asked (it holds CoinJoin coins): CoinJoin is in the shortcut editor", async ({ page }) => {
+  await openPhone(page, "tools-coinjoin");
   await openShortcutEditor(page);
   await expect(page.getByTestId("shortcut-choice-coinJoin")).toBeVisible();
 });
