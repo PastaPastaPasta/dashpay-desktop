@@ -1091,7 +1091,7 @@ fn state(row: &WithdrawalRow) -> WithdrawalState {
 // P2, F3: keys and Drive's window.
 
 #[test]
-fn drives_window_pays_the_highest_transfer_key_or_the_highest_enabled_of_the_next_five() {
+fn drives_window_pays_the_highest_enabled_transfer_key() {
     let id = |keys: Vec<IdentityPublicKey>| masternode_identity(&PRO_TX, keys);
     let paid = |i: &Identity| match window(i) {
         Window::Pays { key, .. } => Some(key),
@@ -1102,7 +1102,7 @@ fn drives_window_pays_the_highest_transfer_key_or_the_highest_enabled_of_the_nex
         paid(&id(vec![other_key(0, 1), other_key(4, 2), other_key(2, 3)])),
         Some(4)
     );
-    // Disabled: the highest enabled among the next 5 (`limit 5, offset 1`).
+    // Disabled: the highest enabled key in the complete transfer-key set.
     let keys = |n: u32, enabled: &[u32]| {
         (0..n)
             .map(|i| match enabled.contains(&i) {
@@ -1114,9 +1114,9 @@ fn drives_window_pays_the_highest_transfer_key_or_the_highest_enabled_of_the_nex
     assert_eq!(paid(&id(keys(8, &[2, 3]))), Some(3));
     assert_eq!(paid(&id(keys(8, &[2]))), Some(2), "the 6th from the top");
     assert_eq!(
-        window(&id(keys(8, &[1]))),
-        Window::Disabled,
-        "the 7th is outside"
+        paid(&id(keys(8, &[1]))),
+        Some(1),
+        "the complete set is read"
     );
     assert_eq!(window(&id(keys(3, &[]))), Window::Disabled);
     assert_eq!(window(&id(vec![owner_key()])), Window::NoTransferKey);
@@ -1135,7 +1135,14 @@ fn drives_window_pays_the_highest_transfer_key_or_the_highest_enabled_of_the_nex
     );
     let secp = key(3, Purpose::TRANSFER, KeyType::ECDSA_SECP256K1, &[2; 33]);
     assert_eq!(window(&id(vec![other_key(0, 1), secp])), Window::OtherType);
-    for refused in [Window::Disabled, Window::NoTransferKey, Window::OtherType] {
+    let over_limit = id(keys(257, &[256]));
+    assert_eq!(window(&over_limit), Window::TooManyTransferKeys);
+    for refused in [
+        Window::Disabled,
+        Window::NoTransferKey,
+        Window::OtherType,
+        Window::TooManyTransferKeys,
+    ] {
         assert_eq!(
             refused.script().unwrap_err().code(),
             "masternodes.withdrawal_no_payout_key"

@@ -23,12 +23,15 @@ pub(crate) enum Window {
     Pays { script: CoreScript, key: u32 },
     /// No TRANSFER key: `MissingTransferKeyError`.
     NoTransferKey,
-    /// The highest and the next 5 all disabled:
+    /// Every TRANSFER key is disabled:
     /// `IdentityPublicKeyIsDisabledError`.
     Disabled,
     /// The chosen key is neither ECDSA_HASH160 nor BIP13_SCRIPT_HASH:
     /// `NoTransferKeyForCoreWithdrawalAvailableError`.
     OtherType,
+    /// More than the protocol 16 transfer-key limit was present:
+    /// `NoTransferKeyForCoreWithdrawalAvailableError`.
+    TooManyTransferKeys,
 }
 
 impl Window {
@@ -41,14 +44,15 @@ impl Window {
             Self::OtherType => Err(WithdrawalError::NoPayoutKey(
                 "a transfer key of a type Core can't be paid to",
             )),
+            Self::TooManyTransferKeys => Err(WithdrawalError::NoPayoutKey(
+                "the identity has too many transfer keys",
+            )),
         }
     }
 }
 
-/// The identity's TRANSFER keys in descending key id, Drive's
-/// `RecentWithdrawalKeys` (`rs-drive/src/drive/identity/key/fetch/mod.rs:1006-1017`:
-/// the transfer-keys tree, all of it, right to left). Disabled keys stay
-/// in it: Drive disables keys, never deletes them (F3).
+/// The identity's TRANSFER keys in descending numeric key id. Disabled keys
+/// stay in the set because Drive disables keys, never deletes them (F3).
 fn transfer_keys_descending(identity: &Identity) -> Vec<&IdentityPublicKey> {
     let mut keys: Vec<_> = (identity.public_keys().values())
         .filter(|k| k.purpose() == Purpose::TRANSFER)
@@ -57,24 +61,20 @@ fn transfer_keys_descending(identity: &Identity) -> Vec<&IdentityPublicKey> {
     keys
 }
 
-/// Drive's owner-key destination, exactly as
-/// `rs-drive/src/state_transition_action/identity/identity_credit_withdrawal/v0/transformer.rs:84-175`
-/// picks it: the highest-id TRANSFER key; if it is disabled, the highest
-/// enabled one among the next 5 (`limit 5, offset 1`, read back highest
-/// first); P2PKH of an ECDSA_HASH160 key's data, P2SH of a
-/// BIP13_SCRIPT_HASH key's, and its refusal for any other type.
+/// Drive's protocol 16 owner-key destination. It considers the complete set
+/// of TRANSFER keys, refuses identities over the 256-key limit, and otherwise
+/// pays the highest-id enabled key. P2PKH comes from ECDSA_HASH160 and P2SH
+/// comes from BIP13_SCRIPT_HASH. The limit and selection match
+/// `fetch_withdrawal_destination_key_v1` in Drive.
 pub(crate) fn window(identity: &Identity) -> Window {
     let keys = transfer_keys_descending(identity);
-    let Some(first) = keys.first() else {
-        return Window::NoTransferKey;
-    };
-    let key = if first.is_disabled() {
-        match keys.iter().skip(1).take(5).find(|k| !k.is_disabled()) {
-            Some(k) => *k,
-            None => return Window::Disabled,
-        }
-    } else {
-        first
+    if keys.len() > 256 {
+        return Window::TooManyTransferKeys;
+    }
+    let Some(key) = keys.iter().find(|key| !key.is_disabled()) else {
+        return keys
+            .first()
+            .map_or(Window::NoTransferKey, |_| Window::Disabled);
     };
     match script_of(key) {
         Some(script) => Window::Pays {
