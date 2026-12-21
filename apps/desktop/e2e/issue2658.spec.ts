@@ -1,0 +1,38 @@
+import { test, expect } from "@playwright/test";
+import { fixtureUrl, fontsReady } from "./helpers";
+
+for (const theme of ["light", "dark"] as const) {
+  test(`username funding choice shows the estimated payment beside the balance (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-no-identity", theme, "&network=mainnet"));
+    await page.getByTestId("toolbar").waitFor();
+    await fontsReady(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+    await page.getByTestId("join-create").click();
+
+    const source = page.getByTestId("registration-pay-with");
+    await expect(source).toBeVisible();
+    await source.getByTestId("pay-with-core").getByRole("radio").check();
+    await expect(source.getByTestId("pay-with-core")).toContainText("Dash");
+    await expect(source.getByTestId("pay-with-core-balance")).toContainText("30.19698287 DASH");
+    await expect(page.getByTestId("registration-source-cost")).toContainText("Total");
+    await expect(page.getByTestId("registration-source-total")).toHaveText("0.0300226 DASH");
+    if (process.env.DW_ISSUE_SCREENSHOTS) await source.screenshot({ path: `${process.env.DW_ISSUE_SCREENSHOTS}/after-${theme}-username.png`, animations: "disabled" });
+  });
+
+  test(`identity funding choice shows the estimated payment beside the balance (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-no-identity", theme, "&network=mainnet"));
+    await page.getByTestId("toolbar").waitFor();
+    await fontsReady(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+    await page.getByTestId("join-advanced").click();
+    await page.getByTestId("join-identity-only").click();
+
+    const source = page.getByTestId("registration-pay-with");
+    await expect(source).toBeVisible();
+    await source.getByTestId("pay-with-core").getByRole("radio").check();
+    await expect(source.getByTestId("pay-with-core")).toContainText("Dash");
+    await expect(page.getByTestId("registration-source-cost")).toContainText("Total payment");
+    await expect(page.getByTestId("registration-source-total")).toHaveText("0.0300226 DASH");
+    if (process.env.DW_ISSUE_SCREENSHOTS) await source.screenshot({ path: `${process.env.DW_ISSUE_SCREENSHOTS}/after-${theme}-identity.png`, animations: "disabled" });
+  });
+}

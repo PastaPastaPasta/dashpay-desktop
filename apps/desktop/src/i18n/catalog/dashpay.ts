@@ -431,6 +431,7 @@ export const dashpay = {
         "The network votes on this username for {duration}. If it isn't approved, the voting fee isn't returned.",
       quoting: "Working out the fee…",
       quoteFailed: "Could not work out the fee.",
+      sourceEstimate: "Estimated registration cost. The final amount is confirmed after you choose a username.",
       shortfall: "You need at least {amount} to create this username.",
       /** `credits` is a number of credits. */
       fromCredits: "Paid from your DashPay balance: up to {amount}",

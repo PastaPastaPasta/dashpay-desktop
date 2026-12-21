@@ -10262,6 +10262,19 @@ details[open]:not(.row-menu) > summary::before,
   display: block;
 }
 
+/* The registration source picker uses the same balance cards as the payment source picker on
+   regular windows. The phone keeps its compact radio cards and folds them into a sheet. */
+.pay-with-source .pay-from-source-details {
+  grid-column: 2;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.pay-with-source .pay-from-source-details > span {
+  display: block;
+}
+
 /* The tip shown instead of the sources while the Shielded balance cannot pay; the pool's warning in
    the warning color. */
 .privacy-tip {
