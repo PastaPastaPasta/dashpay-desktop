@@ -5,7 +5,7 @@
 // change's fields are always in place, off until their choice is made. A phone shows each of the
 // three as a row with its value, opening its own sheet.
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { CoinSelectionSummary, FeePolicy, NetworkInfo } from "../../api/generated/types";
@@ -18,12 +18,14 @@ import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDebounced } from "../../app/useDebounced";
 import { CoinSummary, CoinTable } from "../../components/coins";
+import { SearchField } from "../../components/SearchField";
 import { LoadingState } from "../../components/history";
 import { full } from "../../format/amount";
 import { useDisplay } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
 import { phoneFee, usePhoneFiat } from "./form";
-import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, type Advanced, type CoinChoice } from "./model";
+import { DEFAULT_TARGET_BLOCKS, bulkSelectable, feeMode, outpointKey, outpointOf, type Advanced, type CoinChoice } from "./model";
+import { sortCoins, type CoinSort } from "../../tools/coins";
 import { SelectMenu } from "../../components/SelectMenu";
 import { PasteButton } from "../../components/PasteButton";
 
@@ -67,6 +69,9 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
   const b = useBackend();
   const utxos = useUtxos(walletId, true);
   const selected = new Set(advanced.selected);
+  const shown = useDisplay(network);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<CoinSort>({ column: "amount", ascending: false });
   const fee = feeMode(advanced);
   const summed = !plain && advanced.selected.length > 0 && !!fee;
   const summary = useQuery({
@@ -76,7 +81,18 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
   });
   const toggle = (key: string, on: boolean) =>
     onChange({ ...advanced, selected: on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key) });
-  const shown = useDisplay(network);
+  const visible = useMemo(() => {
+    if (!utxos.data) return [];
+    const query = search.trim().toLocaleLowerCase();
+    const filtered = query === "" ? utxos.data : utxos.data.filter((u) => [u.address, u.label ?? "", outpointKey(u.outpoint), shown.compact(u.amount), shown.full(u.amount)].some((value) => value.toLocaleLowerCase().includes(query)));
+    return sortCoins(filtered, sort);
+  }, [search, shown, sort, utxos.data]);
+  const selectable = visible.filter(bulkSelectable).map((u) => outpointKey(u.outpoint));
+  const allSelected = selectable.length > 0 && selectable.every((key) => selected.has(key));
+  const toggleAll = () => {
+    const next = allSelected ? advanced.selected.filter((key) => !selectable.includes(key)) : [...new Set([...advanced.selected, ...selectable])];
+    onChange({ ...advanced, selected: next });
+  };
   if (utxos.isPending) return <LoadingState testId="coins-loading" text={t("pay.coins.loading")} />;
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
   if (utxos.data.length === 0) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
@@ -85,7 +101,17 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
   // moves as an answer arrives, so a press on it that spans one still lands.
   return (
     <>
-      <CoinTable coins={utxos.data} shown={shown} selected={selected} onToggle={toggle} />
+      <div className="coins-toolbar">
+        <SearchField value={search} onChange={setSearch} label={t("pay.coins.search")} testId="coins-search" />
+        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={toggleAll} disabled={selectable.length === 0}>
+          {allSelected ? t("pay.coins.selectNone") : t("pay.coins.selectAll")}
+        </DashButton>
+      </div>
+      {visible.length === 0 ? (
+        <p className="placeholder-note">{t("pay.coins.noMatches")}</p>
+      ) : (
+        <CoinTable coins={visible} shown={shown} selected={selected} onToggle={toggle} sort={{ column: sort.column, ascending: sort.ascending, onSort: (column) => setSort(sort.column === column ? { column, ascending: !sort.ascending } : { column, ascending: column !== "amount" }) }} />
+      )}
       {!plain && (
         <>
           <CoinSummary summary={s ?? NO_SUMMARY} shown={shown} unseen={!s} />

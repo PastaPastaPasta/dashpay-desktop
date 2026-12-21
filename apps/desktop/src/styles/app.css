@@ -4529,6 +4529,42 @@ select.verbatim,
   gap: var(--dw-space-m);
 }
 
+.coins-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
+.coins-toolbar > .ph-search {
+  flex: 1 1 auto;
+}
+
+:where(:root:not([data-layout="compact"])) .coins-toolbar > .ph-search {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-field-fill);
+}
+
+:where(:root:not([data-layout="compact"])) .coins-toolbar .ph-search-field {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  outline: none;
+}
+
+:where(:root:not([data-layout="compact"])) .coins-toolbar > .ph-search:focus-within {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
+}
+
 .fee-sheet-line {
   margin: 0;
   color: var(--dw-role-text-secondary);
@@ -4731,7 +4767,7 @@ select.verbatim,
 }
 
 @media (hover: hover) {
-  .pay-from-row:hover:not(:has(input:checked)) {
+  .pay-from-row:hover:not(:has(input:checked)):not([data-disabled]) {
     background: var(--dw-role-field-fill);
   }
 }
@@ -4785,6 +4821,10 @@ select.verbatim,
 }
 
 .pay-from-row[data-blocked] .pay-from-name {
+  color: var(--dw-role-text-secondary);
+}
+
+.pay-with-source[data-disabled] .pay-from-name {
   color: var(--dw-role-text-secondary);
 }
 
@@ -10260,6 +10300,19 @@ details[open]:not(.row-menu) > summary::before,
 
 /* "Make your username private": a source's note, balance and reason, one line each. */
 .pay-with-source .topup-choice-buys > span {
+  display: block;
+}
+
+/* The registration source picker uses the same balance cards as the payment source picker on
+   regular windows. The phone keeps its compact radio cards and folds them into a sheet. */
+.pay-with-source .pay-from-source-details {
+  grid-column: 2;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.pay-with-source .pay-from-source-details > span {
   display: block;
 }
 

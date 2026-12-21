@@ -504,11 +504,12 @@ test.describe("Pay", () => {
     const rows = page.getByTestId("coin-table").locator("tbody tr");
     await expect(rows).toHaveCount(5);
     // Someone else's payment still confirming: coin control may take it, said "Not locked yet".
-    await expect(rows.nth(4)).toContainText("Not locked yet");
-    await expect(rows.nth(4).locator("input")).toBeEnabled();
-    await rows.nth(3).locator("input").check();
+    const pending = rows.filter({ hasText: "Not locked yet" });
+    await expect(pending).toHaveCount(1);
+    await expect(pending.locator("input")).toBeEnabled();
+    await rows.filter({ hasText: "0.19698287" }).locator("input").check();
     await expect(page.getByTestId("coin-insufficient")).toBeVisible();
-    await rows.nth(2).locator("input").check();
+    await rows.filter({ hasText: "2.50" }).locator("input").check();
     await expect(page.getByTestId("coin-summary")).toContainText("2.69698287");
     await expect(page.getByTestId("pay-fee-line")).toContainText("0.00000374");
     await page.getByTestId("coins-done").click();
