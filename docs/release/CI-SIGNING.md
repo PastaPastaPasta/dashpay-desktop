@@ -53,7 +53,7 @@ unsigned.
 ## One-time setup
 
 Only the repository owner can do these. Every secret goes straight from the owner's machine into GitHub; none is
-sent to anyone, and no agent handles one. `R` below is `PastaPastaPasta/dashwallet-desktop`.
+sent to anyone, and no agent handles one. `R` below is `dashpay/dashpay-desktop`.
 
 **Run the blocks in bash.** On macOS type `bash` first. zsh, the default there, passes a `# note` after a command
 to the command as arguments, and it cuts `$NAME:e…` short. The blocks are written for bash, the macOS one
@@ -62,7 +62,7 @@ included.
 ### 1. The `release-signing` environment (3 minutes)
 
 ```sh
-R=PastaPastaPasta/dashwallet-desktop
+R=dashpay/dashpay-desktop
 gh api -X PUT "repos/$R/environments/release-signing" --input - <<JSON
 {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
@@ -204,11 +204,11 @@ certificate in the repository variable `DW_ANDROID_RC_CERT_SHA256` (required: wi
    ([`RC-SIGNING.md`](RC-SIGNING.md) section 1). Push the tag and wait for its Release run
    ([`RC-SIGNING.md`](RC-SIGNING.md) section 3). It ends with the notice that the tag holds unsigned binaries.
 2. Sign the Windows installer on the Mac with the YubiKey and push the signature. The PKCS#11 module and the
-   slot's ID (`%02` is slot 9c) are from [`RC-SIGNING.md`](RC-SIGNING.md) section 2; osslsigncode asks for the
+   slot's ID (`%01` is slot 9a) are from [`RC-SIGNING.md`](RC-SIGNING.md) section 2; osslsigncode asks for the
    PIV PIN:
 
    ```sh
-   export REPO=PastaPastaPasta/dashwallet-desktop TAG=v1.0.0-rc.2 VERSION=1.0.0-rc.2 PGP_FPR=<release key's 40-hex fingerprint>
+   export REPO=dashpay/dashpay-desktop TAG=v1.0.0-rc.2 VERSION=1.0.0-rc.2 PGP_FPR=<release key's 40-hex fingerprint>
    export YKCS11="$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib"
    cd ~/src/dashwallet-desktop && git fetch origin --tags && git checkout --detach "$TAG"
    export TAG_SHA=$(git rev-parse "$TAG^{commit}")
@@ -217,7 +217,7 @@ certificate in the repository variable `DW_ANDROID_RC_CERT_SHA256` (required: wi
    ci/release/fetch-unsigned.sh --tag "$TAG" --tag-sha "$TAG_SHA" --run-id "$RUN_ID" --repo "$REPO" \
      --unsigned-dir "$WORK/unsigned" --sigs-dir "$WORK/sigs" &&
    ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$WORK/unsigned" --sigs-dir "$WORK/sigs" --out-dir "$WORK/out" \
-     --pkcs11-module "$YKCS11" --pkcs11-cert "pkcs11:id=%02;type=cert" --pkcs11-key "pkcs11:id=%02;type=private" \
+     --pkcs11-module "$YKCS11" --pkcs11-cert "pkcs11:id=%01;type=cert" --pkcs11-key "pkcs11:id=%01;type=private" \
      --chain docs/release/windows-chain.pem --tsa "http://timestamp.digicert.com" &&
    SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$WORK/sigs" --gpg-key "$PGP_FPR") &&
      export SIGS_COMMIT && echo "$SIGS_COMMIT"
@@ -307,4 +307,4 @@ the parts, should the YubiKey ever stop being the place for the Windows key:
 - What it would take: an account with the service (Azure quotes 1 to 30 business days to validate an
   organization), a step in `release-sign.yml` that signs in and runs `sign-windows.sh`, and a first live run to
   prove it. For Azure the sign-in would be GitHub's OIDC token, whose subject for this repository carries numeric
-  IDs: `repo:PastaPastaPasta@6443210/dashwallet-desktop@1409635492:environment:release-signing`.
+  IDs: `read `sub_claim_prefix` from `repos/dashpay/dashpay-desktop/actions/oidc/customization/sub``.

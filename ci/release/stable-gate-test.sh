@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Tests of ci/release/stable-gate.sh against a throwaway repository and a fake gh. No network.
+#
+#   ci/release/stable-gate-test.sh
+# shellcheck disable=SC2016 # check() takes expressions as strings
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail=0
+check() {
+  if eval "$2"; then echo "ok   $1"; else
+    echo "FAIL $1"
+    sed 's/^/     | /' "$work/out"
+    fail=1
+  fi
+}
+
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_COUNT=0
+git init -q --bare "$work/origin"
+git init -q -b main "$work/repo"
+cd "$work/repo"
+git config user.name t
+git config user.email t@example.invalid
+git remote add origin "$work/origin"
+mkdir -p docs/release
+echo '{"pgp_fingerprint": "A"}' > docs/release/signing-identities.json
+save() { git add -A && git "$@"; }
+save commit -q -m one
+sha=$(git rev-parse HEAD)
+git tag v1.0.0-rc.1 "$sha"
+git tag v1.0.0 "$sha"
+echo more > later && save commit -q -m two
+later=$(git rev-parse HEAD)
+git tag v1.1.0-rc.1 "$sha"
+git tag v1.1.0 "$later"
+git checkout -q -b side && echo x > side && save commit -q -m side
+git tag v1.2.0
+git checkout -q main
+git push -q origin main --tags
+
+mkdir "$work/bin"
+cat > "$work/bin/gh" <<'FAKE'
+#!/usr/bin/env bash
+# gh api PATH --jq FILTER, over the JSON files in $F.
+path=$2 filter=$4
+case "$path" in
+  */releases/tags/*) f=release-${path##*/}.json ;;
+  */workflows/ci.yml/*) f=ci.json ;;
+  */workflows/nightly.yml/*) f=nightly.json ;;
+  */actions/runs/*) f=run.json ;;
+  *labels=release-blocker*) f=blocker.json ;;
+  *labels=release-hold*) f=hold.json ;;
+esac
+[[ -f "$F/$f" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+jq -r "$filter" "$F/$f"
+FAKE
+chmod +x "$work/bin/gh"
+export PATH="$work/bin:$PATH" F=$work/f
+
+release() { jq -n --argjson h "$2" --argjson pre "${3:-true}" '{prerelease: $pre, draft: false, published_at: ((now - $h * 3600) | floor | todate)}' > "$F/release-$1.json"; }
+runs() { jq -n --arg c "$2" '{workflow_runs: [
+  {event: "push", status: "completed", conclusion: "failure", id: 1, created_at: "2026-01-01T00:00:00Z"},
+  {event: "workflow_dispatch", status: "completed", conclusion: $c, id: 2, created_at: "2026-01-02T00:00:00Z"},
+  {event: "pull_request", status: "completed", conclusion: "failure", id: 3, created_at: "2026-01-03T00:00:00Z"}]}' > "$F/$1.json"; }
+good() {
+  rm -rf "$F"
+  mkdir "$F"
+  release v1.0.0-rc.1 50
+  runs ci success
+  runs nightly success
+  jq -n --arg s "$sha" '{path: ".github/workflows/release.yml", event: "push", head_branch: "v1.0.0", head_sha: $s, conclusion: "success"}' > "$F/run.json"
+  echo '[]' > "$F/blocker.json"
+  echo '[]' > "$F/hold.json"
+}
+gate() { # gate TAG [args]: sets rc
+  rc=0
+  "$here/stable-gate.sh" --tag "$1" --run-id 7 --repo o/r "${@:2}" > "$work/out" 2>&1 || rc=$?
+}
+refused() { [[ $rc -ne 0 ]] && grep -q "$1" "$work/out"; }
+
+good; gate v1.0.0
+check "a tag whose candidate soaked, with CI and Nightly green and no hold, passes" '[[ $rc -eq 0 ]] && grep -q "may be signed" "$work/out"'
+good; release v1.0.0-rc.1 47; gate v1.0.0
+check "47 hours is not 48" 'refused "needs 48 h"'
+gate v1.0.0 --expedite "Fixes a crash when opening the wallet"
+check "an expedited release needs only 2 hours, and says why" '[[ $rc -eq 0 ]] && grep -q "expedited: Fixes a crash" "$work/out"'
+release v1.0.0-rc.1 1; gate v1.0.0 --expedite "Fixes a crash when opening the wallet"
+check "an expedited release still needs its 2 hours" 'refused "needs 2 h"'
+good; gate v1.0.0 --expedite "urgent"
+check "an expedite reason that says nothing is refused" 'refused "needs a reason"'
+good; gate v1.0.0 --expedite ""
+check "an empty reason (the workflow's default) is a normal release" '[[ $rc -eq 0 ]] && grep -q "needs 48 h" "$work/out"'
+good; rm "$F/release-v1.0.0-rc.1.json"; gate v1.0.0
+check "a candidate that was tagged but never published does not count" 'refused "no published candidate"'
+good; release v1.0.0-rc.1 50 false; gate v1.0.0
+check "a candidate that is not a prerelease does not count" 'refused "no published candidate"'
+good; release v1.1.0-rc.1 50; gate v1.1.0
+check "a candidate of another commit does not count" 'refused "no published candidate"'
+good; gate v1.2.0
+check "a tag that is not on main is refused" 'refused "is not on main"'
+for wf in ci nightly; do
+  good; runs "$wf" failure; gate v1.0.0
+  check "a red $wf on the commit is refused" 'refused "$wf.yml is not green"'
+  good; echo '{"workflow_runs": []}' > "$F/$wf.json"; gate v1.0.0
+  check "no $wf run on the commit is refused" 'refused "newest run: none"'
+  good; rm "$F/$wf.json"; gate v1.0.0
+  check "a $wf listing that cannot be read is refused" 'refused "cannot list the $wf.yml runs"'
+done
+for field in path event head_branch head_sha conclusion; do
+  good; jq --arg k "$field" '.[$k] = "other"' "$F/run.json" > "$F/r" && mv "$F/r" "$F/run.json"; gate v1.0.0
+  check "a release run with another $field is refused" 'refused "is not the green release.yml run"'
+done
+good; echo '[{"number": 12}, {"number": 13}]' > "$F/blocker.json"; gate v1.0.0
+check "an open release-blocker is refused, and named" 'refused "release-blocker issues: 12 13"'
+good; echo '[{"number": 14}]' > "$F/hold.json"; gate v1.0.0
+check "an open release-hold is refused" 'refused "release-hold issues: 14"'
+good; rm "$F/hold.json"; gate v1.0.0
+check "holds that cannot be listed are refused" 'refused "cannot list the open release-hold"'
+echo '{"pgp_fingerprint": "B"}' > docs/release/signing-identities.json
+save commit -q -m pins
+git push -q origin main
+good; gate v1.0.0
+check "pins on main that differ from the tag's are refused" 'refused "pinned signing identities on main differ"'
+for t in v1.0.0-rc.1 1.0.0 v1.0; do
+  good; gate "$t"
+  check "$t is not a stable tag" 'refused "must be a stable"'
+done
+
+exit "$fail"

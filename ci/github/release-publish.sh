@@ -16,7 +16,7 @@
 # release never carries latest.json (0.3.0 installs read it with a compromised key), and one is refused.
 # A keyless release candidate vX.Y.Z-rc.N publishes its candidate feed (latest.json and the app archive), which must
 # verify against the pinned candidate key (rust/crates/dw-app/dashpay-desktop-rc-updater.pub), and then also
-# becomes latest.json of the rolling prerelease `dashpay-desktop-rc-feed`, the candidate channel's fixed URL,
+# becomes candidate/latest.json on the branch `update-feed`, the candidate channel's fixed URL,
 # unless that already offers a newer candidate (docs/release/updater.md). A feed on any other trigger is refused.
 # Final vX.Y.Z tags fail closed by default: publishing is refused unless verified attached signatures
 # are present (SHA256SUMS.asc, the macOS app archive and the stable update manifest, and signed-manifest.json from
@@ -83,9 +83,9 @@
 # GitHub keeps one pending job per concurrency group and cancels the older pending one when another
 # arrives. The workflow's group is per ref (main has one, each tag its own), so a tag's release is
 # never dropped for a main push. Release candidates with a feed share one group instead
-# (release-publish-dashpay-desktop-rc-feed), as each moves the rolling feed: a third such candidate
+# (release-publish-dashpay-desktop-rc-feed), as each moves the one feed: a third such candidate
 # reaching publish while one runs cancels the pending one, whose run must then be re-run by hand (safe:
-# its release is created and the rolling feed stays on the newest). On main a burst of pushes can cancel the pending publish of a middle
+# its release is created and the feed stays on the newest). On main a burst of pushes can cancel the pending publish of a middle
 # commit (no immutable release for it), and builds finish out of order, so `continuous` can end one
 # commit behind main until the next push publishes. It never goes backwards.
 set -euo pipefail
@@ -113,7 +113,7 @@ if [[ "$mode" == classify ]]; then echo "$kind"; exit 0; fi
 
 : "${DIST:?set DIST}" "${VERSION:?set VERSION}" "${GITHUB_SHA:?}" "${GITHUB_REPOSITORY:?}"
 repo=$GITHUB_REPOSITORY
-feed_repo=PastaPastaPasta/dashwallet-desktop
+feed_repo=dashpay/dashpay-desktop
 sha=$GITHUB_SHA
 out=${OUT:-$DIST/../publish}
 dry=${DRY_RUN:-}
@@ -252,7 +252,8 @@ if [[ -n "${FEED:-}" && -d "$FEED" ]]; then
   while IFS= read -r f; do feed+=("$f"); done < <(find "$FEED" -maxdepth 1 -type f | LC_ALL=C sort)
 fi
 rc_feed=0
-rc_feed_tag=dashpay-desktop-rc-feed
+rc_feed_branch=update-feed
+rc_feed_path=candidate/latest.json
 if ((${#feed[@]})); then
   if [[ "$kind" == tag && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
     ((!signed_dispatch)) && [[ "${DW_SIGN_RC:-}" != 1 ]] ||
@@ -413,40 +414,29 @@ published_rc_feed() {
     die "$tag: cannot read the existing release's latest.json"
   pins_release_urls "$2" || die "$tag: the existing release's latest.json does not pin exact release URLs for $tag"
 }
-# The candidate channel's fixed URL: latest.json on the rolling prerelease dashpay-desktop-rc-feed, from the
-# candidate feed $1. Never moves back.
+# The candidate channel's fixed URL: candidate/latest.json on the branch update-feed, from the candidate feed $1.
+# Never moves back. The branch exists already (docs/release/updater.md); a missing one is an error, not a reason to
+# create it. The write names the blob it replaces, so a feed that changed since the read is refused, not overwritten.
 publish_rc_feed() {
-  local src=$1 fid fdraft assets aid have current=""
-  local feed_notes="The update feed of DashPay Desktop release candidates: latest.json names the newest candidate, its downloads on that candidate's own release, each signed with CI's candidate updater key. The app reads it only after the user turns on Settings > About > Get release candidates. Not a release: get candidates from their own release pages."
-  release_row "$rc_feed_tag"
-  if [[ -z "$ROW" ]]; then
-    w gh release create "$rc_feed_tag" "$src" --repo "$repo" --target "$sha" --prerelease --latest=false \
-      --title "DashPay Desktop release-candidate update feed" --notes "$feed_notes"
-    echo "release-publish: created $rc_feed_tag offering $VERSION"
-    return 0
-  fi
-  IFS=$'\t' read -r _ fid fdraft _ <<<"$ROW"
-  [[ "$fdraft" == false ]] || die "the $rc_feed_tag release is a draft: publish or delete it by hand"
-  local pre
-  pre=$(gh api "repos/$repo/releases/$fid" --jq .prerelease) || die "cannot read the $rc_feed_tag release"
-  [[ "$pre" == true ]] ||
-    die "the $rc_feed_tag release is not a prerelease: it could become Latest; mark it a prerelease by hand"
-  assets=$(gh api "repos/$repo/releases/$fid/assets" --paginate --jq '.[]|[.id,.name]|@tsv') ||
-    die "cannot list the assets of $rc_feed_tag"
-  aid=$(awk -F'\t' '$2=="latest.json"{print $1; exit}' <<<"$assets")
-  if [[ -n "$aid" ]]; then
-    have=$(mktemp)
-    gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$aid" > "$have" ||
-      { rm -f "$have"; die "cannot read the current candidate feed"; }
-    current=$(jq -r '.version // empty' "$have" 2>/dev/null || true)
-    rm -f "$have"
+  local src=$1 rc=0 have blob="" current="" body
+  gh api "repos/$repo/git/ref/heads/$rc_feed_branch" --jq .object.sha > /dev/null ||
+    die "cannot read the branch $rc_feed_branch, which serves the candidate feed (docs/release/updater.md)"
+  probe gh api "repos/$repo/contents/$rc_feed_path?ref=$rc_feed_branch" --jq '[.sha,(.content|gsub("\n";""))]|@tsv' || rc=$?
+  if ((rc == 0)); then
+    IFS=$'\t' read -r blob have <<<"$PROBE_OUT"
+    [[ "$blob" =~ ^[0-9a-f]{40}$ ]] || die "cannot read the current candidate feed on $rc_feed_branch"
+    current=$(base64 --decode <<<"$have" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
     if ! replaces_feed "$VERSION" "$current"; then
-      echo "release-publish: $rc_feed_tag already offers $current; leaving it (it never moves back to $VERSION)"
+      echo "release-publish: $rc_feed_branch already offers $current; leaving it (it never moves back to $VERSION)"
       return 0
     fi
   fi
-  w gh release upload "$rc_feed_tag" "$src" --repo "$repo" --clobber
-  echo "release-publish: $rc_feed_tag now offers $VERSION (was ${current:-none})"
+  body=$(mktemp)
+  jq -n --rawfile feed "$src" --arg message "Offer $VERSION" --arg branch "$rc_feed_branch" --arg sha "$blob" \
+    '{message: $message, branch: $branch, content: ($feed | @base64)} + (if $sha == "" then {} else {sha: $sha} end)' > "$body"
+  w gh api -X PUT "repos/$repo/contents/$rc_feed_path" --input "$body" --silent
+  rm -f "$body"
+  echo "release-publish: $rc_feed_branch now offers $VERSION (was ${current:-none})"
 }
 
 # The candidate's phone section, for testers: what each file is, how to install it, and what is missing.

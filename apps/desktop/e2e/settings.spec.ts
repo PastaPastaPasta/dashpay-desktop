@@ -860,7 +860,7 @@ test.describe("About", () => {
     await page.getByTestId("settings-link-website").click();
     await expect(page.getByTestId("settings-link-failed")).toHaveText(/^The browser couldn't be opened\. Copy the link instead: https:\/\/www\.dash\.org/);
     await page.getByTestId("settings-link-issues").click();
-    await expect(page.getByTestId("settings-link-failed")).toContainText("https://github.com/PastaPastaPasta/dashwallet-desktop/issues");
+    await expect(page.getByTestId("settings-link-failed")).toContainText("https://github.com/dashpay/dashpay-desktop/issues");
   });
 
   test("a Flatpak bundle offers the releases page, and says when the browser can't open it", async ({ page }) => {

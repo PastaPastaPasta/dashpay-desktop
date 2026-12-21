@@ -41,7 +41,7 @@ checked: if `gh attestation verify --help` does not list a flag, update gh (or d
 workflow, ref and commit in the `--format json` output yourself).
 
 ```sh
-gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --repo PastaPastaPasta/dashwallet-desktop
+gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --repo dashpay/dashpay-desktop
 ```
 
 That alone accepts an attestation from any workflow run of the repository, including a branch build. To require
@@ -49,14 +49,14 @@ the release workflow **and** the ref it ran from, add both filters. For a build 
 `dashpay-desktop-continuous-…` file and every `v<version>-dev.<run>+<sha>` release):
 
 ```sh
-gh attestation verify <file> --repo PastaPastaPasta/dashwallet-desktop \
-  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
+gh attestation verify <file> --repo dashpay/dashpay-desktop \
+  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release.yml \
   --source-ref refs/heads/main
 ```
 
 For a tagged release use the tag, for example `--source-ref refs/tags/v0.1.0` (`--signer-workflow` alone checks
 the workflow file, not the branch or tag it ran on). Signed 1.0+ releases and signed candidates (with `SHA256SUMS.asc`) published via the
-detached-sigs workflow use `--signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release-publish-signed.yml`
+detached-sigs workflow use `--signer-workflow dashpay/dashpay-desktop/.github/workflows/release-publish-signed.yml`
 for the final published assets (while the unsigned CI inputs carry attestations from `release.yml`).
 
 It prints the workflow, the commit and the run that built the file, and exits non-zero when the file's digest has
@@ -65,7 +65,7 @@ no attestation from this repository (or none that satisfies the filters). The sa
 `dashpay-desktop-continuous-macos-universal.dmg` from the rolling `continuous` release: it is the same file as the
 per-build one.
 
-To see exactly what was attested: `gh attestation verify <file> --repo PastaPastaPasta/dashwallet-desktop --format json`.
+To see exactly what was attested: `gh attestation verify <file> --repo dashpay/dashpay-desktop --format json`.
 To pin a file to a commit, add `--source-digest <full commit sha>`.
 
 ## Check SHA256SUMS and its PGP signature
@@ -74,7 +74,7 @@ Each release has `SHA256SUMS` (file names only). It is itself attested, so verif
 against it:
 
 ```sh
-gh attestation verify SHA256SUMS --repo PastaPastaPasta/dashwallet-desktop
+gh attestation verify SHA256SUMS --repo dashpay/dashpay-desktop
 sha256sum -c --ignore-missing SHA256SUMS        # Linux (and Git Bash)
 grep <file name> SHA256SUMS | shasum -a 256 -c  # macOS, one file
 ```
@@ -105,8 +105,8 @@ stable release is never signed by it, and the publish workflow refuses one that 
 Which of the two keys a candidate must carry follows from how it was signed, and its attestation says which:
 
 ```sh
-gh attestation verify SHA256SUMS.asc --repo PastaPastaPasta/dashwallet-desktop \
-  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release-publish-signed.yml \
+gh attestation verify SHA256SUMS.asc --repo dashpay/dashpay-desktop \
+  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release-publish-signed.yml \
   --format json --jq '.[0].verificationResult.signature.certificate.buildConfigURI'
 ```
 
@@ -203,8 +203,8 @@ They are made by the same workflow run as the bundles
 same way:
 
 ```sh
-gh attestation verify dash-wallet-0.1.0-sbom-rust.cdx.json --repo PastaPastaPasta/dashwallet-desktop \
-  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
+gh attestation verify dash-wallet-0.1.0-sbom-rust.cdx.json --repo dashpay/dashpay-desktop \
+  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release.yml \
   --source-ref refs/tags/v0.1.0
 sha256sum -c --ignore-missing SHA256SUMS
 ```
@@ -223,8 +223,8 @@ A default release candidate can carry `dashpay-mobile-<version>-android-arm64.ap
 two checks above apply to them as they are:
 
 ```sh
-gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --repo PastaPastaPasta/dashwallet-desktop \
-  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
+gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --repo dashpay/dashpay-desktop \
+  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release.yml \
   --source-ref refs/tags/v1.0.0-rc.12
 sha256sum -c --ignore-missing SHA256SUMS
 ```

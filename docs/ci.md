@@ -1,7 +1,7 @@
 # Continuous integration (GitHub Actions)
 
 DEC-13 and roadmap task T-03. `main` is pushed to
-[`PastaPastaPasta/dashwallet-desktop`](https://github.com/PastaPastaPasta/dashwallet-desktop), which is
+[`dashpay/dashpay-desktop`](https://github.com/dashpay/dashpay-desktop), which is
 public, so the hosted Linux, macOS and Windows runners cost nothing. No workflow needs a secret, and every
 job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing and the jobs that open the
 failure issues (`issues: write`: the nightly's `report` and `main-result.yml`).
@@ -260,7 +260,7 @@ list may not be read.
     <!-- dwd-review kind=funds verdict=approve sha=<40-hex head> model=claude-opus-5-5 -->
     <!-- dwd-review kind=review verdict=approve sha=<40-hex head> model=claude-opus-5-5 -->
 
-Reviewer lanes post one with `ci/github/funds-gate.py record --repo PastaPastaPasta/dashwallet-desktop --pr <N>
+Reviewer lanes post one with `ci/github/funds-gate.py record --repo dashpay/dashpay-desktop --pr <N>
 --sha <head they reviewed> --kind funds|review --verdict approve|block --model <their model> [--note-file F]`.
 It refuses when the head has moved since the review, and refuses any model but Opus (`claude-opus-…`); Sonnet
 is never a reviewer. Rules:
@@ -546,7 +546,7 @@ as `release-v<version>`.
 on its schedule and on `workflow_dispatch`; all but pull requests build and upload CI artifacts with `contents: read`. Only the `publish` job
 has write permissions (`contents`, `id-token`, `attestations`; `preempt`'s `actions: write`, below, is used only to cancel runs), and its `if` admits a push to `main` or to a release
 tag only when the read-only `decide` job (`ci/github/release-decide.sh`) says `publish=true`: the trigger is a push
-to `main` or a tag `vX.Y.Z[-rc.N]`, in `PastaPastaPasta/dashwallet-desktop`, **and the commit is an ancestor of a
+to `main` or a tag `vX.Y.Z[-rc.N]`, in `dashpay/dashpay-desktop`, **and the commit is an ancestor of a
 freshly fetched `origin/main`**. A fork's pull request, a branch, a dispatch, a dry-run tag and a release tag on a
 commit outside `main` therefore never start the job that holds the write token. This check is code of the pushed
 commit, like the workflow, so it cannot stop a tag whose own workflow file was edited; that needs an environment

@@ -109,13 +109,23 @@ case "$1 $2" in
         for t in ${FAKE_RELEASES:-}; do printf '%s\t1\tfalse\t%s\n' "$t" "${FAKE_ASSET_COUNT:-8}"; done
         for t in ${FAKE_DRAFTS:-}; do printf '%s\t2\ttrue\t0\n' "$t"; done
         [[ -z "${FAKE_CONT_RELEASE:-}" ]] || printf 'continuous\t42\tfalse\t%s\n' "$(wc -l < "$FS/ids")"
-        [[ -z "${FAKE_RCFEED_RELEASE:-}" ]] || printf 'dashpay-desktop-rc-feed\t43\t%s\t%s\n' "${FAKE_RCFEED_DRAFT:-false}" "$(wc -l < "$FS/ids")"
         exit 0 ;;
-      "GET releases/43/assets")
-        [[ "${FAKE_API_ERROR:-}" != assets ]] || e503
-        cat "$FS/ids"; exit 0 ;;
+      "GET git/ref/heads/update-feed")
+        [[ -z "${FAKE_NO_FEED_BRANCH:-}" ]] || n404
+        echo 1111111111111111111111111111111111111111; exit 0 ;;
+      "GET contents/candidate/latest.json?ref=update-feed")
+        [[ "${FAKE_API_ERROR:-}" != feed ]] || e503
+        [[ -f "$FS/feed" ]] || n404
+        printf '%s\t%s\n' "$(git hash-object "$FS/feed")" "$(base64 < "$FS/feed" | tr -d '\n')"; exit 0 ;;
+      "PUT contents/candidate/latest.json")
+        in=; for ((i = 0; i < ${#args[@]}; i++)); do [[ ${args[i]} != --input ]] || in=${args[i+1]}; done
+        [[ "$(jq -r .branch "$in")" == update-feed ]] || { echo "gh: wrong branch (HTTP 422)" >&2; exit 1; }
+        have=; [[ ! -f "$FS/feed" ]] || have=$(git hash-object "$FS/feed")
+        [[ "$(jq -r '.sha // ""' "$in")" == "$have" && -z "${FAKE_FEED_RACE:-}" ]] || { echo "gh: does not match (HTTP 409)" >&2; exit 1; }
+        mutate
+        jq -r .content "$in" | base64 --decode > "$FS/feed"
+        jq -r '"feed commit: " + .message' "$in" >> "$LOG"; finish ;;
       "GET releases/42") cat "$FS/notes" 2>/dev/null; exit 0 ;;
-      "GET releases/43") echo "${FAKE_RCFEED_PRERELEASE:-true}"; exit 0 ;;
       "GET releases/1/assets")
         [[ "${FAKE_API_ERROR:-}" != assets ]] || e503
         # The candidate's own latest.json (asset 201, under FS/data), as the --jq select prints its id.
@@ -755,7 +765,7 @@ tag_bundles 0.1.0; fs_reset
 
 # --- the candidate update feed: sign-rc-feed.sh (minisign-sign.py) signs it with a throwaway candidate key in a copy
 # of the tree (the scripts pin rust/crates/dw-app/dashpay-desktop-rc-updater.pub next to them), and release-publish.sh
-# adds it to the candidate's release and moves the rolling dashpay-desktop-rc-feed prerelease to it, never back.
+# adds it to the candidate's release and moves candidate/latest.json on the branch update-feed to it, never back.
 rcroot=$work/rcroot
 mkdir -p "$rcroot/ci/github" "$rcroot/ci/release" "$rcroot/rust/crates/dw-app"
 cp "$here/release-publish.sh" "$here/verify-minisign.py" "$rcroot/ci/github/"
@@ -800,11 +810,11 @@ sign_rc() { # sign_rc KEY PASSWORD VERSION OUT [extra env...]: sets $srs
   rm -rf "$o"; srs=0
   env "$@" DASHPAY_DESKTOP_RC_UPDATER_KEY="$(cat "$work/rckeys/$key.key")" DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD="$pw" \
     "$rcroot/ci/release/sign-rc-feed.sh" --version "$v" --dist-dir "$work/tagdist" \
-    --mac-archive "$work/rc-mac/dashpay-desktop-$v-macos-universal.app.tar.gz" --out-dir "$o" --repo PastaPastaPasta/dashwallet-desktop > "$work/sign-rc.out" 2>&1 || srs=$?
+    --mac-archive "$work/rc-mac/dashpay-desktop-$v-macos-universal.app.tar.gz" --out-dir "$o" --repo dashpay/dashpay-desktop > "$work/sign-rc.out" 2>&1 || srs=$?
 }
 sign_rc candidate test-password "$rcv" "$work/rcfeed"
 check "sign-rc-feed: signs the AppImage, the installer and the notarized app archive into a verified latest.json on the candidate's own URLs" \
-  '[[ $srs -eq 0 && $(ls "$work/rcfeed" | wc -l) -eq 2 ]] && cmp -s "$work/rc-mac.app.tar.gz" "$work/rcfeed/dashpay-desktop-$rcv-macos-universal.app.tar.gz" && jq -e --arg v "$rcv" ".version == \$v and .platforms[\"linux-x86_64-appimage\"].url == (\"https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v\" + \$v + \"/dashpay-desktop-\" + \$v + \"-linux-x86_64.AppImage\") and .platforms[\"darwin-aarch64-app\"].signature == .platforms[\"darwin-x86_64-app\"].signature" "$work/rcfeed/latest.json" > /dev/null && grep -q "verified all 4 platform signatures" "$work/sign-rc.out" && ! ls "$work/tagdist" | grep -q "\.sig$"'
+  '[[ $srs -eq 0 && $(ls "$work/rcfeed" | wc -l) -eq 2 ]] && cmp -s "$work/rc-mac.app.tar.gz" "$work/rcfeed/dashpay-desktop-$rcv-macos-universal.app.tar.gz" && jq -e --arg v "$rcv" ".version == \$v and .platforms[\"linux-x86_64-appimage\"].url == (\"https://github.com/dashpay/dashpay-desktop/releases/download/v\" + \$v + \"/dashpay-desktop-\" + \$v + \"-linux-x86_64.AppImage\") and .platforms[\"darwin-aarch64-app\"].signature == .platforms[\"darwin-x86_64-app\"].signature" "$work/rcfeed/latest.json" > /dev/null && grep -q "verified all 4 platform signatures" "$work/sign-rc.out" && ! ls "$work/tagdist" | grep -q "\.sig$"'
 feed_url_rc=0
 python3 -I - "$work/rcfeed/latest.json" "$here/../../rust/crates/dw-app/src/updates.rs" > "$work/rc-feed-url.out" 2>&1 <<'PY' || feed_url_rc=$?
 import json, re, sys
@@ -848,12 +858,12 @@ rc_run() { # rc_run FEED_DIR [env...]: prepare + publish v$rcv from the copied t
   env "$@" FEED="$fd" DIST="$work/tagdist" "$rcroot/ci/github/release-publish.sh" prepare > "$work/prep.out" 2>&1 || status=$?
   [[ $status -ne 0 ]] || { env "$@" FEED="$fd" DIST="$work/tagdist" "$rcroot/ci/github/release-publish.sh" publish > "$work/pub.out" 2>&1 || status=$?; }
 }
-seed_rc_feed() { # seed_rc_feed VERSION: the rolling feed release exists and offers VERSION
+seed_rc_feed() { # seed_rc_feed VERSION: the feed branch offers VERSION
   fs_reset
-  jq -n --arg v "$1" '{version: $v}' > "$work/seed-latest.json"
-  FS=$FS bash -c 'id=$(( $(cat "$FS/next") )); echo $((id+1)) > "$FS/next"; printf "%s\tlatest.json\n" "$id" >> "$FS/ids"; cp "$1" "$FS/data/$id"' _ "$work/seed-latest.json"
+  jq -n --arg v "$1" '{version: $v}' > "$FS/feed"
 }
-fs_reset; unset FAKE_CONT_RELEASE FAKE_RCFEED_RELEASE
+feed_version() { jq -r .version "$FS/feed" 2>/dev/null || echo none; }
+fs_reset; unset FAKE_CONT_RELEASE
 rc_run "$work/rcfeed"
 check "rc feed: the candidate's release carries latest.json and the notarized app archive (10 files), a prerelease, never Latest" \
   '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-desktop-$rcv-macos-universal.app.tar.gz" ]] && log_has "release create v$rcv " && log_has "--prerelease" && log_has "--latest=false"'
@@ -865,43 +875,49 @@ echo ipa > "$work/tagdist/dashpay-mobile-$rcv-ios-arm64.ipa"
 (cd "$work/tagdist" && sha256sum dashpay-* > SHA256SUMS)
 fs_reset; rc_run "$work/rcfeed" DW_ANDROID_CERT_SHA256="$APK_CERT"
 check "rc feed and phone builds: the feed, the APK with its SBOM and the IPA (13 files), the feed still verified, the notes with the phone section" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 13 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-mobile-$rcv-ios-arm64.ipa" ]] && log_has "release create v$rcv " && log_has "release create dashpay-desktop-rc-feed $OUT/attest/latest.json" && grep -qF "## Phone test builds" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 13 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-mobile-$rcv-ios-arm64.ipa" ]] && log_has "release create v$rcv " && cmp -s "$FS/feed" "$OUT/attest/latest.json" && grep -qF "## Phone test builds" "$OUT/release-notes.md"'
 rm -rf "$work/tagdist"; mv "$work/tagdist.keep" "$work/tagdist"
-check "rc feed: then creates the rolling dashpay-desktop-rc-feed prerelease with latest.json, never Latest, after the candidate's release" \
-  'log_has "release create dashpay-desktop-rc-feed $OUT/attest/latest.json" && [[ $(line_of "release create dashpay-desktop-rc-feed") -gt $(line_of "release create v$rcv ") ]] && grep "release create dashpay-desktop-rc-feed" "$LOG" | grep -q -- "--prerelease --latest=false"'
+check "rc feed: a first feed is written to the branch, byte for byte, after the candidate's release" \
+  'log_has "feed commit: Offer $rcv" && [[ $(line_of "feed commit:") -gt $(line_of "release create v$rcv ") ]] && cmp -s "$FS/feed" "$OUT/attest/latest.json"'
+check "rc feed: no release but the candidate's own is created or changed (published releases can be immutable)" \
+  '[[ $(grep -cE "^release (create|upload|edit) " "$LOG") -eq 1 ]]'
 seed_rc_feed 0.1.0-rc.2
-FAKE_RCFEED_RELEASE=1 rc_run "$work/rcfeed"
-check "rc feed: an older candidate on the rolling feed is replaced in place (--clobber)" \
-  '[[ $status -eq 0 ]] && log_has "release upload dashpay-desktop-rc-feed $OUT/attest/latest.json --repo o/r --clobber" && [[ "$(body latest.json | jq -r .version)" == "$rcv" && $(wc -l < "$FS/ids") -eq 1 ]]'
+rc_run "$work/rcfeed"
+check "rc feed: an older candidate on the branch is replaced" '[[ $status -eq 0 ]] && cmp -s "$FS/feed" "$OUT/attest/latest.json"'
 for offered in 0.1.0-rc.10 0.1.0-rc.3 0.1.0 0.2.0-rc.1; do
   seed_rc_feed "$offered"
-  FAKE_RCFEED_RELEASE=1 rc_run "$work/rcfeed"
-  check "rc feed: never moves the rolling feed back from $offered to $rcv" \
-    '[[ $status -eq 0 ]] && log_has "release create v$rcv " && ! log_has "release upload dashpay-desktop-rc-feed" && [[ "$(body latest.json | jq -r .version)" == "$offered" ]]'
+  rc_run "$work/rcfeed"
+  check "rc feed: never moves the feed back from $offered to $rcv" \
+    '[[ $status -eq 0 && "$(feed_version)" == "$offered" ]] && log_has "release create v$rcv " && ! log_has "feed commit:"'
 done
 seed_rc_feed 0.1.0-rc.2
-FAKE_RCFEED_RELEASE=1 FAKE_RCFEED_DRAFT=true rc_run "$work/rcfeed"
-check "rc feed: a draft rolling feed release fails the publish instead of being guessed at" '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed"'
+FAKE_NO_FEED_BRANCH=1 rc_run "$work/rcfeed"
+check "rc feed: a missing feed branch fails the publish instead of being created" \
+  '[[ $status -ne 0 && "$(feed_version)" == 0.1.0-rc.2 ]] && grep -q "cannot read the branch update-feed" "$work/pub.out"'
 seed_rc_feed 0.1.0-rc.2
-FAKE_RCFEED_RELEASE=1 FAKE_RCFEED_PRERELEASE=false rc_run "$work/rcfeed"
-check "rc feed: a rolling feed release that is not a prerelease fails the publish (it could become Latest)" \
-  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "not a prerelease" "$work/pub.out"'
-# A re-run rebuilds and re-signs: the rolling feed must take the published release's own latest.json, whose
+FAKE_API_ERROR=feed rc_run "$work/rcfeed"
+check "rc feed: a feed that cannot be read (503) is not taken for an absent one" \
+  '[[ $status -ne 0 && "$(feed_version)" == 0.1.0-rc.2 ]] && ! log_has "feed commit:"'
+seed_rc_feed 0.1.0-rc.2
+FAKE_FEED_RACE=1 rc_run "$work/rcfeed"
+check "rc feed: a feed that changed since it was read is refused, not overwritten" \
+  '[[ $status -ne 0 && "$(feed_version)" == 0.1.0-rc.2 ]]'
+# A re-run rebuilds and re-signs: the feed must take the published release's own latest.json, whose
 # signatures match the files that release kept, never the re-run's.
 seed_rc_feed 0.1.0-rc.2
 jq '.notes = "first run"' "$work/rcfeed/latest.json" > "$FS/data/201"
-FAKE_RCFEED_RELEASE=1 FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
-check "rc feed: a rerun leaves the complete candidate release and moves the rolling feed to that release's own latest.json" \
-  '[[ $status -eq 0 ]] && ! log_has "release create" && log_has "release upload dashpay-desktop-rc-feed $OUT/published/latest.json" && [[ "$(body latest.json | jq -r .notes)" == "first run" ]]'
+FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
+check "rc feed: a rerun leaves the complete candidate release and moves the feed to that release's own latest.json" \
+  '[[ $status -eq 0 && "$(jq -r .notes "$FS/feed")" == "first run" ]] && ! log_has "release create" && cmp -s "$FS/feed" "$OUT/published/latest.json"'
 seed_rc_feed 0.1.0-rc.2
-FAKE_RCFEED_RELEASE=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
+FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
 check "rc feed: a rerun over a candidate release without its own latest.json moves nothing" \
-  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "no single latest.json" "$work/pub.out"'
+  '[[ $status -ne 0 && "$(feed_version)" == 0.1.0-rc.2 ]] && grep -q "no single latest.json" "$work/pub.out"'
 seed_rc_feed 0.1.0-rc.2
 jq '.platforms["linux-x86_64-appimage"].url = "https://example.invalid/x.AppImage"' "$work/rcfeed/latest.json" > "$FS/data/201"
-FAKE_RCFEED_RELEASE=1 FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
+FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
 check "rc feed: a rerun over a release whose latest.json points elsewhere moves nothing" \
-  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "does not pin exact release URLs" "$work/pub.out"'
+  '[[ $status -ne 0 && "$(feed_version)" == 0.1.0-rc.2 ]] && grep -q "does not pin exact release URLs" "$work/pub.out"'
 # what release-publish.sh refuses before any write
 fs_reset
 rm -rf "$work/rcfeed-x"; cp -R "$work/rcfeed" "$work/rcfeed-x"
@@ -1229,9 +1245,9 @@ from pathlib import Path
 d = Path(sys.argv[1])
 cand = json.loads((d / "tauri.candidate.conf.json").read_text())
 assert cand == {"plugins": {"updater": {"endpoints": [
-    "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/dashpay-desktop-rc-feed/latest.json"]}}}, cand
+    "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"]}}}, cand
 src = (d / "src/updates.rs").read_text()
-assert '"https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/dashpay-desktop-rc-feed/latest.json"' in src
+assert '"https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"' in src
 PY
 check "the candidate overlay carries only the pinned candidate feed URL of updates.rs" '[[ $rc_conf -eq 0 ]]'
 if [[ $rc_conf -ne 0 ]]; then cat "$work/rc-conf.out" >&2; fi
@@ -1248,7 +1264,7 @@ check "classify: dry-run tag, branch, PR, dispatch" '[[ $({ for r in refs/tags/v
 decide() {
   local out=$work/decide.out
   : > "$out"
-  GITHUB_EVENT_NAME=$1 GITHUB_REF=$2 GITHUB_SHA=$3 DECIDE_BASE=${4:-} GITHUB_REPOSITORY=${5:-PastaPastaPasta/dashpay-desktop} \
+  GITHUB_EVENT_NAME=$1 GITHUB_REF=$2 GITHUB_SHA=$3 DECIDE_BASE=${4:-} GITHUB_REPOSITORY=${5:-dashpay/dashpay-desktop} \
     GITHUB_OUTPUT=$out DECIDE_NO_FETCH=1 "$here/release-decide.sh" > "$work/decide.log" 2>&1 || { echo "decide-failed"; return; }
   echo "$(sed -n 's/^publish=//p' "$out") $(sed -n 's/^build=//p' "$out")"
 }
@@ -1260,7 +1276,8 @@ check "decide: an rc tag off main does not publish" '[[ $(decide push refs/tags/
 check "decide: a dry-run tag does not publish" '[[ $(decide push refs/tags/v0.0.0-rel8 "$c2" "") == "false true" ]]'
 check "decide: main on a commit outside origin/main does not publish" '[[ $(decide push refs/heads/main "$side" "") == "false true" ]]'
 check "decide: another repository does not publish" '[[ $(decide push refs/heads/main "$c2" "" someone/dashwallet-desktop) == "false true" ]]'
-check "decide: the renamed repository does not publish under its old name" '[[ $(decide push refs/heads/main "$c2" "" PastaPastaPasta/dashwallet-desktop) == "false true" ]]'
+check "decide: the moved repository does not publish under its old names" \
+  '[[ $(decide push refs/heads/main "$c2" "" PastaPastaPasta/dashpay-desktop) == "false true" && $(decide push refs/heads/main "$c2" "" PastaPastaPasta/dashwallet-desktop) == "false true" ]]'
 check "decide: a pull request and a dispatch do not publish" '[[ $(decide pull_request refs/pull/9/merge "$c2" "$c1") == "false true" && $(decide workflow_dispatch refs/heads/main "$c2" "") == "false true" ]]'
 check "decide: the schedule builds main and does not publish" '[[ $(decide schedule refs/heads/main "$c2" "") == "false true" ]]'
 check "decide: a docs-only branch push does not build" '[[ $(decide push refs/heads/dw/x "$newer" "$c2") == "false false" ]]'
@@ -1788,7 +1805,7 @@ try:
     def iso(t):
         return _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(t))
     def stable_manifest(v=ver, released=now, expires=now + 366 * 86400):
-        base = f"https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v{v}/"
+        base = f"https://github.com/dashpay/dashpay-desktop/releases/download/v{v}/"
         def entry(path, name):
             return {"url": base + name, "sha256": sha256_file(path), "size": path.stat().st_size}
         mac = entry(signed_app_tar, f"dashpay-desktop-{v}-macos-universal.app.tar.gz")
@@ -3125,6 +3142,7 @@ FGH
   ck_keys() { # ck_keys <cmd> [ids]: runs ci-signing-keys.sh as the workflow does; sets $ck_rc
     ck_rc=0
     RUNNER_TEMP="$ck/runner" GITHUB_ENV="$ck/env" RELEASE_PGP_PRIVATE_KEY="$ck_key" RELEASE_PGP_PASSPHRASE='ci pass' \
+      STABLE_PGP_PRIVATE_KEY="$ck_key" STABLE_PGP_PASSPHRASE='ci pass' \
       "$here/../release/ci-signing-keys.sh" "$@" > "$ck/keys.out" 2>&1 || ck_rc=$?
   }
   : > "$ck/env"
@@ -3140,7 +3158,7 @@ FGH
     '[[ $ck_rc -ne 0 && ! -s "$ck/env" && ! -e "$ck/runner/dw-signing" ]] && grep -q "ci_pgp_fingerprint is not pinned" "$ck/keys.out"'
   ck_keys pgp "$ck/ids-same.json"
   check "ci-signing-keys: refuses a CI key that is also pinned as the release key" \
-    '[[ $ck_rc -ne 0 && ! -s "$ck/env" && ! -e "$ck/runner/dw-signing" ]] && grep -q "CI holds a key of its own" "$ck/keys.out"'
+    '[[ $ck_rc -ne 0 && ! -s "$ck/env" && ! -e "$ck/runner/dw-signing" ]] && grep -q "have a key each" "$ck/keys.out"'
   ck_keys cleanup
   ck_keys pgp "$ck/ids.json"
   ck_home=$(sed -n 's/^GNUPGHOME=//p' "$ck/env")
@@ -3161,6 +3179,19 @@ FGH
   check "sign-checksums --passphrase-fd: signs SHA256SUMS with the passphrase-protected key, no terminal" \
     '[[ $ck_rc -eq 0 && -s "$ck/sigs/SHA256SUMS.asc" ]] && grep -q "Good signature" "$ck/sign.out"'
   if [[ $ck_rc -ne 0 ]]; then cat "$ck/sign.out" >&2 || true; fi
+  ck_keys cleanup
+  : > "$ck/env"
+  ck_keys stable-pgp "$ck/ids.json"
+  check "ci-signing-keys stable-pgp: refuses a candidate's key in the stable key's place" \
+    '[[ $ck_rc -ne 0 && ! -s "$ck/env" ]] && grep -q "STABLE_PGP_PRIVATE_KEY must hold exactly the pinned key" "$ck/keys.out"'
+  ck_keys cleanup
+  ck_keys stable-pgp "$ck/ids-same.json"
+  check "ci-signing-keys stable-pgp: refuses one key pinned for both" \
+    '[[ $ck_rc -ne 0 && ! -s "$ck/env" ]] && grep -q "have a key each" "$ck/keys.out"'
+  ck_keys stable-pgp "$ck/ids-release-only.json"
+  check "ci-signing-keys stable-pgp: imports the key pinned as pgp_fingerprint" \
+    '[[ $ck_rc -eq 0 ]] && grep -q "^GNUPGHOME=/tmp/dwsign" "$ck/env" && ! grep -qF "ci pass" "$ck/keys.out"'
+  ck_home=$(sed -n 's/^GNUPGHOME=//p' "$ck/env")
   ck_keys cleanup
   check "ci-signing-keys: cleanup removes the GNUPGHOME and the working directory" \
     '[[ $ck_rc -eq 0 && ! -e "$ck_home" && ! -e "$ck/runner/dw-signing" ]]'
@@ -3454,7 +3485,7 @@ assert sorted(re.findall(r"secrets\.(\w+)", feed_job)) == ["DASHPAY_DESKTOP_RC_U
 assert [m for m in re.findall(r"secrets\.(\w+)", text) if "RC_UPDATER" in m] == ["DASHPAY_DESKTOP_RC_UPDATER_KEY", "DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD"], \
     "no other job may see the candidate key"
 assert "persist-credentials: false" in feed_job
-assert '--out-dir "$RUNNER_TEMP/rc-feed" --repo PastaPastaPasta/dashwallet-desktop' in feed_job, \
+assert '--out-dir "$RUNNER_TEMP/rc-feed" --repo dashpay/dashpay-desktop' in feed_job, \
     "candidate feed URLs must use the app's repository prefix"
 assert re.search(r"name: dashpay-desktop-rc-feed-v\$\{\{ env\.VERSION \}\}\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed/\n\s+if-no-files-found: error\n", feed_job)
 assert "    needs: [decide, checksums, script-tests, script-tests-macos, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
@@ -3513,6 +3544,41 @@ PY
 check "release-sign.yml: the YubiKey's Windows signature is required, attached and verified against its pin before the Apple and PGP keys are used, with no cloud signer" \
   '[[ $order_rc -eq 0 ]]'
 if [[ $order_rc -ne 0 ]]; then cat "$work/sign-order.out" >&2; fi
+stable_rc=0
+python3 - "$here/../../.github/workflows/release-sign-stable.yml" > "$work/sign-stable.out" 2>&1 <<'PY' || stable_rc=$?
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text()
+gate, sign, stage = (re.search(rf"(?m)^  {n}:\n([\s\S]*?)(?=^  [a-z]+:\n|\Z)", text).group(1) for n in ("gate", "sign", "stage"))
+assert re.search(r"(?m)^on:\n  workflow_dispatch:\n", text) and "workflow_call" not in text and "pull_request" not in text
+assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["stable-signing"] and "environment: stable-signing" in sign
+for job in (gate, stage):
+    assert "secrets." not in job, "only the sign job may see the stable key"
+for job in (gate, sign):
+    assert "refs/heads/main" in job, "gate and sign must refuse any ref but main"
+    assert ": write" not in job, "gate and sign must not write"
+assert "id-token" not in text and "secrets: inherit" not in text and "continue-on-error" not in text
+assert "    needs: gate\n" in sign and "    needs: sign\n" in stage
+steps = sign.split("\n      - ")[1:]
+def step(needle):
+    hits = [i for i, st in enumerate(steps) if needle in st]
+    assert len(hits) == 1, f"{needle!r} is in {len(hits)} steps of the sign job, expected 1"
+    return hits[0]
+key = step("ci-signing-keys.sh stable-pgp")
+for before in ("ci/release/fetch-unsigned.sh", "ci/release/fetch-windows-signature.sh", "ci/github/windows-verify-pinned.sh",
+               '"$now" == "$TAG_SHA"'):
+    assert step(before) < key, f"{before} must come before the key"
+assert "secrets." not in "".join(steps[:key]) + sign.split("\n      - ")[0], "no secret before the import step"
+assert key < step("scripts/sign-stable-release.sh") < step("ci-signing-keys.sh cleanup")
+assert "if: ${{ always() }}" in steps[step("ci-signing-keys.sh cleanup")]
+assert sorted(set(re.findall(r"secrets\.(\w+)", text))) == ["STABLE_PGP_PASSPHRASE", "STABLE_PGP_PRIVATE_KEY"]
+others = [p for p in Path(sys.argv[1]).parent.glob("*.yml") if p.name != "release-sign-stable.yml"]
+assert not [p.name for p in others if "STABLE_PGP" in p.read_text() or "stable-signing" in p.read_text()], "no other workflow may reach the stable key"
+PY
+check "release-sign-stable.yml: main only, one keyed job, everything verified before the stable key, no other workflow reaches it" \
+  '[[ $stable_rc -eq 0 ]]'
+if [[ $stable_rc -ne 0 ]]; then cat "$work/sign-stable.out" >&2; fi
+check "stable-gate.sh: its own tests pass" '"$here/../release/stable-gate-test.sh" > "$work/gate-test.out" 2>&1 || { cat "$work/gate-test.out" >&2; false; }'
 check "release-publish-signed.yml passes no test-only Windows flag to release-attach.sh" \
   '! grep -qE -- "--skip-win-chain-verify|--allow-non-darwin" "$here/../../.github/workflows/release-publish-signed.yml"'
 
