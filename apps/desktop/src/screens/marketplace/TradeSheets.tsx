@@ -1,13 +1,16 @@
 import { useId, useRef, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { walletNamePart } from "../../components/walletName";
+import { WalletRecipients, type WalletRecipient } from "./WalletRecipients";
 import { summaryMark } from "../../components/stepSummary";
 import type { MarketplaceName, NetworkInfo } from "../../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../../api/pending";
 import { hasCode } from "../../api/backend";
-import { useBackend } from "../../api/queries";
+import { keys, useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useStillOpen } from "../../app/stillOpen";
-import { BASE58_ID } from "../../dashpay/identities";
+import { BASE58_ID, IDENTITIES_COPY } from "../../dashpay/identities";
 import type { MarketplaceTrade, TradeKind } from "../../dashpay/marketplaceTrade";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -166,6 +169,7 @@ export function DelistSheet({ trade, name, onClose }: SheetProps) {
 interface Recipient {
   identity: string;
   username: string | null;
+  wallet?: WalletRecipient;
 }
 
 /** `last`: the name is the identity's only one, and the confirmation says what giving it away leaves.
@@ -181,32 +185,42 @@ export function TransferSheet({
 }: Pick<SheetProps, "trade" | "onClose"> & { name: Pick<MarketplaceName, "label">; walletId: string; identity: string; last?: boolean; after?: () => HTMLElement | null }) {
   const t = useT();
   const b = useBackend();
+  const client = useQueryClient();
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
   const given = useRef(false);
   const run = useRun(trade, () => {
     given.current = true;
+    const wallet = recipient?.wallet;
+    if (wallet && wallet.walletId !== walletId) {
+      void b.refreshUsernames(wallet.walletId, wallet.identity).then(
+        () => client.invalidateQueries({ queryKey: keys.identities(wallet.walletId) }),
+        () => undefined,
+      );
+    }
     onClose();
   });
   const returnFocus = () => (given.current ? (after?.() ?? null) : null);
   const id = useId();
   const [text, setText] = useState("");
-  const [finding, setFinding] = useState(false);
+  const [finding, setFinding] = useState<string | null>(null);
   const [notFound, setNotFound] = useState<string | null>(null);
-  const [recipient, setRecipient] = useState<Recipient | null>(null);
   // A read the user left behind (the sheet closed) starts nothing more.
   const open = useStillOpen();
 
   // Platform checks neither that a recipient exists nor who a username points at now, and a
   // transfer cannot be taken back: the recipient must be an identity Platform proves, and a
   // username must still be owned by the identity it resolves to.
-  const find = async (e: FormEvent) => {
-    e.preventDefault();
-    const typed = text.trim().replace(/^@/, "");
-    setFinding(true);
+  const find = async (wallet?: WalletRecipient) => {
+    if (finding !== null) return;
+    const typed = wallet?.identity ?? text.trim().replace(/^@/, "");
+    if (wallet) setText("");
+    setNotFound(null);
+    setFinding(typed);
     try {
       const found = await b.identityFind(walletId, typed);
       if (!open.current) return;
       if (!found) return setNotFound(t(BASE58_ID.test(typed) ? "marketplace.transfer.idNotFound" : "marketplace.transfer.notFound", { name: typed }));
-      if (found.unverified) return setNotFound(t("marketplace.transfer.unverified"));
+      if (found.unverified || (wallet && found.identity !== wallet.identity)) return setNotFound(t("marketplace.transfer.unverified"));
       if (found.identity === identity) return setNotFound(t("marketplace.transfer.self"));
       const label = found.foundBy.kind === "name" ? found.foundBy.label : null;
       if (label !== null) {
@@ -214,11 +228,11 @@ export function TransferSheet({
         if (!open.current) return;
         if (owner !== found.identity) return setNotFound(t("marketplace.transfer.changedHands", { name: label }));
       }
-      setRecipient({ identity: found.identity, username: label });
+      setRecipient({ identity: found.identity, username: label, wallet });
     } catch (err) {
       setNotFound(hasCode(err, "invalid_argument") ? t("marketplace.transfer.notFound", { name: typed }) : hasCode(err, "platform.timeout") ? t("common.tookTooLong") : t("marketplace.errors.platform"));
     } finally {
-      setFinding(false);
+      setFinding(null);
     }
   };
 
@@ -226,8 +240,13 @@ export function TransferSheet({
     const who = recipient.username ? `@${recipient.username}` : recipient.identity;
     return (
       <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose} returnFocus={returnFocus} focusKey="confirm">
-        <p className="sheet-text verbatim" {...summaryMark(t("components.pinStep.transferName"), t("components.pinStep.nameTo", { name: name.label, who }))}>{t("marketplace.transfer.confirm", { name: name.label, who })}</p>
-        {recipient.username && (
+        <p className="sheet-text verbatim" {...summaryMark(t("components.pinStep.transferName"), t("components.pinStep.nameTo", { name: name.label, who }))}>
+          {recipient.wallet
+            ? t.rich("marketplace.transfer.confirm", { name: name.label, who: walletNamePart(recipient.wallet.name) })
+            : t("marketplace.transfer.confirm", { name: name.label, who })}
+        </p>
+        {recipient.wallet && <span className="field-hint">{IDENTITIES_COPY.index(recipient.wallet.index)}</span>}
+        {(recipient.username || recipient.wallet) && (
           <p className="sheet-text mono" data-testid="marketplace-transfer-recipient-id">
             {recipient.identity}
           </p>
@@ -257,8 +276,9 @@ export function TransferSheet({
   }
   return (
     <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" onClose={onClose} returnFocus={returnFocus}>
-      <form className="pay-form" onSubmit={(e) => void find(e)}>
+      <form className="pay-form" onSubmit={(e) => { e.preventDefault(); void find(); }}>
         <p className="sheet-text">{t("marketplace.transfer.text")}</p>
+        <WalletRecipients owner={identity} finding={finding} onPick={find} />
         <div className="form-field">
           <label htmlFor={id}>{t("marketplace.transfer.field")}</label>
           <input
@@ -267,9 +287,10 @@ export function TransferSheet({
             data-testid="marketplace-transfer-recipient"
             data-autofocus
             value={text}
+            readOnly={finding !== null}
             autoComplete="off"
             spellCheck={false}
-            aria-invalid={notFound ? true : undefined}
+            aria-invalid={notFound && text ? true : undefined}
             aria-describedby={notFound ? `${id}-not-found` : undefined}
             onChange={(e) => {
               setText(e.target.value);
@@ -286,7 +307,7 @@ export function TransferSheet({
           <DashButton variant="tintedGray" type="button" onClick={onClose}>
             {t("marketplace.cancel")}
           </DashButton>
-          <DashButton variant="filledBlue" type="submit" data-testid="marketplace-transfer-next" disabled={finding || !text.trim()}>
+          <DashButton variant="filledBlue" type="submit" data-testid="marketplace-transfer-next" disabled={finding !== null || !text.trim()}>
             {t("marketplace.transfer.next")}
           </DashButton>
         </div>

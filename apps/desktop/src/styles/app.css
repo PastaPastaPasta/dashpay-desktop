@@ -12958,6 +12958,13 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+.marketplace-wallets {
+  max-height: calc(3 * var(--dw-layout-tx-row-min-height));
+  overflow-y: auto;
+  border-radius: var(--dw-radius-group);
+  background: var(--dw-role-field-fill);
+}
+
 .marketplace-actions {
   display: flex;
   flex-wrap: wrap;
