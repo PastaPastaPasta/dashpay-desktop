@@ -4528,6 +4528,37 @@ select.verbatim,
   gap: var(--dw-space-m);
 }
 
+.coins-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
+.coins-toolbar > .ph-search {
+  flex: 1 1 auto;
+}
+
+:where(:root:not([data-layout="compact"])) .coins-toolbar > .ph-search {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-field-fill);
+}
+
+:where(:root:not([data-layout="compact"])) .coins-toolbar .ph-search-field {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  outline: none;
+}
+
 .fee-sheet-line {
   margin: 0;
   color: var(--dw-role-text-secondary);

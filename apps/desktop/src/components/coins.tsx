@@ -10,7 +10,7 @@ import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
 import { formatLocale, t as tNow, useT } from "../i18n";
 import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
-import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort } from "../tools/coins";
+import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort, type CoinSortColumn } from "../tools/coins";
 import { AmountText, drawsGlyph } from "./basics";
 
 /** Coin Selection's view of the table. */
@@ -29,6 +29,7 @@ interface Props {
   shown: Display;
   selected: ReadonlySet<string>;
   onToggle: (key: string, on: boolean) => void;
+  sort?: { column: CoinSortColumn; ascending: boolean; onSort: (column: CoinSortColumn) => void };
   detail?: CoinTableDetail;
 }
 
@@ -239,7 +240,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
   );
 }
 
-export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
+export function CoinTable({ coins, shown, selected, onToggle, sort, detail }: Props) {
   const t = useT();
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
@@ -289,11 +290,13 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
           cellProps: (u) => ({ title: u.address }),
           cell: (u) => u.label || shortAddress(u.address),
           phone: "subtitle",
+          sortable: true,
         },
-        { ...conf, sortable: false },
+        { ...conf, sortable: true },
         // On a phone the status ("Not locked yet") has the row's right side to itself: never cut off by the address.
-        { ...statusColumn, phone: "trailingSub" },
+        { ...statusColumn, phone: "trailingSub", sortable: true },
       ];
+  const tableSort = detail ? { ...detail.sort, onSort: (column: CoinSortColumn) => detail.onSort(column as CoinColumn) } : sort;
   return (
     <DataList
       testId="coin-table"
@@ -310,7 +313,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
         </>
       )}
       detailActions={detail && ((u) => <div className="coin-actions">{detail.actions(u)}</div>)}
-      sort={detail && { column: detail.sort.column, ascending: detail.sort.ascending, onSort: (c) => detail.onSort(c as CoinColumn), testIdPrefix: "coin-sort-" }}
+      sort={tableSort && { column: tableSort.column, ascending: tableSort.ascending, onSort: (c) => tableSort.onSort(c as CoinSortColumn), testIdPrefix: "coin-sort-" }}
       groups={detail?.groups?.map((g) => ({
         key: g.address,
         row: <GroupRow key={g.address} g={g} shown={shown} selected={selected} detail={detail} />,
