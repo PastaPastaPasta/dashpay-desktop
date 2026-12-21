@@ -97,6 +97,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ),
 
     (
+        "Vault::seal_shielded_metadata",
+        "internal: encrypts the engine's local Shielded Activity and dispatch metadata",
+    ),
+    (
+        "Vault::open_shielded_metadata",
+        "internal: opens local Shielded metadata for engine Activity reads after full unlock",
+    ),
+    (
         "Vault::stash_link",
         "internal: the engine's `NetworkSession::stash_link` calls it after classifying the link itself (DP5-01 D3)",
     ),

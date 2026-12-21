@@ -309,7 +309,7 @@ pub(super) fn kept_withdrawal(
         spent_nullifiers: vec![[id; 32]],
     };
     let appdb = &session.live().unwrap().appdb;
-    crate::platform::shielded_kept::write(appdb, wallet, &[row]).unwrap();
+    crate::platform::shielded_kept::write(appdb, session.vault(), wallet, &[row]).unwrap();
 }
 
 /// The type and category of the wallet's one history row, its amount

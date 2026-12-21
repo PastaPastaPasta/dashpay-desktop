@@ -1174,6 +1174,7 @@ impl DashPay {
     ) -> Result<Vec<ShieldedActivity>, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool(&self.session, wallet, move |session, lib| async move {
+            super::shielded_metadata::migrate_best_effort(&session).await;
             lib.keep_history().await;
             let mut rows = pool::history(&lib, offset, limit).await?;
             lib.show_refusals(&mut rows).await?;
@@ -1182,6 +1183,14 @@ impl DashPay {
             session.name_shielded_payouts(wallet, &mut rows).await;
             session.mark_own_withdrawals(wallet, &mut rows).await;
             session.mark_core_payments(wallet, &mut rows).await;
+            if !super::shielded_metadata::can_show(session.vault()) {
+                for row in &mut rows {
+                    if row.kind != ShieldedActivityKind::Withdrawal {
+                        row.counterparty = None;
+                    }
+                    row.memo = None;
+                }
+            }
             Ok(rows)
         })
         .await

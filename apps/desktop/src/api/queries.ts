@@ -63,6 +63,7 @@ export const keys = {
   shieldedStatus: (walletId: string) => ["dashpay", "shielded", "status", walletId] as const,
   shieldedSyncInfo: (walletId: string) => ["dashpay", "shielded", "syncInfo", walletId] as const,
   shieldedAll: ["dashpay", "shielded"] as const,
+  shieldedHistoryAll: ["dashpay", "shielded", "history"] as const,
   shieldedHistory: (walletId: string) => ["dashpay", "shielded", "history", walletId] as const,
   shieldedAddress: (walletId: string) => ["dashpay", "shielded", "address", walletId] as const,
   shieldedMost: (walletId: string, kind: string) => ["dashpay", "shielded", "most", walletId, kind] as const,
