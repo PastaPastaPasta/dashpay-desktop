@@ -353,7 +353,7 @@ export function BalancePaySheet({
   });
   return (
     <>
-      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
+      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" stepKey={step === "lost" ? "done" : step} grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>

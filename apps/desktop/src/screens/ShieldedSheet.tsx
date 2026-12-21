@@ -194,7 +194,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
         <DashButton variant="tintedGray" size="large" data-testid="shielded-back" disabled={flow.running} onClick={() => flow.back()}>
           {C.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" arm why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(flow.walletId, q, status)))}>
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" arm why={flow.running ? null : spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(flow.walletId, q, status)))}>
           {C.confirm.goFor(flow.request)}
         </DashButton>
       </div>
@@ -416,7 +416,7 @@ export function ShieldedSheet({ flow, walletId, network, status, onSentDone }: {
   if (!flow.open || flow.kind !== "send" || flow.step === "form") return <GrantSheet grants={flow.grants} />;
   return (
     <>
-      <Sheet title={t("pay.shielded.title")} width="small" testId="shielded-sheet" grants={flow.grants} onClose={leave}>
+      <Sheet title={t("pay.shielded.title")} width="small" testId="shielded-sheet" stepKey={flow.displayStep === "confirmedRefreshing" ? "done" : flow.displayStep} grants={flow.grants} onClose={leave}>
         <ShieldedLeave.Provider value={leave}>
           <ShieldedBody flow={flow} walletId={walletId} network={network} status={status} />
         </ShieldedLeave.Provider>
