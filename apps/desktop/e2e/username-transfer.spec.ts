@@ -146,3 +146,63 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(errors).toEqual([]);
   });
 }
+
+test("My wallets verifies a picked identity, including one without a username, and refreshes the receiving wallet", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-two-wallets", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(({ bob, marta }) => {
+    const f = window.__dwFixture!;
+    const walletId = f.world.wallets[1].summary.walletId;
+    const dp = f.world.dashpayOf![walletId];
+    const row = dp.identities[0];
+    dp.identities = [
+      { ...row, identity: bob, mainName: "bob", names: ["bob"], profile: null },
+      { ...row, index: 1, isMain: false, identity: marta, mainName: null, names: [], profile: null },
+    ];
+    dp.status = { kind: "ready", main: bob };
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId, change: { domain: "identities" } });
+    f.shellCommand({ kind: "navigate", route: "profile" });
+  }, IDENTITY);
+  await nameRow(page, "alice").getByTestId("profile-transfer-name").click();
+  const choices = sheet(page).getByTestId("marketplace-transfer-wallet");
+  await expect(choices).toHaveCount(2);
+  await expect(choices.first()).toContainText("Savings");
+  await expect(choices.first()).toContainText("@bob");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("identity_find"));
+  await choices.first().click();
+  await expect(choices.last()).toBeDisabled();
+  await expect(page.getByTestId("marketplace-transfer-recipient")).not.toBeEditable();
+  await release.evaluate((resume) => resume());
+  await expect(page.getByTestId("marketplace-transfer-recipient-id")).toHaveText(IDENTITY.bob);
+  await sheet(page).getByRole("button", { name: "Back" }).click();
+  await choices.last().click();
+  await expect(sheet(page)).toContainText("Savings");
+  await expect(page.getByTestId("marketplace-transfer-recipient-id")).toHaveText(IDENTITY.marta);
+  await expect(page.getByTestId("marketplace-transfer-last")).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.calls.includes("marketplace_transfer"))).toBe(false);
+  await authorize(page, page.getByTestId("marketplace-transfer-confirm"));
+  await expect(page.getByTestId("profile-choose-name")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const world = window.__dwFixture!.world;
+    return world.dashpayOf![world.wallets[1].summary.walletId].identities.map((i) => i.mainName);
+  })).toEqual(["bob", "alice"]);
+  expect(errors).toEqual([]);
+});
+
+test("a second identity in this wallet still needs Platform verification", async ({ page }) => {
+  await openProfile(page);
+  await nameRow(page, "aliceatwork").getByTestId("profile-transfer-name").click();
+  const other = sheet(page).getByTestId("marketplace-transfer-wallet");
+  await expect(other).toHaveCount(1);
+  await expect(other).toContainText("@alice");
+  await page.evaluate((id) => {
+    window.__dwFixture!.world.dashpay.identities.find((i) => i.identity === id)!.unverified = true;
+  }, IDENTITY.alice);
+  await other.click();
+  await expect(page.getByTestId("marketplace-transfer-not-found")).toContainText("couldn't prove this identity");
+  await expect(page.getByTestId("marketplace-transfer-confirm")).toHaveCount(0);
+  await findRecipient(page, "marta.dash");
+  await expect(page.getByTestId("marketplace-transfer-recipient-id")).toHaveText(IDENTITY.marta);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.includes("marketplace_transfer"))).toBe(false);
+});
