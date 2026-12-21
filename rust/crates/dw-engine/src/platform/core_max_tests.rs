@@ -906,14 +906,20 @@ fn mixed_shield_max_is_refused_as_the_drain_is() {
     };
     let cases = [
         (vec![drained(0, 4_000_000), held], "shielded.coins_locked"),
-        (vec![drained(0, 4_000_000), unconfirmed], "shielded.coins_unconfirmed"),
+        (
+            vec![drained(0, 4_000_000), unconfirmed],
+            "shielded.coins_unconfirmed",
+        ),
         (vec![drained(0, 10_000)], "shielded.below_minimum"),
     ];
     for (drain, refused) in cases {
         *lib.drain.lock().unwrap() = drain;
         let got = mixed_quote_of(&fx, &lib).unwrap_err();
         assert_eq!(got.code(), refused, "{got:?}");
-        assert!(quote_of(&fx, &lib).is_ok(), "off, the drain refuses nothing");
+        assert!(
+            quote_of(&fx, &lib).is_ok(),
+            "off, the drain refuses nothing"
+        );
     }
     *lib.drain.lock().unwrap() = (0..60).map(|i| drained(i, 1_000_000)).collect();
     let many = mixed_quote_of(&fx, &lib).unwrap();

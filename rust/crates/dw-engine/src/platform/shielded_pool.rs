@@ -2931,7 +2931,8 @@ async fn shield_max_plan(
         });
         read.coins.extend(mixed);
     }
-    let both = read.coins.iter().any(|c| c.fully_mixed) && read.coins.iter().any(|c| !c.fully_mixed);
+    let both =
+        read.coins.iter().any(|c| c.fully_mixed) && read.coins.iter().any(|c| !c.fully_mixed);
     let shields = if both { 2 } else { 1 };
     let plan = core_max::plan(read, floor, expected)?;
     let pool_fees = pool_fee.saturating_mul(shields);
