@@ -50,6 +50,11 @@ export const marketplace = {
     delist: "Remove listing",
     transfer: "Transfer",
   },
+  sell: {
+    title: "Sell a username",
+    empty: "You don’t have a username to sell yet.",
+    noLongerOwned: "You no longer own @{name}.",
+  },
   buy: {
     title: "Buy {name}",
     text: "Buy {name} for {price}. The price goes to its owner.",
