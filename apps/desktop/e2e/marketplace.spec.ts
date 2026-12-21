@@ -18,9 +18,9 @@ const expectCards = (page: Page, list: string, expected: string[]) =>
     .poll(() => page.getByTestId(list).getByRole("button").evaluateAll((cards) => cards.map((c) => c.getAttribute("data-testid")!.replace("marketplace-name-", ""))))
     .toEqual(expected);
 
-async function openMarketplace(page: Page, theme: Theme = "light") {
+async function openMarketplace(page: Page, theme: Theme = "light", scenario = "dashpay-registered") {
   const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl("dashpay-registered", theme));
+  await page.goto(fixtureUrl(scenario, theme));
   await page.getByTestId("toolbar-wallet-picker").click();
   await page.getByTestId("toolbar-menu-marketplace").click();
   await expect(page.getByTestId("marketplace-check")).toHaveText("All 27 names checked.");
@@ -216,6 +216,7 @@ test("a wallet without a DashPay identity browses but is told to join to buy", a
   await expect(page.getByTestId("sidebar-marketplace")).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "marketplace" }));
   await page.getByTestId("marketplace-name-bob-shop").click();
+  await expect(page.getByTestId("marketplace-sell")).toHaveCount(0);
   await expect(page.getByTestId("marketplace-needs-identity")).toHaveText("Join DashPay to buy usernames.");
   await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
 });
@@ -329,4 +330,80 @@ test("initial and subsequent page load failures show translated Platform error c
   const callsAfterRetry = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "search_marketplace_names").length);
   expect(callsAfterRetry - callsBeforeRetry).toBe(1);
   expect(errors).toEqual([]);
+});
+
+test("Sell lists a secondary identity's username from the default view, then allows repricing and removal", async ({ page }) => {
+  await openMarketplace(page, "light", "dashpay-identities");
+  await expect(page.getByTestId("marketplace-name-alice")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sell a username" }).click();
+  const picker = page.getByTestId("marketplace-sell-sheet");
+  await expect(picker.getByRole("button", { name: "@aliceatwork" })).toBeVisible();
+  await expect(picker.getByRole("button", { name: "@alice-art" })).toBeVisible();
+  await expect(picker.getByRole("button", { name: "@bob-shop" })).toHaveCount(0);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await picker.getByRole("button", { name: "@alice", exact: true }).click();
+  await page.getByTestId("marketplace-list-price").fill("3");
+  await authorize(page, page.getByTestId("marketplace-list-confirm"));
+  const card = page.getByTestId("marketplace-name-alice");
+  await expect(card).toContainText("3.00 tDASH");
+  await expect(card).toContainText("Yours");
+  await card.click();
+  await expect(page.getByTestId("marketplace-buy")).toHaveCount(0);
+  await expect(page.getByTestId("marketplace-delist")).toBeVisible();
+  await page.getByTestId("marketplace-sell").click();
+  await picker.getByRole("button", { name: "@alice", exact: true }).click();
+  await expect(page.getByTestId("marketplace-list-current")).toContainText("3.00 tDASH");
+  await page.getByTestId("marketplace-list-price").fill("2.5");
+  await authorize(page, page.getByTestId("marketplace-list-confirm"));
+  await expect(card).toContainText("2.50 tDASH");
+  await page.getByTestId("marketplace-delist").click();
+  await authorize(page, page.getByTestId("marketplace-delist-confirm"));
+  await expect(card).toHaveCount(0);
+});
+
+test("Sell checks the current owner before offering a price, even for a name the wallet remembers", async ({ page }) => {
+  await openMarketplace(page);
+  await page.getByTestId("marketplace-sell").click();
+  const picker = page.getByTestId("marketplace-sell-sheet");
+  const alice = picker.getByRole("button", { name: "@alice", exact: true });
+  await page.evaluate(() => window.__dwFixture!.fail("marketplace_name_state", "none"));
+  await alice.click();
+  await expect(picker.getByRole("alert")).toContainText("Dash Platform didn't answer");
+  await page.evaluate((owner) => {
+    window.__dwFixture!.fail("marketplace_name_state", null);
+    window.__dwFixture!.world.marketplace!.names.find((n) => n.label === "alice")!.ownerId = owner;
+  }, IDENTITY.bob);
+  await alice.click();
+  await expect(picker.getByRole("alert")).toHaveText("You no longer own @alice.");
+  await expect(page.getByTestId("marketplace-list-sheet")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("marketplace_set_price");
+});
+
+test("Sell can list a wallet name outside the loaded marketplace results", async ({ page }) => {
+  await openMarketplace(page, "dark", "dashpay-identities");
+  await page.getByTestId("marketplace-search").fill("bob");
+  await expectCards(page, "marketplace-for-sale", ["bob-shop"]);
+  await page.getByTestId("marketplace-sell").click();
+  await page.getByRole("button", { name: "@aliceatwork" }).click();
+  await page.getByTestId("marketplace-list-price").fill("0.25");
+  await authorize(page, page.getByTestId("marketplace-list-confirm"));
+  await expect(page.getByTestId("toast")).toHaveText("aliceatwork is listed for sale.");
+  await page.getByTestId("marketplace-search").fill("aliceatwork");
+  await expect(page.getByTestId("marketplace-name-aliceatwork")).toContainText("0.25 tDASH");
+});
+
+test("Sell distinguishes an empty wallet from usernames still being checked", async ({ page }) => {
+  for (const [scenario, message] of [
+    ["dashpay-no-username", "You don’t have a username to sell yet."],
+    ["dashpay-names-updating", "Updating…"],
+    ["dashpay-names-unknown", "Could not load names."],
+  ]) {
+    await openMarketplace(page, "light", scenario);
+    await page.getByTestId("marketplace-search").fill("bob");
+    await expectCards(page, "marketplace-for-sale", ["bob-shop"]);
+    await page.getByTestId("marketplace-sell").click();
+    await expect(page.getByTestId("marketplace-sell-sheet")).toContainText(message);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("marketplace-sell")).toBeFocused();
+  }
 });

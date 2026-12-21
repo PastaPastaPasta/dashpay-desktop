@@ -408,6 +408,7 @@ const NOT_FACADE: &[&str] = &[
     "shielded_import_tests.rs",
     "shielded_kept.rs",
     "shielded_kept_tests.rs",
+    "shielded_metadata.rs",
     "shielded_move.rs",
     "shielded_paid_from_core_tests.rs",
     "shielded_payout.rs",

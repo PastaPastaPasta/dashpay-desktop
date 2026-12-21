@@ -593,6 +593,7 @@ impl NetworkSession {
             })
             .await?;
         if unlocked {
+            crate::platform::shielded_metadata::migrate_best_effort(self).await;
             self.back_up_every_wallet_once();
         }
         if epoch_changed {
