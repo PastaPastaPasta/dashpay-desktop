@@ -189,11 +189,11 @@ run() {
   export VERSION=$4 GITHUB_EVENT_NAME=$event GITHUB_REF=$ref GITHUB_SHA=$sha
   : > "$LOG"
   status=0
-  "$here/release-publish.sh" prepare > "$work/prep.out" 2>&1 || status=$?
+  "${publish_sh:-$here/release-publish.sh}" prepare > "$work/prep.out" 2>&1 || status=$?
   [[ $status -ne 0 ]] || publish_only
 }
 publish_only() { # a wrapper shell takes the "Killed" notice of a SIGKILLed script
-  status=0; bash -c '"$@"; exit $?' _ "$here/release-publish.sh" publish > "$work/pub.out" 2>&1 || status=$?
+  status=0; bash -c '"$@"; exit $?' _ "${publish_sh:-$here/release-publish.sh}" publish > "$work/pub.out" 2>&1 || status=$?
 }
 refused() { check "$1" '[[ $status -ne 0 && ! -s "$LOG" ]]'; }
 log_has() { grep -qF -- "$1" "$LOG"; }
@@ -622,6 +622,47 @@ no_flatpak "$work/tagdist" "$work/nofp"; phone_dist "$work/nofp" "$work/ph-nofp"
 DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "no Flatpak, both phone files: 6 + 3 files and SHA256SUMS (10 assets); the notes have the Flatpak line and the phone section" \
   '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 ]] && grep -qF "$FP_NOTE" "$OUT/release-notes.md" && grep -qF "## Phone test builds" "$OUT/release-notes.md"'
+
+# --- GitHub refuses a release body over 125,000 characters (HTTP 422: v1.0.0-rc.62 published nothing). A candidate's body is
+# its notes file plus what the run above added (the Flatpak line and the phone section, the most a build adds). Every
+# docs/release/*-notes.md stays at or under notes_cap, and what a build adds fits in the rest, with 500 characters to spare
+# for the real repository, tag and file names. Pull requests that change a notes file run this (release.yml paths).
+body_limit=125000 notes_cap=121000
+chars() { python3 -I -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8", newline="").read()))' "$1"; }
+added=$(( $(chars "$OUT/release-notes.md") - $(chars "$here/../../docs/release/0.1.0-notes.md") ))
+check "the Flatpak line and the phone section add $added characters: they fit beside a notes file of $notes_cap" \
+  '(( added > 0 && notes_cap + added + 500 <= body_limit ))'
+for notes_file in "$here/../../docs/release/"*-notes.md; do
+  nc=$(chars "$notes_file")
+  check "docs/release/${notes_file##*/} is $nc characters, at most $notes_cap" '(( nc <= notes_cap ))'
+  if (( nc > notes_cap )); then
+    echo "     docs/release/${notes_file##*/} is $nc characters. GitHub refuses a release body over $body_limit, and a candidate's" \
+      "body adds up to $added more: keep the file at $notes_cap or less by moving older entries to another file (as" \
+      "docs/release/1.0.0-rc-fixes.md) linked by its full URL." >&2
+  fi
+done
+# release-publish.sh counts characters, not bytes, of the body it would create, and refuses one over the limit in prepare
+# (before anything is attested) and in publish (before the release is created). A copy of it in a tree with a large notes file:
+bigroot=$work/bigroot
+mkdir -p "$bigroot/ci/github" "$bigroot/docs/release"
+cp "$here/release-publish.sh" "$bigroot/ci/github/"
+big_notes() { python3 -I -c 'import sys; open(sys.argv[1], "w", encoding="utf-8").write("\u00e9" * (int(sys.argv[2]) - 1) + "\n")' "$bigroot/docs/release/0.1.0-notes.md" "$1"; }
+big_notes "$body_limit"; fs_reset
+publish_sh=$bigroot/ci/github/release-publish.sh DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "a notes file of exactly 125,000 characters (250,000 bytes) and nothing added: published with it" \
+  '[[ $status -eq 0 ]] && log_has "release create v0.1.0-rc.1 " && log_has "--notes-file $bigroot/ci/github/../../docs/release/0.1.0-notes.md"'
+fs_reset
+publish_sh=$bigroot/ci/github/release-publish.sh DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "the same notes with the Flatpak line and the phone section: prepare refuses it before anything is staged or written, naming the size" \
+  '[[ $status -ne 0 && ! -s "$LOG" && ! -e "$OUT/attest" ]] && grep -qF "release body (docs/release/0.1.0-notes.md and the sections this build adds) is $((body_limit + added)) characters, over GitHub'"'"'s limit of $body_limit" "$work/prep.out"'
+big_notes 100; fs_reset
+export VERSION=0.1.0-rc.1 GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/v0.1.0-rc.1 GITHUB_SHA=$c2
+DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT "$bigroot/ci/github/release-publish.sh" prepare > "$work/prep.out" 2>&1 || true
+big_notes "$body_limit"; : > "$LOG"
+DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT publish_sh=$bigroot/ci/github/release-publish.sh publish_only
+check "notes that grew past the limit after prepare: publish refuses them before the release is created" \
+  '[[ $status -ne 0 && $(writes) -eq 0 ]] && ! log_has "release create" && grep -qF "over GitHub'"'"'s limit of $body_limit" "$work/pub.out"'
+unset publish_sh
 phone_dist "$work/nofp" "$work/ph-nofp-bad" 0.1.0-rc.1 apk ipa; (cd "$work/ph-nofp-bad" && sha256sum dashpay-desktop-* > SHA256SUMS); fs_reset
 DIST=$work/ph-nofp-bad DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 refused "no Flatpak, and a SHA256SUMS that leaves the phone files out: refused"
