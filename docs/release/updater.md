@@ -105,8 +105,8 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
 ## The release-candidate track
 
 Testers can follow the release candidates from inside the app. The track has its own feed and its own key, so
-nothing signed for a candidate can reach a copy that did not ask for candidates, and the stable keys never leave
-the owner.
+nothing signed for a candidate can reach a copy that did not ask for candidates, and the
+stable key is reachable only from `main`, after an approval.
 
 - **The key.** A minisign key pair of its own, key ID `204CD5E2247145F9`. Its public key is pinned in
   `rust/crates/dw-app/dashpay-desktop-rc-updater.pub`; it is neither retired key (`ED322B963B527B21`,

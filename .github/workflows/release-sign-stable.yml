@@ -127,6 +127,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.release_run_id }}
           EXPEDITE: ${{ inputs.expedite_reason }}
+          WIN_REF: ${{ inputs.windows_sig_ref }}
         run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE"
       - name: Build pinned osslsigncode with runner OpenSSL and use runner GnuPG
         run: bash ci/github/install-signing-tools.sh

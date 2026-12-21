@@ -75,7 +75,7 @@ account. Do (a) to (c) before the candidate's tag; (d) is the cut itself. The re
   against deletion and rewrites; GitHub Actions still has to be able to add commits to them.
 - [ ] **c. Opt candidates in to signing** before the tag is pushed:
   `gh variable set DW_SIGN_RC --body 1 --repo dashpay/dashpay-desktop`. Or on github.com:
-  **dashwallet-desktop ▸ Settings ▸ Secrets and variables ▸ Actions ▸ Variables ▸ New repository variable**, name
+  **dashpay-desktop ▸ Settings ▸ Secrets and variables ▸ Actions ▸ Variables ▸ New repository variable**, name
   `DW_SIGN_RC`, value `1`. `gh variable list --repo dashpay/dashpay-desktop` then shows
   `DW_SIGN_RC  1`.
 - [ ] **d. The signing session** on the Mac with the YubiKey, after the version bump and (a) are on `main`:

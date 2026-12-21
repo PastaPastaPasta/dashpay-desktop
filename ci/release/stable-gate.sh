@@ -32,6 +32,7 @@ die() { echo "::error::stable-gate: $*" >&2; exit 1; }
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--tag must be a stable vX.Y.Z (got '$tag')"
 [[ "$run_id" =~ ^[0-9]+$ ]] || die "--run-id must be numeric (got '$run_id')"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be owner/name"
+[[ -z "${WIN_REF:-}" || "$WIN_REF" =~ ^[0-9a-f]{40}$ ]] || die "the Windows signature must be a full 40-hex commit"
 soak_hours=48
 if [[ -n "$expedite" ]]; then
   ((${#expedite} >= 20)) || die "--expedite needs a reason a reader can check (20 characters or more)"
