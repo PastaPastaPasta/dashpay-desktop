@@ -122,13 +122,15 @@ on:
     # hand-pushed one from starting one either.
     tags: ["v*", "!v*-dev.*"]
   # A pull request runs only script-tests and decide, which test the release scripts against fakes:
-  # only when it changes them, this workflow, the packaging or the app version.
+  # only when it changes them, this workflow, the packaging, the app version or a release body (docs/release/*-notes.md,
+  # which release-publish-test.sh keeps under GitHub's 125,000-character limit).
   pull_request:
     paths:
       - .github/workflows/release.yml
       - .github/workflows/release-publish-signed.yml
       - .github/workflows/release-sign.yml
       - ci/**
+      - docs/release/*-notes.md
       - scripts/sign-stable-release*.sh
       - packaging/**
       - rust/crates/dw-app/linux/**
