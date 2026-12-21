@@ -1,4 +1,5 @@
-# CI on Linux, macOS and Windows (DEC-13, roadmap T-03).
+# CI on Linux (DEC-13, roadmap T-03). Cross-OS engine suites (macOS, Windows), deep links,
+# Playwright WebKit and visual baselines run in nightly.yml.
 #
 # - lint, rust-linux: fmt, clippy and sharded nextest plus Cargo doc tests on Linux, and dw-app again with
 #   its `selftest` feature (E0-13 D17: the workspace build proves the self-test is absent, the
@@ -11,36 +12,31 @@
 # - desktop-renderer: the Tauri renderer (apps/desktop): design tokens, tsc, vitest, each
 #   Playwright spec's imports loaded as a fresh worker loads them (scripts/e2e-load-order.mjs), the
 #   production and fixture bundles (scripts/check-bundle.mjs: neither fixture marker and none of
-#   the fixture sources' literals in production), the guard's negative control, and the test of
-#   tauri-selftest.yml's report judge.
-# - ui-playwright: Playwright on the fixture backend in Chromium and WebKit, light and dark, with
-#   axe, inside the pinned Playwright image and without Rust or the engine (U-07), in two shards
-#   (ui-playwright-shard) whose reports it merges. Same commands locally:
-#   apps/desktop/scripts/e2e-docker.sh.
+#   the fixture sources' literals in production), and the guard's negative control when the guard,
+#   Vite config or fixture files change (or on main/dispatch).
+# - ui-playwright: Playwright on the fixture backend in Chromium, light and dark, with
+#   axe, inside the pinned Playwright image and without Rust or the engine (U-07), in four shards
+#   (ui-playwright-shard) whose reports it merges. WebKit and visual baselines run in nightly.yml.
+#   Same commands locally: apps/desktop/scripts/e2e-docker.sh.
 # - e2e-tauri-linux: tauri-driver drives the real app on the real engine (a dwcli regtest wallet)
 #   under Xvfb: apps/desktop/scripts/e2e-tauri.sh (launch link, second-launch forwarding, U-01).
-# - deep-links: on Linux, macOS and Windows, the packaged app (a debug bundle with the
-#   `selftest` feature) registers dash:, pay:, dashwallet: and dashpay:, and links the OS opens
-#   reach the running app and route (ci/github/deep-links.sh, U-01).
-# - macos: engine tests (`cargo test --workspace`).
 # - windows-cross-check: on Linux, `cargo clippy --workspace --all-targets` for x86_64-pc-windows-gnu
-#   (MinGW-w64), on main, nightly and a dispatch (not on pull requests).
-# - windows: engine tests (without dw-app) and clippy (MSVC).
+#   (MinGW-w64), on main and on a dispatch (not on pull requests).
 #
-# Every `run` step uses bash with pipefail (Git Bash on Windows) unless it says otherwise.
+# Every `run` step uses bash with pipefail unless it says otherwise.
 name: CI
 
 # A branch is checked through its pull request only: a push trigger for it as well ran every
-# job twice, and the hosted macOS runners are the scarce ones.
-# Pull requests run the Linux checks their changes need (the `changes` job). The macOS, Windows,
-# deep-link and E2E jobs run on pushes to main, nightly and on a dispatch
-# (`gh workflow run ci.yml --ref <branch>` runs them all for a branch); docs/ci.md, "Triggers".
+# job twice. Pull requests run the fast Linux checks their changes need (the `changes` job).
+# Full Chromium Playwright, windows-cross-check and e2e-tauri-linux run on pushes to main and
+# on a dispatch (`gh workflow run ci.yml --ref <branch>` runs them all for a branch);
+# macOS, Windows, deep-links, WebKit Playwright and visual baselines run in nightly.yml;
+# docs/ci.md, "Triggers".
 on:
   push:
     branches: [main]
     # A docs-only merge runs nothing, as a docs-only pull request does (the `changes` job): docs/ and *.md,
-    # except the docs that tests read. The 02:47 UTC run still runs everything. On a very large push GitHub
-    # matches only part of the changed files.
+    # except the docs that tests read. On a very large push GitHub matches only part of the changed files.
     paths:
       - "**"
       - "!docs/**"
@@ -59,8 +55,6 @@ on:
       - "docs/**/*.sh"
       - "docs/**/*.py"
   pull_request:
-  schedule:
-    - cron: "47 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -73,7 +67,7 @@ defaults:
 # Superseded runs are cancelled on every ref except main. On main the running run always finishes, so
 # main gets a complete result even on a busy merge day; GitHub keeps one pending run per group, so a burst of
 # merges queues a single run for the newest head behind it. The event is in the group, so a merge never waits
-# on the 02:47 UTC run or a dispatch. A re-run (attempt 2+) gets its own group. main-result.yml reports a
+# on a dispatch. A re-run (attempt 2+) gets its own group. main-result.yml reports a
 # cancelled main run that already had a failed job as red.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}${{ github.run_attempt > 1 && format('-rerun-{0}', github.run_id) || '' }}
@@ -111,6 +105,7 @@ jobs:
       rust: ${{ steps.diff.outputs.rust }}
       renderer: ${{ steps.diff.outputs.renderer }}
       ui: ${{ steps.diff.outputs.ui }}
+      guard: ${{ steps.diff.outputs.guard }}
       crates: ${{ steps.diff.outputs.crates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,7 +118,7 @@ jobs:
         run: python3 -I ci/github/workflow-lint.py
       - id: diff
         run: |
-          rust=true renderer=true ui=true
+          rust=true renderer=true ui=true guard=true
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             # NUL-separated: git quotes unusual names otherwise. A failed diff fails this job.
             git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed"
@@ -138,10 +133,11 @@ jobs:
             funds_word='send|sign|psbt|coin|fee|key|seed|phrase|mnemonic|vault|wallet|backup|restore|recover|lock|secur|biometr|transfer|withdraw|shield|mix|protx|masternode|collateral|governance|top-?up|fund|pay|utxo|balance|credit|regist|asset|spend|amount|address|invit|tx|pin'
             # Renderer code can reach a funds flow from any file: only catalogs are exempt.
             copy='^apps/desktop/src/i18n/catalog/[^/]+\.ts$'
-            # Stylesheets and visual baselines move layout everywhere: their pull requests run the UI tests.
-            layout='^apps/desktop/(src/styles/|e2e/[^/]+-snapshots/)'
+            # Stylesheets move layout everywhere: their pull requests run the UI tests.
+            layout='^apps/desktop/src/styles/'
             renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
-            rust=false renderer=false ui=false any=false full=false crates=""
+            guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
+            rust=false renderer=false ui=false guard=false any=false full=false crates=""
             while IFS= read -r -d '' f; do
               any=true
               if [[ $f =~ $docs && ! $f =~ $docs_code && ! $f =~ $read_by_rust ]]; then kind=docs
@@ -159,13 +155,14 @@ jobs:
                 kind=funds rust=true renderer=true ui=true full=true
               fi
               if [[ $f =~ $layout || $f =~ $renderer_deps ]]; then ui=true; fi
+              if [[ $f =~ $guard_paths ]]; then guard=true; fi
               echo "$kind $f"
             done < "$RUNNER_TEMP/changed"
-            [[ $any == true ]] || rust=true renderer=true ui=true
+            [[ $any == true ]] || rust=true renderer=true ui=true guard=true
             [[ $any == true && $full == false ]] || crates=""
             [[ $rust == true ]] || ci/github/windows-paths.py
           fi
-          printf 'rust=%s\nrenderer=%s\nui=%s\ncrates=%s\n' "$rust" "$renderer" "$ui" "${crates# }" | tee -a "$GITHUB_OUTPUT"
+          printf 'rust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=%s\n' "$rust" "$renderer" "$ui" "$guard" "${crates# }" | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Rust lint (fmt, clippy)
@@ -213,8 +210,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy -p dw-app --all-targets --features selftest --locked -- -D warnings
-      - run: cargo clippy -p dwcli --all-targets --features mix-shield-test --locked -- -D warnings
-      - run: cargo clippy -p dwcli --all-targets --features platform-addr-fund --locked -- -D warnings
+      - run: cargo clippy -p dwcli --all-targets --features "mix-shield-test,platform-addr-fund" --locked -- -D warnings
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -229,7 +225,7 @@ jobs:
 
   # The Windows code paths, cross-compiled from Linux with MinGW-w64: the same command as the Windows
   # job's clippy, for the GNU target instead of MSVC. Not on pull requests (runner time; fix forward):
-  # on main, nightly and a dispatch, where it reports before the Windows job does.
+  # on main and on a dispatch, catching Windows compile/lint issues on Linux before nightly runs.
   windows-cross-check:
     name: Windows cross-check (mingw)
     needs: changes
@@ -297,11 +293,13 @@ jobs:
       # Only that toolchain: rust-cache's key hashes every installed one.
       - name: Rust toolchain (rust-toolchain.toml)
         run: ../ci/github/rust-toolchain-only.sh
+      # Shard 1 saves the clean default-feature ci-Linux cache on main (without rust-linux-extras's
+      # extra feature permutations, keeping the cache below GitHub's 10 GB cap).
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: rust -> target
           shared-key: ci-${{ runner.os }}
-          save-if: false
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
       - uses: ./.github/actions/pinned-sources
       - name: Install cargo-nextest
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -376,7 +374,6 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
-    # This job saves the ci-Linux cache on main, including the feature builds.
     timeout-minutes: 150
     env:
       CRATES: ${{ github.event_name == 'pull_request' && needs.changes.outputs.crates || '' }}
@@ -402,7 +399,7 @@ jobs:
         with:
           workspaces: rust -> target
           shared-key: ci-${{ runner.os }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
       - uses: ./.github/actions/pinned-sources
       - name: Build library tests for the Tauri bindings check
         id: build
@@ -532,10 +529,12 @@ jobs:
       - run: pnpm build:fixture
       # The negative controls: an unmarked copy of a fixture module outside src/fixture (wallet.ts,
       # a new .mts module, errors.ts) or of its test data (vectors/accept.json as ?raw, ?url,
-      # ?inline, ?url&inline and JSON) must fail the production build at check-bundle.
+      # ?inline, ?url&inline and JSON) must fail the production build at check-bundle. Runs when
+      # the guard, Vite config or fixture files change (and on main/dispatch); also in nightly.yml.
       - name: Fixture guard negative control
+        if: ${{ needs.changes.outputs.guard != 'false' }}
         run: scripts/guard-negative-control.sh
-      # tauri-selftest.yml's verdict: a report missing a required screen must fail it.
+      # Report judge test (also checked by apps/desktop/src/app/selftest.test.ts).
       - name: selftest judge (ci/github/selftest-judge.jq)
         working-directory: .
         run: ci/github/selftest-judge-test.sh
@@ -556,19 +555,19 @@ jobs:
         working-directory: rust
         run: cargo test -p dw-protx --test no_operator_signing --locked
 
-  # The suite in two shards (`--shard`), each a blob report; `ui-playwright` merges them into the one
-  # HTML report and is the required check. Each shard's limit is about twice its slowest run on a
-  # slow hosted runner (docs/ci.md, "UI tests"); Playwright's own timeouts catch a hung test.
+  # The Chromium suite in four shards (`--shard`), each a blob report; `ui-playwright` merges them
+  # into the one HTML report and is the required check. WebKit and the visual baselines run in
+  # nightly.yml (docs/ci.md, "UI tests").
   ui-playwright-shard:
-    name: UI tests (Playwright, axe), shard ${{ matrix.shard }} of 2
+    name: UI tests (Playwright, axe), shard ${{ matrix.shard }} of 4
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.ui == 'false') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     # The browsers and their libraries, pinned to @playwright/test in package.json (bump both).
     # No Rust and no engine: the renderer runs on the fixture backend.
     container:
@@ -592,30 +591,13 @@ jobs:
           have=$(pnpm exec playwright --version)
           [[ "$have" == "Version $want" ]] || { echo "::error::image has $have, package.json pins $want"; exit 1; }
       - run: pnpm build:fixture
-      # Half of each project's tests, a project at a time: a single --shard cuts the run's list in
-      # two in order, which gave one shard most of Chromium and the other most of WebKit (slower).
-      - name: playwright test (scenarios, light and dark, axe, errors, lock report, security)
+      - name: playwright test (Chromium, light and dark, axe, errors, lock report, security)
         env:
           CI: "1"
           SHARD: ${{ matrix.shard }}
         run: |
-          status=0
-          for project in chromium webkit; do
-            PLAYWRIGHT_BLOB_OUTPUT_DIR="blob-report/$project" PLAYWRIGHT_BLOB_OUTPUT_NAME="report-$project-$SHARD.zip" \
-              pnpm exec playwright test --project="$project" --shard="$SHARD/2" --reporter=list,blob --output "test-results/$project" || status=1
-          done
-          exit "$status"
-      # Once, in the first shard. Non-blocking until the baselines (made with scripts/e2e-docker.sh)
-      # have proven stable on the hosted runners (docs/ci.md, "UI tests"); a mismatch uploads the
-      # actual and diff images.
-      - name: Visual baselines (non-blocking)
-        if: ${{ !cancelled() && matrix.shard == 1 }}
-        continue-on-error: true
-        timeout-minutes: 15
-        env:
-          CI: "1"
-          DW_VISUAL: "1"
-        run: pnpm exec playwright test --project=chromium e2e/visual.spec.ts --output test-results/visual --reporter=list --global-timeout=780000
+          PLAYWRIGHT_BLOB_OUTPUT_DIR="blob-report/chromium" PLAYWRIGHT_BLOB_OUTPUT_NAME="report-chromium-$SHARD.zip" \
+            pnpm exec playwright test --project=chromium --shard="$SHARD/4" --reporter=list,blob --output "test-results/chromium"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -626,7 +608,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
 
-  # The required check. Green only when both shards passed: a failed, cancelled or skipped shard
+  # The required check. Green only when all shards passed: a failed, cancelled or skipped shard
   # fails it. It skips where the shards do (a pull request that changes no UI).
   ui-playwright:
     name: UI tests (Playwright, axe)
@@ -654,7 +636,7 @@ jobs:
         with:
           pattern: ui-playwright-shard-*
           path: apps/desktop/shards
-      - name: One HTML report from both shards
+      - name: One HTML report from all shards
         if: ${{ !cancelled() }}
         run: |
           mkdir -p blob-report test-results
@@ -671,7 +653,7 @@ jobs:
             apps/desktop/test-results/
             apps/desktop/playwright-report/
           if-no-files-found: warn
-      - name: Both shards passed
+      - name: All shards passed
         if: always()
         env:
           SHARDS: ${{ needs.ui-playwright-shard.result }}
@@ -735,268 +717,3 @@ jobs:
           name: e2e-tauri-linux
           path: e2e-tauri-out/
           if-no-files-found: warn
-
-  deep-links:
-    name: Deep links (${{ matrix.os }})
-    if: ${{ github.event_name != 'pull_request' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [linux, macos, windows]
-    runs-on: ${{ fromJSON('{"linux":"ubuntu-24.04","macos":"macos-latest","windows":"windows-latest"}')[matrix.os] }}
-    timeout-minutes: 150
-    env:
-      MATRIX_OS: ${{ matrix.os }}
-      # As in the windows job (ci/windows/unistd-shim/unistd.h); unused elsewhere.
-      CFLAGS_x86_64_pc_windows_msvc: -I${{ github.workspace }}/ci/windows/unistd-shim
-    steps:
-      - name: Git for Windows settings (long paths, LF checkouts)
-        if: ${{ matrix.os == 'windows' }}
-        run: |
-          git config --system core.longpaths true
-          git config --system core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Free disk space
-        if: ${{ matrix.os == 'linux' }}
-        run: ci/github/linux-free-disk.sh
-      - name: Linux packages (WebKitGTK, Xvfb, D-Bus, xdg-utils)
-        if: ${{ matrix.os == 'linux' }}
-        uses: ./.github/actions/linux-host-deps
-      # On Linux only that toolchain, as in rust-linux, whose cache the Linux leg restores; the
-      # macOS and Windows caches are saved by jobs that keep the image's stable.
-      - name: Rust toolchain (rust-toolchain.toml), Linux
-        if: ${{ matrix.os == 'linux' }}
-        working-directory: rust
-        run: ../ci/github/rust-toolchain-only.sh
-      - name: Rust toolchain (rust-toolchain.toml)
-        if: ${{ matrix.os != 'linux' }}
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        env:
-          CFLAGS_x86_64_pc_windows_msvc: ${{ runner.os == 'Windows' && env.CFLAGS_x86_64_pc_windows_msvc || '' }}
-        with:
-          workspaces: rust -> target
-          shared-key: ci-${{ runner.os }}
-          save-if: false
-      - uses: ./.github/actions/pinned-sources
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: apps/desktop/pnpm-lock.yaml
-      - name: pnpm install
-        working-directory: apps/desktop
-        run: pnpm install --frozen-lockfile
-      # The bundler's NSIS toolset, cached and checked against the bundler's SHA-1 pins on every
-      # use, then placed where the bundler looks so it skips its own single-try download.
-      - id: nsis
-        if: ${{ matrix.os == 'windows' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/tauri-nsis
-          key: tauri-nsis-${{ runner.os }}-${{ hashFiles('ci/github/tauri-nsis-tools.sh') }}
-      - name: NSIS toolset for the bundler (pinned, retried)
-        if: ${{ matrix.os == 'windows' }}
-        env:
-          PINNED_CACHE_DIR: ${{ runner.temp }}/tauri-nsis
-        run: ci/github/tauri-nsis-tools.sh
-      - if: ${{ matrix.os == 'windows' && steps.nsis.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/tauri-nsis
-          key: ${{ steps.nsis.outputs.cache-primary-key }}
-      # A debug bundle (quick to build) with the self-test's `--selftest-link-trace`; release
-      # bundles register the same schemes from the same configuration.
-      - name: pnpm tauri build --debug --features selftest (one bundle)
-        working-directory: apps/desktop
-        run: |
-          case "$MATRIX_OS" in
-            linux) kind=deb; glob='deb/*.deb' ;;
-            macos) kind=app; glob='macos/*.app' ;;
-            windows) kind=nsis; glob='nsis/*-setup.exe' ;;
-          esac
-          pnpm tauri build --debug --features selftest --bundles "$kind"
-          # Through `pwd`, not $GITHUB_WORKSPACE: on Windows that is a `D:\a\…` path, whose
-          # backslashes a glob reads as escapes.
-          dir=$(cd ../../rust/target/debug/bundle && pwd)
-          bundle=$(compgen -G "$dir/$glob" | head -n 1)
-          [[ -n "$bundle" ]] || { echo "::error::no $kind bundle"; exit 1; }
-          echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
-      # Saves the cold start's network choice as a returning user has one (deep-links.sh).
-      - name: dwcli
-        working-directory: rust
-        run: |
-          cargo build -p dwcli --locked
-          dir=$(cd target/debug && pwd)
-          exe=dwcli
-          [[ "$MATRIX_OS" != windows ]] || exe=dwcli.exe
-          echo "DWCLI=$dir/$exe" >> "$GITHUB_ENV"
-      - name: Upgrade the installed rc.4 package
-        if: matrix.os != 'macos'
-        timeout-minutes: 5
-        run: ci/github/rebrand-upgrade.sh "$MATRIX_OS" "$BUNDLE"
-      - name: Links through the OS
-        # It takes under a minute; a hang fails here, and the upload below still keeps its trace.
-        timeout-minutes: 10
-        run: |
-          export DW_LINKS_OUT=$PWD/deep-links-out
-          if [[ "$MATRIX_OS" == linux ]]; then
-            dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" ci/github/deep-links.sh linux "$BUNDLE"
-          else
-            ci/github/deep-links.sh "$MATRIX_OS" "$BUNDLE"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: deep-links-${{ matrix.os }}
-          path: deep-links-out/
-          if-no-files-found: warn
-
-  macos:
-    name: macOS (engine)
-    timeout-minutes: 150
-    if: ${{ github.event_name != 'pull_request' }}
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Toolchain versions
-        run: |
-          sw_vers
-          xcodebuild -version
-          df -h /System/Volumes/Data
-      - name: Rust toolchain (rust-toolchain.toml)
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: rust -> target
-          shared-key: ci-${{ runner.os }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/pinned-sources
-      # The -j2 cap keeps concurrent rustc processes inside the runner's memory, as on Linux (#1312).
-      # The memory figures around each phase show whether the build or the tests page out.
-      - name: Memory before the build
-        run: |
-          sysctl hw.ncpu hw.memsize
-          vm_stat
-      # No debuginfo for the workspace crates in this job (the workspace's dev profile has line tables,
-      # dependencies none), to cut rustc's memory. Panics still name their file and line. Step env, not job
-      # env: rust-cache keys on CARGO_* variables. Both steps need the same values, or the second one
-      # rebuilds.
-      - name: cargo test --workspace (build)
-        working-directory: rust
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo test --workspace --locked --no-fail-fast -j2 --no-run
-      # Without this the test step compiled dw-app again (10 minutes): two kinds of file are written during
-      # the build and end up newer than the build itself.
-      # - dw-app's build script (tauri-build) writes permissions/autogenerated, inside the permissions
-      #   directory that it also watches with rerun-if-changed, so the script ran again.
-      # - tauri::generate_context! writes icons (and, on macOS, the Info.plist) into OUT_DIR while rustc
-      #   compiles dw-app, and Cargo dates the dep-info at rustc's start.
-      # Neither is source: the permissions come from capabilities/, which the script also watches, and
-      # the OUT_DIR files are named by the blake3 hash of their contents.
-      - name: Backdate the files dw-app's build wrote during the build
-        working-directory: rust
-        run: |
-          find crates/dw-app/permissions -exec touch -t 200001010000 {} +
-          n=0
-          for f in target/debug/build/dw-app-*/out/*; do
-            [[ -f $f && ${f##*/} =~ ^[0-9a-f]{64}(\.[A-Za-z0-9]+)?$ ]] || continue
-            touch -t 200001010000 "$f"
-            n=$((n + 1))
-          done
-          echo "backdated crates/dw-app/permissions and $n content-hashed files in OUT_DIR"
-      - name: Memory after the build
-        run: vm_stat
-      - name: cargo test --workspace
-        working-directory: rust
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo test --workspace --locked --no-fail-fast -j2
-      - name: Memory after the tests
-        if: ${{ always() }}
-        run: vm_stat
-
-  windows:
-    name: Windows (engine)
-    if: ${{ github.event_name != 'pull_request' }}
-    runs-on: windows-latest
-    # Room for every step to reach its own limit and the cache still to be saved: a cold run (no
-    # ci-Windows cache) takes about 140 minutes, a warm one about 100.
-    timeout-minutes: 240
-    env:
-      # rs-x11-hash includes <unistd.h>, which MSVC lacks (ci/windows/unistd-shim/unistd.h).
-      CFLAGS_x86_64_pc_windows_msvc: -I${{ github.workspace }}/ci/windows/unistd-shim
-    steps:
-      # Long paths for cargo's git checkouts; LF checkouts so the committed bindings and scripts
-      # compare and run as on the other OSes.
-      - name: Git for Windows settings
-        run: |
-          git config --system core.longpaths true
-          git config --system core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Disk space
-        run: df -h . || true
-      - name: Rust toolchain (rust-toolchain.toml)
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      # Saved even when clippy or the tests fail or reach their limit: a main run that timed out
-      # saved nothing, so every run after it started cold and timed out too (run 46625111667). Not
-      # after a failed build (the last step): a partial cache would keep its key, and no later run
-      # would replace it.
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: rust -> target
-          shared-key: ci-${{ runner.os }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-      - uses: ./.github/actions/pinned-sources
-      # dw-app (Tauri, G-01) is left out until its test binaries embed the Common Controls v6
-      # manifest: without it they fail to load on Windows (tauri#13419; docs/ci.md, "Known gaps").
-      # clippy below checks it and the Windows deep-link job builds and links it.
-      # The test binaries are built here, with the test step's own arguments, so the test step
-      # compiles nothing; a separate `cargo build --workspace` resolved other features, and the test
-      # step compiled about half of its units a second time. No debuginfo for the workspace crates (dependencies have
-      # none), as on macOS: step env, not job env, since rust-cache keys on CARGO_* variables and
-      # the deep-link jobs restore this cache. Every cargo step needs the same values.
-      - name: cargo test --workspace (without dw-app, build)
-        id: build
-        working-directory: rust
-        timeout-minutes: 90
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo test --workspace --exclude dw-app --locked --no-fail-fast --no-run
-      # Before the tests, so that its compiled dependencies are in the cache even if the tests time out.
-      - name: cargo clippy (the Windows code paths)
-        working-directory: rust
-        timeout-minutes: 30
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: cargo test --workspace (without dw-app)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        working-directory: rust
-        timeout-minutes: 100
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo test --workspace --exclude dw-app --locked --no-fail-fast
-      # rust-cache's save runs if `success() || env.CACHE_ON_FAILURE == 'true'`.
-      - name: No cache save after a failed build
-        if: ${{ always() && steps.build.outcome != 'success' }}
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"

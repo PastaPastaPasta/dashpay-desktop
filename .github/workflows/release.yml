@@ -122,13 +122,15 @@ on:
     # hand-pushed one from starting one either.
     tags: ["v*", "!v*-dev.*"]
   # A pull request runs only script-tests and decide, which test the release scripts against fakes:
-  # only when it changes them, this workflow, the packaging or the app version.
+  # only when it changes them, this workflow, the packaging, the app version or a release body (docs/release/*-notes.md,
+  # which release-publish-test.sh keeps under GitHub's 125,000-character limit).
   pull_request:
     paths:
       - .github/workflows/release.yml
       - .github/workflows/release-publish-signed.yml
       - .github/workflows/release-sign.yml
       - ci/**
+      - docs/release/*-notes.md
       - scripts/sign-stable-release*.sh
       - packaging/**
       - rust/crates/dw-app/linux/**
@@ -181,7 +183,12 @@ jobs:
         run: ci/github/linux-package-version-test.sh
       - name: Check the Windows installer version of a release candidate
         run: ci/github/windows-package-version-test.sh
-      - run: ci/github/release-publish-test.sh
+      - name: Release publish and decide tests
+        # Pull requests skip the exhaustive continuous-release fault-injection matrix (DW_TEST_FAST=1,
+        # ~25 s instead of ~13 min); daily scheduled runs and release tags still run the full matrix.
+        env:
+          DW_TEST_FAST: ${{ github.event_name == 'pull_request' && '1' || '' }}
+        run: ci/github/release-publish-test.sh
       - run: ci/github/android-sign-test.sh
       - run: scripts/sign-stable-release-test.sh
       - run: ci/github/workflow-lint-test.sh
