@@ -70,6 +70,7 @@
 
   [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field.tx-tax-field > .field-error {
     flex-basis: 100%;
+    margin-block-start: var(--dw-space-xs);
   }
 }
 

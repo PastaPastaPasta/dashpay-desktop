@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { byLength, CLASSES, expectFits, fit, LANGS, rowAs, taxLabel, type Fit } from "../taxFit";
+import { byLength, CLASSES, expectFits, fit, LANGS, rowAs, taxLabel, type Fit, type TaxClass } from "../taxFit";
 import { openActivity, openPhone, settle } from "./phone";
 
 // The tax category labels in every language on a phone at 360 × 640 and 390 × 844, text ×1.0 and ×1.3: the filter
@@ -74,3 +74,42 @@ for (const { width, height, scale } of SIZES)
         await openPhone(page, "funded", theme, `&lang=${lang}&textScale=${scale}`);
         expectFits(lang, await measure(page, lang), english);
       });
+
+// A save that fails: its line keeps the row's gap above it, beside or under, as the label and note rows do.
+const FAILED: { lang: string; width: number; c: TaxClass; form: "beside" | "under" }[] = [
+  { lang: "en", width: 390, c: "income", form: "beside" },
+  { lang: "en", width: 360, c: "transferOut", form: "under" },
+  { lang: "ja", width: 360, c: "transferOut", form: "beside" },
+  { lang: "de", width: 360, c: "transferIn", form: "under" },
+];
+
+for (const { lang, width, c, form } of FAILED)
+  test(`a failed tax category save, ${lang}, ${width} ×1, ${form}: its line sits a row gap below, whole`, async ({ page }, info) => {
+    test.skip(info.project.name !== "iphone-webkit", "measured on iPhone WebKit");
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 640 });
+    await openPhone(page, "funded", "light", `&lang=${lang}&fail=set_tx_tax_category:notDispatched`);
+    await openActivity(page);
+    const txid = await rowAs(page, ".tx-row", c);
+    await settle(page);
+    await page.locator(`.tx-row[data-txid="${txid}"]`).first().tap();
+    const row = page.getByTestId("tx-detail-tax");
+    await row.scrollIntoViewIfNeeded();
+    await page.getByTestId("tx-tax-select").tap();
+    await page.getByTestId("tx-tax-select-expense").tap();
+    const error = row.locator(".field-error");
+    await expect(error).toBeVisible();
+    await settle(page);
+    const got = await row.evaluate((el) => {
+      const box = (s: string) => el.querySelector(s)!.getBoundingClientRect();
+      const label = box(":scope > label");
+      const menu = box(".tx-tax-menu");
+      return {
+        under: menu.top >= label.bottom - 0.5,
+        gap: box(".field-error").top - Math.max(label.bottom, menu.bottom),
+        space: parseFloat(getComputedStyle(el).getPropertyValue("--dw-space-xs")),
+      };
+    });
+    expect(got.under).toBe(form === "under");
+    expect(got.gap).toBeCloseTo(got.space, 0);
+    expect((await fit(error)).cut).toBe(false);
+  });
