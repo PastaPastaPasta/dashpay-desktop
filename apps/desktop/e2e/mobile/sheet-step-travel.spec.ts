@@ -172,6 +172,8 @@ async function holdCall(page: Page, flow: Flow) {
 }
 
 test.afterEach(async ({ page }) => {
+  // Every way a travel ends takes its mark off: a mark left on would keep a Details panel from measuring for good.
+  if (!page.isClosed()) await expect(page.locator("[data-step-travel]"), "a step travel's mark left on").toHaveCount(0);
   expect((page as unknown as { __errors: string[] }).__errors.filter((e) => !/Failed to load resource|Viewport argument key/.test(e))).toEqual([]);
 });
 
@@ -248,9 +250,17 @@ for (const { flow, o } of CASES)
       // One funds call, as on main; no click reached the page after Send's.
       expect(rec.calls.filter((c) => c === CALL[flow]), "funds calls").toHaveLength(1);
       expect(rec.clicks.map((c) => c.target), "clicks").toEqual([GO[flow]]);
-      // The outcome took no press until 200 ms from its first painted frame, and took them from then.
       const first = rec.frames.find((f) => isOutcome(f.step));
       expect(first, "the outcome's first frame").toBeDefined();
+      // A lost payment's result shows as without a step: at its own height in its first frame, nothing travelling,
+      // nothing guarded (pay-balance-settles holds it there as it settles).
+      if (flow === "balance" && o === "lost") {
+        const lost = rec.frames.filter((f) => f.t >= first!.t && f.step !== null);
+        expect([...new Set(lost.map((f) => `${f.top}/${f.h}`))], "the lost result per frame").toHaveLength(1);
+        expect(lost.filter((f) => f.morph || f.unarmed), "travelling or guarded").toEqual([]);
+        return;
+      }
+      // The outcome took no press until 200 ms from its first painted frame, and took them from then.
       expect(first!.unarmed, "the outcome's first frame is guarded").toBe(true);
       const off = rec.unarmedOff.find((t) => t > first!.t);
       expect(off, "the guard lets go").toBeDefined();
@@ -508,3 +518,119 @@ for (const { flow, o } of [
     expect(rec.clicks.map((c) => c.target).filter((t) => t !== GO[flow] && t !== "grant-sheet-submit"), "presses after the passphrase").toEqual([]);
     expectTravels(rec, `${flow} ${o}`);
   });
+
+// The outcome's Details panel measures the room above it once the sheet is at its own height: opened (and closed and
+// opened again) while the sheet holds and travels, it neither loops nor leaves the sheet anywhere but its height.
+// (Of the four flows only pay-a-contact's outcome has one on a phone; Shielded's Details is a sheet of its own.)
+for (const { flow, o, toggle } of [{ flow: "balance" as Flow, o: "sent", toggle: "pay-balance-details-toggle" }])
+  for (const cap of [false, true])
+    test(`${flow} ${o}${cap ? ", 360 × 640 ×1.3" : ""}: Details opened while the outcome holds and travels measures once it lands`, async ({ page }, info) => {
+      if (cap) await page.setViewportSize({ width: 360, height: 640 });
+      await reach(page, flow, info.project.name, cap ? "&textScale=1.3" : "");
+      await outcome(page, flow, o);
+      const release = await holdCall(page, flow);
+      await authorize(page, page.getByTestId(GO[flow]));
+      // As the outcome commits (its hold), 150 ms in and 250 ms in (its travel), the toggle is clicked from the page.
+      await page.evaluate(({ sheetId, toggle }) => {
+        new MutationObserver((_, seen) => {
+          const panel = document.querySelector<HTMLElement>(`[data-testid="${sheetId}"][data-step-travel]`);
+          const t = panel?.querySelector<HTMLElement>(`[data-testid="${toggle}"]`);
+          if (!panel || !t) return;
+          seen.disconnect();
+          t.click();
+          setTimeout(() => panel.querySelector<HTMLElement>(`[data-testid="${toggle}"]`)?.click(), 150);
+          setTimeout(() => panel.querySelector<HTMLElement>(`[data-testid="${toggle}"]`)?.click(), 250);
+        }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-step-travel"] });
+      }, { sheetId: SHEET[flow], toggle });
+      await record(page, flow);
+      await release(400);
+      await expect(page.getByTestId(toggle)).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
+      await expect(page.locator("[data-step-travel]")).toHaveCount(0);
+      await page.waitForTimeout(300);
+      await frame2(page);
+      const rec = await stop(page);
+      expect(rec.heights.length, "travels").toBeGreaterThan(0);
+      expectTravels(rec, `${flow} ${o} with Details`);
+      await expect(page.getByTestId("screen-error")).toHaveCount(0);
+      // Open, its panel is inside the sheet and the screen.
+      const fits = await page.evaluate(({ sheetId, toggle }) => {
+        const sheet = document.querySelector<HTMLElement>(`[data-testid="${sheetId}"]`)!.getBoundingClientRect();
+        const panel = document.getElementById(document.querySelector(`[data-testid="${toggle}"]`)!.getAttribute("aria-controls")!)!.getBoundingClientRect();
+        return panel.top >= sheet.top - 0.5 && panel.bottom <= Math.min(sheet.bottom, innerHeight) + 0.5;
+      }, { sheetId: SHEET[flow], toggle });
+      expect(fits, "the open Details inside the sheet").toBe(true);
+    });
+
+/** A press on the dimming above the sheet. */
+const pressDimming = async (page: Page, flow: Flow, project: string) => {
+  const top = (await page.getByTestId(SHEET[flow]).boundingBox())!.y;
+  const at = { x: 20, y: Math.max(4, top / 2), width: 0, height: 0 };
+  await press(page, project, at);
+};
+
+// Outside a step's guard, the dimming does what it does on main: closes a sheet that may close, and not one held open.
+test("balance: the dimming does not close the sheet while it sends, and closes its outcome once the guard is over", async ({ page }, info) => {
+  await reach(page, "balance", info.project.name);
+  await outcome(page, "balance", "notSent");
+  const release = await holdCall(page, "balance");
+  await authorize(page, page.getByTestId(GO.balance));
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("contact_pay" as never)), { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  await pressDimming(page, "balance", info.project.name);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId(SHEET.balance), "held open while it sends").toBeVisible();
+  await release(0);
+  await expect(page.getByTestId("pay-balance-outcome-title")).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(500);
+  await pressDimming(page, "balance", info.project.name);
+  await expect(page.getByTestId(SHEET.balance)).toHaveCount(0);
+});
+
+test("platform: the dimming takes a sending sheet away once the guard is over, as on main", async ({ page }, info) => {
+  await reach(page, "platform", info.project.name);
+  await outcome(page, "platform", "done");
+  const release = await holdCall(page, "platform");
+  await authorize(page, page.getByTestId(GO.platform));
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("platform_send" as never)), { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  await pressDimming(page, "platform", info.project.name);
+  await expect(page.getByTestId(SHEET.platform)).toHaveCount(0);
+  await release(0);
+});
+
+// A lost payment that settles changes only its words, as on main: nothing moves, nothing is guarded, Done takes the
+// first press as it settles.
+test("balance lost then sent: as it settles the sheet stays put, and Done takes the first press", async ({ page }, info) => {
+  await reach(page, "balance", info.project.name, "&delay=150");
+  await outcome(page, "balance", "lost");
+  await authorize(page, page.getByTestId(GO.balance));
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveAttribute("data-state", "lost", { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await record(page, "balance");
+  await page.waitForFunction(() => document.querySelector('[data-testid="pay-balance-outcome-title"]:not([data-state="lost"])'), undefined, { polling: "raf", timeout: 15_000 });
+  const box = (await page.getByTestId("pay-balance-done").boundingBox())!;
+  await press(page, info.project.name, box);
+  await expect(page.getByTestId(SHEET.balance)).toHaveCount(0);
+  const rec = await stop(page);
+  const shown = rec.frames.filter((f) => f.step !== null);
+  expect([...new Set(shown.map((f) => `${f.top}/${f.h}/${f.foot}`))], "the sheet per frame").toHaveLength(1);
+  expect(shown.filter((f) => f.morph || f.unarmed), "travelling or guarded").toEqual([]);
+  expect(rec.heights, "travels").toEqual([]);
+  expect(rec.clicks.map((c) => c.target)).toEqual(["pay-balance-done"]);
+});
+
+// Every way a travel ends takes its mark off (the after-each check reads it): here the sheet closing while it travels.
+test("platform failed: the sheet closed mid-travel leaves no travel and no mark", async ({ page }, info) => {
+  await reach(page, "platform", info.project.name);
+  await outcome(page, "platform", "failed");
+  const release = await holdCall(page, "platform");
+  await authorize(page, page.getByTestId(GO.platform));
+  await expect.poll(() => page.evaluate((c) => window.__dwFixture!.calls.includes(c as never), CALL.platform), { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  await holdTravel(page, "platform");
+  await release(0);
+  await expect(page.locator(`[data-testid="${SHEET.platform}"][data-step-travel]`)).toHaveCount(1, { timeout: 15_000 });
+  // Its × from the page: a press would wait for the guard.
+  await page.evaluate((sheetId) => document.querySelector<HTMLElement>(`[data-testid="${sheetId}"] .sheet-close`)!.click(), SHEET.platform);
+  await expect(page.getByTestId(SHEET.platform)).toHaveCount(0);
+});
