@@ -524,8 +524,16 @@ impl FundLib for FakeFund {
     async fn core_coins(
         &self,
         _: &crate::coins::CoinFence,
+        include_mixed: bool,
     ) -> Result<super::core_max::CoreCoins, PlatformError> {
-        Ok(self.core.lock().unwrap().clone())
+        let mut read = self.core.lock().unwrap().clone();
+        if !include_mixed {
+            let (mixed, core): (Vec<_>, Vec<_>) =
+                read.coins.into_iter().partition(|c| c.fully_mixed);
+            read.left_duffs += mixed.iter().map(|c| c.value).sum::<u64>();
+            read.coins = core;
+        }
+        Ok(read)
     }
 
     /// The library's drain build (`core_built`'s coins, else the plan's)

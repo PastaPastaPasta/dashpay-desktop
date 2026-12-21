@@ -656,10 +656,12 @@ pub(crate) trait ShieldedLib: Send + Sync {
         minimum_lock_duffs: u64,
         permit: &CallPermit,
     ) -> impl Future<Output = Result<OutPoint, FundError>> + Send;
-    /// A Core Max: the funding accounts read under `fence` (`core_max.rs`).
+    /// A Core Max: the funding accounts read under `fence` (`core_max.rs`);
+    /// `include_mixed` adds CoinJoin account 0's coins as the mixed leg.
     fn core_coins(
         &self,
         fence: &crate::coins::CoinFence,
+        include_mixed: bool,
     ) -> impl Future<Output = Result<CoreCoins, PlatformError>> + Send;
     /// One shield lock of `coins` worth `total_duffs`, signed under
     /// `permit` (`core_max::fund`).
@@ -2906,9 +2908,10 @@ async fn shield_max_plan(
     pool_fee: u64,
     expected: Option<[u8; 32]>,
     fence: &crate::coins::CoinFence,
+    include_mixed: bool,
 ) -> Result<(ShieldQuote, MaxPlan), ShieldedError> {
     let floor = super::shield_drain::drain_floor(pool_fee);
-    let plan = core_max::plan(lib.core_coins(fence).await?, floor, expected)?;
+    let plan = core_max::plan(lib.core_coins(fence, include_mixed).await?, floor, expected)?;
     let quote = ShieldQuote {
         payment_plan: None,
         duffs: plan.duffs,
@@ -2940,12 +2943,15 @@ pub(crate) async fn shield_max_quote(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &impl ShieldedLib,
+    include_mixed: bool,
 ) -> Result<ShieldQuote, ShieldedError> {
     keyset_closed(lib)?;
     let pool_fee = shield_max_gate(session, lib).await?;
     let _claim = core_max::claim(session, wallet)?;
     let fence = (session.coin_fence(wallet).await).map_err(PlatformError::from)?;
-    Ok(shield_max_plan(lib, pool_fee, None, &fence).await?.0)
+    Ok(shield_max_plan(lib, pool_fee, None, &fence, include_mixed)
+        .await?
+        .0)
 }
 
 /// What holds a shield's funding back, as the code the host sees: as a
@@ -3305,7 +3311,7 @@ pub(crate) async fn shield_from(
     // The amount's plan, or a Core Max's pool fee: it holds the wallet's
     // CoinJoin claim through its funding.
     let (claim, quoted) = match amount {
-        FundAmount::All => return Err(ShieldedError::CoinsChanged),
+        FundAmount::All | FundAmount::AllWithMixed => return Err(ShieldedError::CoinsChanged),
         FundAmount::QuotedAll { coin_set } => {
             let pool_fee = shield_max_gate(session, lib).await?;
             (
@@ -3340,7 +3346,7 @@ pub(crate) async fn shield_from(
         Planned::Quoted(plan) => (plan, Held::Nothing),
         Planned::Max(pool_fee, coin_set) => {
             let fence = (session.coin_fence(wallet).await).map_err(PlatformError::from)?;
-            let (plan, max) = shield_max_plan(lib, pool_fee, Some(coin_set), &fence).await?;
+            let (plan, max) = shield_max_plan(lib, pool_fee, Some(coin_set), &fence, false).await?;
             (plan, Held::Max(max, fence))
         }
         Planned::Chosen(to, lock, coins) => {
@@ -6673,8 +6679,9 @@ impl ShieldedLib for PwShielded {
     async fn core_coins(
         &self,
         fence: &crate::coins::CoinFence,
+        include_mixed: bool,
     ) -> Result<CoreCoins, PlatformError> {
-        core_max::read(&self.pw.session, fence).await
+        core_max::read(&self.pw.session, fence, include_mixed).await
     }
 
     async fn fund_core_max(

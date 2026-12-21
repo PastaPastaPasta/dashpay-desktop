@@ -182,10 +182,12 @@ pub(crate) trait FundLib: Send + Sync {
     /// A sync pass of the wallet's Platform addresses, so the balance takes
     /// in an apply.
     fn sync_now(&self) -> impl Future<Output = ()> + Send;
-    /// A Core Max: the funding accounts read under `fence` (`core_max.rs`).
+    /// A Core Max: the funding accounts read under `fence` (`core_max.rs`);
+    /// `include_mixed` adds CoinJoin account 0's coins as the mixed leg.
     fn core_coins(
         &self,
         fence: &CoinFence,
+        include_mixed: bool,
     ) -> impl Future<Output = Result<CoreCoins, PlatformError>> + Send;
     /// One fund lock of `coins` worth `total_duffs`, signed under
     /// `permit` (`core_max::fund`).
@@ -403,9 +405,14 @@ async fn max_plan(
     (rules, to): (&'static PlatformVersion, PlatformAddress),
     expected: Option<[u8; 32]>,
     fence: &CoinFence,
+    include_mixed: bool,
 ) -> Result<(PlatformFundQuote, MaxPlan), CreditsError> {
     let fee = fee_credits(rules);
-    let plan = core_max::plan(lib.core_coins(fence).await?, minimum_duffs(rules), expected)?;
+    let plan = core_max::plan(
+        lib.core_coins(fence, include_mixed).await?,
+        minimum_duffs(rules),
+        expected,
+    )?;
     let quote = PlatformFundQuote {
         duffs: plan.duffs,
         fee_duffs: plan.fee_duffs,
@@ -436,11 +443,19 @@ pub(crate) async fn quote(
     }
     match amount {
         FundAmount::Duffs { duffs } => plan(session, wallet, lib, duffs).await,
-        FundAmount::All | FundAmount::QuotedAll { .. } => {
+        FundAmount::All | FundAmount::QuotedAll { .. } | FundAmount::AllWithMixed => {
             let gated = max_gate(session, wallet, lib).await?;
             let _claim = core_max::claim(session, wallet)?;
             let fence = (session.coin_fence(wallet).await).map_err(PlatformError::from)?;
-            Ok(max_plan(lib, gated, None, &fence).await?.0)
+            Ok(max_plan(
+                lib,
+                gated,
+                None,
+                &fence,
+                matches!(amount, FundAmount::AllWithMixed),
+            )
+            .await?
+            .0)
         }
     }
 }
@@ -534,7 +549,7 @@ pub(crate) async fn fund(
     // The amount's plan, or a Core Max's gate: it holds the wallet's
     // CoinJoin claim through its funding.
     let (claim, quoted) = match amount {
-        FundAmount::All => return Err(CreditsError::CoinsChanged),
+        FundAmount::All | FundAmount::AllWithMixed => return Err(CreditsError::CoinsChanged),
         FundAmount::QuotedAll { coin_set } => {
             let gated = max_gate(session, wallet, lib).await?;
             (
@@ -554,7 +569,7 @@ pub(crate) async fn fund(
         Ok(plan) => (plan, None),
         Err((gated, coin_set)) => {
             let fence = (session.coin_fence(wallet).await).map_err(PlatformError::from)?;
-            let (plan, max) = max_plan(lib, gated, Some(coin_set), &fence).await?;
+            let (plan, max) = max_plan(lib, gated, Some(coin_set), &fence, false).await?;
             (plan, Some((max, fence)))
         }
     };
@@ -1038,8 +1053,12 @@ impl FundLib for PwFund {
         }
     }
 
-    async fn core_coins(&self, fence: &CoinFence) -> Result<CoreCoins, PlatformError> {
-        core_max::read(&self.pw.session, fence).await
+    async fn core_coins(
+        &self,
+        fence: &CoinFence,
+        include_mixed: bool,
+    ) -> Result<CoreCoins, PlatformError> {
+        core_max::read(&self.pw.session, fence, include_mixed).await
     }
 
     async fn fund_core_max(

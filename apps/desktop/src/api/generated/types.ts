@@ -1170,7 +1170,7 @@ coreCompatSeed: boolean, };
  * What a Max quote adds: the coins it spends, and what stays in the Dash
  * wallet (CoinJoin coins, coins still arriving).
  */
-export type CoreMax = { inputs: number, leftDuffs: number, arrivingDuffs: number, coinSet: string, };
+export type CoreMax = { inputs: number, leftDuffs: number, arrivingDuffs: number, coinSet: string, mixedDuffs: number, };
 
 /**
  * Whether Dash Core can rebuild the wallet from its phrase.
@@ -1998,7 +1998,7 @@ unverified: boolean, };
  * moves: `duffs`, its fee on top, or everything the Dash wallet can fund
  * a lock from, payments from contacts included (Max), the fee out of it.
  */
-export type FundAmount = { "kind": "duffs", duffs: number, } | { "kind": "all" } | { "kind": "quotedAll", coinSet: string, };
+export type FundAmount = { "kind": "duffs", duffs: number, } | { "kind": "all" } | { "kind": "allWithMixed" } | { "kind": "quotedAll", coinSet: string, };
 
 /**
  * A point on the map.

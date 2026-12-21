@@ -7,7 +7,7 @@
 import type { AppError, OutPoint, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { EXP, experimentalOverride } from "../settings/experimental";
-import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
+import { coinJoinAccount, DRAIN_STEP, isCoinJoinCoin, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import { shieldedSeam } from "./shieldedSeam";
 import type { PlatformWorld } from "./pending";
@@ -294,23 +294,31 @@ function shieldQuote(ctx: Ctx, walletId: string, duffs: number): ShieldQuote {
 const drainFee = (inputs: number) => 1_000 + 148 * Math.min(inputs, SHIELD_LOCK_INPUTS);
 
 /** A Core Max's plan (`core_max.rs`): one lock of every final coin of the funding accounts (BIP44, BIP32,
- * DashPay receiving: not a CoinJoin coin), the fee out of it. The CoinJoin coins stay (`leftDuffs`), as do
+ * DashPay receiving: not a CoinJoin coin), the fee out of it. The CoinJoin coins stay (`leftDuffs`) unless mixed coins are
+ * included (`includeMixed`), as do
  * the funding coins not final yet (`arrivingDuffs`). Refused as the engine refuses, each code under
  * `domain` (the shield's `shielded.*`, the fund's `credits.*`); below `floor` it names what Max would
  * move, what stays in CoinJoin, what is still arriving and whether that plan of the final and arriving
  * coins together, every arriving coin taken as final, would clear `floor` (`arrivingClears`). */
-export function coreMaxPlan(world: Ctx["world"], walletId: string, domain: "shielded" | "credits", floor: number) {
+export function coreMaxPlan(world: Ctx["world"], walletId: string, domain: "shielded" | "credits", floor: number, includeMixed = false) {
   if (mixerBusy(world, walletId)) raise(`${domain}.mixing_active`, "stop mixing first");
   const w = wallet(world, walletId);
   const main = w.coins.filter((u) => u.coinjoinRounds === null && !u.coinjoinDenominated);
-  const final = main.filter((u) => u.confirmations > 0 || u.instantLocked);
+  const coreFinal = main.filter((u) => u.confirmations > 0 || u.instantLocked);
+  // With mixed coins included, the CoinJoin coins a move of mixed coins takes (From's `coinjoinAccount`) plan
+  // beside the funding accounts' as their own leg (`mixedDuffs`), no longer left. That leg goes as a move of mixed
+  // coins, so the input cap is the core leg's and each leg bounds its own fee.
+  const mixedFinal = includeMixed ? w.coins.filter((u) => isCoinJoinCoin(world, u) && u.confirmations > 0 && !u.userLocked) : [];
+  const final = [...coreFinal, ...mixedFinal];
   const coinSet = final.map((u) => `${u.outpoint.txid}:${u.outpoint.vout}`).sort().join(",");
+  const mixedDuffs = mixedFinal.reduce((n, u) => n + u.amount, 0);
   if (final.some((u) => u.userLocked || u.reserved)) raise(`${domain}.coins_locked`, "coins locked");
-  if (final.length > SHIELD_LOCK_INPUTS) raise(`${domain}.too_many_inputs`, "too many inputs", { kind: "number", value: final.length });
+  if (coreFinal.length > SHIELD_LOCK_INPUTS) raise(`${domain}.too_many_inputs`, "too many inputs", { kind: "number", value: coreFinal.length });
   const totalDuffs = final.reduce((n, u) => n + u.amount, 0);
-  const feeDuffs = drainFee(final.length);
+  const batched = (n: number) => Array.from({ length: Math.ceil(n / SHIELD_LOCK_INPUTS) }, (_, i) => drainFee(Math.min(SHIELD_LOCK_INPUTS, n - i * SHIELD_LOCK_INPUTS))).reduce((a, b) => a + b, 0);
+  const feeDuffs = mixedFinal.length ? batched(mixedFinal.length) + batched(coreFinal.length) : drainFee(final.length);
   const duffs = Math.max(0, totalDuffs - feeDuffs);
-  const leftDuffs = w.coins.filter((u) => !main.includes(u) && u.spendable && !u.reserved).reduce((n, u) => n + u.amount, 0);
+  const leftDuffs = w.coins.filter((u) => !main.includes(u) && !mixedFinal.includes(u) && u.spendable && !u.reserved).reduce((n, u) => n + u.amount, 0);
   // A coin the engine withholds counts nowhere, not even as arriving.
   const arriving = main.filter((u) => !final.includes(u) && u.excluded === null);
   const arrivingDuffs = arriving.reduce((n, u) => n + u.amount, 0);
@@ -321,7 +329,7 @@ export function coreMaxPlan(world: Ctx["world"], walletId: string, domain: "shie
     const otherArrivingDuffs = w.coins.filter((u) => !main.includes(u) && u.confirmations === 0 && !u.instantLocked && u.excluded === null).reduce((n, u) => n + u.amount, 0);
     raise(`${domain}.below_minimum`, "below the minimum", { kind: "maxMinimum", min: floor, duffs, leftDuffs, arrivingDuffs, arrivingClears, arrivingBlock, otherArrivingDuffs });
   }
-  return { totalDuffs, feeDuffs, duffs, max: { inputs: final.length, leftDuffs, arrivingDuffs, coinSet } };
+  return { totalDuffs, feeDuffs, duffs, max: { inputs: final.length, leftDuffs, arrivingDuffs, coinSet, mixedDuffs } };
 }
 
 /** A shield's quote of `amount`: an amount with the fee on top, or a Core Max. */
@@ -332,7 +340,7 @@ function shieldQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount): ShieldQu
   const blocking = s.pendingShields.find((p) => !p.consumptionUnknown);
   if (blocking) raise(SHIELDED_CODES.shieldPending, "an earlier shield is pending", { kind: "txid", txid: blocking.txid });
   const min = Number(POOL_FEE_CREDITS / CREDITS_PER_DUFF) + 1;
-  const p = coreMaxPlan(ctx.world, walletId, "shielded", min);
+  const p = coreMaxPlan(ctx.world, walletId, "shielded", min, amount.kind === "allWithMixed");
   return { duffs: p.duffs, feeDuffs: p.feeDuffs, totalDuffs: p.totalDuffs, poolFeeCredits: String(POOL_FEE_CREDITS), credits: String(BigInt(p.duffs) * CREDITS_PER_DUFF - POOL_FEE_CREDITS), grant: { maxDuffs: p.totalDuffs, maxCredits: "0" }, max: p.max };
 }
 

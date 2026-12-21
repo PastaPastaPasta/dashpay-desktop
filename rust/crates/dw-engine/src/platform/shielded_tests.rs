@@ -1969,8 +1969,16 @@ impl ShieldedLib for FakeShielded {
     async fn core_coins(
         &self,
         _: &crate::coins::CoinFence,
+        include_mixed: bool,
     ) -> Result<super::core_max::CoreCoins, PlatformError> {
-        Ok(self.core.lock().unwrap().clone())
+        let mut read = self.core.lock().unwrap().clone();
+        if !include_mixed {
+            let (mixed, core): (Vec<_>, Vec<_>) =
+                read.coins.into_iter().partition(|c| c.fully_mixed);
+            read.left_duffs += mixed.iter().map(|c| c.value).sum::<u64>();
+            read.coins = core;
+        }
+        Ok(read)
     }
 
     async fn fund_core_max(
@@ -7940,7 +7948,7 @@ fn a_shield_is_refused_while_the_library_cannot_spend_from_the_key_set() {
     });
     assert_eq!(quoted, "platform.unavailable");
     let max = run(&fx, &lib, move |s, lib| async move {
-        code(pool::shield_max_quote(&s, wallet, &*lib).await)
+        code(pool::shield_max_quote(&s, wallet, &*lib, false).await)
     });
     assert_eq!(max, "platform.unavailable");
     let mixed = run(&fx, &lib, move |s, lib| async move {

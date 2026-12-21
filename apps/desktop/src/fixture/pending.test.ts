@@ -674,6 +674,23 @@ describe("fixture Add from Dash wallet", () => {
     }
   });
 
+  it("quotes a mixed Core Max (`allWithMixed`) with the CoinJoin coins a mixed move takes as their own leg, quote only", async () => {
+    const w = fixture.world.wallets[0];
+    const c = w.coins.find((x) => x.spendable && x.confirmations > 0)!;
+    const mixed = (vout: number, amount: number, extra: Partial<typeof c> = {}) => ({ ...c, outpoint: { txid: "e".repeat(64), vout }, amount, coinjoinDenominated: true, coinjoinRounds: 4, ...extra });
+    w.coins = [...w.coins, mixed(9, 40_000_000), mixed(10, 7_000_000, { userLocked: true }), mixed(11, 3_000_000, { confirmations: 0, instantLocked: true })];
+    const core = await backend.platformFundQuote(W, { kind: "all" });
+    const both = await backend.platformFundQuote(W, { kind: "allWithMixed" });
+    expect(core.max!.mixedDuffs).toBe(0);
+    expect(both.max!.mixedDuffs).toBe(40_000_000);
+    expect(both.max!.inputs).toBe(core.max!.inputs + 1);
+    expect(both.totalDuffs).toBe(core.totalDuffs + 40_000_000);
+    expect(both.max!.leftDuffs).toBe(core.max!.leftDuffs - 40_000_000);
+    expect(both.feeDuffs).toBeGreaterThan(core.feeDuffs);
+    const grant = await duffsGrant(both.totalDuffs);
+    await expect(backend.platformFund(W, { kind: "allWithMixed" }, grant.id)).rejects.toMatchObject({ code: "credits.coins_changed" });
+  });
+
   it("refuses an amount below the minimum, more than the Core balance, and a new add while one is waiting", async () => {
     await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 56_000 })).rejects.toMatchObject({ code: "credits.below_minimum", data: { kind: "limit", duffs: 56_001 } });
     await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 9_000_000_000_000 })).rejects.toMatchObject({ code: "credits.funding_insufficient", data: { kind: "duffs" } });
