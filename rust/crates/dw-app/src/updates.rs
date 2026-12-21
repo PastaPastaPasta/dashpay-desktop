@@ -82,7 +82,7 @@ pub fn owner_keys() -> Result<&'static [OwnerKey], &'static Rejection> {
 pub const CANDIDATE_FEED_URL: &str =
     "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json";
 
-/// The candidate updater public key (minisign key ID 62E35E5FD661FA21), as
+/// The candidate updater public key (minisign key ID 204CD5E2247145F9), as
 /// `tauri signer generate` writes it. Its private key lives only in CI's
 /// `release-signing` environment; it verifies the candidate feed and nothing
 /// else. The stable track never trusts a minisign key.

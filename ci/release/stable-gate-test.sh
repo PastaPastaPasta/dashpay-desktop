@@ -82,6 +82,9 @@ refused() { [[ $rc -ne 0 ]] && grep -q "$1" "$work/out"; }
 
 good; gate v1.0.0
 check "a tag whose candidate soaked, with CI and Nightly green and no hold, passes" '[[ $rc -eq 0 ]] && grep -q "may be signed" "$work/out"'
+good; GITHUB_STEP_SUMMARY=$work/summary WIN_REF=abc123 gate v1.0.0 --expedite "Fixes a \`crash\` | on <opening>"
+check "the approver's summary names the commit, the candidate, the reason and the Windows signature, with no markup from the reason" \
+  '[[ $rc -eq 0 ]] && grep -qF "$sha" "$work/summary" && grep -q "v1.0.0-rc.1, out for 50 h" "$work/summary" && grep -qF "yes: Fixes a crash  on opening" "$work/summary" && grep -q abc123 "$work/summary"'
 good; release v1.0.0-rc.1 47; gate v1.0.0
 check "47 hours is not 48" 'refused "needs 48 h"'
 gate v1.0.0 --expedite "Fixes a crash when opening the wallet"

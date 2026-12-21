@@ -108,14 +108,14 @@ Testers can follow the release candidates from inside the app. The track has its
 nothing signed for a candidate can reach a copy that did not ask for candidates, and the stable keys never leave
 the owner.
 
-- **The key.** A minisign key pair of its own, key ID `62E35E5FD661FA21`. Its public key is pinned in
+- **The key.** A minisign key pair of its own, key ID `204CD5E2247145F9`. Its public key is pinned in
   `rust/crates/dw-app/dashpay-desktop-rc-updater.pub`; it is neither retired key (`ED322B963B527B21`,
   `7A4629E8E5438F3C`). `tauri-build.sh`, `sign-rc-feed.sh` and `release-publish.sh` each refuse a pinned candidate key
   that is retired, or that equals a minisign key put back in `tauri.conf.json` (`verify-minisign.py
   --distinct-from-tauri`), and the app reads no feed at all while `tauri.conf.json` has one. The private key and its password
   are the `release-signing` environment's secrets `DASHPAY_DESKTOP_RC_UPDATER_KEY` and
-  `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD`, and are kept in the owner's secret store
-  (`dashpay-desktop-rc-updater-key`, `dashpay-desktop-rc-updater-key-password`). Nowhere else.
+  `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD`, and nowhere else. It replaced key `62E35E5FD661FA21` in rc.64, a copy of which
+  was kept outside GitHub. That key's last signature is the former feed's offer of rc.64.
 - **The build.** On a candidate tag whose macOS dmg CI signs (`decide`'s `rc_feed`), `release.yml` passes
   `DW_RC_UPDATER=1` to `tauri-build.sh`, which merges `rust/crates/dw-app/tauri.candidate.conf.json`: the candidate
   feed as the only endpoint, with no private key in the build. The app sees from that endpoint that it is a

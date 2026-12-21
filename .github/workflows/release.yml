@@ -129,6 +129,7 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/release-publish-signed.yml
       - .github/workflows/release-sign.yml
+      - .github/workflows/release-sign-stable.yml
       - ci/**
       - docs/release/*-notes.md
       - scripts/sign-stable-release*.sh

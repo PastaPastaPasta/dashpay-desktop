@@ -422,8 +422,8 @@ fn the_candidate_key_is_its_own() {
     let raw = include_str!("../dashpay-desktop-rc-updater.pub");
     assert_eq!(raw, raw.trim(), "no whitespace around the pinned key");
     assert_eq!(candidate_pubkey(), raw);
-    assert_eq!(key_id(candidate_pubkey()), "62E35E5FD661FA21");
-    for retired in [RETIRED_KEY_ID, "7A4629E8E5438F3C"] {
+    assert_eq!(key_id(candidate_pubkey()), "204CD5E2247145F9");
+    for retired in [RETIRED_KEY_ID, "7A4629E8E5438F3C", "62E35E5FD661FA21"] {
         assert_ne!(key_id(candidate_pubkey()), retired);
     }
 }

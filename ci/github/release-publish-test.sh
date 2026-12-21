@@ -1206,10 +1206,10 @@ cp "$work/tb-ok/tauri.conf.json" "$work/tb-rc-retired/"
 jq -r .plugins.updater.pubkey "$work/tb-retired/tauri.conf.json" > "$work/tb-rc-retired/dashpay-desktop-rc-updater.pub"
 tbrc 1 0 "$work/tb-rc/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 merges the candidate feed URL with createUpdaterArtifacts=false, no secret, no stable feed" \
-  '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* && "$TB" != *"tauri.updater.conf.json"* && "$TB" == *"62E35E5FD661FA21"* && ! -s "$work/tb-env" ]]'
+  '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* && "$TB" != *"tauri.updater.conf.json"* && "$TB" == *"204CD5E2247145F9"* && ! -s "$work/tb-env" ]]'
 tbrc 1 0 "$work/tb-rc-empty/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 builds when tauri.conf.json has no minisign key (the stable track has none)" \
-  '[[ $tbs -eq 0 && "$TB" == *"tauri.candidate.conf.json"* && "$TB" == *"62E35E5FD661FA21"* ]]'
+  '[[ $tbs -eq 0 && "$TB" == *"tauri.candidate.conf.json"* && "$TB" == *"204CD5E2247145F9"* ]]'
 tbrc 1 1 "$work/tb-rc/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 with DW_ENABLE_UPDATER=1 is refused (one feed per build)" '[[ $tbs -ne 0 && "$TB" != *"pnpm tauri build"* ]]'
 tbrc 1 0 "$work/tb-rc-same/tauri.conf.json"
@@ -3591,7 +3591,7 @@ def step(needle):
     return hits[0]
 key = step("ci-signing-keys.sh stable-pgp")
 for before in ("ci/release/fetch-unsigned.sh", "ci/release/fetch-windows-signature.sh", "ci/github/windows-verify-pinned.sh",
-               '"$now" == "$TAG_SHA"'):
+               '"$now" == "$TAG_SHA"', "ci/release/stable-gate.sh"):
     assert step(before) < key, f"{before} must come before the key"
 assert "secrets." not in "".join(steps[:key]) + sign.split("\n      - ")[0], "no secret before the import step"
 assert key < step("scripts/sign-stable-release.sh") < step("ci-signing-keys.sh cleanup")

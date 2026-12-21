@@ -14,6 +14,7 @@
 # Nothing is published here. release-publish-signed.yml, dispatched on the tag, checks every signature again against the
 # identities pinned at the tag: once with dry_run=true, then to publish.
 name: Sign stable release
+run-name: Sign ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
@@ -73,6 +74,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           RUN_ID: ${{ inputs.release_run_id }}
           EXPEDITE: ${{ inputs.expedite_reason }}
+          WIN_REF: ${{ inputs.windows_sig_ref }}
         run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE"
 
   sign:
@@ -85,6 +87,7 @@ jobs:
       actions: read
       attestations: read
       contents: read
+      issues: read
     steps:
       - name: Validate inputs
         env:
@@ -118,6 +121,13 @@ jobs:
           if grep -qx -- '-----BEGIN CERTIFICATE-----' docs/release/windows-ca.pem; then
             echo "WIN_CA=docs/release/windows-ca.pem" >> "$GITHUB_ENV"
           fi
+      # The approval, or a re-run of this job alone, can come long after the gate: a hold opened since then still counts.
+      - name: The gate still passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run_id }}
+          EXPEDITE: ${{ inputs.expedite_reason }}
+        run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE"
       - name: Build pinned osslsigncode with runner OpenSSL and use runner GnuPG
         run: bash ci/github/install-signing-tools.sh
       - name: Download and attestation-verify the unsigned build and CI's macOS signature

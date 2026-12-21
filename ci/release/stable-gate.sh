@@ -85,3 +85,20 @@ done
 echo "stable-gate: $tag ($sha) may be signed: $candidate out for $age h (needs $soak_hours h), CI and Nightly green, no hold"
 [[ -z "$expedite" ]] || echo "::warning::stable-gate: expedited: ${expedite//$'\n'/ }"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "tag_sha=$sha" >> "$GITHUB_OUTPUT"; fi
+# What the approver of the signing job reads first.
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  {
+    echo "## May $tag be signed? The gate says yes"
+    echo
+    echo "| | |"
+    echo "|---|---|"
+    echo "| Commit | \`$sha\` |"
+    echo "| Tested as | $candidate, out for $age h (needs $soak_hours h) |"
+    echo "| Expedited | ${expedite:+yes: }$(tr -d '\n\r|<>\`' <<<"${expedite:-no}") |"
+    echo "| Release run | $run_id |"
+    echo "| Windows signature | \`${WIN_REF:-not given}\` |"
+    echo "| Workflow and scripts from main at | \`${GITHUB_SHA:-unknown}\` |"
+    echo
+    echo "Before approving: docs/release/STABLE-SIGNING.md, \"What the approver checks\"."
+  } >> "$GITHUB_STEP_SUMMARY"
+fi

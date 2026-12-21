@@ -33,7 +33,7 @@ there is no `SHA256SUMS.asc`, and the candidate publishes its 8 assets at once.
 - The candidate is also an update for testers who turned on "Get release candidates": `macos-sign` packs the notarized
   app into `dashpay-desktop-X.Y.Z-rc.N-macos-universal.app.tar.gz`, the `dashpay-desktop-rc-feed` job signs it, the
   AppImage and the NSIS installer with CI's candidate updater key (`release-signing` secrets
-  `DASHPAY_DESKTOP_RC_UPDATER_KEY` and `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD`, key ID `62E35E5FD661FA21`, never a
+  `DASHPAY_DESKTOP_RC_UPDATER_KEY` and `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD`, key ID `204CD5E2247145F9`, never a
   stable key), and the release gets `latest.json` and the app archive too: 10 assets. The branch
   `update-feed` then serves the newest candidate. `gh variable set DW_RC_UPDATER --body 0` turns
   it off. See [`updater.md`](updater.md#the-release-candidate-track).

@@ -22,7 +22,10 @@ update manifest with the backup key, for a release that pins a new release key (
   reviewed ones on `main`, and a pushed tag or branch with a changed workflow cannot reach the key.
 - It needs an approval from `thepastaclaw`, which cannot be the account that started the run. Administrators cannot
   skip it.
-- Before anyone is asked, `ci/release/stable-gate.sh` must pass without a secret in reach. It needs a published candidate
+- `main` changes only through a pull request, and a change to the signing, updater or build files needs the approval of
+  the same second account ([`CODEOWNERS`](../../.github/CODEOWNERS)).
+- Before anyone is asked, `ci/release/stable-gate.sh` must pass without a secret in reach, and it runs again right before
+  the key is used. It needs a published candidate
   of the same commit that has been out for 48 hours, green CI and Nightly runs on that commit, the green Release run of
   the tag, and no open issue labelled `release-blocker` or `release-hold`.
 - The signing job checks the build attestations, the macOS signature and the Windows publisher before it imports the key.
@@ -34,6 +37,20 @@ daily [settings check](../../.github/workflows/settings-drift.yml) reports such 
 should work with accounts that cannot administer this repository.
 
 **To hold a release**, open an issue labelled `release-hold`. Signing is refused until it is closed.
+
+## What the approver checks
+
+The approver works from its own checkout and its own account, and it is not the agent that cut the release. It approves
+only when all of these hold, and otherwise rejects the run and says why:
+
+1. The run is `release-sign-stable.yml` on `main`, and its commit is on `main`.
+2. The signing files have changed since the last stable release only through pull requests it can account for:
+   `git log <last stable tag>..<the run's commit> -- .github/workflows ci/release ci/github scripts docs/release/*.asc
+   docs/release/signing-identities.json`.
+3. The run's summary names the tag, commit and candidate that were announced, and `stable-gate.sh` passes from its own
+   checkout.
+4. The tag is annotated and signed by a known key: `git verify-tag vX.Y.Z`.
+5. An expedite reason, if there is one, is true.
 
 ## Cut a stable release
 
