@@ -169,6 +169,8 @@ test("Choose coins searches, selects all visible spendable coins, and sorts by h
   await expect(page.getByTestId("coins-select-all")).toHaveText("Select none");
   await page.getByTestId("coins-select-all").click();
   await expect(table.locator("tbody input:checked")).toHaveCount(0);
+  await page.getByTestId("coin-sort-amount").click();
+  await expect(table.locator("th", { has: page.getByTestId("coin-sort-amount") })).toHaveAttribute("aria-sort", "ascending");
   await page.getByTestId("coin-sort-confirmations").click();
   await expect(table.locator("th", { has: page.getByTestId("coin-sort-confirmations") })).toHaveAttribute("aria-sort", "ascending");
 });

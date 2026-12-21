@@ -282,7 +282,7 @@ export function CoinTable({ coins, shown, selected, onToggle, sort, detail }: Pr
       ]
     : [
         check,
-        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title" },
+        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title", sortable: true },
         {
           id: "party",
           header: t("components.coins.party"),
