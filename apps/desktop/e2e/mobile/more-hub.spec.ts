@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { fromMore, horizontalOverflow, markCoinJoinAsked, openPhone, settle, tab } from "./phone";
 
 // The More hub as a phone app: the profile (or the way to join) first, the everyday group with
 // CoinJoin in it, the wallet's state, then Advanced; Settings, Tools, Help & support and Advanced as
@@ -15,20 +15,20 @@ async function noSideways(page: Page) {
 /** The test ids of the rows the hub shows, in order. */
 const hubRows = (page: Page) => page.getByTestId("page-more").locator('[data-testid^="more-"]:is(button)').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
 
-test("the hub: Join first, the everyday group with Spend & buy and CoinJoin, the wallet, then Tools (Advanced would hold it alone); nothing twice", async ({ page }) => {
+test("the hub: Join first, the everyday group with Spend & buy, the wallet, then Tools (Advanced would hold it alone); nothing twice", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page);
   await tab(page, "more");
   // Opened this soon after the start, the hub may draw once its chunk is in.
   await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
   const rows = await hubRows(page);
-  expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
+  expect(rows.slice(0, 6)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-settings-security", "more-settings", "more-help"]);
   // Advanced would hold Tools alone here: Tools is on the hub (audit C-39).
   expect(rows.at(-1)).toBe("more-tools");
   await expect(page.getByTestId("more-advanced")).toHaveCount(0);
   expect(new Set(rows).size).toBe(rows.length);
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
-  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  await expect(page.getByTestId("more-coinJoin")).toHaveCount(0);
   await expect(page.getByTestId("more-tools-psbt")).toHaveCount(0);
   // Every row is a phone's press.
   for (const id of rows) {
@@ -115,12 +115,35 @@ test("search finds what sits under Advanced, in Tools and in Settings", async ({
   await tab(page, "more");
   const search = page.getByTestId("more-search");
   await search.fill("privacy");
-  await expect(page.getByTestId("more-results").getByTestId("more-coinJoin")).toBeVisible();
+  await expect(page.getByTestId("more-results").getByTestId("more-find-coinjoin")).toBeVisible();
   await search.fill("psbt");
   await expect(page.getByTestId("more-results").getByTestId("more-tools-psbt")).toContainText("Tools");
+  await search.fill("mix");
+  await expect(page.getByTestId("more-results").getByTestId("more-find-coinjoin")).toContainText("Advanced");
+  await page.getByTestId("more-results").getByTestId("more-find-coinjoin").tap();
+  await expect(page.getByTestId("settings-coinjoin-open")).toBeInViewport();
+  await page.getByTestId("settings-coinjoin-open").tap();
+  await expect(page.getByTestId("page-coinJoin")).toBeVisible();
+});
+
+test("a wallet that asked for CoinJoin keeps it in the everyday group, in Settings and in search", async ({ page }) => {
+  await markCoinJoinAsked(page);
+  await openPhone(page);
+  await tab(page, "more");
+  await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
+  expect((await hubRows(page)).slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
+  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  const search = page.getByTestId("more-search");
   await search.fill("coinjoin settings");
+  await expect(page.getByTestId("more-results").getByTestId("more-find-coinjoin")).toHaveCount(0);
   await page.getByTestId("more-results").getByTestId("more-settings-coinjoin").tap();
   await expect(page.getByTestId("settings-coinjoin")).toBeVisible();
+});
+
+test("a wallet holding CoinJoin coins is one that asked, from Home's status read", async ({ page }) => {
+  await openPhone(page, "tools-coinjoin");
+  await tab(page, "more");
+  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
 });
 
 test("Settings is a list over the hub: a page opened from it comes back to it, the tab to the hub", async ({ page }) => {

@@ -6,6 +6,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useDashPayShell, useLockStatus, useWallets } from "../api/queries";
 import { useLaunch } from "../app/App";
+import { useCoinJoinAsked } from "../app/coinJoinAsked";
 import { device } from "../app/device";
 import { layoutClass, useCompact } from "../app/layout";
 import { fileBackedUp } from "../app/backupReminder";
@@ -82,6 +83,8 @@ function useShortcutContext(walletId: string, network: NetworkInfo, shielded: bo
   const status = useDashPayShell(walletId).status;
   const lock = useLockStatus();
   const trezor = useWallets().data?.some((w) => w.walletId === walletId && w.trezor) === true;
+  const asked = useCoinJoinAsked(walletId);
+  const placed = useUi((s) => s.prefs.homeShortcuts?.[walletId]?.includes("coinJoin") === true);
   return {
     compact,
     walletConnect,
@@ -89,6 +92,7 @@ function useShortcutContext(walletId: string, network: NetworkInfo, shielded: bo
     canLock: lock.data?.encrypted === true,
     shielded,
     trezor,
+    coinJoin: !compact || asked || placed,
   };
 }
 

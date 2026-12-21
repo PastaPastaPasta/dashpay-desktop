@@ -12,6 +12,7 @@ import type { WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { useRestoredGate } from "../api/restoreGate";
 import { useLaunch } from "../app/App";
+import { useCoinJoinAsked } from "../app/coinJoinAsked";
 import { device } from "../app/device";
 import { useSubPage } from "../app/navigation";
 import type { SettingsTab, ToolsTab } from "../app/ui";
@@ -243,6 +244,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   useSubPage(section === "tools", t("routes.tools"), () => setOpenSection(toolsAlone ? null : "advanced"));
   const restoreOnly = useRestoredGate() === true;
   const masternodesOff = useUi((s) => s.prefs.masternodesItem === "off");
+  const coinJoinAsked = useCoinJoinAsked(wallet?.walletId);
   // A link that failed to open is about the list it was tapped in.
   useEffect(() => opener.clear(), [opener, section]);
   // A list's pages come back to the list: a page opened from it leaves it open under the page.
@@ -252,7 +254,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     setOpenSection(s);
   };
 
-  const settingsRows: Row[] = SETTINGS_TABS.map((tab) => ({
+  const settingsRows: Row[] = SETTINGS_TABS.filter((tab) => tab !== "coinjoin" || coinJoinAsked).map((tab) => ({
     id: `settings-${tab}`,
     title: t(`settings.tabs.${tab}`),
     ...(tab === "currency" ? { value: currencyValue, valueRoom: [t("settings.currency.off"), ...WIDEST_CODES] } : { about: t(`shell.mobile.more.hints.${tab}`) }),
@@ -297,7 +299,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const everyday: Row[] = [
     // Spend & buy holds Swap; a network without Spend & buy lists Swap here.
     ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, section: true, run: open("spend") }] : [swap]),
-    coinJoin,
+    ...(coinJoinAsked ? [coinJoin] : []),
     // A wallet with its own masternode or voting key finds Masternodes and voting at the top, not under Advanced.
     ...(masternodes.own ? [masternodesRow] : []),
     { id: "settings-security", title: t("settings.tabs.security"), about: t("shell.mobile.more.hints.security"), ...SETTINGS_ICONS.security, run: () => navigate("settings", { settingsTab: "security" }) },
@@ -355,7 +357,9 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
       rows: [
         // CoinJoin's settings are found by their own name, below.
         ...settingsRows.filter((r) => r.id !== "settings-coinjoin"),
-        { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
+        coinJoinAsked
+          ? { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) }
+          : { id: "find-coinjoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.coinjoin, run: openAdvancedAt("settings-coinjoin-open") },
         { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-network") },
         // How amounts look is Advanced's first card, found by its own name and its rows' names.
         { id: "find-amounts", title: t("settings.general.amounts"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },

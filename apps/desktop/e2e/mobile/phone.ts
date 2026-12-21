@@ -31,10 +31,25 @@ export async function openActivity(page: Page) {
 
 /** Opens a More row by its test id suffix (`settings-general`, `coinJoin`, …), wherever the hub holds
  * it: on the hub, or in its Settings, Tools, Help & support or Advanced list. */
+/** The fixture wallet as one that asked for CoinJoin before (app/coinJoinAsked.ts): call before openPhone. */
+export async function markCoinJoinAsked(page: Page) {
+  await page.addInitScript((id) => localStorage.setItem(`dashpay.coinjoin.asked:${id}`, "1"), "a1".repeat(32));
+}
+
 export async function fromMore(page: Page, row: string) {
   await tab(page, "more");
   await page.getByTestId("page-more").waitFor();
   const target = page.getByTestId(`more-${row}`);
+  // A wallet that never asked for CoinJoin finds it only under Settings ▸ Advanced (app/coinJoinAsked.ts).
+  const asked = await page.getByTestId("more-coinJoin").isVisible();
+  if ((row === "coinJoin" || row === "settings-coinjoin") && !asked) {
+    await page.getByTestId("more-search").fill("CoinJoin");
+    await page.getByTestId("more-results").getByTestId("more-find-coinjoin").tap();
+    await page.getByTestId("settings-coinjoin-open").tap();
+    if (row === "coinJoin") return;
+    await page.getByTestId("coinjoin-open-settings").tap();
+    return;
+  }
   // CoinJoin's settings open from CoinJoin's page; the hub's search finds them too.
   if (row === "settings-coinjoin") {
     await page.getByTestId("more-search").fill("CoinJoin settings");
