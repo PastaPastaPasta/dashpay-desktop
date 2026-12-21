@@ -858,10 +858,14 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const chosen = offered.find((r) => r.source === (wiz.source ?? preselect));
   const platformQuote = platform && "quote" in platform ? platform.quote.platform : null;
   const sourceTotal =
-    chosen?.source === "shielded" && readiness?.denomination !== null && readiness?.denomination !== undefined
-      ? creditsToDuffs(readiness.denomination)
-      : chosen?.source === "platform" && platformQuote !== null
-        ? creditsToDuffsUp(platformQuote.debitCredits)
+    chosen?.source === "shielded"
+      ? readiness?.denomination !== null && readiness?.denomination !== undefined
+        ? creditsToDuffs(readiness.denomination)
+        : null
+      : chosen?.source === "platform"
+        ? platformQuote !== null
+          ? creditsToDuffsUp(platformQuote.debitCredits)
+          : null
         : core?.totalDuffs ?? null;
   const shieldFirst = () => {
     if (waitingForSync) return;

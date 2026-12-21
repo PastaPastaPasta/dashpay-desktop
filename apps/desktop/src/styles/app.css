@@ -4787,6 +4787,10 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
+.pay-with-source[data-disabled] .pay-from-name {
+  color: var(--dw-role-text-secondary);
+}
+
 /* What the picked balance needs said: one kept line, so picking another moves nothing below. */
 .pay-from-said {
   display: flex;
