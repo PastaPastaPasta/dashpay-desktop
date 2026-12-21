@@ -9568,6 +9568,35 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+/* About ▸ Third-party licenses: as tall as its sheet may be from the start, so nothing moves when the
+   text arrives. Its hundreds of blocks are laid out as they near the viewport. */
+.notice-text {
+  min-height: 100vh;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  user-select: text;
+}
+
+.notice-text > section {
+  content-visibility: auto;
+}
+
+.notice-text h3 {
+  margin: 0;
+  padding: var(--dw-space-l) 0 var(--dw-space-s);
+  color: var(--dw-role-text-primary);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.notice-text pre {
+  margin: 0;
+  font-family: var(--dw-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .coinjoin-levels,
 .coinjoin-mix-amount,
 .coinjoin-move {

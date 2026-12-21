@@ -120,4 +120,6 @@ DashPay Desktop is the DashPay wallet on desktop, not a replacement for Dash Cor
 
 ## License
 
-DashPay Desktop is free software, released under the MIT License.
+DashPay Desktop is free software, released under the MIT License. The licenses of the software it is
+built on are in [`THIRD-PARTY-LICENSES.txt`](apps/desktop/licenses/THIRD-PARTY-LICENSES.txt), which every
+bundle ships ([docs](docs/third-party-licenses.md)).

@@ -111,6 +111,9 @@
     "longDescription": "The Dash wallet with DashPay, on the desktop.",
     "copyright": "Copyright (c) Dash Wallet Desktop contributors. MIT license.",
     "license": "MIT",
+    "resources": {
+      "../../../apps/desktop/licenses/THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
