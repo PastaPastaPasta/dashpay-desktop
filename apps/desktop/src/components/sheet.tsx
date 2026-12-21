@@ -737,7 +737,7 @@ export function Sheet({
   };
 
   const sheet = (
-    <div className="sheet-scrim" inert={inert} onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && onClose()}>
+    <div className="sheet-scrim" inert={inert} onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && !(stepKey !== undefined && panel.current?.hasAttribute("data-unarmed")) && onClose()}>
       <div
         ref={panel}
         className={`sheet sheet-${width}${stepped ? " sheet-stepped" : ""}`}
