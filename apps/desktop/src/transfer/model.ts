@@ -754,7 +754,7 @@ export class TransferModel extends Model {
   /** The wallet is on mainnet: the routes in `OFF_ON_MAINNET` are not offered. */
   mainnet = false;
   /** Mixed (CoinJoin) coins count in a transfer from the Dash wallet: off unless the user turns it
-   * on, as Send keeps them apart until they are picked. */
+   * on, as Send keeps them apart until they are picked, and off again each time the sheet opens. */
   includeMixed = false;
   /** The route whose flow the sheet opened. */
   private begun: RouteId | null = null;
@@ -927,6 +927,7 @@ export class TransferModel extends Model {
     route = this.runningRoute() ?? (this.flows.mix.problem !== null ? "coreToMixing" : route);
     this.open = true;
     this.picking = null;
+    this.includeMixed = false;
     this.awaitingDefault = route === undefined;
     if (route) this.select(ROUTES[route].from, ROUTES[route].to);
     else this.changed();
@@ -985,6 +986,7 @@ export class TransferModel extends Model {
   close() {
     this.open = false;
     this.picking = null;
+    this.includeMixed = false;
     this.awaitingDefault = false;
     this.reviewed = false;
     const r = this.begun ?? this.flowRoute();

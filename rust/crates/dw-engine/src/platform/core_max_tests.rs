@@ -180,14 +180,12 @@ fn core_max_quote_and_execute_agree() {
 }
 
 fn core_max_quote(inputs: u32) -> crate::platform::credits::CoreMax {
-    let coin_set = super::super::core_max::coin_set(&account().coins);
     crate::platform::credits::CoreMax {
         inputs,
         left_duffs: 7_000_000,
         arriving_duffs: 1_500_000,
-        coin_set,
+        coin_set: super::super::core_max::coin_set(&account().coins),
         mixed_duffs: 0,
-        core_coin_set: coin_set,
     }
 }
 
@@ -671,12 +669,12 @@ fn mixed_coin(i: u32, value: u64) -> DrainCoin {
 }
 
 /// A Max that includes mixed coins plans them beside the funding
-/// accounts' coins: the total is both legs', `mixed_duffs` names the
-/// CoinJoin leg, and `core_coin_set` is the set the core leg alone
-/// executes under. Without mixed coins in the read the plan is the
-/// core plan, its two sets the same.
+/// accounts' coins: the total and the set are both legs', `mixed_duffs`
+/// names the CoinJoin leg, and the fee bounds each leg apart. Without
+/// mixed coins in the read the plan is the core plan, one lock's fee.
 #[test]
 fn mixed_max_plan_names_both_legs() {
+    let bound = crate::fees::asset_lock_fee_bound;
     let core = vec![bip44(0, 300_000_000), bip44(1, 50_000_000)];
     let plain = core_max::plan(
         CoreCoins {
@@ -689,14 +687,14 @@ fn mixed_max_plan_names_both_legs() {
     )
     .unwrap();
     assert_eq!(plain.max.mixed_duffs, 0);
-    assert_eq!(plain.max.core_coin_set, plain.max.coin_set);
+    assert_eq!(plain.fee_duffs, bound(2));
     assert_eq!(plain.max.left_duffs, 40_000_000);
 
     let mut coins = core.clone();
     coins.push(mixed_coin(0, 40_000_000));
     let both = core_max::plan(
         CoreCoins {
-            coins,
+            coins: coins.clone(),
             ..CoreCoins::default()
         },
         1_000_000,
@@ -704,25 +702,71 @@ fn mixed_max_plan_names_both_legs() {
     )
     .unwrap();
     assert_eq!(both.total_duffs, 390_000_000);
+    assert_eq!(both.fee_duffs, bound(2) + bound(1));
+    assert_eq!(both.duffs, 390_000_000 - bound(2) - bound(1));
     assert_eq!(both.max.mixed_duffs, 40_000_000);
-    assert_eq!(both.max.core_coin_set, core_max::coin_set(&core));
-    assert_ne!(both.max.core_coin_set, both.max.coin_set);
+    assert_eq!(both.max.inputs, 3);
+    assert_eq!(both.max.coin_set, core_max::coin_set(&coins));
     assert_eq!(both.max.left_duffs, 0);
 }
 
-/// The read with mixed coins included: CoinJoin account 0's final coin
-/// joins the plan marked mixed and no longer counts as left behind;
-/// without the mixed read it stays left, as today.
+/// The lock's input cap is the core leg's: a mixed leg of many
+/// denominations goes as a move of mixed coins, which batches its own
+/// inputs, and its fee is bounded in lock-sized batches. A core leg past
+/// the cap still refuses, however few mixed coins ride along.
 #[test]
-fn mixed_read_takes_coinjoin_coins_only_when_included() {
+fn mixed_max_plan_caps_only_the_core_leg() {
+    let bound = crate::fees::asset_lock_fee_bound;
+    let cap = crate::platform::shielded_pool::MAX_LOCK_INPUTS;
+    let many: Vec<DrainCoin> = (0..cap as u32 + 10)
+        .map(|i| mixed_coin(i, 1_000_000))
+        .collect();
+    let plan = core_max::plan(
+        CoreCoins {
+            coins: [vec![bip44(0, 300_000_000)], many].concat(),
+            ..CoreCoins::default()
+        },
+        1_000_000,
+        None,
+    )
+    .unwrap();
+    assert_eq!(plan.max.inputs as usize, cap + 11);
+    assert_eq!(plan.fee_duffs, bound(1) + bound(cap) + bound(10));
+
+    let core: Vec<DrainCoin> = (0..cap as u32 + 1).map(|i| bip44(i, 1_000_000)).collect();
+    let refused = core_max::plan(
+        CoreCoins {
+            coins: [core, vec![mixed_coin(0, 1_000_000)]].concat(),
+            ..CoreCoins::default()
+        },
+        1_000_000,
+        None,
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(core_max::MaxRefusal::TooManyInputs { inputs, .. }) if inputs as usize == cap + 1
+        ),
+        "{refused:?}"
+    );
+}
+
+/// The read with mixed coins included takes CoinJoin account 0's coins a
+/// move of mixed coins takes: confirmed, free, above `SWEEP_MIN_COIN`, on
+/// a CoinJoin path. They join the plan marked mixed and are no longer
+/// left; a locked, unconfirmed or dust CoinJoin coin stays behind, never
+/// held, so it refuses nothing. Without the mixed read every CoinJoin
+/// coin stays left, as before.
+#[test]
+fn mixed_read_takes_the_coins_a_mixed_move_takes() {
     use crate::coins::{CoinSnapshot, WalletCoin};
     use dashcore::{Address, TxOut};
-    let coin = |n: u8, send_account: bool| {
+    let coin = |n: u8, value: u64, send_account: bool| {
         let address = Address::from_str("yQWsoTNJq59DqBg4Z2Qup3k3qchPaWz29n")
             .unwrap()
             .assume_checked();
         let txout = TxOut {
-            value: 1_000 * u64::from(n),
+            value,
             script_pubkey: address.script_pubkey(),
         };
         let outpoint = OutPoint::new(Txid::from_byte_array([n; 32]), 0);
@@ -749,12 +793,28 @@ fn mixed_read_takes_coinjoin_coins_only_when_included() {
             excluded: None,
         }
     };
-    let snapshot = || CoinSnapshot {
-        height: 200,
-        coins: vec![coin(1, true), coin(13, false)],
-        spend_unconfirmed: true,
-        excluded: Default::default(),
-        in_round: Vec::new(),
+    let snapshot = || {
+        let locked = WalletCoin {
+            user_locked: true,
+            ..coin(14, 14_000, false)
+        };
+        let mut instant = coin(15, 15_000, false);
+        instant.utxo.is_confirmed = false;
+        instant.utxo.is_instantlocked = true;
+        CoinSnapshot {
+            height: 200,
+            coins: vec![
+                coin(1, 1_000_000, true),
+                coin(13, 13_000, false),
+                locked,
+                instant,
+                coin(16, dw_coinjoin::recovery::SWEEP_MIN_COIN, false),
+            ],
+            spend_unconfirmed: true,
+            excluded: Default::default(),
+            in_round: Vec::new(),
+            masternode_held: Default::default(),
+        }
     };
     let at = |n: u8, p: &str| {
         (
@@ -763,7 +823,9 @@ fn mixed_read_takes_coinjoin_coins_only_when_included() {
         )
     };
     let account = [at(1, "m/44'/1'/0'/0/1")].into_iter().collect();
-    let mixed = [at(13, "m/9'/1'/4'/0'/0/0")].into_iter().collect();
+    let mixed = (13..=16)
+        .map(|n| at(n, &format!("m/9'/1'/4'/0'/0/{n}")))
+        .collect();
 
     let without = core_max::coins_of(
         snapshot(),
@@ -772,32 +834,13 @@ fn mixed_read_takes_coinjoin_coins_only_when_included() {
         dashcore::Network::Testnet,
     );
     assert_eq!(without.coins.len(), 1);
-    assert_eq!(without.left_duffs, 13_000);
+    assert!(without.coins.iter().all(|c| !c.fully_mixed));
 
     let with = core_max::coins_of(snapshot(), &account, &mixed, dashcore::Network::Testnet);
-    assert_eq!(with.coins.len(), 2);
-    assert_eq!(with.left_duffs, 0);
-    let leg = with.coins.iter().find(|c| c.fully_mixed).unwrap();
-    assert_eq!(leg.value, 13_000);
-    assert!(!leg.held);
-}
-
-/// Each leg of a mixed Max is its own lock, so a leg that cannot clear
-/// the floor alone refuses the whole plan below the minimum, however
-/// large the other leg is.
-#[test]
-fn mixed_max_plan_refuses_a_leg_below_the_floor() {
-    let coins = vec![bip44(0, 300_000_000), mixed_coin(0, 10_000)];
-    let refused = core_max::plan(
-        CoreCoins {
-            coins,
-            ..CoreCoins::default()
-        },
-        1_000_000,
-        None,
-    );
-    assert!(
-        matches!(refused, Err(core_max::MaxRefusal::BelowMinimum { .. })),
-        "{refused:?}"
-    );
+    let taken: Vec<(u64, bool, bool)> = (with.coins.iter())
+        .map(|c| (c.value, c.fully_mixed, c.held))
+        .collect();
+    assert_eq!(taken, [(1_000_000, false, false), (13_000, true, false)]);
+    assert_eq!(with.left_duffs, without.left_duffs - 13_000);
+    assert!(core_max::plan(with, 10_000, None).is_ok());
 }

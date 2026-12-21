@@ -1170,7 +1170,7 @@ coreCompatSeed: boolean, };
  * What a Max quote adds: the coins it spends, and what stays in the Dash
  * wallet (CoinJoin coins, coins still arriving).
  */
-export type CoreMax = { inputs: number, leftDuffs: number, arrivingDuffs: number, coinSet: string, mixedDuffs: number, coreCoinSet: string, };
+export type CoreMax = { inputs: number, leftDuffs: number, arrivingDuffs: number, coinSet: string, mixedDuffs: number, };
 
 /**
  * Whether Dash Core can rebuild the wallet from its phrase.

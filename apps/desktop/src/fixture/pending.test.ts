@@ -674,18 +674,19 @@ describe("fixture Add from Dash wallet", () => {
     }
   });
 
-  it("quotes a mixed Core Max (`allWithMixed`) with the CoinJoin coins as their own leg, quote only", async () => {
+  it("quotes a mixed Core Max (`allWithMixed`) with the CoinJoin coins a mixed move takes as their own leg, quote only", async () => {
     const w = fixture.world.wallets[0];
-    const c = w.coins.find((x) => x.spendable)!;
-    w.coins = [...w.coins, { ...c, outpoint: { txid: "e".repeat(64), vout: 9 }, amount: 40_000_000, coinjoinDenominated: true, coinjoinRounds: 4 }];
+    const c = w.coins.find((x) => x.spendable && x.confirmations > 0)!;
+    const mixed = (vout: number, amount: number, extra: Partial<typeof c> = {}) => ({ ...c, outpoint: { txid: "e".repeat(64), vout }, amount, coinjoinDenominated: true, coinjoinRounds: 4, ...extra });
+    w.coins = [...w.coins, mixed(9, 40_000_000), mixed(10, 7_000_000, { userLocked: true }), mixed(11, 3_000_000, { confirmations: 0, instantLocked: true })];
     const core = await backend.platformFundQuote(W, { kind: "all" });
     const both = await backend.platformFundQuote(W, { kind: "allWithMixed" });
     expect(core.max!.mixedDuffs).toBe(0);
-    expect(core.max!.coreCoinSet).toBe(core.max!.coinSet);
     expect(both.max!.mixedDuffs).toBe(40_000_000);
-    expect(both.max!.coreCoinSet).toBe(core.max!.coinSet);
+    expect(both.max!.inputs).toBe(core.max!.inputs + 1);
     expect(both.totalDuffs).toBe(core.totalDuffs + 40_000_000);
     expect(both.max!.leftDuffs).toBe(core.max!.leftDuffs - 40_000_000);
+    expect(both.feeDuffs).toBeGreaterThan(core.feeDuffs);
     const grant = await duffsGrant(both.totalDuffs);
     await expect(backend.platformFund(W, { kind: "allWithMixed" }, grant.id)).rejects.toMatchObject({ code: "credits.coins_changed" });
   });

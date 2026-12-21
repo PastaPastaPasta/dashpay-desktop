@@ -2082,9 +2082,13 @@ for (const theme of THEMES) {
       const toggle = page.getByTestId("transfer-include-mixed");
       await expect(toggle).toBeVisible();
       await expect(toggle).not.toBeChecked();
-      await shoot(page, `transfer-include-mixed-off-${size.name}`, theme);
-      await toggle.check();
       await expect(page.getByTestId("transfer-include-mixed-note")).toBeVisible();
+      await shoot(page, `transfer-include-mixed-off-${size.name}`, theme);
+      const at = (await toggle.boundingBox())!.y;
+      await toggle.check();
+      await expect(toggle).toBeChecked();
+      // Turning it on moves nothing on the sheet.
+      expect((await toggle.boundingBox())!.y).toBe(at);
       await shoot(page, `transfer-include-mixed-on-${size.name}`, theme);
     });
   }

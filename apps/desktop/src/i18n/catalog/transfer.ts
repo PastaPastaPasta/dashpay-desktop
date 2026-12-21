@@ -34,7 +34,7 @@ export const transfer = {
   includeMixed: "Include mixed coins",
   includeMixedNote: "Mixed coins move first, in their own step. Spending them can link them to this wallet, so they lose some privacy.",
   includeMixedMaxOnly: "Mixed coins move in full: use Max, or enter no more than {amount}.",
-  maxMixed: "Includes {amount} of mixed coins, moved in their own step.",
+  maxMixed: "Continue moves the {amount} of mixed coins first, in their own step. Then use Max again for the rest.",
   amountIn: "Amount ({unit})",
   max: "Max",
   wholeBalance: "This moves the spendable balance on your Platform addresses.",

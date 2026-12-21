@@ -867,11 +867,10 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
             <SwitchInput data-testid="transfer-include-mixed" checked={t.includeMixed} onChange={(e) => t.setIncludeMixed(e.target.checked)} />
             {tr("transfer.includeMixed")}
           </label>
-          {t.includeMixed && (
-            <p className="field-hint" data-testid="transfer-include-mixed-note">
-              {tr("transfer.includeMixedNote")}
-            </p>
-          )}
+          {/* Said with the switch off too, so turning it on moves nothing on the sheet. */}
+          <p className="field-hint" data-testid="transfer-include-mixed-note">
+            {tr("transfer.includeMixedNote")}
+          </p>
         </>
       )}
       {/* A phone holds the limit's line on every route, empty where there is none, so picking a route never moves the sheet. */}

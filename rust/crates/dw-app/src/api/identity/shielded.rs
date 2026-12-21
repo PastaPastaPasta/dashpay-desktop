@@ -279,7 +279,6 @@ pub struct CoreMax {
     pub arriving_duffs: u64,
     pub coin_set: String,
     pub mixed_duffs: u64,
-    pub core_coin_set: String,
 }
 
 impl From<engine::CoreMax> for CoreMax {
@@ -290,7 +289,6 @@ impl From<engine::CoreMax> for CoreMax {
             arriving_duffs,
             coin_set,
             mixed_duffs,
-            core_coin_set,
         } = m;
         CoreMax {
             inputs,
@@ -298,7 +296,6 @@ impl From<engine::CoreMax> for CoreMax {
             arriving_duffs,
             coin_set: hex::encode(coin_set),
             mixed_duffs,
-            core_coin_set: hex::encode(core_coin_set),
         }
     }
 }
@@ -1116,7 +1113,6 @@ mod tests {
             arriving_duffs: 0,
             coin_set,
             mixed_duffs: 0,
-            core_coin_set: coin_set,
         });
         let wire = json!({ "kind": "quotedAll", "coinSet": quote.coin_set });
         let amount: FundAmount = serde_json::from_value(wire).unwrap();

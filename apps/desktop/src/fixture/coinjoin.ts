@@ -192,7 +192,7 @@ export const isRestoredBip44 = (world: World, u: Utxo) => !!world.coinjoin.resto
 
 export const isHeldHandoff = (world: World, u: Utxo) => !!world.coinjoin.heldOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
-const isCoinJoinCoin = (world: World, u: Utxo) => u.coinjoinRounds !== null && !isRestoredBip44(world, u) && u.amount > SWEEP_MIN_COIN && !u.reserved;
+export const isCoinJoinCoin = (world: World, u: Utxo) => u.coinjoinRounds !== null && !isRestoredBip44(world, u) && u.amount > SWEEP_MIN_COIN && !u.reserved;
 
 const isHeldCoinJoinCoin = (world: World, u: Utxo) =>
   !isRestoredBip44(world, u) && isHeldHandoff(world, u) && !u.userLocked && u.amount > SWEEP_MIN_COIN;

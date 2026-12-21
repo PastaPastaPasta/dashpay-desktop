@@ -164,11 +164,10 @@ pub enum FundAmount {
     /// Every final coin of the funding accounts (BIP44, BIP32, DashPay
     /// receiving), the fee out of the lock.
     All,
-    /// As `All`, and CoinJoin account 0's final coins too, as their own
-    /// leg (`CoreMax::mixed_duffs`): the user asked to include mixed
-    /// coins. Quote only, as `All` is; a move executes the core leg as
-    /// `QuotedAll` of `CoreMax::core_coin_set` and the mixed leg as a
-    /// mixed move, because no one lock pools the two.
+    /// As `All`, and the CoinJoin account 0 coins a move of mixed coins
+    /// takes, as their own leg (`CoreMax::mixed_duffs`): the user asked to
+    /// include mixed coins. Quote only, as `All` is: no one lock pools the
+    /// two, so the mixed leg goes as a move of mixed coins, first.
     AllWithMixed,
     /// Execute a Core Max quote for this exact set of inputs.
     QuotedAll { coin_set: [u8; 32] },
@@ -187,12 +186,8 @@ pub struct CoreMax {
     /// Identifier of the final outpoints used by this quote.
     pub coin_set: [u8; 32],
     /// The CoinJoin account's coins in the plan (`AllWithMixed` only;
-    /// 0 otherwise): the mixed leg, moved as its own lock.
+    /// 0 otherwise): the mixed leg, moved as a move of mixed coins.
     pub mixed_duffs: u64,
-    /// Identifier of the plan's coins outside the CoinJoin account:
-    /// the set the core leg executes under. `coin_set` itself when the
-    /// plan holds no mixed coins.
-    pub core_coin_set: [u8; 32],
 }
 
 /// Why Max would still refuse the combined plan if the arriving coins confirmed.

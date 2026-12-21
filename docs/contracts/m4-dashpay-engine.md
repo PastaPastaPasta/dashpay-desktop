@@ -1654,7 +1654,6 @@ pub struct CoreMax {
     pub arriving_duffs: u64,
     pub coin_set: [u8 ; 32],
     pub mixed_duffs: u64,
-    pub core_coin_set: [u8 ; 32],
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

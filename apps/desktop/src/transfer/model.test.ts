@@ -590,11 +590,11 @@ describe("Max", () => {
     const fmt = (d: number) => `${d} duffs`;
     const ARRIVING = "5000 duffs still arriving stays in your Dash wallet. Move it once it confirms.";
     it.each([
-      ["nothing left or arriving", { inputs: 2, leftDuffs: 0, arrivingDuffs: 0, coinSet: "fixture", mixedDuffs: 0, coreCoinSet: "fixture" }, []],
-      ["CoinJoin coins only", { inputs: 2, leftDuffs: 633, arrivingDuffs: 0, coinSet: "fixture", mixedDuffs: 0, coreCoinSet: "fixture" }, []],
-      ["coins still arriving only", { inputs: 2, leftDuffs: 0, arrivingDuffs: 5_000, coinSet: "fixture", mixedDuffs: 0, coreCoinSet: "fixture" }, [ARRIVING]],
-      ["both", { inputs: 2, leftDuffs: 633, arrivingDuffs: 5_000, coinSet: "fixture", mixedDuffs: 0, coreCoinSet: "fixture" }, [ARRIVING]],
-      ["mixed coins included", { inputs: 3, leftDuffs: 0, arrivingDuffs: 0, coinSet: "both", mixedDuffs: 7_000, coreCoinSet: "fixture" }, ["Includes 7000 duffs of mixed coins, moved in their own step."]],
+      ["nothing left or arriving", { inputs: 2, leftDuffs: 0, arrivingDuffs: 0, coinSet: "fixture", mixedDuffs: 0 }, []],
+      ["CoinJoin coins only", { inputs: 2, leftDuffs: 633, arrivingDuffs: 0, coinSet: "fixture", mixedDuffs: 0 }, []],
+      ["coins still arriving only", { inputs: 2, leftDuffs: 0, arrivingDuffs: 5_000, coinSet: "fixture", mixedDuffs: 0 }, [ARRIVING]],
+      ["both", { inputs: 2, leftDuffs: 633, arrivingDuffs: 5_000, coinSet: "fixture", mixedDuffs: 0 }, [ARRIVING]],
+      ["mixed coins included", { inputs: 3, leftDuffs: 0, arrivingDuffs: 0, coinSet: "both", mixedDuffs: 7_000 }, ["Continue moves the 7000 duffs of mixed coins first, in their own step. Then use Max again for the rest."]],
     ] as const)("%s", (_name, max, notes) => {
       expect(coreMaxNotes(max, fmt)).toEqual(notes);
     });
@@ -768,6 +768,17 @@ describe("mixed coins in a transfer from the Dash wallet", () => {
     expect(t.isMax("coreToShielded")).toBe(true);
     t.setIncludeMixed(false);
     expect(t.isMax("coreToShielded")).toBe(false);
+  });
+
+  it("are off again each time the sheet opens, however the last one closed", () => {
+    const { t } = model();
+    t.start("coreToShielded");
+    t.setIncludeMixed(true);
+    t.close();
+    expect(t.includeMixed).toBe(false);
+    t.setIncludeMixed(true);
+    t.start("coreToPlatform");
+    expect(t.includeMixed).toBe(false);
   });
 
   it("From and Max read the same coins: the mixed pools add the whole movable CoinJoin account", () => {
