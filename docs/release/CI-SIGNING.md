@@ -307,4 +307,5 @@ the parts, should the YubiKey ever stop being the place for the Windows key:
 - What it would take: an account with the service (Azure quotes 1 to 30 business days to validate an
   organization), a step in `release-sign.yml` that signs in and runs `sign-windows.sh`, and a first live run to
   prove it. For Azure the sign-in would be GitHub's OIDC token, whose subject for this repository carries numeric
-  IDs: `read `sub_claim_prefix` from `repos/dashpay/dashpay-desktop/actions/oidc/customization/sub``.
+  IDs. Read it with
+  `gh api repos/dashpay/dashpay-desktop/actions/oidc/customization/sub --jq .sub_claim_prefix`.

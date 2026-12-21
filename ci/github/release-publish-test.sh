@@ -892,8 +892,8 @@ for offered in 0.1.0-rc.10 0.1.0-rc.3 0.1.0 0.2.0-rc.1; do
 done
 seed_rc_feed 0.1.0-rc.2
 FAKE_NO_FEED_BRANCH=1 rc_run "$work/rcfeed"
-check "rc feed: a missing feed branch fails the publish instead of being created" \
-  '[[ $status -ne 0 && "$(feed_version)" == 0.1.0-rc.2 ]] && grep -q "cannot read the branch update-feed" "$work/pub.out"'
+check "rc feed: a missing feed branch stops the publish before the candidate's release is created" \
+  '[[ $status -ne 0 && "$(feed_version)" == 0.1.0-rc.2 ]] && grep -q "cannot read the branch update-feed" "$work/pub.out" && ! log_has "release create"'
 seed_rc_feed 0.1.0-rc.2
 FAKE_API_ERROR=feed rc_run "$work/rcfeed"
 check "rc feed: a feed that cannot be read (503) is not taken for an absent one" \
@@ -1252,6 +1252,31 @@ PY
 check "the candidate overlay carries only the pinned candidate feed URL of updates.rs" '[[ $rc_conf -eq 0 ]]'
 if [[ $rc_conf -ne 0 ]]; then cat "$work/rc-conf.out" >&2; fi
 export GITHUB_SHA=$c2
+
+# --- stable_notes: one notes file, a candidate's wording and a stable release's
+sn() { # sn FILE: stable_notes from release-publish.sh, alone; output in $work/sn.out, sets $sn_rc
+  sn_rc=0
+  bash -c "$(sed -n '/^stable_notes() {$/,/^}$/p' "$here/release-publish.sh"); stable_notes \"\$1\"" _ "$1" > "$work/sn.out" 2> "$work/sn.err" || sn_rc=$?
+}
+printf '%s\n' 'both' '<!-- candidate -->' 'rc only <!-- why -->' '<!-- /candidate -->' '<!-- stable' 'stable only' '/stable -->' 'end' > "$work/sn.md"
+sn "$work/sn.md"
+check "stable notes: candidate blocks go, stable blocks show, the rest stays" \
+  '[[ $sn_rc -eq 0 && "$(cat "$work/sn.out")" == "both"$'"'\\n'"'"stable only"$'"'\\n'"'"end" ]]'
+for broken in '<!-- candidate -->' '<!-- stable' '<!-- /candidate -->' '/stable -->' $'<!-- candidate -->\n<!-- stable\n/stable -->\n<!-- /candidate -->'; do
+  printf 'a\n%s\nb\n' "$broken" > "$work/sn.md"
+  sn "$work/sn.md"
+  check "stable notes: refuses unbalanced or nested markers (${broken%%$'\n'*})" '[[ $sn_rc -ne 0 && -s "$work/sn.err" ]]'
+done
+for notes_file in "$here/../../docs/release/"[0-9]*-notes.md; do
+  sn "$notes_file"
+  check "stable notes: ${notes_file##*/} renders for a stable release, with no marker left" \
+    '[[ $sn_rc -eq 0 && -s "$work/sn.out" ]] && ! grep -qE "^(<!-- /?candidate -->|<!-- stable|/stable -->)$" "$work/sn.out"'
+done
+sn "$here/../../docs/release/1.0.0-notes.md"
+check "stable notes: 1.0.0 says that its installer and checksums are signed, and nothing about unsigned ones or phone builds" \
+  'grep -q "It is signed by Dash Core Group" "$work/sn.out" && grep -q "SHA256SUMS.asc. is signed with the stable release key" "$work/sn.out" && ! sed "/^<!--\$/,/^-->\$/d" "$work/sn.out" | grep -qE "installer is unsigned|not code-signed|isn.t signed|Android test builds"'
+check "stable notes: the fingerprint in the 1.0.0 notes is the pinned release key's" \
+  'grep -oE "ECD4 [0-9A-F ]+" "$work/sn.out" | head -1 | tr -d " " | grep -qx "$(jq -r .pgp_fingerprint "$here/../../docs/release/signing-identities.json")"'
 
 # --- classify and decide
 check "classify: main push" '[[ $(GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main "$here/release-publish.sh" classify) == main ]]'

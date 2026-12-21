@@ -210,7 +210,7 @@ reaches signing secrets, CI's Apple credentials):
 
 Rollout steps before 1.0 (full commands in [`SIGNING.md`](SIGNING.md)):
 
-The signer's copy-paste version of the first three is [`STABLE-SIGNING.md`](STABLE-SIGNING.md).
+[`STABLE-SIGNING.md`](STABLE-SIGNING.md) is the current runbook.
 
 - **Old updater secrets.** `TAURI_SIGNING_*` and the retired updater secrets do not belong in the GitHub `release`
   environment. `ED322B963B527B21` is retired; there is no stable minisign key to replace it. List that environment's
@@ -219,7 +219,7 @@ The signer's copy-paste version of the first three is [`STABLE-SIGNING.md`](STAB
   and `docs/release/release-backup-key.asc` with `ci/release/pin-release-keys.sh --pgp-fpr … --pgp-backup-fpr …` in a
   reviewed PR. `release-attach.sh` refuses to publish while they are placeholders. At the tag, confirm the files are
   not the placeholders.
-- **Before 2028-08-16:** extend the release key's expiry, re-pin it, and ship a release built from the refreshed
+- **Before 2028-08-16:** extend the backup key's expiry, re-pin it, and ship a release built from the refreshed
   export ([`STABLE-UPDATES.md`](STABLE-UPDATES.md#the-keys)).
 - **Required reviewers.** The secret-less `release` environment should list required reviewers. Check Settings ▸
   Environments ▸ release. The detached signatures need no setup: they go to this repository's branch

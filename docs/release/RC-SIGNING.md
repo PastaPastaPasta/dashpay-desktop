@@ -72,7 +72,7 @@ account. Do (a) to (c) before the candidate's tag; (d) is the cut itself. The re
   The jq checks in [Public identity values](#public-identity-values-the-signer-fills-in) each print `true`.
 - [ ] **b. Nothing to create for the detached signatures.** They are stored in this repository, on the branch
   `detached-sigs/<tag>`, by `ci/release/push-detached-sigs.sh` (section 5). Optionally protect those branches
-  against deletion and rewrites ([`STABLE-SIGNING.md`](STABLE-SIGNING.md)).
+  against deletion and rewrites; GitHub Actions still has to be able to add commits to them.
 - [ ] **c. Opt candidates in to signing** before the tag is pushed:
   `gh variable set DW_SIGN_RC --body 1 --repo dashpay/dashpay-desktop`. Or on github.com:
   **dashwallet-desktop ▸ Settings ▸ Secrets and variables ▸ Actions ▸ Variables ▸ New repository variable**, name
@@ -242,9 +242,9 @@ libykcs11 maps PIV slots to IDs as follows: `9a` → `01`, `9c` → `02`, `9d` �
 are `pkcs11:id=%01;type=cert` and `pkcs11:id=%01;type=private`.
 
 libykcs11 can also list a "PIV Attestation" certificate for the slot. Check how many certificates carry the ID:
-`pkcs11-tool --module "$YKCS11" --list-objects --type cert` should show exactly one with `ID: 02`. If it shows more,
+`pkcs11-tool --module "$YKCS11" --list-objects --type cert` should show exactly one with `ID: 01`. If it shows more,
 pin the code-signing certificate by its label as well, using the `label:` that `pkcs11-tool` printed (URL-encoded),
-for example `pkcs11:id=%01;object=X.509%20Certificate%20for%20Digital%20Signature;type=cert`. A wrong certificate
+for example `pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert`. A wrong certificate
 fails closed later, in `osslsigncode verify` and in the pinned leaf hash, but it costs a signing round.
 
 Save the CA's intermediate certificates (PEM) next to your other signing material, for example

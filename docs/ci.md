@@ -598,9 +598,8 @@ keeps one pending job per group and cancels the older pending one when another a
 builds ran one at a time and a newer pending build replaces an older one, so a burst of pushes skips the immutable release of a
 middle commit; `continuous` follows the newest build that published (it never moves backwards, and its notes
 name its commit). A tag's
-release cannot be displaced by a main push. Repository setting: "Immutable releases" must stay **off**, since
-`continuous` renames and deletes assets and moves its tag (the per-build releases are immutable by this workflow's
-own rule, not the setting). An interrupted `gh release create` can leave a draft or an incomplete release; the
+release cannot be displaced by a main push. Repository setting: "Immutable releases" is **on**.
+`continuous`, which renamed assets and moved its tag, no longer publishes; it would need the setting off. An interrupted `gh release create` can leave a draft or an incomplete release; the
 script then fails with a message rather than treating it as done, and the leftover is deleted by hand. The `decide` job
 (read-only) runs `release-publish.sh classify`; `publish` needs its verdict as well as a push to `main` or a `v*`
 tag. Dev tags (`v*-dev.*`) do not trigger the workflow. `gh` reads that fail with anything other than a 404 are never read as "absent". The publish script does all the

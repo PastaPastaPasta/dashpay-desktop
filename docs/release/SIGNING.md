@@ -177,22 +177,21 @@ export WIN_PKCS11_KEY="pkcs11:id=%01;type=private"
 
 ## Items only the release signer (Pasta) can decide or provide
 
-The copy-paste version of everything below, with the exact commands, is
-[`STABLE-SIGNING.md`](STABLE-SIGNING.md). Before the first signed 1.0 release:
+Written for the earlier model. [`STABLE-SIGNING.md`](STABLE-SIGNING.md) says what a stable release needs now.
 
 1. **Detached signatures live in this repository** (Pasta, 11-29): one orphan branch per release,
    `detached-sigs/<tag>`, holding only `<tag>/` (the layout of `dashpay/dash-detached-sigs`).
    `ci/release/push-detached-sigs.sh` writes it, and the workflows fetch it from `$GITHUB_REPOSITORY`. There is no
    separate repository to create. The branch carries no `.github/`, so pushing it starts no workflow. Re-signing a
    tag adds a commit and is never forced. A ruleset on `refs/heads/detached-sigs/*` against deletion and
-   non-fast-forward pushes is recommended (checklist A4).
+   non-fast-forward pushes is recommended; GitHub Actions still has to be able to add commits.
 2. **Pinned signer identities in the main repo (1.0 BLOCKER):** read strictly from this repository at the tag, never
    from `detached-sigs/<tag>` and never from mutable repository variables. Placeholders fail closed.
    - `apple_team_id` (`44RJ69WHFF`) and `windows_leaf_sha256` (Dash Core Group, Inc., expires 2027-02-21) are
      pinned. The leaf's intermediate CA is in `docs/release/windows-chain.pem` (`sign-windows.sh --chain`), checked
      against Dash Core 24.0.3's signed installer.
-   - `pgp_fingerprint` and `docs/release/release-key.asc`: the new DashPay Desktop release key (checklist A1),
-     pinned with `ci/release/pin-release-keys.sh --pgp-fpr <FPR>` (checklist A3).
+   - `pgp_fingerprint` and `docs/release/release-key.asc`: the stable release key, pinned with
+     `ci/release/pin-release-keys.sh --pgp-fpr <FPR>`.
    - `docs/release/windows-ca.pem` (optional): the Windows CA roots for `osslsigncode verify -CAfile`. While it holds
      no certificate, the checks use Homebrew's CA bundle.
 3. **macOS Developer ID:** by default CI's, in the `release-signing` environment (the same certificate and API key
@@ -202,8 +201,8 @@ The copy-paste version of everything below, with the exact commands, is
 4. **Windows YubiKey:** PIV slot `9a` (`pkcs11:id=%01`), the committed
    `docs/release/windows-chain.pem`, and an RFC 3161 TSA (`http://timestamp.digicert.com`; Dash Core 24.0.3 used
    `http://timestamp.sectigo.com`). Single-pass signing of the NSIS installer, as in Dash Core.
-5. **GitHub `release` environment (zero secrets, required reviewer):** restricted to `v*` tags, with Pasta as the
-   required reviewer (checklist A4). It must hold **zero secrets** ([Repository settings](#repository-settings)).
+5. **GitHub `release` environment (zero secrets, required reviewer):** restricted to `v*` tags, with a
+   required reviewer if the owner wants one. It must hold **zero secrets** ([Repository settings](#repository-settings)).
 6. **No stable minisign key:** `ED322B963B527B21` signs nothing, and no stable release carries `latest.json`.
    `plugins.updater.pubkey` in `tauri.conf.json` is empty, and `tauri-build.sh` refuses a stable build with any
    minisign key or `TAURI_SIGNING_PRIVATE_KEY`. Stable updates use the stable update manifest, signed with the release

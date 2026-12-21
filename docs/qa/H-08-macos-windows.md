@@ -109,7 +109,7 @@ For each release you install:
 - [ ] macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`. Expected: `dash-wallet-<v>-macos-universal.dmg: OK`.
 - [ ] Windows (PowerShell): `(Get-FileHash dash-wallet-<v>-windows-x64-setup.exe).Hash` equals that file's line
       in `SHA256SUMS` (case does not matter).
-- [ ] If the GitHub CLI is installed: `gh attestation verify <file> --repo dashpay/dashpay-desktop`
+- [ ] If the GitHub CLI is installed: `gh attestation verify <file> --repo <the repository the file was built in>` (see `docs/release/verifying.md`)
       passes ([`verifying.md`](../release/verifying.md)).
 
 **Fail if:** a checksum does not match, or an attestation does not verify. Stop: do not install that file.

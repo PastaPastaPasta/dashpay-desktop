@@ -40,8 +40,12 @@ commands below were tested with gh 2.102.0. `gh attestation verify` appeared in 
 checked: if `gh attestation verify --help` does not list a flag, update gh (or drop the flag and compare the
 workflow, ref and commit in the `--format json` output yourself).
 
+**Name the repository the file was built in.** An attestation keeps the name from its build: `dashpay/dashpay-desktop` from
+1.0.0-rc.64 on, `PastaPastaPasta/dashpay-desktop` for 1.0.0-rc.58 to rc.63, and `PastaPastaPasta/dashwallet-desktop` for
+everything earlier, 0.1.0 to 0.3.0 included. With another name, a genuine file fails.
+
 ```sh
-gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --repo dashpay/dashpay-desktop
+gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --repo PastaPastaPasta/dashwallet-desktop
 ```
 
 That alone accepts an attestation from any workflow run of the repository, including a branch build. To require
@@ -94,8 +98,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 ```
 
 Look for `gpg: Good signature from …` and confirm that `Primary key fingerprint:` matches the fingerprint
-published in the release notes. (Releases are signed by an online signing subkey while the primary key stays
-offline, so `gpg` prints both the primary key fingerprint and the signing subkey fingerprint.)
+published in the release notes. The stable release key signs with its primary key, so `gpg` prints that one fingerprint.
 
 A release candidate whose signatures were made in CI ([`CI-SIGNING.md`](CI-SIGNING.md)) is the one exception: its
 `SHA256SUMS.asc` is signed by a key of CI's own, `docs/release/ci-release-key.asc` at the candidate's tag, whose
@@ -120,7 +123,7 @@ The other fingerprint is not a pass: the publish workflow refuses it too. `docs/
 
 ## Check the stable update manifest
 
-A stable release (1.0 and later) also has `stable-update.json` and `stable-update.json.asc`, signed by the owner with
+A stable release (1.0 and later) also has `stable-update.json` and `stable-update.json.asc`, signed with
 the other detached signatures and published with the release. It is what installed copies update from
 ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). Both files are attested like the rest, but its OpenPGP signature is what
 the app checks. It must verify against the release key (`pgp_fingerprint`) or the
@@ -203,8 +206,8 @@ They are made by the same workflow run as the bundles
 same way:
 
 ```sh
-gh attestation verify dash-wallet-0.1.0-sbom-rust.cdx.json --repo dashpay/dashpay-desktop \
-  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release.yml \
+gh attestation verify dash-wallet-0.1.0-sbom-rust.cdx.json --repo PastaPastaPasta/dashwallet-desktop \
+  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/tags/v0.1.0
 sha256sum -c --ignore-missing SHA256SUMS
 ```
@@ -223,8 +226,8 @@ A default release candidate can carry `dashpay-mobile-<version>-android-arm64.ap
 two checks above apply to them as they are:
 
 ```sh
-gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --repo dashpay/dashpay-desktop \
-  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release.yml \
+gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --repo PastaPastaPasta/dashwallet-desktop \
+  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/tags/v1.0.0-rc.12
 sha256sum -c --ignore-missing SHA256SUMS
 ```

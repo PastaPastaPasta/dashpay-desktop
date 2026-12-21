@@ -417,10 +417,13 @@ published_rc_feed() {
 # The candidate channel's fixed URL: candidate/latest.json on the branch update-feed, from the candidate feed $1.
 # Never moves back. The branch exists already (docs/release/updater.md); a missing one is an error, not a reason to
 # create it. The write names the blob it replaces, so a feed that changed since the read is refused, not overwritten.
-publish_rc_feed() {
-  local src=$1 rc=0 have blob="" current="" body
+feed_branch_exists() {
   gh api "repos/$repo/git/ref/heads/$rc_feed_branch" --jq .object.sha > /dev/null ||
     die "cannot read the branch $rc_feed_branch, which serves the candidate feed (docs/release/updater.md)"
+}
+publish_rc_feed() {
+  local src=$1 rc=0 have blob="" current="" body
+  feed_branch_exists
   probe gh api "repos/$repo/contents/$rc_feed_path?ref=$rc_feed_branch" --jq '[.sha,(.content|gsub("\n";""))]|@tsv' || rc=$?
   if ((rc == 0)); then
     IFS=$'\t' read -r blob have <<<"$PROBE_OUT"
@@ -469,11 +472,34 @@ phone_notes() {
   fi
 }
 
+# The notes file $1 as a stable release shows it. A stable release is cut from the very commit of a published candidate
+# (ci/release/stable-gate.sh), so the one file holds both wordings, each marker alone on its line:
+#   <!-- candidate -->  ...  <!-- /candidate -->   shown on a candidate, dropped from a stable release
+#   <!-- stable         ...  /stable -->           a comment on a candidate, shown on a stable release
+# A marker that is not closed, or not opened, fails: half a page of notes must not go missing silently.
+stable_notes() {
+  awk '
+    function bad(why) { print "release-publish: " FILENAME ":" FNR ": " why > "/dev/stderr"; failed = 1; exit 1 }
+    /^<!-- candidate -->$/ { if (in_block != "") bad("a marker inside a " in_block " block"); in_block = "candidate"; next }
+    /^<!-- \/candidate -->$/ { if (in_block != "candidate") bad("no open candidate block"); in_block = ""; next }
+    /^<!-- stable$/ { if (in_block != "") bad("a marker inside a " in_block " block"); in_block = "stable"; next }
+    /^\/stable -->$/ { if (in_block != "stable") bad("no open stable block"); in_block = ""; next }
+    in_block != "candidate" { print }
+    END { if (!failed && in_block != "") bad("the " in_block " block is not closed") }
+  ' "$1"
+}
+
 # A tag's release body: its notes file (or one line), then the Flatpak line and the phone section when this build has them.
 tag_body() {
   local v=${tag#v} src
   src="$here/../../docs/release/${v%%-*}-notes.md"
-  if [[ -f "$src" ]]; then cat "$src"; else echo "Release $tag. $verify_note"; fi
+  if [[ ! -f "$src" ]]; then
+    echo "Release $tag. $verify_note"
+  elif [[ "$tag" == *-rc.* ]]; then
+    cat "$src"
+  else
+    stable_notes "$src" || return 1
+  fi
   if ((flatpak_missing)); then printf '\n%s\n' "$flatpak_note"; fi
   if ((phone)); then phone_notes; fi
 }
@@ -540,12 +566,14 @@ publish)
     notes_src="$here/../../docs/release/${version%%-*}-notes.md"
     notes=(--notes "Release $tag. $verify_note")
     [[ ! -f "$notes_src" ]] || notes=(--notes-file "$notes_src")
-    if ((flatpak_missing || phone)); then
-      # The notes file stays as it is; the release gets a copy with the lines added.
-      tag_body > "$out/release-notes.md"
+    if ((flatpak_missing || phone)) || [[ -f "$notes_src" && "$tag" != *-rc.* ]]; then
+      # The notes file stays as it is; the release gets a copy with the lines added, or a stable release's wording.
+      tag_body > "$out/release-notes.md" || die "$tag: cannot write the release body"
       notes=(--notes-file "$out/release-notes.md")
     fi
     body_fits
+    # Before the release exists: a candidate whose feed has nowhere to go is not published at all.
+    if ((rc_feed)); then feed_branch_exists; fi
     want_n=$((n_dist + 1 + ${#asc[@]} + ${#feed[@]}))
     if complete_release "$tag" "$want_n"; then
       if ((require_signed)); then

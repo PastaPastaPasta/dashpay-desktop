@@ -39,7 +39,9 @@ should work with accounts that cannot administer this repository.
 
 `TAG` is `vX.Y.Z`, on the exact commit of a published candidate.
 
-1. **Prepare.** `docs/release/X.Y.Z-notes.md` has its final wording, and CI and Nightly are green on the commit. Run
+1. **Prepare.** `docs/release/X.Y.Z-notes.md` was final in the candidate: a later edit would be another commit, and need
+   another candidate. The file holds both wordings between markers, and publishing picks the right one
+   (`stable_notes` in `release-publish.sh`). CI and Nightly are green on the commit. Run
    them on the candidate's tag if they have not run there: `gh workflow run ci.yml --ref <candidate tag>`, and the same
    for `nightly.yml`.
 2. **Tag** the candidate's commit with a signed, annotated tag and push it. `release.yml` builds, signs the macOS app,

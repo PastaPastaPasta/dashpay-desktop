@@ -1292,7 +1292,7 @@ jobs:
           name: macos-signed-v${{ env.VERSION }}
           path: ${{ runner.temp }}/macos-signed
       # The candidate's update feed: release-publish.sh verifies it against the pinned candidate key, adds it to the
-      # candidate's release and moves dashpay-desktop-rc-feed to it.
+      # candidate's release and moves the branch update-feed to it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ needs.decide.outputs.rc_feed == 'true' }}
         with:
