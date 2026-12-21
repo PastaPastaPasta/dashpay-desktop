@@ -191,7 +191,7 @@ export const dashpay = {
     confirm: "Confirm identity creation",
     message: "This creates a new identity without registering a username. Transferring a username later won’t move your old profile, contacts or balance.",
     cost: "Total payment",
-    sourceEstimate: "Estimated fee. The final amount is confirmed for this identity.",
+    sourceEstimate: "Estimated fee. You confirm the final amount on the next screen.",
     starts: "Your identity starts with about {amount}.",
     short: "You need at least {amount} to create this identity.",
     insufficient: "There isn’t enough available to create this identity.",
