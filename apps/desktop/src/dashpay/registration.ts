@@ -55,7 +55,7 @@ const username = (label: string) => ({ username: `@${label}` });
 export const REG_COPY = {
   header: (n: 1 | 2) => t("dashpay.registration.header", { n }),
   name: reg("name", ["title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
-  confirm: withTable(reg("confirm", ["title", "addTitle", "fee", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back"]), {
+  confirm: withTable(reg("confirm", ["title", "addTitle", "fee", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back", "sourceEstimate"]), {
     message: (label: string) => t("dashpay.registration.confirm.message", username(label)),
     offer: withTable(reg("confirm.offer", ["networkFee", "total"]), {
       contested: (duration: string) => t("dashpay.registration.confirm.offer.contested", { duration }),

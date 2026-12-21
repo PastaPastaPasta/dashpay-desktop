@@ -11,6 +11,7 @@ import { failureText, Model } from "../onboarding/model";
 import { bulkSelectable, DEFAULT_TARGET_BLOCKS, notSelectable, outpointKey, outpointOf } from "../screens/pay/model";
 
 export type CoinColumn = "amount" | "label" | "address" | "rounds" | "date" | "confirmations";
+export type CoinSortColumn = CoinColumn | "party" | "status";
 
 /** dash-qt's column titles; "Received with label" and "Received with address" are shortened to
  * fit the window (D22). */
@@ -38,20 +39,29 @@ export const CoinText = {
 
 export const coinLabel = (u: Utxo) => (u.isChange ? CoinText.change : (u.label ?? ""));
 
+export function coinStatus(u: Utxo): string {
+  const why = notSelectable(u);
+  if (why !== null) return why;
+  if (u.receivedUnconfirmed) return t("components.coins.notLocked.short");
+  return u.coinjoinRounds !== null ? t("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? t("components.coins.change") : "";
+}
+
 /** A coin's amount as dash-qt copies it: in the display unit (U-04 D4), no separators. */
 export const plainAmount = (duffs: number, unit: Unit = "DASH") => format(unit, duffs, false, "never", false);
 
-const VALUE: Record<CoinColumn, (u: Utxo) => number | string> = {
+const VALUE: Record<CoinSortColumn, (u: Utxo) => number | string> = {
   amount: (u) => u.amount,
   label: coinLabel,
   address: (u) => u.address,
   rounds: (u) => u.coinjoinRounds ?? -1,
   date: (u) => u.timestamp ?? Number.MAX_SAFE_INTEGER,
   confirmations: (u) => u.confirmations,
+  party: (u) => u.label || u.address,
+  status: coinStatus,
 };
 
 export interface CoinSort {
-  column: CoinColumn;
+  column: CoinSortColumn;
   ascending: boolean;
 }
 

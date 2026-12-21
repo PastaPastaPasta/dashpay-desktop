@@ -904,10 +904,32 @@ pub(crate) async fn status(lib: &impl ShieldedLib) -> Result<ShieldedStatus, Shi
         let held: HashSet<String> = (status.held_spends.iter())
             .map(|h| h.activity_id.clone())
             .collect();
-        status.pending = (lib.activity(0, MAX_HISTORY).await?.iter())
+        let activity = lib.activity(0, MAX_HISTORY).await?;
+        let pending = activity
+            .iter()
             .take_while(|e| e.status == Status::Pending)
-            .filter(|e| !held.contains(&hex::encode(e.id)))
-            .map(principal_credits)
+            .filter(|e| !held.contains(&hex::encode(e.id)));
+        // A row rebuilt while locked may only have its amount in kept Activity.
+        let kept: HashMap<_, _> = if pending.clone().any(|row| row.amount == 0) {
+            lib.kept_rows()
+                .await
+                .0
+                .into_iter()
+                .map(|row| (row.id, principal_credits(&row)))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        status.pending = pending
+            .map(|row| {
+                if row.amount == 0
+                    && let Some(&amount) = kept.get(&row.id)
+                {
+                    amount
+                } else {
+                    principal_credits(row)
+                }
+            })
             .fold(0u64, u64::saturating_add);
     }
     Ok(status)
@@ -4003,7 +4025,8 @@ impl PwShielded {
             return Ok(());
         };
         let wallet = self.pw.wallet_id;
-        self.on_appdb(move |db| super::shielded_kept::write_payment(db, wallet, txid, &row))
+        let vault = self.pw.session.vault().clone();
+        self.on_appdb(move |db| super::shielded_kept::write_payment(db, &vault, wallet, txid, &row))
             .await
     }
 
@@ -4070,8 +4093,9 @@ impl PwShielded {
 
     async fn recover_unlinked_rows(&self) -> Result<(), PlatformError> {
         let wallet = self.pw.wallet_id;
+        let vault = self.pw.session.vault().clone();
         let kept = self
-            .on_appdb(move |db| super::shielded_kept::read(db, wallet))
+            .on_appdb(move |db| super::shielded_kept::read(db, &vault, wallet))
             .await?;
         let live = self.activity(0, u32::MAX).await?;
         let mut rows: Vec<_> = super::shielded_kept::merge(live, kept, &HashSet::new())
@@ -4092,7 +4116,8 @@ impl PwShielded {
             mark_shield_payments(&mut rows, &own, outgoing);
         }
         rows.retain(|row| row.kind == Kind::Sent);
-        self.on_appdb(move |db| super::shielded_kept::write(db, wallet, &rows))
+        let vault = self.pw.session.vault().clone();
+        self.on_appdb(move |db| super::shielded_kept::write(db, &vault, wallet, &rows))
             .await
     }
 
@@ -5093,8 +5118,9 @@ impl EngineDispatch {
         if payload.account_index == SHIELDED_ACCOUNT
             && let Some(row) = row.clone()
         {
+            let vault = session.vault().clone();
             let kept = session
-                .appdb_op(move |db| super::shielded_kept::stage(db, wallet, row))
+                .appdb_op(move |db| super::shielded_kept::stage(db, &vault, wallet, row))
                 .await;
             if let Err(e) = kept {
                 tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend's row was not kept");
@@ -5920,8 +5946,9 @@ impl ShieldedLib for PwShielded {
 
     async fn kept_rows(&self) -> (Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>) {
         let wallet = self.pw.wallet_id;
+        let vault = self.pw.session.vault().clone();
         let kept = match self
-            .on_appdb(move |db| super::shielded_kept::read(db, wallet))
+            .on_appdb(move |db| super::shielded_kept::read(db, &vault, wallet))
             .await
         {
             Ok(kept) => kept,
@@ -5941,8 +5968,9 @@ impl ShieldedLib for PwShielded {
 
     async fn keep_rows(&self, rows: Vec<ShieldedActivityEntry>) {
         let wallet = self.pw.wallet_id;
+        let vault = self.pw.session.vault().clone();
         if let Err(e) = self
-            .on_appdb(move |db| super::shielded_kept::write(db, wallet, &rows))
+            .on_appdb(move |db| super::shielded_kept::write(db, &vault, wallet, &rows))
             .await
         {
             tracing::warn!(wallet_id = %wallet, error = %e, "the shielded rows were not kept");
@@ -7184,6 +7212,7 @@ pub(crate) async fn keep_spend_rows(
             return !rowless_holds(&*coordinator.store().read().await);
         }
     };
+    let can_show = super::shielded_metadata::can_show(session.vault());
     let rowless: Vec<_> = {
         let store = coordinator.store().read().await;
         (artifacts.iter())
@@ -7191,13 +7220,13 @@ pub(crate) async fn keep_spend_rows(
                 imported(a) || settled_import_status(a).is_some() || dispatched_history_candidate(a)
             })
             .filter(|a| {
-                !matches!(
-                    store.get_activity_by_entry_id(
-                        SubwalletId::new(wallet.0, a.source_account),
-                        &a.activity
-                    ),
-                    Ok(Some(_))
-                )
+                match store.get_activity_by_entry_id(
+                    SubwalletId::new(wallet.0, a.source_account),
+                    &a.activity,
+                ) {
+                    Ok(Some(row)) => can_show && dispatched_history_candidate(a) && row.amount == 0,
+                    _ => true,
+                }
             })
             .collect()
     };
@@ -7293,10 +7322,16 @@ pub(super) struct DispatchActivity {
     pub(super) fee: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     token: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) counterparty: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) memo: Option<Vec<u8>>,
 }
 
+pub(super) const DISPATCH_ACTIVITY_PREFIX: &str = "shielded_dispatch_activity/";
+
 pub(super) fn dispatch_activity_key(st_hash: [u8; 32]) -> String {
-    format!("shielded_dispatch_activity/{}", hex::encode(st_hash))
+    format!("{DISPATCH_ACTIVITY_PREFIX}{}", hex::encode(st_hash))
 }
 
 async fn record_dispatch_activity(
@@ -7311,14 +7346,33 @@ async fn record_dispatch_activity(
         token: (entry.kind == Kind::TokenShieldedTransfer)
             .then_some(entry.counterparty)
             .flatten(),
+        // The kept Activity row already holds these details under encryption.
+        counterparty: None,
+        memo: None,
     };
-    let value = serde_json::to_string(&details).map_err(|e| e.to_string())?;
+    let vault = session.vault().clone();
     let key = dispatch_activity_key(st_hash);
-    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let wallet = wallet.to_string();
+    let scope = dw_appdb::local_scope(&wallet);
     session
-        .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
+        .appdb_op(move |db| {
+            let value = super::shielded_metadata::seal(&vault, &wallet, &key, &details)?;
+            db.set_setting_durable(&scope, &key, Some(&value))
+        })
         .await
         .map_err(|e| format!("the shielded activity could not be recorded: {e}"))
+}
+
+pub(super) fn migrate_dispatch_activity(
+    vault: &dw_vault::Vault,
+    wallet: &str,
+    key: &str,
+    value: &str,
+) -> Result<Option<String>, dw_appdb::AppDbError> {
+    let Ok(details) = serde_json::from_str::<DispatchActivity>(value) else {
+        return Ok(None);
+    };
+    super::shielded_metadata::seal(vault, wallet, key, &details).map(Some)
 }
 
 /// Removes the staging record of `st_hash`. The library keeps Activity rows in
@@ -7349,20 +7403,18 @@ pub(super) async fn dispatch_activity(
     if hashes.is_empty() {
         return BTreeMap::new();
     }
-    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let vault = session.vault().clone();
+    let wallet = wallet.to_string();
+    let scope = dw_appdb::local_scope(&wallet);
     session
         .appdb_op(move |db| {
             let mut rows = BTreeMap::new();
             for hash in hashes {
-                if let Some(value) = db.setting(&scope, &dispatch_activity_key(hash))? {
-                    match serde_json::from_str(&value) {
-                        Ok(row) => {
-                            rows.insert(hash, row);
-                        }
-                        Err(e) => {
-                            tracing::warn!(error = %e, "could not read the shielded activity")
-                        }
-                    }
+                let key = dispatch_activity_key(hash);
+                if let Some(value) = db.setting(&scope, &key)?
+                    && let Some(row) = super::shielded_metadata::open(&vault, &wallet, &key, &value)
+                {
+                    rows.insert(hash, row);
                 }
             }
             Ok(rows)
@@ -7382,54 +7434,66 @@ fn keep_dispatched_row<S: ShieldedStore>(
     details: Option<DispatchActivity>,
 ) -> Result<bool, S::Error> {
     use dw_appdb::dispatch::ShieldedHistoryRefusal as Evidence;
-    if store
-        .get_activity_by_entry_id(subwallet, &artifact.activity)?
-        .is_some()
-    {
-        return Ok(false);
-    }
-    let held = evidence == Some(Evidence::DrainedHold)
-        || holds_activity(&*store, subwallet, &artifact.activity)?;
-    let status = if held {
-        Status::Pending
-    } else if evidence == Some(Evidence::Released) {
-        Status::Failed
-    } else {
-        return Ok(false);
-    };
-    let mut row = import_row(
-        artifact,
-        status,
-        artifact.selected.iter().map(|(n, _)| *n).collect(),
-    );
-    row.kind = match artifact.kind {
-        Some(ArtifactKind::Transfer) => Kind::Sent,
-        Some(ArtifactKind::Unshield) => Kind::Unshield,
-        Some(ArtifactKind::Withdraw) => Kind::Withdrawal,
-        Some(ArtifactKind::IdentityTopUp) => Kind::IdentityTopUp {
-            identity_id: artifact.identity_id.unwrap_or_default(),
-        },
-        Some(ArtifactKind::IdentityCreate) => Kind::IdentityCreate {
-            identity_id: artifact.identity_id.unwrap_or_default(),
-        },
-        None => Kind::ShieldedSpend,
+    let mut row = match store.get_activity_by_entry_id(subwallet, &artifact.activity)? {
+        Some(row) if row.amount == 0 && details.is_some() => row,
+        Some(_) => return Ok(false),
+        None => {
+            let held = evidence == Some(Evidence::DrainedHold)
+                || holds_activity(&*store, subwallet, &artifact.activity)?;
+            let status = if held {
+                Status::Pending
+            } else if evidence == Some(Evidence::Released) {
+                Status::Failed
+            } else {
+                return Ok(false);
+            };
+            let mut row = import_row(
+                artifact,
+                status,
+                artifact.selected.iter().map(|(n, _)| *n).collect(),
+            );
+            row.kind = match artifact.kind {
+                Some(ArtifactKind::Transfer) => Kind::Sent,
+                Some(ArtifactKind::Unshield) => Kind::Unshield,
+                Some(ArtifactKind::Withdraw) => Kind::Withdrawal,
+                Some(ArtifactKind::IdentityTopUp) => Kind::IdentityTopUp {
+                    identity_id: artifact.identity_id.unwrap_or_default(),
+                },
+                Some(ArtifactKind::IdentityCreate) => Kind::IdentityCreate {
+                    identity_id: artifact.identity_id.unwrap_or_default(),
+                },
+                None => Kind::ShieldedSpend,
+            };
+            row
+        }
     };
     if let Some(details) = details {
-        if let Some(token) = details.token {
-            row.kind = Kind::TokenShieldedTransfer;
-            row.counterparty = Some(token);
-        }
-        row.amount = details.amount;
-        row.fee = details.fee;
-        if let Some(record) = store.pending_redrives(subwallet)?.into_iter().find(|r| {
+        apply_dispatch_details(&mut row, details);
+    }
+    if row.note_cmxs.is_empty()
+        && let Some(record) = store.pending_redrives(subwallet)?.into_iter().find(|r| {
             r.activity_id == artifact.activity
                 && Some(transition_hash(&r.st_bytes)) == artifact.st_hash
-        }) {
-            row.note_cmxs = super::shielded_release::spend_output_commitments(&record.st_bytes);
-        }
+        })
+    {
+        row.note_cmxs = super::shielded_release::spend_output_commitments(&record.st_bytes);
     }
     store.save_activity(subwallet, &row)?;
     Ok(true)
+}
+
+pub(super) fn apply_dispatch_details(row: &mut ShieldedActivityEntry, details: DispatchActivity) {
+    if let Some(token) = details.token {
+        row.kind = Kind::TokenShieldedTransfer;
+        row.counterparty = Some(token);
+    } else if details.counterparty.is_some() {
+        row.counterparty = details.counterparty;
+    }
+    if details.memo.is_some() {
+        row.memo = details.memo;
+    }
+    row.amount = details.amount;
+    row.fee = details.fee;
 }
 
 /// Saves a pending history row for the spend of `artifact` the 0.1 build

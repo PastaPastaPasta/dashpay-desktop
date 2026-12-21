@@ -63,3 +63,21 @@ test("Advanced is rows that open their own sheets; nothing moves", async ({ page
   await settle(page);
   expect(await rows()).toEqual(before);
 });
+
+test("Choose coins sorts by amount from the phone sheet", async ({ page }) => {
+  await openPhone(page, "fiat-testnet-dashpay", "light", "", "android");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await page.getByTestId("coin-choice-row").tap();
+  await page.getByTestId("coin-choice-selected").tap();
+  const list = page.getByTestId("coin-table");
+  const amounts = () => list.locator(".data-list-title").allInnerTexts();
+  const before = await amounts();
+  await page.getByTestId("coin-table-sort").tap();
+  await page.getByTestId("coin-table-sort-sheet").getByTestId("coin-sort-amount").tap();
+  await page.goBack();
+  await expect.poll(amounts).toEqual([...before].reverse());
+});

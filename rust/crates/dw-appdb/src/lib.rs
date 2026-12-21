@@ -1697,9 +1697,18 @@ impl AppDb {
         guard: Option<(&str, &str, Option<&str>)>,
         writes: &[(&str, &str, Option<&str>)],
     ) -> Result<bool> {
+        self.set_scoped_settings_guarded_durable(guard.as_slice(), writes)
+    }
+
+    /// Writes the batch only if all guarded values still match.
+    pub fn set_scoped_settings_guarded_durable(
+        &self,
+        guards: &[(&str, &str, Option<&str>)],
+        writes: &[(&str, &str, Option<&str>)],
+    ) -> Result<bool> {
         self.durably(|conn| {
             let tx = conn.unchecked_transaction()?;
-            if let Some((scope, key, expected)) = guard {
+            for &(scope, key, expected) in guards {
                 let current: Option<String> = tx
                     .query_row(
                         "SELECT value FROM settings_kv WHERE scope = ?1 AND key = ?2",
@@ -1829,6 +1838,23 @@ impl AppDb {
             .into());
         }
         Ok(())
+    }
+
+    /// Rebuilds the database and truncates the WAL so previously deleted
+    /// values no longer occupy SQLite pages. A reader pinning the WAL leaves
+    /// cleanup incomplete and the caller can retry.
+    pub fn compact_and_truncate_wal(&self) -> Result<()> {
+        self.durably(|conn| {
+            conn.execute_batch("VACUUM")?;
+            let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+            if busy != 0 {
+                return Err(AppDbError::Sqlite(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                    Some("the WAL could not be truncated".into()),
+                )));
+            }
+            Ok(())
+        })
     }
 
     /// Every `(key, value)` of `scope` whose key starts with `prefix`, by

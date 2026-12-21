@@ -14,8 +14,7 @@
 #   windows  the NSIS installer: installed silently per user (HKCU\Software\Classes), links
 #            opened with `cmd /c start` (a second launch that forwards them).
 #
-# The app must be built with the `selftest` feature (`--selftest-link-trace`), and $DWCLI (default
-# `dwcli` on PATH) saves the cold start's network choice (`dwcli network set`). It is launched
+# The app must be built with the `selftest` feature (`--selftest-link-trace`). It is launched
 # once with a link argument on regtest; the script waits for each step in the link trace:
 # `received <source> <scheme>` from the shell and `routed <route>` from the renderer
 # (dw-app shell/links.rs, apps/desktop/src/app/shellBridge.ts). The data root is the platform
@@ -267,8 +266,8 @@ kill -0 "$app_pid" 2>/dev/null || fail "the app is no longer running"
 # and saved no network choice, so this one would be a first run: Welcome asks for the network and
 # the link waits in the shell's queue for that choice (#1867; dw-app's
 # a_first_run_link_waits_for_the_network_choice). A returning user has a choice saved, here
-# mainnet through `dwcli network set`, which shares the app's network.json; its network opens and
-# a request is routed on any network.
+# mainnet in network.json (the format dw_engine::network_choice::write_network_choice writes);
+# its network opens and a request is routed on any network.
 stop_app
 app_pid=
 case "$os" in
@@ -278,11 +277,8 @@ case "$os" in
 esac
 # The first launch's regtest folder: the root the OS-started launch opens too.
 [[ -d "$data_root/regtest" ]] || fail "no regtest folder in $data_root: not the app's default data root"
-dwcli_root=$data_root
-[[ "$os" != windows ]] || dwcli_root=$(cygpath -w "$data_root")
 step "saving the network choice (mainnet)"
-saved=$("${DWCLI:-dwcli}" --datadir "$dwcli_root" network set mainnet) || fail "dwcli network set failed: $saved"
-[[ "$saved" == *'"network":"mainnet"'* ]] || fail "dwcli network set answered: $saved"
+printf '{\n  "network": "mainnet"\n}\n' > "$data_root/network.json"
 case "$os" in
   macos) launchctl setenv DW_SELFTEST_LINK_TRACE "$trace" ;;
   *) export DW_SELFTEST_LINK_TRACE="$trace" ;;

@@ -238,3 +238,29 @@ describe("fixtureSafeAreas", () => {
     expect(set.size).toBe(0);
   });
 });
+
+describe("<html data-share>", () => {
+  it("is set while the device has a share sheet and gone once it has none", () => {
+    const before = device.info;
+    const dataset: Record<string, string> = {};
+    vi.stubGlobal("document", {
+      documentElement: { dataset, style: { setProperty: () => {}, removeProperty: () => {} } },
+      querySelector: () => null,
+      title: "",
+    });
+    try {
+      const nav = { share: async () => undefined } as unknown as Navigator;
+      installDeviceBridge({ info: webDeviceInfo(ANDROID, "", nav) });
+      expect(dataset.share).toBe("");
+      installDeviceBridge({ info: webDeviceInfo(ANDROID, "") });
+      expect("share" in dataset).toBe(false);
+      installDeviceBridge({ info: fromNative({ os: "ios", mobile: true, capabilities: { ...webDeviceInfo(ANDROID, "").capabilities, share: true } }, {}) });
+      expect(dataset.share).toBe("");
+      installDeviceBridge({ info: webDeviceInfo(MAC, "", nav) });
+      expect("share" in dataset).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      installDeviceBridge({ info: before });
+    }
+  });
+});

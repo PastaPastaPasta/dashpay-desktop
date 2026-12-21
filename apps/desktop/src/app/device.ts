@@ -477,6 +477,8 @@ function markDocument(info: DeviceInfo) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.os = info.os;
+  if (info.capabilities.share) root.dataset.share = "";
+  else delete root.dataset.share;
   const viewport = info.mobile ? document.querySelector<HTMLMetaElement>('meta[name="viewport"]') : null;
   if (viewport) viewport.content = phoneViewport(viewport.content);
   const title = documentTitle(info);
