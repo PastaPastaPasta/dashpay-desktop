@@ -315,4 +315,5 @@ export const it: Record<string, Message> = {
   "settings.tabs.currency": "Valuta locale",
   "settings.currency.off": "No",
   "contacts.pane.moreActions": "Altre azioni",
+  "activity.list.taxCategory": "Categoria fiscale", "activity.list.allCategories": "Tutte le categorie", "activity.tax.title": "Categoria fiscale", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Reddito", "activity.tax.expense": "Spesa", "activity.tax.transferIn": "Trasf. in entrata", "activity.tax.transferOut": "Trasf. in uscita", "activity.tax.internal": "Interna", "activity.tax.failed": "Impossibile salvare la categoria fiscale. Riprova.",
 };

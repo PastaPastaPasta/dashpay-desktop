@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_PREFS, ui } from "../app/ui";
 import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import type { HistoryRequest, TxNote, TxRow, TxStatusKindName, TxTypeName } from "../api/generated/types";
-import { defaultTaxClass, taxClassOf } from "./taxCategory";
+import { defaultTaxClass, taxClassOf, taxClassTitle } from "./taxCategory";
 import { allHistory, dashText, exportTax, fiatValue, taxBitCsv, taxFileName, taxReportCsv, utcText } from "./taxCsv";
 
 const TX = (n: number) => n.toString(16).padStart(64, "0");
@@ -95,6 +96,26 @@ describe("tax export values", () => {
       expect(taxFileName("taxReport", new Date(2026, 10, 1))).toBe("DashPay tax report 2026-11-01.csv");
     } finally {
       installDeviceBridge({ info: desktop });
+    }
+  });
+});
+
+describe("the tax files in another language", () => {
+  afterEach(() => ui.set({ prefs: DEFAULT_PREFS }));
+
+  it("keep their categories in English while the app's labels are translated", () => {
+    const rows = [
+      row("sendToSelf", -1_000, { txid: TX(1), fee: 1_000 }),
+      row("recvWithAddress", 5, { txid: TX(2) }),
+      row("sendToAddress", -5, { txid: TX(3) }),
+      row("platformTransfer", 5, { txid: TX(4) }),
+      row("platformTransfer", -5, { txid: TX(5) }),
+    ];
+    for (const language of ["de", "ar"] as const) {
+      ui.set({ prefs: { ...DEFAULT_PREFS, language } });
+      expect(taxClassTitle("internal")).not.toBe("Internal");
+      expect(lines(taxReportCsv(rows, undefined)).slice(1).map((l) => l.split(",")[1])).toEqual(['"Internal"', '"Income"', '"Expense"', '"Transfer In"', '"Transfer Out"']);
+      expect(lines(taxBitCsv(rows, undefined)).slice(1).map((l) => l.split(",")[1])).toEqual(['"Expense"', '"Income"', '"Expense"', '"Transfer In"', '"Transfer Out"']);
     }
   });
 });

@@ -25,6 +25,22 @@ function renderNodes(node: ReactNode): string {
 
 afterEach(() => ui.set({ prefs: DEFAULT_PREFS }));
 
+/** A locale's own word for a transfer: what its Transfer in and Transfer out share at their start or end. */
+function transferNoun(into: string, out: string): string {
+  let start = 0;
+  while (start < into.length && into[start] === out[start]) start++;
+  let end = 0;
+  while (end < into.length && into.at(-1 - end) === out.at(-1 - end)) end++;
+  const words = (start >= end ? into.slice(0, start) : into.slice(into.length - end)).trim().split(/\s+/);
+  return (start >= end ? words[0] : words.at(-1)!).replace(/[.\s]/g, "");
+}
+
+/** Whether a locale's Internal names a transfer in its own words. */
+function namesTransfer(overrides: Record<string, unknown>): boolean {
+  const noun = transferNoun(String(overrides["activity.tax.transferIn"]), String(overrides["activity.tax.transferOut"]));
+  return String(overrides["activity.tax.internal"]).toLocaleLowerCase().includes(noun.toLocaleLowerCase());
+}
+
 describe("shipped locales", () => {
   it("does not use the bare Marketplace label in any catalog", () => {
     const messages = [
@@ -55,6 +71,22 @@ describe("shipped locales", () => {
     expect(overrides["activity.tx.usernameRegistration"]).not.toContain("@");
     expect(overrides["activity.tx.contactTo"]).not.toContain("@");
     expect(overrides["activity.tx.contactFrom"]).not.toContain("@");
+  });
+
+  it.each(SHIPPED_LOCALES)("translates the tax category labels in $tag, Internal as its own word", ({ overrides }) => {
+    const required = [...[...flatten(en).keys()].filter((key) => key.startsWith("activity.tax.")), "activity.list.taxCategory", "activity.list.allCategories"];
+    expect(required.length).toBe(10);
+    expect(required.filter((key) => !overrides[key])).toEqual([]);
+    expect(overrides["activity.tax.automatic"]).toContain("{category}");
+    expect(transferNoun(String(overrides["activity.tax.transferIn"]), String(overrides["activity.tax.transferOut"])).length).toBeGreaterThan(0);
+    expect(namesTransfer(overrides)).toBe(false);
+  });
+
+  it("knows Internal from a transfer: a locale whose Internal reads as an internal transfer fails", () => {
+    const de = SHIPPED_LOCALES.find((l) => l.tag === "de")!.overrides;
+    expect(namesTransfer({ ...de, "activity.tax.internal": "Interne Übertragung" })).toBe(true);
+    const es = SHIPPED_LOCALES.find((l) => l.tag === "es")!.overrides;
+    expect(namesTransfer({ ...es, "activity.tax.internal": "Transferencia interna" })).toBe(true);
   });
 
   it.each(SHIPPED_LOCALES)("translates the phone's one-line amount refusals in $tag", ({ overrides }) => {
