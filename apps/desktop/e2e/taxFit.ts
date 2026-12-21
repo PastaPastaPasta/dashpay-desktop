@@ -39,6 +39,31 @@ export async function longestRow(page: Page, lang: string, rowSelector: string):
   throw new Error("no listed record");
 }
 
+const AS: Record<TaxClass, { txType: string; sign: number }> = {
+  income: { txType: "recvWithAddress", sign: 1 },
+  expense: { txType: "sendToAddress", sign: -1 },
+  transferIn: { txType: "platformTransfer", sign: 1 },
+  transferOut: { txType: "assetLock", sign: -1 },
+  internal: { txType: "sendToSelf", sign: -1 },
+};
+
+/** Makes the first listed confirmed record one whose own category is `c`, and returns it. */
+export async function rowAs(page: Page, rowSelector: string, c: TaxClass): Promise<string> {
+  const listed = await page.locator(`${rowSelector}[data-txid]`).evaluateAll((els) => els.map((e) => e.getAttribute("data-txid")!));
+  const as = AS[c];
+  return page.evaluate(
+    ({ listed, as }) => {
+      const f = window.__dwFixture!;
+      const w = f.world.wallets[0];
+      const txid = listed.find((id) => w.rows.some((r) => r.txid === id && r.status.kind === "confirmed"))!;
+      w.rows = w.rows.map((r) => (r.txid === txid ? { ...r, txType: as.txType as never, amount: as.sign * Math.abs(r.amount), ownMove: false } : r));
+      f.emit({ kind: "historyChanged", network: f.world.launch.network.dirName, walletId: w.summary.walletId, txids: [txid] });
+      return txid;
+    },
+    { listed, as },
+  );
+}
+
 export type Fit = { text: string; lines: number; cut: boolean };
 
 /** The element's text as drawn: its lines (by the Range's rects) and whether any of it lies past a box that

@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "./base";
-import { byLength, CLASSES, expectFits, fit, LANGS, longestRow, taxLabel, type Fit } from "../taxFit";
+import { byLength, CLASSES, expectFits, fit, LANGS, rowAs, taxLabel, type Fit } from "../taxFit";
 import { openActivity, openPhone, settle } from "./phone";
 
-// The tax category labels in every language on a phone at 360 × 640, text ×1.3: the filter sheet's choices, the
-// active chip with the longest category, and a transaction's picker with its longest "Automatic (…)" and its menu.
-// Each is drawn in as many lines as English draws it and nothing of it is cut.
+// The tax category labels in every language on a phone at 360 × 640 and 390 × 844, text ×1.0 and ×1.3: the filter
+// sheet's choices, the active chip with the longest category, a transaction's picker with each category as its
+// "Automatic (…)", and its menu. Each is drawn in as many lines as English draws it and nothing of it is cut.
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -32,15 +32,22 @@ async function measure(page: Page, lang: string): Promise<Record<string, Fit>> {
   await page.getByTestId("tx-active-tax").tap();
   await expect(page.getByTestId("tx-active-tax")).toHaveCount(0);
 
-  const { txid, c } = await longestRow(page, lang, ".tx-row");
-  await page.locator(`.tx-row[data-txid="${txid}"]`).first().tap();
-  await page.getByTestId("tx-detail").waitFor();
   const trigger = page.getByTestId("tx-tax-select");
-  await trigger.scrollIntoViewIfNeeded();
-  await settle(page);
-  const value = trigger.locator(".select-trigger-value");
-  await expect(value).toContainText(taxLabel(lang, c));
-  got.picker = await fit(value);
+  for (const c of CLASSES) {
+    const txid = await rowAs(page, ".tx-row", c);
+    await settle(page);
+    await page.locator(`.tx-row[data-txid="${txid}"]`).first().tap();
+    await page.getByTestId("tx-detail").waitFor();
+    await trigger.scrollIntoViewIfNeeded();
+    await settle(page);
+    const value = trigger.locator(".select-trigger-value");
+    await expect(value).toContainText(taxLabel(lang, c));
+    got[`picker:${c}`] = await fit(value);
+    if (c !== CLASSES.at(-1)) {
+      await page.getByTestId("tx-detail").locator(".sheet-close").tap();
+      await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+    }
+  }
   await trigger.tap();
   const options = page.getByTestId("tx-tax-select-menu").locator('[role="option"]');
   await expect(options).toHaveCount(5);
@@ -50,13 +57,20 @@ async function measure(page: Page, lang: string): Promise<Record<string, Fit>> {
   return got;
 }
 
-for (const theme of ["light", "dark"] as const)
-  for (const lang of LANGS)
-    test(`tax category labels, ${lang}, ${theme}: one line where English is, nothing cut`, async ({ page }, info) => {
-      test.skip(info.project.name !== "iphone-webkit", "measured on iPhone WebKit");
-      await page.setViewportSize({ width: 360, height: 640 });
-      await openPhone(page, "funded", theme, "&lang=en&textScale=1.3");
-      const english = await measure(page, "en");
-      await openPhone(page, "funded", theme, `&lang=${lang}&textScale=1.3`);
-      expectFits(lang, await measure(page, lang), english);
-    });
+const SIZES = [
+  { width: 360, height: 640, scale: 1 },
+  { width: 390, height: 844, scale: 1 },
+  { width: 360, height: 640, scale: 1.3 },
+];
+
+for (const { width, height, scale } of SIZES)
+  for (const theme of ["light", "dark"] as const)
+    for (const lang of LANGS)
+      test(`tax category labels, ${lang}, ${width}×${height} ×${scale}, ${theme}: one line where English is, nothing cut`, async ({ page }, info) => {
+        test.skip(info.project.name !== "iphone-webkit", "measured on iPhone WebKit");
+        await page.setViewportSize({ width, height });
+        await openPhone(page, "funded", theme, `&lang=en&textScale=${scale}`);
+        const english = await measure(page, "en");
+        await openPhone(page, "funded", theme, `&lang=${lang}&textScale=${scale}`);
+        expectFits(lang, await measure(page, lang), english);
+      });
