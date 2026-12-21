@@ -591,7 +591,8 @@ export function Sheet({
   takesPlaceOf?: string | readonly string[];
   /** On a phone, the step the sheet shows when its steps swap in place (a payment's confirm, progress and outcome):
    * when it changes, the sheet travels from the height it had to its new one and the new step takes no press for a
-   * moment (sheetMorph.ts, `stepTravels`). */
+   * moment (sheetMorph.ts, `stepTravels`). A sheet given one at first that is given none for a while shows what it
+   * shows then at its own height at once, as without one; given one again, it travels from there. */
   stepKey?: string;
   children: ReactNode;
 }) {
@@ -687,7 +688,8 @@ export function Sheet({
     };
   }, []);
   // The height it was last painted at, read after each layout before its frame is drawn: where a new step travels from.
-  const travels = compact && !stepped && !inert && stepKey !== undefined;
+  const keyed = useRef(stepKey !== undefined).current;
+  const travels = compact && !stepped && !inert && keyed;
   const paintedHeight = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = panel.current;
@@ -702,6 +704,8 @@ export function Sheet({
     const el = panel.current;
     if (stepKey === shownKey.current) return;
     shownKey.current = stepKey;
+    // No step to travel to: whatever travels ends now, before this frame is drawn.
+    if (stepKey === undefined) return steps.current?.end();
     const painted = paintedHeight.current;
     if (!el || !travels || painted === null) return;
     // Once what this commit's own layout effects set has been laid out too (a Details panel that keeps room above it
