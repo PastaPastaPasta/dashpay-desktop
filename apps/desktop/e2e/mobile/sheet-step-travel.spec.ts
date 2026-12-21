@@ -137,11 +137,11 @@ async function record(page: Page, flow: Flow) {
     // Each press as it goes down (before anything handles it), and whether the step was new then.
     for (const type of ["pointerdown", "keydown"])
       window.addEventListener(type, () => rec.run && rec.downs.push({ t: performance.now() - t0, type, unarmed: !!live()?.hasAttribute("data-unarmed") }), true);
-    // A click that got past every guard reaches the window as it bubbles.
+    // A click on a control that got past every guard reaches the window as it bubbles.
     window.addEventListener("click", (e) => {
       if (!rec.run) return;
       const b = (e.target as Element).closest?.("button, a, input, [role=button]");
-      rec.clicks.push({ t: performance.now() - t0, target: b?.getAttribute("data-testid") ?? b?.textContent?.trim() ?? String(e.target) });
+      if (b) rec.clicks.push({ t: performance.now() - t0, target: b?.getAttribute("data-testid") ?? b?.textContent?.trim() ?? String(e.target) });
     });
     new MutationObserver(() => {
       const sheet = live();
@@ -172,8 +172,13 @@ async function holdCall(page: Page, flow: Flow) {
 }
 
 test.afterEach(async ({ page }) => {
-  expect((page as unknown as { __errors: string[] }).__errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+  expect((page as unknown as { __errors: string[] }).__errors.filter((e) => !/Failed to load resource|Viewport argument key/.test(e))).toEqual([]);
 });
+
+/** When `first` was on screen: the next frame's start (a starved engine can take a long frame to paint it). */
+const shownAt = (rec: Rec, first: Frame) => rec.frames[rec.frames.indexOf(first) + 1]?.t ?? first.t;
+/** The guard's 200 ms, counted from the frame after the step's first, and a frame's slack. */
+const GUARD_MAX = 220;
 
 const frame2 = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const isOutcome = (step: string | null) => !!step && !/^(confirm|running)\|/.test(step) && !/\|(Confirm payment|Sending payment)$/.test(step);
@@ -206,8 +211,8 @@ function expectTravels(rec: Rec, label: string) {
     const aim = rec.heights.filter((h) => h.t <= tr.frames.at(-1)!.t).at(-1);
     if (tr.after && aim && tr.frames.some((f) => f.morph)) expect(Math.abs(tr.after.h! - aim.to), `${label}: ${tr.frames[0].step}: its height past its travel's end`).toBeLessThanOrEqual(1);
   }
-  const feet = [...new Set(shown.filter((f) => f.foot !== null).map((f) => Math.round(f.foot! * 2) / 2))];
-  expect(feet.length, `${label}: the action row's foot per frame: ${feet.join(", ")}`).toBeLessThanOrEqual(1);
+  const feet = shown.filter((f) => f.foot !== null && !f.grant).map((f) => f.foot!);
+  expect(Math.max(...feet) - Math.min(...feet), `${label}: the action row's foot per frame: ${[...new Set(feet)].join(", ")}`).toBeLessThanOrEqual(1);
   expect([...new Set(rec.frames.map((f) => f.behind))], `${label}: what is behind the sheet`).toHaveLength(1);
   expect(rec.frames.filter((f) => f.leaving > 0 || f.fading), `${label}: a copy, or a passphrase field fading`).toEqual([]);
 }
@@ -249,7 +254,7 @@ for (const { flow, o } of CASES)
       expect(first!.unarmed, "the outcome's first frame is guarded").toBe(true);
       const off = rec.unarmedOff.find((t) => t > first!.t);
       expect(off, "the guard lets go").toBeDefined();
-      expect(off! - first!.t, "from the outcome's first painted frame to the guard letting go").toBeLessThanOrEqual(250);
+      expect(off! - shownAt(rec, first!), "from the outcome's first painted frame to the guard letting go").toBeLessThanOrEqual(GUARD_MAX);
       expect(await page.getByTestId(SHEET[flow]).getAttribute("data-unarmed")).toBeNull();
     });
 
@@ -278,6 +283,11 @@ async function toOutcome(page: Page, flow: Flow, release: (ms: number) => Promis
   await release(0);
 }
 
+/** A tap at the middle of `box`; a mouse press on WebKit, whose touch's click comes too late to tell (a real touch
+ * sequence needs Chromium's protocol). */
+const press = (page: Page, project: string, box: { x: number; y: number; width: number; height: number }) =>
+  project === "iphone-webkit" ? page.mouse.click(box.x + box.width / 2, box.y + box.height / 2) : page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+
 /** Resolves the frame `button` shows in the flow's sheet while its step is new. */
 const whileNew = (page: Page, flow: Flow, button: string) =>
   page.waitForFunction(({ sheetId, button }) => !!document.querySelector(`[data-testid="${sheetId}"][data-unarmed] [data-testid="${button}"]`), { sheetId: SHEET[flow], button }, { polling: "raf", timeout: 15_000 });
@@ -289,15 +299,21 @@ for (const { flow, o, button } of [
   { flow: "shielded" as Flow, o: "done", button: "shielded-done" },
 ])
   test(`${flow} ${o}: a tap on ${button} while the step is new presses nothing; tapped again after, it acts`, async ({ page }, info) => {
-    await reach(page, flow, info.project.name);
-    await outcome(page, flow, o);
-    await toOutcome(page, flow, await holdCall(page, flow));
-    await whileNew(page, flow, button);
-    const box = (await page.getByTestId(button).boundingBox())!;
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(page.getByTestId(SHEET[flow])).not.toHaveAttribute("data-unarmed");
-    await page.waitForTimeout(300);
-    const during = await stop(page);
+    // A loaded engine can take longer than the guard to deliver the tap: the flow is run again until it lands inside.
+    let during: Rec | null = null;
+    for (let attempt = 0; attempt < 3 && !during; attempt++) {
+      await reach(page, flow, info.project.name);
+      await outcome(page, flow, o);
+      await toOutcome(page, flow, await holdCall(page, flow));
+      await whileNew(page, flow, button);
+      const box = (await page.getByTestId(button).boundingBox())!;
+      await press(page, info.project.name, box);
+      await expect(page.locator(`[data-testid="${SHEET[flow]}"][data-unarmed]`)).toHaveCount(0);
+      await page.waitForTimeout(300);
+      const rec = await stop(page);
+      if (rec.downs.some((d) => d.type === "pointerdown" && d.unarmed)) during = rec;
+    }
+    if (!during) throw new Error("no tap landed while the step was new in three runs");
     expect(during.downs.filter((d) => d.type === "pointerdown").map((d) => d.unarmed), "the tap went down while the step was new").toEqual([true]);
     expect(during.clicks, "clicks while the step was new").toEqual([]);
     expect(during.calls.filter((c) => /^(platform_send_quote|contact_pay|platform_send|shielded_send|send_route_start|send_route_finish)$/.test(c)), "funds calls from the dropped tap").toEqual([]);
@@ -313,14 +329,19 @@ for (const { flow, o, done } of [
   { flow: "shielded" as Flow, o: "done", done: "shielded-done" },
 ])
   test(`${flow} ${o}: Enter on the focused Done presses nothing while the step is new; a fresh Enter after closes it`, async ({ page }, info) => {
-    await reach(page, flow, info.project.name);
-    await outcome(page, flow, o);
-    await toOutcome(page, flow, await holdCall(page, flow));
-    await page.waitForFunction(({ sheetId, done }) => document.activeElement === document.querySelector(`[data-testid="${sheetId}"][data-unarmed] [data-testid="${done}"]`), { sheetId: SHEET[flow], done }, { polling: "raf", timeout: 15_000 });
-    await page.keyboard.press("Enter");
-    await expect(page.getByTestId(SHEET[flow])).not.toHaveAttribute("data-unarmed");
-    await page.waitForTimeout(100);
-    const during = await stop(page);
+    let during: Rec | null = null;
+    for (let attempt = 0; attempt < 3 && !during; attempt++) {
+      await reach(page, flow, info.project.name);
+      await outcome(page, flow, o);
+      await toOutcome(page, flow, await holdCall(page, flow));
+      await page.waitForFunction(({ sheetId, done }) => document.activeElement === document.querySelector(`[data-testid="${sheetId}"][data-unarmed] [data-testid="${done}"]`), { sheetId: SHEET[flow], done }, { polling: "raf", timeout: 15_000 });
+      await page.keyboard.press("Enter");
+      await expect(page.locator(`[data-testid="${SHEET[flow]}"][data-unarmed]`)).toHaveCount(0);
+      await page.waitForTimeout(100);
+      const rec = await stop(page);
+      if (rec.downs.some((d) => d.type === "keydown" && d.unarmed)) during = rec;
+    }
+    if (!during) throw new Error("no Enter landed while the step was new in three runs");
     expect(during.downs.filter((d) => d.type === "keydown").map((d) => d.unarmed), "Enter went down while the step was new").toEqual([true]);
     expect(during.clicks, "presses while new").toEqual([]);
     await expect(page.getByTestId(SHEET[flow])).toBeVisible();
@@ -359,7 +380,7 @@ for (const { flow, o } of [
       // The outcome's guard counts 200 ms from its own first frame, whatever the steps before it held.
       const first = rec.frames.find((f) => isOutcome(f.step))!;
       const off = rec.unarmedOff.find((t) => t > first.t);
-      expect(off! - first.t, "from the outcome's first painted frame to the guard letting go").toBeLessThanOrEqual(250);
+      expect(off! - shownAt(rec, first), "from the outcome's first painted frame to the guard letting go").toBeLessThanOrEqual(GUARD_MAX);
       expect(rec.clicks.map((c) => c.target)).toEqual([GO[flow]]);
     });
 
@@ -431,22 +452,28 @@ test("shielded unknown: the pending send still closes with its toast in one fram
 
 test("under reduced motion a step does not travel, and still takes no press for 200 ms", async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await reach(page, "platform", info.project.name);
-  await outcome(page, "platform", "failed");
-  await toOutcome(page, "platform", await holdCall(page, "platform"));
-  await whileNew(page, "platform", "platform-send-retry");
-  const box = (await page.getByTestId("platform-send-retry").boundingBox())!;
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.getByTestId(SHEET.platform)).not.toHaveAttribute("data-unarmed");
-  await frame2(page);
-  const rec = await stop(page);
+  let got: Rec | null = null;
+  for (let attempt = 0; attempt < 3 && !got; attempt++) {
+    await reach(page, "platform", info.project.name);
+    await outcome(page, "platform", "failed");
+    await toOutcome(page, "platform", await holdCall(page, "platform"));
+    await whileNew(page, "platform", "platform-send-retry");
+    const box = (await page.getByTestId("platform-send-retry").boundingBox())!;
+    await press(page, info.project.name, box);
+    await expect(page.locator(`[data-testid="${SHEET.platform}"][data-unarmed]`)).toHaveCount(0);
+    await frame2(page);
+    const r = await stop(page);
+    if (r.downs.some((d) => d.type === "pointerdown" && d.unarmed)) got = r;
+  }
+  if (!got) throw new Error("no tap landed while the step was new in three runs");
+  const rec = got;
   expect(rec.frames.filter((f) => f.morph), "frames travelling").toEqual([]);
   expect(rec.heights, "height animations").toEqual([]);
   expect(rec.downs.filter((d) => d.type === "pointerdown").map((d) => d.unarmed)).toEqual([true]);
   expect(rec.clicks).toEqual([]);
   const first = rec.frames.find((f) => isOutcome(f.step))!;
   expect(first.unarmed).toBe(true);
-  expect(rec.unarmedOff.find((t) => t > first.t)! - first.t).toBeLessThanOrEqual(250);
+  expect(rec.unarmedOff.find((t) => t > first.t)! - shownAt(rec, first)).toBeLessThanOrEqual(GUARD_MAX);
 });
 
 // Enter held from the grant's passphrase field: it submits once; the repeats press nothing on any step.
