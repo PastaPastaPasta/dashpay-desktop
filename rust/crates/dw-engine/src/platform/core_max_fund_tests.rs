@@ -416,3 +416,36 @@ fn core_max_fund_takes_mixed_coins_only_when_included_and_never_funds_them() {
     unused(&fx, &g);
     nothing_stored(&fx, &lib);
 }
+
+/// A mixed Max to Platform sends the mixed coins to the Dash wallet first,
+/// and the next Max spends what that sweep returns beside the core coins:
+/// the returned output counts against the lock's input cap now, so the
+/// quote never promises a next Max the cap would refuse.
+#[test]
+fn mixed_platform_max_counts_the_swept_output_against_the_cap() {
+    let cap = super::super::shielded_pool::MAX_LOCK_INPUTS;
+    let fx = Fixture::new(0);
+    let wallet = fx.wallet;
+    let quote = |lib: &Arc<FakeFund>| {
+        run(&fx, lib, move |s, lib| async move {
+            fund::quote(&s, wallet, &*lib, FundAmount::AllWithMixed).await
+        })
+    };
+    let read = |core: usize| CoreCoins {
+        coins: (0..core as u32)
+            .map(|i| bip44(i, 2_000_000))
+            .chain([mixed(0, 40_000_000)])
+            .collect(),
+        ..CoreCoins::default()
+    };
+    let fits = maxer(&fx, read(cap - 1));
+    assert_eq!(quote(&fits).unwrap().max.unwrap().inputs as usize, cap);
+    let full = maxer(&fx, read(cap));
+    assert_eq!(
+        quote(&full).unwrap_err(),
+        CreditsError::TooManyInputs {
+            inputs: cap as u64 + 1,
+            max: cap as u64,
+        }
+    );
+}

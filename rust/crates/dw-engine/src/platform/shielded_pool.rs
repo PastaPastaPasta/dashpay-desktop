@@ -656,12 +656,10 @@ pub(crate) trait ShieldedLib: Send + Sync {
         minimum_lock_duffs: u64,
         permit: &CallPermit,
     ) -> impl Future<Output = Result<OutPoint, FundError>> + Send;
-    /// A Core Max: the funding accounts read under `fence` (`core_max.rs`);
-    /// `include_mixed` adds CoinJoin account 0's coins as the mixed leg.
+    /// A Core Max: the funding accounts read under `fence` (`core_max.rs`).
     fn core_coins(
         &self,
         fence: &crate::coins::CoinFence,
-        include_mixed: bool,
     ) -> impl Future<Output = Result<CoreCoins, PlatformError>> + Send;
     /// One shield lock of `coins` worth `total_duffs`, signed under
     /// `permit` (`core_max::fund`).
@@ -2902,7 +2900,11 @@ async fn shield_max_gate(
 }
 
 /// What a Core Max into the pool of `pool_fee` takes and buys, the funding
-/// accounts read under `fence` (`core_max.rs`).
+/// accounts read under `fence` (`core_max.rs`). With `include_mixed`, the
+/// mixed leg is what "Move mixed coins" to Shielded drains, refused as that
+/// drain refuses (a held or unconfirmed CoinJoin coin, a leg below the
+/// floor) except for too many coins, which that move combines first; each
+/// leg is its own shield, so each pays the pool fee.
 async fn shield_max_plan(
     lib: &impl ShieldedLib,
     pool_fee: u64,
@@ -2911,14 +2913,36 @@ async fn shield_max_plan(
     include_mixed: bool,
 ) -> Result<(ShieldQuote, MaxPlan), ShieldedError> {
     let floor = super::shield_drain::drain_floor(pool_fee);
-    let plan = core_max::plan(lib.core_coins(fence, include_mixed).await?, floor, expected)?;
+    let mut read = lib.core_coins(fence).await?;
+    let drain = match include_mixed {
+        true => lib.drain_coins(fence).await?,
+        false => Vec::new(),
+    };
+    if !drain.is_empty() {
+        match super::shield_drain::plan_of(&drain, pool_fee) {
+            Ok(_) | Err(ShieldedError::TooManyInputs { .. }) => {}
+            Err(refused) => return Err(refused),
+        }
+        let drained: u64 = drain.iter().map(|c| c.value).sum();
+        read.left_duffs = read.left_duffs.saturating_sub(drained);
+        let mixed = drain.into_iter().map(|c| DrainCoin {
+            fully_mixed: true,
+            ..c
+        });
+        read.coins.extend(mixed);
+    }
+    let both =
+        read.coins.iter().any(|c| c.fully_mixed) && read.coins.iter().any(|c| !c.fully_mixed);
+    let shields = if both { 2 } else { 1 };
+    let plan = core_max::plan(read, floor, expected)?;
+    let pool_fees = pool_fee.saturating_mul(shields);
     let quote = ShieldQuote {
         payment_plan: None,
         duffs: plan.duffs,
         fee_duffs: plan.fee_duffs,
         total_duffs: plan.total_duffs,
-        pool_fee_credits: pool_fee,
-        credits: (plan.duffs.saturating_mul(CREDITS_PER_DUFF)).saturating_sub(pool_fee),
+        pool_fee_credits: pool_fees,
+        credits: (plan.duffs.saturating_mul(CREDITS_PER_DUFF)).saturating_sub(pool_fees),
         grant: GrantRequest {
             max_duffs: plan.total_duffs,
             max_credits: 0,
@@ -6679,9 +6703,8 @@ impl ShieldedLib for PwShielded {
     async fn core_coins(
         &self,
         fence: &crate::coins::CoinFence,
-        include_mixed: bool,
     ) -> Result<CoreCoins, PlatformError> {
-        core_max::read(&self.pw.session, fence, include_mixed).await
+        core_max::read(&self.pw.session, fence, false).await
     }
 
     async fn fund_core_max(

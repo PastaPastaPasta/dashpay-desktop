@@ -844,3 +844,85 @@ fn mixed_read_takes_the_coins_a_mixed_move_takes() {
     assert_eq!(with.left_duffs, without.left_duffs - 13_000);
     assert!(core_max::plan(with, 10_000, None).is_ok());
 }
+
+/// A mixed Shield Max, as the switch asks: `include_mixed` reads the coins
+/// "Move mixed coins" drains to Shielded.
+fn mixed_quote_of(fx: &Fixture, lib: &Arc<FakeShielded>) -> Result<ShieldQuote, ShieldedError> {
+    let wallet = fx.wallet;
+    run(fx, lib, move |s, lib| async move {
+        pool::shield_max_quote(&s, wallet, &*lib, true).await
+    })
+}
+
+/// A CoinJoin account 0 coin as the drain reads it: not mixed to the end.
+fn drained(i: u32, value: u64) -> DrainCoin {
+    DrainCoin {
+        fully_mixed: false,
+        ..mixed_coin(i, value)
+    }
+}
+
+/// With mixed coins included, a Shield Max's mixed leg is the drain's
+/// coins: in the total, out of what stays behind, and its own shield, so
+/// two pool fees. Without them the drain's coins count nowhere.
+#[test]
+fn mixed_shield_max_takes_the_drain_and_pays_a_pool_fee_per_shield() {
+    let fx = Fixture::new(0);
+    let lib = maxer(&fx, account());
+    *lib.drain.lock().unwrap() = vec![drained(0, 4_000_000), drained(1, 3_000_000)];
+    let core = quote_of(&fx, &lib).unwrap();
+    assert_eq!(core.total_duffs, sum(&account().coins));
+    assert_eq!(core.pool_fee_credits, pool_fee());
+    assert_eq!(core.max.unwrap().mixed_duffs, 0);
+
+    let both = mixed_quote_of(&fx, &lib).unwrap();
+    let max = both.max.unwrap();
+    assert_eq!(both.total_duffs, sum(&account().coins) + 7_000_000);
+    assert_eq!((max.mixed_duffs, max.inputs), (7_000_000, 5));
+    assert_eq!(max.left_duffs, 0);
+    assert_eq!(both.pool_fee_credits, 2 * pool_fee());
+    assert_eq!(both.credits, both.duffs * CREDITS_PER_DUFF - 2 * pool_fee());
+
+    *lib.core.lock().unwrap() = CoreCoins::default();
+    let alone = mixed_quote_of(&fx, &lib).unwrap();
+    assert_eq!(alone.pool_fee_credits, pool_fee(), "the mixed shield only");
+    drop(fx.s.coinjoin.claim_sweep(fx.wallet).unwrap());
+}
+
+/// The mixed leg is refused as the drain refuses it: a held or an
+/// unconfirmed CoinJoin coin, a leg below the floor. Too many coins is no
+/// refusal: "Move mixed coins" combines them first.
+#[test]
+fn mixed_shield_max_is_refused_as_the_drain_is() {
+    let fx = Fixture::new(0);
+    let lib = maxer(&fx, account());
+    let held = DrainCoin {
+        held: true,
+        ..drained(1, 3_000_000)
+    };
+    let unconfirmed = DrainCoin {
+        confirmed: false,
+        ..drained(1, 3_000_000)
+    };
+    let cases = [
+        (vec![drained(0, 4_000_000), held], "shielded.coins_locked"),
+        (
+            vec![drained(0, 4_000_000), unconfirmed],
+            "shielded.coins_unconfirmed",
+        ),
+        (vec![drained(0, 10_000)], "shielded.below_minimum"),
+    ];
+    for (drain, refused) in cases {
+        *lib.drain.lock().unwrap() = drain;
+        let got = mixed_quote_of(&fx, &lib).unwrap_err();
+        assert_eq!(got.code(), refused, "{got:?}");
+        assert!(
+            quote_of(&fx, &lib).is_ok(),
+            "off, the drain refuses nothing"
+        );
+    }
+    *lib.drain.lock().unwrap() = (0..60).map(|i| drained(i, 1_000_000)).collect();
+    let many = mixed_quote_of(&fx, &lib).unwrap();
+    assert_eq!(many.max.unwrap().mixed_duffs, 60_000_000);
+    drop(fx.s.coinjoin.claim_sweep(fx.wallet).unwrap());
+}

@@ -822,6 +822,8 @@ export class TransferModel extends Model {
   setIncludeMixed(on: boolean) {
     if (on === this.includeMixed) return;
     this.includeMixed = on;
+    // A Max still being read was read under the other setting: its answer must not fill the field.
+    for (const route of ["coreToShielded", "coreToPlatform"] as const) if (this.lines[route].maxing) this.lines[route].set(null);
     this.forgetMax("coreToShielded");
     this.forgetMax("coreToPlatform");
     this.changed();

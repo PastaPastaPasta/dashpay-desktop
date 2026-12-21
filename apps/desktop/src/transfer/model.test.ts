@@ -770,6 +770,21 @@ describe("mixed coins in a transfer from the Dash wallet", () => {
     expect(t.isMax("coreToShielded")).toBe(false);
   });
 
+  it("a Max still being read when the switch flips fills nothing: it was read under the other setting", async () => {
+    const { t, quotes, shielded } = model();
+    let answer!: (q: ShieldQuote) => void;
+    quotes.shieldQuote.mockReturnValue(new Promise<ShieldQuote>((r) => (answer = r)));
+    t.start("coreToShielded");
+    shielded.setText("");
+    const filled: number[] = [];
+    const max = t.max("coreToShielded", 3_000_000_000, (d) => filled.push(d), String);
+    t.setIncludeMixed(true);
+    answer(coreMaxQuote(199_998_956));
+    await max;
+    expect(filled).toEqual([]);
+    expect(t.isMax("coreToShielded")).toBe(false);
+  });
+
   it("are off again each time the sheet opens, however the last one closed", () => {
     const { t } = model();
     t.start("coreToShielded");

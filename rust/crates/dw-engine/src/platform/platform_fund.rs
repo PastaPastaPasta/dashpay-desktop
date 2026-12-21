@@ -399,7 +399,10 @@ async fn max_gate(
 }
 
 /// What a Core Max to the Platform address takes and adds, the funding
-/// accounts read under `fence` (`core_max.rs`).
+/// accounts read under `fence` (`core_max.rs`). A mixed leg goes to the
+/// Dash wallet first (a sweep, one output per batch of inputs), and the
+/// next Max spends those outputs beside the core leg: they count against
+/// the lock's input cap now.
 async fn max_plan(
     lib: &impl FundLib,
     (rules, to): (&'static PlatformVersion, PlatformAddress),
@@ -413,6 +416,18 @@ async fn max_plan(
         minimum_duffs(rules),
         expected,
     )?;
+    let mixed = plan.coins.iter().filter(|c| c.fully_mixed).count();
+    if mixed > 0 {
+        let swept = mixed.div_ceil(dw_coinjoin::recovery::SWEEP_MAX_INPUTS);
+        let inputs = plan.coins.len() - mixed + swept;
+        if inputs > super::shielded_pool::MAX_LOCK_INPUTS {
+            return Err(core_max::MaxRefusal::TooManyInputs {
+                inputs: inputs as u64,
+                max: super::shielded_pool::MAX_LOCK_INPUTS as u64,
+            }
+            .into());
+        }
+    }
     let quote = PlatformFundQuote {
         duffs: plan.duffs,
         fee_duffs: plan.fee_duffs,
