@@ -183,7 +183,12 @@ jobs:
         run: ci/github/linux-package-version-test.sh
       - name: Check the Windows installer version of a release candidate
         run: ci/github/windows-package-version-test.sh
-      - run: ci/github/release-publish-test.sh
+      - name: Release publish and decide tests
+        # Pull requests skip the exhaustive continuous-release fault-injection matrix (DW_TEST_FAST=1,
+        # ~25 s instead of ~13 min); daily scheduled runs and release tags still run the full matrix.
+        env:
+          DW_TEST_FAST: ${{ github.event_name == 'pull_request' && '1' || '' }}
+        run: ci/github/release-publish-test.sh
       - run: ci/github/android-sign-test.sh
       - run: scripts/sign-stable-release-test.sh
       - run: ci/github/workflow-lint-test.sh
