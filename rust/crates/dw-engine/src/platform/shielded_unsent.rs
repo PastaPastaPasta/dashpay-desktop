@@ -277,7 +277,15 @@ fn row(
     now: u64,
 ) -> ShieldedActivityEntry {
     let (kind, shown, counterparty) = summary(&record.st_bytes);
-    let (amount, fee) = staged.map_or((shown, None), |d| (d.amount, d.fee));
+    let (amount, fee, counterparty, memo) = match staged {
+        Some(details) => (
+            details.amount,
+            details.fee,
+            details.counterparty.or(counterparty),
+            details.memo,
+        ),
+        None => (shown, None, counterparty, None),
+    };
     ShieldedActivityEntry {
         id: record.activity_id,
         kind,
@@ -285,7 +293,7 @@ fn row(
         amount,
         fee,
         counterparty,
-        memo: None,
+        memo,
         block_height: None,
         status: Status::Pending,
         created_at_ms: now.saturating_mul(1000),

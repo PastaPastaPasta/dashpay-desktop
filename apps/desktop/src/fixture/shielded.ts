@@ -1256,6 +1256,9 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
   shielded_history: ({ walletId, offset, limit }: { walletId: string; offset: number; limit: number }, ctx: Ctx) => {
     const s = shieldedOf(ctx, walletId, "shielded_history");
     if (limit > 500) raise("invalid_argument", "limit over 500", { kind: "reason", reason: "limit over 500" });
-    return s.activity.slice(offset, offset + limit);
+    const rows = s.activity.slice(offset, offset + limit);
+    const state = ctx.world.lock.state;
+    if (state === "unlocked" || state === "unencrypted") return rows;
+    return rows.map((row) => ({ ...row, counterparty: row.kind === "withdrawal" ? row.counterparty : null, memo: null }));
   },
 };

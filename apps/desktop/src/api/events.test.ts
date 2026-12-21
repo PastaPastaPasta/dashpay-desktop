@@ -533,6 +533,28 @@ describe("event bridge", () => {
     resetReceived();
   });
 
+  it("clears cached Shielded details immediately when only mixing stays unlocked", async () => {
+    const client = new QueryClient();
+    const key = keys.shieldedHistory("w");
+    const sent = { id: "sent", kind: "sent", counterparty: "fixture recipient", memo: "fixture memo", credits: "42" };
+    const withdrawal = { id: "withdrawal", kind: "withdrawal", counterparty: "public output", memo: null, credits: "1000" };
+    client.setQueryData(key, [sent, withdrawal]);
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = {
+      onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined),
+    } as unknown as Backend;
+    await bridged(fake, client, "testnet");
+    let finishRead: (rows: unknown) => void = () => undefined;
+    const read = new Promise((resolve) => { finishRead = resolve; });
+    const inFlight = client.fetchQuery({ queryKey: key, queryFn: () => read }).catch(() => undefined);
+    emit({ kind: "vaultLockState", network: "testnet", state: "unlockedMixingOnly" });
+    const generic = [{ ...sent, counterparty: null, memo: null }, withdrawal];
+    expect(client.getQueryData(key)).toEqual(generic);
+    finishRead([sent, withdrawal]);
+    await inFlight;
+    expect(client.getQueryData(key)).toEqual(generic);
+  });
+
   it("closes the gate on the lock event itself, before the status is read again, and drops the wallet's queries", async () => {
     resetReceived();
     const client = new QueryClient();

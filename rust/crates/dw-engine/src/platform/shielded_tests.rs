@@ -327,10 +327,12 @@ fn only_the_recovered_external_output_marks_a_shield_as_a_payment() {
     assert_eq!(corrected[0].direction, Direction::Out);
     assert_eq!(corrected[0].kind, Kind::Sent);
     let db = dw_appdb::AppDb::open_in_memory().unwrap();
+    let dir = dw_testutil::private_tempdir();
+    let vault = super::shielded_metadata::test_vault(dir.path());
     let wallet = crate::WalletId([7; 32]);
     let txid = Txid::from_byte_array([42; 32]);
-    super::shielded_kept::write(&db, wallet, std::slice::from_ref(&provisional)).unwrap();
-    super::shielded_kept::write_payment(&db, wallet, txid, &corrected[0]).unwrap();
+    super::shielded_kept::write(&db, &vault, wallet, std::slice::from_ref(&provisional)).unwrap();
+    super::shielded_kept::write_payment(&db, &vault, wallet, txid, &corrected[0]).unwrap();
     assert_eq!(
         db.setting(
             &format!("shield-dispatch:{wallet}"),
@@ -339,8 +341,8 @@ fn only_the_recovered_external_output_marks_a_shield_as_a_payment() {
         .unwrap(),
         Some(hex::encode(corrected[0].id))
     );
-    super::shielded_kept::write(&db, wallet, std::slice::from_ref(&provisional)).unwrap();
-    let saved = super::shielded_kept::read(&db, wallet).unwrap();
+    super::shielded_kept::write(&db, &vault, wallet, std::slice::from_ref(&provisional)).unwrap();
+    let saved = super::shielded_kept::read(&db, &vault, wallet).unwrap();
     assert_eq!(saved[0].kind, Kind::Sent);
     assert_eq!(saved[0].counterparty, Some(vec![2; 43]));
     let merged = super::shielded_kept::merge(vec![provisional], corrected, &HashSet::new());

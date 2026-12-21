@@ -511,9 +511,12 @@ fn history_marks_a_linked_payment_from_core_and_nothing_else() {
             .unwrap()
             .unwrap();
         let txid = <dashcore::Txid as dashcore::hashes::Hash>::from_byte_array([0x5e; 32]);
-        s.appdb_op(move |db| crate::platform::shielded_kept::write_payment(db, wallet, txid, &row))
-            .await
-            .unwrap();
+        let vault = s.vault().clone();
+        s.appdb_op(move |db| {
+            crate::platform::shielded_kept::write_payment(db, &vault, wallet, txid, &row)
+        })
+        .await
+        .unwrap();
     });
     let after = read();
     let paid: Vec<_> = (after.iter())

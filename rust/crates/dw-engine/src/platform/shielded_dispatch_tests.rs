@@ -346,7 +346,7 @@ where
 /// journal's settlement of the spend deletes that staging record. The
 /// confirmed row keeps its recipient and memo in shielded storage.
 #[test]
-fn dispatch_recovery_does_not_persist_recipient_or_memo() {
+fn shielded_metadata_dispatch_encrypts_and_settlement_deletes() {
     let h = Hooked::new();
     let payload = h.staged(1, &[1, 2]);
     let key = pool::dispatch_activity_key(payload.st_hash);
@@ -375,10 +375,16 @@ fn dispatch_recovery_does_not_persist_recipient_or_memo() {
     });
 
     assert_eq!(h.dispatch(payload), Ok(()));
-    assert_eq!(
-        h.setting(key.clone()).as_deref(),
-        Some(r#"{"amount":123,"fee":7}"#)
-    );
+    let staged = h.setting(key.clone()).expect("a staged row");
+    assert!(staged.starts_with("v1:"));
+    let staged: serde_json::Value = super::super::shielded_metadata::open(
+        h.f.session.vault(),
+        &h.f.wallet.to_string(),
+        &key,
+        &staged,
+    )
+    .unwrap();
+    assert_eq!(staged, serde_json::json!({"amount":123,"fee":7}));
 
     let (coordinator, confirmed) = (
         Arc::clone(&h.coordinator),
@@ -402,9 +408,34 @@ fn dispatch_recovery_does_not_persist_recipient_or_memo() {
     });
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Executed);
     assert_eq!(
-        h.setting(key),
+        h.setting(key.clone()),
         None,
         "settlement deletes the staging record"
+    );
+
+    // An older build may have stopped between settling the artifact and
+    // deleting its plaintext dispatch details.
+    let db = &h.f.session.live().unwrap().appdb;
+    let scope = dw_appdb::local_scope(&h.f.wallet.to_string());
+    db.set_setting_durable(
+        dw_appdb::GLOBAL_SCOPE,
+        super::super::shielded_metadata::MIGRATED,
+        None,
+    )
+    .unwrap();
+    db.set_setting_durable(&scope, &key, Some(r#"{"amount":123,"fee":7}"#))
+        .unwrap();
+    h.f.session.vault().lock();
+    h.f.engine
+        .block_on(
+            h.f.session
+                .vault_op(|vault| vault.unlock(PASS, dw_vault::UnlockScope::Full)),
+        )
+        .unwrap();
+    assert_eq!(
+        h.setting(key),
+        None,
+        "migration drops stale staging once executed"
     );
 
     let coordinator = Arc::clone(&h.coordinator);
@@ -476,11 +507,17 @@ fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
         pool::settle_outcomes(&session, &coordinator, wallet).await;
     });
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::NotExecuted);
-    assert_eq!(
-        h.setting(key).as_deref(),
-        Some(r#"{"amount":123,"fee":7}"#),
-        "the failed row is rebuilt from it after a restart"
-    );
+    let staged = h
+        .setting(key.clone())
+        .expect("the failed row is rebuilt from it after a restart");
+    let staged: serde_json::Value = super::super::shielded_metadata::open(
+        h.f.session.vault(),
+        &h.f.wallet.to_string(),
+        &key,
+        &staged,
+    )
+    .unwrap();
+    assert_eq!(staged, serde_json::json!({"amount":123,"fee":7}));
 }
 
 /// The nullifiers spend `n` taking the notes at `positions` publishes: a
