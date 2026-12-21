@@ -52,7 +52,8 @@ use platform_wallet::wallet::shielded::{
 };
 
 use super::shielded_pool::{
-    DispatchActivity, Hold, clear_dispatch_activity, dispatch_activity, transition_hash,
+    DispatchActivity, Hold, apply_dispatch_details, clear_dispatch_activity, dispatch_activity,
+    transition_hash,
 };
 use crate::{NetworkSession, PlatformChange, WalletId};
 
@@ -211,15 +212,16 @@ pub(super) async fn keep_rows(
     coordinator: &NetworkShieldedCoordinator,
     wallet: WalletId,
 ) {
+    let can_show = super::shielded_metadata::can_show(session.vault());
     let rowless = {
         let store = coordinator.store().read().await;
         match saved(session, &*store, wallet) {
             Ok(records) => (records.into_iter())
                 .filter(|(subwallet, r)| {
-                    !matches!(
-                        store.get_activity_by_entry_id(*subwallet, &r.activity_id),
-                        Ok(Some(_))
-                    )
+                    match store.get_activity_by_entry_id(*subwallet, &r.activity_id) {
+                        Ok(Some(row)) => can_show && row.amount == 0,
+                        _ => true,
+                    }
                 })
                 .collect::<Vec<_>>(),
             Err(e) => {
@@ -248,14 +250,18 @@ pub(super) async fn keep_rows(
     let now = crate::events::unix_now();
     let mut store = coordinator.store().write().await;
     for (subwallet, record) in rowless {
-        if !matches!(
-            store.get_activity_by_entry_id(subwallet, &record.activity_id),
-            Ok(None)
-        ) {
-            continue;
-        }
         let staged = details.remove(&transition_hash(&record.st_bytes));
-        let row = row(&record, staged, now);
+        let row = match (
+            store.get_activity_by_entry_id(subwallet, &record.activity_id),
+            staged,
+        ) {
+            (Ok(None), staged) => row(&record, staged, now),
+            (Ok(Some(mut row)), Some(details)) if row.amount == 0 => {
+                apply_dispatch_details(&mut row, details);
+                row
+            }
+            _ => continue,
+        };
         if let Err(e) = store.save_activity(subwallet, &row) {
             tracing::warn!(
                 wallet_id = %wallet,

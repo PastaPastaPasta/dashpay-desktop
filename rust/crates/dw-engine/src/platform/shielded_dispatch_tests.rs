@@ -453,6 +453,67 @@ fn shielded_metadata_dispatch_encrypts_and_settlement_deletes() {
     assert_eq!(kept.memo.as_deref(), Some(&b"fixture memo"[..]));
 }
 
+#[test]
+fn shielded_metadata_locked_dispatch_keeps_commitments_and_hydrates_on_unlock() {
+    use super::super::{shielded_metadata, shielded_release};
+
+    let h = Hooked::new();
+    let payload = h.staged(1, &[1, 2]);
+    let activity = payload.activity_id;
+    let key = pool::dispatch_activity_key(payload.st_hash);
+    let cmxs = shielded_release::spend_output_commitments(&payload.st_bytes);
+    assert!(!cmxs.is_empty());
+    assert_eq!(h.dispatch(payload), Ok(()));
+    let session = &h.f.session;
+    let wallet = h.f.wallet;
+    let sealed = shielded_metadata::seal(
+        session.vault(),
+        &wallet.to_string(),
+        &key,
+        &serde_json::json!({"amount": 123, "fee": 7}),
+    )
+    .unwrap();
+    session
+        .live()
+        .unwrap()
+        .appdb
+        .set_setting_durable(
+            &dw_appdb::local_scope(&wallet.to_string()),
+            &key,
+            Some(&sealed),
+        )
+        .unwrap();
+
+    let read = || {
+        h.f.engine.block_on(async {
+            assert!(pool::keep_spend_rows(session, &h.coordinator, wallet).await);
+            h.coordinator
+                .store()
+                .read()
+                .await
+                .get_activity_by_entry_id(h.subwallet(), &activity)
+                .unwrap()
+                .unwrap()
+        })
+    };
+    session.vault().lock();
+    let locked = read();
+    assert_eq!((locked.amount, locked.fee), (0, None));
+    assert_eq!(locked.note_cmxs, cmxs);
+
+    h.f.engine
+        .block_on(session.vault_op(|vault| vault.unlock(PASS, dw_vault::UnlockScope::Full)))
+        .unwrap();
+    assert_eq!(
+        read(),
+        ShieldedActivityEntry {
+            amount: 123,
+            fee: Some(7),
+            ..locked
+        }
+    );
+}
+
 /// The library keeps Activity rows in memory only, and after a restart a
 /// failed dispatched spend's row is rebuilt from its staging record. So a
 /// spend the journal settles not executed keeps the record: its amount and

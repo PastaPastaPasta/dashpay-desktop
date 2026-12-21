@@ -904,10 +904,32 @@ pub(crate) async fn status(lib: &impl ShieldedLib) -> Result<ShieldedStatus, Shi
         let held: HashSet<String> = (status.held_spends.iter())
             .map(|h| h.activity_id.clone())
             .collect();
-        status.pending = (lib.activity(0, MAX_HISTORY).await?.iter())
+        let activity = lib.activity(0, MAX_HISTORY).await?;
+        let pending = activity
+            .iter()
             .take_while(|e| e.status == Status::Pending)
-            .filter(|e| !held.contains(&hex::encode(e.id)))
-            .map(principal_credits)
+            .filter(|e| !held.contains(&hex::encode(e.id)));
+        // A row rebuilt while locked may only have its amount in kept Activity.
+        let kept: HashMap<_, _> = if pending.clone().any(|row| row.amount == 0) {
+            lib.kept_rows()
+                .await
+                .0
+                .into_iter()
+                .map(|row| (row.id, principal_credits(&row)))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        status.pending = pending
+            .map(|row| {
+                if row.amount == 0
+                    && let Some(&amount) = kept.get(&row.id)
+                {
+                    amount
+                } else {
+                    principal_credits(row)
+                }
+            })
             .fold(0u64, u64::saturating_add);
     }
     Ok(status)
@@ -7412,58 +7434,55 @@ fn keep_dispatched_row<S: ShieldedStore>(
     details: Option<DispatchActivity>,
 ) -> Result<bool, S::Error> {
     use dw_appdb::dispatch::ShieldedHistoryRefusal as Evidence;
-    if let Some(mut row) = store.get_activity_by_entry_id(subwallet, &artifact.activity)? {
-        // A historical row rebuilt while locked can gain its details
-        // after unlock. Its status and held notes remain the library's.
-        if row.amount == 0
-            && let Some(details) = details
-        {
-            apply_dispatch_details(&mut row, details);
-            store.save_activity(subwallet, &row)?;
-            return Ok(true);
+    let mut row = match store.get_activity_by_entry_id(subwallet, &artifact.activity)? {
+        Some(row) if row.amount == 0 && details.is_some() => row,
+        Some(_) => return Ok(false),
+        None => {
+            let held = evidence == Some(Evidence::DrainedHold)
+                || holds_activity(&*store, subwallet, &artifact.activity)?;
+            let status = if held {
+                Status::Pending
+            } else if evidence == Some(Evidence::Released) {
+                Status::Failed
+            } else {
+                return Ok(false);
+            };
+            let mut row = import_row(
+                artifact,
+                status,
+                artifact.selected.iter().map(|(n, _)| *n).collect(),
+            );
+            row.kind = match artifact.kind {
+                Some(ArtifactKind::Transfer) => Kind::Sent,
+                Some(ArtifactKind::Unshield) => Kind::Unshield,
+                Some(ArtifactKind::Withdraw) => Kind::Withdrawal,
+                Some(ArtifactKind::IdentityTopUp) => Kind::IdentityTopUp {
+                    identity_id: artifact.identity_id.unwrap_or_default(),
+                },
+                Some(ArtifactKind::IdentityCreate) => Kind::IdentityCreate {
+                    identity_id: artifact.identity_id.unwrap_or_default(),
+                },
+                None => Kind::ShieldedSpend,
+            };
+            row
         }
-        return Ok(false);
-    }
-    let held = evidence == Some(Evidence::DrainedHold)
-        || holds_activity(&*store, subwallet, &artifact.activity)?;
-    let status = if held {
-        Status::Pending
-    } else if evidence == Some(Evidence::Released) {
-        Status::Failed
-    } else {
-        return Ok(false);
-    };
-    let mut row = import_row(
-        artifact,
-        status,
-        artifact.selected.iter().map(|(n, _)| *n).collect(),
-    );
-    row.kind = match artifact.kind {
-        Some(ArtifactKind::Transfer) => Kind::Sent,
-        Some(ArtifactKind::Unshield) => Kind::Unshield,
-        Some(ArtifactKind::Withdraw) => Kind::Withdrawal,
-        Some(ArtifactKind::IdentityTopUp) => Kind::IdentityTopUp {
-            identity_id: artifact.identity_id.unwrap_or_default(),
-        },
-        Some(ArtifactKind::IdentityCreate) => Kind::IdentityCreate {
-            identity_id: artifact.identity_id.unwrap_or_default(),
-        },
-        None => Kind::ShieldedSpend,
     };
     if let Some(details) = details {
         apply_dispatch_details(&mut row, details);
-        if let Some(record) = store.pending_redrives(subwallet)?.into_iter().find(|r| {
+    }
+    if row.note_cmxs.is_empty()
+        && let Some(record) = store.pending_redrives(subwallet)?.into_iter().find(|r| {
             r.activity_id == artifact.activity
                 && Some(transition_hash(&r.st_bytes)) == artifact.st_hash
-        }) {
-            row.note_cmxs = super::shielded_release::spend_output_commitments(&record.st_bytes);
-        }
+        })
+    {
+        row.note_cmxs = super::shielded_release::spend_output_commitments(&record.st_bytes);
     }
     store.save_activity(subwallet, &row)?;
     Ok(true)
 }
 
-fn apply_dispatch_details(row: &mut ShieldedActivityEntry, details: DispatchActivity) {
+pub(super) fn apply_dispatch_details(row: &mut ShieldedActivityEntry, details: DispatchActivity) {
     if let Some(token) = details.token {
         row.kind = Kind::TokenShieldedTransfer;
         row.counterparty = Some(token);

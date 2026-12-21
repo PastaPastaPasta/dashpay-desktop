@@ -79,9 +79,12 @@ async fn migrate(session: &NetworkSession) -> Result<(), crate::EngineError> {
             continue;
         }
         let mut hashes = HashSet::new();
-        if let Ok(id) = wallet.parse::<WalletId>()
-            && let Ok(artifacts) = session.leases.shielded_artifacts(id).await
-        {
+        if let Ok(id) = wallet.parse::<WalletId>() {
+            let artifacts = session
+                .leases
+                .shielded_artifacts(id)
+                .await
+                .map_err(crate::EngineError::Storage)?;
             hashes.extend(artifacts.into_iter().filter_map(|artifact| {
                 (artifact.status == dw_appdb::dispatch::ArtifactStatus::Executed)
                     .then(|| artifact.st_hash.map(shielded_pool::dispatch_activity_key))

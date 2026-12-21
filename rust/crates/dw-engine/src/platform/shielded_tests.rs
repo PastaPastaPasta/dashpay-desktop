@@ -2369,10 +2369,17 @@ fn the_status_reads_the_ledger_pending_rows_and_open_shields() {
     let lib = Arc::new(FakeShielded {
         activity: vec![
             entry(Kind::Sent, 100, Status::Pending),
-            entry(Kind::Unshield, 50, Status::Pending),
+            ShieldedActivityEntry {
+                id: [42; 32],
+                ..entry(Kind::Unshield, 0, Status::Pending)
+            },
             entry(Kind::Received, 999, Status::Confirmed),
             entry(Kind::Sent, 7, Status::Pending),
         ],
+        kept: vec![ShieldedActivityEntry {
+            id: [42; 32],
+            ..entry(Kind::Unshield, 50, Status::Pending)
+        }],
         locks: vec![
             lock(3, LockStatus::Broadcast),
             lock(1, LockStatus::InstantSendLocked),
