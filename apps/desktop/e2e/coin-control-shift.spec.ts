@@ -148,3 +148,29 @@ test("Done keeps its place as the coins' summary is worked out: a press across t
   expect(await done.boundingBox()).toEqual(place);
   expect(errors).toEqual([]);
 });
+
+test("Choose coins searches, selects all visible spendable coins, and sorts by headers", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.5");
+  await openPaySection(page, "pay-more-options");
+  await page.getByTestId("coin-choice-selected").check();
+
+  const table = page.getByTestId("coin-table");
+  await expect(table.locator("tbody tr")).toHaveCount(5);
+  await page.getByTestId("coins-search").fill("0.19698287");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr").first()).toContainText("0.19698287");
+  await page.getByTestId("coins-search").fill("");
+  await page.getByTestId("coins-select-all").click();
+  await expect(table.locator("tbody input:checked")).toHaveCount(4);
+  await expect(page.getByTestId("coins-select-all")).toHaveText("Select none");
+  await page.getByTestId("coins-select-all").click();
+  await expect(table.locator("tbody input:checked")).toHaveCount(0);
+  await page.getByTestId("coin-sort-amount").click();
+  await expect(table.locator("th", { has: page.getByTestId("coin-sort-amount") })).toHaveAttribute("aria-sort", "ascending");
+  await page.getByTestId("coin-sort-confirmations").click();
+  await expect(table.locator("th", { has: page.getByTestId("coin-sort-confirmations") })).toHaveAttribute("aria-sort", "ascending");
+});

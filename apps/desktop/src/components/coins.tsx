@@ -10,7 +10,7 @@ import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
 import { formatLocale, t as tNow, useT } from "../i18n";
 import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
-import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort } from "../tools/coins";
+import { coinLabel, coinStatus, columnTitle, type CoinColumn, type CoinGroup, type CoinSort, type CoinSortColumn } from "../tools/coins";
 import { AmountText, drawsGlyph } from "./basics";
 
 /** Coin Selection's view of the table. */
@@ -29,14 +29,8 @@ interface Props {
   shown: Display;
   selected: ReadonlySet<string>;
   onToggle: (key: string, on: boolean) => void;
+  sort?: { column: CoinSortColumn; ascending: boolean; onSort: (column: CoinSortColumn) => void };
   detail?: CoinTableDetail;
-}
-
-function status(u: Utxo): string {
-  const why = notSelectable(u);
-  if (why !== null) return why;
-  if (u.receivedUnconfirmed) return tNow("components.coins.notLocked.short");
-  return u.coinjoinRounds !== null ? tNow("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? tNow("components.coins.change") : "";
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
@@ -239,7 +233,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
   );
 }
 
-export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
+export function CoinTable({ coins, shown, selected, onToggle, sort, detail }: Props) {
   const t = useT();
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
@@ -264,14 +258,14 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
     phone: "lead",
   };
   const conf: DataColumn<Utxo> = { id: "confirmations", header: t("tools.coins.columns.confirmations"), numeric: true, cell: (u) => u.confirmations, sortable: true };
-  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: status, cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
+  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: coinStatus, cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
   const columns: DataColumn<Utxo>[] = detail
     ? [
         check,
         { id: "amount", header: `${columnTitle("amount")} (${unit})`, label: columnTitle("amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title", sortable: true },
         // A change coin whose status already says "Change" does not say it twice; a locked, reserved
         // or unspendable change coin keeps its "(change)" beside that status.
-        { id: "label", header: columnTitle("label"), cell: coinLabel, phoneCell: (u) => (status(u) === tNow("components.coins.change") ? "" : coinLabel(u)), phone: "subtitle", sortable: true },
+        { id: "label", header: columnTitle("label"), cell: coinLabel, phoneCell: (u) => (coinStatus(u) === tNow("components.coins.change") ? "" : coinLabel(u)), phone: "subtitle", sortable: true },
         { id: "address", header: columnTitle("address"), className: "mono", cellProps: (u) => ({ title: u.address }), cell: (u) => shortAddress(u.address), sortable: true },
         { id: "rounds", header: columnTitle("rounds"), numeric: true, cell: (u) => u.coinjoinRounds ?? "—", sortable: true },
         { id: "date", header: columnTitle("date"), cell: coinDate, phoneCell: coinPhoneDate, phone: "trailingSub", sortable: true },
@@ -281,7 +275,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
       ]
     : [
         check,
-        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title" },
+        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title", sortable: true },
         {
           id: "party",
           header: t("components.coins.party"),
@@ -289,11 +283,13 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
           cellProps: (u) => ({ title: u.address }),
           cell: (u) => u.label || shortAddress(u.address),
           phone: "subtitle",
+          sortable: true,
         },
-        { ...conf, sortable: false },
+        { ...conf, sortable: true },
         // On a phone the status ("Not locked yet") has the row's right side to itself: never cut off by the address.
-        { ...statusColumn, phone: "trailingSub" },
+        { ...statusColumn, phone: "trailingSub", sortable: true },
       ];
+  const tableSort = detail ? { ...detail.sort, onSort: (column: CoinSortColumn) => detail.onSort(column as CoinColumn) } : sort;
   return (
     <DataList
       testId="coin-table"
@@ -310,7 +306,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
         </>
       )}
       detailActions={detail && ((u) => <div className="coin-actions">{detail.actions(u)}</div>)}
-      sort={detail && { column: detail.sort.column, ascending: detail.sort.ascending, onSort: (c) => detail.onSort(c as CoinColumn), testIdPrefix: "coin-sort-" }}
+      sort={tableSort && { column: tableSort.column, ascending: tableSort.ascending, onSort: (c) => tableSort.onSort(c as CoinSortColumn), testIdPrefix: "coin-sort-" }}
       groups={detail?.groups?.map((g) => ({
         key: g.address,
         row: <GroupRow key={g.address} g={g} shown={shown} selected={selected} detail={detail} />,
