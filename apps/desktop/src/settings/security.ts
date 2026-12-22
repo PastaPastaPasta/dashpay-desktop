@@ -38,6 +38,7 @@ export const SecurityText = withTable(
     "wipeMessage",
     "wipeAcceptPhrase",
     "acceptPhraseMismatch",
+    "wiped",
   ]),
   {
     autoLockSeconds: (secs: number) =>

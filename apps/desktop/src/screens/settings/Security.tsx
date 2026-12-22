@@ -740,7 +740,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (model.step !== "done") return;
     ui.set({ wiping: false });
-    showToast(t(phraseOnly ? "settings.security.wipedPhraseOnly" : "settings.security.wiped"));
+    showToast(phraseOnly ? t("settings.security.wipedPhraseOnly") : SecurityText.wiped);
     navigate("home");
     void client.invalidateQueries();
     onClose();
