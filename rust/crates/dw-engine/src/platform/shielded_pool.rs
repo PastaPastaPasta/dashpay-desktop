@@ -162,6 +162,7 @@ use super::errors::{PlatformError, ShieldedError, ShieldedStoreClosed, ShieldedS
 use super::flows::{BudgetPurpose, FlowKind, GrantRequest};
 use super::lease::{CallPermit, FundingKey, Lease, LeaseError};
 use super::payments::PaymentSource;
+use super::platform_addresses::TopUpIntent;
 use super::registration::{RegistrationWait, ShieldedFacts, funding_cap, grant_cap};
 use super::registration_flow::{
     FundError, LockInfo, LockStatus, PwLib, RegistrationLib as Reg, Spendable,
@@ -1610,7 +1611,8 @@ pub(super) enum To {
     Shielded(OrchardAddress, String),
     Token(OrchardAddress, TokenPayment),
     Core(Address),
-    Platform(PlatformAddress),
+    /// With the identity top-up the move is for, if any.
+    Platform(PlatformAddress, Option<TopUpIntent>),
 }
 
 /// `to` as a Platform address of `network`.
@@ -1994,6 +1996,7 @@ pub(crate) struct UnshieldIntent {
     /// What the quote charges the grant: `credits` and the fee, the
     /// transition's whole amount.
     pub(crate) total: u64,
+    pub(crate) top_up: Option<TopUpIntent>,
     pub(crate) record: Option<String>,
 }
 
@@ -2007,13 +2010,14 @@ impl<'a> IntentSlot<'a> {
     fn set(
         session: &'a NetworkSession,
         wallet: WalletId,
-        to: PlatformAddress,
+        (to, top_up): (PlatformAddress, Option<TopUpIntent>),
         (credits, total): (u64, u64),
     ) -> Self {
         let intent = UnshieldIntent {
             to,
             credits,
             total,
+            top_up,
             record: None,
         };
         (session.platform.unshield_intents.lock())
@@ -2067,12 +2071,14 @@ fn unshield_record(
         return Err(refused("the unshield is not the one the engine accepted"));
     }
     let to = intent.to.to_bech32m_string(session.vault.network());
-    Ok(super::platform_moves::FromShieldedRecord::staged(
+    let mut record = super::platform_moves::FromShieldedRecord::staged(
         super::platform_moves::FromShieldedSource::Unshield,
         (payload.activity_id, payload.st_hash),
         to,
         intent.credits,
-    ))
+    );
+    record.top_up = intent.top_up;
+    Ok(record)
 }
 
 /// The spendable balance as the library holds it now; 0 when it cannot be
@@ -2163,7 +2169,7 @@ async fn spend(
         To::Shielded(_, text) => Quoting::Send(text),
         To::Token(_, payment) => Quoting::Token(payment),
         To::Core(_) => Quoting::Withdraw,
-        To::Platform(_) => Quoting::Unshield,
+        To::Platform(..) => Quoting::Unshield,
     };
     let armed = arm(
         session,
@@ -2283,7 +2289,7 @@ pub(super) async fn send_armed(
         To::Shielded(..) => "transfer",
         To::Token(..) => "token_transfer",
         To::Core(_) => "withdraw",
-        To::Platform(_) => "unshield",
+        To::Platform(..) => "unshield",
     };
     let Armed {
         account,
@@ -2307,10 +2313,10 @@ pub(super) async fn send_armed(
         .collect();
     let held_before = lib.held_spends().await?;
     let intent = match to {
-        To::Platform(address) => Some(IntentSlot::set(
+        To::Platform(address, top_up) => Some(IntentSlot::set(
             session,
             wallet,
-            *address,
+            (*address, top_up.clone()),
             (quote.credits, quote.total_credits),
         )),
         _ => None,
@@ -2324,7 +2330,9 @@ pub(super) async fn send_armed(
             }
             To::Token(address, payment) => lib.transfer_token(&permit, address, payment).await,
             To::Core(address) => lib.withdraw(&permit, account, address, quote.credits).await,
-            To::Platform(address) => lib.unshield(&permit, account, address, quote.credits).await,
+            To::Platform(address, _) => {
+                lib.unshield(&permit, account, address, quote.credits).await
+            }
         }
     })
     .await;
@@ -2665,9 +2673,8 @@ pub(crate) async fn unshield_fee(
     Ok((outcome(credits, to.trim().to_owned(), spent), fee))
 }
 
-/// Shielded → Platform (C-routes D-C1, C1b): `unshield`'s gates, then the
-/// own-address rule (C1-1) before the quote and the grant, then the spend
-/// to that address.
+/// **Test only**: [`unshield_to_platform_fee`] of no top-up, its outcome.
+#[cfg(test)]
 pub(crate) async fn unshield_to_platform(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -2677,19 +2684,22 @@ pub(crate) async fn unshield_to_platform(
     grant: &str,
     confirmed: bool,
 ) -> Result<UnshieldToPlatformOutcome, ShieldedError> {
+    let to = (to, None);
     let (outcome, _) =
         unshield_to_platform_fee(session, wallet, lib, credits, to, grant, confirmed).await?;
     Ok(outcome)
 }
 
-/// [`unshield_to_platform`], with Platform's fee for the transition as it
-/// was armed.
+/// Shielded → Platform (C-routes D-C1, C1b): `unshield`'s gates, then the
+/// own-address rule (C1-1) before the quote and the grant, then the spend
+/// to that address, for the identity top-up `top_up` (its record keeps
+/// it). With Platform's fee for the transition as it was armed.
 pub(crate) async fn unshield_to_platform_fee(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
     credits: u64,
-    to: Option<&str>,
+    (to, top_up): (Option<&str>, Option<TopUpIntent>),
     grant: &str,
     confirmed: bool,
 ) -> Result<(UnshieldToPlatformOutcome, u64), ShieldedError> {
@@ -2699,7 +2709,7 @@ pub(crate) async fn unshield_to_platform_fee(
     confirm_unrecorded(session, wallet, confirmed).await?;
     let address = own_platform_address(lib, to).await?;
     unshield_to_platform_plan(lib, credits, None).await?;
-    let to = To::Platform(address);
+    let to = To::Platform(address, top_up);
     let spent = spend(session, wallet, lib, credits, grant, &to, [0; MEMO_BYTES]).await?;
     let outcome = UnshieldToPlatformOutcome {
         credits,

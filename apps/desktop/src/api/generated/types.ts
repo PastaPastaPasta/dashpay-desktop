@@ -3557,7 +3557,12 @@ winnerKnown?: boolean,
  * to one of the wallet's own Platform addresses, it pays no one;
  * absent on every other row.
  */
-cancels?: string, };
+cancels?: string,
+/**
+ * The identity top-up a `fromShielded` row moved its credits for;
+ * absent on every other row.
+ */
+topUp?: TopUpIntent, };
 
 /**
  * `incoming` and `outgoing`: a balance change a sync pass saw;
@@ -5888,6 +5893,12 @@ debitCredits: string,
  * Each address with its claim, the fee's address first.
  */
 inputs: Array<PlatformAddressRow>, grant: GrantRequest, };
+
+/**
+ * The top-up a move from Shielded to Platform is the first step of: the
+ * identity (base58) and what it is to gain.
+ */
+export type TopUpIntent = { identity: string, credits: string, };
 
 export type TopUpOutcome = {
 /**

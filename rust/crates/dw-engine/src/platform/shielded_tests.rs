@@ -5323,7 +5323,7 @@ fn the_spends_off_refusals_wait_for_no_pass() {
                 }
             )),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
-            refused!(dp.unshield_to_platform(1, None, String::new(), true, None)),
+            refused!(dp.unshield_to_platform(1, None, String::new(), true, None, None)),
             refused!(dp.shield_from_core(one, String::new(), None)),
             refused!(dp.shield_mixed_coins(String::new())),
         ];
@@ -6394,7 +6394,7 @@ fn shielded_spends_respect_the_runtime_disable_override() {
             "{network:?}"
         );
         let to_platform =
-            engine.block_on(dp.unshield_to_platform(CREDITS, None, "g".into(), false, None));
+            engine.block_on(dp.unshield_to_platform(CREDITS, None, "g".into(), false, None, None));
         assert_eq!(
             to_platform.unwrap_err().code(),
             "platform.unavailable",

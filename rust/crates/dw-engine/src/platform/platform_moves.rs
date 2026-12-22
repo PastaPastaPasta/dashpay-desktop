@@ -138,7 +138,7 @@ use super::platform_addresses::{
     MoveToCoreOutcome, MoveToCoreQuote, PlatformActivity, PlatformActivityKind,
     PlatformActivityState, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote,
     PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome,
-    PlatformShieldQuote, RecipientProblem,
+    PlatformShieldQuote, RecipientProblem, TopUpIntent,
 };
 use super::registration_flow::parse_identity;
 use super::requests::{leased, write_permit};
@@ -512,6 +512,7 @@ impl FundRecord {
             contact: None,
             unattributed: false,
             cancels: None,
+            top_up: None,
         }
     }
 
@@ -678,6 +679,10 @@ pub(crate) struct FromShieldedRecord {
     #[serde(default)]
     pub(crate) done_height: u64,
     pub(crate) at: u64,
+    /// The identity top-up the move is for (#2701), so a restart between
+    /// its two steps finds the move already made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) top_up: Option<TopUpIntent>,
 }
 
 /// A part of an address's rise a record read as its own, and when
@@ -739,6 +744,7 @@ impl FromShieldedRecord {
             unclaimed: 0,
             done_height: 0,
             at: unix_now(),
+            top_up: None,
         }
     }
 
@@ -788,6 +794,7 @@ impl FromShieldedRecord {
             contact: None,
             unattributed: false,
             cancels: None,
+            top_up: self.top_up.clone(),
         }
     }
 
@@ -880,6 +887,7 @@ fn released(address: &str, credits: u64, tag: &str) -> Result<Vec<Write>, Platfo
         contact: None,
         unattributed: false,
         cancels: None,
+        top_up: None,
     };
     let key = format!("{ROW_PREFIX}{at:020}/released/{tag}");
     Ok(vec![(key, Some(json(&row)?))])
@@ -1454,6 +1462,7 @@ impl MoveRecord {
             contact: None,
             unattributed: self.winner_unknown(),
             cancels: self.cancel_of.clone(),
+            top_up: None,
         }
     }
 
@@ -2098,6 +2107,7 @@ pub(crate) fn changes(
             contact: None,
             unattributed: false,
             cancels: None,
+            top_up: None,
         };
         if is > was {
             let rose = is - was;
