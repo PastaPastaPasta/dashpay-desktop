@@ -1,0 +1,31 @@
+[package]
+name = "dw-legacy"
+description = "Reads what the official iOS and Android wallets left on a phone (docs/design/LEGACY-IMPORT.md); writes nothing of theirs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Private copies of the old databases, owner-only; old files opened without following a link.
+dw-fs = { workspace = true }
+# The same rusqlite as dw-appdb and dw-compat, so one bundled libsqlite3 is linked.
+rusqlite = { version = "0.41", features = ["bundled", "limits"] }
+# dashj's wallet encryption (scrypt, AES-256-CBC) and the Android PIN copy (PBKDF2, AES-256-GCM).
+scrypt = { version = "0.11", default-features = false }
+pbkdf2 = { version = "0.12", features = ["hmac"] }
+sha2 = "0.10"
+aes = { version = "0.8", features = ["zeroize"] }
+cbc = { version = "0.1", features = ["zeroize"] }
+aes-gcm = { version = "0.10", features = ["zeroize"] }
+subtle = "=2.6.1"
+base64 = "0.22"
+hex = { workspace = true }
+serde_json = "1"
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+proptest = "1.11.0"
+tempfile = { workspace = true }

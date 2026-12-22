@@ -1,0 +1,6 @@
+
+º
+
+pending_payments¥
+*¢
+[{"txId": "abababababababababababababababababababababababababababababababab", "tx": "0300000001", "paymentUrl": "https://pay.example/i/1", "paymentRequestId": null, "serviceName": "Example Shop", "createdAt": 1796000000000, "giftCard": true, "iconUrl": null, "abandoned": false, "watchExpired": false, "walletId": null, "feeDuffs": 226, "revision": 3, "orderId": null, "merchantName": null}, {"tx": "0300000001", "paymentUrl": "https://pay.example/i/1", "serviceName": "Example Shop", "createdAt": 1796000000000, "txId": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}, {"txId": "abababababababababababababababababababababababababababababababab", "tx": "0300000001", "paymentUrl": "https://pay.example/i/1", "paymentRequestId": null, "serviceName": "Example Shop", "createdAt": 1796000000000, "giftCard": true, "iconUrl": null, "abandoned": true, "watchExpired": false, "walletId": null, "feeDuffs": 226, "revision": 3, "orderId": null, "merchantName": null}, {"txId": "short", "tx": "0300000001", "paymentUrl": "https://pay.example/i/1", "paymentRequestId": null, "serviceName": "Example Shop", "createdAt": 1796000000000, "giftCard": true, "iconUrl": null, "abandoned": false, "watchExpired": false, "walletId": null, "feeDuffs": 226, "revision": 3, "orderId": null, "merchantName": null}, 7]
