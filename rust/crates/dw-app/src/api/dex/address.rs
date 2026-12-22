@@ -24,6 +24,7 @@ pub(crate) fn is_evm_chain(chain: &str) -> bool {
     matches!(
         chain,
         "ETH" | "ARB" | "AVAX" | "BASE" | "BSC" | "BERA" | "MONAD" | "POL" | "OP" | "GNO" | "XLAYER"
+            | "SCROLL" | "PLASMA" | "HOOD" | "ADI"
     )
 }
 
@@ -359,7 +360,7 @@ pub(crate) fn example_address(chain: &str) -> Option<&'static str> {
     match chain.to_ascii_uppercase().as_str() {
         "BTC" => Some("bc1qxhgnnp745zryn2ud8hm6k3mygkkpkm35020js0"),
         "ETH" | "ARB" | "AVAX" | "BASE" | "BSC" | "BERA" | "GNO" | "MONAD" | "OP" | "POL"
-        | "XLAYER" => Some("0x51a1449b3B6D635EddeC781cD47a99221712De97"),
+        | "XLAYER" | "SCROLL" | "PLASMA" | "HOOD" | "ADI" => Some("0x51a1449b3B6D635EddeC781cD47a99221712De97"),
         "BCH" => Some("qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"),
         "DOGE" => Some("DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L"),
         "LTC" => Some("ltc1qd5wm03t5kcdupjuyq5jffpuacnaqahvfsdu8smf8z0u0pqdqpatqsdrn8h"),
@@ -472,7 +473,8 @@ mod tests {
             "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb",
         ];
         for chain in [
-            "ETH", "ARB", "AVAX", "BASE", "BSC", "BERA", "MONAD", "POL", "OP", "GNO", "XLAYER",
+            "ETH", "ARB", "AVAX", "BASE", "BSC", "BERA", "MONAD", "POL", "OP", "GNO", "XLAYER", "SCROLL",
+            "PLASMA", "HOOD", "ADI",
         ] {
             let typo = Err(format!(
                 "That {} address has a typo. Check it and try again.",
@@ -532,7 +534,7 @@ mod tests {
     #[test]
     fn example_addresses_validate() {
         for chain in [
-            "BTC", "ETH", "GNO", "BCH", "DOGE", "LTC", "SOL", "NEAR", "ADA", "XRP", "TRON", "TON", "SUI", "STRK", "ZEC", "STELLAR", "THOR", "MAYA",
+            "BTC", "ETH", "GNO", "SCROLL", "PLASMA", "HOOD", "ADI", "BCH", "DOGE", "LTC", "SOL", "NEAR", "ADA", "XRP", "TRON", "TON", "SUI", "STRK", "ZEC", "STELLAR", "THOR", "MAYA",
         ] {
             let addr = example_address(chain).expect("example");
             assert_eq!(validate_external_address(chain, addr), Ok(()), "{chain} {addr}");

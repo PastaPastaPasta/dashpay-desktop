@@ -10,6 +10,7 @@ import { paymentOf } from "../app/lockScan";
 import { navigate, openPayForm, openPaymentRequest, ui, type Route } from "../app/ui";
 import { CameraScanSheet } from "../components/CameraScanSheet";
 import { cameraSupported } from "../components/cameraScan";
+import { ScanScreen } from "../components/ScanScreen";
 import { DashButton } from "../components/basics";
 import { VectorIcon } from "../components/icons/vector";
 import { useT } from "../i18n";
@@ -35,25 +36,27 @@ export function ScanToPay({ network, state, setState, before, tile }: { network:
   // A phone's action, as Quick Receive's companion; a computer's lock screen stays as it was.
   if (!device.info.mobile || (!native && !cameraSupported())) return null;
 
-  const read = async (texts: string[] | null) => {
-    if (texts === null) return;
+  const applyPayment = async (texts: string[]): Promise<string | null> => {
     setState("reading");
     const found = await paymentOf(b, network.dirName, texts);
     if (found.kind === "none") {
       setState("notPayment");
-      device.haptic("error");
-      return;
+      return t("lock.scanPay.notPayment");
     }
     before.current ??= ui.get().route;
     if (found.kind === "pay") openPayForm({ payPrefill: found.prefill });
     else openPaymentRequest(found.request);
     setState("ready");
-    device.haptic("success");
+    return null;
+  };
+  const read = async (texts: string[] | null) => {
+    if (texts === null) return;
+    const why = await applyPayment(texts);
+    device.haptic(why === null ? "success" : "error");
   };
   const scan = () => {
     setState("idle");
-    if (native) void device.scan().then(read);
-    else setCamera(true);
+    setCamera(true);
   };
   const discard = () => {
     navigate(before.current ?? "home", { payPrefill: null, payRequest: null });
@@ -81,7 +84,12 @@ export function ScanToPay({ network, state, setState, before, tile }: { network:
           {label}
         </DashButton>
       )}
-      {camera && <CameraScanSheet testId="lock-scan-camera-sheet" onClose={() => setCamera(false)} onCodes={(texts) => void read(texts)} />}
+      {camera &&
+        (native ? (
+          <ScanScreen testId="lock-scan-screen" actions={false} onClose={() => setCamera(false)} onCodes={applyPayment} />
+        ) : (
+          <CameraScanSheet testId="lock-scan-camera-sheet" onClose={() => setCamera(false)} onCodes={(texts) => void read(texts)} />
+        ))}
     </>
   );
 }

@@ -40,6 +40,7 @@ use platform_wallet::DpnsNameInfo;
 
 use super::super::app_sign_describe::{self, SignWarning, TransitionDescription};
 use super::super::app_sign_net::{SignBroadcastError, SignNet};
+use super::super::app_sign_tokens;
 use super::super::errors::{PlatformError, SignError};
 use super::super::journal_tests::{engine, id, session};
 use super::super::requests::tests::{identity, keys, vault_keys};
@@ -1266,7 +1267,7 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
         make_test_token_contract(contract_id, "Dash Dollar", 0),
     )]);
     let good_desc = describe_transition(&buy, &me, key, &good_contracts, DashNetwork::Regtest);
-    assert!(good_desc.summary.contains("1 Dash Dollar (1 base units)"));
+    assert!(good_desc.summary.contains("1 “Dash Dollar” (1 base units)"));
 
     // 2. Crafted document_type_name in Batch document transition and in format_bounds.
     let crafted_doc = "order\u{202E}0.01\n\u{2066}\u{061C}";
@@ -1828,6 +1829,95 @@ mod named_actions {
         assert!(sheet.description_complete);
     }
 
+    /// An app's request to give a username away, put it up for sale or send
+    /// tokens asks for a credential every time, though the signing window is
+    /// open and would pay the fee: the window issues no grant for it, and
+    /// takes none of its own in its place.
+    #[test]
+    fn a_request_for_a_username_or_tokens_always_asks() {
+        use dpp::state_transition::batch_transition::batched_transition::token_transfer_transition::{
+            TokenTransferTransition, v0::TokenTransferTransitionV0,
+        };
+        use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
+        const PASS: &[u8] = b"app sign passphrase";
+
+        let f = SignFixture::new();
+        f.engine
+            .block_on(f.s.vault_op(|v| {
+                let change = v.authorize(GrantPurpose::ChangeCredential, None, Credential::None)?;
+                v.encrypt(PASS, &change.id)?;
+                v.unlock(PASS, dw_vault::UnlockScope::Full)?;
+                v.set_signing_window_allowed(&v.vault_id().unwrap(), true);
+                Ok::<_, dw_vault::VaultError>(())
+            }))
+            .unwrap();
+        let dpns = load_system_data_contract(SystemDataContract::DPNS, PlatformVersion::latest());
+        let tokens = make_test_token_contract(id(51), "Gem", 0);
+        for contract in [dpns.unwrap(), tokens] {
+            (f.net.contracts.lock().unwrap()).insert(contract.id(), contract);
+        }
+        (f.net.documents.lock().unwrap()).insert(id(DOC), document(ME, name("Alice", ME)));
+
+        let given_away = batch(DocumentTransition::Transfer(
+            DocumentTransferTransition::V0(DocumentTransferTransitionV0 {
+                base: base(dpns_contract::ID, "domain"),
+                revision: 2,
+                recipient_owner_id: id(RECIPIENT),
+            }),
+        ));
+        let sent = batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::Transfer(
+                TokenTransferTransition::V0(TokenTransferTransitionV0 {
+                    base: token_base(id(51)),
+                    amount: 1,
+                    recipient_id: id(RECIPIENT),
+                    public_note: None,
+                    shared_encrypted_note: None,
+                    private_encrypted_note: None,
+                }),
+            ))],
+        );
+        let for_sale = price(500_000_000, dpns_contract::ID, "domain");
+        for (n, st) in [given_away, for_sale, sent].iter().enumerate() {
+            let link = f.sign_uri(st, NOW_SECS + 600, NetworkSel::Devnet);
+            let sheet = f.sheet(&link).unwrap();
+            let authorize =
+                |purpose, credential| (f.s.vault).authorize(purpose, Some(&f.wallet.0), credential);
+            let purpose = GrantPurpose::AppSign {
+                identity: sheet.identity_id,
+                transition_hash: sheet.transition_hash_bytes,
+                key_id: sheet.signing_key.key_id,
+            };
+            assert!(f.s.vault.signing_window_open());
+            assert_eq!(
+                authorize(purpose, Credential::None).unwrap_err(),
+                dw_vault::VaultError::CredentialRequired,
+                "{}",
+                sheet.summary
+            );
+            let pays_fees = GrantPurpose::PlatformOp {
+                max_duffs: 0,
+                max_credits: 1_000_000_000,
+            };
+            let window = authorize(pays_fees, Credential::None).unwrap().id;
+            assert_eq!(
+                f.approve(&link, window.clone()).unwrap_err(),
+                SignError::Platform(PlatformError::GrantInvalid)
+            );
+            assert!(
+                (f.s.vault)
+                    .check_grant(&window, GrantKind::PlatformOp, Some(&f.wallet.0))
+                    .is_ok(),
+                "a refusal keeps the grant"
+            );
+            assert_eq!(f.net.broadcasts().len(), n, "nothing was sent");
+            let typed = authorize(purpose, Credential::Passphrase(PASS)).unwrap();
+            f.approve(&link, typed.id).unwrap();
+            assert_eq!(f.net.broadcasts().len(), n + 1);
+        }
+    }
+
     #[test]
     fn a_price_on_any_document_warns() {
         let sheet = sheet_of(None, &price(5, dashpay_contract::ID, "profile"));
@@ -1946,14 +2036,15 @@ mod named_actions {
         use dpp::state_transition::identity_key_limits_update_transition::IdentityKeyLimitsUpdateTransition;
         use dpp::state_transition::identity_key_limits_update_transition::v0::IdentityKeyLimitsUpdateTransitionV0;
         let f = SignFixture::new();
-        let limits = |bounds: ContractBounds| {
+        let limits = |level: SecurityLevel, bounds: Option<ContractBounds>| {
             let mut identities = f.net.identities.lock().unwrap();
             let me = identities.get_mut(&id(ME)).unwrap();
             let IdentityPublicKey::V0(mut key) = me.public_keys()[&2].clone() else {
                 unreachable!("the vault derives V0 keys")
             };
             key.id = 9;
-            key.contract_bounds = Some(bounds);
+            key.security_level = level;
+            key.contract_bounds = bounds;
             me.add_public_key(IdentityPublicKey::V0(key));
             drop(identities);
             let st = StateTransition::IdentityKeyLimitsUpdate(
@@ -1968,15 +2059,39 @@ mod named_actions {
             f.sheet(&f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet))
                 .unwrap()
         };
-        let sheet = limits(ContractBounds::SingleContractDocumentType {
+        use SecurityLevel::{CRITICAL, HIGH, MEDIUM};
+        let profile = ContractBounds::SingleContractDocumentType {
             id: dashpay_contract::ID,
             document_type_name: "profile".into(),
-        });
+        };
+        let sheet = limits(HIGH, Some(profile));
         assert_eq!(sheet.items[0].heading, "Key #9 now");
-        let warning = sheet.items[0].warning.as_deref().unwrap();
-        assert!(warning.contains("the addresses people pay you at"));
-        let sheet = limits(ContractBounds::SingleContract { id: id(40) });
-        assert_eq!(sheet.items[0].warning, None);
+        let warning = |sheet: SignSheet| sheet.items[0].warning.clone();
+        assert!(
+            warning(sheet)
+                .unwrap()
+                .contains("the addresses people pay you at")
+        );
+        let app = ContractBounds::SingleContract { id: id(40) };
+        assert_eq!(warning(limits(CRITICAL, Some(app))), None);
+        // No group holds the DashPay or DPNS contract.
+        let group = ContractBounds::ContractGroup { id: id(41) };
+        assert_eq!(warning(limits(CRITICAL, Some(group))), None);
+
+        // Without bounds a key reaches all of them.
+        for (level, tokens) in [(HIGH, false), (CRITICAL, true)] {
+            let warning = warning(limits(level, None)).unwrap();
+            assert!(warning.starts_with("This key can spend your DashPay balance"));
+            for words in [
+                "your DashPay profile",
+                "the addresses people pay you at",
+                "your usernames",
+            ] {
+                assert!(warning.contains(words), "{warning}");
+            }
+            assert_eq!(warning.contains("send your tokens"), tokens, "{warning}");
+        }
+        assert_eq!(warning(limits(MEDIUM, None)), None);
     }
 
     #[test]
@@ -2084,7 +2199,7 @@ mod named_actions {
 
     #[test]
     fn a_key_for_the_profile_or_usernames_says_what_it_can_change() {
-        let item = |contract, purpose| {
+        let item = |contract: Option<Identifier>, purpose| {
             let mut st = identity_update_st(id(ME));
             let StateTransition::IdentityUpdate(IdentityUpdateTransition::V0(update)) = &mut st
             else {
@@ -2094,16 +2209,406 @@ mod named_actions {
                 unreachable!()
             };
             key.purpose = purpose;
-            key.contract_bounds = Some(ContractBounds::SingleContract { id: contract });
+            key.contract_bounds = contract.map(|id| ContractBounds::SingleContract { id });
             sheet_of(None, &st).items[0].warning.clone()
         };
         let auth = Purpose::AUTHENTICATION;
-        let profile = item(dashpay_contract::ID, auth).unwrap();
+        let profile = item(Some(dashpay_contract::ID), auth).unwrap();
         assert!(profile.contains("the addresses people pay you at"));
-        assert!(item(dpns_contract::ID, auth).unwrap().contains("usernames"));
-        let contacts = item(dashpay_contract::ID, Purpose::DECRYPTION).unwrap();
+        assert!(
+            item(Some(dpns_contract::ID), auth)
+                .unwrap()
+                .contains("usernames")
+        );
+        let contacts = item(Some(dashpay_contract::ID), Purpose::DECRYPTION).unwrap();
         assert!(contacts.contains("your DashPay contacts"));
-        assert_eq!(item(id(40), auth), None);
+        assert_eq!(item(Some(id(40)), auth), None);
+        let all = item(None, auth).unwrap();
+        assert!(all.starts_with("Adds a key that can spend your DashPay balance"));
+        assert!(all.contains("your usernames"));
+    }
+}
+
+/// What each token action says it does.
+mod named_token_actions {
+    use dpp::data_contract::associated_token::token_configuration_item::TokenConfigurationChangeItem;
+    use dpp::data_contract::associated_token::token_distribution_key::TokenDistributionType;
+    use dpp::state_transition::batch_transition::batched_transition::BatchedTransition;
+    use dpp::state_transition::batch_transition::batched_transition::token_claim_to_pool_transition::{TokenClaimToPoolTransition, v0::TokenClaimToPoolTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_claim_transition::{TokenClaimTransition, v0::TokenClaimTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_config_update_transition::{TokenConfigUpdateTransition, v0::TokenConfigUpdateTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_destroy_frozen_funds_transition::{TokenDestroyFrozenFundsTransition, v0::TokenDestroyFrozenFundsTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_emergency_action_transition::{TokenEmergencyActionTransition, v0::TokenEmergencyActionTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_freeze_transition::{TokenFreezeTransition, v0::TokenFreezeTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_set_price_for_direct_purchase_transition::{TokenSetPriceForDirectPurchaseTransition, v0::TokenSetPriceForDirectPurchaseTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_shield_transition::{TokenShieldTransition, v0::TokenShieldTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_unshield_transition::{TokenUnshieldTransition, v0::TokenUnshieldTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_shielded_transfer_transition::{TokenShieldedTransferTransition, v0::TokenShieldedTransferTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_mint_to_pool_transition::{TokenMintToPoolTransition, v0::TokenMintToPoolTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_burn_from_pool_transition::{TokenBurnFromPoolTransition, v0::TokenBurnFromPoolTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_direct_purchase_to_pool_transition::{TokenDirectPurchaseToPoolTransition, v0::TokenDirectPurchaseToPoolTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_transfer_transition::{TokenTransferTransition, v0::TokenTransferTransitionV0};
+    use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
+    use dpp::state_transition::batch_transition::batched_transition::token_unfreeze_transition::{TokenUnfreezeTransition, v0::TokenUnfreezeTransitionV0};
+    use dpp::tokens::emergency_action::TokenEmergencyAction;
+    use dpp::tokens::token_pricing_schedule::TokenPricingSchedule;
+
+    use super::*;
+
+    const TOKEN: u8 = 51;
+
+    /// The sheet for `action` on a token "Like" with `decimals`.
+    fn sheet(decimals: u8, action: TokenTransition) -> SignSheet {
+        let f = SignFixture::new();
+        let contract = make_test_token_contract(id(TOKEN), "Like", decimals);
+        (f.net.contracts.lock().unwrap()).insert(id(TOKEN), contract);
+        let st = batch_st(id(ME), vec![BatchedTransition::Token(action)]);
+        f.sheet(&f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet))
+            .unwrap()
+    }
+
+    fn sale(decimals: u8, price: Option<TokenPricingSchedule>) -> SignSheet {
+        sheet(
+            decimals,
+            TokenTransition::SetPriceForDirectPurchase(
+                TokenSetPriceForDirectPurchaseTransition::V0(
+                    TokenSetPriceForDirectPurchaseTransitionV0 {
+                        base: token_base(id(TOKEN)),
+                        price,
+                        public_note: Some("half price".into()),
+                    },
+                ),
+            ),
+        )
+    }
+
+    fn value<'a>(sheet: &'a SignSheet, label: &str) -> Option<&'a str> {
+        (sheet.items[0].fields.iter())
+            .find(|f| f.label == label)
+            .map(|f| f.value.as_str())
+    }
+
+    #[test]
+    fn a_token_put_up_for_sale_is_named_with_its_price() {
+        let single = |unit| Some(TokenPricingSchedule::SinglePrice(unit));
+        let whole = sale(0, single(1_000_000_000));
+        assert_eq!(
+            whole.summary,
+            "#1: List “Like” tokens for sale for 0.01 DASH (1000000000 credits) each"
+        );
+        assert_eq!(whole.summary_amount.as_deref(), Some("0.01 DASH"));
+        assert_eq!(whole.warnings, vec![SignWarning::MovesFunds]);
+        assert!(whole.description_complete);
+        let warning = whole.items[0].warning.as_deref().unwrap();
+        assert!(warning.starts_with("Anyone can buy them at this price."));
+        assert_eq!(value(&whole, "Public note"), Some("half price"));
+        assert_eq!(value(&whole, "Price per base unit"), None);
+
+        // Platform keeps the price of the smallest unit.
+        let parts = sale(3, single(1_000_000));
+        assert_eq!(parts.summary, whole.summary);
+        assert_eq!(
+            value(&parts, "Price per base unit"),
+            Some("0.00001 DASH (1000000 credits)")
+        );
+        // A whole token's price past what credits can count.
+        let huge = sale(18, single(u64::MAX / 2));
+        assert!(huge.summary.ends_with("per base unit"), "{}", huge.summary);
+        assert_eq!(
+            sale(0, single(0)).summary_amount.as_deref(),
+            Some("0 DASH"),
+            "given away"
+        );
+    }
+
+    #[test]
+    fn a_token_priced_by_amount_lists_its_prices() {
+        let prices = |n: u64| {
+            let prices = (1..=n).map(|i| (i * 10, 1_000_000_000)).collect();
+            sale(0, Some(TokenPricingSchedule::SetPrices(prices)))
+        };
+        let two = prices(2);
+        assert_eq!(
+            two.summary,
+            "#1: List “Like” tokens for sale, priced by how many are bought"
+        );
+        assert_eq!(two.warnings, vec![SignWarning::MovesFunds]);
+        assert_eq!(
+            value(&two, "From 20 “Like” (20 base units)"),
+            Some("0.01 DASH (1000000000 credits) each")
+        );
+        assert!(two.description_complete);
+        let parts = TokenPricingSchedule::SetPrices([(2_000, 1_000_000)].into());
+        assert_eq!(
+            value(&sale(3, Some(parts)), "From 2 “Like” (2000 base units)"),
+            Some("0.01 DASH (1000000000 credits) each")
+        );
+        let many = prices(25);
+        assert_eq!(value(&many, "More prices"), Some("5"));
+        assert!(!many.description_complete);
+
+        for off in [None, Some(TokenPricingSchedule::SetPrices([].into()))] {
+            let sheet = sale(0, off);
+            assert_eq!(sheet.summary, "#1: Take “Like” tokens off sale");
+            assert_eq!((sheet.warnings, &sheet.items[0].warning), (vec![], &None));
+        }
+    }
+
+    /// A token's admin can freeze and destroy what they hold themselves.
+    #[test]
+    fn freezing_the_signers_own_tokens_says_so() {
+        let base = token_base(id(TOKEN));
+        let freeze = sheet(
+            0,
+            TokenTransition::Freeze(TokenFreezeTransition::V0(TokenFreezeTransitionV0 {
+                base: base.clone(),
+                identity_to_freeze_id: id(ME),
+                public_note: None,
+            })),
+        );
+        assert_eq!(freeze.summary, "#1: Freeze your “Like” tokens");
+        let warning = freeze.items[0].warning.as_deref();
+        assert_eq!(
+            warning,
+            Some("You can't send them until they are unfrozen.")
+        );
+        let destroy = sheet(
+            0,
+            TokenTransition::DestroyFrozenFunds(TokenDestroyFrozenFundsTransition::V0(
+                TokenDestroyFrozenFundsTransitionV0 {
+                    base,
+                    frozen_identity_id: id(ME),
+                    public_note: None,
+                },
+            )),
+        );
+        assert_eq!(destroy.summary, "#1: Destroy your frozen “Like” tokens");
+        assert_eq!(destroy.warnings, vec![SignWarning::MovesFunds]);
+    }
+
+    /// A name its contract made up stays inside its quotes.
+    #[test]
+    fn a_crafted_token_name_cannot_pass_for_the_sentence() {
+        let name = "x” for 0.01 DASH “y";
+        assert_eq!(
+            app_sign_describe::format_token_amount(5, Some(name), Some(0)),
+            "5 “x for 0.01 DASH y” (5 base units)"
+        );
+        // Without a usable name the sentences still read.
+        let (does, _) = app_sign_tokens::describe(
+            &TokenTransition::Claim(TokenClaimTransition::V0(TokenClaimTransitionV0 {
+                base: token_base(id(TOKEN)),
+                distribution_type: TokenDistributionType::Perpetual,
+                public_note: None,
+            })),
+            id(ME),
+            None,
+            None,
+        );
+        assert_eq!(does.heading, "Claim your tokens of this contract");
+    }
+
+    #[test]
+    fn no_token_action_is_shown_by_its_raw_name() {
+        let base = || token_base(id(TOKEN));
+        let of = id(RECIPIENT);
+        let once = TokenDistributionType::OncePerIdentity;
+        let emergency = |emergency_action| {
+            TokenTransition::EmergencyAction(TokenEmergencyActionTransition::V0(
+                TokenEmergencyActionTransitionV0 {
+                    base: base(),
+                    emergency_action,
+                    public_note: None,
+                },
+            ))
+        };
+        let cases = [
+            (
+                TokenTransition::Claim(TokenClaimTransition::V0(TokenClaimTransitionV0 {
+                    base: base(),
+                    distribution_type: once,
+                    public_note: None,
+                })),
+                "Claim your “Like” tokens",
+                (false, false, true),
+            ),
+            (
+                TokenTransition::Freeze(TokenFreezeTransition::V0(TokenFreezeTransitionV0 {
+                    base: base(),
+                    identity_to_freeze_id: of,
+                    public_note: None,
+                })),
+                "Freeze “Like” tokens of another identity",
+                (false, true, true),
+            ),
+            (
+                TokenTransition::Unfreeze(TokenUnfreezeTransition::V0(TokenUnfreezeTransitionV0 {
+                    base: base(),
+                    frozen_identity_id: of,
+                    public_note: None,
+                })),
+                "Unfreeze “Like” tokens of another identity",
+                (false, false, true),
+            ),
+            (
+                TokenTransition::DestroyFrozenFunds(TokenDestroyFrozenFundsTransition::V0(
+                    TokenDestroyFrozenFundsTransitionV0 {
+                        base: base(),
+                        frozen_identity_id: of,
+                        public_note: None,
+                    },
+                )),
+                "Destroy the frozen “Like” tokens of another identity",
+                (false, true, true),
+            ),
+            (
+                emergency(TokenEmergencyAction::Pause),
+                "Pause “Like” tokens for everyone",
+                (false, true, true),
+            ),
+            (
+                emergency(TokenEmergencyAction::Resume),
+                "Resume “Like” tokens for everyone",
+                (false, false, true),
+            ),
+            (
+                TokenTransition::ConfigUpdate(TokenConfigUpdateTransition::V0(
+                    TokenConfigUpdateTransitionV0 {
+                        base: base(),
+                        update_token_configuration_item: TokenConfigurationChangeItem::MaxSupply(
+                            Some(7),
+                        ),
+                        public_note: None,
+                    },
+                )),
+                "Change the rules of “Like” tokens",
+                (false, true, false),
+            ),
+            (
+                TokenTransition::Shield(TokenShieldTransition::V0(TokenShieldTransitionV0 {
+                    base: base(),
+                    amount: 7,
+                    actions: vec![],
+                    anchor: [0; 32],
+                    proof: vec![],
+                    binding_signature: [0; 64],
+                })),
+                "Move 7 “Like” (7 base units) to a Shielded balance",
+                (true, true, false),
+            ),
+            (
+                TokenTransition::ClaimToPool(TokenClaimToPoolTransition::V0(
+                    TokenClaimToPoolTransitionV0 {
+                        base: base(),
+                        distribution_type: once,
+                        claim_up_to: None,
+                        actions: vec![],
+                        anchor: [0; 32],
+                        proof: vec![],
+                        binding_signature: [0; 64],
+                        public_note: None,
+                    },
+                )),
+                "Claim your “Like” tokens to a Shielded balance",
+                (true, true, false),
+            ),
+            (
+                TokenTransition::Unshield(TokenUnshieldTransition::V0(TokenUnshieldTransitionV0 {
+                    base: base(),
+                    amount: 7,
+                    recipient_id: of,
+                    actions: vec![],
+                    anchor: [0; 32],
+                    proof: vec![],
+                    binding_signature: [0; 64],
+                })),
+                "Move 7 “Like” (7 base units) out of a Shielded balance",
+                (true, false, false),
+            ),
+            (
+                TokenTransition::ShieldedTransfer(TokenShieldedTransferTransition::V0(
+                    TokenShieldedTransferTransitionV0 {
+                        base: base(),
+                        actions: vec![],
+                        anchor: [0; 32],
+                        proof: vec![],
+                        binding_signature: [0; 64],
+                    },
+                )),
+                "Send “Like” tokens from a Shielded balance",
+                (true, true, false),
+            ),
+            (
+                TokenTransition::MintToPool(TokenMintToPoolTransition::V0(
+                    TokenMintToPoolTransitionV0 {
+                        base: base(),
+                        amount: 7,
+                        public_note: None,
+                        actions: vec![],
+                        anchor: [0; 32],
+                        proof: vec![],
+                        binding_signature: [0; 64],
+                    },
+                )),
+                "Mint 7 “Like” (7 base units) to a Shielded balance",
+                (false, true, false),
+            ),
+            (
+                TokenTransition::BurnFromPool(TokenBurnFromPoolTransition::V0(
+                    TokenBurnFromPoolTransitionV0 {
+                        base: base(),
+                        amount: 7,
+                        public_note: None,
+                        actions: vec![],
+                        anchor: [0; 32],
+                        proof: vec![],
+                        binding_signature: [0; 64],
+                    },
+                )),
+                "Burn 7 “Like” (7 base units) from a Shielded balance",
+                (true, false, false),
+            ),
+            (
+                TokenTransition::DirectPurchaseToPool(TokenDirectPurchaseToPoolTransition::V0(
+                    TokenDirectPurchaseToPoolTransitionV0 {
+                        base: base(),
+                        token_count: 7,
+                        total_agreed_price: 1_000_000_000,
+                        actions: vec![],
+                        anchor: [0; 32],
+                        proof: vec![],
+                        binding_signature: [0; 64],
+                    },
+                )),
+                "Buy 7 “Like” (7 base units) for 0.01 DASH (1000000000 credits) to a Shielded balance",
+                (true, true, false),
+            ),
+            (
+                TokenTransition::Transfer(TokenTransferTransition::V0(TokenTransferTransitionV0 {
+                    base: base(),
+                    amount: 7,
+                    recipient_id: of,
+                    public_note: None,
+                    shared_encrypted_note: Some((1, 2, vec![3])),
+                    private_encrypted_note: None,
+                })),
+                "Transfer 7 “Like” (7 base units)",
+                (true, false, false),
+            ),
+        ];
+        for (action, words, (moves, warns, complete)) in cases {
+            let sheet = sheet(0, action);
+            assert_eq!(sheet.summary, format!("#1: {words}"));
+            assert_eq!(
+                (
+                    sheet.warnings.contains(&SignWarning::MovesFunds),
+                    sheet.items[0].warning.is_some(),
+                    sheet.description_complete
+                ),
+                (moves, warns, complete),
+                "{words}"
+            );
+        }
     }
 }
 

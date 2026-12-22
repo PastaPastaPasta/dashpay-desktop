@@ -360,6 +360,14 @@ describe("a link that asks for a token", () => {
 });
 
 describe("validateDexAddress", () => {
+  it("takes a whole 0x address on every Ethereum-type chain Swap can pay, and not a cut-off one", () => {
+    const evm = "0x51a1449b3B6D635EddeC781cD47a99221712De97";
+    for (const chain of ["ETH", "BERA", "MONAD", "XLAYER", "SCROLL", "PLASMA", "HOOD", "ADI"]) {
+      expect(validateDexAddress(chain, evm), chain).toBeNull();
+      expect(validateDexAddress(chain, evm.slice(0, -1)), chain).toBe("Enter a valid 0x EVM address (42 characters).");
+    }
+  });
+
   it("accepts valid addresses and rejects Dash addresses", () => {
     expect(validateDexAddress("BTC", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")).toBeNull();
     expect(validateDexAddress("ARB", "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045")).toBeNull();

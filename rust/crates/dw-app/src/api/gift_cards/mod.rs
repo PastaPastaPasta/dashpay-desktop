@@ -96,6 +96,9 @@ pub(crate) struct GiftCards {
     pub(super) cardsrelay_serial: tokio::sync::Mutex<()>,
     /// Invoice keys of CardsRelay drafts, so a prepare is checked against CardsRelay.
     cardsrelay_keys: Mutex<HashSet<[u8; 32]>>,
+    /// Tests: the wallet's own DASH prices by currency; regtest has none.
+    #[cfg(test)]
+    dash_prices_test: Mutex<HashMap<&'static str, f64>>,
 }
 
 type BitrefillCatalog = HashMap<(WalletScope, String), bitrefill_commands::CachedCatalog>;
@@ -146,6 +149,8 @@ impl Default for GiftCards {
             cardsrelay_logos: logo::Logos::new(logo::CARDSRELAY),
             cardsrelay_serial: tokio::sync::Mutex::new(()),
             cardsrelay_keys: Mutex::new(HashSet::new()),
+            #[cfg(test)]
+            dash_prices_test: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -1166,6 +1171,9 @@ pub struct CardsRelayRefund {
 pub struct CardsRelayOrderDetails {
     pub order: CardsRelayOrder,
     pub invoice_verifiable: bool,
+    /// CardsRelay now asks more than the card may cost, or DASH worth far
+    /// more: not payable.
+    pub price_changed: bool,
     /// The order may go from the wallet: its cards are issued and any refund
     /// sent, or it expired or was cancelled a week ago. An underpaid order,
     /// a refund due or an unknown reason keeps it.
@@ -1317,6 +1325,14 @@ impl<'a> Context<'a> {
         Ok(invoice.clone())
     }
 
+    /// The invoice to sign: still what PiggyCards asks, and not worth far
+    /// more than the card.
+    async fn invoice_to_sign(&self, state: &AppState, order: &GiftOrder, account: &Account) -> Result<GiftInvoice, AppError> {
+        let invoice = self.revalidate(order, account).await?;
+        check_worth(state, "PiggyCards", invoice.duffs, order.cents, "USD").await?;
+        Ok(invoice)
+    }
+
     /// The order as the renderer sees it: a quote this process did not
     /// start, or one past its window, shows as expired.
     fn shown(&self, order: &Order) -> GiftOrder {
@@ -1355,6 +1371,51 @@ impl<'a> Context<'a> {
             orders.push(view);
         }
         Ok(orders)
+    }
+
+    /// Orders one card and records it.
+    async fn create_order(
+        &self,
+        state: &AppState,
+        brand: &str,
+        product_id: u32,
+        cents: u32,
+    ) -> Result<GiftOrder, AppError> {
+        let (account, _) = self.active_session().await?;
+        let piggy = self.piggy;
+        let product = self.request_for_account(&account, |access| async move { piggy.products(brand, &access).await }).await?.into_iter()
+            .find(|p| p.id == product_id && p.allows(cents))
+            .ok_or_else(|| fail("This gift card value is unavailable."))?;
+        let book = self.store.read().await?;
+        check_active(state, &self.session)?;
+        let signup = &account.signup;
+        let created = self.request_for_account(&account, |access| async move { piggy.create_order(&access, product.id, cents, signup).await }).await?;
+        checked_id(&created.id)?;
+        if book.orders.iter().any(|o| o.view.id == created.id) {
+            return Err(fail("PiggyCards returned an order that already exists. Check My gift cards."));
+        }
+        let invoice = match created.pay_to.as_deref().and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok()) {
+            Some(invoice) => Some(invoice),
+            None => self.provider_order(&created.id, &account).await.ok()
+                .and_then(|data| GiftInvoice::parse(data.pay_to()?, Network::Mainnet).ok()),
+        };
+        if let Some(invoice) = &invoice {
+            if costs_far_over(state, invoice.duffs, cents, "USD").await {
+                return Err(fail("PiggyCards returned an order that differs from the one asked for."));
+            }
+            check_affordable(&self.session, self.store.wallet(), invoice).await?;
+        }
+        check_active(state, &self.session)?;
+        let created_at = now();
+        let view = GiftOrder {
+            id: created.id, name: product.name, cents,
+            expires_at: created_at + INVOICE_WINDOW_SECS, invoice, txid: None,
+            payment_unknown: false,
+        };
+        let order = Order { view: view.clone(), account: account.key(), created_at };
+        self.store.write(&[Change::Order(&order)]).await?;
+        state.gift_cards.start_quote(order.key());
+        Ok(view)
     }
 
     async fn delete_order(&self, state: &AppState, order_id: &str) -> Result<(), AppError> {
@@ -1401,6 +1462,9 @@ impl<'a> Context<'a> {
             && let Some(invoice) = (data.pay_to.as_deref())
                 .and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok())
         {
+            if costs_far_over(state, invoice.duffs, order.view.cents, "USD").await {
+                return Err(fail("PiggyCards changed this order's price."));
+            }
             check_affordable(&self.session, self.store.wallet(), &invoice).await?;
             order.view.invoice = Some(invoice);
             self.store.write(&[Change::Order(&order)]).await?;
@@ -1455,6 +1519,45 @@ where
         return Err(fail(
             "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.",
         ));
+    }
+    Ok(())
+}
+
+async fn dash_price(state: &AppState, currency: &str) -> Option<f64> {
+    #[cfg(test)]
+    if let Some(price) = state.gift_cards.dash_prices_test.lock().unwrap().get(currency) {
+        return Some(*price);
+    }
+    super::dex::wallet_dash_price(state, currency).await
+}
+
+#[cfg(test)]
+impl GiftCards {
+    /// Sets the wallet's own price of a DASH in `currency`; regtest has none.
+    fn price_dash(&self, currency: &'static str, price: f64) {
+        self.dash_prices_test.lock().unwrap().insert(currency, price);
+    }
+}
+
+/// The DASH a seller asks for is worth far more than the card (`minor`,
+/// hundredths of `currency`) at the wallet's own price, whatever the seller
+/// says it is in money. The checkout warns about less. Nothing to compare
+/// with, no price or a card of unknown value, is not held against it.
+async fn costs_far_over(state: &AppState, duffs: u64, minor: u32, currency: &str) -> bool {
+    let Some((usd, own)) = dash_price(state, "USD").await.zip(dash_price(state, currency).await) else {
+        return false;
+    };
+    let worth = f64::from(minor) / 100.0 / own * usd;
+    minor > 0 && super::dex::far_over(duffs as f64 / 100_000_000.0 * usd, worth)
+}
+
+/// Before paying a price already kept: one taken while the wallet had no DASH
+/// price of its own was not compared then.
+async fn check_worth(state: &AppState, seller: &str, duffs: u64, minor: u32, currency: &str) -> Result<(), AppError> {
+    if costs_far_over(state, duffs, minor, currency).await {
+        return Err(AppError::invalid_argument(format!(
+            "{seller} asks for far more DASH than this card is worth. Get a new price."
+        )));
     }
     Ok(())
 }
@@ -1655,7 +1758,7 @@ pub(super) async fn check_before_prepare(
             "A payment was already started for this gift card order.",
         ));
     }
-    let invoice = ctx.revalidate(&order.view, &account).await?;
+    let invoice = ctx.invoice_to_sign(state, &order.view, &account).await?;
     let deadline = state.gift_cards.open_quote(&key)?;
     check_active(state, &ctx.session)?;
     Ok(Some((invoice.address, invoice.duffs, deadline)))
@@ -1812,43 +1915,11 @@ commands! {
     /// or with the Shielded balance, is refused with
     /// `send.amount_exceeds_balance` (`needed`, fee included, and `available`)
     /// and is not recorded.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate", "DashPay::shielded_status", "DashPay::shielded_most")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate", "DashPay::shielded_status", "DashPay::shielded_most", "Engine::rates", "Rates::currencies")]
     fn gift_card_create_order(state, wallet_id: String, brand: String, product_id: u32, cents: u32) -> GiftOrder {
         checked_id(&brand)?;
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (account, _) = ctx.active_session().await?;
-        let piggy = ctx.piggy;
-        let brand = brand.as_str();
-        let product = ctx.request_for_account(&account, |access| async move { piggy.products(brand, &access).await }).await?.into_iter()
-            .find(|p| p.id == product_id && p.allows(cents))
-            .ok_or_else(|| fail("This gift card value is unavailable."))?;
-        let book = ctx.store.read().await?;
-        check_active(&state, &ctx.session)?;
-        let signup = &account.signup;
-        let created = ctx.request_for_account(&account, |access| async move { piggy.create_order(&access, product.id, cents, signup).await }).await?;
-        checked_id(&created.id)?;
-        if book.orders.iter().any(|o| o.view.id == created.id) {
-            return Err(fail("PiggyCards returned an order that already exists. Check My gift cards."));
-        }
-        let invoice = match created.pay_to.as_deref().and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok()) {
-            Some(invoice) => Some(invoice),
-            None => ctx.provider_order(&created.id, &account).await.ok()
-                .and_then(|data| GiftInvoice::parse(data.pay_to()?, Network::Mainnet).ok()),
-        };
-        if let Some(invoice) = &invoice {
-            check_affordable(&ctx.session, ctx.store.wallet(), invoice).await?;
-        }
-        check_active(&state, &ctx.session)?;
-        let created_at = now();
-        let view = GiftOrder {
-            id: created.id, name: product.name, cents,
-            expires_at: created_at + INVOICE_WINDOW_SECS, invoice, txid: None,
-            payment_unknown: false,
-        };
-        let order = Order { view: view.clone(), account: account.key(), created_at };
-        ctx.store.write(&[Change::Order(&order)]).await?;
-        state.gift_cards.start_quote(order.key());
-        Ok(view)
+        ctx.create_order(&state, &brand, product_id, cents).await
     }
 
     /// Removes a saved PiggyCards order from this wallet.
@@ -1862,7 +1933,7 @@ commands! {
     /// Reads fulfillment for a known order. Codes and PINs are fetched on demand.
     /// A quote that first arrives here and that the wallet can't pay is refused
     /// as `giftCardCreateOrder` refuses it, and is not kept.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate", "DashPay::shielded_status", "DashPay::shielded_most")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate", "DashPay::shielded_status", "DashPay::shielded_most", "Engine::rates", "Rates::currencies")]
     fn gift_card_details(state, wallet_id: String, order_id: String) -> GiftOrderDetails {
         let ctx = Context::open(&state, &wallet_id).await?;
         ctx.details(&state, &order_id).await
@@ -2008,7 +2079,7 @@ commands! {
     }
 
     /// Purchases a CTX gift card, creating an order.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "Engine::rates", "Rates::currencies")]
     fn ctx_gift_card_purchase(state, wallet_id: String, merchant_id: String, cents: u32) -> CtxOrder {
         ctx_commands::ctx_purchase(&state, &wallet_id, merchant_id, cents).await
     }
@@ -2020,7 +2091,7 @@ commands! {
     }
 
     /// Checks the status and fulfillment of a CTX order.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment", "Engine::rates", "Rates::currencies")]
     fn ctx_gift_card_details(state, wallet_id: String, order_id: String) -> CtxOrderDetails {
         ctx_commands::ctx_order_details(&state, &wallet_id, order_id).await
     }
@@ -2054,7 +2125,7 @@ commands! {
     /// window or once it has a payment. The request's total must be the
     /// order's DASH price. A ready request is drafted with `bip70Draft` and
     /// sent with `ctxGiftCardRequestBroadcast`.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "Engine::rates", "Rates::currencies")]
     fn ctx_gift_card_open_request(state, wallet_id: String, order_id: String) -> crate::api::bip70::Bip70Open {
         ctx_commands::ctx_open_request(&state, &wallet_id, order_id).await
     }
@@ -2125,7 +2196,7 @@ commands! {
     }
 
     /// Orders one CardsRelay gift card, refunds to this wallet.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::current_receive_address")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::current_receive_address", "Engine::rates", "Rates::currencies")]
     fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32) -> CardsRelayOrder {
         cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents).await
     }
@@ -2137,7 +2208,7 @@ commands! {
     }
 
     /// A CardsRelay order's status, cards and refunds.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment", "Engine::rates", "Rates::currencies")]
     fn cardsrelay_gift_card_details(state, wallet_id: String, order_id: String) -> CardsRelayOrderDetails {
         cardsrelay_commands::cardsrelay_order_details(&state, &wallet_id, order_id).await
     }
@@ -2217,7 +2288,7 @@ commands! {
     }
 
     /// Creates a Dash invoice for a Bitrefill gift card (guest email or signed-in account).
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "Engine::rates", "Rates::currencies")]
     fn bitrefill_gift_card_purchase(state, wallet_id: String, purchase: BitrefillPurchase) -> BitrefillOrder {
         bitrefill_commands::bitrefill_purchase(&state, &wallet_id, purchase).await
     }
