@@ -121,7 +121,7 @@ def chain(sealer, words, coin, created_ms):
 
 
 def loose(sealer, fill, created_ms):
-    secret, public = bytes([fill]) * 32, b"\x03" + bytes([fill]) * 32
+    secret, public = bytes([fill]) * 32, b"\x03" + bytes([fill + 100]) * 32
     if sealer is None:
         return num(1, 1) + data(2, secret) + data(3, public) + num(5, created_ms)
     return num(1, 2) + data(6, sealer.seal(secret)) + data(3, public) + num(5, created_ms)

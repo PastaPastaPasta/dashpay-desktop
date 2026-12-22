@@ -149,10 +149,8 @@ impl<'a> Plist<'a> {
                 Ok(text.iter().map(|&b| char::from(b)).collect())
             }
             UTF16 => {
-                let units: Vec<u16> = (rest.get(..len * 2).ok_or(BAD)?)
-                    .chunks_exact(2)
-                    .map(|b| u16::from_be_bytes([b[0], b[1]]))
-                    .collect();
+                let (units, _) = rest.get(..len * 2).ok_or(BAD)?.as_chunks::<2>();
+                let units: Vec<u16> = units.iter().map(|b| u16::from_be_bytes(*b)).collect();
                 String::from_utf16(&units).map_err(|_| BAD)
             }
             _ => Err(BAD),

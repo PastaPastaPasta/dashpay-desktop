@@ -310,15 +310,12 @@ impl WalletFile {
                 out.unreadable += 1;
                 continue;
             };
-            let seed = match &item.seed {
-                None => None,
-                // A seed that does not open is one the phrase was not shown to give.
-                Some(seed) => Some(
-                    seed.open(key)
-                        .filter(|s| s.expose().len() == SEED_LEN)
-                        .unwrap_or_else(|| Secret::new(Vec::new())),
-                ),
-            };
+            // A seed that does not open is one the phrase was not shown to give.
+            let seed = item.seed.as_ref().map(|seed| {
+                seed.open(key)
+                    .filter(|s| s.expose().len() == SEED_LEN)
+                    .unwrap_or_else(|| Secret::new(Vec::new()))
+            });
             let known = out.phrases.iter_mut().find(|p| p.words == words);
             match known {
                 Some(known) => known.merge(&words, seed.as_ref()),
