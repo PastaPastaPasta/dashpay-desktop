@@ -170,7 +170,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Engine::network_dir` | dw-engine/src/engine.rs | excluded (network): internal: a path the engine resolves; `nodeInfo.dataDir` shows the active network's |
 | `Engine::new` | dw-engine/src/engine.rs | excluded (network): internal: the app creates the engine at start-up |
 | `Engine::open_network` | dw-engine/src/engine.rs | `open_network` |
-| `Engine::rates` | dw-engine/src/rates/mod.rs | `rates_currencies`, `rates_status`, `refresh_rates`, `set_rates_settings` |
+| `Engine::rates` | dw-engine/src/rates/mod.rs | `dex_preview_quote`, `dex_quote`, `rates_currencies`, `rates_status`, `refresh_rates`, `set_rates_settings` |
 | `Engine::recover_in_fresh_folder` | dw-engine/src/engine.rs | `recover_in_fresh_folder` |
 | `Engine::request_restore` | dw-engine/src/engine.rs | `request_restore` |
 | `Engine::restore_available` | dw-engine/src/engine.rs | `restore_available` |
@@ -463,7 +463,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::write_gift_card_rows` | dw-engine/src/gift_card_rows.rs | `bitrefill_gift_card_account`, `bitrefill_gift_card_broadcast`, `bitrefill_gift_card_delete_order`, `bitrefill_gift_card_details`, `bitrefill_gift_card_draft`, `bitrefill_gift_card_merchant`, `bitrefill_gift_card_merchants`, `bitrefill_gift_card_open_claim`, `bitrefill_gift_card_orders`, `bitrefill_gift_card_purchase`, `bitrefill_gift_card_resume`, `bitrefill_gift_card_sign_in`, `bitrefill_gift_card_sign_out`, `cardsrelay_gift_card_account`, `cardsrelay_gift_card_broadcast`, `cardsrelay_gift_card_delete_order`, `cardsrelay_gift_card_details`, `cardsrelay_gift_card_open_claim`, `cardsrelay_gift_card_purchase`, `cardsrelay_gift_card_sign_in`, `cardsrelay_gift_card_sign_out`, `cardsrelay_gift_card_verify`, `ctx_gift_card_delete_order`, `ctx_gift_card_details`, `ctx_gift_card_post_due`, `ctx_gift_card_purchase`, `ctx_gift_card_request_broadcast`, `ctx_gift_card_sign_in`, `ctx_gift_card_sign_out`, `ctx_gift_card_verify`, `gift_card_create_order`, `gift_card_delete_order`, `gift_card_sign_in`, `gift_card_sign_out`, `gift_card_signup`, `gift_card_verify_email` |
 | `PreparedTx::raw` | dw-engine/src/send/mod.rs | excluded (send): internal: no command returns signed bytes; they leave the process only through the dispatch fence's hand-off (`draftBroadcast`, `bip70Broadcast`, E0-04 §2), and `bip70Broadcast` posts them to the merchant only after that hand-off succeeded, so a lock can still promise nothing was sent; dw-ffi does not expose it either |
 | `PreparedTx::summary` | dw-engine/src/send/mod.rs | `bip70_broadcast`, `bitrefill_gift_card_broadcast`, `cardsrelay_gift_card_broadcast`, `ctx_gift_card_broadcast`, `ctx_gift_card_request_broadcast`, `dex_sell_broadcast`, `draft_prepare`, `gift_card_broadcast`, `prepared_summary` |
-| `Rates::currencies` | dw-engine/src/rates/mod.rs | `rates_currencies` |
+| `Rates::currencies` | dw-engine/src/rates/mod.rs | `dex_preview_quote`, `dex_quote`, `rates_currencies` |
 | `Rates::refresh` | dw-engine/src/rates/mod.rs | `refresh_rates` |
 | `Rates::set_settings` | dw-engine/src/rates/mod.rs | `set_rates_settings` |
 | `Rates::status` | dw-engine/src/rates/mod.rs | `rates_status` |

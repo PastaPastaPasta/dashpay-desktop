@@ -1621,11 +1621,15 @@ export type DexDirection = "sell" | "buy";
 
 export type DexOrder = { id: string, direction: DexDirection, provider: DexProvider, assetId: string, symbol: string, chain: string, fromAmount: string, expectedToAmount: string, actualToAmount: string | null, toAddress: string, refundAddress: string | null, depositAddress: string, depositMemo: string | null, dashTxid: string | null, outboundTxHash: string | null, explorerUrl: string | null, refundReason: string | null, status: DexOrderStatus, createdAt: number, expiresAt: number | null, updatedAt: number, };
 
-export type DexOrderStatus = "awaitingDeposit" | "pending" | "swapping" | "completed" | "refunded" | "failed" | "expired";
+export type DexOrderStatus = "awaitingDeposit" | "incomplete" | "pending" | "swapping" | "completed" | "refunded" | "failed" | "expired";
 
 export type DexProvider = "near" | "maya";
 
-export type DexQuote = { direction: DexDirection, provider: DexProvider, assetId: string, fromAmount: string, expectedToAmount: string, minToAmount: string | null, estimatedSeconds: number | null, feeSummary: string | null, requiresMemo: boolean, depositAddress: string | null, depositMemo: string | null, expiresAt: number | null,
+export type DexQuote = { direction: DexDirection, provider: DexProvider, assetId: string, fromAmount: string, expectedToAmount: string, minToAmount: string | null, estimatedSeconds: number | null, feeSummary: string | null,
+/**
+ * The catalog's price of the non-DASH asset when it was quoted; 0 when it has none.
+ */
+assetPriceUsd: number, requiresMemo: boolean, depositAddress: string | null, depositMemo: string | null, expiresAt: number | null,
 /**
  * Populated when `dry == false` for Buy orders (already persisted in the wallet).
  */

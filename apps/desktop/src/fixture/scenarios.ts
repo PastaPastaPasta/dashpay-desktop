@@ -70,6 +70,10 @@ export interface World {
   /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
   incoming?: import("./incoming").IncomingWorld;
   dexSellProvider?: DexProvider;
+  /** The share of the value sent that a swap pays out (0.994 when unset). */
+  dexPayoutShare?: number;
+  /** Buy Dash: less than the quoted amount arrives, and is refunded. */
+  dexShortDeposit?: boolean;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
   /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */

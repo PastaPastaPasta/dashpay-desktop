@@ -22,14 +22,17 @@ import { showToast } from "../../components/toast";
 import { chainUsesMemo, validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput, receiveInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
-import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
+import { ACTIVE_STATUSES, buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
 import { quoteSellMax, sellMaxError } from "../../dex/max";
 import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellDepositPending, sellKey, subscribeSellDeposits, unsettledSell, SWAP_DRAFT_CLOSED, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
+import { percentLess, worthInDuffs } from "../../dex/value";
 import { ENTRY_TEXT } from "../../fiat/entryText";
-import { useFiat } from "../../fiat/rates";
+import { overpays, useMarketPrice, ValueNote } from "../../fiat/market";
+import { useFiat, useRates } from "../../fiat/rates";
+import { duffsToMinor, formatMinor } from "../../format/fiat";
 import { display, useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
 import { useT, type Translate } from "../../i18n";
@@ -49,7 +52,6 @@ type Mode =
   | { kind: "buy"; step: "amount" | "refund" | "deposit" }
   | SellMode;
 
-const ACTIVE_STATUSES = new Set<DexOrder["status"]>(["awaitingDeposit", "pending", "swapping"]);
 const ACTIVE_ORDER_POLL_MS = 5_000;
 const POLL_INTERVAL_MS = 30_000;
 
@@ -849,6 +851,20 @@ function NoMemoNotice({ chain, id }: { chain: string; id?: string }) {
   return <div id={id} className="dex-banner dex-banner-warn" role="note" data-testid="dex-no-memo">{t("dex.address.noMemo")}</div>;
 }
 
+/** What a Sell sends and what arrives, in the user's currency at the wallet's own DASH price. */
+function useSwapValue(quote: DexQuote | null) {
+  const { locale } = useBackend();
+  const usd = useMarketPrice("USD");
+  const chosen = useRates().data?.settings.currency ?? "USD";
+  const own = useMarketPrice(chosen);
+  const sent = quote && dashStringToDuffs(quote.fromAmount);
+  const received = quote && worthInDuffs(quote.expectedToAmount, quote.assetPriceUsd, usd);
+  if (!usd || !sent || !received) return null;
+  const [price, currency] = own ? [own, chosen] : [usd, "USD"];
+  const text = (duffs: number) => formatMinor(duffsToMinor(duffs, price, currency) ?? 0n, currency, locale);
+  return { sent: text(sent), received: text(received), percent: percentLess(sent, received), over: overpays(BigInt(sent), BigInt(received)) };
+}
+
 function shortContract(contract: string): string {
   return contract.length > 14 ? `${contract.slice(0, 8)}…${contract.slice(-4)}` : contract;
 }
@@ -998,6 +1014,7 @@ export function SellFlow({
     if (pinned && pinned !== reviewed) setReviewed(pinned);
   }, [pinned, reviewed]);
   const quote: DexQuote | null = preview ? (liveQuote.data ?? null) : (pinned?.quote ?? null);
+  const value = useSwapValue(quote);
   const requested = prefillBanner?.externalAmount && resolveCatalogAsset(assets, prefillBanner.assetId, prefillBanner) === asset
     ? prefillBanner.externalAmount : null;
 
@@ -1315,8 +1332,13 @@ export function SellFlow({
                   {quote.fromAmount} DASH → {exactOutput ? "" : "≈ "}{quote.expectedToAmount} {asset.symbol}
                 </span>
               </div>
+              <ValueNote over={value?.over ?? false} testId="dex-sell-value-note">
+                {!value ? t("dex.sell.valueUnknown") : value.percent === 0 ? t("dex.sell.valueSame") : t("dex.sell.valueLess", { percent: value.percent })}
+              </ValueNote>
 
               <div className="dex-detail-rows">
+                {value && <DetailRow label={t("dex.sell.valueSent")} testId="dex-sell-value-sent">{value.sent}</DetailRow>}
+                {value && <DetailRow label={t("dex.sell.valueReceived")} testId="dex-sell-value-received">≈ {value.received}</DetailRow>}
                 {requested && (
                   <DetailRow label={t("dex.sell.requestedFromPay")}>
                     <span data-testid="dex-sell-requested-from-pay">{requested} {asset.symbol}</span>
@@ -1342,6 +1364,7 @@ export function SellFlow({
                     <span className="dex-mono">{pinned.memo}</span>
                   </DetailRow>
                 )}
+                {quote.feeSummary && <DetailRow label={t("dex.sell.swapFee")} testId="dex-sell-swap-fee">{quote.feeSummary}</DetailRow>}
                 {!preview && (
                   <DetailRow label={t("dex.sell.networkFee")}>
                     {txProblem ? "—" : estimate.data ? shown.withUnit(estimate.data.fee) : t("dex.sell.preparing")}
@@ -1777,7 +1800,9 @@ function BuyProgressCard({
   const isAwaiting = status === "awaitingDeposit";
   const isSwapping = status === "pending" || status === "swapping";
   const isCompleted = status === "completed";
-  const isTerminalProblem = status === "expired" || status === "refunded" || status === "failed";
+  const isProblem = status === "incomplete" || status === "expired" || status === "refunded" || status === "failed";
+  // Less than the quoted amount arrived: that amount was never sent, and no Dash comes.
+  const isShort = status === "incomplete" || (status === "refunded" && order?.refundReason === SHORT_DEPOSIT);
 
   const depositUri = useMemo(
     () => (assetKnown ? buildDepositUri(asset, depositAddress, fromAmount, depositMemo) : depositAddress),
@@ -1794,7 +1819,7 @@ function BuyProgressCard({
     ? t("dex.buy.completedTitle")
     : isSwapping
       ? t("dex.buy.swappingTitle", { amount: fromAmount, symbol: asset.symbol })
-      : isTerminalProblem
+      : isProblem
         ? `${t("dex.order.directionBuy")} · ${asset.symbol}`
         : t("dex.buy.depositTitle", { amount: fromAmount, symbol: asset.symbol, chain: asset.chainName });
 
@@ -1806,9 +1831,11 @@ function BuyProgressCard({
         ? null
         : status === "expired"
           ? t("dex.buy.expired")
-          : order?.refundReason ?? t(`dex.order.status.${status}`);
+          : status === "incomplete"
+            ? t("dex.buy.shortRefund")
+            : refundNote(t, order);
 
-  const stage1State = isAwaiting ? "is-active" : isTerminalProblem && status === "expired" ? "is-stopped" : "is-done";
+  const stage1State = isAwaiting ? "is-active" : status === "expired" || status === "incomplete" ? "is-stopped" : "is-done";
   const stage2State = isSwapping
     ? "is-active is-pulsing"
     : isCompleted
@@ -1833,7 +1860,7 @@ function BuyProgressCard({
           {isAwaiting && countdown && (
             <span className="dex-expiry-chip">{t("dex.buy.expiresIn", { time: countdown })}</span>
           )}
-          <span className={`dex-status-pill dex-status-${status}`}>{t(`dex.order.status.${status}`)}</span>
+          <span className={`dex-status-pill dex-status-${status}`} role={isProblem && !subtitle ? "status" : undefined}>{t(`dex.order.status.${status}`)}</span>
         </div>
       </div>
       {isAwaiting && <UnverifiedNotice asset={asset} />}
@@ -1855,14 +1882,18 @@ function BuyProgressCard({
         </span>
       </div>
 
-      {subtitle && <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>}
+      {subtitle && <p className="field-hint" role={isProblem ? "status" : undefined} data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>}
 
       {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
+      {isAwaiting && (
+        <div className="dex-banner dex-banner-warn" data-testid="dex-buy-exact">{t("dex.buy.exactAmount", { amount: fromAmount, symbol: asset.symbol })}</div>
+      )}
       {isAwaiting && depositMemo && (
         <div className="dex-banner dex-banner-warn">{t("dex.buy.memoWarning")}</div>
       )}
 
-      <div className="dex-qr-layout">
+      {/* Where a swap stopped has no picture: the pill and the line above say it. */}
+      <div className={isProblem ? undefined : "dex-qr-layout"}>
         {isAwaiting ? (
           assetKnown ? (
             <div className="dex-qr-col">
@@ -1892,12 +1923,7 @@ function BuyProgressCard({
             <span className="dex-stage-caption">{t("dex.order.received")}</span>
             <span className="dex-stage-amount">{receivedDash} DASH</span>
           </div>
-        ) : (
-          <div className={`dex-stage-visual ${status === "failed" ? "is-failed" : "is-warn"}`} role="status">
-            <span className="dex-stage-alert" aria-hidden="true">!</span>
-            <span className="dex-stage-caption">{t(`dex.order.status.${status}`)}</span>
-          </div>
-        )}
+        ) : null}
 
         <div className="dex-detail-rows">
           {isAwaiting ? (
@@ -1925,12 +1951,16 @@ function BuyProgressCard({
             </>
           ) : (
             <>
-              <DetailRow label={status === "expired" ? t("dex.buy.youPay", { symbol: asset.symbol }) : t("dex.order.sent")}>
-                {fromAmount} {asset.symbol}
-              </DetailRow>
-              <DetailRow label={isCompleted ? t("dex.order.received") : t("dex.order.expected")}>
-                {isCompleted ? `${receivedDash} DASH` : `≈ ${receivedDash} DASH`}
-              </DetailRow>
+              {!(isShort && status === "refunded") && (
+                <DetailRow label={status === "expired" || isShort ? t("dex.buy.youPay", { symbol: asset.symbol }) : t("dex.order.sent")}>
+                  {fromAmount} {asset.symbol}
+                </DetailRow>
+              )}
+              {!isShort && (
+                <DetailRow label={isCompleted ? t("dex.order.received") : t("dex.order.expected")}>
+                  {isCompleted ? `${receivedDash} DASH` : `≈ ${receivedDash} DASH`}
+                </DetailRow>
+              )}
               <DetailRow label={t("dex.order.provider")}>
                 {t("dex.route.near")}
               </DetailRow>
@@ -1939,7 +1969,7 @@ function BuyProgressCard({
                   <DexAddress value={order.toAddress} />
                 </DetailRow>
               )}
-              {depositAddress && status !== "expired" && (
+              {depositAddress && status !== "expired" && status !== "incomplete" && (
                 <DetailRow label={t("dex.order.deposit")}>
                   <DexAddress value={depositAddress} />
                 </DetailRow>
@@ -1959,8 +1989,8 @@ function BuyProgressCard({
                   <DexAddress value={order.outboundTxHash} />
                 </DetailRow>
               )}
-              {order?.refundReason && (
-                <DetailRow label={t("dex.order.refundReason")}>{order.refundReason}</DetailRow>
+              {order?.refundReason && !isProblem && (
+                <DetailRow label={t("dex.order.refundReason")}>{refundNote(t, order)}</DetailRow>
               )}
             </>
           )}
@@ -1996,6 +2026,14 @@ function BuyProgressCard({
       </div>
     </section>
   );
+}
+
+/** NEAR Intents' reason for refunding a deposit that was too small. */
+const SHORT_DEPOSIT = "PARTIAL_DEPOSIT";
+
+/** Why a swap was refunded, as its provider says it; a short deposit in words. */
+function refundNote(t: Translate, order: DexOrder | null): string | null {
+  return order?.refundReason === SHORT_DEPOSIT ? t("dex.order.status.incomplete") : order?.refundReason ?? null;
 }
 
 function OrderStatusPill({ status }: { status: DexOrder["status"] }) {
@@ -2147,7 +2185,7 @@ function SellProgressCard({
   const isSwapping = status === "swapping";
   const isActive = isAwaiting || isPending || isSwapping;
   const isCompleted = status === "completed";
-  const isTerminalProblem = status === "expired" || status === "refunded" || status === "failed";
+  const isProblem = status === "incomplete" || status === "expired" || status === "refunded" || status === "failed";
 
   const title = isCompleted
     ? t("dex.sell.completedTitle")
@@ -2161,9 +2199,11 @@ function SellProgressCard({
       ? t("dex.sell.swappingSubtitle", { symbol: order.symbol, chain: asset.chainName })
       : isActive
         ? null
-        : order.refundReason ?? t(`dex.order.status.${status}`);
+        : status === "incomplete"
+          ? t("dex.sell.shortRefund")
+          : refundNote(t, order) ?? t(`dex.order.status.${status}`);
 
-  const stage1State = isAwaiting ? "is-active" : status === "expired" ? "is-stopped" : "is-done";
+  const stage1State = isAwaiting ? "is-active" : status === "expired" || status === "incomplete" ? "is-stopped" : "is-done";
   const stage2State = isPending || isSwapping
     ? "is-active is-pulsing"
     : isCompleted
@@ -2228,7 +2268,7 @@ function SellProgressCard({
         ) : (
           <div className={`dex-stage-visual ${status === "failed" ? "is-failed" : "is-warn"}`} role="status">
             <span className="dex-stage-alert" aria-hidden="true">!</span>
-            <span className="dex-stage-caption">{t(`dex.order.status.${isTerminalProblem ? status : "failed"}`)}</span>
+            <span className="dex-stage-caption">{t(`dex.order.status.${isProblem ? status : "failed"}`)}</span>
           </div>
         )}
 
@@ -2269,7 +2309,7 @@ function SellProgressCard({
             </DetailRow>
           )}
           {order.refundReason && (
-            <DetailRow label={t("dex.order.refundReason")}>{order.refundReason}</DetailRow>
+            <DetailRow label={t("dex.order.refundReason")}>{refundNote(t, order)}</DetailRow>
           )}
         </div>
       </div>
