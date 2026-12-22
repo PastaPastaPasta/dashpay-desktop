@@ -100,7 +100,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
       self, selector: #selector(becameActive), name: UIApplication.didBecomeActiveNotification,
       object: nil)
     center.addObserver(
-      self, selector: #selector(updateCover), name: UIScreen.capturedDidChangeNotification,
+      self, selector: #selector(capturedChanged), name: UIScreen.capturedDidChangeNotification,
       object: nil)
     hostWebView = webview
     coverLaunch()
@@ -153,6 +153,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   /// The renderer's first frame worth showing is on screen.
   @objc public func launchDone(_ invoke: Invoke) {
     DispatchQueue.main.async {
+      self.markCaptured()
       self.uncoverLaunch()
       invoke.resolve()
     }
@@ -582,8 +583,22 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
 
   private var resigned = false
 
+  /// Whether the screen is recorded, mirrored or shared, on the page's root: while it is, the PIN
+  /// pad draws no pressed key (styles/pin.css), so a capture does not show which digits were typed.
+  /// The pad itself stays: a user sharing the screen can still unlock.
+  private func markCaptured() {
+    hostWebView?.evaluateJavaScript(
+      "document.documentElement.toggleAttribute('data-captured', \(UIScreen.main.isCaptured))")
+  }
+
+  @objc private func capturedChanged() {
+    markCaptured()
+    updateCover()
+  }
+
   @objc private func becameActive() {
     resigned = false
+    markCaptured()
     updateCover()
   }
 

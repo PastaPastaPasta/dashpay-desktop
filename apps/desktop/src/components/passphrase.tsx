@@ -10,7 +10,7 @@ import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet, pinCredential, pinLengthOf } from "../app/pin";
 import { device as host } from "../app/device";
-import { ui } from "../app/ui";
+import { CaptureGuard, ui } from "../app/ui";
 import { DashButton } from "./basics";
 import { SheetClose } from "./sheet";
 import { PinPadView, useCountdown, usePinEntry, type PinBiometricKey } from "./PinPad";
@@ -63,6 +63,7 @@ export function NewPassphraseForm({
   };
   return (
     <form className="secret-form" onSubmit={submit} data-testid={`${testId}-form`}>
+      <CaptureGuard />
       <div className="form-field">
         <label htmlFor={`${id}-new`}>{t("components.passphrase.new")}</label>
         <input
@@ -307,6 +308,7 @@ export function PassphrasePrompt({
     );
   return (
     <form className="secret-form" onSubmit={submit} data-testid={`${testId}-form`}>
+      <CaptureGuard />
       <div className="form-field">
         <label htmlFor={id}>{t("components.passphrase.passphrase")}</label>
         <input

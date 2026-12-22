@@ -24,7 +24,7 @@ import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend, useDeviceApproval, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { shownSync } from "../../api/syncDisplay";
-import { navigate, useUi } from "../../app/ui";
+import { CaptureGuard, navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -1097,6 +1097,7 @@ export function ConfirmSheet({
           // A device-protected wallet: no field; Send names the phone's prompt it raises.
           prompt === "passphrase" && !deviceLock && !(hardware && busy) && (
             <div className="form-field">
+              <CaptureGuard />
               <label htmlFor={fieldId}>{t(hardware ? "pay.confirm.trezor.passphrase" : "pay.confirm.passphrase")}</label>
               <input
                 ref={field}

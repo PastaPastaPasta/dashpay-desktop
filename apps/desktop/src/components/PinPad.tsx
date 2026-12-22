@@ -9,6 +9,7 @@ import { device } from "../app/device";
 import { FEW_PIN_TRIES, PIN_LENGTH, triesLeftText, wrongPinText, type PinLength } from "../app/pin";
 import { useT, type Translate } from "../i18n";
 import { monotonicMs } from "../app/monotonic";
+import { useCaptureGuard } from "../app/ui";
 import { PinChoices } from "./PinChoices";
 import { untilGiveWay } from "./sheetExit";
 
@@ -341,6 +342,8 @@ export interface PinBiometricKey {
 /** The pad's keys, drawn as the phone's own. */
 export function PinKeys({ entry, disabled = false, biometric, testId }: { entry: PinEntry; disabled?: boolean; biometric?: PinBiometricKey | null; testId: string }) {
   const t = useT();
+  // The press shows which digit was taken.
+  useCaptureGuard();
   const off = disabled || entry.busy;
   const key = (d: string) => (
     <button key={d} type="button" className="pin-key" data-testid={`${testId}-key-${d}`} disabled={off} onClick={() => entry.press(d)}>

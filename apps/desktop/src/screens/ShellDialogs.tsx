@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import type { LaunchInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { openLinkText } from "../app/shellBridge";
-import { ui } from "../app/ui";
+import { CaptureGuard, ui } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
@@ -26,6 +26,8 @@ export function OpenUriSheet({ network }: { network: string }) {
   return (
     <Sheet title={tr("app.openUri.title")} width="small" testId="open-uri" onClose={close}>
       <form className="pay-form" onSubmit={(e) => void submit(e)}>
+        {/* An invitation link carries its key. */}
+        <CaptureGuard everywhere />
         <div className="form-field">
           <label htmlFor={id}>{tr("app.openUri.field")}</label>
           <input

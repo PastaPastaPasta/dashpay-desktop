@@ -12,7 +12,7 @@ import { chainOf } from "../../format/display";
 import { hasCode } from "../../api/backend";
 import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
-import { navigate, ui } from "../../app/ui";
+import { CaptureGuard, navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
@@ -667,6 +667,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
         </p>
       )}
       <form className="secret-form" onSubmit={submit} data-testid="settings-change-form">
+        <CaptureGuard />
         {!device && (
         <div className="form-field">
           <label htmlFor={`${id}-current`}>{t("settings.security.current")}</label>

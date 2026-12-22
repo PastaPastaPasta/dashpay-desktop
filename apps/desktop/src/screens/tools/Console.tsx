@@ -5,13 +5,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
+import { useCaptureGuard } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { SelectMenu } from "../../components/SelectMenu";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { FONT_SIZES, type ConsoleModel } from "../../tools/console";
+import { FONT_SIZES, holdsSecret, type ConsoleModel } from "../../tools/console";
 
 /** The nearest box around `el` that scrolls up and down. */
 function scrollingParent(el: HTMLElement): HTMLElement | null {
@@ -75,6 +76,8 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
       e.preventDefault();
     }
   };
+
+  useCaptureGuard(holdsSecret(line), true);
 
   return (
     <div className="tool-stack console" data-testid="tools-console">

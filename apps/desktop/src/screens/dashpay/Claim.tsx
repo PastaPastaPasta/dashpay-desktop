@@ -11,7 +11,7 @@ import { errorMessage, hasCode } from "../../api/backend";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
-import { navigate, ui } from "../../app/ui";
+import { CaptureGuard, navigate, ui } from "../../app/ui";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { ActionBar } from "../../components/ActionBar";
@@ -262,6 +262,8 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
           if (text.trim() !== "") void paste();
         }}
       >
+        {/* The link carries the invitation's key. */}
+        <CaptureGuard everywhere />
         <label className="form-field">
           {CLAIM_COPY.paste.field}
           <textarea

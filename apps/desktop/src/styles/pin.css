@@ -171,7 +171,8 @@
   inset: calc(var(--pin-gap-y) / -2) calc(var(--pin-gap-x) / -2);
 }
 
-.pin-key:active:not(:disabled) {
+/* An iPhone can't keep a recording out: while one runs (`data-captured`, the plugin's) no press is drawn. */
+:root:not([data-captured]) .pin-key:active:not(:disabled) {
   background: var(--pin-press-fill);
   color: var(--pin-press-ink);
   transition: none;

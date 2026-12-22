@@ -577,6 +577,25 @@ iPhone's own does. Knowing it saves a guesser of a six-digit PIN nothing
 they did not have, and tells the guesser of a four-digit one which 10,000 to try; the waits below are
 what bounds them, and they are reckoned for someone who knows the length.
 
+### Screen captures
+
+The pad draws the key being pressed, so a recording or a shared screen shows the PIN as it is typed. A
+view that takes a credential therefore keeps the screen out of captures while it is mounted
+(`useCaptureGuard` in `app/ui.ts`): every PIN pad (`PinKeys`) and every passphrase field, on
+**Android** (`FLAG_SECURE`). Unlike the recovery phrase's views (`useSecretScreen`, U-02 D27) it never
+waits for the answer: a lock screen draws at once. The protection goes a frame after the last such view,
+also when the wallet locks, a screen fails or the page is loaded again.
+
+**iOS** can't keep a capture out, only cover the whole window, and then nobody could unlock while
+sharing the screen. There the pad draws no pressed key while the screen is recorded, mirrored or shared
+(`data-captured` on the page's root, set by the plugin from `UIScreen.isCaptured`). The dots still
+fill, so a capture shows how many digits were typed, not which. A **computer's** window stays capturable
+(#2258).
+
+Text that is itself a secret and shows in the clear is kept out on every platform that can (iOS covers
+the window): an invitation link in Join DashPay and in Open URI, and the console's line once it reaches
+the arguments of a command dash-qt keeps out of its history. Nothing is said about it on screen.
+
 ### Importing a wallet with its PIN
 
 A native importer (the official wallets' data on this phone) that has checked the old wallet's PIN

@@ -5,6 +5,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { ChosenNetwork, ContactSortName, MasternodeKeyRoleName, PaymentRequestLink, Route, ThemeName, ToolsTab, UiSettings, WalletConnectOrigin } from "../api/generated/types";
 import type { StoreRefusedData } from "../api/storeOpen";
+import { device } from "./device";
 
 export type { Route, ToolsTab };
 export type ThemeChoice = ThemeName | null;
@@ -153,6 +154,8 @@ export interface UiState {
   switchRefusal: { network: ChosenNetwork; refusal: StoreRefusedData } | null;
   /** How many mounted views show a recovery phrase (`useSecretScreen`, U-02 D15). */
   secrets: number;
+  /** How many mounted views only keep the screen out of captures (`useCaptureGuard`). */
+  guards: number;
   /** Whether the content protection those views need is in effect (D27; set by the shell). */
   protection: Protection;
   /** Contacts (DP2-07): the selected contact (its identity id), whatever opened it (DP2-07 D11). */
@@ -251,6 +254,7 @@ let state: UiState = {
   switching: null,
   switchRefusal: null,
   secrets: 0,
+  guards: 0,
   protection: "off",
   contact: null,
   addContact: null,
@@ -346,20 +350,43 @@ export function useUi<T>(select: (s: UiState) => T): T {
  * kept out of screen captures where the OS allows (U-02 D15). Returns whether that is in effect:
  * the view renders its secret part only once it is `on` (D27). */
 export function useSecretScreen(active = true): Protection {
-  useEffect(() => {
-    if (!active) return;
-    ui.set({ secrets: ui.get().secrets + 1 });
-    // Released a frame after the view is gone, so no frame of it is drawn unprotected; a secret view
-    // that replaces this one counts before then, so the protection never drops between them.
-    return () => {
-      const release = () => ui.set({ secrets: ui.get().secrets - 1 });
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(release));
-      else release();
-    };
-  }, [active]);
+  useCounted("secrets", active);
   // Before the shell has heard of this view, whatever the store says is about the last one.
   return useUi((s) => (s.secrets > 0 ? s.protection : "pending"));
 }
+
+/** Counts a view in `key` while `active`. Released a frame after the view is gone, so no frame of it is
+ * drawn unprotected; a view that replaces it counts before then, so the protection never drops between
+ * them. */
+function useCounted(key: "secrets" | "guards", active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    ui.set({ [key]: ui.get()[key] + 1 });
+    return () => {
+      const release = () => ui.set({ [key]: ui.get()[key] - 1 });
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(release));
+      else release();
+    };
+  }, [key, active]);
+}
+
+/** Keeps the screen out of captures while a view takes a credential, and lets it draw at once: a lock
+ * screen never waits. A PIN pad or a passphrase asks for it on Android only: iOS can't keep a capture
+ * out, only cover the whole window, which would stop unlocking during a screen share (its pads draw no
+ * press then, styles/pin.css), and a computer's window stays capturable (#2258). `everywhere`: the text
+ * itself is the secret and shows in the clear (a link with a key). */
+export function useCaptureGuard(active = true, everywhere = false) {
+  useCounted("guards", active && (everywhere || device.info.os === "android"));
+}
+
+/** [`useCaptureGuard`] beside a field that comes and goes within its view. */
+export function CaptureGuard({ everywhere = false }: { everywhere?: boolean }) {
+  useCaptureGuard(true, everywhere);
+  return null;
+}
+
+/** Whether a mounted view needs the screen kept out of captures. */
+export const useCapturesOff = () => useUi((s) => s.secrets > 0 || s.guards > 0);
 
 /** Asks the shell for the content protection again after it failed. */
 export function retryProtection() {
