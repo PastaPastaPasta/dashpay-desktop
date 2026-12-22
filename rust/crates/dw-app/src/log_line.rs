@@ -142,22 +142,30 @@ fn number(rest: &str, digits_stay: bool) -> (usize, bool) {
 
 /// The length of a base64 value at the start of `rest`: a gRPC error's
 /// metadata carries identities and balances so. A path is none: it has no
-/// capital, small letter and digit in one part of it.
+/// capital, small letter and digit in one part of it. Nor is a crash's frame
+/// (`CoreFoundation+1234567`).
 fn base64(rest: &str) -> Option<usize> {
-    let len = run(rest, |b| b.is_ascii_alphanumeric() || b"+/=".contains(b));
-    let has = |of: fn(&u8) -> bool| rest.bytes().take(len).any(|b| of(&b));
+    let len = run(rest, |b| b.is_ascii_alphanumeric() || b"+/".contains(b));
+    let value = &rest[..len];
+    let has = |of: fn(&u8) -> bool| value.bytes().any(|b| of(&b));
+    let frame = value.split_once('+').is_some_and(|(binary, offset)| {
+        offset.len() >= AMOUNT_DIGITS
+            && offset.bytes().all(|b| b.is_ascii_digit())
+            && !binary.bytes().any(|b| b.is_ascii_digit())
+    });
     (len >= ID_MIN
+        && !frame
         && has(u8::is_ascii_uppercase)
         && has(u8::is_ascii_lowercase)
         && has(u8::is_ascii_digit))
-    .then_some(len)
+    .then(|| len + run(&rest[len..], |b| *b == b'=').min(2))
 }
 
 /// The length of what quotes hold at the start of `rest`: one word, as an
 /// error quotes a name; a byte string (`b"\x12…"`); or the text a check of a
 /// document's field is about (`"Alice Smith" is longer than 25 characters`).
 /// `before` is what comes before it, so an apostrophe opens nothing; nor does
-/// a quote no letter or digit follows, which closes a longer text.
+/// a quote that a space, a sign or nothing follows, which closes a longer text.
 fn quoted(rest: &str, before: Option<char>) -> Option<usize> {
     if let Some(bytes) = rest.strip_prefix("b\"") {
         let mut escaped = false;
@@ -177,7 +185,8 @@ fn quoted(rest: &str, before: Option<char>) -> Option<usize> {
         _ => return None,
     };
     let inside = &rest[open.len_utf8()..];
-    if !inside.starts_with(char::is_alphanumeric) {
+    let next = inside.chars().next()?;
+    if next.is_whitespace() || next.is_ascii_punctuation() {
         return None;
     }
     let inside = &inside[..inside.find(close)?];
@@ -196,9 +205,11 @@ fn platform_text(rest: &str, before: &str) -> Option<usize> {
     (lead.ends_with(['[', ',', ':', '(']) && name > 0).then_some(name)
 }
 
-/// Whether the number of `digits` after `before` is a height, an error's code
-/// or a port.
-fn is_plain(before: &str, digits: usize) -> bool {
+/// Whether the number at the start of `rest`, after `before`, is a height, an
+/// error's code or a port.
+fn is_plain(before: &str, rest: &str) -> bool {
+    let number = &rest[..run(rest, |b| b.is_ascii_digit() || b".,".contains(b))];
+    let digits = number.bytes().filter(u8::is_ascii_digit).count();
     let name = before.trim_end_matches([' ', '=', ':', '(']);
     let named = |what: &str| name.len() < before.len() && name.ends_with(what);
     let port = before
@@ -236,7 +247,7 @@ fn mask(text: &str, digits_stay: bool) -> String {
         } else if let Some(list) = byte_list(rest) {
             (list, format!("[{HIDDEN}]"))
         } else if c.is_ascii_digit() {
-            let (len, amount) = number(rest, digits_stay || is_plain(before, word));
+            let (len, amount) = number(rest, digits_stay || is_plain(before, rest));
             let len = len.max(1);
             let kept = if amount {
                 HIDDEN.to_string()
@@ -491,7 +502,7 @@ mod tests {
             tracing::info!(target: "dw_app::bridge", network = %"mainnet", running = true, tip = ?Some(2_580_770), phases = %"Filters 101000/2580770", "sync");
             tracing::info!(target: "dw_app", version = "1.0.0-dev.5712.g1a2b3c4", os = "ios", "DashPay started");
             tracing::warn!(target: "dw_app::bridge", code = ?"DapiTimeout", detail = %"server 203.0.113.7:1443 answered 503 in 5 s", "notice");
-            tracing::warn!(target: "dw_app::shell::mobile", exit = %"reason=crash stack=DashPay+1234567 libsystem_c+42", "an earlier run ended");
+            tracing::warn!(target: "dw_app::shell::mobile", exit = %"reason=crash stack=CoreFoundation+1234567 FrontBoardServices+123456 DashPay+42", "an earlier run ended");
             tracing::error!(target: "dw_app", thread = "dw-engine", file = "crates/dw-engine/src/engine.rs", line = 2062, "panicked: no entry");
         });
         for (line, end) in logged.iter().zip([
@@ -500,7 +511,7 @@ mod tests {
             "sync network=mainnet running=true tip=Some(2580770) phases=Filters 101000/2580770",
             "DashPay started version=1.0.0-dev.5712.g1a2b3c4 os=ios",
             "notice code=\"DapiTimeout\" detail=server 203.0.113.7:1443 answered 503 in 5 s",
-            "an earlier run ended exit=reason=crash stack=DashPay+1234567 libsystem_c+42",
+            "an earlier run ended exit=reason=crash stack=CoreFoundation+1234567 FrontBoardServices+123456 DashPay+42",
             "panicked: no entry thread=dw-engine file=crates/dw-engine/src/engine.rs line=2062",
         ]) {
             assert!(line.ends_with(end), "{line:?} does not end with {end:?}");
@@ -545,6 +556,10 @@ mod tests {
             ),
             ("opened \"dash:yAddr\"?label=secret\" b", "opened \"<link>"),
             (
+                "'🦊Fox' does not match, ratio 1:0.42429871",
+                "… does not match, ratio 1:…",
+            ),
+            (
                 "pk=yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV&dn=Alice and more",
                 "<link>",
             ),
@@ -576,6 +591,10 @@ mod tests {
                 format!("sent to ({}):0", tag(id))
             );
         }
+        assert_eq!(
+            mask(&format!("identity={PAYER} left"), false),
+            format!("identity={} left", tag(PAYER))
+        );
         for (text, masked) in [
             (
                 "have 1.5 DASH, need 250000 duffs",
