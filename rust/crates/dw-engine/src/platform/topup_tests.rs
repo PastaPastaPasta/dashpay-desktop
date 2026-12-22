@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use dashcore::{OutPoint, Txid};
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
+use dw_appdb::dispatch::TopUpSettled;
 use dw_vault::{
     Credential, GrantPurpose, KdfParams, KdfPolicy, MemoryOsStore, VaultConfig, VaultSigner,
 };
@@ -197,6 +198,15 @@ impl Fixture {
             &b58(identity()),
             duffs,
         ))
+    }
+
+    /// The user's resolution of `txid` as an earlier build recorded it, with
+    /// no proved read.
+    fn resolved_unproved(&self, txid: &str) {
+        let (table, how) = (&self.session.leases, TopUpSettled::Resolved);
+        (self.engine)
+            .block_on(table.settle_top_up(self.wallet, txid.parse().unwrap(), how))
+            .unwrap();
     }
 
     /// A top-up of `duffs` under a grant of its quote's total.
@@ -1395,6 +1405,7 @@ fn an_unproved_already_consumed_keeps_the_lock_pending_until_resolved() {
     ));
     assert_eq!(counted(f.finish(&lib)), (1, 0, 1));
 
+    lib.w().proves_spent = true;
     f.resolve(&lib, &out.txid).unwrap();
     assert!(f.pending(&lib).is_empty());
     // Settled for the gates, and Finish counts Platform's answer as nothing.
@@ -1433,8 +1444,8 @@ fn a_funded_lock_recovered_from_the_chain_stays_pending_and_blocks() {
 /// Only a pending lock with its proof is resolved: one without a proof
 /// (never applied), a settled one and an unknown txid are refused, and a
 /// resolution keeps across a restart and whatever status the lock moves
-/// to (review F6). A resolved lock Platform had not taken is still
-/// applied by "Finish transfers".
+/// to (review F6). One resolved before Platform's proved state was asked,
+/// and which Platform had not taken, is still applied by "Finish transfers".
 #[test]
 fn only_a_pending_proved_lock_is_resolved_and_finish_still_applies_it() {
     let mut f = fixture(false);
@@ -1445,7 +1456,7 @@ fn only_a_pending_proved_lock_is_resolved_and_finish_still_applies_it() {
     assert_eq!(refused(f.resolve(&lib, &out.txid)), "invalid_argument");
     assert_eq!(refused(f.resolve(&lib, "00")), "invalid_argument");
     lib.mark(&out.txid, LockStatus::RecoveredFromChain);
-    f.resolve(&lib, &out.txid).unwrap();
+    f.resolved_unproved(&out.txid);
     assert!(f.pending(&lib).is_empty());
     assert_eq!(refused(f.resolve(&lib, &out.txid)), "invalid_argument");
     // The library's live advance may overwrite the final mark.
@@ -1523,7 +1534,7 @@ impl Fixture {
         self.engine.block_on(async {
             let mut reads = Vec::new();
             loop {
-                let locks = topup::restored(s, w, lib).await;
+                let locks = topup::to_check(s, w, lib).await;
                 match restored_locks::check_next(s, w, lib, &locks.proved).await {
                     Some(changed) => reads.push(changed),
                     None => return reads,
@@ -1888,9 +1899,68 @@ fn a_crash_after_platform_took_the_lock_adds_the_credits_once() {
     assert_eq!(resumed.state, consumption_unknown(balance));
     assert_eq!(lib.balance(), balance);
     assert!(f.pending(&lib)[0].consumption_unknown);
+    lib.w().proves_spent = true;
     f.resolve(&lib, &pending[0].txid).unwrap();
     assert!(f.pending(&lib).is_empty());
     assert_eq!(lib.balance(), balance);
+}
+
+/// A top-up killed after Platform took it, before anything recorded it,
+/// settles itself: Platform's proved state shows its lock used, so it
+/// leaves the list with no word from the user, across a restart, and the
+/// next top-up goes through.
+#[test]
+fn a_top_up_killed_after_it_worked_settles_itself() {
+    let mut f = fixture(false);
+    let lib = f.fake();
+    let lib = f.crash_at(lib, (Call::Apply, When::After));
+    lib.w().proves_spent = true;
+    assert_eq!(f.pending(&lib).len(), 1);
+    assert_eq!(f.check(&lib), [true]);
+    assert!(f.pending(&lib).is_empty());
+    let applies = lib.counts().1;
+    f.reopen(None);
+    let lib = f.fake_over(Arc::clone(&lib.w));
+    assert!(f.pending(&lib).is_empty());
+    assert_eq!(counted(f.finish(&lib)), (0, 0, 0));
+    assert_eq!(lib.counts().1, applies, "not submitted again");
+    f.top_up(&lib, DUFFS).unwrap();
+    assert_eq!(lib.balance(), START_BALANCE + 2 * credited(DUFFS));
+}
+
+/// One Platform has not taken, or does not answer for, stays pending:
+/// "Funds arrived" is refused until its proved state shows the lock used.
+#[test]
+fn funds_that_did_not_arrive_cannot_be_said_to_have() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let unapplied = || {
+        lib.w().fund_script = Some(FundScript::IsTimeout);
+        let out = f.top_up(&lib, DUFFS).unwrap();
+        lib.mark(&out.txid, LockStatus::RecoveredFromChain);
+        out.txid
+    };
+    let txid = unapplied();
+    for (proves, code) in [
+        (false, "platform.unavailable"),
+        (true, "credits.top_up_pending"),
+    ] {
+        lib.w().proves_spent = proves;
+        assert_eq!(f.resolve(&lib, &txid).unwrap_err().code(), code);
+        assert_eq!(f.pending(&lib).len(), 1);
+    }
+    f.check(&lib);
+    assert_eq!(f.pending(&lib).len(), 1);
+    let resumed = f.resume(&lib, &txid).unwrap();
+    assert!(matches!(resumed.state, TopUpState::Applied { .. }));
+    assert!(f.pending(&lib).is_empty());
+
+    // One that did arrive is settled at the user's word.
+    let txid = unapplied();
+    let lock = lib.lock(&txid).outpoint;
+    lib.w().consumed.insert(lock);
+    f.resolve(&lib, &txid).unwrap();
+    assert!(f.pending(&lib).is_empty());
 }
 
 /// A crash once the library marked the lock `Consumed`, before the
@@ -1949,6 +2019,7 @@ fn a_lock_taken_without_a_chainlock_stays_pending_across_a_restart() {
     lib.w().taken_unproved = false;
     assert_eq!(counted(f.finish(&lib)), (1, 0, 1));
     assert!(f.pending(&lib)[0].consumption_unknown);
+    lib.w().proves_spent = true;
     f.resolve(&lib, &txid).unwrap();
     assert!(f.pending(&lib).is_empty());
     assert_eq!(lib.balance(), balance);
@@ -2363,7 +2434,7 @@ fn a_wallet_imported_again_reads_its_top_ups_settled() {
         resolved.state,
         consumption_unknown(START_BALANCE + credited(DUFFS))
     );
-    f.resolve(&lib, &resolved.txid).unwrap();
+    f.resolved_unproved(&resolved.txid);
     lib.w().false_taken = false;
     let locks = [lib.tracked(&applied.txid), lib.tracked(&resolved.txid)];
 

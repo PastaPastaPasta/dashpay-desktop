@@ -719,7 +719,7 @@ fn the_replay_of_an_older_wallet_leaves_finished_locks_alone() {
         let found = restored_locks::track_found(s, id).await;
         assert_eq!(found, restored_locks::Found::default());
         let (_, lib) = PwLib::open(s, id).await.unwrap();
-        let top_ups = super::topup::restored(s, id, &lib).await;
+        let top_ups = super::topup::to_check(s, id, &lib).await;
         assert_eq!(top_ups, restored_locks::Restored::default());
         assert!(super::topup::pending(s, id, &lib).await.unwrap().is_empty());
     });
