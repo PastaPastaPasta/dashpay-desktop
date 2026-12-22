@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# What a pull request runs, by its changed files (docs/ci.md, "Pull request checks"): ci.yml's and ui.yml's `changes`
+# jobs. Run it on the pull request's merge commit, with its first parent. It prints the jobs' outputs as key=value lines,
+# and each file's kind on stderr.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Restore full per-PR CI on funds paths before RC (11-30) / 1.0: set this to "true".
+FUNDS_FULL_SUITE=${FUNDS_FULL_SUITE:-false}
+changed=$(mktemp)
+trap 'rm -f "$changed"' EXIT
+
+lines() { git diff --no-renames -U0 HEAD^1 HEAD -- "$1" | grep -E '^[-+]' | grep -vE '^(---|\+\+\+) ' || true; }
+# A release bump of the app's version moves no pixel.
+version_only() { [[ $1 == apps/desktop/package.json ]] && ! grep -qvE '^[-+]  "version": "[^"]*",?$' <<< "$(lines "$1")"; }
+# The fee bounds in files that change too often to start the job every time: `Limits` in platform_moves.rs, comments
+# left out, and the feature that builds the fee tests.
+fee_lines() {
+  case $1 in
+    rust/crates/dw-engine/src/platform/platform_moves.rs)
+      grep -qE '(^|[^A-Za-z0-9_])(metered|bound|band|keep|metered_for|Limits)([^A-Za-z0-9_]|$)|_metered_bound|FEE_BAND' \
+        <<< "$(lines "$1" | grep -vE '^[-+][[:space:]]*//')" ;;
+    rust/crates/dw-engine/Cargo.toml) grep -q 'fee-meter' <<< "$(lines "$1")" ;;
+    *) return 1 ;;
+  esac
+}
+
+# NUL-separated: git quotes unusual names otherwise. A failed diff fails this job.
+git diff --no-renames --name-only -z HEAD^1 HEAD > "$changed"
+docs_code='^docs/contracts/|^docs/design/E0-13-facade-coverage\.md$|\.(rs|ts|tsx|js|mjs|json|toml|ya?ml|sh|py)$'
+docs='^docs/|\.md$'
+renderer_only='^apps/desktop/'
+# Renderer files the Rust tests read (docs/ci.md, "Pull request checks"): these run rust-linux.
+read_by_rust='^apps/desktop/src/(api/generated/|fixture/vectors/|fixture/handlers\.ts$|dashpay/editProfile\.ts$)'
+# Funds paths: send, signing, CoinJoin, keys, wallet storage, fees and coin selection,
+# the engine and the Rust bindings.
+funds_tree='^rust/|^apps/desktop/src/api/|\.rs$'
+funds_word='send|sign|psbt|coin|fee|key|seed|phrase|mnemonic|vault|wallet|backup|restore|recover|lock|secur|biometr|transfer|withdraw|shield|mix|protx|masternode|collateral|governance|top-?up|fund|pay|utxo|balance|credit|regist|asset|spend|amount|address|invit|tx|pin'
+# Renderer code can reach a funds flow from any file: only catalogs are exempt.
+copy='^apps/desktop/src/i18n/catalog/[^/]+\.ts$'
+# Stylesheets move layout everywhere: their pull requests run the UI tests.
+layout='^apps/desktop/src/styles/'
+renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
+# The fee bounds and the tests that meter Platform against them (#2687).
+fee_paths='^rust/crates/dw-engine/src/platform/(credit_costs\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
+guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
+rust=false renderer=false ui=false guard=false fees=false any=false full=false crates=""
+while IFS= read -r -d '' f; do
+  any=true
+  if [[ $f =~ $docs && ! $f =~ $docs_code && ! $f =~ $read_by_rust ]]; then kind=docs
+  elif [[ $f =~ $renderer_only && ! $f =~ $read_by_rust ]]; then kind=renderer renderer=true
+  else kind=all rust=true renderer=true
+    # Rust tests (Linux) tests only the workspace packages a pull request changes; any other
+    # file that runs it (manifests, the lock, ci/, scripts, read_by_rust) runs the whole workspace.
+    if [[ $f =~ ^rust/(crates|bin)/([^/]+)/ && -f rust/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/Cargo.toml ]]; then
+      [[ " $crates " == *" ${BASH_REMATCH[2]} "* ]] || crates="$crates ${BASH_REMATCH[2]}"
+    else full=true
+    fi
+  fi
+  if [[ $FUNDS_FULL_SUITE == true && $kind != docs && ! $f =~ $copy ]] \
+    && [[ $f =~ $renderer_only || $f =~ $funds_tree || $(tr '[:upper:]' '[:lower:]' <<< "$f") =~ $funds_word ]]; then
+    kind=funds rust=true renderer=true ui=true full=true
+  fi
+  if [[ $f =~ $layout || $f =~ $renderer_deps ]] && ! version_only "$f"; then ui=true; fi
+  if [[ $f =~ $guard_paths ]]; then guard=true; fi
+  if [[ $f =~ $fee_paths ]] || fee_lines "$f"; then fees=true; fi
+  echo "$kind $f" >&2
+done < "$changed"
+[[ $any == true ]] || rust=true renderer=true ui=true guard=true
+[[ $any == true && $full == false ]] || crates=""
+[[ $rust == true ]] || "$here/windows-paths.py" >&2
+lint=$rust
+# A new Platform revision can change what Platform charges (#2687).
+pin=$(git diff -U0 HEAD^1 HEAD -- rust/Cargo.toml rust/Cargo.lock)
+if grep -qE '^[-+].*github\.com/[^/"]+/platform["?]' <<< "$pin"; then fees=true; fi
+printf 'lint=%s\nrust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=%s\nfees=%s\n' \
+  "$lint" "$rust" "$renderer" "$ui" "$guard" "${crates# }" "$fees"

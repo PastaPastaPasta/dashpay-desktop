@@ -101,9 +101,6 @@ jobs:
     name: What this pull request changes
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
-    env:
-      # Restore full per-PR CI on funds paths before RC (11-30) / 1.0: set this to "true".
-      FUNDS_FULL_SUITE: "false"
     permissions:
       contents: read
       actions: read
@@ -129,7 +126,11 @@ jobs:
           # For ci/github/main-suite.sh, which a pull request does not run.
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: |
-          lint=true rust=true renderer=true ui=true guard=true fees=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            ci/github/pr-jobs.sh | tee -a "$GITHUB_OUTPUT"
+            exit
+          fi
+          lint=true rust=true renderer=true ui=true guard=true
           if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule ]]; then
             guard=false
             suite=$(ci/github/main-suite.sh)
@@ -139,58 +140,8 @@ jobs:
               [[ "$GITHUB_EVENT_NAME" == push ]] || lint=false renderer=false
             fi
           fi
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            # NUL-separated: git quotes unusual names otherwise. A failed diff fails this job.
-            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-            docs_code='^docs/contracts/|^docs/design/E0-13-facade-coverage\.md$|\.(rs|ts|tsx|js|mjs|json|toml|ya?ml|sh|py)$'
-            docs='^docs/|\.md$'
-            renderer_only='^apps/desktop/'
-            # Renderer files the Rust tests read (docs/ci.md, "Pull request checks"): these run rust-linux.
-            read_by_rust='^apps/desktop/src/(api/generated/|fixture/vectors/|fixture/handlers\.ts$|dashpay/editProfile\.ts$)'
-            # Funds paths: send, signing, CoinJoin, keys, wallet storage, fees and coin selection,
-            # the engine and the Rust bindings.
-            funds_tree='^rust/|^apps/desktop/src/api/|\.rs$'
-            funds_word='send|sign|psbt|coin|fee|key|seed|phrase|mnemonic|vault|wallet|backup|restore|recover|lock|secur|biometr|transfer|withdraw|shield|mix|protx|masternode|collateral|governance|top-?up|fund|pay|utxo|balance|credit|regist|asset|spend|amount|address|invit|tx|pin'
-            # Renderer code can reach a funds flow from any file: only catalogs are exempt.
-            copy='^apps/desktop/src/i18n/catalog/[^/]+\.ts$'
-            # Stylesheets move layout everywhere: their pull requests run the UI tests.
-            layout='^apps/desktop/src/styles/'
-            renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
-            # The fee bounds and the tests that meter Platform against them (#2687).
-            fee_paths='^rust/crates/dw-engine/src/platform/(credit_costs\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
-            guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
-            rust=false renderer=false ui=false guard=false any=false full=false crates=""
-            while IFS= read -r -d '' f; do
-              any=true
-              if [[ $f =~ $docs && ! $f =~ $docs_code && ! $f =~ $read_by_rust ]]; then kind=docs
-              elif [[ $f =~ $renderer_only && ! $f =~ $read_by_rust ]]; then kind=renderer renderer=true
-              else kind=all rust=true renderer=true
-                # Rust tests (Linux) tests only the workspace packages a pull request changes; any other
-                # file that runs it (manifests, the lock, ci/, scripts, read_by_rust) runs the whole workspace.
-                if [[ $f =~ ^rust/(crates|bin)/([^/]+)/ && -f rust/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/Cargo.toml ]]; then
-                  [[ " $crates " == *" ${BASH_REMATCH[2]} "* ]] || crates="$crates ${BASH_REMATCH[2]}"
-                else full=true
-                fi
-              fi
-              if [[ $FUNDS_FULL_SUITE == true && $kind != docs && ! $f =~ $copy ]] \
-                && [[ $f =~ $renderer_only || $f =~ $funds_tree || ${f,,} =~ $funds_word ]]; then
-                kind=funds rust=true renderer=true ui=true full=true
-              fi
-              if [[ $f =~ $layout || $f =~ $renderer_deps ]]; then ui=true; fi
-              if [[ $f =~ $guard_paths ]]; then guard=true; fi
-              if [[ $f =~ $fee_paths ]]; then fees=true; fi
-              echo "$kind $f"
-            done < "$RUNNER_TEMP/changed"
-            [[ $any == true ]] || rust=true renderer=true ui=true guard=true
-            [[ $any == true && $full == false ]] || crates=""
-            [[ $rust == true ]] || ci/github/windows-paths.py
-            lint=$rust
-            # A new Platform revision can change what Platform charges (#2687).
-            pin=$(git diff -U0 HEAD^1 HEAD -- rust/Cargo.toml rust/Cargo.lock)
-            if grep -qE '^[-+].*github\.com/[^/"]+/platform["?]' <<< "$pin"; then fees=true; fi
-          fi
-          printf 'lint=%s\nrust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=%s\nfees=%s\n' \
-            "$lint" "$rust" "$renderer" "$ui" "$guard" "${crates# }" "$fees" | tee -a "$GITHUB_OUTPUT"
+          printf 'lint=%s\nrust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=\nfees=false\n' \
+            "$lint" "$rust" "$renderer" "$ui" "$guard" | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Rust lint (fmt, clippy)
@@ -215,9 +166,9 @@ jobs:
       - name: Funds review gate and ci/funds-paths.txt (docs/ci.md, "Funds review gate")
         working-directory: .
         run: python3 ci/github/funds-gate-test.py
-      - name: Which suite main runs, how a red one is reported, and the fee test check (docs/ci.md, "Main")
+      - name: Which jobs main and a pull request run, how a red main is reported, and the fee test check (docs/ci.md, "Main")
         working-directory: .
-        run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh
+        run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh && ci/github/pr-jobs-test.sh
       - name: Drive Disconnect measurements match the workspace pin and fee-bound test
         working-directory: .
         run: |
@@ -589,112 +540,26 @@ jobs:
         working-directory: rust
         run: cargo test -p dw-protx --test no_operator_signing --locked
 
-  # The Chromium suite in four shards (`--shard`), each a blob report; `ui-playwright` merges them
-  # into the one HTML report and is the required check. WebKit and the visual baselines run in
-  # nightly.yml (docs/ci.md, "UI tests").
-  ui-playwright-shard:
-    name: UI tests (Playwright, axe), shard ${{ matrix.shard }} of 4
+  # Chromium Playwright on main and on a dispatch; pull requests run it from ui.yml. A skipped job shows its name
+  # unevaluated, so on a pull request this one never stands in for ui.yml's required check of the same name.
+  ui-playwright-suite:
+    name: Playwright
     needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.ui == 'false') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    # The browsers and their libraries, pinned to @playwright/test in package.json (bump both).
-    # No Rust and no engine: the renderer runs on the fixture backend.
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble
-      options: --ipc=host --init
-    defaults:
-      run:
-        shell: bash
-        working-directory: apps/desktop
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-      - run: pnpm install --frozen-lockfile
-      - name: The image matches @playwright/test
-        run: |
-          want=$(node -p 'require("./package.json").devDependencies["@playwright/test"]')
-          have=$(pnpm exec playwright --version)
-          [[ "$have" == "Version $want" ]] || { echo "::error::image has $have, package.json pins $want"; exit 1; }
-      - run: pnpm build:fixture
-      - name: playwright test (Chromium, light and dark, axe, errors, lock report, security)
-        env:
-          CI: "1"
-          SHARD: ${{ matrix.shard }}
-        run: |
-          PLAYWRIGHT_BLOB_OUTPUT_DIR="blob-report/chromium" PLAYWRIGHT_BLOB_OUTPUT_NAME="report-chromium-$SHARD.zip" \
-            pnpm exec playwright test --project=chromium --shard="$SHARD/4" --reporter=list,blob --output "test-results/chromium"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: ui-playwright-shard-${{ matrix.shard }}
-          path: |
-            apps/desktop/blob-report/
-            apps/desktop/test-results/
-          if-no-files-found: warn
-          retention-days: 3
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && !(needs.changes.result == 'success' && needs.changes.outputs.ui == 'false') }}
+    uses: ./.github/workflows/playwright.yml
 
-  # The required check. Green only when all shards passed: a failed, cancelled or skipped shard
-  # fails it. It skips where the shards do (a pull request that changes no UI). Merging needs no
-  # browser, so it runs without the Playwright image, on a light runner for rust-linux's reason.
   ui-playwright:
-    name: UI tests (Playwright, axe)
-    needs: [changes, ui-playwright-shard]
-    if: ${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.ui == 'false') }}
+    name: ${{ github.event_name != 'pull_request' && 'UI tests (Playwright, axe)' || 'Playwright on main' }}
+    needs: [changes, ui-playwright-suite]
+    if: ${{ always() && github.event_name != 'pull_request' && !(needs.changes.result == 'success' && needs.changes.outputs.ui == 'false') }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
-        working-directory: apps/desktop
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ !cancelled() }}
-        with:
-          pattern: ui-playwright-shard-*
-          path: apps/desktop/shards
-      - name: One HTML report from all shards
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p blob-report test-results
-          find shards -path '*/blob-report/*' -name '*.zip' -exec cp {} blob-report/ \;
-          for d in shards/*/; do
-            if [[ -d "$d/test-results" ]]; then cp -r "$d"/test-results/. test-results/; fi
-          done
-          pnpm exec playwright merge-reports --reporter html blob-report
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: ui-playwright
-          path: |
-            apps/desktop/test-results/
-            apps/desktop/playwright-report/
-          if-no-files-found: warn
-      - name: All shards passed
-        if: always()
+      - name: The Playwright suite passed
         env:
-          SHARDS: ${{ needs.ui-playwright-shard.result }}
+          SUITE: ${{ needs.ui-playwright-suite.result }}
         run: |
-          [[ "$SHARDS" == success ]] || { echo "::error::the Playwright shards ended '$SHARDS', not success"; exit 1; }
+          [[ "$SUITE" == success ]] || { echo "::error::the Playwright suite ended '$SUITE', not success"; exit 1; }
 
   e2e-tauri-linux:
     name: Tauri E2E (tauri-driver, Linux)

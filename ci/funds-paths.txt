@@ -24,6 +24,9 @@ scripts/sign-stable-release*.sh
 .github/workflows/nightly.yml
 ci/github/fee-bounds.sh
 ci/github/main-*.sh
+ci/github/pr-jobs*.sh
+.github/workflows/playwright.yml
+.github/workflows/ui.yml
 
 # Dependency pins: key-wallet, dash-spv, platform-wallet and the SDK sign, select coins and keep UTXOs
 # (dw-engine's own Cargo.toml is covered by the engine rule).
