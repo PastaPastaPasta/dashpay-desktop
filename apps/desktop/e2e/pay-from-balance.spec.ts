@@ -593,7 +593,7 @@ test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them
   await page.goto(fixtureUrl("coinjoin-held", "light"));
   await page.getByTestId("shortcut-send").click();
   await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
-  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet in Settings ▸ CoinJoin frees them.");
+  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet on the CoinJoin page frees them.");
   await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeEnabled();
   await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
   expect(errors).toEqual([]);

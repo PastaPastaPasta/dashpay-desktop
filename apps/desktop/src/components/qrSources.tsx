@@ -91,8 +91,7 @@ function WindowSources({ testIds, primary = false, size = "small", fill = false,
   const native = device.info.capabilities.nativeScan;
   const supported = native || cameraSupported();
   const [camera, setCamera] = useState(false);
-  const nativeScan = () => void device.scan().then((codes) => codes && onCodes(codes));
-  const present = useCameraPresent(primary && supported);
+  const present = useCameraPresent(primary && !native && supported);
   const screen = device.info.capabilities.screenCapture ? offered : null;
   // Camera's weight and Screen's place come from answers: the group shows once both are in, as it stays,
   // or after SETTLE_MS if one never comes.
@@ -115,16 +114,26 @@ function WindowSources({ testIds, primary = false, size = "small", fill = false,
       {supported &&
         source(testIds.camera, <CameraIcon />, t("components.qrSources.camera"), () => {
           onCameraOpen?.();
-          // A phone's own scanner where the shell has one; the web camera sheet otherwise.
-          if (native) nativeScan();
-          else setCamera(true);
+          setCamera(true);
         }, primary && present === true)}
       {screen &&
         (screen.capturing
           ? source(testIds.screenCancel, compact ? <CancelIcon /> : <ScreenIcon />, t("components.qrSources.cancelScreen"), screen.onCancel, false, true)
           : source(testIds.screen, <ScreenIcon />, t("components.qrSources.screen"), screen.onScan))}
       {source(testIds.image, <ImageIcon />, t("components.qrSources.image"), onImage)}
-      {camera && <CameraScanSheet testId={`${testIds.camera}-sheet`} onClose={() => setCamera(false)} onCodes={onCodes} />}
+      {camera &&
+        (native ? (
+          <ScanScreen
+            testId={`${testIds.camera}-screen`}
+            onClose={() => setCamera(false)}
+            onCodes={(texts) => {
+              onCodes(texts);
+              return null;
+            }}
+          />
+        ) : (
+          <CameraScanSheet testId={`${testIds.camera}-sheet`} onClose={() => setCamera(false)} onCodes={onCodes} />
+        ))}
     </div>
   );
 }
