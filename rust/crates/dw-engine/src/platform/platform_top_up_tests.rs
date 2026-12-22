@@ -89,6 +89,51 @@ fn credits(credits: u64) -> WithdrawAmount {
     WithdrawAmount::Credits { credits }
 }
 
+/// A top-up from Shielded moves the amount and the cost table's
+/// `platform_top_up_reserve` to a fresh address, then tops up from there.
+/// The quote takes it from the least amount the sheet allows up, into an
+/// empty Platform balance and beside what earlier top-ups left on addresses
+/// ordered before it.
+#[test]
+fn the_reserve_a_shielded_top_up_moves_pays_its_quote() {
+    let version = PlatformVersion::latest();
+    let table = credit_costs::cost_table(version.protocol_version).unwrap();
+    let reserve = table.platform_top_up_reserve;
+    let l = limits();
+    let least = table.top_up_min_duffs * table.credits_per_duff;
+    let w = World::new();
+    let order = w.in_order();
+    let hold = |address, credits| {
+        (w.net.state.lock().unwrap())
+            .entry(address)
+            .or_insert((0, 0))
+            .1 = credits;
+        w.net.tick();
+    };
+    for left in [
+        [reserve - 1, reserve - 1],
+        [reserve + 1, 0],
+        [l.keep(2), 0],
+        [l.keep(2), l.keep(2)],
+        [l.keep(3), l.min_input],
+        [0, 0],
+    ] {
+        hold(order[0], left[0]);
+        hold(order[1], left[1]);
+        for amount in [100 * DASH, 10 * least, 5 * least, least] {
+            hold(order[2], amount + reserve);
+            let q = w.top_up_quote(&me(), credits(amount));
+            let q = q.unwrap_or_else(|e| panic!("{amount} beside {left:?}: {e:?}"));
+            assert_eq!(q.credits, amount);
+        }
+    }
+    // The least amount into an empty Platform balance goes through.
+    let q = w.top_up_quote(&me(), credits(least)).unwrap();
+    assert!(q.debit_credits <= least + reserve);
+    let done = w.confirm_top_up(&q, credits(least), &w.f.grant(q.debit_credits));
+    assert_eq!(done.unwrap().credits, least);
+}
+
 /// The plan's input 0 is the first selected address in `PlatformAddress`
 /// order, not the largest, and keeps the band unclaimed, for an amount and
 /// for Max (the usable balance less the band). The claims are what the

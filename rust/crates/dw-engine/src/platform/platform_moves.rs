@@ -2536,13 +2536,24 @@ pub(crate) fn transfer_plan(
 /// input-0 planner (C1-4), input 0 keeping [`Limits::keep`] of the plan's
 /// inputs unclaimed, the claims totalling the amount (a short last claim
 /// borrows from the one before). The reserve grows with the inputs, so it plans
-/// again with the count a plan took until that count holds.
+/// again with the count a plan took until that count holds. An amount no
+/// such plan pays is taken from the largest address alone when that holds
+/// it and the reserve: smaller addresses ordered before it never refuse it.
 pub(crate) fn top_up_plan(
     balances: &BTreeMap<PlatformAddress, u64>,
     amount: WithdrawAmount,
     limits: &Limits,
 ) -> Result<Plan, CreditsError> {
-    top_up_plan_from(balances, amount, limits, 1)
+    top_up_plan_from(balances, amount, limits, 1).or_else(|refused| {
+        let largest = balances.iter().max_by_key(|(_, credits)| **credits);
+        let alone = largest.map(|(a, c)| BTreeMap::from([(*a, *c)]));
+        match (amount, alone) {
+            (WithdrawAmount::Credits { .. }, Some(alone)) => {
+                top_up_plan_from(&alone, amount, limits, 1).map_err(|_| refused)
+            }
+            _ => Err(refused),
+        }
+    })
 }
 
 /// The plan of `amount` that takes its fee as `quoted` does, when one
