@@ -153,6 +153,7 @@ export const dex = {
   },
   address: {
     typo: "This {chain} address has a typo. Check it and try again.",
+    noMemo: "Swaps can't send a tag or memo. Use an address that needs none.",
   },
   history: {
     tag: "Swap",

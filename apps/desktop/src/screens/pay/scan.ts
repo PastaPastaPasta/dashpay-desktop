@@ -9,7 +9,7 @@ import type { Backend } from "../../api/backend";
 import type { PaymentUri } from "../../api/generated/types";
 import { imageError, MAX_IMAGE_BYTES } from "../../contacts/add";
 import { bytesToBase64 } from "../../app/files";
-import { detectExternalCrypto } from "../../dex/address";
+import { carriesMemo, detectExternalCrypto } from "../../dex/address";
 import { t } from "../../i18n";
 import { Model } from "../../onboarding/model";
 import { linkProblem } from "../../app/shellBridge";
@@ -112,9 +112,15 @@ export class PayScanModel extends Model {
     if (seq !== this.#seq) return;
     if (texts === null) return this.#go({ kind: "idle" });
     let problem: string | null = null;
+    // Beside a code with a tag, a bare address is the same payment without it.
+    const external = (code: string) => !texts.some(carriesMemo) && detectExternalCrypto(code) !== null;
     for (const text of texts) {
       const code = text.trim();
       if (!code) continue;
+      if (carriesMemo(code)) {
+        problem ??= t("dex.address.noMemo");
+        continue;
+      }
       let scanned: Scanned | null = null;
       try {
         if (PAY_LINK.test(code)) {
@@ -126,8 +132,8 @@ export class PayScanModel extends Model {
           else if (route.kind === "unsupported" || route.kind === "rejected") problem ??= linkProblem(route);
         } else if (!ANY_LINK.test(code)) {
           const kind = (await this.api.classifyAddress(this.network, code)).kind;
-          if (kind === "core" || kind === "platform" || kind === "shielded" || detectExternalCrypto(code)) scanned = bare(code);
-        } else if (detectExternalCrypto(code)) {
+          if (kind === "core" || kind === "platform" || kind === "shielded" || external(code)) scanned = bare(code);
+        } else if (external(code)) {
           scanned = bare(code);
         }
       } catch (e) {

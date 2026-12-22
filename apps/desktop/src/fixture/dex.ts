@@ -194,6 +194,21 @@ const FIXTURE_ASSETS: DexAsset[] = [
     halted: false,
     exampleAddress: "maya1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0",
   },
+  {
+    id: "XRP.XRP",
+    symbol: "XRP",
+    name: "XRP Ledger",
+    chain: "XRP",
+    chainName: "XRP Ledger",
+    decimals: 6,
+    priceUsd: 2.5,
+    nearAssetId: "nep141:xrp.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh",
+  },
 ];
 
 type DexState = {

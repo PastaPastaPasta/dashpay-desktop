@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectExternalCrypto, validateDexAddress } from "./address";
+import { carriesMemo, chainUsesMemo, detectExternalCrypto, validateDexAddress } from "./address";
 import { buildDepositUri } from "./uri";
 
 describe("detectExternalCrypto", () => {
@@ -121,6 +121,72 @@ describe("detectExternalCrypto", () => {
     expect(detectExternalCrypto("thor1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0")).toMatchObject({ chain: "THOR", assetId: "THOR.RUNE" });
     expect(detectExternalCrypto("maya1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0")).toMatchObject({ chain: "MAYA", assetId: "MAYA.CACAO" });
     expect(detectExternalCrypto("alice.near")).toMatchObject({ chain: "NEAR", assetId: "NEAR.NEAR" });
+  });
+});
+
+const XRP = "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH";
+const SOL = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+const TON = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c";
+const XLM = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
+
+describe("a tag or memo a swap cannot send", () => {
+  it.each([
+    ["an XRP destination tag", `ripple:${XRP}?amount=100&dt=104398712`],
+    ["an XRP tag of 0", `ripple:${XRP}?dt=0`],
+    ["an XRP tag in capitals", `XRPL:${XRP}?DT=104398712`],
+    ["an XRP tag after the bare address", `${XRP}?dt=104398712`],
+    ["an XRP memo", `xrpl:${XRP}?memo=order-7`],
+    ["an XRP X-address", "X7AcgcsBL6XDcUb289X4mJ8djcdyKaGZMhc9YTE92ehJ2Fu"],
+    ["a Solana Pay memo", `solana:${SOL}?amount=1&memo=order-7`],
+    ["a Solana Pay reference", `solana:${SOL}?amount=1&reference=82ZJ7nbGpixjeDCmEhUcmwXYfvurzAgGdtSMuHnUgyny`],
+    ["a TON comment", `ton://transfer/${TON}?amount=1500000000&text=104398712`],
+    ["a TON payload", `ton://transfer/${TON}?bin=te6cckEBAQEAAgAAAEysuc0`],
+    ["a Stellar memo", `web+stellar:pay?destination=${XLM}&amount=5&memo=104398712`],
+    ["a Stellar memo after the bare address", `${XLM}?memo=104398712`],
+    ["a memo ID", `xrpl:${XRP}?memo_id=7`],
+    ["a tag spelled with a dash", `ripple:${XRP}?destination-tag=5`],
+    ["a tag in a link copied with &amp;", `ripple:${XRP}?amount=5&amp;dt=104398712`],
+    ["a tag after a second ?", `ripple:${XRP}?amount=5?dt=104398712`],
+    ["a tag after a semicolon", `ripple:${XRP}?amount=5;dt=104398712`],
+    ["a tag after a #", `ripple:${XRP}?amount=5#dt=104398712`],
+    ["an X-address in a link", "ripple:X7AcgcsBL6XDcUb289X4mJ8djcdyKaGZMhc9YTE92ehJ2Fu?amount=5"],
+    ["a Sui payment's nonce", `sui:pay?receiver=0x${"ab".repeat(32)}&amount=1000000000&nonce=order-7`],
+    ["a numbered Zcash memo", "zcash:t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU?amount=1&memo.1=VGhhbmtz"],
+    ["data for the payee", "ethereum:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045?value=1&data=0x1234"],
+    ["a Stellar muxed address", "MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAAAAACJUQ"],
+    ["a Bitcoin Cash OP_RETURN", "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a?amount=1&op_return_raw=0450415900"],
+    ["a Zcash memo", "zcash:t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU?memo=VGhhbmtz"],
+  ])("refuses %s and says why", (_, link) => {
+    expect(carriesMemo(link)).toBe(true);
+    expect(detectExternalCrypto(link)).toBeNull();
+    expect(validateDexAddress("XRP", link)).toBe("Swaps can't send a tag or memo. Use an address that needs none.");
+  });
+
+  it("still reads links with no tag, an empty one, or a note for the payer", () => {
+    expect(detectExternalCrypto(`ripple:${XRP}?amount=100`)).toMatchObject({ chain: "XRP", address: XRP, externalAmount: "100" });
+    expect(detectExternalCrypto(`ripple:${XRP}?amount=100&dt=`)).toMatchObject({ chain: "XRP", externalAmount: "100" });
+    expect(detectExternalCrypto(`solana:${SOL}?amount=1&label=Shop&message=Thanks`)).toMatchObject({ chain: "SOL", externalAmount: "1" });
+    expect(detectExternalCrypto(`ton://transfer/${TON}?amount=1500000000`)).toMatchObject({ chain: "TON", externalAmount: "1.5" });
+    expect(detectExternalCrypto("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.1&memo=Lunch")).toMatchObject({ chain: "BTC", externalAmount: "0.1" });
+  });
+
+  it("takes a Stellar address alone as a swap's destination", () => {
+    expect(validateDexAddress("STELLAR", XLM)).toBeNull();
+    for (const text of [`${XLM}:104398712`, `web+stellar:pay?destination=${XLM}&amount=5`, `stellar:${XLM}`]) {
+      expect(validateDexAddress("STELLAR", text), text).toBe("Enter a valid Stellar address (G…).");
+    }
+  });
+
+  it("leaves Dash links and other text alone", () => {
+    expect(carriesMemo("dash:tdash1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq9f8e7d?memo=hi")).toBe(false);
+    expect(carriesMemo("Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u")).toBe(false);
+    expect(carriesMemo("https://example.com/?memo=1")).toBe(false);
+    expect(carriesMemo("alice")).toBe(false);
+  });
+
+  it("knows the chains whose exchanges need one", () => {
+    expect(["XRP", "STELLAR", "TON", "THOR", "MAYA"].every(chainUsesMemo)).toBe(true);
+    expect(["BTC", "ETH", "SOL", "SUI", "ADA", "TRON", "NEAR", "ZEC"].some(chainUsesMemo)).toBe(false);
   });
 });
 
