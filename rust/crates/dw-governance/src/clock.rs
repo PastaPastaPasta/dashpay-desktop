@@ -39,6 +39,13 @@ pub fn estimated_time(tip_height: u32, tip_time: u64, height: u32) -> u64 {
     t.max(0) as u64
 }
 
+/// The estimated height at `now`, blocks of [`estimated_time`]'s spacing
+/// after the tip.
+pub fn estimated_height(tip_height: u32, tip_time: u64, now: u64) -> u32 {
+    let blocks = now.saturating_sub(tip_time) * 10 / ETA_BLOCK_TENTHS as u64;
+    tip_height.saturating_add(u32::try_from(blocks).unwrap_or(u32::MAX))
+}
+
 /// The next `count` superblocks after `tip_height` (the Create Proposal
 /// "Payment date" choices).
 pub fn upcoming_superblocks(p: &GovernanceParams, tip_height: u32, count: u32) -> Vec<u32> {

@@ -9,6 +9,7 @@
 pub(crate) mod collateral;
 mod contested;
 mod errors;
+mod kept_votes;
 mod proposals;
 mod reads;
 mod records;

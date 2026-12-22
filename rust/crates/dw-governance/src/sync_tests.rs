@@ -558,6 +558,16 @@ async fn own_votes_are_announced_and_served() {
         }
     };
     assert_eq!(got, v.encode());
+    assert!(hx.shared.vote_fetched(&v.hash()));
+
+    // Taken out of the queue, it is not announced; queued again, it is.
+    assert!(hx.shared.withdraw_vote(&v.hash()));
+    assert!(!hx.shared.vote_fetched(&v.hash()));
+    hx.shared.relay.notify_one();
+    let wait = Duration::from_millis(500);
+    assert!(!announced_within(&mut hx.seen[0], v.hash(), wait).await);
+    hx.shared.relay_vote(&v);
+    assert!(announced_within(&mut hx.seen[0], v.hash(), Duration::from_secs(5)).await);
     hx.stop.send(true).unwrap();
 }
 

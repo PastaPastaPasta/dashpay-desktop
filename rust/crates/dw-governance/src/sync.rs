@@ -123,7 +123,7 @@ struct Outbox {
     items: HashMap<[u8; 32], OutItem>,
     /// The last round handed out ([`OutItem::round`]).
     rounds: u64,
-    /// The peers that fetched each own object since it was last queued
+    /// The peers that fetched each own item since it was last queued
     /// (MG-06 D6).
     fetched: HashMap<[u8; 32], Vec<SocketAddr>>,
 }
@@ -160,7 +160,7 @@ impl Outbox {
         self.items.remove(hash).is_some()
     }
 
-    /// `addr` fetched the queued object `hash`.
+    /// `addr` fetched the queued item `hash`.
     fn note_fetch(&mut self, hash: [u8; 32], addr: SocketAddr) {
         let fetchers = self.fetched.entry(hash).or_default();
         if !fetchers.contains(&addr) {
@@ -255,6 +255,16 @@ impl Shared {
         self.outbox().withdraw(hash)
     }
 
+    /// Takes a queued vote out: neither announced nor served any more.
+    pub fn withdraw_vote(&self, hash: &[u8; 32]) -> bool {
+        self.outbox().withdraw(hash)
+    }
+
+    /// Whether a peer fetched the queued vote `hash`.
+    pub fn vote_fetched(&self, hash: &[u8; 32]) -> bool {
+        self.outbox().fetched.contains_key(hash)
+    }
+
     /// Whether `hash` is queued for relay.
     pub fn is_queued(&self, hash: &[u8; 32]) -> bool {
         self.outbox().items.contains_key(hash)
@@ -266,7 +276,7 @@ impl Shared {
         self.outbox().fetched.get(hash).cloned().unwrap_or_default()
     }
 
-    /// Records a fetch of the queued object `hash` by `addr`, as a peer's
+    /// Records a fetch of the queued item `hash` by `addr`, as a peer's
     /// `getdata` does (for the engine's tests). Not queued: nothing.
     #[doc(hidden)]
     pub fn note_object_fetch(&self, hash: &[u8; 32], addr: SocketAddr) {
@@ -1600,9 +1610,7 @@ impl Run {
                     continue;
                 };
                 answers.push((item.kind, item.payload.clone()));
-                if item.kind == INV_GOVERNANCE_OBJECT {
-                    o.note_fetch(i.hash, addr);
-                }
+                o.note_fetch(i.hash, addr);
             }
             answers
         };

@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::time::Duration;
 
 use dw_governance::params::EVONODE_VOTE_WEIGHT;
@@ -28,6 +28,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use super::collateral::{self, CollateralSource, Collaterals};
+use super::kept_votes::KeptVotes;
 use crate::events::{EngineEvent, EventSink, unix_now};
 use crate::{DashNetwork, NetworkSession, WalletId};
 
@@ -156,6 +157,11 @@ pub(crate) struct GovernanceRuntime {
     /// Their Platform, scripted (MG-07).
     #[cfg(test)]
     pub(super) name_net: Mutex<Option<Arc<super::contested::tests::FakeNames>>>,
+    /// A vote may be kept on disk (`kept_votes.rs`): the follower looks.
+    pub(super) votes_kept: AtomicBool,
+    /// The votes this process put in the store itself: the store having one
+    /// says nothing about the network.
+    own_votes: Mutex<HashSet<[u8; 32]>>,
     /// `resync` calls, for the tests.
     #[cfg(test)]
     pub(super) resyncs: AtomicUsize,
@@ -214,6 +220,8 @@ impl GovernanceRuntime {
             proposal_tick: Default::default(),
             in_flight: Default::default(),
             creating: Default::default(),
+            votes_kept: AtomicBool::new(true),
+            own_votes: Mutex::default(),
             #[cfg(test)]
             fee_broadcaster: Mutex::default(),
             #[cfg(test)]
@@ -239,6 +247,16 @@ impl GovernanceRuntime {
 
     pub fn enabled(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn own_votes(&self) -> MutexGuard<'_, HashSet<[u8; 32]>> {
+        self.own_votes.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Whether a queued vote goes out now: synced, with a peer.
+    pub(super) fn relaying(&self) -> bool {
+        let p = self.shared.progress();
+        self.enabled() && p.phase == Phase::Synced && p.peers > 0
     }
 
     /// Turns the setting on or off without starting the task.
@@ -271,6 +289,7 @@ impl GovernanceRuntime {
                 let tick = true;
                 if tick {
                     s.governance().tick().await;
+                    KeptVotes(&s.governance()).resend_votes().await;
                 }
                 let resolved = Arc::clone(&s.governance.resolved_changed);
                 drop(s);

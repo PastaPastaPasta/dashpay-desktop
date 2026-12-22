@@ -1950,6 +1950,15 @@ impl GovernanceStore {
         Some(v)
     }
 
+    /// Forgets the funding vote `hash` on `object`, which its masternode
+    /// cast here and no peer was sent; whether it was counted.
+    pub fn drop_vote(&mut self, object: &[u8; 32], hash: &[u8; 32]) -> bool {
+        let slot = (self.votes.get(object).into_iter().flatten())
+            .find(|(_, v)| v.vote_hash == *hash)
+            .map(|((outpoint, key), _)| (*object, *outpoint, *key));
+        slot.is_some_and(|slot| self.remove_vote(&slot).is_some())
+    }
+
     fn remove_signal_vote(&mut self, object: &[u8; 32], slot: &SignalSlot) -> Option<CurrentVote> {
         let v = self
             .signal_votes

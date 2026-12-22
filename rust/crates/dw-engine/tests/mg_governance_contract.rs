@@ -68,13 +68,14 @@ const FACADE: &[&str] = &[
 ];
 
 /// Files of `src/governance/` that are not part of the facade: the sync
-/// task and its tracker, the collateral resolver (D80) with its tests,
-/// `vote`'s tests (MG-05), the own proposals' tests (MG-06) and the
-/// contested-name tests (MG-07).
+/// task and its tracker, the collateral resolver (D80) with its tests, the
+/// votes kept on disk and `vote`'s tests (MG-05), the own proposals' tests
+/// (MG-06) and the contested-name tests (MG-07).
 const NOT_FACADE: &[&str] = &[
     "collateral.rs",
     "collateral_tests.rs",
     "contested_tests.rs",
+    "kept_votes.rs",
     "proposals_tests.rs",
     "sync.rs",
     "voting_tests.rs",

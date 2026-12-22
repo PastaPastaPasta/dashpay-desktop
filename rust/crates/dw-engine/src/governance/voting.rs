@@ -15,6 +15,7 @@ use dw_governance::tally::CurrentVote;
 use dw_governance::vote::GovernanceVote;
 use dw_vault::{FundingOutcome, FundingVote, SignerError, VoteSigner, VotingKey};
 
+use super::kept_votes::KeptVotes;
 use super::reads::{is_proposal, now, parse_hash};
 use super::records::{
     MasternodeType, NameVotingKey, RawVote, VoteCast, VoteOutcome, VoteRelayed, VotingMasternode,
@@ -121,7 +122,8 @@ impl Governance {
     /// Core's `voteraw`: a funding vote signed elsewhere, checked as a
     /// peer's vote is, stored, and announced to the peers once the run is
     /// synced (MG-02 D24). `governance.no_peers` when none is connected;
-    /// the vote is kept and announced on the next connection.
+    /// the vote is kept, on disk too (`kept_votes.rs`), and announced on the
+    /// next connection.
     pub async fn relay_vote(&self, vote: RawVote) -> Result<VoteRelayed, GovernanceError> {
         // Its obsolete and hourly checks need every current vote (D40).
         let rt = self.require_relaying()?;
@@ -152,7 +154,7 @@ impl Governance {
                 .map_err(|r| rejected(rejection_reason(r)))?;
         }
         (rt.shared.on_change)();
-        let peers = rt.shared.relay_vote(&v);
+        let peers = KeptVotes(self).send_vote(None, &v).await;
         if peers == 0 {
             return Err(GovernanceError::NoPeers);
         }
@@ -293,7 +295,7 @@ impl Governance {
                     .await
             })
             .await;
-        let store_it = || -> Result<u32, &'static str> {
+        let store_it = async || -> Result<u32, &'static str> {
             {
                 let mut store = rt.shared.store();
                 if !is_proposal(&store, parent) {
@@ -304,7 +306,7 @@ impl Governance {
                     .map_err(rejection_reason)?;
             }
             (rt.shared.on_change)();
-            Ok(rt.shared.relay_vote(&vote))
+            Ok(KeptVotes(self).send_vote(Some(wallet), &vote).await)
         };
         let outcome = |r: &Result<u32, &str>| match r {
             Ok(_) => Outcome::Sent,
@@ -312,12 +314,12 @@ impl Governance {
         };
         let peers = match verdict {
             Verdict::First(permit) => {
-                let r = store_it();
+                let r = store_it().await;
                 permit.finish(outcome(&r));
                 r
             }
             Verdict::Resend(guard) | Verdict::FirstUnleased(guard) => {
-                let r = store_it();
+                let r = store_it().await;
                 guard.finish(outcome(&r));
                 r
             }
