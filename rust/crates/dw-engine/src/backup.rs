@@ -1535,7 +1535,8 @@ impl NetworkSession {
     }
 
     /// After a passphrase change or a reset to a passphrase the user types,
-    /// once the wallets' backups under it are written: the automatic backups that open with the old
+    /// or at the first unlock after an update from a version that did not do
+    /// this, once the wallets' backups under it are written: the automatic backups that open with the old
     /// one are made over for the new, those of a vault a reset replaced are
     /// deleted, each only when a current backup of its wallet is proved to
     /// hold the same keys, and so is the replaced vault file. Files the user

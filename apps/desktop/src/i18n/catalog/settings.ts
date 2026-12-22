@@ -370,7 +370,7 @@ export const settings = {
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
     removeKeepsBackups: "Its automatic backups stay on this computer.",
     "removeKeepsBackups@mobile": "Its automatic backups stay on this device.",
-    /** A wallet this phone's PIN, biometric or lock protects, with backups from before that: no way back is offered. */
+    /** A wallet this phone's PIN, biometric or lock protects, with backup files an earlier version or an earlier passphrase left: no way back is offered. */
     removeKeepsEarlier: "Its earlier backup files stay on this device.",
     removed: "{name} was removed.",
     removeHeldTitle: "This wallet can't be removed yet",
@@ -687,7 +687,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipePhraseOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase brings them back.",
     /** As above, where a wallet holds keys no phrase brings back. */
     wipeKeysOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back.",
-    /** Under either, when there are backups from before the phone's PIN, biometric or lock. */
+    /** Under either, when there are backup files an earlier version or an earlier passphrase left. */
     wipeKeepsEarlier: "Earlier backup files stay on this device.",
     wipedPhraseOnly: "The wallets and the vault were deleted.",
     /** iOS's sentence, which the user types exactly, in the app's language. */
