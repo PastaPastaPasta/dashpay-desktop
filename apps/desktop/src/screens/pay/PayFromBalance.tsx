@@ -6,7 +6,7 @@ import { summaryMark } from "../../components/stepSummary";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
+import type { ContactPayQuoteInfo, PaymentSourceName } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
@@ -316,15 +316,12 @@ export function BalancePaySheet({
   sub,
   note,
   shown,
-  before,
   onClose,
   retrying,
   onRetry,
 }: {
   flow: ContactPayFlow;
   quote: ContactPayQuoteInfo | null;
-  /** The Platform activity as last read: a lost reply is settled against what is new since. */
-  before: readonly PlatformActivity[] | null | undefined;
   name: string;
   /** What tells two contacts of one name apart: the `@username`, or the identity's short id. */
   sub: string;
@@ -389,7 +386,7 @@ export function BalancePaySheet({
                 <DashButton variant="tintedGray" size="large" data-testid="pay-balance-cancel" disabled={flow.running} onClick={() => onClose(false)}>
                   {t("common.cancel")}
                 </DashButton>
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-go" arm disabled={flow.running} onClick={() => void flow.pay(quote, note, before)}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-go" arm disabled={flow.running} onClick={() => void flow.pay(quote, note)}>
                   {t("pay.confirm.send")}
                 </DashButton>
               </div>
@@ -475,7 +472,7 @@ export function BalancePaySheet({
                   {t("pay.result.close")}
                 </DashButton>
                 {unrecorded && (
-                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true, payeeWords(unrecorded))}>
+                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, true, payeeWords(unrecorded))}>
                     {SHIELDED_COPY.unrecorded.go.send}
                   </DashButton>
                 )}
