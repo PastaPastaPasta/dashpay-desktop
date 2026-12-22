@@ -338,6 +338,8 @@ async function ctxOrder(page: Page, theme: Theme, duffs: number, notes?: string[
 /** The app quits and opens again, and the CTX order is opened from My gift cards. A Shielded pass has found
  * the move's change by then, so Shielded could pay for another. */
 async function reopenOrder(page: Page) {
+  // A purchase, a relaunch and the purchase again: more than one test's time on a slow machine.
+  test.slow();
   await page.evaluate(() => {
     window.__dwFixture!.world.pending.shielded!.refreshUntil = undefined;
     window.__dwFixture!.relaunch();
