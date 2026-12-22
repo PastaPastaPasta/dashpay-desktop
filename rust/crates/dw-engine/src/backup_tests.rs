@@ -1298,6 +1298,31 @@ fn a_biometric_unlock_runs_the_backups_once_and_the_passphrase_makes_them() {
     assert_eq!(notices.backup_failed(), 0);
 }
 
+/// The passphrase brings the key to a vault that a biometric opened and that
+/// was not locked since (the console's `walletpassphrase`): every wallet is
+/// backed up then, and once.
+#[test]
+fn the_passphrase_backs_up_a_vault_a_biometric_opened_without_a_lock_between() {
+    let dir = dw_testutil::private_tempdir();
+    let notices = Arc::new(Notices::default());
+    let (engine, session, _) =
+        relaunched_locked(dir.path(), &[PHRASE, OTHER_PHRASE], 10, notices.clone());
+    let key = enrolled_biometric(&engine, &session);
+    unlock_with_biometric(&engine, &session, &key);
+    wait_until("the run without the key to end", || {
+        session.backups.runs_done.load(Ordering::SeqCst) == 1
+    });
+
+    unlock(&engine, &session);
+    notices.wait_for_written(2);
+    assert_eq!(session.backups.runs.load(Ordering::SeqCst), 2);
+
+    unlock(&engine, &session);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(session.backups.runs.load(Ordering::SeqCst), 2);
+    assert_eq!((notices.written(), notices.backup_failed()), (2, 0));
+}
+
 /// Locked and unlocked again with the biometric while a run is under way:
 /// it is started over once, and ends there.
 #[test]

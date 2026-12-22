@@ -1423,8 +1423,9 @@ impl NetworkSession {
     /// QT-116), or while an encrypted vault is locked then, at its first
     /// unlock. A wallet that finds the vault locked again, or unlocked
     /// without the key a backup is sealed with (a phone's biometric unlock,
-    /// [`Vault::unlock_quick`]), ends the run, and the next unlock starts it
-    /// over (at once, if one came since the run started).
+    /// [`Vault::unlock_quick`]), ends the run, and the next unlock, or the
+    /// passphrase given to the open vault, starts it over (at once, if one
+    /// came since the run started).
     pub(crate) fn back_up_every_wallet_once(self: &Arc<Self>) {
         if !matches!(
             self.vault.lock_state(),
