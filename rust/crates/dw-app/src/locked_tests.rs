@@ -120,16 +120,18 @@ fn asked_while_opening(
     let mut slot = tauri::async_runtime::block_on(state.session_slot());
     let (sent, done) = std::sync::mpsc::channel();
     let call = demo.caller();
-    std::thread::spawn(move || sent.send(call("list_wallets", json!({}))));
-    let early = done.recv_timeout(Duration::from_millis(300));
-    assert!(
-        early.is_err(),
-        "answered before the network opened: {early:?}"
-    );
-    change(&mut slot);
-    drop(slot);
-    done.recv_timeout(Duration::from_secs(60))
-        .expect("an answer")
+    std::thread::scope(|scope| {
+        scope.spawn(move || sent.send(call("list_wallets", json!({}))));
+        let early = done.recv_timeout(Duration::from_millis(300));
+        change(&mut slot);
+        drop(slot);
+        assert!(
+            early.is_err(),
+            "answered before the network opened: {early:?}"
+        );
+        done.recv_timeout(Duration::from_secs(60))
+            .expect("an answer")
+    })
 }
 
 /// A command that waits for a network being opened goes by the wallet it then finds.

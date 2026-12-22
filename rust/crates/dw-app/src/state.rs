@@ -30,6 +30,11 @@ use crate::shell::Shell;
 #[cfg(debug_assertions)]
 pub const DEBUG_QUIT_DELAY: &str = "DW_DEBUG_QUIT_DELAY_MS";
 
+/// How long a quit waits for the engine to close ([`AppState::shutdown_engine`]). Longer than a lease's
+/// drain (H = 10 s) and a payment's wait for the network's echo (65 s) together, so a payment going out
+/// at the quit still gets its note. What runs longer ends as a crash would end it (E0-04 §8.5).
+pub const QUIT_LIMIT: Duration = Duration::from_secs(80);
+
 #[cfg(test)]
 thread_local! {
     static ENGINE_START_HOOK: std::cell::RefCell<Option<Box<dyn FnOnce() + Send>>> =
@@ -126,6 +131,9 @@ pub struct AppState {
     /// Tests: commands pass the lock gate (`locked`).
     #[cfg(test)]
     pub(crate) lock_gate_off: std::sync::atomic::AtomicBool,
+    /// Tests: a quit's limit, and how long the engine's close hangs.
+    #[cfg(test)]
+    pub(crate) quit_for_test: StdMutex<Option<(Duration, Duration)>>,
     /// Recovery redirects that committed before their restart preference.
     pub(crate) recovery_choice_pending: Mutex<HashMap<DashNetwork, PathBuf>>,
     /// Ends the app (`AppHandle::exit`); `selftest_report` and `quit_app`
@@ -794,6 +802,8 @@ impl AppState {
             session_seen: StdMutex::new(None),
             #[cfg(test)]
             lock_gate_off: Default::default(),
+            #[cfg(test)]
+            quit_for_test: StdMutex::new(None),
             recovery_choice_pending: Mutex::new(HashMap::new()),
             exit: Box::new(move |code| handle.exit(code)),
             restart: Box::new(move || restarting.request_restart()),
@@ -929,7 +939,38 @@ impl AppState {
     /// Shuts a ready engine down. If startup has not produced an engine, marks
     /// the slot abandoned so late completion drops the result without releasing
     /// queued commands, and returns without waiting on the build.
+    ///
+    /// The open wallet locks before the close, which may hang, and stays locked; the close then has
+    /// [`QUIT_LIMIT`]. A close cut short is no error: the process ends either way.
     pub(crate) async fn shutdown_engine(&self) -> Result<(), AppError> {
+        self.lock_for_quit();
+        #[cfg(test)]
+        let limit = (self.quit_for_test.lock().unwrap()).map_or(QUIT_LIMIT, |(limit, _)| limit);
+        #[cfg(not(test))]
+        let limit = QUIT_LIMIT;
+        match tokio::time::timeout(limit, self.close_engine()).await {
+            Ok(closed) => closed,
+            Err(_) => {
+                tracing::warn!(?limit, "quitting before the engine closed");
+                Ok(())
+            }
+        }
+    }
+
+    /// Locks the open wallet for the rest of the process.
+    pub(crate) fn lock_for_quit(&self) {
+        if let Some(session) = self.session_for_lock() {
+            session.lock_for_quit();
+        }
+    }
+
+    async fn close_engine(&self) -> Result<(), AppError> {
+        #[cfg(test)]
+        let delay = (self.quit_for_test.lock().unwrap()).map(|(_, delay)| delay);
+        #[cfg(test)]
+        if let Some(delay) = delay {
+            tokio::time::sleep(delay).await;
+        }
         #[cfg(debug_assertions)]
         if let Some(ms) = std::env::var(DEBUG_QUIT_DELAY)
             .ok()

@@ -1,5 +1,5 @@
 // Scan with Camera: a live preview of the computer's camera whose frames go to the same decoder as a
-// dropped or pasted image (`scan_qr_image`, dw-desktop's rqrr). The camera runs only while the sheet
+// dropped or pasted image (`scan_qr_image`, dw-desktop's rqrr + rxing fallback). The camera runs only while the sheet
 // is open: closing it, an error and the first frame with a QR code all stop every track. The codes go
 // back to the screen that opened the sheet, which checks them as it checks an image's: nothing is sent.
 
@@ -7,7 +7,7 @@ import { bytesToBase64 } from "../app/files";
 import { Model } from "../onboarding/model";
 
 /** The decoder gets a frame scaled to at most this many pixels on its longer side. */
-export const FRAME_MAX_SIDE = 1024;
+export const FRAME_MAX_SIDE = 1600;
 /** The pause between one frame's decode and the next frame. */
 export const FRAME_INTERVAL_MS = 150;
 
@@ -103,7 +103,7 @@ export class CameraScanModel extends Model {
     this.#go({ kind: "starting" });
     let stream: MediaStream;
     try {
-      const video: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 } };
+      const video: MediaTrackConstraints = { width: { ideal: 1920 }, height: { ideal: 1080 } };
       if (deviceId) video.deviceId = { exact: deviceId };
       // A phone points its back camera at a code, not its selfie camera.
       else if (this.env.rear) video.facingMode = { ideal: "environment" };

@@ -749,6 +749,14 @@ impl NetworkSession {
         self.lock_now()
     }
 
+    /// [`Self::lock_vault_unadmitted`] at a quit: no Shielded spend goes out any more, and the vault
+    /// stays locked for the rest of the session (`Vault::end_unlocks`), an unlock under way included.
+    pub fn lock_for_quit(&self) -> VaultStatus {
+        self.platform.hook_fence.close();
+        self.vault.end_unlocks();
+        self.lock_vault_unadmitted()
+    }
+
     /// A lock without admission (the relock timer holds its own).
     pub(crate) fn lock_now(&self) -> VaultStatus {
         // A shielded pass admitted before the freeze ends before `Done`
@@ -803,6 +811,21 @@ impl NetworkSession {
         self.checked_revoking_vault_op(
             RevokeCause::PassphraseChange,
             move |v| v.check_passphrase_change(&old, &new),
+            |v, change| v.apply_passphrase_change(change),
+        )
+        .await
+    }
+
+    /// [`Self::change_passphrase`] of an open vault whose passphrase is lost
+    /// (`Vault::check_lost_passphrase_change`). The caller has made sure who
+    /// may ask.
+    pub async fn change_lost_passphrase(
+        self: &Arc<Self>,
+        new: Zeroizing<Vec<u8>>,
+    ) -> Result<VaultStatus, EngineError> {
+        self.checked_revoking_vault_op(
+            RevokeCause::PassphraseChange,
+            move |v| v.check_lost_passphrase_change(&new),
             |v, change| v.apply_passphrase_change(change),
         )
         .await

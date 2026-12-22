@@ -245,10 +245,12 @@ impl Demo {
         invoke(&self.webview, self.app.invoke_key(), cmd, args)
     }
 
-    /// [`Demo::call`] for another thread.
-    pub(crate) fn caller(&self) -> impl Fn(&str, Value) -> Result<Value, Value> + Send + 'static {
-        let (webview, key) = (self.webview.clone(), self.app.invoke_key().to_owned());
-        move |cmd, args| invoke(&webview, &key, cmd, args)
+    /// [`Self::call`] from another thread, where the app itself can't go.
+    pub(crate) fn caller(
+        &self,
+    ) -> impl Fn(&str, Value) -> Result<Value, Value> + Copy + Send + Sync + '_ {
+        let (webview, key) = (&self.webview, self.app.invoke_key());
+        move |cmd, args| invoke(webview, key, cmd, args)
     }
 
     /// The commands from here on reach what is behind the lock gate (`locked`), for a test of what a

@@ -109,6 +109,7 @@ extension DevicePlugin {
     // The renderer places it again for its button on return; nothing pastes while away.
     pasteControl?.removeFromSuperview()
     pasteControl = nil
+    scanner?.stop()
     send("away")
   }
 

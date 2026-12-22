@@ -65,6 +65,8 @@ pub mod network_choice;
 mod network_folders;
 pub mod platform;
 mod pump;
+#[cfg(test)]
+mod quit_lock_tests;
 pub mod rates;
 mod receive;
 mod replay_record;

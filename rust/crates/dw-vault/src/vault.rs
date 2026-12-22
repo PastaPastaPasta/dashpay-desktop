@@ -626,6 +626,8 @@ struct Inner {
     file: Option<VaultFile>,
     dek: Option<Key32>,
     scope: UnlockScope,
+    /// [`Vault::end_unlocks`] ran: no unlock installs a key any more.
+    ended: bool,
     /// The data key while the vault is locked with mixing continuing
     /// ([`Vault::lock_for_mixing`]); `dek` is `None` then. Only signers
     /// carrying [`KeySource::Mixing`] read it, and only the mixing signers
@@ -739,6 +741,14 @@ impl Inner {
             self.revoke(ops);
         }
     }
+
+    /// Ends every change that installed a key: after [`Vault::end_unlocks`] the key goes again
+    /// before anyone can use it.
+    fn keep_ended(&mut self, ops: &EpochGuard<'_>) {
+        if self.ended {
+            self.forget_key(ops);
+        }
+    }
 }
 
 pub(crate) struct Shared {
@@ -774,6 +784,9 @@ pub struct CheckedPassphraseChange {
     new: Zeroizing<Vec<u8>>,
     /// Slot P as checked: the vault id and its wrapped data key.
     slot: (Vec<u8>, crypto::Sealed),
+    /// Nobody can give the old passphrase any more
+    /// ([`Vault::check_lost_passphrase_change`]).
+    lost: bool,
 }
 
 impl std::fmt::Debug for CheckedPassphraseChange {
@@ -831,6 +844,7 @@ impl Vault {
                     file,
                     dek: None,
                     scope: UnlockScope::Full,
+                    ended: false,
                     mixing_dek: None,
                     epoch: 0,
                     high_water: 0,
@@ -970,6 +984,31 @@ impl Vault {
         file::write(&self.shared.dir, &next)?;
         self.inner().file = Some(next);
         Ok(())
+    }
+
+    /// [`Self::persist`] of a file that must not be left between two states: a
+    /// write that failed is tried again, and then what is on disk decides. A
+    /// file that landed although its write failed counts as written: with the
+    /// one before it in memory, the next write of any kind would put that back.
+    /// An error means the file is not there, or that it can't be read.
+    fn persist_or_read_back(
+        &self,
+        writer: &WriteGuard<'_>,
+        next: VaultFile,
+    ) -> Result<(), VaultError> {
+        let mut written = Ok(());
+        for _ in 0..3 {
+            written = self.persist(writer, next.clone());
+            if written.is_ok() {
+                return written;
+            }
+        }
+        if matches!(file::read(&self.shared.dir), Ok(Some(there)) if there == next) {
+            tracing::warn!("the vault file landed, though each of its writes failed");
+            self.inner().file = Some(next);
+            return Ok(());
+        }
+        written
     }
 
     /// [`Self::persist`] of a file whose manifest is at `generation`: the
@@ -1239,6 +1278,7 @@ impl Vault {
             inner.last_passphrase_at = Some(now);
             arm_signing_window(&mut inner, self.clock());
         }
+        inner.keep_ended(&ops);
         let mut status = self.status_of(&inner);
         drop(inner);
         drop(ops);
@@ -1394,6 +1434,7 @@ impl Vault {
             } else {
                 clear_signing_window(&mut inner);
             }
+            inner.keep_ended(&ops);
             inner.file.as_ref().map(|f| f.vault_id.clone())
         };
         if let Some(vault_id) = vault_id {
@@ -1439,6 +1480,7 @@ impl Vault {
             } else {
                 clear_signing_window(&mut inner);
             }
+            inner.keep_ended(&ops);
             (link_dek, inner.file.as_ref().map(|f| f.vault_id.clone()))
         };
         if let Some(vault_id) = vault_id {
@@ -1468,6 +1510,13 @@ impl Vault {
         let mut inner = self.inner();
         inner.forget_key(&ops);
         self.status_of(&inner)
+    }
+
+    /// For the app's quit, right before its lock: an unlock that is still deriving its key ends
+    /// `Locked`, as does any later one, for as long as this process has the vault open. An unencrypted
+    /// vault has nothing to unlock and works on.
+    pub fn end_unlocks(&self) {
+        self.inner().ended = true;
     }
 
     /// Auto-lock while CoinJoin mixes (dash-qt's mixing-only unlock): locks
@@ -1553,7 +1602,34 @@ impl Vault {
         let writer = self.writer();
         let (dek, _) = self.check_passphrase(&writer, old)?;
         let slot = self.slot_identity(&self.inner())?;
-        Ok(CheckedPassphraseChange { dek, new, slot })
+        Ok(CheckedPassphraseChange {
+            dek,
+            new,
+            slot,
+            lost: false,
+        })
+    }
+
+    /// [`Self::check_passphrase_change`] for a vault whose passphrase nobody
+    /// can give any more (a phone lost the key it was kept under), while the
+    /// vault is open: the data key in memory stands for the old passphrase.
+    /// Refused while locked or open for mixing only. It proves nothing about
+    /// who asks: the caller decides that first.
+    pub fn check_lost_passphrase_change(
+        &self,
+        new: &[u8],
+    ) -> Result<CheckedPassphraseChange, VaultError> {
+        let new = new_passphrase(new)?;
+        let _writer = self.writer();
+        let inner = self.inner();
+        let slot = self.slot_identity(&inner)?;
+        let dek = Self::memory_dek(&inner)?;
+        Ok(CheckedPassphraseChange {
+            dek,
+            new,
+            slot,
+            lost: true,
+        })
     }
 
     /// The second half of [`Self::change_passphrase`]: re-wraps the data key
@@ -1564,7 +1640,12 @@ impl Vault {
         &self,
         change: CheckedPassphraseChange,
     ) -> Result<VaultStatus, VaultError> {
-        let CheckedPassphraseChange { dek, new, slot } = change;
+        let CheckedPassphraseChange {
+            dek,
+            new,
+            slot,
+            lost,
+        } = change;
         let writer = self.writer();
         {
             let inner = self.inner();
@@ -1592,7 +1673,11 @@ impl Vault {
         });
         let retired = device::enrollment(&next);
         next.slot_b = None;
-        self.persist(&writer, next)?;
+        if lost {
+            self.persist_or_read_back(&writer, next)?;
+        } else {
+            self.persist(&writer, next)?;
+        }
         {
             let ops = self.epoch_guard();
             let mut inner = self.inner();
@@ -3824,6 +3909,7 @@ impl Vault {
             inner.last_passphrase_at = Some(now);
             arm_signing_window(&mut inner, self.clock());
             inner.policy_floor = None;
+            inner.keep_ended(&ops);
         }
         drop(ops);
         let disk = file::read(&self.shared.dir)?
@@ -4104,6 +4190,40 @@ mod tests {
         });
         v.unlock(pw, UnlockScope::Full).unwrap();
         assert_eq!(*seen.borrow(), Some(Ok(())));
+    }
+
+    /// The quit's lock while an unlock is under way: no key is left when it ends.
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn an_unlock_under_way_at_the_quits_lock_ends_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let pw: &[u8] = b"correct horse";
+        let v = vault_with_wallet(dir.path(), Some(pw), 3);
+        let key = Zeroizing::new(**v.inner().dek.as_ref().unwrap());
+        let change = v
+            .authorize(
+                GrantPurpose::ChangeCredential,
+                None,
+                Credential::Passphrase(pw),
+            )
+            .unwrap();
+        // With a quick unlock enrolled the check re-seals its policy, which runs the hook.
+        v.enroll_quick_unlock(&change.id).unwrap();
+        v.lock();
+        let ran = std::rc::Rc::new(std::cell::Cell::new(false));
+        let hook = std::rc::Rc::clone(&ran);
+        PERSIST_HOOK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |v: &Vault| {
+                v.end_unlocks();
+                v.lock();
+                hook.set(true);
+            }))
+        });
+        let status = v.unlock(pw, UnlockScope::Full).unwrap();
+        assert!(ran.get(), "the lock came while the unlock ran");
+        assert_eq!(status.state, LockState::Locked);
+        assert!(!inner_holds(&v, &key), "no copy of the key stays");
+        assert!(v.inner().backup_kek.is_none());
     }
 
     /// App Connect needs the passphrase even with a valid quick unlock in
@@ -4906,6 +5026,62 @@ mod tests {
         // The next successful write carries the reset counter.
         v.change_passphrase(b"pw", b"pw2").unwrap();
         assert_eq!(open().status().failed_attempts, 0);
+    }
+
+    /// The key in memory stands for a lost passphrase only while the vault is open in full: the new
+    /// passphrase then opens the same seed, and the old one no longer does.
+    #[test]
+    fn a_lost_passphrase_is_replaced_only_while_the_vault_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = vault_with_wallet(dir.path(), Some(b"old-pw"), 0x5a);
+        let w = [1u8; 32];
+        v.lock();
+        assert!(matches!(
+            v.check_lost_passphrase_change(b"new-pw"),
+            Err(VaultError::Locked)
+        ));
+        v.unlock(b"old-pw", UnlockScope::MixingOnly).unwrap();
+        assert!(matches!(
+            v.check_lost_passphrase_change(b"new-pw"),
+            Err(VaultError::MixingOnly)
+        ));
+        v.lock();
+        v.unlock(b"old-pw", UnlockScope::Full).unwrap();
+        assert!(v.check_lost_passphrase_change(b"").is_err());
+        let changed = v.check_lost_passphrase_change(b"new-pw").unwrap();
+        v.apply_passphrase_change(changed).unwrap();
+        v.lock();
+        assert!(v.unlock(b"old-pw", UnlockScope::Full).is_err());
+        v.unlock(b"new-pw", UnlockScope::Full).unwrap();
+        assert!(v.has_wallet_secret(&w));
+
+        // Not written at all: the old passphrase stays, in memory and on disk.
+        let tmp = dir.path().join("vault").join(file::TMP_NAME);
+        std::fs::create_dir(&tmp).unwrap();
+        let changed = v.check_lost_passphrase_change(b"third-pw").unwrap();
+        assert!(v.apply_passphrase_change(changed).is_err());
+        std::fs::remove_dir(&tmp).unwrap();
+        v.lock();
+        v.unlock(b"new-pw", UnlockScope::Full).unwrap();
+        // Written, though every try says it failed: the new one is in force, and no later write (a
+        // refused passphrase is counted in the file) puts the old one back.
+        for _ in 0..3 {
+            crate::fault::arm(&dir.path().join("vault"), crate::fault::Fault::DirSync);
+        }
+        let changed = v.check_lost_passphrase_change(b"third-pw").unwrap();
+        v.apply_passphrase_change(changed).unwrap();
+        v.lock();
+        assert!(v.unlock(b"new-pw", UnlockScope::Full).is_err());
+        let there = file::read(&dir.path().join("vault")).unwrap().unwrap();
+        assert_eq!(Some(&there), v.inner().file.as_ref());
+        v.unlock(b"third-pw", UnlockScope::Full).unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let open = vault_with_wallet(dir.path(), None, 0x5a);
+        assert!(matches!(
+            open.check_lost_passphrase_change(b"new-pw"),
+            Err(VaultError::NotEncrypted)
+        ));
     }
 
     /// Review DW-E0-03 r3 m3: a passphrase change ends the epoch. Grants

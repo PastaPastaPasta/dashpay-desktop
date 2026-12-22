@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_unlock_recovery_unfinished" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_unlock_recovery_unfinished" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated" | "app.new_pin_needed" | "app.restore_needed";
 
 /**
  * Error returned by every command.
@@ -1437,8 +1437,8 @@ haptics: boolean,
  */
 share: boolean,
 /**
- * The official barcode scanner plugin is there and the device has a
- * camera (`plugin:barcode-scanner|scan`, from `app/device.ts` only).
+ * The native live QR scanner (`device_scanner_start`) is available on this
+ * device (a phone with a camera).
  */
 nativeScan: boolean,
 /**
@@ -1611,7 +1611,13 @@ pinReason?: DeviceUnavailableReason,
  * The PIN probe has not answered yet (or was never asked): neither
  * "can" nor "cannot".
  */
-pinUnknown: boolean, };
+pinUnknown: boolean,
+/**
+ * The wallet is open, the phone lost the key that opens it, and its
+ * recovery phrase was never backed up: a new PIN can be set now
+ * (`replaceLostPin`), and after the next lock nothing opens it.
+ */
+newPinDue?: boolean, };
 
 export type DexAsset = {
 /**
@@ -4656,6 +4662,11 @@ code: ScannedCodeInfo, relation: UserRelation,
 unverified: boolean, };
 
 /**
+ * What `device_scanner_start` answers (`ScannerStart` in app/device.ts).
+ */
+export type ScannerStart = { "kind": "live", torch: boolean, } | { "kind": "denied" } | { "kind": "noCamera" } | { "kind": "unavailable" };
+
+/**
  * How this OS lets the user scan a region of the screen (DP2-08 D10).
  */
 export type ScreenScanMode = "picker" | "copyShortcut";
@@ -5026,7 +5037,7 @@ awayMs?: number, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted",
 /**
  * The `PasteBegan` this answers; absent from a shell that sends none.
  */
-id?: number, };
+id?: number, } | { "kind": "scanned", texts: Array<string>, } | { "kind": "scannerLost" };
 
 /**
  * What the native menus mirror from the renderer.
@@ -5085,7 +5096,7 @@ txid: string, state: ShieldState,
 pendingDispatch?: PendingDispatch, };
 
 /**
- * Who a payment from the Dash wallet to a Shielded address pays, as Send
+ * Who a payment to a Shielded address pays, as Send
  * names them: the identity whose published address it is, and its
  * username. Display only.
  */
@@ -5154,8 +5165,7 @@ export type ShieldedActivity = { id: string, kind: ShieldedActivityKind, directi
 pendingDispatch?: PendingDispatch, createdAt: number | null,
 /**
  * The DashPay contact a withdrawal paid, when it was a contact
- * payment; for a payment the Dash wallet made (`paidFromCore`), the
- * username Send paid.
+ * payment; for a send, the username it paid.
  */
 contact?: TxCounterparty,
 /**

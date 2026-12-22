@@ -104,8 +104,8 @@ export interface Backend {
   /** Shielded → Shielded; `credits` is a decimal string. */
   shieldedSendQuote(walletId: string, to: string, credits: string): Promise<ShieldedSpendQuote>;
   /** `confirmUnrecorded`: the user confirmed sending from a wallet with a lost-record spend (DEC-1057);
-   * without it the engine refuses with `shielded.unrecorded_spend`. */
-  shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip?: boolean): Promise<ShieldedSpendOutcome>;
+   * without it the engine refuses with `shielded.unrecorded_spend`. `tip`: the username `to` is paid as. */
+  shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip?: ShieldPayee | null): Promise<ShieldedSpendOutcome>;
   /** Shielded → Core; `to` null: the wallet's next receive address. */
   unshieldQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
   unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
@@ -359,6 +359,9 @@ export interface Backend {
   /** A new PIN (its digits) for a PIN wallet whose PIN can no longer open it (`app.pin_invalidated`),
    * behind the PIN's biometric prompt; any other PIN wallet is refused `app.pin_required`. */
   resetPinWithBiometric?(newPin: string): Promise<DeviceUnlockStatus>;
+  /** A new PIN (its digits) for the open wallet whose key the phone lost (`newPinDue`), behind the
+   * phone's own lock where it has one. Phones only. */
+  replaceLostPin?(newPin: string): Promise<DeviceUnlockStatus | null>;
   /** This build can make and open a PIN wallet; until the native PIN commands land only the fixture
    * build can, and the screens offer the phone's lock instead (docs/design/MOBILE-UNLOCK.md). */
   readonly pinSupported?: boolean;

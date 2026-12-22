@@ -239,7 +239,7 @@ impl Hooked {
     }
 
     /// Runs `during` while a quit (`Engine::shutdown`) has begun and is held
-    /// at its first step, before the leases drop: the Platform supervisor's
+    /// after its lock, before the session closes: the Platform supervisor's
     /// task, which the close cancels and awaits first
     /// (`PlatformRuntime::deactivate`), waits until `during` returns. The
     /// quit then completes.
@@ -1191,11 +1191,10 @@ fn a_pass_is_held_without_the_lease_while_a_spend_predates_the_hook() {
     });
 }
 
-/// Once the session's close has begun (a quit, held here before its leases
-/// drop) the hook refuses both ways, with the wallet's lease still held: a
-/// pass in flight re-sends nothing more (the stored spend keeps its
-/// attempts) and no new spend is accepted or written. So it does once the
-/// close has ended.
+/// Once a quit has begun (it locked; held here before the session closes)
+/// the hook refuses both ways, as closing: a pass in flight re-sends
+/// nothing more (the stored spend keeps its attempts) and no new spend is
+/// accepted or written. So it does once the close has ended.
 #[test]
 fn close_during_redrive_pass_admit_refuses_without_attempt_bump() {
     let h = Hooked::new();
@@ -1205,7 +1204,7 @@ fn close_during_redrive_pass_admit_refuses_without_attempt_bump() {
     assert_eq!(h.admit(SHIELDED_ACCOUNT, 1, h.st_hash(1)), Ok(()));
 
     h.during_a_held_quit(|| {
-        assert!(h.f.session.leases.background(&h.f.wallet).is_some());
+        assert!(h.f.session.leases.background(&h.f.wallet).is_none());
         let refused = h.admit(SHIELDED_ACCOUNT, 1, h.st_hash(1)).unwrap_err();
         assert!(refused.contains("closing"), "{refused}");
         let refused = h.dispatch(unsent).unwrap_err();
@@ -1219,8 +1218,7 @@ fn close_during_redrive_pass_admit_refuses_without_attempt_bump() {
 }
 
 /// A quit begun between the library's store of a spend (unsent, its note
-/// reserved) and the hook's answer: with the wallet's lease still held the
-/// hook refuses it and writes nothing. The library then retires its record,
+/// reserved) and the hook's answer: the hook refuses it and writes nothing. The library then retires its record,
 /// frees its note and fails its history row ([`refuse_undelivered`], staged
 /// here: no spend built in a test reaches the network's hook), so nothing
 /// was sent and nothing of it holds the wallet.
@@ -1238,7 +1236,7 @@ fn quit_between_h2_and_h1_refuses_and_settles_not_sent() {
         (store.set_pending_spend(id, &n, [0xa0; 32], [1; 32], Some(ANCHOR_HEIGHT))).unwrap();
     });
     h.during_a_held_quit(|| {
-        assert!(h.f.session.leases.background(&h.f.wallet).is_some());
+        assert!(h.f.session.leases.background(&h.f.wallet).is_none());
         let refused = h.dispatch(payload).unwrap_err();
         assert!(refused.contains("closing"), "{refused}");
         assert_eq!(h.artifact(1), None);
@@ -4285,16 +4283,23 @@ fn a_collected_tip_is_a_receipt_in_main_history() {
             .clear_pending(from, &outgoing.spent_nullifiers[0])
             .unwrap();
         drop(store);
-        assert!(
-            pool::journal_pending(session, wallet, account)
-                .await
-                .unwrap()
-        );
-        assert!(
-            !pool::journal_pending(session, wallet, SHIELDED_ACCOUNT)
-                .await
-                .unwrap()
-        );
+        assert!(pool::journal_pending(session, wallet).await.unwrap());
+        // The library let go of it: the journal alone still holds a second
+        // payment to a username.
+        let refused = pool::send(
+            session,
+            wallet,
+            &super::FakeShielded::default(),
+            (&super::payee_text(), 1),
+            None,
+            "",
+            crate::platform::ShieldedSendOptions {
+                confirm_unrecorded: true,
+                tip: Some(super::username_payee()),
+            },
+        )
+        .await;
+        assert_eq!(super::code(refused), "shielded.tip_pending");
         let holds = session
             .leases
             .shielded_dispatch_holds(wallet)
@@ -4324,13 +4329,53 @@ fn a_collected_tip_is_a_receipt_in_main_history() {
             .unwrap();
         drop(store);
         pool::settle_outcomes(session, coordinator, wallet).await;
-        assert!(
-            !pool::journal_pending(session, wallet, account)
-                .await
-                .unwrap()
-        );
+        assert!(!pool::journal_pending(session, wallet).await.unwrap());
     });
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Executed);
+}
+
+/// A send to a username keeps who it paid with its activity, sealed, and the
+/// history names them; a send to an address alone names no one.
+#[test]
+fn a_send_to_a_username_is_named_in_history() {
+    let h = Hooked::new();
+    h.lease();
+    let (session, wallet) = (&h.f.session, h.f.wallet);
+    let payee = super::username_payee();
+    let slot = pool::PayeeSlot::set(session, wallet, payee.clone());
+    assert_eq!(h.dispatch(h.staged(1, &[1])), Ok(()));
+    drop(slot);
+    assert_eq!(h.dispatch(h.staged(2, &[2])), Ok(()));
+    let stored = h
+        .setting(format!("shielded_payee/{}", hex::encode([1u8; 32])))
+        .unwrap();
+    assert!(!stored.contains("alice") && !stored.contains(&payee.identity));
+    let row = |n: u8| {
+        let entry = ShieldedActivityEntry {
+            id: [n; 32],
+            ..super::entry(
+                ShieldedActivityKind::Sent,
+                NOTE,
+                ShieldedActivityStatus::Confirmed,
+            )
+        };
+        pool::activity(entry, dashcore::Network::Regtest)
+    };
+    let mut rows = vec![row(1), row(2)];
+    h.f.engine
+        .block_on(pool::name_sends(session, wallet, &mut rows));
+    assert_eq!(rows[0].contact, Some(payee.counterparty()));
+    assert_eq!(rows[1].contact, None);
+
+    let vault = session.vault();
+    vault.lock();
+    vault
+        .unlock(PASS, dw_vault::UnlockScope::MixingOnly)
+        .unwrap();
+    let mut rows = vec![row(1)];
+    h.f.engine
+        .block_on(pool::name_sends(session, wallet, &mut rows));
+    assert_eq!(rows[0].contact, None, "private while only mixing is open");
 }
 
 #[test]

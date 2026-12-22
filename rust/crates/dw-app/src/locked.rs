@@ -112,7 +112,7 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "the device's own functions, which know nothing of a wallet",
+        "the device's own functions, Scan to pay's camera among them, which know nothing of a wallet",
         &[
             "device_info",
             "device_haptic",
@@ -129,6 +129,9 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
             "device_open_location_settings",
             "device_set_screen_bright",
             "device_locate",
+            "device_scanner_start",
+            "device_scanner_stop",
+            "device_scanner_torch",
             "device_uncover",
             "device_page_loaded",
             "device_set_texts",
