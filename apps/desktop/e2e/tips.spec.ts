@@ -53,6 +53,14 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(sheet).toContainText("Published addresses");
     await expect(sheet).not.toContainText(/move tips|available to move/i);
     await shot(page, theme, "manage");
+    for (const kind of ["core", "platform", "shielded"]) {
+      const offset = await page.getByTestId("tip-" + kind).locator(".tip-icon").evaluate(circle => {
+        const centre = (e: Element) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+        const [x, y] = centre(circle), [iconX, iconY] = centre(circle.firstElementChild!);
+        return Math.max(Math.abs(x - iconX), Math.abs(y - iconY));
+      });
+      expect(offset, `${kind} icon off its circle's centre`).toBeLessThan(0.5);
+    }
     expect(await seriousAxeViolations(page)).toEqual([]);
     for (const kind of ["core", "platform", "shielded"]) {
       const row = page.getByTestId("tip-" + kind);

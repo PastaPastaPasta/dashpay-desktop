@@ -9,6 +9,8 @@ scripts="$work/repo/ci/github"
 bundles="$work/repo/rust/target/release/bundle"
 mkdir -p "$scripts" "$bundles"/{deb,appimage} "$work/bin" "$work/pkg"/{DEBIAN,usr/share}
 cp "$here"/{release-stage,linux-package-version}.sh "$scripts/"
+# These stand-in bundles hold only a version; third-party-licenses-test.py tests the notice check.
+printf 'import sys\nassert sys.argv[1] in sys.argv[2] and len(sys.argv) == 3\n' > "$scripts/third-party-licenses.py"
 cat > "$work/bin/pnpm" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$TAURI_TEST_ARGS"

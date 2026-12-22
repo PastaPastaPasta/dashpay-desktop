@@ -315,4 +315,6 @@ export const ar: Record<string, Message> = {
   "settings.tabs.currency": "العملة المحلية",
   "settings.currency.off": "إيقاف",
   "contacts.pane.moreActions": "إجراءات أخرى",
+  "activity.list.taxCategory": "الفئة الضريبية", "activity.list.allCategories": "كل الفئات", "activity.tax.title": "الفئة الضريبية", "activity.tax.automatic": "تلقائي ({category})", "activity.tax.income": "دخل", "activity.tax.expense": "مصروف", "activity.tax.transferIn": "تحويل وارد", "activity.tax.transferOut": "تحويل صادر", "activity.tax.internal": "داخلي", "activity.tax.failed": "تعذر حفظ الفئة الضريبية. حاول مرة أخرى.",
+  "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
 };

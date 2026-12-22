@@ -485,6 +485,11 @@ const PENDING_OBSERVATION_SECS: u64 = 60 * 60;
 /// dash-qt's 1 s panel timer: status refresh and event rate.
 const TICK: Duration = Duration::from_secs(1);
 
+/// The queue listener's stream holds at most this many frames, and bytes; a
+/// `dsq` is about 170 bytes with its header.
+const LISTENER_FRAMES: usize = 64;
+const LISTENER_BYTES: usize = 64 << 10;
+
 fn encode_settings(s: &CoinJoinSettings) -> String {
     format!(
         "enabled={};multi={};sessions={};rounds={};amount={};goal={};cap={}",
@@ -638,6 +643,12 @@ pub(crate) struct CoinJoinRuntime {
     /// Tests: stand-ins for a sweep's broadcast and chunk size.
     #[cfg(test)]
     pub(crate) sweep_hooks: Mutex<sweep_test_hooks::Hooks>,
+    /// Tests: what became of each queue the listener received.
+    #[cfg(test)]
+    queue_verdicts: Mutex<Vec<dw_coinjoin::queue::QueueVerdict>>,
+    /// Tests: held, the listener stops at the queue it took.
+    #[cfg(test)]
+    listener_gate: tokio::sync::Mutex<()>,
 }
 
 impl CoinJoinRuntime {
@@ -660,6 +671,10 @@ impl CoinJoinRuntime {
             sweep_finished: tokio::sync::Notify::new(),
             #[cfg(test)]
             sweep_hooks: Mutex::default(),
+            #[cfg(test)]
+            queue_verdicts: Mutex::default(),
+            #[cfg(test)]
+            listener_gate: tokio::sync::Mutex::default(),
         }
     }
 
@@ -2172,7 +2187,9 @@ impl NetworkSession {
     /// Keeps one connection to a random masternode with `senddsq` open
     /// while any wallet mixes, feeding announced queues into the queue
     /// manager (Core clients learn queues from every peer; an SPV wallet
-    /// has no Core peers of its own).
+    /// has no Core peers of its own). A peer that sends queues faster than
+    /// they are checked waits; one that sends a frame past
+    /// [`LISTENER_BYTES`] is dropped for another masternode.
     fn ensure_queue_listener(self: &Arc<Self>) {
         let mut slot = self
             .coinjoin
@@ -2219,13 +2236,19 @@ impl NetworkSession {
                         continue;
                     }
                 };
-                let mut rx = session.subscribe(&[dw_p2p::commands::DSQUEUE]);
-                while let Some(msg) = rx.recv().await {
+                let mut rx = session.subscribe_bounded(
+                    &[dw_p2p::commands::DSQUEUE],
+                    LISTENER_FRAMES,
+                    LISTENER_BYTES,
+                );
+                while let Some(delivery) = rx.recv().await {
                     let Some(this) = weak.upgrade() else { return };
                     if !this.coinjoin.any_mixing() {
                         return;
                     }
-                    if let Ok(dsq) = Queue::decode(&msg.payload) {
+                    #[cfg(test)]
+                    let _gate = this.coinjoin.listener_gate.lock().await;
+                    if let Ok(dsq) = Queue::decode(&delivery.message.payload) {
                         this.receive_queue(dsq);
                     }
                 }
@@ -2258,6 +2281,8 @@ impl NetworkSession {
             .unwrap_or_else(|p| p.into_inner())
             .receive(dsq, mn.as_ref(), now_secs() as i64, enabled);
         tracing::trace!(?verdict, "dsq");
+        #[cfg(test)]
+        (self.coinjoin.queue_verdicts.lock().unwrap()).push(verdict);
     }
 
     // ---- funding transactions ----------------------------------------------
@@ -5234,6 +5259,10 @@ mod sweep_tests;
 #[cfg(test)]
 #[path = "coinjoin_denominated_spend_tests.rs"]
 mod denominated_spend_tests;
+
+#[cfg(test)]
+#[path = "coinjoin_listener_tests.rs"]
+mod listener_tests;
 
 #[cfg(test)]
 #[path = "coinjoin_lock_tests.rs"]

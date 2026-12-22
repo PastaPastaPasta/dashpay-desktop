@@ -314,4 +314,6 @@ export const zh: Record<string, Message> = {
   "settings.tabs.currency": "本地货币",
   "settings.currency.off": "关闭",
   "contacts.pane.moreActions": "更多操作",
+  "activity.list.taxCategory": "税务类别", "activity.list.allCategories": "所有类别", "activity.tax.title": "税务类别", "activity.tax.automatic": "自动（{category}）", "activity.tax.income": "收入", "activity.tax.expense": "支出", "activity.tax.transferIn": "转入", "activity.tax.transferOut": "转出", "activity.tax.internal": "内部", "activity.tax.failed": "无法保存税务类别。请重试。",
+  "settings.about.license.thirdPartyOpen": "第三方许可证",
 };

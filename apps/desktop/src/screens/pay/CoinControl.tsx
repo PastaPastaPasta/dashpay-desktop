@@ -24,7 +24,7 @@ import { full } from "../../format/amount";
 import { useDisplay } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
 import { phoneFee, usePhoneFiat } from "./form";
-import { DEFAULT_TARGET_BLOCKS, bulkSelectable, feeMode, outpointKey, outpointOf, type Advanced, type CoinChoice } from "./model";
+import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, selectAllCoins, type Advanced, type CoinChoice } from "./model";
 import { sortCoins, type CoinSort } from "../../tools/coins";
 import { SelectMenu } from "../../components/SelectMenu";
 import { PasteButton } from "../../components/PasteButton";
@@ -87,12 +87,7 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
     const filtered = query === "" ? utxos.data : utxos.data.filter((u) => [u.address, u.label ?? "", outpointKey(u.outpoint), shown.compact(u.amount), shown.full(u.amount)].some((value) => value.toLocaleLowerCase().includes(query)));
     return sortCoins(filtered, sort);
   }, [search, shown, sort, utxos.data]);
-  const selectable = visible.filter(bulkSelectable).map((u) => outpointKey(u.outpoint));
-  const allSelected = selectable.length > 0 && selectable.every((key) => selected.has(key));
-  const toggleAll = () => {
-    const next = allSelected ? advanced.selected.filter((key) => !selectable.includes(key)) : [...new Set([...advanced.selected, ...selectable])];
-    onChange({ ...advanced, selected: next });
-  };
+  const all = selectAllCoins(visible, advanced.selected);
   if (utxos.isPending) return <LoadingState testId="coins-loading" text={t("pay.coins.loading")} />;
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
   if (utxos.data.length === 0) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
@@ -103,8 +98,8 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
     <>
       <div className="coins-toolbar">
         <SearchField value={search} onChange={setSearch} label={t("pay.coins.search")} testId="coins-search" />
-        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={toggleAll} disabled={selectable.length === 0}>
-          {allSelected ? t("pay.coins.selectNone") : t("pay.coins.selectAll")}
+        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => all.next && onChange({ ...advanced, selected: all.next })} disabled={all.next === null}>
+          {all.none ? t("pay.coins.selectNone") : t("pay.coins.selectAll")}
         </DashButton>
       </div>
       {visible.length === 0 ? (

@@ -315,4 +315,6 @@ export const fr: Record<string, Message> = {
   "settings.tabs.currency": "Devise locale",
   "settings.currency.off": "Non",
   "contacts.pane.moreActions": "Plus d’actions",
+  "activity.list.taxCategory": "Catégorie fiscale", "activity.list.allCategories": "Toutes les catégories", "activity.tax.title": "Catégorie fiscale", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Revenu", "activity.tax.expense": "Dépense", "activity.tax.transferIn": "Transfert entrant", "activity.tax.transferOut": "Transfert sortant", "activity.tax.internal": "Interne", "activity.tax.failed": "La catégorie fiscale n’a pas pu être enregistrée. Réessayez.",
+  "settings.about.license.thirdPartyOpen": "Licences tierces",
 };

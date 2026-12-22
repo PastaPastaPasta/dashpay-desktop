@@ -38,6 +38,7 @@ import {
   outpointKey,
   outpointOf,
   recipientOf,
+  selectAllCoins,
   mixedFeeText,
   sendErrorText,
   settleNotSent,
@@ -785,6 +786,32 @@ describe("paysWithUnmixed", () => {
     expect(paysWithUnmixed(selected(3), coins, status("mixing", 5))).toBe(false);
     expect(paysWithUnmixed(selected(4), coins, status("mixing", 5))).toBe(false);
     expect(paysWithUnmixed(selected(3, 4, 0), coins, status("mixing", 5))).toBe(true);
+  });
+});
+
+describe("Choose coins' Select all", () => {
+  const coin = (vout: number, more: Partial<Utxo> = {}) =>
+    ({ outpoint: { txid: "bb".repeat(32), vout }, amount: 100_000_000, coinjoinDenominated: false, coinjoinRounds: null, spendable: true, confirmations: 3, reserved: false, userLocked: false, excluded: null, pendingUnproven: false, receivedUnconfirmed: false, ...more }) as unknown as Utxo;
+  const key = (vout: number) => `${"bb".repeat(32)}:${vout}`;
+  const mixed = [4, 1, 0, null].map((coinjoinRounds, i) => coin(10 + i, { coinjoinDenominated: true, coinjoinRounds }));
+  const plain = [coin(0), coin(1)];
+
+  it("leaves out mixed coins, partly mixed ones and ones whose rounds are unknown", () => {
+    expect(selectAllCoins([...mixed, ...plain], [])).toEqual({ none: false, next: [key(0), key(1)] });
+    // One ticked on its own stays.
+    expect(selectAllCoins([...mixed, ...plain], [key(11)])).toEqual({ none: false, next: [key(11), key(0), key(1)] });
+  });
+
+  it("clears every visible coin once it has nothing left to take, and no hidden one", () => {
+    expect(selectAllCoins([...mixed, ...plain], [key(0), key(11), key(1)])).toEqual({ none: true, next: [] });
+    expect(selectAllCoins([plain[0]], [key(0), key(1)])).toEqual({ none: true, next: [key(1)] });
+    expect(selectAllCoins(mixed, [key(10)])).toEqual({ none: true, next: [] });
+  });
+
+  it("does nothing where only mixed or locked coins are listed and none is ticked", () => {
+    expect(selectAllCoins(mixed, [])).toEqual({ none: false, next: null });
+    expect(selectAllCoins([coin(2, { userLocked: true, spendable: false })], [key(0)])).toEqual({ none: false, next: null });
+    expect(selectAllCoins([], [])).toEqual({ none: false, next: null });
   });
 });
 

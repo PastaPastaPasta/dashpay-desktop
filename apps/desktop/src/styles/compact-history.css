@@ -51,6 +51,29 @@
   max-width: 100%;
 }
 
+/* Beside its label while both fit whole, else under it at the start, as at a large text size. */
+@container (width > 18em) {
+  [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field.tx-tax-field {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    column-gap: var(--dw-space-m);
+    row-gap: 0;
+  }
+
+  [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field.tx-tax-field > label,
+  [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field.tx-tax-field .tx-tax-menu {
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+
+  [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field.tx-tax-field > .field-error {
+    flex-basis: 100%;
+    margin-block-start: var(--dw-space-xs);
+  }
+}
+
 /* Its list hangs from the whole row, as wide as the row: it covers whole rows above or below, never
    half the amount, and reads as this row's own. The value says the list is open. */
 [data-layout="compact"] [data-testid="tx-detail"] .tx-tax-field {

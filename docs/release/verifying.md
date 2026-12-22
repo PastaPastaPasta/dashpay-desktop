@@ -40,23 +40,35 @@ commands below were tested with gh 2.102.0. `gh attestation verify` appeared in 
 checked: if `gh attestation verify --help` does not list a flag, update gh (or drop the flag and compare the
 workflow, ref and commit in the `--format json` output yourself).
 
+**Releases from before the move need `--owner`.** The repository moved to `dashpay` with 1.0.0-rc.64. GitHub keeps an
+earlier file's attestation with its former owner, under the name the repository had then. So for those files, use
+`--owner PastaPastaPasta` in place of `--repo …`, and name the workflow by its old path:
+
+| Release | `--signer-workflow` |
+|---|---|
+| 1.0.0-rc.64 and later | `dashpay/dashpay-desktop/.github/workflows/…`, with `--repo dashpay/dashpay-desktop` |
+| 1.0.0-rc.58 to rc.63 | `PastaPastaPasta/dashpay-desktop/.github/workflows/release.yml` |
+| 0.1.0 to 1.0.0-rc.57 | `PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml` |
+
 ```sh
-gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --repo PastaPastaPasta/dashwallet-desktop
+gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --owner PastaPastaPasta \
+  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
-That alone accepts an attestation from any workflow run of the repository, including a branch build. To require
-the release workflow **and** the ref it ran from, add both filters. For a build of `main` (every
-`dashpay-desktop-continuous-…` file and every `v<version>-dev.<run>+<sha>` release):
+With `--owner`, keep `--signer-workflow`: without it, an attestation from any repository of that owner passes.
+`--source-ref` requires the branch or tag the workflow ran on; without it, a branch build passes too. The published builds of
+`main` (every `dashpay-desktop-continuous-…` file and every `v<version>-dev.<run>+<sha>` release) are all from before the
+move:
 
 ```sh
-gh attestation verify <file> --repo PastaPastaPasta/dashwallet-desktop \
+gh attestation verify <file> --owner PastaPastaPasta \
   --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/heads/main
 ```
 
 For a tagged release use the tag, for example `--source-ref refs/tags/v0.1.0` (`--signer-workflow` alone checks
 the workflow file, not the branch or tag it ran on). Signed 1.0+ releases and signed candidates (with `SHA256SUMS.asc`) published via the
-detached-sigs workflow use `--signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release-publish-signed.yml`
+detached-sigs workflow use `--signer-workflow dashpay/dashpay-desktop/.github/workflows/release-publish-signed.yml`
 for the final published assets (while the unsigned CI inputs carry attestations from `release.yml`).
 
 It prints the workflow, the commit and the run that built the file, and exits non-zero when the file's digest has
@@ -65,7 +77,7 @@ no attestation from this repository (or none that satisfies the filters). The sa
 `dashpay-desktop-continuous-macos-universal.dmg` from the rolling `continuous` release: it is the same file as the
 per-build one.
 
-To see exactly what was attested: `gh attestation verify <file> --repo PastaPastaPasta/dashwallet-desktop --format json`.
+To see exactly what was attested: `gh attestation verify <file> --repo dashpay/dashpay-desktop --format json`.
 To pin a file to a commit, add `--source-digest <full commit sha>`.
 
 ## Check SHA256SUMS and its PGP signature
@@ -74,7 +86,7 @@ Each release has `SHA256SUMS` (file names only). It is itself attested, so verif
 against it:
 
 ```sh
-gh attestation verify SHA256SUMS --repo PastaPastaPasta/dashwallet-desktop
+gh attestation verify SHA256SUMS --repo dashpay/dashpay-desktop
 sha256sum -c --ignore-missing SHA256SUMS        # Linux (and Git Bash)
 grep <file name> SHA256SUMS | shasum -a 256 -c  # macOS, one file
 ```
@@ -94,8 +106,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 ```
 
 Look for `gpg: Good signature from …` and confirm that `Primary key fingerprint:` matches the fingerprint
-published in the release notes. (Releases are signed by an online signing subkey while the primary key stays
-offline, so `gpg` prints both the primary key fingerprint and the signing subkey fingerprint.)
+published in the release notes. The stable release key signs with its primary key, so `gpg` prints that one fingerprint.
 
 A release candidate whose signatures were made in CI ([`CI-SIGNING.md`](CI-SIGNING.md)) is the one exception: its
 `SHA256SUMS.asc` is signed by a key of CI's own, `docs/release/ci-release-key.asc` at the candidate's tag, whose
@@ -105,8 +116,8 @@ stable release is never signed by it, and the publish workflow refuses one that 
 Which of the two keys a candidate must carry follows from how it was signed, and its attestation says which:
 
 ```sh
-gh attestation verify SHA256SUMS.asc --repo PastaPastaPasta/dashwallet-desktop \
-  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release-publish-signed.yml \
+gh attestation verify SHA256SUMS.asc --repo dashpay/dashpay-desktop \
+  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release-publish-signed.yml \
   --format json --jq '.[0].verificationResult.signature.certificate.buildConfigURI'
 ```
 
@@ -120,7 +131,7 @@ The other fingerprint is not a pass: the publish workflow refuses it too. `docs/
 
 ## Check the stable update manifest
 
-A stable release (1.0 and later) also has `stable-update.json` and `stable-update.json.asc`, signed by the owner with
+A stable release (1.0 and later) also has `stable-update.json` and `stable-update.json.asc`, signed with
 the other detached signatures and published with the release. It is what installed copies update from
 ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). Both files are attested like the rest, but its OpenPGP signature is what
 the app checks. It must verify against the release key (`pgp_fingerprint`) or the
@@ -203,7 +214,7 @@ They are made by the same workflow run as the bundles
 same way:
 
 ```sh
-gh attestation verify dash-wallet-0.1.0-sbom-rust.cdx.json --repo PastaPastaPasta/dashwallet-desktop \
+gh attestation verify dash-wallet-0.1.0-sbom-rust.cdx.json --owner PastaPastaPasta \
   --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/tags/v0.1.0
 sha256sum -c --ignore-missing SHA256SUMS
@@ -223,7 +234,7 @@ A default release candidate can carry `dashpay-mobile-<version>-android-arm64.ap
 two checks above apply to them as they are:
 
 ```sh
-gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --repo PastaPastaPasta/dashwallet-desktop \
+gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --owner PastaPastaPasta \
   --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/tags/v1.0.0-rc.12
 sha256sum -c --ignore-missing SHA256SUMS
