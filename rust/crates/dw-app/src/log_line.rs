@@ -122,9 +122,36 @@ fn byte_list(rest: &str) -> Option<usize> {
     (closed && inside.split(',').count() >= BYTES_MIN).then_some(inside.len() + 2)
 }
 
+/// What error texts write before an amount without its unit, however small: a
+/// token's (`required 500, actual 300`).
+const AMOUNT_WORDS: [&str; 12] = [
+    "actual",
+    "amount",
+    "available",
+    "balance",
+    "least",
+    "mint",
+    "needed",
+    "offer",
+    "price",
+    "required",
+    "requires",
+    "supply",
+];
+
+/// Whether what came `before` a number says it is an amount.
+fn names_an_amount(before: &str) -> bool {
+    let lead = before.strip_suffix("Some(").unwrap_or(before);
+    let name = lead.trim_end_matches([' ', '=', ':']);
+    let word = name.rsplit(|c: char| !c.is_ascii_alphabetic()).next();
+    name.len() < lead.len()
+        && word.is_some_and(|w| AMOUNT_WORDS.iter().any(|a| w.eq_ignore_ascii_case(a)))
+}
+
 /// The length of a number at the start of `rest`, and whether it may be an
-/// amount or a card: with its unit, or long. An IP address or a version is none.
-fn number(rest: &str, digits_stay: bool) -> (usize, bool) {
+/// amount or a card: with its unit, named as one before it, or long. An IP
+/// address or a version is none.
+fn number(rest: &str, before: &str, digits_stay: bool) -> (usize, bool) {
     let mut len = run(rest, |b| b.is_ascii_digit() || b".,".contains(b));
     len -= rest[..len].len() - rest[..len].trim_end_matches(['.', ',']).len();
     let digits = rest[..len].bytes().filter(|b| b.is_ascii_digit()).count();
@@ -134,9 +161,10 @@ fn number(rest: &str, digits_stay: bool) -> (usize, bool) {
         .iter()
         .any(|u| unit.eq_ignore_ascii_case(u));
     let dotted = rest[..len].matches('.').count() > 1;
+    let amount = digits >= AMOUNT_DIGITS || names_an_amount(before);
     (
         len,
-        of_money || digits >= CARD_DIGITS || (!digits_stay && !dotted && digits >= AMOUNT_DIGITS),
+        of_money || digits >= CARD_DIGITS || (!digits_stay && !dotted && amount),
     )
 }
 
@@ -247,7 +275,7 @@ fn mask(text: &str, digits_stay: bool) -> String {
         } else if let Some(list) = byte_list(rest) {
             (list, format!("[{HIDDEN}]"))
         } else if c.is_ascii_digit() {
-            let (len, amount) = number(rest, digits_stay || is_plain(before, rest));
+            let (len, amount) = number(rest, before, digits_stay || is_plain(before, rest));
             let len = len.max(1);
             let kept = if amount {
                 HIDDEN.to_string()
@@ -603,6 +631,22 @@ mod tests {
             (
                 "available: 12345, required: 1,234,567",
                 "available: …, required: …",
+            ),
+            (
+                "not enough balance for token: required 500, actual 3, action: Transfer",
+                "not enough balance for token: required …, actual …, action: Transfer",
+            ),
+            (
+                "required 2, min offer Some(5), max offer None; mint 7, max supply 90",
+                "required …, min offer Some(…), max offer None; mint …, max supply …",
+            ),
+            (
+                "requires at least 12; Balance=8, price 40, unbalance 3",
+                "requires at least …; Balance=…, price …, unbalance 3",
+            ),
+            (
+                "available 203.0.113.7:9999, 3 available, required2",
+                "available 203.0.113.7:9999, 3 available, required2",
             ),
             (
                 "code 503 in 5s, Dash Core 22.1.0",
