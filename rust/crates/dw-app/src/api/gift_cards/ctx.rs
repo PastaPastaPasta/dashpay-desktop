@@ -247,6 +247,10 @@ pub(in crate::api) struct GiftCardResponse {
     /// The code CTX's redeem page asks for, beside `redeem_url`.
     #[serde(default, deserialize_with = "super::lenient_barcode_field")]
     pub redeem_url_challenge: Option<String>,
+    /// The card's value.
+    #[serde(default, deserialize_with = "opt_f64_or_string")]
+    pub card_fiat_amount: Option<f64>,
+    /// What the card is paid with: its value less CTX's discount.
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
     /// The order's price in `payment_crypto_currency`.
@@ -259,6 +263,14 @@ pub(in crate::api) struct GiftCardResponse {
 impl GiftCardResponse {
     pub fn dash_payment_uri(&self) -> Option<&str> {
         self.payment_urls.get("DASH.DASH").map(|s| s.as_str())
+    }
+
+    /// The order is for the `cents` asked for: a card of that value, for no
+    /// more than it. An amount CTX leaves out is not held against it.
+    pub fn is_for(&self, cents: u32) -> bool {
+        let asked = f64::from(cents) / 100.0;
+        self.card_fiat_amount.is_none_or(|card| (card - asked).abs() < 0.005)
+            && self.payment_fiat_amount.is_none_or(|paid| paid < asked + 0.005)
     }
 
     /// The order's price in duffs, when CTX gives it in DASH.
@@ -581,6 +593,7 @@ mod tests {
             barcode_content: None,
             redeem_url_challenge: None,
             redeem_url: None,
+            card_fiat_amount: None,
             payment_fiat_amount: Some(25.0),
             payment_crypto_amount: None,
             payment_crypto_currency: None,
@@ -661,6 +674,27 @@ mod tests {
         assert_eq!(resp.card_number.as_deref(), Some("CARD-999"));
         assert_eq!(resp.card_pin.as_deref(), Some("4321"));
         assert_eq!(resp.payment_fiat_amount, Some(25.0));
+    }
+
+    #[test]
+    fn an_order_is_for_the_amount_asked_for_or_discounted_from_it() {
+        let order = |amounts: &str| serde_json::from_str::<GiftCardResponse>(&format!(r#"{{"id":"o","status":"unpaid"{amounts}}}"#)).unwrap();
+        for amounts in [
+            "",
+            r#","cardFiatAmount":"25.00","paymentFiatAmount":"25.00""#,
+            r#","cardFiatAmount":"25","paymentFiatAmount":"23.75""#,
+            r#","cardFiatAmount":"","paymentFiatAmount":24.5"#,
+        ] {
+            assert!(order(amounts).is_for(2_500), "{amounts}");
+        }
+        for amounts in [
+            r#","paymentFiatAmount":"25.01""#,
+            r#","paymentFiatAmount":"250.00""#,
+            r#","cardFiatAmount":"20.00","paymentFiatAmount":"19.00""#,
+            r#","cardFiatAmount":"250.00","paymentFiatAmount":"25.00""#,
+        ] {
+            assert!(!order(amounts).is_for(2_500), "{amounts}");
+        }
     }
 
     #[test]

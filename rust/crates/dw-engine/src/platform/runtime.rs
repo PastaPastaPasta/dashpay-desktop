@@ -208,6 +208,8 @@ pub(crate) struct PlatformRuntime {
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
     pub(crate) app_sign: super::app_sign::PendingSignBroadcasts,
+    /// Addresses an own profile published that were judged not the wallet's.
+    pub(crate) not_own: super::tips::NotOwn,
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
@@ -691,6 +693,7 @@ impl PlatformRuntime {
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             app_sign: Default::default(),
+            not_own: Default::default(),
             auto_checks: Default::default(),
             identity_checks: Default::default(),
             token_adds: Default::default(),
@@ -1264,6 +1267,7 @@ impl PlatformRuntime {
         self.payments.forget(id);
         self.absence_expiries.forget(id);
         self.app_sign.clear_wallet(*id);
+        self.not_own.clear_wallet(*id);
     }
 
     /// Takes wallet `id` out of `manager` (a removal, an unload, a restore's

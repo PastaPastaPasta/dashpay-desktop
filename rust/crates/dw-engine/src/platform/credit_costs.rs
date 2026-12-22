@@ -62,6 +62,7 @@ use platform_wallet::{AssetLockFundingType, TrackedAssetLock};
 
 use super::credits::{CostTable, CreditLevel};
 use super::errors::PlatformError;
+use super::platform_moves::Limits;
 use crate::NetworkSession;
 
 /// The least a top-up funds, in duffs: iOS's custom minimum, 0.01 DASH
@@ -175,6 +176,7 @@ fn compute(network: &PlatformVersion) -> Result<CostTable, PlatformError> {
         top_up_fee,
         // A lock always holds what Drive needs to process it.
         top_up_min_duffs: TOP_UP_MIN_DUFFS.max(top_up_fee.div_ceil(CREDITS_PER_DUFF)),
+        platform_top_up_reserve: Limits::top_up_at(network).keep(1),
         low_credits: LOW_ACTIONS * dearest,
         empty_credits: dearest,
     })
