@@ -110,8 +110,8 @@ use crate::{NetworkSession, WalletId};
 const LANDED_PREFIX: &str = "incoming.landed.";
 
 /// Settings key prefix, in the wallet's local scope, of the gift card
-/// payment a Shielded withdrawal was made for, by the withdrawal's
-/// activity id: a [`PurchaseLink`].
+/// payment a Shielded withdrawal was made for, by the order's hash and the
+/// withdrawal's activity id: a [`PurchaseLink`].
 const PURCHASE_PREFIX: &str = "shielded-purchase:";
 
 /// The gift card payment a move from Shielded to the Dash wallet is made
@@ -549,7 +549,8 @@ pub(super) async fn note_purchase(
     let value =
         serde_json::to_string(&link).map_err(|e| crate::EngineError::Internal(e.to_string()))?;
     let scope = dw_appdb::local_scope(&wallet.to_string());
-    let key = format!("{PURCHASE_PREFIX}{}", hex::encode(activity));
+    let order = &link.purchase.order;
+    let key = format!("{PURCHASE_PREFIX}{order}:{}", hex::encode(activity));
     session
         .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
         .await
@@ -557,8 +558,31 @@ pub(super) async fn note_purchase(
 
 type Links = HashMap<[u8; 32], PurchaseLink>;
 
+/// The stored links, and the withdrawals of `order` whose link does not
+/// read (`None`: which one it is does not either).
+fn links_of(rows: Vec<(String, Option<String>)>, order: &str) -> (Links, Vec<Option<[u8; 32]>>) {
+    let (mut links, mut damaged) = (Links::new(), Vec::new());
+    for (key, value) in rows {
+        let key = key.strip_prefix(PURCHASE_PREFIX).unwrap_or_default();
+        let (of, id) = key.split_once(':').unwrap_or((key, ""));
+        let id: Option<[u8; 32]> = hex::decode(id).ok().and_then(|id| id.try_into().ok());
+        let link = value
+            .and_then(|v| serde_json::from_str::<PurchaseLink>(&v).ok())
+            .filter(|l| l.purchase.order == of);
+        match (id, link) {
+            (Some(id), Some(link)) if link.withdrawal(id).is_some() => {
+                links.insert(id, link);
+            }
+            (id, _) if of == order => damaged.push(id),
+            _ => {}
+        }
+    }
+    (links, damaged)
+}
+
 /// `DashPay::purchase_moves`: the withdrawals linked to `order` that went or
-/// still may ([`shielded_kept::may_still_pay`]).
+/// still may ([`shielded_kept::may_still_pay`]). One of them whose link does
+/// not read fails the call.
 async fn read_purchase(
     session: &Arc<NetworkSession>,
     manager: &Manager,
@@ -566,17 +590,11 @@ async fn read_purchase(
     order: &str,
 ) -> Result<Vec<PurchaseMove>, CreditsError> {
     let scope = dw_appdb::local_scope(&wallet_id.to_string());
-    let links: Links = (session
-        .appdb_op(move |db| db.settings_with_prefix(&scope, PURCHASE_PREFIX)))
-    .await
-    .map_err(PlatformError::from)?
-    .into_iter()
-    .filter_map(|(key, value)| {
-        let id = hex::decode(key.strip_prefix(PURCHASE_PREFIX)?).ok()?;
-        Some((id.try_into().ok()?, serde_json::from_str(&value).ok()?))
-    })
-    .collect();
-    if !links.values().any(|l| l.purchase.order == order) {
+    let rows = (session.appdb_op(move |db| db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)))
+        .await
+        .map_err(PlatformError::from)?;
+    let (links, damaged) = links_of(rows, order);
+    if damaged.is_empty() && !links.values().any(|l| l.purchase.order == order) {
         return Ok(Vec::new());
     }
     let (moves, _, _) = platform_moves::incoming_records(session, wallet_id).await?;
@@ -585,6 +603,15 @@ async fn read_purchase(
     // The kept row is best effort, and a tip account's withdrawal has none.
     let kept: HashSet<[u8; 32]> = withdrawals.iter().map(|w| w.id).collect();
     let artifacts = shielded_kept::artifacts(session, &wallet_id.to_string()).await;
+    let went = |id: &[u8; 32]| {
+        kept.contains(id) || shielded_kept::may_still_pay(false, id, artifacts.as_deref())
+    };
+    if damaged.iter().any(|id| id.as_ref().is_none_or(went)) {
+        return Err(PlatformError::Storage {
+            detail: "an unreadable link of a gift card order's move".into(),
+        }
+        .into());
+    }
     withdrawals.extend(
         (links.iter())
             .filter(|(id, _)| !kept.contains(*id))

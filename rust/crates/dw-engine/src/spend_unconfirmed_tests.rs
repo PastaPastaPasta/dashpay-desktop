@@ -1148,9 +1148,10 @@ fn a_purchases_move_is_arriving_until_the_dash_wallet_can_spend_it() {
     );
     let to = fresh_address(&engine, &session, id);
     own_withdrawal(&session, id, 1, &to, UNLOCKED);
+    let order = sha256::Hash::hash(b"piggy\n7").to_string();
     let link = serde_json::json!({
         "purchase": {
-            "order": sha256::Hash::hash(b"piggy\n7").to_string(),
+            "order": order,
             "duffs": PAY,
         },
         "script": hex::encode(to.script_pubkey().as_bytes()),
@@ -1159,7 +1160,7 @@ fn a_purchases_move_is_arriving_until_the_dash_wallet_can_spend_it() {
     })
     .to_string();
     let scope = dw_appdb::local_scope(&id.to_string());
-    let key = format!("shielded-purchase:{}", hex::encode([1u8; 32]));
+    let key = format!("shielded-purchase:{order}:{}", hex::encode([1u8; 32]));
     (session.live().unwrap().appdb)
         .set_setting_durable(&scope, &key, Some(&link))
         .unwrap();

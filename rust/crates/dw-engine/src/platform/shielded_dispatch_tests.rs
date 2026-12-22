@@ -4517,6 +4517,61 @@ mod purchase_links {
         assert!(!links[0].1.contains("piggy"), "{}", links[0].1);
     }
 
+    /// A link that does not read fails the read of its own order, unless its
+    /// withdrawal never went, and of no other.
+    #[test]
+    fn a_damaged_link_fails_its_own_order_alone() {
+        let h = Hooked::new();
+        assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
+        assert_eq!(h.withdraw_for(2, Some(purchase("piggy", "8"))), Ok(()));
+        let read = |order: &str| {
+            let dashpay = h.f.session.dashpay(h.f.wallet);
+            (h.f.engine).block_on(dashpay.purchase_moves("piggy".into(), order.into()))
+        };
+        let path = h.f.session.data_dir().join(dw_appdb::APP_DB_FILE);
+        let db = rusqlite::Connection::open(path).unwrap();
+        let id = hex::encode([1; 32]);
+        let damage = |set: &str| {
+            let sql =
+                format!("UPDATE settings_kv SET {set} WHERE key LIKE 'shielded-purchase:%:{id}'");
+            assert_eq!(db.execute(&sql, []).unwrap(), 1, "{set}");
+        };
+        let whole: String = db
+            .query_row(
+                &format!("SELECT value FROM settings_kv WHERE key LIKE 'shielded-purchase:%:{id}'"),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        for set in [
+            "value = ''",
+            "value = '{}'",
+            "value = X'FF'",
+            &format!(
+                "value = '{}'",
+                whole.replace("\"script\":\"", "\"script\":\"?")
+            ),
+            &format!(
+                "value = '{}'",
+                whole.replace("\"order\":\"", "\"order\":\"0")
+            ),
+        ] {
+            damage(set);
+            let refused = read("7").unwrap_err();
+            assert!(refused.to_string().contains("unreadable"), "{refused}");
+            assert_eq!(read("8").unwrap().len(), 1, "another order: {set}");
+            assert!(read("9").unwrap().is_empty(), "a new order: {set}");
+        }
+        assert_eq!(h.withdraw_for(3, Some(purchase("piggy", "9"))), Ok(()));
+        assert_eq!(h.withdraw_for(4, None), Ok(()), "an ordinary move goes");
+        h.rewrite(1, "status = 'not_executed'");
+        assert!(read("7").unwrap().is_empty(), "it never went");
+        h.rewrite(1, "status = 'executed'");
+        assert!(read("7").is_err(), "it was paid");
+        damage(&format!("value = '{whole}'"));
+        assert_eq!(read("7").unwrap().len(), 1, "a whole link reads");
+    }
+
     /// A move that never went leaves nothing to go on with: settled not
     /// executed, or killed between its link and its artifact.
     #[test]
