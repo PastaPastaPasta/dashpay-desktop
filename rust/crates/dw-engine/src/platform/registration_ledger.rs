@@ -86,7 +86,8 @@ pub(crate) enum Owner {
     /// It may be the lock of an `Unknown` step (I5).
     Contested,
     /// A tombstone, or signed by a step that is no longer outstanding: it
-    /// cannot land.
+    /// cannot land. Or a lock nothing claims that can pay for no identity
+    /// ([`LockStatus::TooSmall`]).
     Dead,
     Free,
 }
@@ -647,6 +648,9 @@ impl Ledger {
         if self.contested(lock) {
             return Some(Owner::Contested);
         }
+        if lock.status == LockStatus::TooSmall {
+            return Some(Owner::Dead);
+        }
         Some(Owner::Free)
     }
 
@@ -953,10 +957,28 @@ impl Ledger {
 
     // --- §5.4 gates -----------------------------------------------------
 
+    /// A row an earlier version made for a lock that can pay for no identity
+    /// ([`Taker::Recovery`]; none is made now): unnamed, with no step of its
+    /// own, holding that lock. It can never finish, so nothing waits for it,
+    /// runs it or shows it. It is kept, and is a registration to finish again
+    /// should Platform come to ask for less.
+    pub(crate) fn unfinishable(&self, row: &RegistrationRow) -> bool {
+        row.label.is_empty()
+            && row.identity.is_none()
+            && self.steps_of(row.id).next().is_none()
+            && self.live(row).is_some_and(|o| {
+                (self.locks.iter()).any(|l| l.outpoint == o && l.status == LockStatus::TooSmall)
+            })
+    }
+
     /// "In progress" (§5.4) for one row: (no failure and not Done), or
     /// retryable, or (committed and not Done). A `Cancelled` row never is;
-    /// an unreadable one while committed.
+    /// an unreadable one while committed. Nor is an [`Self::unfinishable`]
+    /// one.
     pub(crate) fn in_progress(&self, row: &RegistrationRow) -> bool {
+        if self.unfinishable(row) {
+            return false;
+        }
         let done = row.phase == Phase::Done.as_str();
         match self.standing(row) {
             Standing::Cancelled(_) => false,

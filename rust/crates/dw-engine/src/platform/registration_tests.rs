@@ -813,7 +813,20 @@ fn published(profile: &ProfileRecord) -> ProfileRecord {
 
 impl RegistrationLib for Fake {
     async fn tracked_locks(&self) -> Vec<LockInfo> {
-        self.w().locks.clone()
+        // As `PwLib` reads a lock too small for an identity.
+        let keys = super::keys_policy::registration_specs().len();
+        let version = PlatformVersion::latest();
+        let least = super::credit_costs::registration_floor_duffs(version, keys).unwrap();
+        let mut locks = self.w().locks.clone();
+        for lock in locks
+            .iter_mut()
+            .filter(|l| l.registration && l.amount < least)
+        {
+            if lock.status != LockStatus::Consumed {
+                lock.status = LockStatus::TooSmall;
+            }
+        }
+        locks
     }
 
     async fn identities(&self) -> Result<Vec<(u32, String)>, PlatformError> {
@@ -1003,7 +1016,9 @@ impl RegistrationLib for Fake {
             LockStatus::InstantSendLocked => TrackedStatus::InstantSendLocked,
             LockStatus::ChainLocked => TrackedStatus::ChainLocked,
             LockStatus::Consumed => TrackedStatus::Consumed,
-            LockStatus::RecoveredFromChain => TrackedStatus::RecoveredFromChain,
+            LockStatus::RecoveredFromChain | LockStatus::TooSmall => {
+                TrackedStatus::RecoveredFromChain
+            }
         };
         // As `fund` signs it: one input, its sighash the txid's bytes.
         Some(TrackedRow {

@@ -129,6 +129,7 @@ use super::fence::{CallStepInfo, CallStepStatus, JournalState};
 use super::resume::{Resumed, Resumer};
 use super::table::{Effects, Entry, Inner, LeaseTable};
 use super::{ArtifactId, FlowOutcome, Lease, LeaseError};
+use crate::platform::credit_costs;
 use crate::platform::errors::PlatformError;
 use crate::platform::flows::{DispatchResolution, DispatchState, is_funding_step};
 use crate::{CoinFence, NetworkSession, WalletId};
@@ -188,7 +189,8 @@ pub struct TrackedRow {
     /// The key's identity index names the identity the lock funds
     /// ([`index_trusted`], [`attributed_row`]). A row that is not is
     /// *unattributed*: it may be the lock of any step of its funding type
-    /// (the module doc's "Unattributed rows").
+    /// (the module doc's "Unattributed rows"). Also set for a registration
+    /// row that can pay for no identity: a step may fund past it.
     pub trusted: bool,
     /// A pending row's verified input sighashes ([`StoredLock`]): the
     /// resume pass sends no lock a funding call of this process signed
@@ -2224,6 +2226,7 @@ impl TrackedLocks for SessionTracked {
                 std::future::pending::<()>().await;
             }
         }
+        let least = credit_costs::registration_least(&session);
         // Not `list_tracked_locks`: it reads a wallet whose info is gone
         // (a removal in flight) as no rows, which would read `None` for a
         // funded step. Here that is unknown: the snapshot stays.
@@ -2239,7 +2242,14 @@ impl TrackedLocks for SessionTracked {
         let mut rows: Vec<TrackedRow> = info
             .tracked_asset_locks
             .values()
-            .map(|lock| attributed_row(lock, &identities))
+            .map(|lock| {
+                let mut row = attributed_row(lock, &identities);
+                // Of no use to any step: none waits for it.
+                row.trusted |= least.is_some_and(|least| {
+                    credit_costs::pays_no_identity(lock.funding_type, lock.amount, least)
+                });
+                row
+            })
             .collect();
         #[cfg(test)]
         rows.extend(

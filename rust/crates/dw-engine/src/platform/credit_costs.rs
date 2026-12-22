@@ -58,6 +58,7 @@ use dpp::version::PlatformVersion;
 use drive::drive::document::cost::{
     CostAssumptions, DocumentCreateCost, FieldChoice, document_type_create_cost,
 };
+use platform_wallet::AssetLockFundingType;
 
 use super::credits::{CostTable, CreditLevel};
 use super::errors::PlatformError;
@@ -192,6 +193,25 @@ pub(crate) fn registration_floor_duffs(
     Ok(floor
         .saturating_add(per_key.saturating_mul(keys as u64))
         .div_ceil(CREDITS_PER_DUFF))
+}
+
+/// [`registration_floor_duffs`] of this app's registrations on the session's
+/// network. `None` when it can't be told: no lock is then taken for too small.
+pub(crate) fn registration_least(session: &NetworkSession) -> Option<u64> {
+    let keys = super::keys_policy::registration_specs().len();
+    let least = (session.manager().map_err(PlatformError::from))
+        .and_then(|m| registration_floor_duffs(m.sdk_arc().version(), keys));
+    least
+        .inspect_err(
+            |e| tracing::warn!(error = %e, "the least a registration lock must hold is unknown"),
+        )
+        .ok()
+}
+
+/// Whether a lock of `funding` and `duffs` is a registration's that holds
+/// less than `least` ([`registration_least`]).
+pub(crate) fn pays_no_identity(funding: AssetLockFundingType, duffs: u64, least: u64) -> bool {
+    funding == AssetLockFundingType::IdentityRegistration && duffs < least
 }
 
 /// A bound on the fee Platform meters for a withdrawal at `network`

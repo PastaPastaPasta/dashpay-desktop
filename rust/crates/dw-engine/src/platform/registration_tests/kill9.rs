@@ -29,6 +29,7 @@ fn status_name(s: LockStatus) -> &'static str {
         LockStatus::ChainLocked => "cl",
         LockStatus::Consumed => "consumed",
         LockStatus::RecoveredFromChain => "recovered",
+        LockStatus::TooSmall => unreachable!("only read from a lock"),
     }
 }
 

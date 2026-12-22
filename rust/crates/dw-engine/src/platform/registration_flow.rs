@@ -58,6 +58,7 @@ use dw_vault::LockState;
 use tokio::time::Instant;
 
 use super::contacts::Eligibility;
+use super::credit_costs;
 use super::errors::{
     ContactError, CreditsError, InvitationError, NameError, PlatformError, RegistrationError,
 };
@@ -171,6 +172,10 @@ pub(crate) enum LockStatus {
     ChainLocked,
     Consumed,
     RecoveredFromChain,
+    /// A registration lock that can pay for no identity, whatever the
+    /// library tracks it as ([`credit_costs::registration_least`]): nothing
+    /// this app does can finish it, so nothing waits for it.
+    TooSmall,
 }
 
 impl LockStatus {
@@ -4044,6 +4049,7 @@ impl RegistrationLib for PwLib {
             l.funding_type == AssetLockFundingType::IdentityRegistration
                 && lock_status(&l.status).has_proof()
         };
+        let least = credit_costs::registration_least(&self.session);
         let used = match locks.iter().any(restored) {
             true => super::restored_locks::used(&self.session, self.wallet_id).await,
             false => HashSet::new(),
@@ -4057,6 +4063,14 @@ impl RegistrationLib for PwLib {
                 amount: l.amount,
                 status: match lock_status(&l.status) {
                     _ if restored(&l) && used.contains(&l.out_point) => LockStatus::Consumed,
+                    status
+                        if status != LockStatus::Consumed
+                            && least.is_some_and(|least| {
+                                credit_costs::pays_no_identity(l.funding_type, l.amount, least)
+                            }) =>
+                    {
+                        LockStatus::TooSmall
+                    }
                     LockStatus::InstantSendLocked if restored(&l) && l.proof.is_none() => {
                         LockStatus::Broadcast
                     }

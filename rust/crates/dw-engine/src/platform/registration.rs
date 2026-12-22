@@ -19,7 +19,6 @@ use platform_wallet::wallet::shielded::note_selection::{
 use serde::{Deserialize, Serialize};
 
 use super::contest_watch::watch_of;
-use super::credit_costs;
 use super::dashpay::DashPay;
 use super::errors::{IdentityError, InvitationError, NameError, PlatformError, RegistrationError};
 use super::flows::{
@@ -1530,7 +1529,7 @@ pub(crate) async fn statuses<L: RegistrationLib>(
     let mut spendable = None;
     let mut watches = None;
     let mut out = Vec::new();
-    for row in ledger.rows() {
+    for row in (ledger.rows().iter()).filter(|r| !ledger.unfinishable(r)) {
         let state = session.platform.registrations.get((wallet, row.id));
         let phase = Phase::parse(&row.phase);
         let failure = match flow::failure_of(row) {
@@ -1983,7 +1982,7 @@ async fn finish_under<L: RegistrationLib>(
         flow::signal(session, wallet, draft);
     }
     let ledger = ledger(session, wallet, lib).await?;
-    for row in ledger.rows() {
+    for row in (ledger.rows().iter()).filter(|r| !ledger.unfinishable(r)) {
         // DEC-171 (4): funded by its evidence, whatever its phase says.
         let Ok((phase, funding)) = flow::interpret(row) else {
             continue;
@@ -2039,23 +2038,11 @@ pub(super) async fn restored_free<L: RegistrationLib>(
     wallet: WalletId,
     lib: &L,
 ) -> Restored {
-    let keys = registration_specs().len();
-    let least = session.manager().map_err(PlatformError::from);
-    let least =
-        least.and_then(|m| credit_costs::registration_floor_duffs(m.sdk_arc().version(), keys));
-    let least = match least {
-        Ok(least) => least,
-        Err(e) => {
-            tracing::warn!(wallet_id = %wallet, error = %e, "the least a registration lock must hold is unknown");
-            return Restored::default();
-        }
-    };
     match ledger(session, wallet, lib).await {
         Ok(ledger) => (ledger.locks().iter())
             .filter(|l| {
                 l.status != flow::LockStatus::Built
                     && l.outpoint.vout == 0
-                    && l.amount >= least
                     && ledger.owner(l) == Some(Owner::Free)
             })
             .collect(),

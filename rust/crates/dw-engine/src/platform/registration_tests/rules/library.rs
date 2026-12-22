@@ -53,12 +53,24 @@ impl Fixture {
         index: u32,
         status: AssetLockStatus,
     ) -> OutPoint {
+        self.tracks_of(n, funding, index, status, flow::LOCK_DUFFS)
+    }
+
+    /// [`Self::tracks`], the lock being of `duffs`.
+    fn tracks_of(
+        &self,
+        n: u8,
+        funding: AssetLockFundingType,
+        index: u32,
+        status: AssetLockStatus,
+        duffs: u64,
+    ) -> OutPoint {
         self.engine.block_on(async {
             let wallet = self.session.wallet(&self.wallet).await.unwrap();
             let mut state = wallet.state_mut().await;
             let account = state.core_wallet.accounts.identity_registration.as_ref();
             let script = account.unwrap().all_script_pubkeys()[0].clone();
-            let tx = transaction(n, 1, flow::LOCK_DUFFS, &script);
+            let tx = transaction(n, 1, duffs, &script);
             let mut lock = tracked(&tx, 0, funding, status, true);
             lock.identity_index = index;
             let at = lock.out_point;
@@ -206,4 +218,107 @@ fn a_listed_restored_registration_is_continued() {
     let row = f.row(draft);
     assert_eq!((phase(&row), row.error), (Phase::Done, None));
     assert_eq!(lib.fake.counts(), (0, 1));
+}
+
+impl Fixture {
+    /// A restored registration lock one duff short of an identity.
+    fn restored_too_small(&self, n: u8) -> OutPoint {
+        let least = crate::platform::credit_costs::registration_least(&self.session);
+        self.tracks_of(
+            n,
+            AssetLockFundingType::IdentityRegistration,
+            0,
+            AssetLockStatus::RecoveredFromChain,
+            least.unwrap() - 1,
+        )
+    }
+
+    /// A new registration is started and gets its identity, and its row is
+    /// the one the host shows.
+    fn registers(&self, lib: &Arc<Hooked>) {
+        let creates = lib.fake.counts().1;
+        let draft: i64 = (self.engine)
+            .block_on(registration::start(
+                &self.session,
+                self.wallet,
+                Arc::clone(lib),
+                request("erin2"),
+                self.grant(COIN, 10 * COIN * 1000, Credential::None),
+            ))
+            .unwrap()
+            .parse()
+            .unwrap();
+        self.settle(draft);
+        let row = self.row(draft);
+        assert_eq!((phase(&row), row.error), (Phase::Done, None));
+        assert_eq!(lib.fake.counts(), (1, creates + 1));
+        assert_eq!(self.shown(lib), [draft.to_string()]);
+    }
+
+    fn shown(&self, lib: &Arc<Hooked>) -> Vec<String> {
+        let shown = registration::statuses(&self.session, self.wallet, &**lib);
+        let shown = self.engine.block_on(shown).unwrap();
+        shown.into_iter().map(|s| s.draft).collect()
+    }
+}
+
+/// A restored payment too small for an identity: "Finish transfers" makes no
+/// registration of it, and one started then is not held up by it.
+#[test]
+fn a_payment_too_small_for_an_identity_gets_no_registration() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    f.restored_too_small(1);
+    let report = finish_over(&f, &*lib);
+    let counts = (report.resumed, report.completed, report.still_pending);
+    assert_eq!(counts, (0, 0, 0), "{report:?}");
+    assert!(f.rows().is_empty());
+    f.registers(&lib);
+}
+
+/// The registration an earlier version made for such a payment: it is not
+/// shown, run or waited for, and it is kept.
+#[test]
+fn a_registration_made_for_a_payment_too_small_holds_nothing_up() {
+    for (index, failed) in [(1, false), (1, true), (4, true)] {
+        let f = fixture(false);
+        let lib = Arc::new(f.over_the_library());
+        let small = f.restored_too_small(1);
+        let row = NewRegistration {
+            identity_index: Some(index),
+            phase: Phase::ProofWaiting.as_str().into(),
+            initial_profile: None,
+            ..core_row("")
+        };
+        let outpoint = flow::canonical(small);
+        let made = (f.appdb())
+            .adopt_registration_lock(&f.wallet.to_string(), &outpoint, &row, 1)
+            .unwrap();
+        assert!(matches!(made, dw_appdb::Adoption::Inserted(_)));
+        let made = f.rows()[0].clone();
+        if failed {
+            let change = RegistrationChange {
+                failure: Some(Some(("internal".into(), true))),
+                ..Default::default()
+            };
+            (f.appdb())
+                .update_registration(
+                    &f.wallet.to_string(),
+                    made.id,
+                    made.owner,
+                    &made.phase,
+                    false,
+                    &change,
+                    1,
+                )
+                .unwrap();
+        }
+        assert!(f.shown(&lib).is_empty());
+        let report = finish_over(&f, &*lib);
+        let counts = (report.resumed, report.completed, report.still_pending);
+        assert_eq!(counts, (0, 0, 0), "{report:?}");
+        f.registers(&lib);
+        assert_eq!(flow::outpoint_of(&f.row(made.id)), Some(small));
+        assert_eq!(lib.fake.counts(), (1, 1));
+    }
 }
