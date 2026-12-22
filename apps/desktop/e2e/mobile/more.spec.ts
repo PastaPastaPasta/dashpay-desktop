@@ -136,7 +136,7 @@ test("Security turns Face ID unlock off, and on again once the passphrase is che
 });
 
 test("Backups shows no folder or path on a phone", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-backups");
   await expect(page.getByTestId("settings-automatic-backups")).toBeVisible();
   await expect(page.getByTestId("settings-show-folder")).toHaveCount(0);

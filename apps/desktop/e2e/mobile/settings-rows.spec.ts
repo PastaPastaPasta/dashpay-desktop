@@ -462,7 +462,7 @@ test("Advanced exposes experimental feature overrides and Restore defaults witho
 });
 
 test("Backups: Off asks nothing, and a count chosen after it that would prune the backups kept meanwhile asks first", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-backups");
   await page.getByTestId("page-settings").waitFor();
   const keep = () => page.evaluate(() => window.__dwFixture!.world.settings.keep);

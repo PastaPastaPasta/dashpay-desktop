@@ -737,10 +737,15 @@ a backup. So:
 - Back up refuses with `app.device_protected_backup`, and the copy explains
   that the recovery phrase is the backup, or that the user can add a
   passphrase first.
-- Automatic backups the engine writes on the phone are sealed the same way. On
-  the phone they are harmless: they are encrypted under a 256-bit random
-  secret. They are also only useful while the store has the key. The engine is
-  unchanged; this note is the decision.
+- No automatic backup is made of a device-protected or PIN wallet
+  (`NetworkSession::set_device_bound`, set by dw-app from the index files). It
+  would be sealed the same way, so it would open on no other phone, and on this
+  one nothing reads it back: starting over after a damaged database makes a new
+  vault, which can't open it, and a wipe deletes the key. They start again once
+  the wallet has a typed passphrase.
+- Settings, Backups shows the recovery phrase in the place of the backup files,
+  Home offers no file backup, and Remove and Wipe name the phrase as the only way
+  back. Remove offers the phrase first while it was never backed up.
 
 ## Threat model
 

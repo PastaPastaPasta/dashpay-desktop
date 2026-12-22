@@ -14,7 +14,7 @@ import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProv
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePhraseOnly, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
@@ -708,6 +708,11 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
 
 function WipeSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
+  // Once true it stays: the wipe ends the protection it is read from.
+  const now = usePhraseOnly();
+  const [known, setKnown] = useState(now);
+  if (now !== null && now !== known && known !== true) setKnown(now);
+  const phraseOnly = known !== false;
   const backend = useBackend();
   const client = useQueryClient();
   const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend));
@@ -733,11 +738,11 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (model.step !== "done") return;
     ui.set({ wiping: false });
-    showToast(SecurityText.wiped);
+    showToast(t(phraseOnly ? "settings.security.wipedPhraseOnly" : "settings.security.wiped"));
     navigate("home");
     void client.invalidateQueries();
     onClose();
-  }, [model.step, client, onClose]);
+  }, [model.step, client, onClose, phraseOnly, t]);
   const [sentence, setSentence] = useState("");
   const id = useId();
   const backupDir = useBackupDirectory();
@@ -753,11 +758,13 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
           }}
         >
           <p className="sheet-warning settings-wipe-warning" role="note">
-            {SecurityText.wipeMessage}
+            {phraseOnly ? t("settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          <p className="field-hint" data-testid="settings-wipe-keeps">
-            {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
-          </p>
+          {!phraseOnly && (
+            <p className="field-hint" data-testid="settings-wipe-keeps">
+              {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+            </p>
+          )}
           {copies > 0 && (
             <p className="field-hint" data-testid="settings-wipe-keeps-copies">
               {SecurityText.wipeKeepsCopies(copies)}

@@ -146,6 +146,15 @@ export function useDeviceProtection(enabled = true): { isProtected: boolean; pen
   return { isProtected: query.data?.protected === true, pending: enabled && device.info.mobile && query.isPending };
 }
 
+/** The wallets of this network open with a secret only this phone keeps (its PIN, biometric or lock):
+ * a backup file would open nowhere else, so the recovery phrase is their only way back. `null` while
+ * a phone has not said: nothing may then name a backup file as a way back. */
+export function usePhraseOnly(): boolean | null {
+  const status = useDeviceUnlockQuery().data;
+  if (status === undefined && device.info.mobile) return null;
+  return status?.protected === true || status?.pin === true;
+}
+
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */
 export function useDeviceProtected(enabled = true): boolean {
   return useDeviceUnlockQuery(enabled).data?.protected === true;

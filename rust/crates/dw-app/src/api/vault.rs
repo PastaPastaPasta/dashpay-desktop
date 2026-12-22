@@ -2306,6 +2306,8 @@ commands! {
             }
         };
         forget_device(&state, &session, &[SlotKind::Device]).await;
+        // The run the change started may have read the slot before it went.
+        session.back_up_after_credential_change();
         Ok(status.into())
     }
 
@@ -2681,6 +2683,8 @@ commands! {
             }
         };
         forget_device(&state, &session, &[SlotKind::Pin, SlotKind::PinBiometric, SlotKind::Device]).await;
+        // The run the change started may have read the slot before it went.
+        session.back_up_after_credential_change();
         if status.quick_unlock_enrolled {
             biometric_off(&state, &session).await;
             status = session.vault().status();
