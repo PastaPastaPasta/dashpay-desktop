@@ -559,16 +559,12 @@ fn run_desktop() {
             );
         }
         if let RunEvent::Exit = event
-            && let Some(state) = handle.try_state::<AppState>()
+            && handle.try_state::<AppState>().is_some()
         {
             shell::quit::hide_for_exit(handle);
             #[cfg(desktop)]
             shell::device::clear_secret();
-            // Flush and release every wallet database before the process ends.
-            // Boxed: this is the main thread (#2094).
-            if let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())) {
-                eprintln!("dashpay-desktop: engine shutdown: {e}");
-            }
+            shell::quit::close_engine(handle, shell::quit::ENGINE_LIMIT);
         }
         // An AppImage restarts off its old mount; elsewhere Tauri restarts.
         #[cfg(target_os = "linux")]
