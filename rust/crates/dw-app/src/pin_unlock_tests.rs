@@ -327,6 +327,24 @@ fn a_six_digit_seal_is_as_older_builds_read_it_and_a_four_digit_one_is_not() {
     assert_eq!(pin_unlock::seal_digits(&four), Some(4));
 }
 
+/// Seals made by another implementation from the written format alone: what wallets already hold
+/// opens for as long as this passes.
+#[test]
+fn seals_from_the_written_format_open() {
+    const SIX: &str = "01000102030405060708090a0b0c0d0e0f202122232425262728292a2b\
+        36f866dd65a2edfd7cf3dc5dcf79986df1b5b2abef173f45bfb71b1c2d2ee10ba29a88dce69b2da476bc369ff939c143";
+    const FOUR: &str = "0204000102030405060708090a0b0c0d0e0f202122232425262728292a2b\
+        7036ef254d178e9ee9393ae708af30ea2d274a4970de91865007989355ee9a0a5f19db8ed4a65fc8a30b2e18a9f1ef86";
+    for (pin, sealed) in [(PIN, SIX), (SHORT, FOUR)] {
+        let sealed = hex::decode(sealed).unwrap();
+        assert_eq!(pin_unlock::seal_digits(&sealed), Some(pin.len()));
+        assert_eq!(
+            pin_unlock::open(pin, &sealed, LABEL).unwrap().bytes(),
+            secret().bytes()
+        );
+    }
+}
+
 #[test]
 fn a_four_digit_seal_opens_only_with_its_pin_label_and_length() {
     let sealed = pin_unlock::seal(SHORT, &secret(), LABEL).unwrap();
@@ -1168,6 +1186,32 @@ fn a_length_that_cannot_be_read_is_left_out_and_read_again() {
     );
     assert_eq!(status.get("pinLength"), None, "{status}");
     assert_eq!(pin_length(&demo), 6);
+}
+
+/// A vault that outlives a call that failed is marked all the same: a wallet added to it later with
+/// no record waits, and is never taken for one from before the record was kept.
+#[test]
+fn a_pin_vault_left_by_a_failed_call_never_counts_its_wallets_as_backed_up() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    let dir = {
+        let state = demo.handle().state::<AppState>();
+        let session = tauri::async_runtime::block_on(state.session()).unwrap();
+        session.data_dir().to_owned()
+    };
+    dw_vault::fault::arm(
+        &dir.join(dw_vault::VAULT_DIR),
+        dw_vault::fault::Fault::DirSync,
+    );
+    demo.err("create_vault_with_pin", json!({ "pin": SHORT }), "storage");
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    assert_eq!(
+        demo.ok("adopt_phrase_backups", json!({ "later": [] })),
+        json!([{ "walletId": created["walletId"], "state": "pending" }])
+    );
 }
 
 /// The path a native importer takes: the vault and its wallet, with no command and so no renderer

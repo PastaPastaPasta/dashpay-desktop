@@ -106,7 +106,8 @@ pub enum DeviceUnavailableReason {
     NoSecureLockScreen,
     /// No hardware-backed key store.
     NoHardware,
-    /// The OS is older than the store needs (Android 11, iOS 15).
+    /// The OS is older than the item needs (Android 10 for an app PIN, 11 for
+    /// the rest; iOS 15).
     OsTooOld,
     /// No strong biometric is enrolled (biometric unlock of a passphrase
     /// wallet).

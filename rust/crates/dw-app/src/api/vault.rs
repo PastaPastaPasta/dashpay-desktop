@@ -846,6 +846,9 @@ pub(crate) async fn create_pin_vault(
     let secret = DeviceSecret::generate()?;
     let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Unmarked).await?;
     drop(pin);
+    // Before the vault exists: one left by a process that ended early is never taken for one from
+    // before the backup fact was kept, whose wallets count as backed up.
+    new_vault_phrase_backups(session);
     let passphrase = secret.passphrase();
     drop(secret);
     let created = session
@@ -872,7 +875,6 @@ pub(crate) async fn create_pin_vault(
     if let Err(e) = session.adopt_signing_window_default().await {
         tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
     }
-    new_vault_phrase_backups(session);
     Ok(status.into())
 }
 
@@ -2576,9 +2578,10 @@ commands! {
     /// digits.
     #[facade("NetworkSession::vault_op", "Vault::create")]
     fn create_vault_with_pin(state, pin: String) -> LockStatus {
+        let pin = Zeroizing::new(pin);
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        create_pin_vault(&state, &session, Zeroizing::new(pin)).await
+        create_pin_vault(&state, &session, pin).await
     }
 
     /// Unlocks a PIN wallet: one counted attempt (`app.pin_wrong`,
