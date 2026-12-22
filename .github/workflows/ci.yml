@@ -22,13 +22,17 @@
 #   under Xvfb: apps/desktop/scripts/e2e-tauri.sh (launch link, second-launch forwarding, U-01).
 # - windows-cross-check: on Linux, `cargo clippy --workspace --all-targets` for x86_64-pc-windows-gnu
 #   (MinGW-w64), on main and on a dispatch (not on pull requests).
+# - android-check, ios-check: the phone app's Rust, Kotlin and Swift compiled, and the Kotlin unit tests, on main and on
+#   pull requests that change what they compile (ios-check, on a macOS runner: only the iOS part of it).
+# - phone-ui: the phone layout's Playwright suite in Android's browser and size, on main (phone-ui.yml; the other two
+#   projects run in nightly.yml).
 #
 # Every `run` step uses bash with pipefail unless it says otherwise.
 name: CI
 
 # A branch is checked through its pull request only: a push trigger for it as well ran every
 # job twice. Pull requests run the fast Linux checks their changes need (the `changes` job).
-# Full Chromium Playwright, windows-cross-check and e2e-tauri-linux run on pushes to main and
+# Full Chromium Playwright, windows-cross-check, e2e-tauri-linux and phone-ui run on pushes to main and
 # on a dispatch (`gh workflow run ci.yml --ref <branch>` runs them all for a branch);
 # macOS, Windows, deep-links, WebKit Playwright and visual baselines run in nightly.yml;
 # docs/ci.md, "Triggers".
@@ -89,6 +93,8 @@ jobs:
   #   the e2e load-order check, and dw-protx's no_operator_signing scan of apps/desktop/src).
   # - anything else, unknown paths included: lint, rust-linux and desktop-renderer; rust-linux tests only the
   #   changed packages when every such file is under rust/crates/<pkg>/ or rust/bin/<pkg>/ (`crates`).
+  # android-check also runs when the phone app's Rust, Kotlin, Gradle project or pins change, and ios-check when a
+  # changed file is Swift, in gen/apple, or Rust that has iOS-only code (macOS runners are few).
   # With FUNDS_FULL_SUITE true, a funds path (any renderer file but i18n catalogs and stylesheets, any
   # Rust file, or a path naming a funds word) runs every required job.
   # Skipped required jobs report success. Every other event, and any failure here, runs them all.
@@ -107,6 +113,8 @@ jobs:
       ui: ${{ steps.diff.outputs.ui }}
       guard: ${{ steps.diff.outputs.guard }}
       crates: ${{ steps.diff.outputs.crates }}
+      android: ${{ steps.diff.outputs.android }}
+      ios: ${{ steps.diff.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ github.event_name == 'pull_request' }}
@@ -118,7 +126,7 @@ jobs:
         run: python3 -I ci/github/workflow-lint.py
       - id: diff
         run: |
-          rust=true renderer=true ui=true guard=true
+          rust=true renderer=true ui=true guard=true android=true ios=true
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             # NUL-separated: git quotes unusual names otherwise. A failed diff fails this job.
             git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed"
@@ -137,7 +145,12 @@ jobs:
             layout='^apps/desktop/src/styles/'
             renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
             guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
-            rust=false renderer=false ui=false guard=false any=false full=false crates=""
+            # What the phone builds compile. Tests, the CLI and the fuzz targets are not in the phone app.
+            phone='^rust/|^ci/android/|^ci/github/(android-(sdk|gradle-setup|compile-check)|install-protoc|tenderdash-sources)\.sh$|^apps/desktop/scripts/android-check\.sh$|^\.github/workflows/ci\.yml$'
+            not_phone='^rust/(bin|fuzz)/|/tests/|_tests\.rs$|\.md$'
+            apple='\.swift$|^rust/crates/dw-app/gen/apple/|^rust/crates/tauri-plugin-dw-device/ios/|^ci/github/ios-(compile-check\.sh|swift-)'
+            ios_only='target_os *= *"ios"|target_vendor *= *"apple"'
+            rust=false renderer=false ui=false guard=false android=false ios=false any=false full=false crates=""
             while IFS= read -r -d '' f; do
               any=true
               if [[ $f =~ $docs && ! $f =~ $docs_code && ! $f =~ $read_by_rust ]]; then kind=docs
@@ -156,13 +169,20 @@ jobs:
               fi
               if [[ $f =~ $layout || $f =~ $renderer_deps ]]; then ui=true; fi
               if [[ $f =~ $guard_paths ]]; then guard=true; fi
+              if [[ $f =~ $phone && ! $f =~ $not_phone ]]; then
+                android=true
+                # A deleted file is read as it was: what it held may be gone from the iOS build only.
+                if [[ $f =~ \.rs$|/Cargo\.toml$ ]] && grep -qE "$ios_only" <<< "$(git show "HEAD:$f" 2>/dev/null || git show "HEAD^1:$f")"; then ios=true; fi
+              fi
+              if [[ $f =~ $apple ]]; then ios=true; fi
               echo "$kind $f"
             done < "$RUNNER_TEMP/changed"
-            [[ $any == true ]] || rust=true renderer=true ui=true guard=true
+            [[ $any == true ]] || rust=true renderer=true ui=true guard=true android=true ios=true
             [[ $any == true && $full == false ]] || crates=""
             [[ $rust == true ]] || ci/github/windows-paths.py
           fi
-          printf 'rust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=%s\n' "$rust" "$renderer" "$ui" "$guard" "${crates# }" | tee -a "$GITHUB_OUTPUT"
+          printf 'rust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=%s\nandroid=%s\nios=%s\n' \
+            "$rust" "$renderer" "$ui" "$guard" "${crates# }" "$android" "$ios" | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Rust lint (fmt, clippy)
@@ -717,3 +737,74 @@ jobs:
           name: e2e-tauri-linux
           path: e2e-tauri-out/
           if-no-files-found: warn
+
+  # The phone app for Android, compiled and not packed: Rust with cfg(mobile) and cfg(target_os = "android"), and the
+  # Kotlin with its unit tests (ci/github/android-compile-check.sh). No other pull request job builds a phone target:
+  # v1.0.0-rc.59 lost both phone builds to an import the desktop builds never missed (#2646).
+  android-check:
+    name: Android compile (phone app)
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.android == 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only that toolchain, as in Rust lint, plus the phone target.
+      - name: Rust toolchain (rust-toolchain.toml) and aarch64-linux-android
+        working-directory: rust
+        run: ../ci/github/rust-toolchain-only.sh && rustup target add aarch64-linux-android
+      # The Linux jobs' cache, for the registry, git checkouts and host build scripts, as in windows-cross-check. It
+      # saves nothing: the repository's caches already fill GitHub's 10 GB.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust -> target
+          shared-key: ci-${{ runner.os }}
+          save-if: false
+      - uses: ./.github/actions/pinned-sources
+      - name: Android platform, build tools and NDK (pinned zips, checked against their SHA-256)
+        run: ci/github/android-sdk.sh "$RUNNER_TEMP/android-sdk" all >> "$GITHUB_ENV"
+      - name: Rust, Kotlin and the device plugin's unit tests
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-home
+        run: JAVA_HOME=$JAVA_HOME_17_X64 ci/github/android-compile-check.sh
+
+  # The same for iOS, on a device and in the simulator, the Swift packages included (ci/github/ios-compile-check.sh).
+  # A macOS runner: on main, and on pull requests that change iOS code. Release's daily run archives the whole IPA.
+  ios-check:
+    name: iOS compile (phone app)
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.ios == 'false') }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # As nightly.yml's macOS job, whose cache this restores, builds the host's build scripts.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Xcode (26.6, as release.yml's ios job)
+        run: |
+          xcode=/Applications/Xcode_26.6.app
+          [[ -d "$xcode" ]] || { echo "::error::pinned Xcode not found at $xcode"; exit 1; }
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Rust toolchain (rust-toolchain.toml)
+        working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust -> target
+          shared-key: ci-${{ runner.os }}
+          save-if: false
+      - uses: ./.github/actions/pinned-sources
+      - run: ci/github/ios-compile-check.sh
+
+  phone-ui:
+    name: Phone UI tests
+    if: ${{ github.event_name != 'pull_request' }}
+    uses: ./.github/workflows/phone-ui.yml
+    with:
+      projects: android-chromium
+      shards: '[1, 2, 3, 4]'
