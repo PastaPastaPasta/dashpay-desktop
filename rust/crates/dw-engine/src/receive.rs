@@ -1071,6 +1071,11 @@ mod tests {
             .block_on(session.create_wallet(12))
             .unwrap()
             .wallet_id;
+        engine.block_on(session.store_lookahead(wallet, 30));
+        engine
+            .block_on(engine.close_network(crate::DashNetwork::Regtest))
+            .unwrap();
+        let session = open_regtest(&engine);
 
         let receiving_before = engine
             .block_on(session.addresses(

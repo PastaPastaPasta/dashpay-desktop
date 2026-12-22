@@ -2,6 +2,7 @@
 
 use bech32::Bech32;
 use bech32::primitives::decode::CheckedHrpstring;
+use sha3::{Digest, Keccak256};
 
 const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -54,13 +55,16 @@ pub(crate) fn validate_external_address(chain: &str, address: &str) -> Result<()
 
     let looks_evm = is_evm_address(addr);
     if is_evm_chain(&chain) {
-        return if looks_evm {
-            Ok(())
-        } else {
-            Err(format!(
+        if !looks_evm {
+            return Err(format!(
                 "Enter a valid {} (0x…) address.",
                 chain_display_name(&chain)
-            ))
+            ));
+        }
+        return if eip55_ok(&addr[2..]) {
+            Ok(())
+        } else {
+            Err(typo(&chain))
         };
     }
     if looks_evm {
@@ -117,12 +121,31 @@ pub(crate) fn validate_external_address(chain: &str, address: &str) -> Result<()
         ));
     }
     if !checksum_ok(&chain, addr) {
-        return Err(format!(
-            "That {} address has a typo. Check it and try again.",
-            chain_display_name(&chain)
-        ));
+        return Err(typo(&chain));
     }
     Ok(())
+}
+
+fn typo(chain: &str) -> String {
+    format!(
+        "That {} address has a typo. Check it and try again.",
+        chain_display_name(chain)
+    )
+}
+
+/// EIP-55: the case of an address's hex letters is its checksum, a letter
+/// upper case where the Keccak-256 of the lower-case hex has a digit of 8
+/// or more. An address all in one case carries none.
+fn eip55_ok(hex: &str) -> bool {
+    let has = |case: fn(&u8) -> bool| hex.as_bytes().iter().any(case);
+    if !has(u8::is_ascii_uppercase) || !has(u8::is_ascii_lowercase) {
+        return true;
+    }
+    let hash = Keccak256::digest(hex.to_ascii_lowercase());
+    hex.bytes().enumerate().all(|(i, c)| {
+        let digit = (hash[i / 2] >> (4 * (1 - i % 2))) & 0xf;
+        c.is_ascii_digit() || c.is_ascii_uppercase() == (digit >= 8)
+    })
 }
 
 fn checksum_ok(chain: &str, addr: &str) -> bool {
@@ -316,8 +339,8 @@ mod tests {
     #[test]
     fn validates_major_chains_and_rejects_cross_chain_and_dash() {
         assert!(validate_external_address("BTC", "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh").is_ok());
-        assert!(validate_external_address("ETH", "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb1").is_ok());
-        assert!(validate_external_address("ARB", "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb1").is_ok());
+        assert!(validate_external_address("ETH", "0x742d35cC6634c0532925A3b844bc9E7595F0beB1").is_ok());
+        assert!(validate_external_address("ARB", "0x742d35cC6634c0532925A3b844bc9E7595F0beB1").is_ok());
         assert!(validate_external_address("SOL", "DYw8jCTfwHNRJhhmFcbXvVDTqWMEVFBX6ZKUmG5CNSKK").is_ok());
         assert!(validate_external_address("NEAR", "alice.near").is_ok());
         assert!(validate_external_address("THOR", "thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jws").is_ok());
@@ -329,8 +352,8 @@ mod tests {
         assert!(validate_external_address("BTC", "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T").is_err());
         assert!(validate_external_address("SOL", "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T").is_err());
         // EVM address rejected for non-EVM chain.
-        assert!(validate_external_address("BTC", "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb1").is_err());
-        assert!(validate_external_address("NEAR", "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb1").is_err());
+        assert!(validate_external_address("BTC", "0x742d35cC6634c0532925A3b844bc9E7595F0beB1").is_err());
+        assert!(validate_external_address("NEAR", "0x742d35cC6634c0532925A3b844bc9E7595F0beB1").is_err());
     }
 
     #[test]
@@ -386,9 +409,52 @@ mod tests {
         }
     }
 
+    /// EIP-55's own test addresses, on every chain that uses them.
+    #[test]
+    fn a_mixed_case_evm_address_is_checked_and_one_case_carries_no_checksum() {
+        const VECTORS: [&str; 8] = [
+            "0x52908400098527886E0F7030069857D2E4169EE7",
+            "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+            "0xde709f2102306220921060314715629080e2fb77",
+            "0x27b1fdb04752bbc536007a920d24acb045561c26",
+            "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+            "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359",
+            "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB",
+            "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb",
+        ];
+        for chain in [
+            "ETH", "ARB", "AVAX", "BASE", "BSC", "BERA", "MONAD", "POL", "OP", "GNO", "XLAYER",
+        ] {
+            let typo = Err(format!(
+                "That {} address has a typo. Check it and try again.",
+                chain_display_name(chain)
+            ));
+            for addr in VECTORS {
+                assert_eq!(validate_external_address(chain, addr), Ok(()), "{chain} {addr}");
+                let hex = &addr[2..];
+                for one_case in [
+                    format!("0x{}", hex.to_ascii_lowercase()),
+                    format!("0x{}", hex.to_ascii_uppercase()),
+                ] {
+                    assert_eq!(validate_external_address(chain, &one_case), Ok(()), "{one_case}");
+                }
+            }
+            // One digit changed, two swapped, and one letter in the other case.
+            for addr in [
+                "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAec",
+                "0x5aAeb6053F3E94C9b9A09f33669453E7Ef1BeAed",
+                "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+            ] {
+                assert_eq!(validate_external_address(chain, addr), typo, "{chain} {addr}");
+            }
+        }
+    }
+
     #[test]
     fn checksummed_example_addresses_validate() {
-        for chain in ["BTC", "LTC", "DOGE", "ZEC", "TRON", "THOR", "MAYA"] {
+        for chain in [
+            "BTC", "LTC", "DOGE", "ZEC", "TRON", "THOR", "MAYA", "ETH", "GNO",
+        ] {
             let addr = example_address(chain).expect("example");
             assert_eq!(validate_external_address(chain, addr), Ok(()), "{chain} {addr}");
         }

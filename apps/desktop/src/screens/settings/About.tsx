@@ -23,6 +23,7 @@ import { useT } from "../../i18n";
 import { pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
 import { Sheet } from "../../components/sheet";
+import { ThirdPartyLicensesSheet } from "./ThirdPartyLicenses";
 import { SelectMenu } from "../../components/SelectMenu";
 import { ActionOnPhone, CompactOnly, RegularOnly, RowIcon } from "../../components/adaptive";
 import { usePushedPane } from "../../components/PushedPane";
@@ -292,8 +293,18 @@ function VersionRow() {
   );
 }
 
+/** Opens every bundled component's license: a row on a phone, a button under the app's own in a window. */
+export function ThirdPartyLicensesRow({ onOpen }: { onOpen: () => void }) {
+  const t = useT();
+  return (
+    <ActionOnPhone icon="document" tone="gray" variant="tintedBlue" data-testid="settings-third-party-licenses" onClick={onOpen}>
+      {t("settings.about.license.thirdPartyOpen")}
+    </ActionOnPhone>
+  );
+}
+
 /** A phone's licenses: a page pushed over About, in the app's own type (no nested scroll box). */
-function Licenses({ open, onBack }: { open: boolean; onBack: () => void }) {
+function Licenses({ open, onBack, onThirdParty }: { open: boolean; onBack: () => void; onThirdParty: () => void }) {
   const t = useT();
   const pane = usePushedPane<HTMLElement>(open, t("settings.about.license.open"), onBack);
   if (!open && !pane.closing) return null;
@@ -307,6 +318,9 @@ function Licenses({ open, onBack }: { open: boolean; onBack: () => void }) {
           ))}
       </div>
       <p className="licenses-intro">{t("settings.about.license.thirdParty")}</p>
+      <div className="ph-group">
+        <ThirdPartyLicensesRow onOpen={onThirdParty} />
+      </div>
     </section>
   );
 }
@@ -329,6 +343,7 @@ export function AboutTab() {
     ui.set({ focusUpdates: false });
   }, [focusUpdates]);
   const [licenses, setLicenses] = useState(false);
+  const [thirdParty, setThirdParty] = useState(false);
   const logs = useLogsFolder();
   return (
     <>
@@ -376,6 +391,9 @@ export function AboutTab() {
             {t("settings.about.license.text")}
           </pre>
           <p className="field-hint">{t("settings.about.license.thirdParty")}</p>
+          <div className="card-actions">
+            <ThirdPartyLicensesRow onOpen={() => setThirdParty(true)} />
+          </div>
         </SettingsCard>
       </RegularOnly>
       {device.info.capabilities.selfUpdate && <UpdatesCard />}
@@ -398,12 +416,13 @@ export function AboutTab() {
         {device.info.capabilities.fileManager && <LogsFolderNote failed={logs.failed} />}
       </SettingsCard>
       <CompactOnly>
-        <Licenses open={licenses} onBack={() => setLicenses(false)} />
+        <Licenses open={licenses} onBack={() => setLicenses(false)} onThirdParty={() => setThirdParty(true)} />
       </CompactOnly>
       {/* A phone has these in Help & support. */}
       <RegularOnly>
         <ProjectLinksCard />
       </RegularOnly>
+      {thirdParty && <ThirdPartyLicensesSheet onClose={() => setThirdParty(false)} />}
       {support && <SupportSheet onClose={() => setSupport(false)} />}
     </>
   );

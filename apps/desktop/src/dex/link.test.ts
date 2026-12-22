@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DexAsset, DexOrder } from "../api/generated/types";
+import { LINK_TOKENS } from "./address";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid, resolveCatalogAsset } from "./link";
 
 const ORDER: DexOrder = {
@@ -116,5 +117,19 @@ describe("dex history linking", () => {
     expect(resolveCatalogAsset([xdai], `GNO.XDA${dotlessI}`, { chain: "GNO", symbol: `XDA${dotlessI}` })).toBeNull();
     expect(resolveCatalogAsset([sol], "sol.sol")?.id).toBe("SOL.SOL");
     expect(resolveCatalogAsset([usdc], `sol.usdc-${mint}`)?.id).toBe(usdc.id);
+  });
+});
+
+describe("a token named by a link", () => {
+  const own = (chain: string, symbol: string) => ({ id: `${chain}.${symbol}`, chain, symbol }) as DexAsset;
+
+  it("is itself in the catalog or nothing: never its chain's own coin or a namesake", () => {
+    for (const token of LINK_TOKENS) {
+      const others = [own("TON", "GRAM"), own("TON", "TON"), own("SUI", "SUI"), own("TRON", "TRX"), own(token.chain, token.symbol), { ...own(token.chain, token.symbol), id: `${token.assetId}x` }];
+      expect(resolveCatalogAsset([], token.assetId, token), token.assetId).toBeNull();
+      expect(resolveCatalogAsset(others, token.assetId, token), token.assetId).toBeNull();
+      const listed = { ...own(token.chain, token.symbol), id: token.assetId };
+      expect(resolveCatalogAsset([...others, listed], token.assetId, token)).toBe(listed);
+    }
   });
 });
