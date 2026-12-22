@@ -386,6 +386,7 @@ export const onboarding = {
       destination_unwritable: "The file could not be written there: a file with that name exists, or the folder is read-only.",
       "destination_unwritable@mobile": "The file could not be saved there. Choose another place to save it.",
       file_unreadable: "The file could not be read. Check the path.",
+      "file_unreadable@mobile": "The file could not be read.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",
       no_hd_chain: "This file has no HD wallet: DashPay Desktop imports HD wallets only.",

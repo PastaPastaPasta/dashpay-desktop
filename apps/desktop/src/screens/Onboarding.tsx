@@ -395,11 +395,13 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
  * goes on with that tap (sessionStorage: this tab only). */
 const WELCOME_INTENT = "dw-onboarding-intent";
 
-function takeIntent(): "create" | "restore" | null {
+type Intent = "create" | "restore" | "file";
+
+function takeIntent(): Intent | null {
   try {
     const intent = sessionStorage.getItem(WELCOME_INTENT);
     sessionStorage.removeItem(WELCOME_INTENT);
-    return intent === "create" || intent === "restore" ? intent : null;
+    return intent === "create" || intent === "restore" || intent === "file" ? intent : null;
   } catch {
     return null;
   }
@@ -419,7 +421,8 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   const pickOnTap = compact && showPicker && picker.firstRun;
   // A first run opens no network until the choice (issue 1867): neither action goes on before it.
   const wait = showPicker && (picker.loading || picker.switching !== null || (picker.firstRun && !compact));
-  const start = (intent: "create" | "restore") => {
+  const go = (intent: Intent) => void (intent === "create" ? model.startCreate() : intent === "restore" ? model.startRestore() : model.startFileRestore());
+  const start = (intent: Intent) => {
     if (pickOnTap) {
       try {
         sessionStorage.setItem(WELCOME_INTENT, intent);
@@ -428,18 +431,18 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
       }
       return picker.choose("mainnet");
     }
-    void (intent === "create" ? model.startCreate() : model.startRestore());
+    go(intent);
   };
   const busy = model.busy;
   useEffect(() => {
     if (!compact || onCancel !== null || wait || picker.firstRun || busy) return;
     const intent = takeIntent();
-    if (intent) void (intent === "create" ? model.startCreate() : model.startRestore());
+    if (intent) go(intent);
   }, [compact, onCancel, wait, picker.firstRun, busy, model]);
   const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" assumed={compact ? "mainnet" : undefined} />;
   // A phone offers a file only once its picker hands back a file the app can read: never a typed path.
   const fileRestore = model.file && !restoreOnly && canPickFiles() && (
-    <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
+    <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => start("file")}>
       {t("onboarding.welcome.restoreFile")}
     </DashButton>
   );
@@ -548,7 +551,8 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
     try {
       const chosen = await chooseFilePath(backend, "walletFile", false, null);
       // The user left this selection while the dialog was open.
-      if (chosen === null || generation !== file.generation || model.step !== "restoreFile") return;
+      if (chosen === null) return;
+      if (generation !== file.generation || model.step !== "restoreFile") return void backend.forgetPickedFile(chosen).catch(() => undefined);
       setPath(chosen);
       file.noteChosen(chosen);
       await file.inspect(chosen);
@@ -629,7 +633,7 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
         {fileKindText(t, info)}
       </p>
       <p className="form-hint mono" data-testid="restore-file-chosen">
-        {file.path}
+        {device.info.capabilities.fileManager ? file.path : file.path.split("/").pop()}
       </p>
       <form
         className="onboarding-form form-stack"

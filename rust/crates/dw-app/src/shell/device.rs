@@ -64,6 +64,11 @@ pub struct DeviceCapabilities {
     /// A file manager the app can show a folder in, and paths the user
     /// browses (a computer).
     pub file_manager: bool,
+    /// `choose_file_path` and `open_file` hand back a file the app can read
+    /// (a phone's copy of the document picked). Absent on a computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub file_picker: Option<bool>,
     /// The app can start with the user's session.
     pub launch_at_login: bool,
     /// A screen region to read a QR code from (a computer's).
@@ -368,6 +373,11 @@ pub trait NativeDevice: Send + Sync {
     /// The renderer's first frame worth showing is up: a launch screen the
     /// shell keeps over the window goes (iOS).
     fn launch_done(&self) {}
+    /// The document the user picked, open for reading, and its name. The
+    /// OS's own copy of it, where it made one, is gone once this returns.
+    fn open_document(&self, _document: &str) -> DeviceResult<(std::fs::File, String)> {
+        unsupported()
+    }
     fn paste_text(&self) -> DeviceResult<Option<String>> {
         unsupported()
     }

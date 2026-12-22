@@ -342,8 +342,17 @@ test("onboarding: a brand welcome with one primary action, the network under Adv
   await expect(page.getByTestId("onboarding-restore-file")).toBeHidden();
   await page.getByTestId("onboarding-advanced").tap();
   await expect(page.getByTestId("onboarding-network")).toBeVisible();
-  // A phone's picker cannot hand back a readable file yet: no restore from a file, never a typed path.
-  await expect(page.getByTestId("onboarding-restore-file")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-restore-file")).toBeVisible();
+});
+
+test("a first run's Restore from a backup file opens Mainnet, then goes on to the file", async ({ page }) => {
+  await openPhone(page, "no-wallet-mainnet");
+  const chosen = () => page.evaluate(() => window.__dwFixture!.world.pending.networkChoice!.saved);
+  expect(await chosen()).toBe(false);
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await expect(page.getByTestId("restore-file-choose")).toBeVisible();
+  expect(await chosen()).toBe(true);
 });
 
 test("I4: Welcome shows the network once it is not Mainnet, the switch is a labelled radio group, and the recovery field is named by its label", async ({ page }) => {
@@ -363,20 +372,23 @@ test("I4: Welcome shows the network once it is not Mainnet, the switch is a labe
 });
 
 test("a phone whose shell picks files restores from one with Choose File and no path field", async ({ page }) => {
-  await openPhone(page, "no-wallet", "light", "&filePicker=1");
+  await openPhone(page, "no-wallet", "light");
   await page.getByTestId("onboarding-advanced").tap();
   await page.getByTestId("onboarding-restore-file").tap();
   await expect(page.getByTestId("restore-file-choose")).toBeVisible();
   await expect(page.getByTestId("restore-file-path")).toHaveCount(0);
+  await page.evaluate(() => (window.__dwFixture!.world.tools.files.open = { name: "/gone.dwbackup", data: "" }));
+  await page.getByTestId("restore-file-choose").tap();
+  await expect(page.getByTestId("restore-file-error")).toHaveText("The file could not be read.");
   await expect(page.locator("body")).not.toContainText("full path");
 });
 
 test("a phone's Backups offers no file import until its shell picks files, and then no path field", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&filePicker=0");
   await fromMore(page, "settings-backups");
   await expect(page.getByTestId("settings-import-keys")).toBeVisible();
   await expect(page.getByTestId("settings-import-file")).toHaveCount(0);
-  await openPhone(page, "funded", "light", "&filePicker=1");
+  await openPhone(page, "funded", "light");
   await fromMore(page, "settings-backups");
   await page.getByTestId("settings-import-file").tap();
   await expect(page.getByTestId("settings-import-browse")).toBeVisible();
@@ -392,7 +404,7 @@ test("a phone's Backups offers no file import until its shell picks files, and t
 });
 
 test("phone Forgot PIN -> restore a backup file refuses unchosen paths and succeeds via the picker", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&unlock=pin-nobio&filePicker=1");
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio");
   await lock(page);
   await page.getByTestId("lock-forgot").tap();
   await page.getByTestId("forgot-passphrase").waitFor();

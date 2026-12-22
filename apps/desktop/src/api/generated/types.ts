@@ -1454,6 +1454,11 @@ maps: boolean,
  */
 fileManager: boolean,
 /**
+ * `choose_file_path` and `open_file` hand back a file the app can read
+ * (a phone's copy of the document picked). Absent on a computer.
+ */
+filePicker?: boolean,
+/**
  * The app can start with the user's session.
  */
 launchAtLogin: boolean,

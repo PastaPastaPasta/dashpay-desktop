@@ -397,6 +397,22 @@ impl<R: Runtime> DwDevice<R> {
         Ok(())
     }
 
+    /// The document a picker answered with (`content://`), open for reading,
+    /// and its name.
+    #[cfg(target_os = "android")]
+    pub fn open_document(&self, uri: &str) -> Result<(std::fs::File, String)> {
+        use std::os::fd::FromRawFd as _;
+        #[derive(Deserialize)]
+        struct Reply {
+            fd: std::os::fd::RawFd,
+            name: String,
+        }
+        let reply = self.call::<Reply>("openDocument", serde_json::json!({ "uri": uri }))?;
+        // SAFETY: the plugin detached the descriptor, so this is its only owner.
+        let file = unsafe { std::fs::File::from_raw_fd(reply.fd) };
+        Ok((file, reply.name))
+    }
+
     /// The pasteboard's text, `None` when it holds none or the user refused
     /// (iOS 16+ asks unless the app's "Paste from Other Apps" allows it).
     pub fn paste_text(&self) -> Result<Option<String>> {

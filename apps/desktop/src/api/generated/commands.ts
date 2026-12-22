@@ -3774,6 +3774,15 @@ export function chooseFilePath(purpose: FilePurpose, save: boolean, suggestedNam
 }
 
 /**
+ * Deletes a phone's copy of a file it picked (`choose_file_path`'s
+ * answer), once its import ended or was given up. The next start deletes
+ * what is left. Nothing on a computer, which made no copy.
+ */
+export function forgetPickedFile(path: string): Promise<null> {
+  return invoke<null>("forget_picked_file", { path });
+}
+
+/**
  * How this OS lets the user scan a region of the screen.
  */
 export function screenScanMode(): Promise<ScreenScanMode> {
@@ -5985,6 +5994,7 @@ export type CommandArgs = {
   open_file: { purpose: FilePurpose };
   save_file_as: { purpose: FilePurpose; suggestedName: string; data: string };
   choose_file_path: { purpose: FilePurpose; save: boolean; suggestedName: string | null };
+  forget_picked_file: { path: string };
   screen_scan_mode: {  };
   scan_qr_file: {  };
   scan_qr_image: { data: string };
@@ -6618,6 +6628,7 @@ export type CommandResults = {
   open_file: OpenedFile | null;
   save_file_as: string | null;
   choose_file_path: string | null;
+  forget_picked_file: null;
   screen_scan_mode: ScreenScanMode;
   scan_qr_file: Array<string> | null;
   scan_qr_image: Array<string>;
@@ -7253,6 +7264,7 @@ export const COMMANDS: Record<CommandName, string> = {
   open_file: "files",
   save_file_as: "files",
   choose_file_path: "files",
+  forget_picked_file: "files",
   screen_scan_mode: "scan",
   scan_qr_file: "scan",
   scan_qr_image: "scan",

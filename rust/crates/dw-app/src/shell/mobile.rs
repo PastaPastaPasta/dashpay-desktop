@@ -93,8 +93,12 @@ pub fn run() {
     notification_taps(&handle);
     presence(&handle);
     // What an earlier run handed the share sheet (an export) goes now that
-    // no receiving app can still be reading it.
+    // no receiving app can still be reading it, and so does its copy of a
+    // file the user picked.
     forget_shared(&handle);
+    if let Err(e) = forget_picked() {
+        eprintln!("dw-device: a picked file was not removed: {e}");
+    }
     app.run(|handle, event| match event {
         RunEvent::Ready => {
             // Device-protected wallets (docs/design/MOBILE-UNLOCK.md). Only now: the
@@ -572,6 +576,20 @@ pub(crate) fn share_dir() -> Option<std::path::PathBuf> {
     CACHE_DIR.get().cloned().flatten().map(|c| c.join("share"))
 }
 
+/// Where the files the user picked are copied (`cache/picked/`), each in a
+/// folder of its own (`api::files`).
+pub(crate) fn picked_dir() -> Option<std::path::PathBuf> {
+    CACHE_DIR.get().cloned().flatten().map(|c| c.join("picked"))
+}
+
+/// Deletes the copies an earlier run left.
+fn forget_picked() -> io::Result<()> {
+    match picked_dir().map(std::fs::remove_dir_all) {
+        Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Deletes the share sheet's copies (`cache/share/`, the plugin's only
 /// served directory): an export may hold private keys or the history.
 fn forget_shared<R: tauri::Runtime>(app: &AppHandle<R>) {
@@ -787,6 +805,7 @@ impl NativeDevice for Phone {
                 screen_protection: cfg!(target_os = "android"),
                 notifications: true,
                 maps: true,
+                file_picker: Some(true),
                 // Read by the plugin: an Android web view refuses the clipboard.
                 paste_text: Some(true),
                 // iOS only: Android reads the clipboard without asking.
@@ -863,6 +882,33 @@ impl NativeDevice for Phone {
             Ok(false) => Ok(ShareOutcome::Cancelled),
             Err(e) => Err(failed(e)),
         }
+    }
+
+    #[cfg(target_os = "android")]
+    fn open_document(&self, document: &str) -> DeviceResult<(std::fs::File, String)> {
+        self.app.dw_device().open_document(document).map_err(failed)
+    }
+
+    /// The picker already copied the document into the app's temporary
+    /// folder (`asCopy`; a photo, straight into `Library/Caches`). Unlinked
+    /// once open.
+    #[cfg(target_os = "ios")]
+    fn open_document(&self, document: &str) -> DeviceResult<(std::fs::File, String)> {
+        let path = std::path::Path::new(document);
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let file = std::fs::File::open(path).map_err(failed)?;
+        let real = path.canonicalize().map_err(failed)?;
+        let temporary = std::env::temp_dir().canonicalize();
+        let caches = cache_dir(&self.app).and_then(|own| own.parent()?.canonicalize().ok());
+        if temporary.is_ok_and(|dir| real.starts_with(dir))
+            || caches.is_some_and(|dir| real.parent() == Some(&*dir))
+        {
+            std::fs::remove_file(real).map_err(failed)?;
+        }
+        Ok((file, name))
     }
 
     fn paste_text(&self) -> DeviceResult<Option<String>> {

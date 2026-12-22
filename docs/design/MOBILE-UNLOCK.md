@@ -800,7 +800,7 @@ Two limits are disclosed:
 - API 30 (Android 11) is the minimum for device unlock. Before it, a key that
   accepts both biometrics and the device credential with a timeout of 0 can't
   be expressed, and the store reports `osTooOld`, so onboarding offers a
-  passphrase. The app's `minSdk` stays 24.
+  passphrase. The app's `minSdk` is 29.
 - The error codes are `cancelled`, `lockedOut`, `lockedOutPermanent`,
   `timeout`, `unavailable` (the message carries the reason), `keyLost` and
   `failed`. They map to `app.device_unlock_*`. An `unavailable` that a screen

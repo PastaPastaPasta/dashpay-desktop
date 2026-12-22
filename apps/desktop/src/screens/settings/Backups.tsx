@@ -403,7 +403,7 @@ function DoneLines({ done, onClose }: { done: ImportDone; onClose: () => void })
 function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const backend = useBackend();
   const { network } = useLaunch();
-  const model = useKeptSheet({ kind: "importFile" }, () => new ImportFileModel(backend, network.dirName), (m) => m.step === "working" || m.step === "done");
+  const model = useKeptSheet({ kind: "importFile" }, () => new ImportFileModel(backend, network.dirName), (m) => m.step === "working" || m.step === "done", (m) => m.reset());
   useModel(model);
   const [path, setPath] = useState("");
   const [passphrase, setPassphrase] = useState("");
@@ -421,9 +421,12 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
     setBrowseProblem(null);
     model.clearError();
     setBrowsing(true);
+    const generation = model.generation;
     try {
       const chosen = await chooseFilePath(backend, "walletFile", false, null);
-      if (chosen !== null) {
+      // The sheet went while the picker was open (a lock): a phone's copy goes too.
+      if (chosen !== null && generation !== model.generation) void backend.forgetPickedFile(chosen).catch(() => undefined);
+      else if (chosen !== null) {
         setPath(chosen);
         model.noteChosen(chosen);
       }

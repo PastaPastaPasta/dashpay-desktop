@@ -250,7 +250,7 @@ export function importLines(report: CoreImportReport): string[] {
 }
 
 export type ImportApi = Pick<Backend, "inspectWalletFile" | "restoreBackup" | "importDumpWallet" | "importWalletDat"> &
-  Partial<Pick<Backend, "chooseFilePath">>;
+  Partial<Pick<Backend, "chooseFilePath" | "forgetPickedFile">>;
 
 const options = (name: string | null): ImportOptions => ({ name, birthHeight: null, coreCompat: false, lookahead: null });
 
@@ -281,6 +281,7 @@ export class ImportFileModel extends Model {
 
   /** Records a path returned by the native open dialog so `inspect` keeps it verbatim (including any trailing space). */
   noteChosen(path: string) {
+    if (path !== this.#chosenPath) this.#forget();
     this.#chosenPath = path;
   }
 
@@ -385,11 +386,18 @@ export class ImportFileModel extends Model {
     this.#fail(message);
   }
 
+  /** A phone's copy of the chosen file goes, as it may hold keys: imported, or given up. */
+  #forget() {
+    if (this.#chosenPath === null || this.step === "working") return;
+    void this.api.forgetPickedFile?.(this.#chosenPath).catch(() => undefined);
+    this.#chosenPath = null;
+  }
+
   /** Back to an empty path, as when the sheet opens. */
   reset() {
+    this.#forget();
     this.generation++;
     this.path = "";
-    this.#chosenPath = null;
     this.plan = null;
     this.info = null;
     this.error = null;
@@ -407,6 +415,8 @@ export class ImportFileModel extends Model {
     const name = plan.named ? (optionalName(nameText) ?? null) : null;
     this.error = null;
     this.failure = null;
+    const { generation } = this;
+    const chosen = this.#chosenPath;
     this.#go("working");
     try {
       if (plan.kind === "dwBackup") {
@@ -421,7 +431,13 @@ export class ImportFileModel extends Model {
       }
       this.done.walletIds.forEach(forgetCreatedWallet);
       this.#go("done");
+      this.#forget();
     } catch (e) {
+      // Given up while it ran: nobody tries this file again.
+      if (generation !== this.generation) {
+        if (this.#chosenPath === chosen) this.#forget();
+        return;
+      }
       this.failure = e;
       this.error = importFailureText(e);
       this.#go("details");
