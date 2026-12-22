@@ -484,10 +484,14 @@ impl ConnectNet for FakeConnect {
             for k in &add {
                 me.public_keys_mut().insert(k.id(), k.clone());
                 if k.purpose() == Purpose::ENCRYPTION {
+                    let contract = match k.contract_bounds() {
+                        Some(ContractBounds::SingleContract { id }) => *id,
+                        _ => app(),
+                    };
                     self.current
                         .lock()
                         .unwrap()
-                        .insert((id, app(), Purpose::ENCRYPTION), k.id());
+                        .insert((id, contract, Purpose::ENCRYPTION), k.id());
                 }
             }
             for d in &disable {
