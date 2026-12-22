@@ -158,6 +158,11 @@ export function bindingText(b: Pick<ConnectBinding, "scope">): string {
   }
 }
 
+/** What the keys can't do, and can: with a DashPay profile key among them, "this wallet's Dash" is only
+ * what is in it now, as that key can change where later payments go. */
+export const cannotText = (sheet: Pick<ConnectSheet, "bindings">): string =>
+  t(sheet.bindings.some((b) => b.scope.kind === "profile") ? "dashpay.connect.cannotProfile" : "dashpay.connect.cannot");
+
 /** Whole days from the sheet's block time to the terms' end, at least 1. */
 export function expiryDays(sheet: Pick<ConnectSheet, "blockTimeMs" | "terms">): number {
   return Math.max(1, Math.round((sheet.terms.expiresAtMs - sheet.blockTimeMs) / 86_400_000));
@@ -415,7 +420,8 @@ export class ConnectFlow extends Model {
       if (n !== this.#loads || this.#closed) return;
       this.sheet = sheet;
       if (!sheet.identities.some((i) => i.identity === this.identity)) this.identity = sheet.identities[0]?.identity ?? null;
-      this.#off = new Set(sheet.bindings.filter((b) => !b.primary && this.#off.has(b.index)).map((b) => b.index));
+      // The DashPay profile key is the user's to add: it can change the addresses people pay them at.
+      this.#off = new Set(sheet.bindings.filter((b) => !b.primary && (again ? this.#off.has(b.index) : b.scope.kind === "profile")).map((b) => b.index));
       if (!again || !this.limitValid()) this.limit = limitText(sheet.terms.fundingLimit);
       if (!again || !this.expiryValid()) this.#syncExpiryFrom(sheet, sheet.terms.expiresAtMs);
       const earlier = this.attempted ?? sheet.earlierApproval;

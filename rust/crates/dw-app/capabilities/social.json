@@ -33,6 +33,8 @@
     "allow-dashpay-tip-addresses",
     "allow-dashpay-preview-tip-address",
     "allow-dashpay-update-tip-address",
+    "allow-dashpay-unowned-tip-addresses",
+    "allow-dashpay-replace-tip-addresses",
     "allow-dashpay-update-profile",
     "allow-dashpay-prepare-avatar",
     "allow-dashpay-avatar-upload-available",

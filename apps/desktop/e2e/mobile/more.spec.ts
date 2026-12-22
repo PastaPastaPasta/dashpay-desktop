@@ -15,7 +15,7 @@ test("More rows are titles, a line only where the title would mislead; search fi
   await openPhone(page);
   await tab(page, "more");
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
-  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  await expect(page.getByTestId("more-coinJoin")).toHaveCount(0);
   await expect(page.getByTestId("more-settings-security").locator(".more-row-hint")).toHaveCount(0);
   // Advanced would hold Tools alone here: Tools is on the hub.
   await expect(page.getByTestId("more-tools").locator(".more-row-hint")).toHaveCount(0);
@@ -26,7 +26,7 @@ test("More rows are titles, a line only where the title would mislead; search fi
   await page.getByTestId("more-search").fill("ATM");
   await expect(page.getByTestId("more-results").getByTestId("more-explore-atms")).toHaveText("ATMs");
   await page.getByTestId("more-search").fill("privacy");
-  await expect(page.getByTestId("more-results").getByTestId("more-coinJoin")).toBeVisible();
+  await expect(page.getByTestId("more-results").getByTestId("more-find-coinjoin")).toBeVisible();
   await noSideways(page);
 });
 

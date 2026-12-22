@@ -118,6 +118,8 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.tip_addresses",
     "DashPay.update_tip_address",
     "DashPay.preview_tip_address",
+    "DashPay.unowned_tip_addresses",
+    "DashPay.replace_tip_addresses",
     // DP5-01: the link stash; DP5-02: `invitation_status`.
     "NetworkSession.stash_link",
     "NetworkSession.stashed_links",
@@ -298,6 +300,7 @@ const NOT_FACADE: &[&str] = &[
     "app_connect_plan.rs",
     "app_connect_tests.rs",
     "app_sign_net.rs",
+    "app_sign_system.rs",
     "app_sign_tests.rs",
     "attribution.rs",
     "avatar.rs",
@@ -1092,6 +1095,7 @@ fn error_codes_match_the_contract() {
             PlatformError::InvalidArgument { detail: s() },
             PlatformError::NetworkNotOpen,
             PlatformError::WalletNotFound,
+            PlatformError::GapLimit,
             PlatformError::RescanInterrupted,
             PlatformError::Storage { detail: s() },
             PlatformError::Internal { detail: s() },
@@ -1336,6 +1340,7 @@ fn error_codes_match_the_contract() {
                 username: None,
             },
             SignError::NoEligibleKey,
+            SignError::FeeTooHigh,
             SignError::Answered,
             SignError::Credits {
                 needed: 0,

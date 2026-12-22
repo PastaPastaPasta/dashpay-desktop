@@ -13,6 +13,7 @@ use dpp::ProtocolError;
 use dpp::data_contract::DataContract;
 use dpp::data_contract::accessors::v0::DataContractV0Getters;
 use dpp::data_contract::document_type::accessors::DocumentTypeV0Getters;
+use dpp::document::Document;
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
 use dpp::identity::identity_public_key::accessors::v1::IdentityPublicKeyGettersV1;
@@ -37,6 +38,7 @@ use super::app_sign_describe::{
     SignField, SignItem, SignWarning, describe_transition, key_type_name, level_name, purpose_name,
 };
 use super::app_sign_net::{SdkSign, SignBroadcastError, SignNet};
+use super::app_sign_system;
 use super::dashpay::DashPay;
 use super::errors::{PlatformError, SignError};
 use super::flows::FlowKind;
@@ -49,6 +51,9 @@ use crate::{DashNetwork, NetworkSession, WalletId};
 /// Maximum nesting depth allowed when decoding untrusted `platform_value::Value`
 /// fields inside a `dashpay://sign` transition.
 const UNTRUSTED_VALUE_DEPTH_LIMIT: usize = 64;
+/// The most `userFeeIncrease` (percent on top of the processing fee) the
+/// wallet signs: twice the standard fee.
+pub(crate) const MAX_FEE_INCREASE: u16 = 100;
 /// Maximum parked signed transitions kept in memory for idempotent broadcast
 /// retry per session.
 const MAX_PENDING_SIGN: usize = 8;
@@ -304,6 +309,9 @@ pub(crate) fn decode_unsigned_identity_transition(
     if !sig.is_empty() {
         return Err(SignError::Invalid);
     }
+    if st.user_fee_increase() > MAX_FEE_INCREASE {
+        return Err(SignError::FeeTooHigh);
+    }
 
     let signable = st.signable_bytes().map_err(|_| SignError::Invalid)?;
     let transition_hash = sha256::Hash::hash(&signable).to_byte_array();
@@ -495,6 +503,36 @@ async fn fetch_contracts(
     Ok(map)
 }
 
+/// The usernames' and DashPay documents `st` names, as Platform holds them:
+/// what [`describe_transition`] says an action does comes from them.
+async fn fetch_documents(
+    net: &impl SignNet,
+    st: &StateTransition,
+    contracts: &BTreeMap<Identifier, DataContract>,
+) -> Result<BTreeMap<Identifier, Document>, SignError> {
+    let mut found = BTreeMap::new();
+    let StateTransition::Batch(batch) = st else {
+        return Ok(found);
+    };
+    let named = batch.transitions_iter().filter_map(|member| match member {
+        BatchedTransitionRef::Document(doc) if app_sign_system::reads_document(doc) => Some(doc),
+        _ => None,
+    });
+    for doc in named.take(app_sign_system::MAX_READS) {
+        let base = doc.base();
+        let Some(contract) = contracts.get(&base.data_contract_id()) else {
+            continue;
+        };
+        if let Some(document) = net
+            .document(contract, base.document_type_name(), base.id())
+            .await?
+        {
+            found.insert(base.id(), document);
+        }
+    }
+    Ok(found)
+}
+
 async fn check_sign_grant(
     session: &NetworkSession,
     wallet_id: WalletId,
@@ -561,11 +599,13 @@ pub(crate) async fn sheet_with_net(
     let contracts = fetch_contracts(net, &contract_ids).await?;
 
     let chosen_key = select_signing_key(&st, &identity, &contracts)?;
+    let documents = fetch_documents(net, &st, &contracts).await?;
     let desc = describe_transition(
         &st,
         &identity,
         chosen_key,
         &contracts,
+        &documents,
         session.network.clone(),
     );
 
