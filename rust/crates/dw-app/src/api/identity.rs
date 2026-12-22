@@ -1329,7 +1329,8 @@ commands! {
         Ok(dashpay.shielded_send_quote(to, credits).await?.into())
     }
 
-    /// Shielded → Shielded: sends `credits` to `to` under `grant`.
+    /// Shielded → Shielded: sends `credits` to `to` under `grant`. `tip`: the
+    /// username whose published address `to` is.
     #[facade("DashPay::shielded_send")]
     fn shielded_send(
         state,
@@ -1339,12 +1340,12 @@ commands! {
         memo: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
-        tip: bool,
+        tip: Option<ShieldPayee>,
     ) -> ShieldedSpendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip })
+            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip: tip.map(Into::into) })
             .await?
             .into())
     }

@@ -590,7 +590,7 @@ impl From<engine::StuckShieldFunding> for StuckShieldFunding {
     }
 }
 
-/// Who a payment from the Dash wallet to a Shielded address pays, as Send
+/// Who a payment to a Shielded address pays, as Send
 /// names them: the identity whose published address it is, and its
 /// username. Display only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -994,8 +994,7 @@ pub struct ShieldedActivity {
     pub pending_dispatch: Option<PendingDispatch>,
     pub created_at: Option<u64>,
     /// The DashPay contact a withdrawal paid, when it was a contact
-    /// payment; for a payment the Dash wallet made (`paidFromCore`), the
-    /// username Send paid.
+    /// payment; for a send, the username it paid.
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact: Option<crate::dto::history::TxCounterparty>,
