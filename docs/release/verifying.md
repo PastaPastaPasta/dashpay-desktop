@@ -40,21 +40,29 @@ commands below were tested with gh 2.102.0. `gh attestation verify` appeared in 
 checked: if `gh attestation verify --help` does not list a flag, update gh (or drop the flag and compare the
 workflow, ref and commit in the `--format json` output yourself).
 
-**Name the repository the file was built in.** An attestation keeps the name from its build: `dashpay/dashpay-desktop` from
-1.0.0-rc.64 on, `PastaPastaPasta/dashpay-desktop` for 1.0.0-rc.58 to rc.63, and `PastaPastaPasta/dashwallet-desktop` for
-everything earlier, 0.1.0 to 0.3.0 included. With another name, a genuine file fails.
+**Releases from before the move need `--owner`.** The repository moved to `dashpay` with 1.0.0-rc.64. GitHub keeps an
+earlier file's attestation with its former owner, under the name the repository had then. So for those files, use
+`--owner PastaPastaPasta` in place of `--repo …`, and name the workflow by its old path:
+
+| Release | `--signer-workflow` |
+|---|---|
+| 1.0.0-rc.64 and later | `dashpay/dashpay-desktop/.github/workflows/…`, with `--repo dashpay/dashpay-desktop` |
+| 1.0.0-rc.58 to rc.63 | `PastaPastaPasta/dashpay-desktop/.github/workflows/release.yml` |
+| 0.1.0 to 1.0.0-rc.57 | `PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml` |
 
 ```sh
-gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --repo PastaPastaPasta/dashwallet-desktop
+gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --owner PastaPastaPasta \
+  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
-That alone accepts an attestation from any workflow run of the repository, including a branch build. To require
-the release workflow **and** the ref it ran from, add both filters. For a build of `main` (every
-`dashpay-desktop-continuous-…` file and every `v<version>-dev.<run>+<sha>` release):
+With `--owner`, keep `--signer-workflow`: without it, an attestation from any repository of that owner passes.
+`--source-ref` requires the branch or tag the workflow ran on; without it, a branch build passes too. The published builds of
+`main` (every `dashpay-desktop-continuous-…` file and every `v<version>-dev.<run>+<sha>` release) are all from before the
+move:
 
 ```sh
-gh attestation verify <file> --repo dashpay/dashpay-desktop \
-  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release.yml \
+gh attestation verify <file> --owner PastaPastaPasta \
+  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/heads/main
 ```
 
@@ -206,7 +214,7 @@ They are made by the same workflow run as the bundles
 same way:
 
 ```sh
-gh attestation verify dash-wallet-0.1.0-sbom-rust.cdx.json --repo PastaPastaPasta/dashwallet-desktop \
+gh attestation verify dash-wallet-0.1.0-sbom-rust.cdx.json --owner PastaPastaPasta \
   --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/tags/v0.1.0
 sha256sum -c --ignore-missing SHA256SUMS
@@ -226,7 +234,7 @@ A default release candidate can carry `dashpay-mobile-<version>-android-arm64.ap
 two checks above apply to them as they are:
 
 ```sh
-gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --repo PastaPastaPasta/dashwallet-desktop \
+gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --owner PastaPastaPasta \
   --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/tags/v1.0.0-rc.12
 sha256sum -c --ignore-missing SHA256SUMS

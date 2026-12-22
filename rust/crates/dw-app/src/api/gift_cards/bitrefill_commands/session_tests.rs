@@ -820,6 +820,71 @@ fn piggycards_transient_renewal_error_preserves_auto_resume_and_refusal_disables
 }
 
 #[test]
+fn piggycards_sign_in_emails_a_new_code_only_when_the_stored_password_is_refused() {
+    let root = dw_testutil::private_tempdir();
+    let demo = launch(root.path());
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let wallet = create_wallet(&demo);
+    let email = "refused@example.invalid";
+    let (base, listener, sign_in_server) = responses(&["refused@example.invalid"]);
+    connect(&demo, &base);
+    sign_in(&demo, &wallet, email);
+    sign_in_server.join().unwrap();
+    let stored = demo.ok("gift_card_accounts", json!({ "walletId": wallet }));
+    demo.ok("gift_card_sign_out", json!({ "walletId": wallet }));
+
+    let server = thread::spawn(move || {
+        let login = |status: &str| {
+            let mut stream = accept(&listener);
+            let (request, body) = read_request(&mut stream);
+            assert!(request.starts_with("POST /login "));
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            serde_json::from_str::<Value>(&body).unwrap()["password"].clone()
+        };
+        login("503 Service Unavailable");
+        let old_password = login("401 Unauthorized");
+
+        let mut signup = accept(&listener);
+        let (request, body) = read_request(&mut signup);
+        assert!(request.starts_with("POST /signup "));
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["email"], email);
+        assert_eq!(body["state"], "CA");
+        reply(&mut signup, json!({ "userId": email }));
+
+        let mut verify = accept(&listener);
+        let (request, body) = read_request(&mut verify);
+        assert!(request.starts_with("POST /verify-otp "));
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "email": email, "otp": "123456" })
+        );
+        reply(&mut verify, json!({ "generatedPassword": "replacement-password" }));
+
+        let mut renewed = accept(&listener);
+        let (request, body) = read_request(&mut renewed);
+        assert!(request.starts_with("POST /login "));
+        let password = serde_json::from_str::<Value>(&body).unwrap()["password"].clone();
+        assert_eq!(password, "replacement-password");
+        assert_ne!(password, old_password);
+        reply(&mut renewed, json!({ "access_token": "renewed-fixture", "expires_in": 3600 }));
+    });
+
+    let args = json!({ "walletId": wallet, "account": null });
+    demo.call("gift_card_sign_in", args.clone()).unwrap_err();
+    assert_eq!(account(&demo, &wallet, "gift_card_account")["kind"], "canSignIn");
+
+    let code_sent = json!({ "kind": "codeSent", "email": email });
+    assert_eq!(demo.ok("gift_card_sign_in", args), code_sent);
+    assert_eq!(account(&demo, &wallet, "gift_card_account"), code_sent);
+
+    let verified = demo.ok("gift_card_verify_email", json!({ "walletId": wallet, "code": "123456" }));
+    assert_eq!(verified["kind"], "signedIn");
+    assert_eq!(demo.ok("gift_card_accounts", json!({ "walletId": wallet })), stored);
+    server.join().unwrap();
+}
+
+#[test]
 fn bitrefill_sign_in_propagates_transient_refresh_error_without_registering() {
     let root = dw_testutil::private_tempdir();
     let demo = launch(root.path());
