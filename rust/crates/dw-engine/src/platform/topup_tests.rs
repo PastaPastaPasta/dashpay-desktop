@@ -1636,8 +1636,7 @@ fn a_restored_top_up_with_its_own_proof_is_asked_about() {
 }
 
 /// A lock no apply can take, one below Platform's minimum or not its
-/// transaction's first credit output (anyone can send either to a used
-/// key), is not listed, submitted or in the way.
+/// transaction's first credit output, is not listed, submitted or in the way.
 #[test]
 fn a_restored_lock_no_top_up_can_use_blocks_nothing() {
     let f = fixture(false);
