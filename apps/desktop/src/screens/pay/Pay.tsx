@@ -690,21 +690,24 @@ export function Pay({
   };
   const coreForm = !platform && !external && !shieldedActive && !moveFirst && !routed;
   // The line under the amount can take two rows in a narrow window, and which it takes changes with the recipient and
-  // the balance: the amount keeps the most room it had, so From stays where it is, until the window is resized.
-  const amountRoom = useRef(0);
-  useLayoutEffect(() => {
-    if (!amountSlot) return;
-    amountRoom.current = Math.max(amountRoom.current, amountSlot.getBoundingClientRect().height);
-    amountSlot.style.minHeight = `${amountRoom.current}px`;
-  });
+  // the balance: the amount keeps the most room it had, so From stays where it is, until its width changes.
+  const amountRoom = useRef({ width: 0, height: 0 });
+  const keepAmountRoom = () => {
+    if (!amountSlot || rescanHeld) return void amountSlot?.style.removeProperty("min-height");
+    const width = amountSlot.getBoundingClientRect().width;
+    if (width === 0) return;
+    if (width !== amountRoom.current.width) {
+      amountSlot.style.minHeight = "";
+      amountRoom.current = { width, height: 0 };
+    }
+    amountRoom.current.height = Math.max(amountRoom.current.height, amountSlot.getBoundingClientRect().height);
+    amountSlot.style.minHeight = `${amountRoom.current.height}px`;
+  };
+  useLayoutEffect(keepAmountRoom);
   useEffect(() => {
-    const resized = () => {
-      amountRoom.current = 0;
-      if (amountSlot) amountSlot.style.minHeight = "";
-    };
-    window.addEventListener("resize", resized);
-    return () => window.removeEventListener("resize", resized);
-  }, [amountSlot]);
+    window.addEventListener("resize", keepAmountRoom);
+    return () => window.removeEventListener("resize", keepAmountRoom);
+  });
   // A send that went out, or may have (a pending result is toasted and dropped at once), clears the form
   // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
   const shieldedSentTo = useRef<string | null>(null);
@@ -1009,14 +1012,14 @@ export function Pay({
   const amountFields = (
     <>
       {external ? (
-        <section className="pay-section pay-amount-main">
+        <section key="external" className="pay-section pay-amount-main">
           {phoneForm
             ? <ExternalPhoneAmount shown={shown} amount={externalAmount} discreet={discreet} line={externalLine} inputRef={bindAmountField} />
             : <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />}
           {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
         </section>
       ) : (
-        <section ref={setAmountSlot} className="pay-section pay-amount-main">
+        <section key="wallet" ref={setAmountSlot} className="pay-section pay-amount-main">
           {platformPay ? null : shieldedActive ? (
             <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} line={amountLine} noticeId="pay-amount-notice" />
           ) : balance.active || routed || moveFirst ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (

@@ -103,6 +103,15 @@ test("a Platform address: Max says nothing of what was typed, and typing or anot
   await expect(amount).toHaveAccessibleDescription("Everything on your Platform addresses. The fee comes out of the amount.");
   await expect(page.getByTestId("pay-amount-toggle")).toHaveCount(0);
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await expect(page.getByTestId("pay-problem")).toHaveCount(0);
+  // Typed over in dollars, which the label still says: dollars.
+  await expect(page.getByLabel("Amount (USD)")).toHaveValue("");
+  await amount.pressSequentially("2");
+  await expect(max).toHaveAttribute("aria-pressed", "false");
+  await expect(amount).toHaveValue("2");
+  await expect(page.getByTestId("pay-amount-other")).toHaveText(/tDASH/);
+  await amount.fill("1.234");
+  await max.click();
   await max.click();
   await expect(amount).toHaveValue("1.234");
   await page.getByTestId("pay-amount-toggle").click();
@@ -119,5 +128,15 @@ test("a Platform address: Max says nothing of what was typed, and typing or anot
   await page.getByTestId("pay-from-platform").getByRole("radio").check();
   await expect(max).toHaveAttribute("aria-pressed", "false");
   await expect(amount).toHaveValue("0.01");
+  expect(errors).toEqual([]);
+});
+
+test("a Shielded address: Max fills in the figure it sends", async ({ page }) => {
+  const errors = await openPriced(page);
+  await page.getByTestId("pay-address").fill(RECIPIENTS[1][2]);
+  await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+  await page.getByTestId("pay-max").click();
+  await expect(page.getByTestId("pay-amount")).toHaveValue(/^1\.2\d+$/);
+  await expect(page.getByTestId("pay-amount-other")).toBeVisible();
   expect(errors).toEqual([]);
 });

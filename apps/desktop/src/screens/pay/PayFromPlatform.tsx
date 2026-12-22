@@ -282,7 +282,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   const sheetOpen = flow.running ? !flow.dismissed : confirmed !== null || flow.step !== "confirm";
 
   const q = quote.data;
-  const problem = waiting ? C.waiting : quote.isError ? (hasCode(quote.error, "platform.timeout") ? t("common.tookTooLong") : (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data))) : (amount.error ?? null);
+  const problem = waiting ? C.waiting : quote.isError ? (hasCode(quote.error, "platform.timeout") ? t("common.tookTooLong") : (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data))) : max ? null : (amount.error ?? null);
   // An operation is single use: after an attempt, Confirm waits for a quote taken since.
   const ready = !flow.running && !recipientBusy && !waiting && !!q && !quote.isFetching && !quote.isError && asked !== null && !flow.isSpent(q.operation);
   const requote = quote.refetch;
@@ -396,7 +396,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   };
   const typed = { ...amount, fiat: { ...amount.fiat, onChange: (text: string) => { setTo(false); amount.fiat.onChange(text); } } };
   const amountField = amountSlot && createPortal(
-    <BalanceAmount shown={shown} amount={typed} inputRef={inputRef} line={amountLine} noticeId="pay-amount-notice" disabled={flow.running} hint={max ? C.max : pays && balance.data && !amount.fiat.toggle.shown ? C.from(credits(balance.data.credits)) : null} max={pays ? { run: () => setTo(!max), disabled: flow.running, on: max } : undefined} />,
+    <BalanceAmount shown={shown} amount={typed} inputRef={inputRef} line={amountLine} noticeId="pay-amount-notice" disabled={flow.running} hint={max ? C.max : pays && balance.data && !amount.fiat.toggle.shown ? C.from(credits(balance.data.credits)) : null} max={pays ? { run: () => setTo(!max), disabled: flow.running, on: max, everything: max } : undefined} />,
     amountSlot,
   );
   if (off)

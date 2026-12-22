@@ -185,9 +185,9 @@ export function BalanceAmount({ shown, amount: typed, inputRef, max, error = nul
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
   inputRef?: Ref<HTMLInputElement>;
-  /** `why`: the tooltip while it waits (the footer says why too). `on`: the amount is everything, whatever that comes
-   * to; the field is empty and says Max. */
-  max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null; on?: boolean };
+  /** `why`: the tooltip while it waits (the footer says why too). `on`: Max is what the field holds.
+   * `everything`: the amount is all there is, whatever that comes to; the field is empty and says Max. */
+  max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null; on?: boolean; everything?: boolean };
   error?: string | null;
   /** A window's line under the field, over the other currency's figure. */
   hint?: string | null;
@@ -198,10 +198,11 @@ export function BalanceAmount({ shown, amount: typed, inputRef, max, error = nul
 }) {
   const t = useT();
   const keepsKeypad = useKeepsKeypad();
-  // Max on: what was typed waits unseen, its value, its refusal and the other currency's switch with it.
-  const amount = max?.on ? { ...typed, duffs: null, error: null, fiat: { ...typed.fiat, active: false, unitName: shown.name, fiat: { ...typed.fiat.fiat, shown: false }, error: null, note: null, toggle: { ...typed.fiat.toggle, shown: false } } } : typed;
-  const line = max?.on ? null : typedLine;
-  const all = max?.on ? { value: "", placeholder: t("pay.form.max") } : {};
+  // Everything asked for: what was typed waits unseen, its value, its refusal and the other currency's switch with it.
+  // The unit stays the one a key typed over it is read in.
+  const amount = max?.everything ? { ...typed, duffs: null, error: null, fiat: { ...typed.fiat, dash: null, fiat: { ...typed.fiat.fiat, shown: false }, error: null, note: null, toggle: { ...typed.fiat.toggle, shown: false } } } : typed;
+  const line = max?.everything ? null : typedLine;
+  const all = max?.everything ? { value: "", placeholder: t("pay.form.max") } : {};
   const { fiat } = amount;
   // A phone: Send's one amount row, whatever the source, so changing it moves nothing.
   if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={line?.line ?? fiat.error ?? amount.error ?? error} describedBy={line?.hint ? noticeId : undefined} max={max} field={{ ...all, disabled }} />;
