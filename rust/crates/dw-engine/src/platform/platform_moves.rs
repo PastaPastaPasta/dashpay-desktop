@@ -5715,7 +5715,7 @@ fn mark_index_used(
 
 /// `f` on the payment account's address pool and its public key source,
 /// under one write lock of the wallet.
-async fn with_payment_pool<T>(
+pub(super) async fn with_payment_pool<T>(
     wallet: &PlatformWallet,
     f: impl FnOnce(
         &mut key_wallet::managed_account::address_pool::AddressPool,
@@ -5741,6 +5741,26 @@ async fn with_payment_pool<T>(
         .platform_payment_managed_account_at_index_mut(ACCOUNT)
         .ok_or_else(|| internal("the wallet has no Platform payment account"))?;
     f(&mut account.addresses, &key_wallet::KeySource::Public(xpub))
+}
+
+/// Whether `address` is one of the wallet's Platform payment addresses, at an
+/// index the account holds or within [`SEARCH_WINDOW`] past it.
+///
+/// [`SEARCH_WINDOW`]: crate::restore::SEARCH_WINDOW
+pub(super) async fn owns_platform_address(
+    wallet: &PlatformWallet,
+    address: &str,
+) -> Result<bool, PlatformError> {
+    let Some(address) = parse(address) else {
+        return Ok(false);
+    };
+    let (pool, source) =
+        with_payment_pool(wallet, |pool, source| Ok((pool.clone(), source.clone()))).await?;
+    crate::receive::pool_owns(pool, source, move |a| {
+        PlatformAddress::try_from(a.clone()).is_ok_and(|a| a == address)
+    })
+    .await
+    .map_err(PlatformError::from)
 }
 
 pub(super) async fn platform_tip_address(
