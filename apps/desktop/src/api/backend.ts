@@ -179,6 +179,8 @@ export interface Backend {
   incomingTransfers(walletId: string): Promise<IncomingTransfer[]>;
   /** The moves from Shielded made for a gift card order, a run of the app before this one's included. */
   purchaseMoves(walletId: string, provider: string, order: string): Promise<PurchaseMove[]>;
+  /** Gives up the rest of those cut off part way, which the wallet would else finish on its own. */
+  stopPurchaseMoves(walletId: string, provider: string, order: string): Promise<null>;
   /** Applies a pending lock (`resume_platform_fund`). */
   resumePlatformFund(walletId: string, txid: string, grant: string, progressId?: number): Promise<PlatformFundOutcome>;
   syncStatus(): Promise<SyncStatus>;

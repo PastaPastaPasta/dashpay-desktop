@@ -166,6 +166,12 @@ impl PurchaseLink {
     }
 }
 
+impl MovePurchase {
+    pub(super) fn is_for(&self, provider: &str, order: &str) -> bool {
+        self.order == order_hash(provider, order)
+    }
+}
+
 impl From<PurchaseIntent> for MovePurchase {
     fn from(p: PurchaseIntent) -> Self {
         Self {

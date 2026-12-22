@@ -1169,6 +1169,22 @@ impl DashPay {
         .await
     }
 
+    /// Gives up the rest of the moves made for the gift card order `order`
+    /// of `provider` that were cut off part way, as
+    /// [`Self::shielded_move_dismiss`] does for one: before a payment of the
+    /// order moves that rest itself.
+    pub async fn stop_purchase_moves(
+        &self,
+        provider: String,
+        order: String,
+    ) -> Result<(), ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, _| async move {
+            super::shielded_move::stop_for_purchase(&session, wallet, &provider, &order).await
+        })
+        .await
+    }
+
     /// The wallet's moves of several transitions, oldest first.
     pub async fn shielded_moves(&self) -> Result<Vec<super::ShieldedMoveView>, ShieldedError> {
         let wallet = self.wallet_id;

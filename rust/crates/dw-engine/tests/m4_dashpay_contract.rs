@@ -196,6 +196,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.shielded_move",
     "DashPay.shielded_move_finish",
     "DashPay.shielded_move_dismiss",
+    "DashPay.stop_purchase_moves",
     "DashPay.shielded_moves",
     "DashPay.shielded_history",
     // 0.2 RECOVERY: unfinished transfers.
@@ -1927,6 +1928,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .map(drop),
             dp.shielded_move_finish(s(), s(), None).await.map(drop),
             dp.shielded_move_dismiss(s()).await.map(drop),
+            dp.stop_purchase_moves(s(), s()).await,
             dp.shielded_moves().await.map(drop),
             dp.shielded_history(0, 10).await.map(drop),
         ] {

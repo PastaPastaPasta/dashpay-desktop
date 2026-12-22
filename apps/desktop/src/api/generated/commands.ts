@@ -3216,6 +3216,14 @@ export function shieldedMoveDismiss(walletId: string, id: string): Promise<Shiel
 }
 
 /**
+ * Gives up the rest of the moves made for a gift card order that were
+ * cut off part way, before a payment of the order moves it itself.
+ */
+export function stopPurchaseMoves(walletId: string, provider: string, order: string): Promise<null> {
+  return invoke<null>("stop_purchase_moves", { walletId, provider, order });
+}
+
+/**
  * The wallet's moves out of Shielded of several transitions.
  */
 export function shieldedMoves(walletId: string): Promise<Array<ShieldedMoveView>> {
@@ -5948,6 +5956,7 @@ export type CommandArgs = {
   shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purchase: PurchaseIntent | null };
   shielded_move_finish: { walletId: string; id: string; grant: string; progressId: number | null };
   shielded_move_dismiss: { walletId: string; id: string };
+  stop_purchase_moves: { walletId: string; provider: string; order: string };
   shielded_moves: { walletId: string };
   shielded_history: { walletId: string; offset: number; limit: number };
   unfinished_transfers: { walletId: string };
@@ -6584,6 +6593,7 @@ export type CommandResults = {
   shielded_move: ShieldedMoveOutcome;
   shielded_move_finish: ShieldedMoveOutcome;
   shielded_move_dismiss: ShieldedMoveView;
+  stop_purchase_moves: null;
   shielded_moves: Array<ShieldedMoveView>;
   shielded_history: Array<ShieldedActivity>;
   unfinished_transfers: UnfinishedTransfers;
@@ -7222,6 +7232,7 @@ export const COMMANDS: Record<CommandName, string> = {
   shielded_move: "identity",
   shielded_move_finish: "identity",
   shielded_move_dismiss: "identity",
+  stop_purchase_moves: "identity",
   shielded_moves: "identity",
   shielded_history: "identity",
   unfinished_transfers: "identity",

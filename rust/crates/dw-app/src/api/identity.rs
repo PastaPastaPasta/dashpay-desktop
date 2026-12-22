@@ -1496,6 +1496,14 @@ commands! {
         Ok(dashpay.shielded_move_dismiss(id).await?.into())
     }
 
+    /// Gives up the rest of the moves made for a gift card order that were
+    /// cut off part way, before a payment of the order moves it itself.
+    #[facade("DashPay::stop_purchase_moves")]
+    fn stop_purchase_moves(state, wallet_id: String, provider: String, order: String) -> () {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.stop_purchase_moves(provider, order).await?)
+    }
+
     /// The wallet's moves out of Shielded of several transitions.
     #[facade("DashPay::shielded_moves")]
     fn shielded_moves(state, wallet_id: String) -> Vec<ShieldedMoveView> {

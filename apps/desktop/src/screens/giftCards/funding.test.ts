@@ -42,6 +42,7 @@ function api(over: Partial<Parameters<typeof estimateFunded>[0]> = {}) {
     shieldedMoveQuote: vi.fn(async (_w: string, _to: string, credits: string) => quoteOf(credits, 190)),
     shieldedMove: vi.fn(async () => moved("done")),
     purchaseMoves: vi.fn(async (_w: string, _provider: string, _order: string): Promise<PurchaseMove[]> => []),
+    stopPurchaseMoves: vi.fn(async (_w: string, _provider: string, _order: string) => null),
     coinjoinStatus: vi.fn(async () => mixing(0)),
     ...over,
   };
@@ -400,6 +401,20 @@ describe("a payment whose app closed while its Dash moved", () => {
     // What came first is not all of it: the payment waits for the rest too.
     await expect(runFunding(a, WALLET_A, estimate, spec(), again!.fundedBy!, "g2", soon(), said, ORDER, noWait)).resolves.toEqual({ estimate: paid, cost: again!.fundedBy!.cost });
     expect(a.shieldedMove).toHaveBeenCalledTimes(2);
+    // The cut off move's own finish is given up before its rest is moved here.
+    expect(a.stopPurchaseMoves).toHaveBeenLastCalledWith(WALLET_A, "piggy", "42");
+    expect(vi.mocked(a.stopPurchaseMoves).mock.invocationCallOrder[1]).toBeLessThan(vi.mocked(a.shieldedMove).mock.invocationCallOrder[1]);
+  });
+
+  it("asks for a new review where the cut off move was finished on its own meanwhile", async () => {
+    const { a, kept } = await closedOnItsMove();
+    kept[0].brings = 9_000_000;
+    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    vi.mocked(a.stopPurchaseMoves).mockImplementationOnce(async () => (kept.push({ ...ORDER, brings: 3_347_678, arriving: true }), null));
+    const finished = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", soon(), said, ORDER, noWait);
+    await expect(finished).rejects.toMatchObject({ text: "The payment changed. Review it again." });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+    expect((await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.credits).toBeNull();
   });
 
   it("moves again once Platform refused the move for good, or its Dash was spent elsewhere", async () => {

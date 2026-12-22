@@ -2275,6 +2275,29 @@ pub(crate) async fn dismiss(
     })
 }
 
+/// Gives up the rest of every move made for the gift card order `order` of
+/// `provider`, as [`dismiss`] does for one: a payment about to move that
+/// rest itself (#2688) asks first, so an unfinished move's own finish never
+/// moves it too. Waits for a run of the wallet's under its lock.
+pub(crate) async fn stop_for_purchase(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    provider: &str,
+    order: &str,
+) -> Result<(), ShieldedError> {
+    let lock = pool::wallet_lock(session, wallet);
+    let _moving = lock.lock().await;
+    for stored in records(session, wallet).await?.known {
+        let made_for = (stored.record.purchase.as_ref()).is_some_and(|p| p.is_for(provider, order));
+        if made_for && !stored.record.dismissed {
+            let mut after = stored.record.clone();
+            after.dismissed = true;
+            replace(session, wallet, Some(&stored), after).await?;
+        }
+    }
+    Ok(())
+}
+
 /// A move's run of the wallet, under its lock: while it lives a transition
 /// may be with the library, noted handed off with its notes still free.
 /// Dropped on any exit, an error's or a panic's too.

@@ -105,6 +105,7 @@
     "allow-shielded-move",
     "allow-shielded-move-finish",
     "allow-shielded-move-dismiss",
+    "allow-stop-purchase-moves",
     "allow-shielded-moves",
     "allow-shielded-history",
     "allow-unfinished-transfers",

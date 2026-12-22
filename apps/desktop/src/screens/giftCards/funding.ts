@@ -172,7 +172,7 @@ function fundableAmount(spec: DraftSpec): number | null {
 
 const spendsFrom = (status: ShieldedStatus | null): status is ShieldedStatus => !!status?.active && status.ready && !shieldedSpendsOff(status);
 
-type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "purchaseMoves" | "coinjoinStatus">;
+type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "purchaseMoves" | "stopPurchaseMoves" | "coinjoinStatus">;
 
 /** The estimate of a payment the Dash wallet refused as short (`refusal`) and the Shielded balance
  * covers, with what is already on its way counted in; `null` where it does not, or the refusal is another. */
@@ -234,6 +234,10 @@ export async function runFunding(
   let cost = 0;
   if (plan.credits !== null && grantId !== null && BigInt(arriving(walletId, first.short.available)) < lacks(first.short)) {
     const credits = plan.credits;
+    // A move cut off part way is finished on its own once the app is open again: this payment moves what is
+    // left of it, so that finish is given up first. One that ran meanwhile was not in the review.
+    await api.stopPurchaseMoves(walletId, purchase.provider, purchase.order);
+    if ((await comingFor(api, walletId, purchase)) > own) throw new PayFundingRefused(t("pay.error.changed"));
     try {
       moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, purchase)));
     } catch (e) {

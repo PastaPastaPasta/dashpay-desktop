@@ -3952,6 +3952,51 @@ fn every_transition_of_a_move_for_a_purchase_names_it() {
     assert_eq!(*lib.probed.lock().unwrap(), [true]);
 }
 
+/// #2688: a payment that moves the rest of its order's cut off move itself
+/// gives that move up first: no finish runs it any more. Another order's,
+/// and a move for no order, still finish.
+#[test]
+fn a_stopped_purchases_move_is_never_finished() {
+    use super::super::incoming::PurchaseIntent;
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let ours = |order: &str| PurchaseIntent {
+        provider: "piggy".into(),
+        order: order.into(),
+        duffs: 12_345_678,
+    };
+    for (made_for, stopped) in [(Some("7"), true), (Some("8"), false), (None, false)] {
+        let fx = Fixture::new(0);
+        let notes = nine();
+        let mut record = tagged(
+            &fx,
+            &record_of(&notes, all, &[StepNote::Done, StepNote::Planned]),
+        );
+        record.purchase = made_for.map(|order| ours(order).into());
+        let lib = wallet_of(notes);
+        spend_notes(&lib, &record.steps[0]);
+        put_as_is(&fx, &record);
+        assert_eq!(views(&fx, &lib)[0].state, State::Unfinished);
+        let wallet = fx.wallet;
+        run(&fx, &lib, move |s, _| async move {
+            moves::stop_for_purchase(&s, wallet, "piggy", "7").await
+        })
+        .unwrap();
+        let view = &views(&fx, &lib)[0];
+        let sent = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+        if stopped {
+            assert_eq!(
+                (view.state, view.moved_credits),
+                (State::Stopped, record.steps[0].credits)
+            );
+            assert_eq!(sent.view.state, State::Stopped);
+            assert!(lib.spent().is_empty(), "nothing leaves Shielded");
+        } else {
+            assert_eq!(view.state, State::Unfinished, "{made_for:?}");
+            assert_eq!(sent.view.state, State::Done, "{made_for:?}");
+        }
+    }
+}
+
 /// A record of a version before the payment was kept reads without one, and
 /// one with none is written as that version wrote it.
 #[test]

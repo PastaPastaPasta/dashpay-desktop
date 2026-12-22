@@ -1090,6 +1090,12 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
       .filter((p) => p.provider === provider && p.order === order && s.activity.some((a) => a.id === p.activity && a.status !== "failed"))
       .map((p) => ({ duffs: p.duffs, brings: p.brings, arriving: !p.arrived }));
   },
+  stop_purchase_moves: ({ walletId, provider, order }: { walletId: string; provider: string; order: string }, ctx: Ctx): null => {
+    const s = shieldedOf(ctx, walletId, "stop_purchase_moves");
+    const made = new Set((s.purchases ?? []).filter((p) => p.provider === provider && p.order === order).map((p) => p.activity));
+    for (const m of s.moves ?? []) if (m.steps.some((st) => st.activity && made.has(st.activity))) m.dismissed = true;
+    return null;
+  },
   shielded_move_finish: ({ walletId, id, grant }: { walletId: string; id: string; grant: string }, ctx: Ctx): ShieldedMoveOutcome => {
     refuseSpendsOff(ctx, walletId, "shielded_move_finish");
     const { s, m } = fixtureMove(ctx, walletId, id, "shielded_move_finish");

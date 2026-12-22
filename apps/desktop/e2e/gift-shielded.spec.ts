@@ -309,14 +309,18 @@ test("a card neither balance can pay says what the Dash wallet lacks, as before"
 });
 
 /** Mainnet with CTX on and an unpaid $25 order at its checkout, the Dash wallet holding `duffs`. The fixture
- * keeps CTX's orders across a relaunch. */
-async function ctxOrder(page: Page, theme: Theme, duffs: number) {
+ * keeps CTX's orders across a relaunch. `notes`: the Shielded balance's, one of it all unless given. */
+async function ctxOrder(page: Page, theme: Theme, duffs: number, notes?: string[]) {
   await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
   await expect(page.getByTestId("sidebar-home")).toBeVisible();
   await page.getByTestId("sidebar-settings").click();
   await page.getByRole("checkbox", { name: "CTX", exact: true }).check({ timeout: 3000 });
   await toStores(page);
   await expect(giftRow(page, "hudson market")).toBeVisible();
+  if (notes)
+    await page.evaluate((notes) => {
+      Object.assign(window.__dwFixture!.world.pending.shielded!, { notes, balance: String(notes.reduce((sum, n) => sum + BigInt(n), 0n)) });
+    }, notes);
   await dashWalletHolds(page, duffs);
   await openGift(page, "hudson market");
   await page.getByTestId("gift-custom-input").fill("25");
@@ -405,6 +409,26 @@ test("the app closed after the Dash arrived: the order is paid from the Dash wal
   await expect.poll(async () => (await made(page, ["ctx_gift_card_broadcast"])).length, { timeout: 15_000 }).toBe(1);
   expect(await movesMade(page)).toBe(1);
   expect(await made(page, [...AUTH, "ctx_gift_card_broadcast"])).toEqual(["authorize", "ctx_gift_card_broadcast"]);
+});
+
+test("the app closed between the parts of a move: the payment moves the rest, and the cut off move is given up", async ({ page }) => {
+  // Notes of 0.02: the 0.12347678 moved takes two transitions, and the app closes after the first.
+  await ctxOrder(page, "light", 0, Array.from({ length: 9 }, () => "2000000000"));
+  await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.moveStopsAt = 1));
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reopenOrder(page);
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(2);
+  const moved = await page.evaluate(() => {
+    const s = window.__dwFixture!.world.pending.shielded!;
+    const credits = s.activity.filter((a) => a.kind === "withdrawal").reduce((n, a) => n + Number(a.credits), 0);
+    return { duffs: Math.floor(credits / 1000), givenUp: s.moves!.map((m) => m.dismissed) };
+  });
+  expect(moved.givenUp).toEqual([true]);
+  expect(moved.duffs).toBe(12_347_678);
 });
 
 test("an order never moved for says nothing of a move once it expired", async ({ page }) => {

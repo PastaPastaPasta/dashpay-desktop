@@ -254,6 +254,7 @@ export class IpcBackend implements Backend {
   pendingPlatformFunds = (walletId: string) => orAbsent(cmd.pendingPlatformFunds(walletId));
   incomingTransfers = (walletId: string) => cmd.incomingTransfers(walletId);
   purchaseMoves = cmd.purchaseMoves;
+  stopPurchaseMoves = cmd.stopPurchaseMoves;
   resumePlatformFund: Backend["resumePlatformFund"] = (walletId, txid, grant, progressId) => orUnavailable(cmd.resumePlatformFund(walletId, txid, grant, progressId ?? null));
   txDetail = cmd.txDetail;
   txDetailExtras = cmd.txDetailExtras;
