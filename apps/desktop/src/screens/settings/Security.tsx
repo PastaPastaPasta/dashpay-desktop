@@ -262,7 +262,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
             </ActionOnPhone>
           )}
           {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
-          {mobile && encrypted && (pinWallet || pinSupported) && (
+          {mobile && encrypted && !newPinDue && (pinWallet || pinSupported) && (
             <AdvancedDisclosure testId="settings-protection-advanced" className="settings-advanced" summary={t("onboarding.advanced")} icon="sliders">
               {(close) => (
                 <DashButton

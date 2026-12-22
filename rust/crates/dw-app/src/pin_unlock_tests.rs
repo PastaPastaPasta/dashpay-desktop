@@ -4414,6 +4414,106 @@ fn a_new_pin_is_refused_wherever_an_open_app_is_not_enough() {
     refused(&demo, &store, "app.restore_needed");
 }
 
+/// Every phrase is backed up, and the open app adds a wallet nobody backs up: before the key is lost,
+/// or after it while a biometric still works. That wallet makes no new PIN due for the others, until
+/// the PIN itself opened the wallet again.
+#[test]
+fn a_wallet_the_open_app_adds_makes_no_new_pin_due() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    lose_pin_key(&store);
+    assert!(!new_pin_due(&demo));
+    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.restore_needed", "{e}");
+    // The PIN given since: the owner's own two wallets, one of them never backed up.
+    store.invalidated.lock().unwrap().clear();
+    demo.ok("lock", json!({}));
+    unlock_pin(&demo, PIN).unwrap();
+    lose_pin_key(&store);
+    assert!(new_pin_due(&demo));
+
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    lose_pin_key(&store);
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    store.enroll_new_biometric();
+    assert!(!new_pin_due(&demo));
+    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.restore_needed", "{e}");
+}
+
+/// The vault's write fails while the new PIN is set. Once or twice: it is tried again and the PIN is
+/// in force. Every time: the wallet is still open, a new PIN is still due, no wallet is added, and
+/// the next try makes it good.
+#[test]
+fn a_new_pin_whose_vault_write_failed_is_tried_again_while_the_wallet_is_open() {
+    for failures in [1, 3] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+        let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
+        for _ in 0..failures {
+            dw_vault::fault::arm(&vault, dw_vault::fault::Fault::DirSync);
+        }
+        let set = replace_pin(demo.caller(), SHORT);
+        let pin = if failures == 1 {
+            set.unwrap();
+            SHORT
+        } else {
+            assert_eq!(code(&set.unwrap_err()), "storage");
+            assert!(new_pin_due(&demo));
+            demo.err(
+                "create_wallet",
+                json!({ "wordCount": 12 }),
+                "app.new_pin_needed",
+            );
+            replace_pin(demo.caller(), NEW_PIN).unwrap();
+            NEW_PIN
+        };
+        assert!(!new_pin_due(&demo));
+        assert_eq!(pin_entries(&store).len(), 2, "a seal and its record");
+        demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        demo.ok("close_network", json!({}));
+        demo.open();
+        assert_eq!(unlock_pin(&demo, pin).unwrap()["state"], "unlocked");
+    }
+}
+
+/// The new PIN's entry reads back wrong: the vault keeps its old secret, and the PIN stays due.
+#[test]
+fn a_new_pin_that_does_not_read_back_changes_nothing() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let file = session_dir(&demo).join("vault").join("vault.dwv");
+    let before = (std::fs::read(&file).unwrap(), pin_entries(&store).len());
+    let spoiled = Arc::clone(&store);
+    *store.after_bound_write.lock().unwrap() = Some((
+        2,
+        Box::new(move || {
+            let mut entries = spoiled.entries.lock().unwrap();
+            let lost = spoiled.invalidated.lock().unwrap().clone();
+            for (label, bytes) in entries.iter_mut() {
+                if label.starts_with("dw-pin-") && !lost.contains(label) {
+                    *bytes.last_mut().unwrap() ^= 1;
+                }
+            }
+        }),
+    ));
+    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.device_unlock_failed", "{e}");
+    assert_eq!(
+        (std::fs::read(&file).unwrap(), pin_entries(&store).len()),
+        before
+    );
+    assert!(new_pin_due(&demo));
+}
+
 /// The phone's lock refused, or the phrase backed up while its prompt was up: no new PIN.
 #[test]
 fn a_new_pin_goes_by_what_holds_once_the_phones_lock_answered() {

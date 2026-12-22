@@ -679,14 +679,17 @@ function Shell() {
   }, [backend, connect, connectOrphaned]);
   const covered = onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null || signWallet !== null || opening !== null;
   const savedLinks = useSavedLinksOffer(backend, { hasWallet: !!wallet, locked, covered });
-  // Offered by itself once an app start, as soon as nothing is in front of the wallet; Security's
-  // Change PIN opens it again.
-  const lostPinOffered = useRef(false);
+  // Offered by itself until the user closes it once in this app start, whenever nothing is in front of
+  // the wallet: a link or a notification that took its place only puts it off, as after the next lock
+  // nothing opens the wallet. Security offers it again.
+  const lostPinClosed = useRef(false);
+  const closeLostPin = () => {
+    lostPinClosed.current = true;
+    closeDialog();
+  };
   const lostPinDue = deviceUnlock?.newPinDue === true && !!wallet && !locked && !covered && !notice;
   useEffect(() => {
-    if (!lostPinDue || lostPinOffered.current) return;
-    lostPinOffered.current = true;
-    ui.set({ dialog: "lostPin" });
+    if (lostPinDue && !lostPinClosed.current) ui.set({ dialog: "lostPin" });
   }, [lostPinDue]);
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
@@ -747,8 +750,8 @@ function Shell() {
         </SheetErrorBoundary>
       )}
       {drawnDialog === "lostPin" && (
-        <SheetErrorBoundary scope="sheet:lostPin" onClose={closeDialog}>
-          <LostPinSheet onClose={closeDialog} />
+        <SheetErrorBoundary scope="sheet:lostPin" onClose={closeLostPin}>
+          <LostPinSheet onClose={closeLostPin} />
         </SheetErrorBoundary>
       )}
       {drawnDialog === "recoveryPhrase" && (

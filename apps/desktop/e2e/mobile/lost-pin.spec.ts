@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./base";
+import { SECOND_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { trackPageErrors } from "../helpers";
 import { fromMore, leaveAndReturn, openPhone } from "./phone";
@@ -58,13 +59,59 @@ test("it is offered once; closed, it does not come back by itself, and Security 
   expect(await calls(page, "replace_lost_pin")).toBe(0);
 });
 
-test("the phone's prompt cancelled sets nothing and says so", async ({ page }) => {
+test("the phone's prompt cancelled sets nothing and says so, and the next try is typed from the start", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1&prompt=cancel");
   await setNewPin(page);
   await expect(page.getByTestId("lost-pin-new-status")).toHaveText("Cancelled. Nothing changed.");
-  await expect(sheet(page)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New PIN", exact: true })).toBeVisible();
   expect(await world<boolean>(page, "phone.pinInvalidated")).toBe(true);
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await setNewPin(page);
+  await expect(sheet(page)).toHaveCount(0);
+  expect(await world<boolean>(page, "phone.pinInvalidated")).toBe(false);
 });
+
+test("a key lost while the wallet is open is noticed on the return to the app, with no prompt", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  const prompts = await world<number>(page, "phone.prompts");
+  await page.evaluate(() => {
+    const world = window.__dwFixture!.world;
+    world.phraseBackups = Object.fromEntries(world.lock.walletsWithSecrets.map((id) => [id, "pending" as const]));
+    world.phone!.pinInvalidated = true;
+  });
+  await expect(sheet(page)).toHaveCount(0);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(sheet(page)).toBeVisible();
+  expect(await world<number>(page, "phone.prompts")).toBe(prompts);
+});
+
+test("a link that takes its place only puts it off", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await expect(sheet(page)).toBeVisible();
+  await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "addContact", identity: "11111111111111111111111111111111", username: "alice" }]));
+  await expect(page.getByTestId("page-contacts")).toBeAttached();
+  await expect(sheet(page)).toBeVisible();
+  await setNewPin(page);
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+for (const [backedUp, text] of [
+  [false, "Set a new PIN in Security first, then add the wallet."],
+  [true, "This phone can no longer open your wallet once it locks. Restore it with its recovery phrase first."],
+] as const) {
+  test(`a wallet is not added while the key is lost, and says what to do first (${backedUp ? "backed up" : "never backed up"})`, async ({ page }) => {
+    await openPhone(page, "funded", "light", `&unlock=pin-nobio&${backedUp ? "pinInvalidated" : "keyGone"}=1`);
+    if (!backedUp) await sheet(page).getByRole("button", { name: "Close" }).tap();
+    await fromMore(page, "settings-wallets");
+    await page.getByTestId("settings-add-wallet").tap();
+    await page.getByTestId("onboarding-restore").tap();
+    await page.getByTestId("restore-input").fill(SECOND_PHRASE);
+    await page.getByTestId("restore-finish").tap();
+    await expect(page.getByText(text)).toBeVisible();
+    expect(await world<number>(page, "lock.walletsWithSecrets.length")).toBe(1);
+  });
+}
 
 test("a backed-up wallet whose key is lost is offered no new PIN", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinInvalidated=1");

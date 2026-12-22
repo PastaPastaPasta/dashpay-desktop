@@ -26,8 +26,10 @@ export function LostPinSheet({ onClose }: { onClose: () => void }) {
       device.haptic("success");
       credentialChanged(queryClient);
       onClose();
+      return true;
     } catch (e) {
       setError(failureText(e));
+      return false;
     } finally {
       setBusy(false);
     }

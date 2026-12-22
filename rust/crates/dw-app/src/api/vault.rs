@@ -944,7 +944,16 @@ pub(crate) async fn adding_wallet<'a>(
 ) -> Result<PinLimit<'a>, AppError> {
     let limit = state.device.pin_limit().await;
     match way_back_in(state, session).await? {
-        WayBackIn::Open => Ok(limit),
+        WayBackIn::Open => {
+            // Until now every phrase here is backed up, and the new one won't be: it opens no way
+            // around the PIN for the others.
+            if pin_cap(session) == crate::pin_unlock::Cap::Destroys
+                && let Some(pin) = pin_slot(state, session).await?
+            {
+                state.device.require_phrase(&pin);
+            }
+            Ok(limit)
+        }
         WayBackIn::NewPin => Err(AppError::app(AppCode::NewPinNeeded, "the phone lost this wallet's key: set a new PIN first")),
         WayBackIn::Phrase => Err(AppError::app(
             AppCode::RestoreNeeded,
@@ -963,8 +972,9 @@ enum WayBackIn {
     /// wrote down. There wrong PINs destroy nothing, so an open app is no way
     /// around a PIN whose tries were used up.
     NewPin,
-    /// The recovery phrase only: every phrase is backed up, or it is not
-    /// certain that wrong PINs did not destroy the PIN.
+    /// The recovery phrase only: every phrase is backed up, or was until the
+    /// open app added a wallet, or it is not certain that wrong PINs did not
+    /// destroy the PIN ([`crate::device_unlock::DeviceUnlock::takes_phrase`]).
     Phrase,
 }
 
@@ -978,6 +988,7 @@ async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBa
         Err(e) => return Err(e),
     };
     let lost = match &pin {
+        Some(pin) if state.device.is_unproven(pin) => true,
         Some(pin) if key_is_lost(state, pin).await => {
             let vault_id = session.vault().vault_id();
             match state.device.slot(session.data_dir(), SlotKind::PinBiometric, vault_id).await {
@@ -1006,7 +1017,7 @@ async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBa
     );
     let certain = status.state == dw_vault::LockState::Unlocked
         && asks
-        && !pin.is_some_and(|pin| state.device.may_be_spent(&pin))
+        && !pin.is_some_and(|pin| state.device.takes_phrase(&pin))
         && a_phrase_is_pending(session);
     Ok(if certain { WayBackIn::NewPin } else { WayBackIn::Phrase })
 }
@@ -1374,8 +1385,13 @@ async fn device_unlock_status_of(
             pin_cap(session),
         )
         .await?;
-    if device.key_lost && way_back_in(state, session).await? == WayBackIn::NewPin {
-        device.new_pin_due = Some(true);
+    if status.state == dw_vault::LockState::Unlocked {
+        // Whatever can't be read here leaves the rest of the status as it is.
+        match way_back_in(state, session).await {
+            Ok(WayBackIn::NewPin) => device.new_pin_due = Some(true),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(error = %e, "whether a new PIN is due was not read"),
+        }
     }
     Ok(device)
 }
@@ -2807,7 +2823,10 @@ commands! {
         check_new_pin(&pin)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        // An earlier try of this whose vault write failed is what this one makes good.
+        if !pin_slot(&state, &session).await.is_ok_and(|pin| pin.is_some_and(|pin| state.device.is_unproven(&pin))) {
+            state.device.settled(&session)?;
+        }
         let limit = state.device.pin_limit().await;
         require_new_pin_due(&state, &session, &limit).await?;
         drop(limit);
@@ -2818,7 +2837,7 @@ commands! {
         require_new_pin_due(&state, &session, turn.limit()).await?;
         let dir = session.data_dir().to_owned();
         let vault_id = session.vault().vault_id().ok_or_else(|| AppError::from(EngineError::from(dw_vault::VaultError::NoVault)))?;
-        let old = pin_slot(&state, &session).await?;
+        let old = pin_slot(&state, &session).await?.map(|pin| state.device.with_replaced(pin)).unwrap_or_default();
         let index = state.device.index_bytes(&dir, SlotKind::Pin).await?;
         let secret = DeviceSecret::generate()?;
         let restore = async |state: &AppState| {
@@ -2833,11 +2852,26 @@ commands! {
                 return Err(e);
             }
         };
+        // Read back before the vault goes by it: nothing else will open this vault.
+        if let Err(e) = state.device.reads_back(&turn, &label, &pin, &secret).await {
+            state.device.abandon(&dir, SlotKind::Pin, label).await;
+            restore(&state).await;
+            return Err(e);
+        }
         drop(pin);
-        if let Err(e) = session.change_lost_passphrase(secret.passphrase()).await {
-            let e = AppError::from(e);
+        // A write that failed may have landed or not, and only this process still holds the vault's
+        // key: the same change is tried again before anything is given up.
+        let mut changed = session.change_lost_passphrase(secret.passphrase()).await.map_err(AppError::from);
+        for _ in 0..2 {
+            if !changed.as_ref().is_err_and(may_have_written) {
+                break;
+            }
+            changed = session.change_lost_passphrase(secret.passphrase()).await.map_err(AppError::from);
+        }
+        if let Err(e) = changed {
             if may_have_written(&e) {
-                tracing::warn!(error = %e, "the passphrase change failed; its PIN slot stays pending");
+                tracing::warn!(error = %e, "the passphrase change failed; its PIN slot stays pending and a new PIN due");
+                state.device.hold_unproven(label, old);
                 state.device.hold_unsettled(&session);
             } else {
                 state.device.abandon(&dir, SlotKind::Pin, label).await;
@@ -2846,9 +2880,10 @@ commands! {
             return Err(e);
         }
         drop(secret);
+        state.device.release_unsettled();
         state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
-        if let Some(old) = old {
-            state.device.drop_slot(&old).await;
+        for old in &old {
+            state.device.drop_slot(old).await;
         }
         forget_device(&state, &session, &[SlotKind::PinBiometric, SlotKind::Device, SlotKind::Biometric]).await;
         drop(turn);

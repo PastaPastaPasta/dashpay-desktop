@@ -22,7 +22,7 @@
 //! directory name the store entry ("slot") of the network's vault. They hold
 //! no secret.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, Weak};
@@ -741,8 +741,11 @@ pub struct DeviceUnlock {
     changes: tokio::sync::Mutex<()>,
     /// See [`PinLimit`].
     limit: tokio::sync::Mutex<()>,
-    /// PIN slots an attempt of this process may have destroyed ([`Self::may_be_spent`]).
-    spent: Arc<Mutex<HashSet<String>>>,
+    /// PIN slots an open wallet alone may not replace ([`Self::takes_phrase`]).
+    phrase_only: Arc<Mutex<HashSet<String>>>,
+    /// PIN slots whose vault write failed: their secret may not open the vault
+    /// ([`Self::is_unproven`]). With each, the slots it was to replace.
+    unproven: Mutex<HashMap<String, Vec<Slot>>>,
     unsettled: Mutex<Weak<NetworkSession>>,
     /// What the PIN probe knows ([`Self::pin_probe`]).
     pin_probe: Arc<Mutex<ProbeCache>>,
@@ -760,7 +763,8 @@ impl Default for DeviceUnlock {
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
             limit: tokio::sync::Mutex::new(()),
-            spent: Arc::default(),
+            phrase_only: Arc::default(),
+            unproven: Mutex::default(),
             unsettled: Mutex::new(Weak::new()),
             pin_probe: Arc::new(Mutex::new(ProbeCache::default())),
             seal_length: Arc::default(),
@@ -1008,6 +1012,11 @@ impl DeviceUnlock {
     /// replaces it.
     pub(crate) fn hold_unsettled(&self, session: &Arc<NetworkSession>) {
         *self.unsettled.lock().unwrap_or_else(|p| p.into_inner()) = Arc::downgrade(session);
+    }
+
+    /// A later write of `session` went through: which slot the vault uses is known again.
+    pub(crate) fn release_unsettled(&self) {
+        *self.unsettled.lock().unwrap_or_else(|p| p.into_inner()) = Weak::new();
     }
 
     pub(crate) fn settled(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
@@ -2130,7 +2139,7 @@ impl DeviceUnlock {
         let clock = self.clock();
         let label = slot.label.clone();
         let dir = slot.dir.clone();
-        let spent = Arc::clone(&self.spent);
+        let phrase_only = Arc::clone(&self.phrase_only);
         let result = tauri::async_runtime::spawn_blocking(move || {
             let items = StoreItems::new(&*store, &label, &dir).map_err(PinRefusal::Store)?;
             // The attempt that may destroy the seal never runs on a slot still marked from the
@@ -2139,12 +2148,12 @@ impl DeviceUnlock {
                 let (record, _) = pin_unlock::record_now(&items, &*clock, &label, cap)?;
                 if record.failures + 1 >= pin_unlock::PIN_MAX_ATTEMPTS {
                     // Before it is tried: nothing after can miss it.
-                    (spent.lock().unwrap_or_else(|p| p.into_inner())).insert(label.clone());
+                    (phrase_only.lock().unwrap_or_else(|p| p.into_inner())).insert(label.clone());
                     unmark_pin_from_device(&dir, &label).map_err(PinRefusal::Store)?;
                 }
             }
             let secret = pin_unlock::attempt(&items, &*clock, &pin, &label, cap)?;
-            (spent.lock().unwrap_or_else(|p| p.into_inner())).remove(&label);
+            (phrase_only.lock().unwrap_or_else(|p| p.into_inner())).remove(&label);
             Ok(secret)
         })
         .await
@@ -2233,11 +2242,60 @@ impl DeviceUnlock {
         .map_err(|e| AppError::app(AppCode::DeviceUnlockFailed, format!("store task: {e}")))?
     }
 
-    /// Whether wrong PINs may have destroyed `slot` in this process: a last attempt was made on it
-    /// and did not succeed. Certain for a vault that is open now: its PIN opened it, or its
-    /// biometric item with the PIN there, since this process started.
-    pub(crate) fn may_be_spent(&self, slot: &Slot) -> bool {
-        (self.spent.lock().unwrap_or_else(|p| p.into_inner())).contains(&slot.label)
+    /// Whether only the recovery phrase may replace `slot`'s PIN, whatever the open wallet and its
+    /// backup record say, until that PIN is given again. Kept for this process, which is enough:
+    /// a wallet that is open now was opened by it. Two things of an open app bring it about:
+    ///
+    /// - a last attempt was made on it and did not succeed: wrong PINs may have destroyed it;
+    /// - a wallet was added while every phrase was backed up ([`Self::require_phrase`]): its own
+    ///   phrase, not written down yet, says nothing of who holds the phone.
+    pub(crate) fn takes_phrase(&self, slot: &Slot) -> bool {
+        (self.phrase_only.lock().unwrap_or_else(|p| p.into_inner())).contains(&slot.label)
+    }
+
+    pub(crate) fn require_phrase(&self, slot: &Slot) {
+        (self.phrase_only.lock().unwrap_or_else(|p| p.into_inner())).insert(slot.label.clone());
+    }
+
+    /// `slot` was made for a vault write that failed: the vault may still take the secret before it.
+    pub(crate) fn is_unproven(&self, slot: &Slot) -> bool {
+        (self.unproven.lock().unwrap_or_else(|p| p.into_inner())).contains_key(&slot.label)
+    }
+
+    pub(crate) fn hold_unproven(&self, label: String, replaces: Vec<Slot>) {
+        (self.unproven.lock().unwrap_or_else(|p| p.into_inner())).insert(label, replaces);
+    }
+
+    /// `slot`, and what it was to replace while it is unproven: all a new PIN takes the place of.
+    pub(crate) fn with_replaced(&self, slot: Slot) -> Vec<Slot> {
+        let unproven = self.unproven.lock().unwrap_or_else(|p| p.into_inner());
+        let mut all = unproven.get(&slot.label).cloned().unwrap_or_default();
+        all.push(slot);
+        all
+    }
+
+    /// Whether the PIN slot `label` opens with `pin`, as read back from the store: asked before
+    /// the vault goes by it. Counts nothing.
+    pub(crate) async fn reads_back(
+        &self,
+        _turn: &PinTurn<'_>,
+        label: &str,
+        pin: &Zeroizing<String>,
+        secret: &DeviceSecret,
+    ) -> Result<(), AppError> {
+        let store = self.store();
+        let (label, pin) = (label.to_owned(), pin.clone());
+        let expected = Zeroizing::new(secret.bytes().to_vec());
+        blocking(move || {
+            let kept = pin_unlock::open(&pin, &store.get_bound(&label)?, &label);
+            match kept {
+                Ok(kept) if kept.bytes() == &expected[..] => Ok(()),
+                _ => Err(DeviceStoreError::Failed(
+                    "the new PIN's entry does not read back".into(),
+                )),
+            }
+        })
+        .await
     }
 
     /// Deletes `slot`'s entry, whose key is lost and which no index names any more.
