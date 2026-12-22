@@ -24,7 +24,7 @@ import { useFormats } from "../ShieldedSheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
-import { isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
+import { foundModel, isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
 import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, type CardActionKind } from "../../dashpay/status";
 import { headerModel, PROFILE_COPY } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
@@ -348,6 +348,13 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
             }}
           />
         )}
+      </Page>
+    );
+  // The start looked for an identity of this phrase first, and found one: nothing was paid.
+  if (wiz.found)
+    return (
+      <Page route="joinDashPay" title={PROFILE_COPY.settings.title}>
+        <RegistrationScreen wiz={wiz} model={foundModel(inputs.main?.mainName ?? null)} onAction={onScreenAction} inputs={inputs} />
       </Page>
     );
   if (wiz.named) {

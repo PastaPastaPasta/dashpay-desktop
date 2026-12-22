@@ -305,6 +305,8 @@ export function failureText(failure: RegistrationFailure, amount: (duffs: number
     case "platform.unavailable":
     case "platform.timeout":
       return t("dashpay.failure.unavailable");
+    case "registration.identity_found":
+      return t("dashpay.registration.startError.identityFound");
     case "invitation.already_has_identity":
       return identityOnly ? t("dashpay.identityOnly.existing") : CLAIM_REFUSAL.hasIdentity;
     case "invitation.claimed":

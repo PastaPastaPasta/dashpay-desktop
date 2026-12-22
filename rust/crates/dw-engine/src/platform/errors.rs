@@ -241,6 +241,15 @@ pub enum RegistrationError {
     Recoverable { draft: String },
     #[error("the identity already has a username")]
     AlreadyHasUsername,
+    /// The wallet's phrase has an identity it did not know, made in another
+    /// app or before a restore: it is stored now, and nothing was paid. A
+    /// row's failure too.
+    #[error("the wallet already has an identity")]
+    IdentityFound,
+    /// A payment of the wallet's phrase may have made an identity, and
+    /// Platform could not be asked: nothing was paid.
+    #[error("whether the wallet already has an identity could not be checked")]
+    IdentityUnchecked,
     /// The row was written by a newer build: its funding or profile
     /// encoding, or its phase, is one this build does not know. Read-time
     /// only: the row is never advanced, funded or discarded here, and stays
@@ -318,6 +327,8 @@ impl RegistrationError {
             Self::IslockTimeout => "registration.islock_timeout",
             Self::Recoverable { .. } => "registration.recoverable",
             Self::AlreadyHasUsername => "registration.already_has_username",
+            Self::IdentityFound => "registration.identity_found",
+            Self::IdentityUnchecked => "registration.identity_unchecked",
             Self::Unsupported => "registration.unsupported",
             Self::FundedElsewhere => "registration.funded_elsewhere",
             Self::FundingCancelled => "registration.funding_cancelled",

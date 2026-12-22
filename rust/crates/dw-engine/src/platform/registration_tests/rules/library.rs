@@ -37,7 +37,7 @@ fn refuses(e: &PlatformError) -> bool {
 
 impl Fixture {
     /// The real library beside a fake Platform.
-    fn over_the_library(&self) -> Hooked {
+    pub(super) fn over_the_library(&self) -> Hooked {
         let wallet = self.engine.block_on(self.session.wallet(&self.wallet));
         Hooked {
             library: Some(self.pw_lib(&wallet.unwrap())),
@@ -47,7 +47,7 @@ impl Fixture {
 
     /// The library tracks lock `n`, of `funding` at `index`, as `status`,
     /// with its ChainLock proof.
-    fn tracks(
+    pub(super) fn tracks(
         &self,
         n: u8,
         funding: AssetLockFundingType,

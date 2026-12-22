@@ -30,6 +30,7 @@ use super::lease::{Lease, LeaseError};
 use super::names::valid_label;
 use super::registration_flow::{self as flow, PwLib, RegistrationLib};
 use super::registration_ledger::{Ledger, Owner, Standing};
+use super::registration_look;
 use super::registration_platform;
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded;
@@ -1346,6 +1347,20 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
     .await?;
     if let Some(draft) = blocking {
         return Err(RegistrationError::InProgress { draft });
+    }
+    if !matches!(plan.funding, Funding::ExistingIdentity) {
+        let look = registration_look::unknown_identity(session, wallet, &*lib).await;
+        let found = match look {
+            // Not synced yet: the row waits for that, then looks before it pays.
+            Err(PlatformError::ContextUnavailable) => None,
+            look => look.map_err(registration_look::refusal)?,
+        };
+        if found.is_some() {
+            return Err(match plan.funding {
+                Funding::Invitation { .. } => InvitationError::AlreadyHasIdentity.into(),
+                _ => RegistrationError::IdentityFound,
+            });
+        }
     }
     if req.identity_only && (found || !identities.is_empty()) {
         return Err(invalid("this wallet already has an identity"));

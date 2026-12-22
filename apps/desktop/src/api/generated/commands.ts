@@ -7792,6 +7792,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "registration.islock_timeout",
   "registration.recoverable",
   "registration.already_has_username",
+  "registration.identity_found",
+  "registration.identity_unchecked",
   "registration.unsupported",
   "registration.funded_elsewhere",
   "registration.funding_cancelled",

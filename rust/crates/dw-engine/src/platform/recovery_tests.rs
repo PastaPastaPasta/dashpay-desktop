@@ -2052,6 +2052,29 @@ fn discovery_forgets_the_proven_absence_and_recovers_what_it_finds() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// The search before a registration pays takes no grant: an unlocked vault
+/// answers it, and a locked one refuses rather than finding nothing.
+#[test]
+fn a_search_before_paying_needs_only_an_unlocked_vault() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        discovered: vec![(ALICE, 3)],
+        ..Platform::default()
+    });
+    let (engine, s) = session_with(dir.path(), Arc::clone(&platform), Some(PASSPHRASE));
+    let id = restore(&engine, &s);
+    s.lock_vault_sync().unwrap();
+    assert_eq!(
+        engine.block_on(s.search_identities_of(id)),
+        Err(PlatformError::SignerUnavailable)
+    );
+    engine
+        .block_on(s.vault_op(move |v| v.unlock(PASSPHRASE, UnlockScope::Full)))
+        .unwrap();
+    assert_eq!(engine.block_on(s.search_identities_of(id)), Ok(1));
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// Review r1 M1: a grant the user confirmed with the passphrase on a locked
 /// or mixing-only vault carries its own key, and scans through its hold.
 #[test]

@@ -477,8 +477,18 @@ fn platform_identity() -> String {
     flow::b58(&dpp::prelude::Identifier::from([0x51u8; 32]))
 }
 
+/// The first identity index the double's search does not reach.
+const FAR: u32 = 25;
+
 #[derive(Default)]
 struct World {
+    /// The seed's identities on Platform that the wallet does not know; the
+    /// search does not reach those from [`FAR`] on.
+    elsewhere: Vec<(u32, String)>,
+    /// What asking Platform for an identity, and the search, fail with.
+    unreachable: Option<PlatformError>,
+    unsearchable: Option<PlatformError>,
+    searches: u32,
     /// What a Shielded-funded registration reads.
     shielded: super::registration::ShieldedFacts,
     /// The proved balances of the Platform addresses (stored nonce: the
@@ -1047,12 +1057,25 @@ impl RegistrationLib for Fake {
 
     async fn find_identity(&self, outpoint: OutPoint) -> Result<Option<String>, PlatformError> {
         let id = flow::b58(&flow::identity_for(outpoint));
-        Ok(self
-            .w()
-            .identities
-            .iter()
-            .any(|(_, i)| *i == id)
-            .then_some(id))
+        let w = self.w();
+        if let Some(e) = w.unreachable.clone() {
+            return Err(e);
+        }
+        let on_platform = w.identities.iter().chain(&w.elsewhere);
+        Ok(on_platform.map(|(_, i)| i).any(|i| *i == id).then_some(id))
+    }
+
+    async fn search_identities(&self) -> Result<(), PlatformError> {
+        let mut w = self.w();
+        w.searches += 1;
+        if let Some(e) = w.unsearchable.clone() {
+            return Err(e);
+        }
+        let found = std::mem::take(&mut w.elsewhere);
+        let (near, far) = found.into_iter().partition(|(index, _)| *index < FAR);
+        w.identities.extend::<Vec<_>>(near);
+        w.elsewhere = far;
+        Ok(())
     }
 
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {

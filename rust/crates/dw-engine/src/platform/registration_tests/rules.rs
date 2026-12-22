@@ -211,6 +211,10 @@ impl RegistrationLib for Hooked {
         self.fake.find_identity(outpoint).await
     }
 
+    async fn search_identities(&self) -> Result<(), PlatformError> {
+        self.fake.search_identities().await
+    }
+
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
         self.fake.take_index(outpoint, index).await?;
         match &self.library {
@@ -1484,6 +1488,9 @@ fn a_discard_after_wallet_close_does_not_restart_the_run() {
 /// "Finish transfers" and a listed registration over the real library's
 /// check of the lock.
 mod library;
+
+/// The look for an identity made elsewhere, before one is paid for.
+mod look;
 
 /// DP1-02 §11.2: the r8 regressions on the ledger.
 mod r8;

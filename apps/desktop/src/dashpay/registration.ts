@@ -283,6 +283,7 @@ export type ScreenKind =
   /** R9 */
   | "done"
   | "identityReady"
+  | "found"
   /** Extra username added to an existing identity. */
   | "extraDone"
   /** R10: the identity exists, its name was refused. */
@@ -427,6 +428,9 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
   const f = row.failure;
   if (f) {
     const why = failureText(f, i.amount, i.discreet, row.fromPlatform, row.fromShielded, row.identityOnly);
+    // The identity found is the wallet's: it is shown, and no new one is offered.
+    if (f.code === "registration.identity_found")
+      return base("failed", REG_COPY.failed.title, [why], [act("profile", t("dashpay.identityOnly.profile"))], { step: null });
     if (row.identityOnly && f.code === "invitation.already_has_identity")
       return base("failed", REG_COPY.failed.title, [why], [act("profile", t("dashpay.identityOnly.profile"))]);
     const recovery = row.fundsCommitted ? [REG_COPY.recovery] : [];
@@ -473,6 +477,12 @@ export function pendingModel(readFailed = false, identityOnly = false): ScreenMo
     busy: !readFailed,
     actions: homeActions(false),
   };
+}
+
+/** The start's look before paying found the phrase's identity, whose username is `name`. */
+export function foundModel(name: string | null): ScreenModel {
+  const lines = [...(name === null ? [] : [t("dashpay.registration.found.name", { name })]), t("dashpay.registration.found.text")];
+  return { kind: "found", label: name ?? "", title: t("dashpay.registration.found.title"), lines, step: null, busy: false, actions: [act("profile", t("dashpay.identityOnly.profile"))] };
 }
 
 /** The result of a name registered from credits (D6): R9, an extra-username confirmation, or R11
@@ -573,6 +583,8 @@ export function startErrorText(e: unknown, amount: (duffs: number) => string, di
       ? t("dashpay.registration.startError.fundingUnknownLater")
       : t("dashpay.registration.startError.fundingUnknownWait", { wait: waitText(secs) });
   }
+  if (hasCode(e, "registration.identity_found")) return t("dashpay.registration.startError.identityFound");
+  if (hasCode(e, "registration.identity_unchecked")) return t("dashpay.registration.startError.identityUnchecked");
   if (hasCode(e, "registration.already_has_username")) return t("dashpay.registration.startError.hasUsername");
   if (hasCode(e, "registration.in_progress")) return t("dashpay.registration.startError.inProgress");
   if (hasCode(e, "platform.grant_exceeded")) return t("dashpay.registration.startError.grantExceeded");

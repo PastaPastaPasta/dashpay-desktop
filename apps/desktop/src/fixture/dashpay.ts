@@ -52,6 +52,9 @@ export interface DashPayWorld {
   /** DP1-09 D4 reversed: the next registration's temporary name is refused (registration_flow.rs
    * logs the failure and goes on to the contest). */
   temporaryRefused?: boolean;
+  /** An identity made elsewhere from this phrase, which the next start finds; `unreachable`: it
+   * cannot tell (registration_look.rs). */
+  elsewhere?: IdentitySummary | "unreachable";
   /** C-funding F3: each Platform-funded row's stored funding and plan, by draft. */
   platformPlans?: Record<string, PlatformRegisterPlan>;
   /** C-funding F10: what each next identity create from the Platform balance comes to, first

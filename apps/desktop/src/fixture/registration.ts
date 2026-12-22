@@ -572,6 +572,19 @@ function settleStatus(dp: DashPayWorld) {
   else if (dp.identities.length === 0) dp.status = { kind: "noIdentity", reason: null };
 }
 
+/** registration_look.rs: an identity of the phrase the wallet did not know is stored and shown
+ * instead of a second one being paid for. */
+function lookElsewhere(ctx: Ctx, walletId: string, dp: DashPayWorld) {
+  const found = dp.elsewhere;
+  if (found === undefined) return;
+  if (found === "unreachable") throw fail("registration.identity_unchecked", "whether the wallet already has an identity could not be checked");
+  dp.elsewhere = undefined;
+  dp.identities = [found];
+  dp.status = { kind: "ready", main: found.identity };
+  ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
+  throw fail("registration.identity_found", "the wallet already has an identity");
+}
+
 export function registrationHandlers(d: RegistrationDeps): Handlers {
   /** Starts a funded run of `request` under `grant` (registration.rs `start`), skipping the
    * wedged blockers in `past`. */
@@ -587,6 +600,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const quote = existingNameQuote(dp, request);
       return startWithoutCoins(ctx, walletId, request, grantId, BigInt(quote.grant.maxCredits), request.funding.identity, null);
     }
+    if (request.funding.kind === "shielded") lookElsewhere(ctx, walletId, dp);
     if (request.funding.kind === "shielded") return startFromShielded(ctx, walletId, request, grantId, request.funding.denomination);
     let plan: PlatformRegisterPlan | null = null;
     if (request.funding.kind === "platformAddresses") {
@@ -597,6 +611,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     }
     const blocker = dp.registrations.find((r) => blocks(r) && !(past.includes(r.draft) && reported(world, walletId, dp, r).waiting === "fundingUnknown"));
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
+    lookElsewhere(ctx, walletId, dp);
     if (plan) return startFromPlatform(ctx, walletId, request, grantId, plan);
     const { totalDuffs, credits: names } = costs(request.label, request.temporaryLabel);
     const credits = request.identityOnly ? CREATE_CREDITS : names;

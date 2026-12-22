@@ -520,6 +520,12 @@ export const dashpay = {
       confirm: "Start a new registration",
       cancel: "Cancel",
     },
+    /** A start that found an identity made in another app from the same phrase, instead of paying. */
+    found: {
+      title: "You already have a DashPay identity",
+      name: "Your username is @{name}.",
+      text: "It was created in another app or before this wallet was restored. Nothing was paid.",
+    },
     /** Why a start, a resume or a name was refused. `wait` is a time ("5 minutes"). */
     startError: {
       coinsLocked: "The coins to pay with are held by another payment. Try again once it ends.",
@@ -527,6 +533,9 @@ export const dashpay = {
       fundingUnknownLater: "This wallet can't yet tell when the earlier registration's payment was sent. Try again later.",
       fundingUnknownWait: "The earlier registration's payment was sent less than an hour ago. Try again in {wait}.",
       hasUsername: "This wallet already has a username.",
+      /** The same, for a registration that had already started. */
+      identityFound: "This wallet already has a DashPay identity, created in another app or before it was restored. Nothing was paid.",
+      identityUnchecked: "DashPay Desktop couldn't check whether this wallet already has a DashPay identity. Nothing was paid. Try again.",
       inProgress: "This registration's payment must be finished first. Open Repair to finish it.",
       grantExceeded: "The fee went above what you approved. Try again.",
       insufficientCredits: "The DashPay balance does not cover this username.",

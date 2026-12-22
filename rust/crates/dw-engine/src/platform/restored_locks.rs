@@ -85,6 +85,8 @@ pub(crate) struct Checks {
     /// The locks of the history the library's store knows although the
     /// library lists them no more: applied before the last start.
     stored: Mutex<HashSet<OutPoint>>,
+    /// The used registration locks a look passed (`registration_look`).
+    cleared: Mutex<HashSet<OutPoint>>,
     /// A later look is scheduled.
     waking: AtomicBool,
 }
@@ -102,6 +104,19 @@ impl IdentityChecks {
     /// The restored identity locks Platform proved unused in this session.
     pub(super) fn unused(&self, wallet: WalletId) -> HashSet<OutPoint> {
         guard(&self.of(wallet).unused).clone()
+    }
+
+    /// Adds `locks` to those a look passed; whether one is new.
+    pub(super) fn clear(&self, wallet: WalletId, locks: impl Iterator<Item = OutPoint>) -> bool {
+        let checks = self.of(wallet);
+        let mut cleared = guard(&checks.cleared);
+        let before = cleared.len();
+        cleared.extend(locks);
+        cleared.len() > before
+    }
+
+    pub(super) fn cleared(&self, wallet: WalletId) -> HashSet<OutPoint> {
+        guard(&self.of(wallet).cleared).clone()
     }
 
     /// Forgets a removed or closed wallet: added again, its locks are found

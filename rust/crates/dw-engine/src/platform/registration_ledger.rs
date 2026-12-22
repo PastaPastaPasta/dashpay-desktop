@@ -750,6 +750,22 @@ impl Ledger {
 
     // --- §5.2 -----------------------------------------------------------
 
+    /// The registration locks out on the network that no row holds and no
+    /// step of this install signed, of an identity the wallet does not know:
+    /// one paid elsewhere from the same phrase, or by an earlier install.
+    pub(crate) fn unaccounted(&self) -> impl Iterator<Item = &LockInfo> {
+        self.locks.iter().filter(|l| {
+            let txid = l.outpoint.txid;
+            let id = b58(&identity_for(l.outpoint));
+            l.funds_registration()
+                && l.status != LockStatus::Built
+                && !self.held(txid)
+                && !self.voided(txid)
+                && !self.steps.iter().any(|s| s.view.signed.contains(&txid))
+                && !self.identities.iter().any(|(_, i)| *i == id)
+        })
+    }
+
     /// `reconcile()` (§5.2): at most one write per row that isn't calling.
     /// (a) attaches consumed signed value to its open row once discovery
     /// reports the identity; (b) clears a voided outpoint and closes a
