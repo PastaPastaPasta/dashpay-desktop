@@ -282,6 +282,57 @@ fn a_payment_no_identity_can_be_made_from_gets_no_registration() {
     }
 }
 
+/// Such a payment short of its ChainLock: no registration is made of it
+/// either, and one started meanwhile waits for that, then goes on.
+#[test]
+fn a_registration_waits_while_such_a_payment_has_no_proof() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    let registration = AssetLockFundingType::IdentityRegistration;
+    let lock = f.tracks_of(1, registration, 0, AssetLockStatus::Broadcast, f.unfit()[0]);
+    assert_eq!(finish_over(&f, &*lib).still_pending, 1);
+    assert!(f.rows().is_empty());
+    let grant = || f.grant(COIN, 10 * COIN * 1000, Credential::None);
+    let draft: i64 = (f.engine)
+        .block_on(registration::start(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            request("erin2"),
+            grant(),
+        ))
+        .unwrap()
+        .parse()
+        .unwrap();
+    eventually("it waits for the ChainLock", || {
+        let shown = registration::statuses(&f.session, f.wallet, &*lib);
+        let shown = f.engine.block_on(shown).unwrap();
+        shown[0].waiting == Some(RegistrationWait::ChainLock)
+    });
+    f.kill(draft);
+    assert_eq!(f.row(draft).error, None);
+    assert_eq!(lib.fake.counts(), (0, 0));
+
+    f.engine.block_on(async {
+        let wallet = f.session.wallet(&f.wallet).await.unwrap();
+        let mut state = wallet.state_mut().await;
+        let lock = state.tracked_asset_locks.get_mut(&lock).unwrap();
+        lock.status = AssetLockStatus::ChainLocked;
+    });
+    f.engine
+        .block_on(registration::resume(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            &draft.to_string(),
+            Some(grant()),
+        ))
+        .unwrap();
+    f.settle(draft);
+    assert_eq!(phase(&f.row(draft)), Phase::Done);
+    assert_eq!(lib.fake.counts(), (1, 1));
+}
+
 /// The registration an earlier version made for such a payment is removed by
 /// the background look, by "Finish transfers" and by a start, whichever comes
 /// first: the wallet no longer reads as registering, and can register.

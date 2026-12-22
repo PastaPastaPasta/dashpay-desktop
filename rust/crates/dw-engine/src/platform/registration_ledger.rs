@@ -81,13 +81,14 @@ pub(crate) enum Standing {
 pub(crate) enum Owner {
     /// Signed by the funding step of this draft, which is outstanding.
     Step(i64),
-    /// A row this build cannot read may own it (DEC-173 (2)).
+    /// A row this build cannot read may own it (DEC-173 (2)). Or a lock no
+    /// identity can be made from, short of its proof.
     Parked,
     /// It may be the lock of an `Unknown` step (I5).
     Contested,
     /// A tombstone, or signed by a step that is no longer outstanding: it
-    /// cannot land. Or a lock no step signed that no identity can be made
-    /// from ([`LockStatus::Unfit`]).
+    /// cannot land. Or a proved lock no step signed that no identity can be
+    /// made from ([`LockStatus::Unfit`]).
     Dead,
     Free,
 }
@@ -642,9 +643,13 @@ impl Ledger {
         if let Some(s) = signers.next() {
             return Some(Owner::Step(s.view.draft));
         }
-        // Before the rows and steps it might be of: none funds with one.
-        if matches!(lock.status, LockStatus::Unfit { .. }) {
-            return Some(Owner::Dead);
+        // Before the rows and steps it might be of: none funds with one. The
+        // funding gate counts one short of its proof still, so a new
+        // registration waits for that.
+        match lock.status {
+            LockStatus::Unfit { proved: true } => return Some(Owner::Dead),
+            LockStatus::Unfit { proved: false } => return Some(Owner::Parked),
+            _ => {}
         }
         if self.may_be_unreadables(lock) {
             return Some(Owner::Parked);
