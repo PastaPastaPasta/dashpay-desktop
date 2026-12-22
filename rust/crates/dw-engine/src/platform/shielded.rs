@@ -982,8 +982,8 @@ impl DashPay {
                 options,
             )
             .await;
-            if sent.is_err() && options.invoice.is_some() {
-                super::shielded_invoice::settle_failed(&session, wallet).await;
+            if let (Err(_), Some(invoice)) = (&sent, options.invoice) {
+                super::shielded_invoice::settle_failed(&session, wallet, invoice.key).await;
             }
             sent
         })

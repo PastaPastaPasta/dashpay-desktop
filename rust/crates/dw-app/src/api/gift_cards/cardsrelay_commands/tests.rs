@@ -1084,3 +1084,16 @@ fn a_shielded_payment_that_did_not_leave_keeps_the_order_payable() {
     drop(paying);
     server.join().unwrap();
 }
+
+#[test]
+fn a_shielded_payment_reads_unsent_only_when_the_order_reads_unpaid() {
+    let refused = || Err(ShieldedError::SpendRefused);
+    let code = |recorded, sent| payment_outcome(recorded, sent).map(|o| o.txid).map_err(|e| e.code_str().to_owned());
+    let paid = || Ok(Some(PAID_TXID.to_owned()));
+    assert_eq!(code(paid(), Ok(())), Ok(PAID_TXID.into()));
+    assert_eq!(code(paid(), refused()), Ok(PAID_TXID.into()));
+    assert_eq!(code(Ok(None), refused()), Err("shielded.spend_refused".into()));
+    for (recorded, sent) in [(Err(()), Ok(())), (Err(()), refused()), (Ok(None), Ok(()))] {
+        assert_eq!(code(recorded, sent), Err("platform.broadcast_unknown".into()));
+    }
+}

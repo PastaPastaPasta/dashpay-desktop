@@ -7210,7 +7210,7 @@ fn freed_unknown(artifact: &dw_appdb::dispatch::ShieldedArtifact) -> bool {
 
 /// [`spend_outcome`] of a spend the engine dispatched, which reads its row
 /// and writes nothing.
-fn read_outcome<S: ShieldedStore>(
+pub(super) fn read_outcome<S: ShieldedStore>(
     store: &S,
     subwallet: SubwalletId,
     artifact: &dw_appdb::dispatch::ShieldedArtifact,

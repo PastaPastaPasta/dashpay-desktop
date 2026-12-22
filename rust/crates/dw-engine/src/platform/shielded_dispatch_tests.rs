@@ -551,7 +551,7 @@ fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
     let settle = || {
         let (session, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
         h.f.engine.block_on(async move {
-            super::super::shielded_invoice::settle_failed(&session, wallet).await;
+            super::super::shielded_invoice::settle_failed(&session, wallet, INVOICE).await;
         });
     };
     settle();

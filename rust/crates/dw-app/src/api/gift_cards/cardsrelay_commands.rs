@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dashcore::hashes::sha256;
-use dw_engine::platform::{PlatformError, ShieldedInvoice, ShieldedSendOptions};
+use dw_engine::platform::{PlatformError, ShieldedError, ShieldedInvoice, ShieldedSendOptions};
 use dw_engine::{AddressChain, AddressFilter, DashNetwork, NetworkSession, WalletId};
 use dw_vault::{CREDITS_PER_DUFF, LockState};
 use zeroize::Zeroizing;
@@ -1143,7 +1143,18 @@ pub(super) async fn cardsrelay_pay_shielded(
     let sent = dashpay
         .shielded_send(invoice.address().to_owned(), credits, None, grant, options)
         .await;
-    match (session.invoice_payment(key).await, sent) {
+    let recorded = session.invoice_payment(key).await.map_err(drop);
+    payment_outcome(recorded, sent.map(drop))
+}
+
+/// What a shielded payment came to, from the order's payment `recorded` after
+/// it. A recorded one is the payment whatever the send says of its result; the
+/// send's own refusal stands only where the order reads unpaid.
+fn payment_outcome(
+    recorded: Result<Option<String>, ()>,
+    sent: Result<(), ShieldedError>,
+) -> Result<super::BroadcastOutcome, AppError> {
+    match (recorded, sent) {
         (Ok(Some(txid)), _) => Ok(super::BroadcastOutcome { txid }),
         (Ok(None), Err(e)) => Err(e.into()),
         // It went, or may have, and nothing here says which transition.

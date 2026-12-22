@@ -14,9 +14,11 @@
 
 use std::sync::PoisonError;
 
-use dw_appdb::dispatch::ArtifactStatus;
+use dw_appdb::dispatch::{ArtifactOrigin, ArtifactStatus};
+use platform_wallet::wallet::shielded::SubwalletId;
 
 use super::shielded::ShieldedInvoice;
+use super::shielded_pool::read_outcome;
 use crate::send::INVOICE_SCOPE;
 use crate::tx_actions::{invoice_tx_key, restored_invoice_binding};
 use crate::{NetworkSession, WalletId};
@@ -143,16 +145,43 @@ pub(super) async fn unbind(session: &NetworkSession, wallet: WalletId, st_hash: 
     }
 }
 
-/// After an invoice's send failed with nothing of it left in the library:
-/// writes to the journal what the library holds of the wallet's spends, as a
-/// sync pass does, so the invoice is payable again now, not after the next
-/// pass. What the library can't prove stays the invoice's payment.
-pub(super) async fn settle_failed(session: &NetworkSession, wallet: WalletId) {
-    let Ok(manager) = session.manager() else {
+/// After a send of the invoice `key` failed: settles its transition not
+/// executed when the library's row of it failed and it holds nothing of it, as
+/// the next sync pass would, so the invoice is payable again now. Anything
+/// less stays the invoice's payment.
+pub(super) async fn settle_failed(session: &NetworkSession, wallet: WalletId, key: [u8; 32]) {
+    let key = hex::encode(key);
+    let bound = session
+        .appdb_op(move |db| db.setting(INVOICE_SCOPE, &key))
+        .await;
+    let Ok(Some(bound)) = bound else {
         return;
     };
-    if let Some(coordinator) = manager.shielded_coordinator().await {
-        super::shielded_pool::settle_outcomes(session, &coordinator, wallet).await;
+    let Ok(artifacts) = session.leases.unarchived_shielded_artifacts(wallet).await else {
+        return;
+    };
+    let artifact = artifacts.into_iter().find(|a| {
+        a.origin == ArtifactOrigin::Dispatched
+            && (a.st_hash).is_some_and(|h| bound == format!("{PREFIX}{}", hex::encode(h)))
+    });
+    let (Some(artifact), Ok(manager)) = (artifact, session.manager()) else {
+        return;
+    };
+    let (Some(coordinator), Some(st_hash)) =
+        (manager.shielded_coordinator().await, artifact.st_hash)
+    else {
+        return;
+    };
+    let subwallet = SubwalletId::new(wallet.0, artifact.source_account);
+    let outcome = read_outcome(&*coordinator.store().read().await, subwallet, &artifact);
+    let Ok(Some((status @ ArtifactStatus::NotExecuted, disposition))) = outcome else {
+        return;
+    };
+    let settled = (session.leases)
+        .settle_shielded_artifact(wallet, st_hash, status, disposition, false)
+        .await;
+    if let Err(e) = settled {
+        tracing::warn!(wallet_id = %wallet, error = %e, "a failed shielded payment's outcome was not written to the journal");
     }
 }
 

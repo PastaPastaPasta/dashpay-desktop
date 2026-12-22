@@ -762,7 +762,7 @@ export function ConfirmSheet({
         const { txid } = await direct.send(grant.id);
         attempt.outcome({ kind: "sent", txid, ...sent });
       } catch (e) {
-        if (hasCode(e, "platform.broadcast_unknown")) attempt.outcome({ kind: "unknown", text: direct.said(e), retry: false, txid: "", ...sent });
+        if (hasCode(e, "platform.broadcast_unknown")) attempt.outcome({ kind: "unknown", text: t("pay.error.broadcastUnknown"), retry: false, txid: "", ...sent });
         else {
           const o = notSentOutcome(e, () => direct.said(e));
           notSent(o.text, o.error);
