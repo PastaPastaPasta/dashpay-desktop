@@ -262,6 +262,74 @@ describe("a link that asks for a token", () => {
     }
   });
 
+  it("refuses a Solana link that names two different mints, in either order", () => {
+    const usdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const usdt = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+    for (const [a, b] of [[usdc, "So11111111111111111111111111111111111111112"], [usdc, usdt], [usdc, ""]]) {
+      for (const query of [`splToken=${a}&spl-token=${b}`, `splToken=${b}&spl-token=${a}`, `spl-token=${a}&spl-token=${b}`]) {
+        expect(detectExternalCrypto(`solana:${SOL}?${query}&amount=5`), query).toBeNull();
+        expect(linkRefusal(`solana:${SOL}?${query}`), query).toBe("Swaps can't send the token this link asks for.");
+      }
+    }
+    expect(detectExternalCrypto(`solana:${SOL}?splToken=${usdc}&spl-token=${usdc}&amount=5`)).toMatchObject({ symbol: "USDC", externalAmount: "5" });
+    expect(linkRefusal(`ton://transfer/${TON}?jetton=${USDT_TON}&jetton=${TON}`)).toBe("Swaps can't send the token this link asks for.");
+  });
+
+  it("fills in no amount when a link gives two different ones", () => {
+    const eth = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+    const transfer = `ethereum:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48@1/transfer?address=${eth}`;
+    for (const link of [
+      `ripple:${XRP}?amount=1&amount=5`, `ripple:${XRP}?amount=1;amount=5`, `solana:${SOL}?amount=5&amount=1`,
+      `ton://transfer/${TON}?amount=1000000000&amount=2000000000`, `ton://transfer/${TON}?jetton=${USDT_TON}&amount=1&amount=2`,
+      `ethereum:${eth}?value=1&value=2`, `ethereum:${eth}?amount=1&value=500000000000000000`, `${transfer}&uint256=1000000&uint256=2000000`, `${transfer}&amount=1&uint256=2000000`,
+      `ethereum:${eth}?amount=1&value=1000000000000000000&value=2`, `${transfer}&amount=1&uint256=1000000&uint256=2`,
+    ]) expect(detectExternalCrypto(link), link).toMatchObject({ externalAmount: null });
+    expect(detectExternalCrypto(`ripple:${XRP}?amount=5&amount=5`)).toMatchObject({ externalAmount: "5" });
+    expect(detectExternalCrypto(`ethereum:${eth}?amount=0.50&value=500000000000000000`)).toMatchObject({ externalAmount: "0.50" });
+  });
+
+  it("refuses a link that gives two different recipients", () => {
+    const [a, b] = ["0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA"];
+    expect(detectExternalCrypto(`ethereum:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48@1/transfer?address=${a}&address=${b}`)).toBeNull();
+    expect(detectExternalCrypto(`ethereum:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48@1/transfer?address=${a}&address=${a.toLowerCase()}`)).toMatchObject({ symbol: "USDC", address: a });
+    expect(detectExternalCrypto(`sui:pay?receiver=${SUI}&receiver=0x${"cd".repeat(32)}`)).toBeNull();
+    expect(detectExternalCrypto(`sui:${SUI}?receiver=0x${"cd".repeat(32)}`)).toBeNull();
+    expect(detectExternalCrypto(`sui:${SUI}?receiver=${SUI}`)).toMatchObject({ address: SUI });
+  });
+
+  it("leaves codes for other addresses alone, and blocks only what a refused code names", () => {
+    const eth = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+    const other = "0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA";
+    const classic = "r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59";
+    const tagged = "X7AcgcsBL6XDcUb289X4mJ8djcdyKaGZMhc9YTE92ehJ2Fu";
+    const badToken = (to: string) => `ethereum:0x1111111111111111111111111111111111111111@1/transfer?address=${to}&uint256=1`;
+    const both = (code: string, beside: string) => [payableAmong([code, beside], code), payableAmong([beside, code], code)];
+    // A link, or a refused code, for someone else.
+    for (const [code, beside] of [
+      [other, `ethereum:${eth}?value=500000000000000000`], [other, badToken(eth)], [XRP, tagged], [XRP, `ripple:${classic}?dt=1`],
+      [eth, `ton://transfer/${TON}?text=order-7`], [`ethereum:${other}?value=1`, badToken(eth)], [SUI, `sui:pay?receiver=0x${"cd".repeat(32)}&amount=1&coinType=0x5::a::A`],
+    ]) expect(both(code, beside), `${code} beside ${beside}`).toEqual([true, true]);
+    expect(both(eth, `https://etherscan.example/address/${eth}`)).toEqual([true, true]);
+    // Who a refused code pays can't be told, or has a form of its own: it may be this address.
+    const bch = "qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a";
+    const ada = "addr1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+    for (const [code, beside] of [
+      [classic, `ripple:${classic}%20?dt=1`], [classic, `ripple:pay?account=${classic}&dt=1`], [classic, "ripple:pay?id=7&dt=1"], [ada, `web+cardano://pay/v1/${ada}?memo=5`],
+      [USDT_TON, `ton://transfer/${USDT_TON.replace("_", "/")}?text=7`], [USDT_TON, `ton://transfer/${USDT_TON.replace("_", "%5F")}?text=7`],
+      ["alice.near", "NEAR:ALICE.NEAR?memo=1"], ["t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU", "zcash:?address.1=t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU&memo.1=a"],
+      ["t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU", `zcash:u1${"q".repeat(140)}?memo=a`],
+      [eth, `ethereum:shop.eth?data=0xaa&ref=${other}`], [eth, `ethereum:0x1111111111111111111111111111111111111111/transfer?address=shop.eth&from=${other}`],
+      [`0x${"0".repeat(4)}${"ab".repeat(30)}`, `sui:pay?receiver=0x${"ab".repeat(30)}&amount=1&coinType=0x5::a::A`],
+      [eth, "ethereum:shop.eth?data=0xaa"], [SOL, "solana:https://shop.example/pay?reference=a"], [SUI, `sui:pay?receiver=${SUI}&receiver=0x${"cd".repeat(32)}`],
+      [TRON, `tron:${USDT_TRON}/transfer?_to=${TRON}`], [TRON, `tron:${USDT_TRON}/transfer?payee=me`], ["1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu", `bitcoincash:${bch}?c=${"ab".repeat(32)}`],
+    ]) expect(both(code, beside), `${code} beside ${beside}`).toEqual([false, false]);
+    // The same address, however it is written.
+    for (const [code, beside] of [
+      [eth.toLowerCase(), badToken(eth)], [classic, tagged], [`ripple:${classic}?amount=5`, `ripple:${classic}?dt=1`], [TON.replace("EQ", "UQ"), `ton://transfer/${TON}?text=order-7`],
+      [`0x${"AB".repeat(32)}`, `sui:pay?receiver=${SUI}&amount=1&coinType=0x5::a::A`], [eth, `ethereum:${eth}@42161`], [`ethereum:${eth}?label=Shop`, `ethereum:${eth}?value=500000000000000000`],
+    ]) expect(both(code, beside), `${code} beside ${beside}`).toEqual([false, false]);
+  });
+
   it("waits for the link when an address alone is read beside it, however that address is written", () => {
     const eth = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
     const usdc = `ethereum:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48@1/transfer?address=${eth}&uint256=5000000`;
