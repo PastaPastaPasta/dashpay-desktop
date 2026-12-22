@@ -41,7 +41,7 @@ describe("canonical assets", () => {
   });
 
   it("are a chain's own coin", () => {
-    for (const id of ["BTC.BTC", "ETH.ETH", "SOL.SOL", "ARB.ETH", "BASE.ETH", "BSC.BNB", "TRON.TRX", "THOR.RUNE", "MAYA.CACAO"]) {
+    for (const id of ["BTC.BTC", "ETH.ETH", "SOL.SOL", "ARB.ETH", "BASE.ETH", "BSC.BNB", "TRON.TRX", "TON.GRAM", "STELLAR.XLM", "THOR.RUNE", "MAYA.CACAO"]) {
       expect(isCanonicalAsset(asset(id)), id).toBe(true);
     }
   });

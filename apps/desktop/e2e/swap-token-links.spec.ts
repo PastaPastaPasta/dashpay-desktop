@@ -53,3 +53,12 @@ test("a token link pasted before the coin list loads, or without one, is never t
   await expect(page.getByTestId("dex-selected-asset")).toHaveCount(0);
   await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
 });
+
+test("a TON address on Send is swapped to TON's own coin, Gram", async ({ page }) => {
+  await pasteOnSend(page, TON);
+  await expect(page.getByTestId("pay-unit-asset")).toHaveText("GRAM");
+  await page.getByTestId("pay-amount").fill("0.5");
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-summary-line")).toHaveText(/^0\.5 DASH → ≈ [\d.]+ GRAM$/);
+  await expect(page.getByTestId("dex-asset-unverified")).toHaveCount(0);
+});

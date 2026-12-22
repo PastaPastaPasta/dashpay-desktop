@@ -283,6 +283,20 @@ fn explain_near_quote_error(mut err: AppError, decimals: u8, symbol: &str) -> Ap
     err
 }
 
+/// What NEAR Intents says about a destination it does not pay, in words. It
+/// answers an XRP account that requires a destination tag with a bare error.
+fn explain_unpayable_destination(mut err: AppError, chain: &str, symbol: &str) -> AppError {
+    let message = err.message.to_ascii_lowercase();
+    if chain == "XRP" && message.trim() == "internal server error" {
+        err.message = "No quote for this XRP address. It may need a destination tag, which swaps can't send.".into();
+    } else if chain == "STELLAR" && message.contains("withdraw to exchange") {
+        err.message = "Swaps can't send to an exchange's Stellar address.".into();
+    } else if chain == "STELLAR" && message.contains("does not have a trustline") {
+        err.message = format!("This Stellar address can't receive {symbol} yet. Add {symbol} in its wallet first.");
+    }
+    err
+}
+
 fn explain_address_refusal(err: AppError, direction: DexDirection, chain: &str) -> AppError {
     let message = err.message.to_ascii_lowercase();
     let (refused, role) = match direction {
@@ -776,7 +790,10 @@ async fn quote_swap(
                 return Ok(quote);
             }
 
-            let explain = |e| explain_address_refusal(e, DexDirection::Sell, &asset.chain);
+            let explain = |e| {
+                let e = if request.address.is_some() { explain_unpayable_destination(e, &asset.chain, &asset.symbol) } else { e };
+                explain_address_refusal(e, DexDirection::Sell, &asset.chain)
+            };
             let SellAmount::Dash(duffs) = amount else {
                 return Err(near_opt.and_then(Result::err).map(explain).unwrap_or_else(|| {
                     fail("Fixed receive amounts require a NEAR Intents route. Enter a DASH amount instead.")
@@ -933,10 +950,12 @@ fn fold_near_tokens(tokens: &[providers::NearToken]) -> NearFold {
                 price_usd: tok.price,
                 near_asset_id: Some(tok.asset_id.clone()),
                 maya_asset_id: None,
-                supports_buy: true,
+                // NEAR Intents takes a Stellar deposit only with a memo, which Buy does not ask it for.
+                supports_buy: chain != "STELLAR",
                 supports_sell: true,
                 halted: false,
-                example_address: example_address(&chain).map(str::to_owned),
+                // A Stellar account receives a token only once it holds a line for it, and the example has none.
+                example_address: example_address(&chain).filter(|_| chain != "STELLAR" || contract.is_none()).map(str::to_owned),
             },
         );
     }
@@ -2814,6 +2833,32 @@ mod tests {
     }
 
     #[test]
+    fn stellar_coins_are_only_sold_and_only_its_own_has_an_example() {
+        let folded = fold_near_tokens(&[
+            near_token("nep245:xlm", "stellar", "XLM", None),
+            near_token("nep245:usdc", "stellar", "USDC", Some("GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN")),
+            near_token("nep141:btc", "btc", "BTC", None),
+        ]);
+        let find = |symbol: &str| folded.assets.values().find(|a| a.symbol == symbol).unwrap();
+        assert_eq!((find("XLM").supports_buy, find("XLM").example_address.is_some()), (false, true));
+        assert_eq!((find("USDC").supports_buy, find("USDC").example_address.is_some()), (false, false));
+        assert!(find("BTC").supports_buy);
+    }
+
+    #[test]
+    fn a_destination_near_does_not_pay_is_explained() {
+        let explain = |raw: &str, chain: &str| explain_unpayable_destination(fail(raw), chain, "USDC").message;
+        assert_eq!(explain("Internal server error", "XRP"), "No quote for this XRP address. It may need a destination tag, which swaps can't send.");
+        assert_eq!(explain("Internal server error", "BTC"), "Internal server error");
+        assert_eq!(explain("Cant withdraw to exchange on stellar", "STELLAR"), "Swaps can't send to an exchange's Stellar address.");
+        assert_eq!(
+            explain("Destination address does not have a trustline for this asset.\n\nBlockchain: stellar:pubnet", "STELLAR"),
+            "This Stellar address can't receive USDC yet. Add USDC in its wallet first.",
+        );
+        assert_eq!(explain("Failed to get quote", "STELLAR"), "Failed to get quote");
+    }
+
+    #[test]
     fn provider_address_refusals_read_as_plain_text() {
         let explained = |message: &str, direction| {
             explain_address_refusal(fail(message), direction, "BTC").message
@@ -2986,6 +3031,11 @@ mod tests {
         ));
         assert!(known("XLAYER", "OKB", None));
         assert!(known("MONAD", "MON", None));
+        assert!(known("TON", "GRAM", None));
+        assert!(known("STELLAR", "XLM", None));
+        assert!(!known("STELLAR", "STELLAR", None));
+        assert!(known("TON", "USDT", Some("EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs")));
+        assert!(!known("TON", "USDT", Some("eqcxe6mutqjkfngfarotkot1lzbdiix1kcixrv7nw2id_sds")));
         assert!(!known("TRON", "USDT", Some("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u")));
         assert!(!known("TRON", "USDT", None));
         assert!(!known("XLAYER", "XLAYER", None));
