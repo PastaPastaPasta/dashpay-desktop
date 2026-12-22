@@ -19,6 +19,8 @@ use tauri::{AppHandle, Manager, Runtime};
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 
 /// From the exit's start: the process ends by itself, or it is ended.
+/// Not for the Windows updater's shutdown (`updates::before_exit`): the app goes on when the installer
+/// does not start.
 #[cfg(desktop)]
 pub fn end_if_stuck() {
     dw_desktop::process::end_within(crate::state::QUIT_LIMIT + EXIT_GRACE);
