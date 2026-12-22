@@ -16,7 +16,7 @@ import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncD
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
-import { readUnowned } from "../dashpay/ownAddresses";
+import { readUnowned, type UnownedRead } from "../dashpay/ownAddresses";
 import { pendingCoreDuffs } from "../format/spendable";
 import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
@@ -145,7 +145,7 @@ export const keys = {
   /** Every DashPay read below: a `platform` or `dashPayNews` signal makes them all stale. */
   dashpayAll: ["dashpay"] as const,
   tipAddresses: (walletId: string, identity: string, username?: string | null) => ["dashpay", "tipAddresses", walletId, identity, username ?? null, username === undefined] as const,
-  unownedAddresses: (walletId: string, identities: string, caughtUp: boolean, unlocked: boolean) => ["dashpay", "unownedAddresses", walletId, identities, caughtUp, unlocked] as const,
+  unownedAddresses: (walletId: string, identities: string) => ["dashpay", "unownedAddresses", walletId, identities] as const,
   shieldedTipAddress: (walletId: string, identity: string) => ["dashpay", "shieldedTipAddress", walletId, identity] as const,
   protocolCompatibility: ["dashpay", "protocolCompatibility"] as const,
   /** Every wallet's DashPay status: sync moves `noIdentity`'s `waitingForSync` (BL-153 D9). */
@@ -1084,21 +1084,35 @@ export function mainSummaryOf(
   return identities.isError ? undefined : identities.data?.find((i) => i.identity === main);
 }
 
-/** The wallet's identities whose profile publishes an address that isn't the wallet's. Read again once the
- * sync catches up and once the wallet unlocks: until then the engine can't judge every address. */
+/** How soon a profile that could not be read is read again. */
+const UNREAD_AGAIN_MS = 60_000;
+
+/** The wallet's identities whose profile publishes an address that isn't the wallet's. The engine can't judge
+ * every address before the sync catches up or while the wallet is locked, so both ends are read again. */
 export function useUnownedAddresses(walletId: string) {
   const b = useBackend();
-  const caughtUp = useSyncStatus().data?.caughtUp === true;
+  const client = useQueryClient();
+  const canJudge = useSyncStatus().raw?.caughtUp === true;
   const unlocked = useLockStatus().data?.state === "unlocked";
   const joined = useDashPayShell(walletId).main !== undefined;
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: joined }).data ?? [];
-  return useQuery({
-    queryKey: keys.unownedAddresses(walletId, identities.map((i) => i.identity).join(), caughtUp, unlocked),
-    queryFn: () => readUnowned(b, walletId, identities),
+  const queryKey = keys.unownedAddresses(walletId, identities.map((i) => i.identity).join());
+  const read = useQuery({
+    queryKey,
+    queryFn: () => readUnowned(b, walletId, identities, client.getQueryData<UnownedRead>(queryKey)),
     enabled: identities.length > 0,
-    placeholderData: (last, query) => (query?.queryKey[2] === walletId ? last : undefined),
+    refetchInterval: (query) => (query.state.data?.unread ? UNREAD_AGAIN_MS : false),
     retry: false,
   });
+  const { refetch } = read;
+  const known = read.data !== undefined;
+  const before = useRef({ canJudge, unlocked });
+  useEffect(() => {
+    const was = before.current;
+    before.current = { canJudge, unlocked };
+    if (known && ((canJudge && !was.canJudge) || (unlocked && !was.unlocked))) void refetch();
+  }, [canJudge, unlocked, known, refetch]);
+  return read;
 }
 
 /** The identity chip's, the sidebar's and the bell's DashPay state (DASHPAY §4

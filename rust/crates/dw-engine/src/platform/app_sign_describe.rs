@@ -251,24 +251,29 @@ fn format_bounds(bounds: Option<&ContractBounds>) -> String {
 }
 
 /// What a key with these bounds can do to the user's usernames, DashPay
-/// profile or contacts; `None` for a key bound to anything else.
+/// profile or contacts, after "a key that can "; `None` for a key bound to
+/// anything else.
 fn system_key(purpose: Purpose, bounds: &ContractBounds) -> Option<&'static str> {
-    match bounds {
-        ContractBounds::SingleContract { id }
-        | ContractBounds::SingleContractDocumentType { id, .. } => {
-            if *id == dashpay_contract::ID && purpose != Purpose::AUTHENTICATION {
-                Some("Adds a key that can read what your DashPay contacts share with you.")
-            } else if *id == dashpay_contract::ID {
-                Some(
-                    "Adds a key that can change your DashPay profile and the addresses people pay you at.",
-                )
-            } else if *id == dpns_contract::ID {
-                Some("Adds a key that can sell or give away your usernames.")
-            } else {
-                None
+    let (id, doc_type) = match bounds {
+        ContractBounds::SingleContract { id } => (id, None),
+        ContractBounds::SingleContractDocumentType {
+            id,
+            document_type_name,
+        } => (id, Some(document_type_name.as_str())),
+        ContractBounds::ContractGroup { .. } => return None,
+    };
+    if *id == dashpay_contract::ID {
+        Some(match (purpose, doc_type) {
+            (Purpose::AUTHENTICATION, None | Some("profile")) => {
+                "change your DashPay profile and the addresses people pay you at"
             }
-        }
-        ContractBounds::ContractGroup { .. } => None,
+            (Purpose::AUTHENTICATION, Some(_)) => "act on your DashPay contacts as you",
+            _ => "read what your DashPay contacts share with you",
+        })
+    } else if *id == dpns_contract::ID {
+        Some("register usernames, or sell or give away yours")
+    } else {
+        None
     }
 }
 
@@ -303,7 +308,7 @@ fn describe_key_in_creation(k: &IdentityPublicKeyInCreation) -> SignItem {
     } else if let Some(does) =
         (k.contract_bounds()).and_then(|bounds| system_key(k.purpose(), bounds))
     {
-        Some(does.into())
+        Some(format!("Adds a key that can {does}."))
     } else if k.contract_bounds().is_none()
         && k.purpose() == Purpose::AUTHENTICATION
         && matches!(
@@ -324,7 +329,14 @@ fn describe_key_in_creation(k: &IdentityPublicKeyInCreation) -> SignItem {
     }
 }
 
-fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
+/// One of the identity's own keys as it is now; the warning is what
+/// changing it means, by its level and bounds.
+fn describe_held_key(
+    heading: String,
+    key_id: KeyID,
+    identity: &Identity,
+    warn: impl Fn(&IdentityPublicKey) -> Option<String>,
+) -> SignItem {
     let existing = identity.public_keys().get(&key_id);
     let mut fields = vec![field("Key ID", key_id.to_string(), true)];
     let mut warning = None;
@@ -343,9 +355,7 @@ fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
         if let Some(exp) = k.expires_at() {
             fields.push(field("Expires at (ms)", exp.to_string(), true));
         }
-        if k.security_level() == SecurityLevel::MASTER {
-            warning = Some("Disables a MASTER key on this identity.".into());
-        }
+        warning = warn(k);
     } else {
         fields.push(field(
             "Status",
@@ -354,10 +364,17 @@ fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
         ));
     }
     SignItem {
-        heading: format!("Disable key #{key_id}"),
+        heading,
         fields,
         warning,
     }
+}
+
+fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
+    describe_held_key(format!("Disable key #{key_id}"), key_id, identity, |k| {
+        (k.security_level() == SecurityLevel::MASTER)
+            .then(|| "Disables a MASTER key on this identity.".into())
+    })
 }
 
 fn is_identifier_type(t: &DocumentPropertyType) -> bool {
@@ -611,6 +628,16 @@ pub(crate) fn describe_transition(
                 true,
             ));
             fields.push(field("Nonce", t.nonce().to_string(), true));
+            // New limits can bring back a key that expired or spent its budget.
+            items.push(describe_held_key(
+                format!("Key #{} now", t.key_id()),
+                t.key_id(),
+                identity,
+                |k| {
+                    let does = system_key(k.purpose(), k.contract_bounds()?)?;
+                    Some(format!("This key can {does}."))
+                },
+            ));
             (
                 "identity_key_limits_update".to_owned(),
                 format!("Update limits for key #{}", t.key_id()),

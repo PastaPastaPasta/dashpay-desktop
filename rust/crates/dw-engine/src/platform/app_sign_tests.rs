@@ -1899,6 +1899,64 @@ mod named_actions {
     }
 
     #[test]
+    fn a_username_given_up_for_good_is_named() {
+        let given_up = |parent: &str| {
+            create(
+                dpns_contract::ID,
+                "tombstone",
+                data([
+                    ("normalizedLabel", Value::Text("a11ce".into())),
+                    ("normalizedParentDomainName", Value::Text(parent.into())),
+                ]),
+            )
+        };
+        says(
+            &sheet_of(None, &given_up("dash")),
+            "Gives up your username a11ce for good",
+        );
+        says_it_cannot_tell(&sheet_of(None, &given_up("other")));
+    }
+
+    /// New limits on a key say which key it is, and what it can change.
+    #[test]
+    fn new_limits_name_the_key_and_what_it_can_change() {
+        use dpp::state_transition::identity_key_limits_update_transition::IdentityKeyLimitsUpdateTransition;
+        use dpp::state_transition::identity_key_limits_update_transition::v0::IdentityKeyLimitsUpdateTransitionV0;
+        let f = SignFixture::new();
+        let limits = |bounds: ContractBounds| {
+            let mut identities = f.net.identities.lock().unwrap();
+            let me = identities.get_mut(&id(ME)).unwrap();
+            let IdentityPublicKey::V0(mut key) = me.public_keys()[&2].clone() else {
+                unreachable!("the vault derives V0 keys")
+            };
+            key.id = 9;
+            key.contract_bounds = Some(bounds);
+            me.add_public_key(IdentityPublicKey::V0(key));
+            drop(identities);
+            let st = StateTransition::IdentityKeyLimitsUpdate(
+                IdentityKeyLimitsUpdateTransition::V0(IdentityKeyLimitsUpdateTransitionV0 {
+                    identity_id: id(ME),
+                    key_id: 9,
+                    total_budget: Some(5),
+                    expires_at: Some(6),
+                    ..Default::default()
+                }),
+            );
+            f.sheet(&f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet))
+                .unwrap()
+        };
+        let sheet = limits(ContractBounds::SingleContractDocumentType {
+            id: dashpay_contract::ID,
+            document_type_name: "profile".into(),
+        });
+        assert_eq!(sheet.items[0].heading, "Key #9 now");
+        let warning = sheet.items[0].warning.as_deref().unwrap();
+        assert!(warning.contains("the addresses people pay you at"));
+        let sheet = limits(ContractBounds::SingleContract { id: id(40) });
+        assert_eq!(sheet.items[0].warning, None);
+    }
+
+    #[test]
     fn a_username_action_platform_has_no_document_for_says_so() {
         let st = price(1, dpns_contract::ID, "domain");
         says_it_cannot_tell(&sheet_of(None, &st));
@@ -2013,10 +2071,7 @@ mod named_actions {
                 unreachable!()
             };
             key.purpose = purpose;
-            key.contract_bounds = Some(ContractBounds::SingleContractDocumentType {
-                id: contract,
-                document_type_name: "profile".into(),
-            });
+            key.contract_bounds = Some(ContractBounds::SingleContract { id: contract });
             sheet_of(None, &st).items[0].warning.clone()
         };
         let auth = Purpose::AUTHENTICATION;

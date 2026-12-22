@@ -60,11 +60,28 @@ test("a kept address is not said again, and a later one is", async ({ page }) =>
   await page.getByTestId("own-address-keep").click();
   const notice = page.getByTestId("own-address-notice");
   await expect(notice).toHaveCount(0);
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_unowned_tip_addresses").length);
+  const before = await reads();
   await publish(page, ["core"]);
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_unowned_tip_addresses").length)).toBeGreaterThan(2);
+  await expect.poll(reads).toBeGreaterThan(before);
   await expect(notice).toHaveCount(0);
   await publish(page, ["core"], "y" + "w".repeat(33));
   await expect(notice).toBeVisible();
+});
+
+test("the notice stays while the PIN is asked, whatever a read says meanwhile", async ({ page }) => {
+  await home(page, "light");
+  await publish(page, ["core"]);
+  await page.getByTestId("own-address-fix").click();
+  await expect(page.getByTestId("grant-sheet")).toBeVisible();
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_unowned_tip_addresses").length);
+  const before = await reads();
+  await publish(page, []);
+  await expect.poll(reads).toBeGreaterThan(before);
+  await expect(page.getByTestId("grant-sheet")).toBeVisible();
+  await expect(page.getByTestId("own-address-fix")).toBeDisabled();
+  await page.getByTestId("grant-sheet").locator(".sheet-close").click();
+  await expect(page.getByTestId("own-address-notice")).toHaveCount(0);
 });
 
 test("a failed update says why and keeps the notice", async ({ page }) => {

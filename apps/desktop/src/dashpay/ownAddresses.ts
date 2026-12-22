@@ -14,30 +14,43 @@ export interface UnownedAddresses {
   addresses: TipAddresses;
 }
 
+/** What each identity publishes that isn't the wallet's; `unread` when one could not be read now. */
+export interface UnownedRead {
+  found: UnownedAddresses[];
+  unread: boolean;
+}
+
 type ReadApi = Pick<Backend, "dashpayUnownedTipAddresses">;
 type WriteApi = Pick<Backend, "dashpayPreviewTipAddress" | "grantRequest" | "dashpayReplaceTipAddresses">;
 
 export const unownedKinds = (a: TipAddresses): TipKindName[] => KINDS.filter((kind) => a[kind] !== null);
 
-/** The ones of the wallet's `identities` whose profile publishes an address that isn't the wallet's. */
-export async function readUnowned(b: ReadApi, walletId: string, identities: Pick<IdentitySummary, "identity" | "mainName">[]): Promise<UnownedAddresses[]> {
-  const found: UnownedAddresses[] = [];
+/** The ones of the wallet's `identities` whose profile publishes an address that isn't the wallet's. One that
+ * can't be read now keeps what the `last` read found, and hides nothing found for another. */
+export async function readUnowned(
+  b: ReadApi,
+  walletId: string,
+  identities: Pick<IdentitySummary, "identity" | "mainName">[],
+  last?: UnownedRead,
+): Promise<UnownedRead> {
+  const read: UnownedRead = { found: [], unread: false };
   for (const { identity, mainName } of identities) {
-    const addresses = await b.dashpayUnownedTipAddresses(walletId, identity);
-    if (unownedKinds(addresses).length > 0) found.push({ identity, username: mainName, addresses });
+    try {
+      const addresses = await b.dashpayUnownedTipAddresses(walletId, identity);
+      if (unownedKinds(addresses).length > 0) read.found.push({ identity, username: mainName, addresses });
+    } catch {
+      read.unread = true;
+      read.found.push(...(last?.found.filter((u) => u.identity === identity) ?? []));
+    }
   }
-  return found;
+  return read;
 }
-
-/** What a notice stands for: another address later is another notice. */
-export const unownedKey = (u: UnownedAddresses): string => [u.identity, ...unownedKinds(u.addresses).map((kind) => u.addresses[kind])].join(":");
 
 const KEPT_KEY = "dashpay.addresses.kept";
 const keptHere = new Set<string>();
-const storageKey = (walletId: string, key: string) => `${KEPT_KEY}:${walletId}:${key}`;
+const storageKey = (walletId: string, identity: string, address: string) => `${KEPT_KEY}:${walletId}:${identity}:${address}`;
 
-export function isKept(walletId: string, key: string): boolean {
-  const name = storageKey(walletId, key);
+function isKept(name: string): boolean {
   if (keptHere.has(name)) return true;
   try {
     return localStorage.getItem(name) === "1";
@@ -46,26 +59,39 @@ export function isKept(walletId: string, key: string): boolean {
   }
 }
 
-export function keep(walletId: string, key: string): void {
-  const name = storageKey(walletId, key);
-  keptHere.add(name);
-  try {
-    localStorage.setItem(name, "1");
-  } catch {
-    // This window still remembers it.
+/** `u` without the addresses the user chose to keep; `null` when none is left. */
+export function notKept(walletId: string, u: UnownedAddresses): UnownedAddresses | null {
+  const addresses = { ...u.addresses };
+  for (const kind of unownedKinds(addresses)) if (isKept(storageKey(walletId, u.identity, addresses[kind]!))) addresses[kind] = null;
+  return unownedKinds(addresses).length > 0 ? { ...u, addresses } : null;
+}
+
+export function keep(walletId: string, u: UnownedAddresses): void {
+  for (const kind of unownedKinds(u.addresses)) {
+    const name = storageKey(walletId, u.identity, u.addresses[kind]!);
+    keptHere.add(name);
+    try {
+      localStorage.setItem(name, "1");
+    } catch {
+      // This window still remembers it.
+    }
   }
 }
 
-/** Publishes the wallet's own address in place of each one in `found`, in one profile update; `false`
- * when the PIN or passphrase was not given. */
-export async function putOwnBack(b: WriteApi, grants: GrantModel, walletId: string, found: UnownedAddresses): Promise<boolean> {
-  const { identity, addresses } = found;
-  const changes: TipChange[] = [];
-  for (const kind of unownedKinds(addresses)) {
-    changes.push({ revision: addresses.revision, kind, address: await b.dashpayPreviewTipAddress(walletId, identity, kind) });
-  }
+/** Publishes the wallet's own address in place of each one in `u`, in one profile update; `false` when the PIN
+ * or passphrase was not given. Where the wallet has no address of a kind ready yet, that one is only taken off,
+ * so it receives nothing more; with none ready, why. */
+export async function putOwnBack(b: WriteApi, grants: GrantModel, walletId: string, u: UnownedAddresses): Promise<boolean> {
+  const { identity, addresses } = u;
+  const kinds = unownedKinds(addresses);
+  const own = await Promise.allSettled(kinds.map((kind) => b.dashpayPreviewTipAddress(walletId, identity, kind)));
+  if (own.every((o) => o.status === "rejected")) throw own[0].reason;
+  const changes: TipChange[] = kinds.map((kind, i) => {
+    const o = own[i];
+    return { revision: addresses.revision, kind, address: o.status === "fulfilled" ? o.value : null };
+  });
   const ask = await b.grantRequest(walletId, identity, { kind: "updateProfile" });
-  const named = namedElsewhere({ head: t("components.pinStep.ownAddress"), tail: found.username ? `@${found.username}` : "" });
+  const named = namedElsewhere({ head: t("components.pinStep.ownAddress"), tail: u.username ? `@${u.username}` : "" });
   const done = await grants.withGrant(
     { kind: "platformOp", ...ask },
     walletId,

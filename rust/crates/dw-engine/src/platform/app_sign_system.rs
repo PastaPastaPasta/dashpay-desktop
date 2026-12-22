@@ -30,6 +30,8 @@ pub(crate) const MAX_READS: usize = 8;
 
 const DOMAIN: &str = "domain";
 const PREORDER: &str = "preorder";
+/// A name its owner gives up: creating one deletes their `domain` of it.
+const TOMBSTONE: &str = "tombstone";
 const PROFILE: &str = "profile";
 const CONTACT_REQUEST: &str = "contactRequest";
 
@@ -85,13 +87,26 @@ impl SystemAction {
     }
 }
 
-pub(crate) fn is_system(contract: &Identifier) -> bool {
-    *contract == dpns_contract::ID || *contract == dashpay_contract::ID
-}
-
-/// Whether describing `doc` needs the document Platform holds now.
+/// Whether describing `doc` needs the document Platform holds now: which
+/// username it is about, or what a profile publishes before the change.
 pub(crate) fn reads_document(doc: &DocumentTransition) -> bool {
-    is_system(&doc.base().data_contract_id()) && !matches!(doc, DocumentTransition::Create(_))
+    let contract = doc.base().data_contract_id();
+    match doc.base().document_type_name().as_str() {
+        DOMAIN => {
+            contract == dpns_contract::ID
+                && matches!(
+                    doc,
+                    DocumentTransition::UpdatePrice(_)
+                        | DocumentTransition::Transfer(_)
+                        | DocumentTransition::Delete(_)
+                        | DocumentTransition::Purchase(_)
+                )
+        }
+        PROFILE => {
+            contract == dashpay_contract::ID && matches!(doc, DocumentTransition::Replace(_))
+        }
+        _ => false,
+    }
 }
 
 /// What `doc`, signed by `owner`, does; `held` is the document it names as
@@ -119,6 +134,13 @@ pub(crate) fn describe(
     }
 }
 
+fn plain_label(label: &str) -> bool {
+    !label.is_empty()
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 /// The username a `domain` document's properties name; `None` for a name
 /// that is not a DashPay username.
 fn username(properties: &Properties) -> Option<&str> {
@@ -137,6 +159,18 @@ fn username_action(
 ) -> Option<SystemAction> {
     if let (PREORDER, DocumentTransition::Create(_)) = (doc_type, doc) {
         return Some(SystemAction::plain("Starts registering a username"));
+    }
+    if let (TOMBSTONE, DocumentTransition::Create(create)) = (doc_type, doc) {
+        // The label as DPNS compares names: lower case, "o" as 0, "i" and "l" as 1.
+        let text = |key: &str| create.data().get(key).and_then(Value::as_str);
+        let name = text("normalizedLabel").filter(|l| plain_label(l))?;
+        if text("normalizedParentDomainName") != Some("dash") {
+            return None;
+        }
+        return Some(SystemAction::moving(
+            format!("Gives up your username {name} for good"),
+            "You can't get it back, and nobody can register it again.",
+        ));
     }
     if doc_type != DOMAIN {
         return None;

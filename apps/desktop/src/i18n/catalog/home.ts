@@ -21,9 +21,8 @@ export const home = {
     titleUnnamed: "Payments to your profile may go to someone else",
     text: "Your DashPay profile shows a payment address that isn't in this wallet. An app you connected may have changed it.",
     fix: "Use my address",
-    fixShort: "Use mine",
     keep: "Keep it",
-    done: "Your profile shows your own address again. Disconnect apps you don't trust in Settings.",
+    done: "Your profile no longer shows that address. Disconnect apps you don't trust in Settings ▸ Advanced ▸ Connected apps.",
     notReady: "Your address isn't ready yet. Unlock the wallet, let it finish syncing, and try again.",
   },
   /** The hero's line above the balance. */

@@ -9,7 +9,7 @@ import { IDENTITY } from "../fixture/dashpay";
 import { installFixture } from "../fixture/index";
 import { FIXTURE_WALLET_ID } from "../fixture/scenarios";
 import { GrantModel } from "../tools/grant";
-import { isKept, keep, putOwnBack, readUnowned, unownedKey, unownedKinds } from "./ownAddresses";
+import { keep, notKept, putOwnBack, readUnowned, unownedKinds, type UnownedAddresses } from "./ownAddresses";
 
 const OTHER: TipAddresses = { revision: "3", core: "y" + "x".repeat(33), platform: "tdash1" + "z".repeat(38), shielded: null };
 
@@ -36,14 +36,14 @@ describe("addresses in an own profile that aren't the wallet's", () => {
   const read = async () => readUnowned(backend, FIXTURE_WALLET_ID, await backend.identities(FIXTURE_WALLET_ID));
 
   it("are none while every published address is the wallet's", async () => {
-    expect(await read()).toEqual([]);
+    expect(await read()).toEqual({ found: [], unread: false });
     publish([]);
-    expect(await read()).toEqual([]);
+    expect(await read()).toEqual({ found: [], unread: false });
   });
 
   it("are replaced by the wallet's own in one update", async () => {
     publish(["core", "platform"]);
-    const [found] = await read();
+    const [found] = (await read()).found;
     expect(found).toMatchObject({ identity: IDENTITY.alice, username: "alice" });
     expect(unownedKinds(found.addresses)).toEqual(["core", "platform"]);
 
@@ -59,15 +59,58 @@ describe("addresses in an own profile that aren't the wallet's", () => {
     expect(now.revision).toBe("4");
     expect([now.core, now.platform]).not.toContain(OTHER.core);
     expect(now.platform).not.toBe(OTHER.platform);
-    expect(await read()).toEqual([]);
+    expect(await read()).toEqual({ found: [], unread: false });
   });
 
-  it("stay kept for those addresses only", () => {
+  async function putBack(found: UnownedAddresses) {
+    const grants = new GrantModel(backend);
+    const replace = vi.spyOn(backend, "dashpayReplaceTipAddresses");
+    const done = putOwnBack(backend, grants, FIXTURE_WALLET_ID, found);
+    void done.catch(() => null);
+    await vi.waitFor(() => expect(grants.pending !== null || replace.mock.calls.length > 0).toBe(true));
+    if (grants.pending) await grants.submit("demo");
+    expect(await done).toBe(true);
+    return replace.mock.calls[0][2];
+  }
+
+  it("come off the profile where the wallet has no address of that kind ready", async () => {
+    publish(["core", "platform"]);
+    const [found] = (await read()).found;
+    const preview = backend.dashpayPreviewTipAddress;
+    vi.spyOn(backend, "dashpayPreviewTipAddress").mockImplementation((w, i, kind) => (kind === "platform" ? Promise.reject(new Error("not ready")) : preview(w, i, kind)));
+    const changes = await putBack(found);
+    expect(changes.map((c) => [c.kind, c.address === null])).toEqual([["core", false], ["platform", true]]);
+
+    vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(new Error("not ready"));
+    await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toThrow("not ready");
+  });
+
+  it("are found for one identity when another can't be read, which keeps what was found before", async () => {
+    const none: TipAddresses = { revision: "", core: null, platform: null, shielded: null };
+    const two = [{ identity: "a", mainName: "alice" }, { identity: "b", mainName: null }];
+    let down = "";
+    const api = { dashpayUnownedTipAddresses: async (_: string, id: string) => {
+      if (id === down) throw new Error("offline");
+      return id === "a" ? OTHER : { ...none, core: "yb" };
+    } };
+    const first = await readUnowned(api, "w", two);
+    expect([first.found.length, first.unread]).toEqual([2, false]);
+    down = "a";
+    expect(await readUnowned(api, "w", two, first)).toEqual({ found: [first.found[1], first.found[0]].sort((x, y) => x.identity.localeCompare(y.identity)), unread: true });
+    expect((await readUnowned(api, "w", two)).found.map((u) => u.identity)).toEqual(["b"]);
+  });
+
+  it("stay kept one by one, for that wallet and identity", async () => {
     const found = { identity: "id", username: null, addresses: OTHER };
-    expect(isKept("w", unownedKey(found))).toBe(false);
-    keep("w", unownedKey(found));
-    expect(isKept("w", unownedKey(found))).toBe(true);
-    expect(isKept("other wallet", unownedKey(found))).toBe(false);
-    expect(isKept("w", unownedKey({ ...found, addresses: { ...OTHER, core: "yanother" } }))).toBe(false);
+    expect(notKept("w", found)).toEqual(found);
+    keep("w", found);
+    expect(notKept("w", found)).toBeNull();
+    // Only some of them can be judged now.
+    expect(notKept("w", { ...found, addresses: { ...OTHER, core: null } })).toBeNull();
+    expect(notKept("other wallet", found)).toEqual(found);
+    expect(notKept("w", { ...found, identity: "another" })).not.toBeNull();
+    // A kept one is neither named nor replaced with a new one.
+    const later = notKept("w", { ...found, addresses: { ...OTHER, core: "yanother" } })!;
+    expect(unownedKinds(later.addresses)).toEqual(["core"]);
   });
 });

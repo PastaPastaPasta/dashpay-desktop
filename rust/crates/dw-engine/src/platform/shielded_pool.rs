@@ -5694,8 +5694,6 @@ pub(crate) fn session_keyset_spends(session: &NetworkSession) -> bool {
     }
 }
 
-/// [`keyset_closed`] from the session alone: `platform.unavailable` while
-/// the library cannot spend from the key set.
 /// Whether the 43 bytes `raw` are a Shielded address of the wallet: its
 /// account's or the tip account's of one of `identities` (wallet indices), at
 /// any diversifier. `None` while the vault does not give the viewing keys.
@@ -5737,6 +5735,8 @@ pub(super) async fn owns_shielded_address(
     Ok(Some(false))
 }
 
+/// [`keyset_closed`] from the session alone: `platform.unavailable` while
+/// the library cannot spend from the key set.
 pub(crate) fn session_keyset_closed(session: &NetworkSession) -> Result<(), ShieldedError> {
     if session_keyset_spends(session) {
         Ok(())

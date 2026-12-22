@@ -1,13 +1,12 @@
 import { useEffect, useId, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../api/backend";
-import { keys, useBackend, useUnownedAddresses } from "../api/queries";
+import { useBackend, useUnownedAddresses } from "../api/queries";
 import { useCompact } from "../app/layout";
 import { DashButton } from "../components/basics";
-import { markRemoved, unmarkRemoved } from "../components/leavingRows";
+import { markRemoved } from "../components/leavingRows";
 import { showToast } from "../components/toast";
 import { saveErrorText } from "../dashpay/editProfile";
-import { isKept, keep, putOwnBack, unownedKey, type UnownedAddresses } from "../dashpay/ownAddresses";
+import { keep, notKept, putOwnBack, unownedKinds, type UnownedAddresses } from "../dashpay/ownAddresses";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
@@ -23,7 +22,6 @@ const REMOVED_ADDRESS = "home-own-address";
 export function OwnAddressNotice({ walletId }: { walletId: string }) {
   const tr = useT();
   const b = useBackend();
-  const client = useQueryClient();
   const compact = useCompact();
   const titleId = useId();
   const read = useUnownedAddresses(walletId);
@@ -31,38 +29,43 @@ export function OwnAddressNotice({ walletId }: { walletId: string }) {
   const grants = useModel(model);
   useEffect(() => () => grants.cancel(), [grants]);
   const [, setKept] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const found = read.data?.find((u) => !isKept(walletId, unownedKey(u))) ?? null;
-  if (!found && !compact) return null;
+  /** The notice being put right: it stays while the PIN is asked, whatever a read says meanwhile. */
+  const [acting, setActing] = useState<UnownedAddresses | null>(null);
+  const [problem, setProblem] = useState<{ key: string; text: string } | null>(null);
 
-  const keyOf = (u: UnownedAddresses) => `${walletId}:${unownedKey(u)}`;
+  const keyOf = (u: UnownedAddresses) => [walletId, u.identity, ...unownedKinds(u.addresses).map((kind) => u.addresses[kind])].join(":");
+  const unanswered = (read.data?.found ?? []).flatMap((u) => notKept(walletId, u) ?? []);
+  const shown = acting ?? unanswered[0] ?? null;
+  const busy = acting !== null;
+  const problemText = shown && problem?.key === keyOf(shown) ? problem.text : null;
   const title = (u: UnownedAddresses) => (u.username ? tr("home.ownAddress.title", { name: `@${u.username}` }) : tr("home.ownAddress.titleUnnamed"));
-  const putBack = async (u: UnownedAddresses, from: Element) => {
+
+  const putBack = async (u: UnownedAddresses) => {
     if (busy) return;
-    setBusy(true);
+    const from = document.activeElement ?? document.body;
+    setActing(u);
     setProblem(null);
-    if (compact) markRemoved(REMOVED_ADDRESS, keyOf(u));
     try {
-      if (!(await putOwnBack(b, grants, walletId, u))) {
-        unmarkRemoved(REMOVED_ADDRESS, keyOf(u));
-        return;
-      }
-      await client.invalidateQueries({ queryKey: keys.dashpayAll });
+      if (!(await putOwnBack(b, grants, walletId, u))) return;
+      if (compact) markRemoved(REMOVED_ADDRESS, keyOf(u));
+      await read.refetch();
       showToast(tr("home.ownAddress.done"));
       if (compact) focusHomeOnceGone(from);
     } catch (e) {
-      unmarkRemoved(REMOVED_ADDRESS, keyOf(u));
-      setProblem(hasCode(e, "profile.conflict") ? tr("dashpay.tips.conflict") : hasCode(e, "invalid_argument") || hasCode(e, "shielded.not_synced") ? tr("home.ownAddress.notReady") : saveErrorText(e));
+      const text = hasCode(e, "profile.conflict")
+        ? tr("dashpay.tips.conflict")
+        : hasCode(e, "invalid_argument") || hasCode(e, "shielded.not_synced")
+          ? tr("home.ownAddress.notReady")
+          : saveErrorText(e);
+      setProblem({ key: keyOf(u), text });
       void read.refetch();
     } finally {
-      setBusy(false);
+      setActing(null);
     }
   };
   const dismiss = (u: UnownedAddresses, from: Element) => {
     if (compact) markRemoved(REMOVED_ADDRESS, keyOf(u));
-    keep(walletId, unownedKey(u));
-    setProblem(null);
+    keep(walletId, u);
     setKept((n) => n + 1);
     if (compact) focusHomeOnceGone(from);
   };
@@ -70,7 +73,7 @@ export function OwnAddressNotice({ walletId }: { walletId: string }) {
   if (compact)
     return (
       <>
-        <LeavingNotices list={REMOVED_ADDRESS} rows={found ? [found] : []} keyOf={keyOf} when={() => !found && !offerWaits()}>
+        <LeavingNotices list={REMOVED_ADDRESS} rows={shown ? [shown] : []} keyOf={keyOf} when={() => !shown && !offerWaits()}>
           {(u, leave) => (
             <NoticeRow
               leave={leave}
@@ -78,12 +81,12 @@ export function OwnAddressNotice({ walletId }: { walletId: string }) {
               icon="warning"
               tone="reward"
               title={title(u)}
-              action={{ label: tr("home.ownAddress.fixShort"), testId: "own-address-fix", disabled: busy, run: () => void putBack(u, document.activeElement ?? document.body) }}
+              action={{ label: tr("home.ownAddress.fix"), testId: "own-address-fix", disabled: busy, run: () => void putBack(u) }}
               onDismiss={(e) => dismiss(u, e.currentTarget)}
               dismissTestId="own-address-keep"
               dismissLabel={tr("home.ownAddress.keep")}
               dismissDisabled={busy}
-              problem={problem}
+              problem={problemText}
               problemTestId="own-address-error"
             />
           )}
@@ -91,6 +94,7 @@ export function OwnAddressNotice({ walletId }: { walletId: string }) {
         <GrantSheet grants={grants} />
       </>
     );
+  if (!shown) return null;
   return (
     <section className="protocol-advisory-banner history-gap-notice card-l1" data-testid="own-address-notice" aria-labelledby={titleId}>
       <svg className="protocol-advisory-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -98,16 +102,16 @@ export function OwnAddressNotice({ walletId }: { walletId: string }) {
         <path d="M10 6v5M10 13.5v.5" />
       </svg>
       <div className="protocol-advisory-body" role="status">
-        <h2 className="history-gap-title" id={titleId}>{title(found!)}</h2>
+        <h2 className="history-gap-title" id={titleId}>{title(shown)}</h2>
         <p className="protocol-advisory-text" data-testid="own-address-text">{tr("home.ownAddress.text")}</p>
-        {problem && (
-          <p className="field-error" role="alert" data-testid="own-address-error">{problem}</p>
+        {problemText && (
+          <p className="field-error" role="alert" data-testid="own-address-error">{problemText}</p>
         )}
         <div className="history-gap-actions">
-          <DashButton variant="tintedBlue" size="small" data-testid="own-address-fix" disabled={busy} onClick={(e) => void putBack(found!, e.currentTarget)}>
+          <DashButton variant="tintedBlue" size="small" data-testid="own-address-fix" disabled={busy} onClick={() => void putBack(shown)}>
             {tr("home.ownAddress.fix")}
           </DashButton>
-          <DashButton variant="tintedGray" size="small" data-testid="own-address-keep" disabled={busy} onClick={(e) => dismiss(found!, e.currentTarget)}>
+          <DashButton variant="tintedGray" size="small" data-testid="own-address-keep" disabled={busy} onClick={(e) => dismiss(shown, e.currentTarget)}>
             {tr("home.ownAddress.keep")}
           </DashButton>
         </div>

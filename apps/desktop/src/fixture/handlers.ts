@@ -1829,7 +1829,7 @@ export const HANDLERS: Handlers = {
     const current = tips[identity] ?? { revision: "", core: null, platform: null, shielded: null };
     if (changes.length === 0) throw fail("invalid_argument", "no address to publish");
     if (changes.some((c) => c.revision !== current.revision)) throw fail("profile.conflict", "stale tip address revision");
-    if (changes.some((c) => c.address !== previewTip({ walletId, identity, kind: c.kind }, ctx))) throw fail("invalid_argument", "receive address changed");
+    if (changes.some((c) => c.address !== null && c.address !== previewTip({ walletId, identity, kind: c.kind }, ctx))) throw fail("invalid_argument", "receive address changed");
     writeLease(ctx, walletId, grant, ["profileEdit"], DOCUMENT_10K_CREDITS)();
     const next = { ...current, revision: String(Number(current.revision) + 1) };
     for (const c of changes) next[c.kind] = c.address;
