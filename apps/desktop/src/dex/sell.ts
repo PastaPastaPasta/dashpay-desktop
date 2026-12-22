@@ -215,8 +215,8 @@ export class SellDeposit {
       throw e;
     }
     this.#sent = outcome.txid;
-    dropUnsettled(this.walletId, txid);
     this.onSent(outcome.txid);
+    dropUnsettled(this.walletId, txid);
     return outcome;
   }
 }
