@@ -81,6 +81,21 @@ fn first_coin(lib: &FakeFund) -> OutPoint {
         .previous_output
 }
 
+/// An add an earlier process left with a signature and no lock, killed in
+/// between, at `released_at`.
+fn left_signing(released_at: u64) -> (Fixture, Arc<FakeFund>) {
+    let mut fx = Fixture::new(0);
+    let lib = Arc::new(FakeFund::new(&fx));
+    *lib.funding.lock().unwrap() = Script::LostUntracked;
+    assert_eq!(unknown(fund_of(&fx, &lib)), STEP);
+    drop(lib);
+    reopen(&mut fx);
+    fx.s.leases.set_release_at(fx.wallet, STEP, released_at);
+    assert_eq!(status(&fx), Some(DispatchState::MaybeSent));
+    let lib = Arc::new(FakeFund::new(&fx));
+    (fx, lib)
+}
+
 /// An add an earlier process left possibly sent, its lock untracked and
 /// signed at `released_at`, over a coin the wallet still holds.
 fn left_unknown(released_at: u64) -> (Fixture, Arc<FakeFund>, OutPoint) {
@@ -352,4 +367,45 @@ fn an_add_whose_coin_another_payment_took_is_freed() {
     settle(&fx);
     assert_eq!(status(&fx), Some(DispatchState::NotSent));
     assert!(held(&fx).is_empty());
+}
+
+/// An add killed between its first signature and its lock's record stops
+/// blocking the next one once the synced chain is an hour past it.
+#[test]
+fn an_add_killed_while_signing_lets_the_next_one_through_after_an_hour() {
+    let now = crate::events::unix_now();
+    let (mut fx, lib) = left_signing(now - 50 * 60);
+    synced_to(&fx, now);
+    assert_eq!(unknown(fund_of(&fx, &lib)), STEP);
+    assert_eq!(lib.funds.load(Ordering::SeqCst), 0);
+
+    fx.s.leases.set_release_at(fx.wallet, STEP, now - 61 * 60);
+    synced_to(&fx, now - 5 * 60);
+    assert_eq!(unknown(fund_of(&fx, &lib)), STEP, "the chain is behind");
+
+    synced_to(&fx, now);
+    lib.answer(Answer::Done(Some(1)));
+    assert!(fund_of(&fx, &lib).is_ok());
+    drop(lib);
+    reopen(&mut fx);
+    assert!(fund::next_step(&fx.s, fx.wallet).is_ok());
+}
+
+/// A wallet that locks partway through signing, at an input or at the lock's
+/// credit key, leaves no lock: the add ends as not sent, and the next one
+/// goes through, though it signs the very same transaction.
+#[test]
+fn an_add_the_wallet_locked_under_ends_as_not_sent() {
+    for input in [true, false] {
+        let fx = Fixture::new(0);
+        let lib = Arc::new(FakeFund::new(&fx));
+        *lib.funding.lock().unwrap() = Script::RefusedMidway { input };
+        assert!(fund_of(&fx, &lib).is_err());
+        assert_eq!(status(&fx), Some(DispatchState::NotSent), "{input}");
+        assert!(fx.s.leases.stuck_fund_steps(fx.wallet).unwrap().is_empty());
+        lib.funds.store(0, Ordering::SeqCst);
+        *lib.funding.lock().unwrap() = Script::Proved;
+        lib.answer(Answer::Done(Some(1)));
+        assert!(fund_of(&fx, &lib).is_ok(), "{input}");
+    }
 }

@@ -1,4 +1,4 @@
-//! Fundings that signed a lock and never sent it (E0-04 §2a.5 row 4).
+//! Fundings that signed and never sent a lock (E0-04 §2a.5 row 4).
 //!
 //! A released signature leaves a funding step `MaybeSent`: its lock's
 //! coins are held, and the wallet's next funding is refused. Two pieces of
@@ -20,6 +20,17 @@
 //!   signature ([`UNTRACKED_FOR`]). A lock any peer took is mined within
 //!   minutes, and the wallet would have found it. Or another ChainLocked
 //!   transaction spent one of its coins, so it can never confirm.
+//!
+//! A step whose call was killed between its first signature and its lock's
+//! record names no lock, so it holds no coin, but it too refuses every
+//! later funding of its kind, and Repair has nothing to settle it with.
+//! The library sends a lock after it stored it, which records it, so
+//! nothing of such a call was sent, but for one path at the pin: a wallet
+//! that leaves the library between the two (E0-04 §2a.7, "The release
+//! boundary"). So the next funding passes the step once the synced chain
+//! is an hour past the signature ([`UNRECORDED_FOR`]), DEC-197's rule for a
+//! registration without its question: a lock sent that way is mined by
+//! then, and the wallet lists it as its own unfinished transfer.
 //!
 //! A registration is left to its own rules (DEC-197, DP1-02 §8.1): its row
 //! names its lock, and the user starts past it.
@@ -46,6 +57,9 @@ use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
 /// wallet neither tracks nor saw before its coins are free.
 const UNTRACKED_FOR: u64 = 24 * 60 * 60;
 
+/// The same for a call that recorded no lock, which holds no coin.
+const UNRECORDED_FOR: u64 = 60 * 60;
+
 /// How often [`NetworkSession::watch_unsent_fundings`] looks for such a
 /// step, an in-memory read, and the longest it leaves one it could not
 /// settle before it asks the chain again.
@@ -60,7 +74,8 @@ pub(crate) struct UnsentStep {
     /// When its call was about to release its first signature (UNIX
     /// seconds).
     released_at: u64,
-    /// The locks it signed, with their inputs.
+    /// The locks it signed, with their inputs; none when its call was cut
+    /// short before the record.
     locks: Vec<(Txid, Vec<OutPoint>)>,
     /// Its call ended definitely unsent, and the journal's `NotSent` row
     /// failed: only the write is missing.
@@ -116,7 +131,6 @@ fn unsent_step(i: &Inner, wallet: WalletId, step: &str) -> Option<UnsentStep> {
         && !step.starts_with("registration/")
         && !ended
         && info.self_spends.is_empty()
-        && !locks.is_empty()
         && locks.iter().all(|l| l.durable)
         && funding_status(i, wallet, step) == Some(DispatchState::MaybeSent))
     .then_some(found)
@@ -200,6 +214,14 @@ impl NetworkSession {
         if !wallet_synced(self, wallet) || self.replay_guard(wallet, 0).await.is_err() {
             return Ok(false);
         }
+        let past = |wait: u64| {
+            let due = found.released_at.saturating_add(wait);
+            crate::events::unix_now() >= due
+                && (self.hub.tracker().current_tip_time()).is_some_and(|t| t >= due)
+        };
+        if found.locks.is_empty() {
+            return Ok(past(UNRECORDED_FOR));
+        }
         let txids: Vec<Txid> = found.locks.iter().map(|(t, _)| *t).collect();
         let seen = (txids.iter()).any(|t| self.hub.history.get(&wallet, t).is_some());
         if seen || !self.leases.untracked(wallet, &txids).await {
@@ -212,9 +234,7 @@ impl NetworkSession {
         let unspent = |o: &OutPoint| {
             (snapshot.coins.iter()).any(|c| c.utxo.outpoint == *o && c.utxo.is_confirmed)
         };
-        let due = found.released_at.saturating_add(UNTRACKED_FOR);
-        let tip = self.hub.tracker().current_tip_time();
-        let waited = crate::events::unix_now() >= due && tip.is_some_and(|t| t >= due);
+        let waited = past(UNTRACKED_FOR);
         let state = crate::wallet_read::info_of(&handle).await?;
         Ok(found.locks.iter().all(|(lock, inputs)| {
             (waited && inputs.iter().all(unspent))

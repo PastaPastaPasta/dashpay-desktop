@@ -207,6 +207,11 @@ pub struct SignatureCount {
     /// cap ([`Self::abandon`]): no transaction of its signatures can be
     /// complete, and its signers sign nothing more.
     abandoned: AtomicBool,
+    /// The vault refused a key of the call's build ([`Self::incomplete`]).
+    refused: AtomicBool,
+    /// The credit key was handed out after a signature: the build may have
+    /// ended in a complete lock, which a later refusal says nothing about.
+    built: AtomicBool,
 }
 
 /// One signature asked of the vault under a [`SignatureCount`] (counted in
@@ -321,6 +326,31 @@ impl SignatureCount {
     /// Whether [`Self::abandon`] ran.
     pub(crate) fn abandoned(&self) -> bool {
         self.abandoned.load(Ordering::SeqCst)
+    }
+
+    /// The vault refused an input's signature or the lock's credit key (it
+    /// locked partway): the call's signers sign nothing more.
+    pub(crate) fn note_refused(&self) {
+        if !self.built.load(Ordering::SeqCst) {
+            self.refused.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// The vault handed out a public key, the lock's credit key when an
+    /// input is signed already.
+    pub(crate) fn note_key(&self) {
+        if self.released() > 0 {
+            self.built.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether the vault refused a key before any lock of the call was
+    /// recorded. Without an input's signature no transaction is complete, as
+    /// after [`Self::abandon`]; without the credit key the library's builder
+    /// drops the one it signed, before it tracks or sends it (key-wallet
+    /// `asset_lock_builder.rs`). So nothing of the call can be sent.
+    pub(crate) fn incomplete(&self) -> bool {
+        self.refused.load(Ordering::SeqCst) && !self.recorded.load(Ordering::SeqCst)
     }
 
     pub(crate) fn note_locked(&self) {
@@ -982,11 +1012,12 @@ impl CallPermit {
         } else if !self.started
             || ((released == 0
                 || self.unsent.load(Ordering::SeqCst)
-                || self.signatures.abandoned())
+                || self.signatures.abandoned()
+                || self.signatures.incomplete())
                 && !self.prior_marker)
         {
             // Nothing signed, or nothing that can complete a transaction
-            // (`abort_unsent`, `SignatureCount::abandon`).
+            // (`abort_unsent`, `SignatureCount::abandon`, `incomplete`).
             FlowOutcome::Cancelled
         } else {
             FlowOutcome::MaybeSent

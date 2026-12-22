@@ -988,9 +988,15 @@ row. `CallPermit::funding_signer` refuses a permit of no funding step (`StepKeyM
 exists without a marker to record against. Every current and future producer of a lock inherits the rule, since
 none signs without this signer. `derive_step` (`mode_b.rs`) reads the absence of a record as `NotSent` only with no
 release row (`CallStepInfo::released`, loaded from disk); Repair's tombstone `NotSent` rests on a recorded lock,
-since Repair refuses `NoKnownLock` without one. **Liveness cost:** a call that released a signature and failed before its store (the vault
-locked mid-build, the library's build failing after signing) reads `MaybeSent` with no known lock, and Repair
-refuses (`NoKnownLock`): the user starts a new draft. Repair adoption of a registration lock is deferred (DEC-198):
+since Repair refuses `NoKnownLock` without one. A build the vault locked under ends `Cancelled`: refused an input, no
+transaction of the call can be complete, since each signature commits to every input and the call signs nothing more;
+refused the credit key, asked for after the inputs, the library's builder drops the signed transaction before it is
+tracked or sent (`SignatureCount::incomplete`). A key refused once the build has its credit key says nothing about the
+lock, and the call still reads `MaybeSent`. **Liveness cost:** a call that released a signature and failed otherwise,
+or was killed, before its store reads `MaybeSent` with no known lock, and Repair refuses (`NoKnownLock`). A top-up, a
+shield or a Platform address fund passes such a step of an earlier process once the synced chain is an hour past the
+release (`lease/unsent.rs`): it holds no coin, and a lock that the one unstored path below sent is mined by then and
+listed as an unfinished transfer of its own. For a registration the user starts a new draft. Repair adoption of a registration lock is deferred (DEC-198):
 at the pin the credit key is the next pool address, chosen after signing and persisted best-effort, so a lock can't
 be tied to its step; the Q15 wedge exits through DEC-197's start override; BL-108 tracks the pin change. **Not
 prevented at the pin:** the send itself. A removal of

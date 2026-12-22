@@ -534,6 +534,9 @@ impl From<&dw_engine::EngineError> for ShieldRepairBlocked {
             _ => B::Other,
         };
         let retry_later = match e {
+            // The engine passes such a step itself: an hour after it, once
+            // the app started again.
+            E::StuckFunding(R::NoKnownLock) => true,
             E::StuckFunding(r) => r.retry_later(),
             E::CoinJoin(CoinJoinFailure::MoveRunning) => true,
             _ => false,

@@ -3857,6 +3857,18 @@ pub(crate) fn lock_status(
     }
 }
 
+/// [`fund_error`] of a call signed by `signer`: a build the vault locked
+/// under asks to unlock.
+fn call_error(
+    e: platform_wallet::PlatformWalletError,
+    signer: &super::signers::CountingFundingSigner,
+) -> FundError {
+    match signer.locked_midway() {
+        true => FundError::NotSent(PlatformError::SignerUnavailable),
+        false => fund_error(e),
+    }
+}
+
 pub(super) fn fund_error(e: platform_wallet::PlatformWalletError) -> FundError {
     use platform_wallet::PlatformWalletError as E;
     match e {
@@ -4010,7 +4022,7 @@ impl PwLib {
                 permit.abort_unsent();
                 Err(FundError::NotSent(signer.refusal()))
             }
-            Err(e) => Err(fund_error(e)),
+            Err(e) => Err(call_error(e, signer.inner())),
         }
     }
 
@@ -4040,7 +4052,7 @@ impl PwLib {
             )
             .await
             .map(|(_, _, outpoint)| outpoint)
-            .map_err(fund_error)
+            .map_err(|e| call_error(e, signer))
     }
 
     /// The build of [`Self::fund_lock`] with `signer`, a funding signer of
@@ -4069,7 +4081,7 @@ impl PwLib {
             .map(|(_, _, outpoint)| outpoint)
             .map_err(|e| match signer.coins_changed() {
                 true => FundError::CoinsLocked,
-                false => fund_error(e),
+                false => call_error(e, signer),
             })
     }
 }

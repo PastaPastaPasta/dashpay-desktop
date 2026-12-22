@@ -98,6 +98,9 @@ enum Script {
     RemovedBeforeSend,
     /// Signed, then platform-wallet's `AssetLockTooManyInputs`, likewise.
     OverInputCap,
+    /// The vault refuses a key after the call's first signature, as when it
+    /// locks partway: its second input, or the lock's credit key.
+    RefusedMidway { input: bool },
     /// Signed and recorded as the step's, then lost: nothing tracked, the
     /// outcome unknown.
     LostRecorded,
@@ -429,6 +432,24 @@ impl FundLib for FakeFund {
             Script::LostUntracked => {
                 permit.note_signed([0xfe; 32]);
                 return Err(FundError::Failed(PlatformError::Unavailable));
+            }
+            Script::RefusedMidway { input } => {
+                let signer = permit.funding_signer().unwrap();
+                let path = self.key.lock().unwrap().clone();
+                let other = DerivationPath::from_str("m/9'/1'/3'/0'/0").unwrap();
+                let lock = self.lock(n, duffs, AssetLockStatus::Built, false);
+                let sighash = lock.out_point.txid.to_byte_array();
+                (key_wallet::Signer::sign_ecdsa(&signer, &path, sighash).await).unwrap();
+                assert!(match input {
+                    true =>
+                        (key_wallet::Signer::sign_ecdsa(&signer, &other, [2; 32]).await).is_err(),
+                    false => (key_wallet::Signer::public_key(&signer, &other).await).is_err(),
+                });
+                let again = key_wallet::Signer::sign_ecdsa(&signer, &path, sighash).await;
+                assert!(again.is_err(), "the call signs nothing more");
+                return Err(fund_error(PlatformWalletError::AssetLockTransaction(
+                    "Asset lock builder failed: refused".into(),
+                )));
             }
             Script::TooMany => {
                 return Err(FundError::TooManyInputs {
