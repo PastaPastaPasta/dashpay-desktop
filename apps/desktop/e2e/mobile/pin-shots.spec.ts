@@ -37,7 +37,7 @@ const toReview = async (p: Page) => {
   await p.getByTestId("tab-money").tap();
   await p.getByTestId("money-send").tap();
   await p.getByTestId("pay-amount").waitFor();
-  await p.getByTestId("pay-address").fill("XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await p.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await p.getByTestId("pay-amount").fill("0.25");
   await p.getByTestId("pay-fee-line").waitFor();
   await p.getByTestId("pay-continue").tap();
