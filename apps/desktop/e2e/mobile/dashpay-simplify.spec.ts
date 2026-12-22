@@ -555,37 +555,78 @@ test("a pick in the ⋯ menu removes it in that frame and opens Send to them", a
   await expect(page.locator(MORE_LIST)).toHaveCount(0);
 });
 
+/** The menu's next fade stops at its first frame, once it runs: WebKit can paint nothing for all of its 150 ms, so what
+ * it looks like is read while it is held. The closing's own end timer is never set: the fade itself ends it. */
+async function holdFade(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __fade: { ran: string[]; at(ms: number): number; go(): void } | null };
+    w.__fade = null;
+    const timeout = window.setTimeout;
+    window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 300 ? 0 : timeout(f, ms, ...rest))) as typeof setTimeout;
+    new MutationObserver((_, o) => {
+      const l = document.querySelector<HTMLElement>(".contact-more .dropdown-menu[data-closing]");
+      if (!l) return;
+      o.disconnect();
+      const all = l.getAnimations({ subtree: true });
+      w.__fade = {
+        ran: all.map((a) => `${a.playState} ${a.effect!.getComputedTiming().duration} ms`),
+        at: (ms) => {
+          for (const a of all) a.currentTime = ms;
+          return Number(getComputedStyle(l).opacity);
+        },
+        go: () => {
+          window.setTimeout = timeout;
+          for (const a of all) a.play();
+        },
+      };
+      for (const a of all) a.pause();
+      w.__fade.at(0);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
+}
+
 for (const how of ["Escape", "a tap outside", "back"] as const)
   test(`the ⋯ menu dismissed by ${how} fades where it was, the bar raised only while it is drawn`, async ({ page }) => {
     const rest = await moreAtRest(page);
-    const dismissed = async () => {
-      await openMore(page);
-      const open = await page.locator(MORE_LIST).evaluate((l) => {
-        const r = l.getBoundingClientRect();
-        return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
-      });
-      await watchMore(page, 30, how === "back" ? ["popstate"] : ["pointerdown", "keydown"]);
-      if (how === "Escape") await page.keyboard.press("Escape");
-      else if (how === "a tap outside") {
-        const at = (await page.locator("#contact-detail-name").boundingBox())!;
-        await page.touchscreen.tap(at.x + 4, at.y + at.height / 2);
-      } else await page.goBack();
-      return { open, after: (await moreFrames(page)).after };
-    };
-    // A busy WebKit can paint nothing for the whole 150 ms fade, which leaves no frame to judge: only then, again.
-    let { open, after } = await dismissed();
-    for (let more = 4; more > 0 && !after.some((f) => f.list); more--) ({ open, after } = await dismissed());
-    const drawn = after.filter((f) => f.list);
-    expect(drawn.length, "frames that drew it fading").toBeGreaterThan(0);
-    expect(drawn.filter((f) => !f.closing), "frames it was drawn open after the dismiss").toEqual([]);
-    expect(drawn.filter((f) => JSON.stringify(f.list) !== JSON.stringify(open)), "frames drawn away from its open box").toEqual([]);
-    const last = after.findLastIndex((f) => f.list);
-    expect(after.slice(0, last + 1).filter((f) => !f.list), "frames it was gone before it was drawn again").toEqual([]);
-    expect(after.filter((f) => f.list && f.z === rest.z), "frames it was drawn with the bar not raised").toEqual([]);
-    expect(after.filter((f) => !f.list && !f.closing && f.z !== rest.z), "frames the bar stayed raised with nothing drawn").toEqual([]);
-    expect(after.filter((f) => JSON.stringify(f.bar) !== JSON.stringify(rest.bar)), "frames a tap on the bar reached something else").toEqual([]);
+    await openMore(page);
+    const open = await page.locator(MORE_LIST).evaluate((l) => {
+      const r = l.getBoundingClientRect();
+      return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+    });
+    await holdFade(page);
+    await watchMore(page, 3, how === "back" ? ["popstate"] : ["pointerdown", "keydown"]);
+    if (how === "Escape") await page.keyboard.press("Escape");
+    else if (how === "a tap outside") {
+      const at = (await page.locator("#contact-detail-name").boundingBox())!;
+      await page.touchscreen.tap(at.x + 4, at.y + at.height / 2);
+    } else await page.goBack();
+    await expect(page.locator(`${MORE_LIST}[data-closing]`)).toHaveCount(1);
+    expect((await moreFrames(page, 3)).after.filter((f) => f.list && !f.closing), "frames it was drawn open after the dismiss").toEqual([]);
+    // Held: it is drawn closing, in its place, over the raised bar.
+    await watchMore(page, 2);
+    const { before: none, after: held } = await moreFrames(page, 2);
+    expect(none).toEqual([]);
+    expect(held.map((f) => f.closing), "closing, every frame").toEqual(held.map(() => true));
+    expect(held.map((f) => f.list), "its open box, every frame").toEqual(held.map(() => open));
+    expect(held.filter((f) => f.z === rest.z), "frames it was drawn with the bar not raised").toEqual([]);
+    expect(held.map((f) => f.bar), "a tap on the bar reaches the bar").toEqual(held.map(() => rest.bar));
+    // It was running by itself, and goes from whole to nothing.
+    const fade = await page.evaluate(() => {
+      const f = (window as unknown as { __fade: { ran: string[]; at(ms: number): number } }).__fade;
+      return { ran: [...new Set(f.ran)], whole: f.at(0), half: f.at(75), gone: f.at(149.9) };
+    });
+    expect(fade.ran).toEqual(["running 150 ms"]);
+    expect(fade.whole).toBe(1);
+    expect(fade.half).toBeGreaterThan(0.02);
+    expect(fade.half).toBeLessThan(0.98);
+    expect(fade.gone).toBeLessThan(0.02);
+    // Let go, its end takes it away, and the bar comes down with it.
+    await watchMore(page, 3);
+    await page.evaluate(() => (window as unknown as { __fade: { go(): void } }).__fade.go());
     await expect(page.locator(MORE_LIST)).toHaveCount(0);
-    expect(after.at(-1)!.z).toBe(rest.z);
+    const { before, after } = await moreFrames(page, 3);
+    expect([...before, ...after].filter((f) => !f.list && !f.closing && f.z !== rest.z), "frames the bar stayed raised with nothing drawn").toEqual([]);
+    await expect(page.locator('[data-testid="compact-topbar"]')).toHaveCSS("z-index", rest.z);
     // Escape and back put the focus back on the ⋯; a tap outside leaves it where the tap went, as the shared
     // dropdown does on main (here the name's heading, which takes focus).
     await expect(how === "a tap outside" ? page.locator("#contact-detail-name") : page.getByTestId("contact-more")).toBeFocused();
