@@ -95,7 +95,7 @@ describe("the From step (C-funding P16)", () => {
     // Listed as the choice: once picked, it says why it cannot pay.
     const mixed = (i: Partial<FromInputs>) => fromRows({ ...base, mixedDuffs: 4_200_042_000, chosen: "mixed", ...i })[1];
     expect(mixed({ mixedAvailable: 0, mixedHeld: 4_200_042_000 })).toMatchObject({
-      balance: "42.00042 tDASH", reason: "None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet in Settings ▸ CoinJoin frees them.",
+      balance: "42.00042 tDASH", reason: "None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet on the CoinJoin page frees them.",
     });
     expect(mixed({ mixedAvailable: 0, mixedHeld: 0 }).reason).toBe("None of your mixed coins can be sent right now. They're confirming, locked, or in use.");
     expect(mixed({ mixedAvailable: undefined })).toMatchObject({ reason: null, detail: undefined });
