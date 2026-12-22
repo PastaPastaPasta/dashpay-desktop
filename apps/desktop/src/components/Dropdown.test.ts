@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Dropdown, placement } from "./Dropdown";
+import { Dropdown, placement, side } from "./Dropdown";
 
 describe("Dropdown placement", () => {
   const clip = { top: 0, bottom: 800 };
@@ -20,6 +20,40 @@ describe("Dropdown placement", () => {
 
   it("never caps below the height of two rows", () => {
     expect(placement({ top: 20, bottom: 780 }, clip, 300).maxHeight).toBe(96);
+  });
+});
+
+describe("Dropdown side", () => {
+  const clip = { left: 244, right: 881 };
+  const w = 220;
+
+  it("keeps the given side when the list fits there", () => {
+    expect(side({ left: 500, right: 560 }, clip, w, "start", false)).toBe("start");
+    expect(side({ left: 500, right: 560 }, clip, w, "end", false)).toBe("end");
+  });
+
+  it("hangs from the end when the list would pass the clip's end and fits from the end", () => {
+    expect(side({ left: 740, right: 881 }, clip, w, "start", false)).toBe("end");
+  });
+
+  it("hangs from the start when a list given the end would pass the clip's start and fits from the start", () => {
+    expect(side({ left: 340, right: 430 }, clip, w, "end", false)).toBe("start");
+  });
+
+  it("keeps the given side when the list fits neither", () => {
+    const narrow = { left: 300, right: 400 };
+    expect(side({ left: 320, right: 360 }, narrow, w, "start", false)).toBe("start");
+    expect(side({ left: 320, right: 360 }, narrow, w, "end", false)).toBe("end");
+  });
+
+  it("is the same rule mirrored on a right-to-left page", () => {
+    // RTL: start is the trigger's right edge, the list reaching left from it.
+    expect(side({ left: 500, right: 560 }, clip, w, "start", true)).toBe("start");
+    expect(side({ left: 500, right: 560 }, clip, w, "end", true)).toBe("end");
+    expect(side({ left: 244, right: 337 }, clip, w, "start", true)).toBe("end");
+    expect(side({ left: 700, right: 790 }, clip, w, "end", true)).toBe("start");
+    expect(side({ left: 320, right: 360 }, { left: 300, right: 400 }, w, "start", true)).toBe("start");
+    expect(side({ left: 320, right: 360 }, { left: 300, right: 400 }, w, "end", true)).toBe("end");
   });
 });
 
