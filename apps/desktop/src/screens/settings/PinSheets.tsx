@@ -107,6 +107,8 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
     first.current = null;
     setProblem(null);
     const refused = mode === "change" && old.current !== null && !(await check(old.current, true));
+    // Said as this step's own line: it goes once a new PIN is typed.
+    if (refused) setProblem(lock.message);
     setStep(refused ? "newPin" : "newPassphrase");
   };
   const padStep = step === "currentPin" || step === "newPin" || step === "confirmPin";
@@ -192,7 +194,7 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
             testId="settings-pin"
             entry={entry}
             disabled={working || lock.working || lock.blocked || waiting || rechecking}
-            status={problem ?? lock.message}
+            status={problem ?? (step === "currentPin" ? lock.message : null)}
             attemptsLeft={step === "currentPin" ? unlock?.pinAttemptsLeft : null}
             waitSecs={step === "currentPin" ? wait : null}
             verifying={step === "currentPin"}

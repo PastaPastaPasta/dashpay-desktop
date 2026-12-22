@@ -50,6 +50,10 @@ test("Change PIN's passphrase link says an unfinished recovery at once, before a
   await expect(page.getByTestId("settings-pin-status")).toHaveText(message);
   // Back at the new PIN's first entry: nothing is left to confirm.
   await expect(page.getByTestId("settings-pin-sheet")).toContainText("New PIN");
+  // A new PIN is still allowed, and takes the message with it.
+  await enterPin(page, "settings-pin", "246810");
+  await expect(page.getByTestId("settings-pin-sheet")).toContainText("Confirm PIN");
+  await expect(page.getByTestId("settings-pin-status")).toHaveText("");
   await expect(page.getByTestId("settings-pin-passphrase-new")).toHaveCount(0);
 });
 
