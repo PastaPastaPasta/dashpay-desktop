@@ -19,7 +19,8 @@ playwright=$(node -p 'require("./package.json").devDependencies["@playwright/tes
 pnpm_version=$(node -p 'require("./package.json").packageManager.split("@")[1]')
 image="mcr.microsoft.com/playwright:v${playwright}-noble"
 cache=${DW_E2E_CACHE:-$app/.e2e-cache}
-mkdir -p "$cache/node_modules"
+# Docker would create a missing mount point as root, and a later `pnpm install` on the host would fail.
+mkdir -p "$cache/node_modules" "$app/node_modules"
 
 # DW_ROUTE_SHOTS=<dir>: e2e/routes.spec.ts also writes each route's screenshot there.
 shots=()

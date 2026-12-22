@@ -77,7 +77,7 @@ describe("Scan with Camera", () => {
     const { model, getUserMedia, decode: d, onCodes, tracks, waits } = setup({ decode });
     model.attach(async () => frames.shift() ?? null);
     await model.start();
-    expect(getUserMedia).toHaveBeenCalledWith({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    expect(getUserMedia).toHaveBeenCalledWith({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     await settle();
     expect(d.mock.calls.map((c) => c[0])).toEqual(["f1", "f2", "f3"]);
     expect(waits).toEqual([FRAME_INTERVAL_MS, FRAME_INTERVAL_MS]);
@@ -105,7 +105,7 @@ describe("Scan with Camera", () => {
     const switching = model.pick("usb");
     expect(tracks[0].stopped).toBe(true);
     await switching;
-    expect(getUserMedia).toHaveBeenLastCalledWith({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, deviceId: { exact: "usb" } }, audio: false });
+    expect(getUserMedia).toHaveBeenLastCalledWith({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, deviceId: { exact: "usb" } }, audio: false });
     expect(model.state).toMatchObject({ kind: "live", deviceId: "usb" });
     model.close();
     expect(tracks[1].stopped).toBe(true);
@@ -309,7 +309,7 @@ describe("Scan with Camera", () => {
     getUserMedia.mockRejectedValueOnce(domError("OverconstrainedError"));
     tracks.at(-1)!.end();
     await settle();
-    expect(getUserMedia.mock.calls.at(-1)![0]).toEqual({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    expect(getUserMedia.mock.calls.at(-1)![0]).toEqual({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     expect(model.state).toMatchObject({ kind: "live", deviceId: "front" });
     model.close();
   });

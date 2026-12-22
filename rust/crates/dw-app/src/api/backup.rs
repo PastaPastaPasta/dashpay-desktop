@@ -19,6 +19,7 @@ use ts_rs::TS;
 use zeroize::Zeroizing;
 
 use super::wallets::ImportOptions;
+use crate::api::vault::adding_wallet;
 use crate::dto::{NetworkInfo, mirror_enum};
 use crate::error::{AppCode, AppError};
 use crate::ipc::commands;
@@ -592,6 +593,7 @@ commands! {
         let passphrase = secret_bytes(passphrase);
         let session = state.session().await?;
         let path = authorize_backup_path(&state, Some(&session), &path).await?;
+        let _limit = adding_wallet(&state, &session).await?;
         let ids = session.restore_backup(path, passphrase).await?;
         Ok(ids.into_iter().map(|id| id.to_string()).collect())
     }
@@ -707,6 +709,7 @@ commands! {
     ) -> CoreImportReport {
         let path = authorize_wallet_import_path(&state, &path)?;
         let session = state.session().await?;
+        let _limit = adding_wallet(&state, &session).await?;
         Ok(session
             .import_dump_wallet(path, options.into())
             .await?
@@ -725,6 +728,7 @@ commands! {
         let passphrase = secret_bytes(wallet_passphrase);
         let path = authorize_wallet_import_path(&state, &path)?;
         let session = state.session().await?;
+        let _limit = adding_wallet(&state, &session).await?;
         Ok(session
             .import_wallet_dat(path, passphrase, options.into())
             .await?
@@ -741,6 +745,7 @@ commands! {
     ) -> CoreImportReport {
         let material = material.into_engine()?;
         let session = state.session().await?;
+        let _limit = adding_wallet(&state, &session).await?;
         Ok(session.import_key_material(material, options.into()).await?.into())
     }
 

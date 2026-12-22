@@ -1343,7 +1343,10 @@ fn a_native_importer_makes_the_vault_with_the_old_pin_and_its_wallet_keeps_the_w
             .await
             .unwrap()
             .unwrap();
-        crate::phrase_backup::importing(session.data_dir(), &id).unwrap();
+        let limit = crate::api::vault::adding_wallet(&state, &session)
+            .await
+            .unwrap();
+        crate::phrase_backup::importing(session.data_dir(), &id, &limit).unwrap();
         let options = dw_engine::ImportOptions::default();
         let added = session.import_wallet(phrase, Zeroizing::default(), options);
         assert_eq!(added.await.unwrap().to_string(), id);
@@ -1832,6 +1835,7 @@ fn use_a_passphrase_stopped_after_the_change(demo: &Demo, dir: &std::path::Path,
             .unwrap()
             .expect("a PIN slot");
     let secret = tauri::async_runtime::block_on(state.device.pin_attempt(
+        &tauri::async_runtime::block_on(state.device.pin_turn()),
         &pin,
         Zeroizing::new(PIN.to_owned()),
         Cap::Waits,
@@ -2150,6 +2154,7 @@ fn use_a_passphrase_over_a_set_a_pin_the_vault_refuses_lets_the_passphrase_in() 
             .unwrap()
             .unwrap();
     let secret = tauri::async_runtime::block_on(state.device.pin_attempt(
+        &tauri::async_runtime::block_on(state.device.pin_turn()),
         &pin,
         Zeroizing::new(PIN.to_owned()),
         Cap::Waits,
@@ -2359,6 +2364,7 @@ fn an_earlier_candidates_wallet_takes_its_passphrase_after_one_right_pin() {
             .unwrap()
             .unwrap();
     let secret = tauri::async_runtime::block_on(state.device.pin_attempt(
+        &tauri::async_runtime::block_on(state.device.pin_turn()),
         &pin,
         Zeroizing::new(PIN.to_owned()),
         Cap::Waits,
@@ -4032,5 +4038,274 @@ fn pin_to_passphrase_refuses_unfinished_recovery_before_pin_attempt() {
         (&status["pin"], &status["pinAttemptsLeft"]),
         (&json!(true), &Value::Null),
         "{status}"
+    );
+}
+
+/// Wrong PINs one short of the last, with the wallet open, and the next one's wait over.
+fn nine_wrong(demo: &Demo, clock: &FakeClock, wallet: &str) {
+    for n in 1..PIN_MAX_ATTEMPTS {
+        clock.advance_secs(10 * 86_400 * 40);
+        let e = reveal_grant(demo.caller(), wallet, OTHER).unwrap_err();
+        assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
+    }
+    clock.advance_secs(10 * 86_400 * 40);
+}
+
+/// A PIN attempt that takes no other command's lock: a grant's.
+fn reveal_grant(
+    call: impl Fn(&str, Value) -> Result<Value, Value>,
+    wallet: &str,
+    pin: &str,
+) -> Result<Value, Value> {
+    call(
+        "authorize",
+        json!({ "purpose": { "kind": "revealSecret" }, "walletId": wallet, "credential": { "kind": "pin", "pin": pin } }),
+    )
+}
+
+/// The tenth wrong PIN waits behind a system prompt while a wallet nobody backed up is added: it
+/// goes by the wallets there when its turn comes, so the key stays. The new wallet does not wait
+/// for the prompt.
+#[test]
+fn a_last_wrong_pin_that_waited_keeps_the_key_of_a_wallet_added_meanwhile() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    nine_wrong(&demo, &clock, &wallet);
+    let prompts = store.prompt_count();
+    let open = store.hold_prompt();
+    let call = demo.caller();
+    std::thread::scope(|s| {
+        let prompted = s.spawn(|| {
+            call(
+                "authorize",
+                json!({ "purpose": { "kind": "spend", "maxDuffs": 1 }, "walletId": wallet, "credential": { "kind": "biometric", "prompt": prompt() } }),
+            )
+        });
+        eventually(|| store.prompt_count() > prompts);
+        let last = s.spawn(|| reveal_grant(call, &wallet, OTHER));
+        // Long enough for an attempt that does not wait to read its limit.
+        std::thread::sleep(Duration::from_millis(500));
+        promptly("a new wallet", || {
+            demo.ok("create_wallet", json!({ "wordCount": 12 }))
+        });
+        assert!(!last.is_finished(), "the attempt waits for the prompt");
+        drop(open);
+        prompted.join().unwrap().unwrap();
+        let e = last.join().unwrap().unwrap_err();
+        assert_eq!(code(&e), "app.pin_wrong", "{e}");
+        assert_eq!(e["data"]["attemptsLeft"], Value::Null, "{e}");
+    });
+    assert!(has_biometric_item(&store));
+    demo.ok("lock", json!({}));
+    clock.advance_secs(10 * 86_400 * 40);
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+/// A wallet is being added when the last wrong PIN comes: the attempt waits until its keys are in
+/// the vault, not only until the add began, and so keeps the key.
+#[test]
+fn a_last_wrong_pin_waits_for_a_wallet_being_added() {
+    let options = json!({ "birthHeight": 0 });
+    for command in ["create_wallet", "import_wallet", "import_key_material"] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, _) = pin_wallet(&store, &clock);
+        unlock_pin(&demo, PIN).unwrap();
+        nine_wrong(&demo, &clock, &wallet);
+        let args = match command {
+            "create_wallet" => json!({ "wordCount": 12 }),
+            "import_wallet" => {
+                let phrase = demo.ok(
+                    "generate_mnemonic",
+                    json!({ "wordCount": 12, "language": "english" }),
+                );
+                json!({ "mnemonic": phrase, "bip39Passphrase": null, "options": options })
+            }
+            _ => {
+                json!({ "material": { "kind": "hdSeed", "seedHex": "11".repeat(64) }, "options": options })
+            }
+        };
+        let state = demo.handle().state::<AppState>();
+        let session = tauri::async_runtime::block_on(state.session()).unwrap();
+        let held = tauri::async_runtime::block_on(session.hold_wallet_adds_for_test());
+        let call = demo.caller();
+        std::thread::scope(|s| {
+            let added = s.spawn(move || call(command, args));
+            eventually(|| state.device.pin_limit_held() || added.is_finished());
+            let last = s.spawn(|| reveal_grant(call, &wallet, OTHER));
+            std::thread::sleep(Duration::from_secs(1));
+            let early = (added.is_finished(), last.is_finished());
+            drop(held);
+            assert_eq!(early, (false, false), "{command}: (added, attempted)");
+            added.join().unwrap().unwrap();
+            let e = last.join().unwrap().unwrap_err();
+            assert_eq!(code(&e), "app.pin_wrong", "{command}: {e}");
+        });
+        demo.ok("lock", json!({}));
+        clock.advance_secs(10 * 86_400 * 40);
+        assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    }
+}
+
+/// A biometric approval that waited goes by the PIN in force when the wait ends: one set meanwhile
+/// is not mistaken for a destroyed one, which would take the biometric item with it.
+#[test]
+fn a_biometric_approval_that_waited_goes_by_a_pin_set_meanwhile() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let limit = tauri::async_runtime::block_on(state.device.pin_limit());
+    let call = demo.caller();
+    std::thread::scope(|s| {
+        let approval = s.spawn(|| {
+            call(
+                "authorize",
+                json!({ "purpose": { "kind": "spend", "maxDuffs": 1 }, "walletId": wallet, "credential": { "kind": "biometric", "prompt": prompt() } }),
+            )
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        // Under the limit only because the approval holds no prompt: the order is the other one.
+        tauri::async_runtime::block_on(async {
+            let (dir, id) = (session.data_dir(), session.vault().vault_id());
+            let old = state.device.pin_slot(dir, id.clone()).await.unwrap();
+            let label = state
+                .device
+                .create_pin(dir, old, None, &secret(), NEW_PIN, PinMark::Unmarked)
+                .await
+                .unwrap();
+            let kind = crate::device_unlock::SlotKind::Pin;
+            assert!(state.device.commit(dir, kind, label, id.unwrap()).await);
+        });
+        drop(limit);
+        approval.join().unwrap().unwrap();
+    });
+    assert!(has_biometric_item(&store));
+}
+
+/// The commands that give the vault a wallet's keys, beside `create_wallet`: the files are not there,
+/// so only the lock and the refusals before it are reached.
+fn other_ways_in(demo: &Demo) -> [(&'static str, Value); 5] {
+    let file = session_dir(demo).join("no-such-file");
+    let state = demo.handle().state::<AppState>();
+    state
+        .chosen_files
+        .record_chosen(file.clone(), crate::shell::files::FilePurpose::WalletFile);
+    let options = json!({ "birthHeight": 0 });
+    [
+        (
+            "import_wallet",
+            json!({ "mnemonic": TYPED, "bip39Passphrase": null, "options": options }),
+        ),
+        (
+            "restore_backup",
+            json!({ "path": file, "passphrase": "typed" }),
+        ),
+        (
+            "import_dump_wallet",
+            json!({ "path": file, "options": options }),
+        ),
+        (
+            "import_wallet_dat",
+            json!({ "path": file, "walletPassphrase": null, "options": options }),
+        ),
+        (
+            "import_key_material",
+            json!({ "material": { "kind": "hdSeed", "seedHex": "11".repeat(64) }, "options": options }),
+        ),
+    ]
+}
+
+/// While a PIN attempt has its turn, nothing that would change what the last one may do goes on:
+/// not a wallet added on any path, not a backup recorded.
+#[test]
+fn no_wallet_and_no_backup_record_changes_during_a_pin_attempt() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    let mut commands = other_ways_in(&demo).to_vec();
+    commands.extend([
+        ("create_wallet", json!({ "wordCount": 12 })),
+        (
+            "confirm_phrase_backup",
+            json!({ "ticket": "none", "words": [] }),
+        ),
+        ("adopt_phrase_backups", json!({ "later": [] })),
+    ]);
+    let state = demo.handle().state::<AppState>();
+    let turn = tauri::async_runtime::block_on(state.device.pin_turn());
+    let call = demo.caller();
+    std::thread::scope(|s| {
+        let calls: Vec<_> = commands
+            .into_iter()
+            .map(|(command, args)| (command, s.spawn(move || call(command, args))))
+            .collect();
+        std::thread::sleep(Duration::from_secs(2));
+        let went_on: Vec<_> = (calls.iter())
+            .filter(|(_, c)| c.is_finished())
+            .map(|(command, _)| *command)
+            .collect();
+        drop(turn);
+        assert_eq!(went_on, [""; 0]);
+        for (command, c) in calls {
+            let answer = c.join().unwrap();
+            assert!(
+                answer.is_ok() || code(&answer.clone().unwrap_err()) != "app.pin_destroyed",
+                "{command}: {answer:?}"
+            );
+        }
+    });
+}
+
+/// The other order: the last attempt is under way when a wallet is added. The wallet waits for it,
+/// and is refused once the PIN is gone, or it would go with the vault at the next lock.
+#[test]
+fn a_wallet_added_during_the_last_wrong_pin_waits_for_it_and_is_refused() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    nine_wrong(&demo, &clock, &wallet);
+    let (counted, on_counted) = std::sync::mpsc::channel();
+    let (go_on, held) = std::sync::mpsc::channel::<()>();
+    *store.after_bound_write.lock().unwrap() = Some((
+        1,
+        Box::new(move || {
+            let _ = counted.send(());
+            let _ = held.recv_timeout(HELD);
+        }),
+    ));
+    let call = demo.caller();
+    std::thread::scope(|s| {
+        let last = s.spawn(|| reveal_grant(call, &wallet, OTHER));
+        on_counted.recv_timeout(HELD).unwrap();
+        let added = s.spawn(|| call("create_wallet", json!({ "wordCount": 12 })));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!added.is_finished(), "a wallet was added under an attempt");
+        go_on.send(()).unwrap();
+        let e = last.join().unwrap().unwrap_err();
+        assert_eq!(code(&e), "app.pin_destroyed", "{e}");
+        let e = added.join().unwrap().unwrap_err();
+        assert_eq!(code(&e), "app.pin_destroyed", "{e}");
+    });
+    // Every other way in says the same, and nothing was added or recorded.
+    for (command, args) in other_ways_in(&demo) {
+        demo.err(command, args, "app.pin_destroyed");
+    }
+    assert_eq!(
+        demo.ok("phrase_backups", json!({})),
+        json!([{ "walletId": wallet, "state": "verified" }])
+    );
+    assert_eq!(
+        demo.ok("list_wallets", json!({})).as_array().unwrap().len(),
+        1
     );
 }
