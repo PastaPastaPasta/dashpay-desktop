@@ -1861,12 +1861,16 @@ async fn reconcile_sells(
             continue;
         };
         let deposit = sell_deposit(session, wallet, &order, key).await?;
-        if deposit == SellDeposit::NotSent && order.status == DexOrderStatus::AwaitingDeposit {
-            store.remove(&order.id).await?;
+        // What can't be written, as on a full disk, is tried again at the next
+        // read: the list still loads.
+        if deposit == SellDeposit::NotSent
+            && order.status == DexOrderStatus::AwaitingDeposit
+            && store.remove(&order.id).await.is_ok()
+        {
             continue;
         }
         if let Some(status) = sell_status(order.status, deposit) {
-            move_order(store, &order.id, order.status, status).await?;
+            let _ = move_order(store, &order.id, order.status, status).await;
             order.status = status;
         }
         kept.push(order);

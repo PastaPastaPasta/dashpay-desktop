@@ -660,3 +660,22 @@ pub async fn see_locked(
         })
         .await
 }
+
+/// Makes every write of a swap order fail, as on a full disk, until called
+/// with `false`. Reads go on.
+pub fn refuse_dex_writes(session: &NetworkSession, refuse: bool) {
+    let db = rusqlite::Connection::open(session.data_dir().join(dw_appdb::APP_DB_FILE))
+        .expect("the session's app database");
+    for change in ["INSERT", "UPDATE", "DELETE"] {
+        let row = if change == "DELETE" { "OLD" } else { "NEW" };
+        db.execute_batch(&match refuse {
+            true => format!(
+                "CREATE TRIGGER full_{change} BEFORE {change} ON settings_kv \
+                 WHEN {row}.key LIKE 'dex.%' \
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;"
+            ),
+            false => format!("DROP TRIGGER full_{change};"),
+        })
+        .expect("the write trigger");
+    }
+}

@@ -262,6 +262,36 @@ fn an_order_saved_for_a_deposit_that_never_left_goes_at_the_next_read() {
     assert_eq!(tauri::async_runtime::block_on(store.list()).unwrap().len(), 0);
 }
 
+/// On a full disk nothing can be tidied up: the list still loads, and the
+/// next read with space again catches up.
+#[test]
+fn swaps_are_listed_when_what_is_known_of_them_cannot_be_written() {
+    use dw_engine::test_support::{fail_broadcasts, refuse_dex_writes, see_locked};
+    let (demo, swap) = start();
+    let raw = send::prepared_of(&demo.state(), swap.draft, swap.prepared).unwrap().raw().unwrap();
+    fail_broadcasts(&swap.network(&demo), true);
+    assert_eq!(swap.broadcast(&demo).unwrap_err()["code"], "send.broadcast_unknown");
+    let session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+    let store = swap.store(&demo);
+    let saved = || tauri::async_runtime::block_on(store.list()).unwrap();
+    // A second order, whose own deposit never left.
+    let mut unsent = saved().remove(0);
+    unsent.id = "ab".repeat(32);
+    tauri::async_runtime::block_on(store.save(&unsent)).unwrap();
+    tauri::async_runtime::block_on(see_locked(&session, &raw)).unwrap();
+
+    refuse_dex_writes(&session, true);
+    let status = |orders: &[Value], id: &str| orders.iter().find(|o| o["id"] == id).map(|o| o["status"].clone());
+    let listed = swap.orders(&demo);
+    assert_eq!(status(&listed, &swap.txid), Some(json!("pending")), "{listed:?}");
+    assert_eq!(status(&listed, &unsent.id), Some(json!("awaitingDeposit")), "{listed:?}");
+    assert!(saved().iter().all(|o| o.status == DexOrderStatus::AwaitingDeposit), "nothing was written");
+
+    refuse_dex_writes(&session, false);
+    swap.assert_listed(&demo, "pending");
+    assert_eq!(saved().iter().map(|o| o.status).collect::<Vec<_>>(), [DexOrderStatus::Pending]);
+}
+
 /// An earlier try that never left, whose order could not be removed: the quote
 /// was then paid by another transaction.
 #[test]
