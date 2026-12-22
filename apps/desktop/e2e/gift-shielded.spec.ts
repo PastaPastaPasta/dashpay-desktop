@@ -59,6 +59,14 @@ async function pricesOn(page: Page, price: string) {
   }, price);
 }
 
+/** The change coins this wallet's payments made. */
+const changeMade = (page: Page) =>
+  page.evaluate(() => {
+    const { coins } = window.__dwFixture!.world.wallets[0];
+    const sent = Object.values(window.__dwFixture!.world.send.sent);
+    return coins.filter((c) => sent.some((s) => s.change?.txid === c.outpoint.txid && s.change.vout === c.outpoint.vout)).map((c) => c.amount);
+  });
+
 const calls = (page: Page) => page.evaluate(() => window.__dwFixture!.calls);
 const made = async (page: Page, of: string[]) => (await calls(page)).filter((c) => of.includes(c));
 
@@ -163,8 +171,22 @@ for (const theme of FUNCTIONAL_THEMES) {
       "unshield_to_core",
       "cardsrelay_gift_card_broadcast",
     ]);
+    // All that was moved went to the seller or the fee: no small coin is left to link a later payment.
+    expect(await changeMade(page)).toEqual([]);
   });
 }
+
+test("a small coin an earlier purchase left is not spent with what the move brings", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 1_774);
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00277192");
+  await confirm(page);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", credits: "12347678000" });
+  await reaches(page, 12_347_678);
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+  expect(await changeMade(page)).toEqual([]);
+  expect(await page.evaluate(() => window.__dwFixture!.world.wallets[0].coins.filter((c) => c.amount === 1_774).length)).toBe(1);
+});
 
 test("a PiggyCards card is quoted and paid from a Shielded-only wallet, with no shortfall said", async ({ page }) => {
   await piggy(page, "light");
@@ -192,6 +214,7 @@ test("a Dash wallet that holds part of the price takes only the rest from Shield
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", credits: "7347678000" });
   await reaches(page, 7_347_678);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+  expect(await changeMade(page)).toEqual([]);
 });
 
 test("a Dash wallet that can pay alone pays as before, and nothing leaves Shielded", async ({ page }) => {
@@ -259,13 +282,15 @@ test("a payment whose Dash took longer than its authorization lasts is confirmed
   expect(await calls(page)).not.toContain("cardsrelay_gift_card_broadcast");
   expect(await made(page, AUTH)).toEqual(["authorize_set", "authorize"]);
 
-  // Confirming again is an ordinary payment from the Dash wallet: its own fee, and nothing from Shielded.
+  // Confirming again is an ordinary payment from the Dash wallet: nothing from Shielded, and the fee all
+  // that was moved for it.
   await result.getByRole("button", { name: "Back to payment" }).click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002000");
   await confirm(page);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, ["unshield_to_core", "cardsrelay_gift_card_broadcast"])).toEqual(["unshield_to_core", "cardsrelay_gift_card_broadcast"]);
+  expect(await changeMade(page)).toEqual([]);
 });
 
 test("a card neither balance can pay says what the Dash wallet lacks, as before", async ({ page }) => {

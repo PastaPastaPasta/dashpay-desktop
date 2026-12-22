@@ -175,6 +175,7 @@ export function paymentRequestHandlers(send: Handlers): Handlers {
       if (state.paid.has(o.host)) throw err("uri.payment_request_paid", "this payment request already has a payment");
       const handle = s.new_tx_draft({ walletId }, ctx);
       ctx.world.send.drafts[handle].instantSend = true;
+      if (o.shownHost !== undefined) ctx.world.send.drafts[handle].smallChangeToFee = true;
       s.draft_set_recipients({ draft: handle, recipients: o.template.outputs.map((x) => ({ ...x, subtractFeeFromAmount: false, label: null, message: null })) }, ctx);
       state.drafts.set(handle, requestId);
       return handle;
