@@ -514,7 +514,8 @@ size by itself. It is read at start.
 
 - The signing window (payments up to the limit, in total, with no second
   prompt after an unlock; a phone's has no deadline, a computer's lasts 5
-  minutes) ends when the user leaves the app: the plugin's
+  minutes; giving a username away, listing one or sending tokens always asks)
+  ends when the user leaves the app: the plugin's
   `away` (`shell/vault_lock.rs` `window_after_presence`). The app's own
   prompts and the system surfaces opened from inside it (the biometric
   prompt, a permission alert, the share sheet, Paste, the photo picker, the

@@ -10,7 +10,7 @@
 import type { AppError } from "../api/generated/commands";
 import type { TokenBalance, TokenInfo, TokenTransfer, TokenTransferOutcome, TokenUnreadableName } from "../api/generated/types";
 import { IDENTITY } from "./dashpay";
-import { checkGrant, useGrant, type Handlers } from "./handlers";
+import { checkGrant, requireAsked, useGrant, type Handlers } from "./handlers";
 import type { World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
 
@@ -173,6 +173,7 @@ export function tokenHandlers(d: Deps): Handlers {
     const purpose = checkGrant(world, grant, walletId, ["platformOp"])?.grant.purpose;
     if (purpose?.kind !== "platformOp") throw d.fail("platform.grant_invalid", "invalid grant");
     if (BigInt(purpose.maxCredits) < BigInt(fee)) throw d.fail("platform.grant_exceeded", "fee exceeds grant");
+    requireAsked(world, grant);
     useGrant(world, grant);
   };
   const unavailable = () => d.fail("platform.unavailable", "fixture: Platform can't read the tokens");
