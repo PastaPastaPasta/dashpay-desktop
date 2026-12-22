@@ -3167,6 +3167,8 @@ mod tests {
         ));
         assert!(known("XLAYER", "OKB", None));
         assert!(known("MONAD", "MON", None));
+        assert!(known("SCROLL", "ETH", None) && known("HOOD", "ETH", None) && known("PLASMA", "XPL", None));
+        assert!(!known("PLASMA", "XPL_(DEPRECATED)", None));
         assert!(known("TON", "GRAM", None));
         assert!(known("STELLAR", "XLM", None));
         assert!(!known("STELLAR", "STELLAR", None));
