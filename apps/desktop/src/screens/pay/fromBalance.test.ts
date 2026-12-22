@@ -270,6 +270,12 @@ function payFlow(contactPay: () => Promise<never>, lock = { encrypted: false }, 
 const payout = (over: Partial<PlatformActivity>): PlatformActivity =>
   ({ id: "move-9", kind: "contactPayment", state: "done", credits: "10002000000", address: null, to: null, expectedDuffs: 9_999_774, feeCredits: "2000000", at: 0, mayLand: false, estimated: false, contact: { identity: "bob", username: null, displayName: null, avatarUrl: null }, ...over }) as PlatformActivity;
 
+/** Activity reads as a payment meets them: nothing as it starts, `rows` from then on. */
+const readsAfterPaying = (rows: PlatformActivity[]) => {
+  let reads = 0;
+  return () => Promise.resolve(reads++ === 0 ? [] : rows);
+};
+
 describe("a payment from a balance's flow", () => {
   // A payment from Shielded marks an outside spend (shielded/flow.ts): forget it after each test.
   afterEach(() => resetShielded());
@@ -311,7 +317,8 @@ describe("a payment from a balance's flow", () => {
     // Recorded as sent: it was. An older payout, or another contact's, says nothing of this one.
     expect(flow.reconcile([row({})], lostAt + 1)).toBe("sent");
     expect(flow.unresolved).toBeNull();
-    const again = payFlow(() => Promise.reject(new Error("closed")));
+    // With no list from when it started, only a row's time tells it from an older payment's.
+    const again = payFlow(() => Promise.reject(new Error("closed")), undefined, () => Promise.reject(new Error("offline")));
     await again.pay(QUOTE, null);
     const at = again.unresolved!.lostAt + 1;
     const older = row({ at: again.unresolved!.since - 60 });
@@ -320,20 +327,63 @@ describe("a payment from a balance's flow", () => {
   });
 
   it("payout rows the read before the attempt listed say nothing of it; a new one does, named or not", async () => {
-    const flow = payFlow(() => Promise.reject(appError("internal")));
-    await flow.pay(QUOTE, null, [payout({ id: "move-1" })]);
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ id: "move-1" })]));
+    await flow.pay(QUOTE, null);
     const at = flow.unresolved!.lostAt;
     expect(flow.reconcile([payout({ id: "move-1" })], at)).toBe("notSent");
-    const again = payFlow(() => Promise.reject(appError("internal")));
-    await again.pay(QUOTE, null, [payout({ id: "move-1" })]);
+    const again = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ id: "move-1" })]));
+    await again.pay(QUOTE, null);
     expect(again.reconcile([payout({ id: "move-1" }), payout({ id: "move-2", state: "pending", mayLand: true, contact: undefined })], at)).toBeNull();
     expect(again.reconcile([payout({ id: "move-1" }), payout({ id: "move-2", contact: undefined })], again.unresolved!.lostAt)).toBe("sent");
   });
 
+  it("an earlier payment to the contact, listed or not when this one started, never settles it as sent", async () => {
+    // Its row landed after the screen last read the activity: the read as this one starts lists it.
+    let rows = [payout({ id: "move-1", at: Math.floor(Date.now() / 1000) + 5 })];
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve(rows));
+    await flow.pay(QUOTE, null);
+    expect(await flow.recheck()).toBe("notSent");
+    await flow.pay(QUOTE, null);
+    rows = [payout({ id: "move-2" }), ...rows];
+    expect(await flow.recheck()).toBe("sent");
+    // Another contact's, which the engine can no longer name after a reload, isn't this one's either.
+    const alice = payout({ id: "move-1", contact: { identity: "alice", username: null, displayName: null, avatarUrl: null } });
+    rows = [alice];
+    await flow.pay(QUOTE, null);
+    rows = [{ ...alice, contact: undefined }];
+    expect(await flow.recheck()).toBe("notSent");
+    // That read failed: the payment still goes out, and the rows' times tell them apart.
+    let offline = true;
+    const contactPay = vi.fn(() => Promise.reject(appError("internal")));
+    const blind = payFlow(contactPay, undefined, () => (offline ? Promise.reject(new Error("offline")) : Promise.resolve(rows)));
+    await blind.pay(QUOTE, null);
+    offline = false;
+    expect(contactPay).toHaveBeenCalledTimes(1);
+    rows = [payout({ id: "move-1", at: blind.unresolved!.since - 60 })];
+    expect(await blind.recheck()).toBe("notSent");
+  });
+
+  it("a list of earlier payments that doesn't come holds a payment for five seconds at most", async () => {
+    vi.useFakeTimers();
+    try {
+      const contactPay = vi.fn(() => Promise.reject(appError("internal")));
+      const flow = payFlow(contactPay, undefined, () => new Promise(() => {}));
+      const paid = flow.pay(QUOTE, null);
+      await vi.advanceTimersByTimeAsync(4900);
+      expect([flow.step, contactPay.mock.calls.length]).toEqual(["running", 0]);
+      await vi.advanceTimersByTimeAsync(200);
+      await paid;
+      expect([flow.step, contactPay.mock.calls.length, flow.unresolved?.known]).toEqual(["lost", 1, null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Check again reads after the loss; a failed read settles nothing", async () => {
-    let rows: Promise<PlatformActivity[] | null> = Promise.reject(new Error("offline"));
+    let rows: Promise<PlatformActivity[] | null> = Promise.resolve([]);
     const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => rows);
-    await flow.pay(QUOTE, null, []);
+    await flow.pay(QUOTE, null);
+    rows = Promise.reject(new Error("offline"));
     expect(await flow.recheck()).toBeNull();
     expect(flow.unresolved).not.toBeNull();
     rows = Promise.resolve([payout({ state: "pending", mayLand: true })]);
@@ -344,9 +394,10 @@ describe("a payment from a balance's flow", () => {
   });
 
   it("a lost reply's result takes how it settled while it is still shown, from the same reads, and drops it with the sheet", async () => {
-    let rows: Promise<PlatformActivity[] | null> = Promise.reject(new Error("offline"));
+    let rows: Promise<PlatformActivity[] | null> = Promise.resolve([]);
     const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => rows);
-    await flow.pay(QUOTE, null, []);
+    await flow.pay(QUOTE, null);
+    rows = Promise.reject(new Error("offline"));
     expect([flow.step, flow.settled]).toEqual(["lost", null]);
     expect(await flow.recheck()).toBeNull();
     rows = Promise.resolve([payout({ state: "pending", mayLand: true })]);
@@ -357,25 +408,25 @@ describe("a payment from a balance's flow", () => {
     expect([flow.step, flow.settled]).toEqual(["lost", "sent"]);
     flow.reset();
     expect([flow.step, flow.settled]).toEqual(["confirm", null]);
-    const failed = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
-    await failed.pay(QUOTE, null, []);
+    const failed = payFlow(() => Promise.reject(appError("internal")), undefined, readsAfterPaying([payout({ state: "failed", mayLand: false })]));
+    await failed.pay(QUOTE, null);
     expect(await failed.recheck()).toBe("notSent");
     expect(failed.settled).toBe("notSent");
     // Settled after its sheet closed: nothing is shown, so nothing is kept.
-    const later = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({})]));
-    await later.pay(QUOTE, null, []);
+    const later = payFlow(() => Promise.reject(appError("internal")), undefined, readsAfterPaying([payout({})]));
+    await later.pay(QUOTE, null);
     later.reset();
     expect(await later.recheck()).toBe("sent");
     expect(later.settled).toBeNull();
   });
 
   it("a reply lost again after an earlier one settled shows unknown, never the earlier settlement", async () => {
-    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
-    await flow.pay(QUOTE, null, []);
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, readsAfterPaying([payout({ state: "failed", mayLand: false })]));
+    await flow.pay(QUOTE, null);
     expect(await flow.recheck()).toBe("notSent");
     expect([flow.step, flow.settled, flow.unresolved]).toEqual(["lost", "notSent", null]);
     // Paid again from there, with no reset in between: this reply is lost too and nothing has settled it.
-    await flow.pay(QUOTE, null, []);
+    await flow.pay(QUOTE, null);
     expect([flow.step, flow.settled, flow.unresolved !== null]).toEqual(["lost", null, true]);
   });
 
@@ -455,7 +506,7 @@ describe("a payment from a balance's flow", () => {
     const flow = new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, ...noContactReads, contactPay: contactPay as never, platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");
     await flow.pay(SHIELDED_QUOTE, null);
     expect(flow.step).toBe("refused");
-    await flow.pay(SHIELDED_QUOTE, null, null, true);
+    await flow.pay(SHIELDED_QUOTE, null, true);
     expect(contactPay.mock.calls.map((c) => c[3].confirmUnrecorded)).toEqual([false, true]);
   });
 

@@ -268,6 +268,7 @@ export const giftCards = {
     continue: "Continue to Pay",
     preparing: "Estimating the network fee…",
     invoicePending: "Waiting for CardsRelay to confirm the payment quote. Refresh to try again.",
+    invoiceChanged: "CardsRelay changed this order's price.",
     sentPending: "Your payment may have been sent and could still reach CardsRelay. Check Activity, and keep this order: CardsRelay issues the card or refunds this wallet.",
     loadingOrder: "Checking your CardsRelay order…",
     cardNumber: "Card number",

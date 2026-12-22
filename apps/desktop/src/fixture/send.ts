@@ -28,6 +28,8 @@ const MAX_BROADCAST_RATE_PER_KB = 10_000_000;
 const FEE_TARGETS = [2, 4, 6, 12, 24, 48, 144, 504, 1008];
 /** dw-engine `send::WAITS_FOR_INCOMING`. */
 const WAITS_FOR_INCOMING = "This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.";
+/** dw-engine `send::SMALL_CHANGE`: the most change a `smallChangeToFee` draft gives to the fee. */
+const SMALL_CHANGE = 10_000;
 /** The P2PKH dust threshold (Recipient.amount). */
 const DUST = 546;
 const MAX_MONEY = 21_000_000 * 100_000_000;
@@ -64,6 +66,8 @@ interface Draft {
   payment?: { tx: string; recipients: Recipient[] };
   /** dw-engine `TxDraft::require_instant_send`: a BIP70 payment request's draft. */
   instantSend?: boolean;
+  /** dw-engine `TxDraft::small_change_to_fee`: a gift card payment's draft. */
+  smallChangeToFee?: boolean;
 }
 
 interface Prepared {
@@ -479,9 +483,15 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   // Coin control spends every selected coin; otherwise the largest coins until they cover it.
   const sizeWith = (inputs: number, change: boolean) => sizeOf(inputs, outputs + Number(change)) + memoOutputSize;
   const feeWith = (inputs: number, change: boolean) => feeFor(sizeWith(inputs, change), rate);
+  // A round's coins join the earlier rounds' only while those can't pay, and the largest of them all go
+  // first (dw-engine `resolve`): a small trusted coin is not spent where a larger unconfirmed one pays.
+  const round = (u: Utxo) => 2 * denomRound(u) + Number(!isTrusted(u));
+  const pays = (some: Utxo[]) => some.reduce((n, u) => n + u.amount, 0) >= (subtract ? pay : pay + feeWith(some.length, true));
+  const reached = [0, 1, 2, 3, 4, 5].map((last) => coins.filter((u) => round(u) <= last)).find(pays) ?? coins;
+  const offered = d.source.kind === "any" ? reached.toSorted((a, b) => b.amount - a.amount) : coins;
   const inputs: Utxo[] = [];
   let sum = 0;
-  for (const u of coins) {
+  for (const u of offered) {
     inputs.push(u);
     sum += u.amount;
     if (d.source.kind !== "outpoints" && sum >= (subtract ? pay : pay + feeWith(inputs.length, true))) break;
@@ -493,11 +503,12 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   let base = feeWith(inputs.length, true);
   let change: number | null = sum - pay - (subtract ? 0 : base);
   let rest = 0;
-  // Change at or below dust is not made (as plan.rs: change only when the rest is above dust): the
+  // Change at or below dust, or the draft's small change, is not made (as plan.rs `ChangeRule`): the
   // transaction is smaller and the rest goes to the fee. A fully mixed spend makes none at all, so
   // its rest pays the fee first and a subtract-fee recipient pays only what it leaves (plan.rs
   // `plan_with`, no_change).
-  if (change <= DUST || d.source.kind === "fullyMixedOnly") {
+  const least = d.smallChangeToFee && d.change.kind === "auto" ? SMALL_CHANGE : DUST;
+  if (change <= least || d.source.kind === "fullyMixedOnly") {
     base = feeWith(inputs.length, false);
     rest = sum - pay - (subtract ? 0 : base);
     if (rest < 0) {

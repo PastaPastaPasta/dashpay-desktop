@@ -3,9 +3,9 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { biometricMethod, ONBOARDING_PIN_WAIT_MS, unlockMethod, useDeviceProtected, useDeviceUnlock, usePinAvailable, usePinOfferDecided, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, credentialChanged, ONBOARDING_PIN_WAIT_MS, unlockMethod, useDeviceProtected, useDeviceUnlock, usePinAvailable, usePinOfferDecided, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet } from "../app/pin";
-import { PinAdvanced } from "../components/PinAdvanced";
+import { PinChoices } from "../components/PinChoices";
 import { PinDots, PinKeys, PinStatus, useNewPin } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
@@ -14,6 +14,7 @@ import { canPickFiles, device } from "../app/device";
 import { showToast } from "../components/toast";
 import { errorMessage } from "../api/backend";
 import type { NetworkInfo } from "../api/generated/types";
+import { useQueryClient } from "@tanstack/react-query";
 import { useBackend, useRestored, useWallets } from "../api/queries";
 import { walletReadyToOpen } from "../components/emptyStates";
 import { useSecretScreen } from "../app/ui";
@@ -819,7 +820,10 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
  * the two match or the step goes away. A mismatch shakes and asks the confirmation again. */
 function SetPin({ model, offerBiometric, onPassphrase }: { model: OnboardingModel; offerBiometric: boolean; onPassphrase: () => void }) {
   const t = useT();
-  const { entry, confirming, mismatch } = useNewPin({ disabled: model.busy, onPin: (pin) => model.choosePin(pin, offerBiometric) });
+  const client = useQueryClient();
+  // What was read of a wallet wiped before this one says nothing of the new PIN.
+  useEffect(() => credentialChanged(client), [client]);
+  const { entry, confirming, mismatch, choose } = useNewPin({ disabled: model.busy, onPin: (pin) => model.choosePin(pin, offerBiometric) });
   // The title changes in place: focus stays on the step, and a screen reader hears the new title.
   return (
     <div className="pin-step" data-testid="onboarding-pin">
@@ -829,7 +833,7 @@ function SetPin({ model, offerBiometric, onPassphrase }: { model: OnboardingMode
         <PinStatus testId="onboarding-pin-status" status={mismatch ? t("lock.pin.mismatch") : model.passphraseError} refusal={entry.shake} />
       </div>
       <PinKeys entry={entry} disabled={model.busy} testId="onboarding-pin" />
-      <PinAdvanced testId="onboarding" disabled={model.busy} onPassphrase={onPassphrase} />
+      <PinChoices testId="onboarding" length={entry.length} disabled={model.busy} onLength={choose} onPassphrase={onPassphrase} />
     </div>
   );
 }

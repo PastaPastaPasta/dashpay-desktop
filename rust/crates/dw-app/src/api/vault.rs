@@ -33,6 +33,7 @@ use crate::device_unlock::{
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
 use crate::ipc::commands;
+use crate::phrase_backup::PhraseBackup;
 use crate::state::{AppState, parse_wallet_id};
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[
@@ -264,6 +265,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     (
         "Vault::grant_purpose",
         "internal: the engine reads a grant's purpose to bind it to a lease",
+    ),
+    (
+        "Vault::grant_was_asked",
+        "internal: a write that hands over a username or tokens refuses a grant the signing window issued",
     ),
     (
         "Vault::return_window_charge",
@@ -851,12 +856,12 @@ fn pin_required() -> AppError {
     AppError::app(AppCode::PinRequired, "this wallet takes its app PIN here")
 }
 
-/// A new PIN must be `PIN_LENGTH` digits.
+/// A new PIN must have one of `PIN_LENGTHS` digits.
 fn check_new_pin(pin: &str) -> Result<(), AppError> {
     if crate::pin_unlock::well_formed(pin) {
         Ok(())
     } else {
-        Err(AppError::app(AppCode::PinRejected, "a PIN is six digits"))
+        Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"))
     }
 }
 
@@ -867,14 +872,62 @@ fn pin_only(purpose: &GrantPurpose) -> bool {
     purpose.requires_credential()
 }
 
-/// A vault this build created holds no wallet from before dw-app kept the
-/// backup fact: there is no earlier list to take, so none is ever taken and
-/// every wallet it gets is recorded by the path that adds it (or reads as
-/// pending).
-fn new_vault_phrase_backups(session: &NetworkSession) {
-    if let Err(e) = crate::phrase_backup::mark_migrated(session.data_dir()) {
-        tracing::warn!(error = %e, "the new vault's phrase backups were not marked migrated");
+/// A PIN wallet's vault, created and left unlocked, with no wallet in it yet
+/// (`create_vault_with_pin`). The caller holds `state.device.changes()`. Also
+/// the entry point of a native importer that checked `pin` itself against the
+/// wallet it replaces: neither the PIN nor a phrase has to pass through the
+/// renderer (docs/design/MOBILE-UNLOCK.md, "Importing a wallet with its PIN").
+pub(crate) async fn create_pin_vault(
+    state: &AppState,
+    session: &Arc<NetworkSession>,
+    pin: Zeroizing<String>,
+) -> Result<LockStatus, AppError> {
+    check_new_pin(&pin)?;
+    state.device.settled(session)?;
+    if session.vault().vault_id().is_some() {
+        return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
     }
+    new_vault_phrase_backups(session)?;
+    let dir = session.data_dir().to_owned();
+    let secret = DeviceSecret::generate()?;
+    let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Unmarked).await?;
+    drop(pin);
+    let passphrase = secret.passphrase();
+    drop(secret);
+    let created = session
+        .vault_op(move |v| v.create(Some(&passphrase)))
+        .await
+        .map_err(AppError::from);
+    let status = match (created, session.vault().vault_id()) {
+        (result, Some(vault_id)) => {
+            state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
+            forget_set_aside(state, session).await;
+            result?
+        }
+        (Err(e), None) if may_have_written(&e) => {
+            tracing::warn!(error = %e, "the vault write failed; its PIN slot stays pending");
+            state.device.hold_unsettled(session);
+            return Err(e);
+        }
+        (result, None) => {
+            state.device.abandon(&dir, SlotKind::Pin, label).await;
+            result?;
+            return Err(AppError::new(EngineCode::Internal, "the new vault has no id"));
+        }
+    };
+    if let Err(e) = session.adopt_signing_window_default().await {
+        tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
+    }
+    Ok(status.into())
+}
+
+/// A vault about to be made holds no wallet from before dw-app kept the backup
+/// fact: there is no earlier list to take, so none is ever taken and every
+/// wallet it gets is recorded by the path that adds it (or reads as pending).
+/// Saved before the vault, which is not made without it.
+fn new_vault_phrase_backups(session: &NetworkSession) -> Result<(), AppError> {
+    crate::phrase_backup::mark_migrated(session.data_dir())
+        .map_err(|e| EngineError::Storage(e).into())
 }
 
 /// The fact in force for each wallet that has one or holds secrets.
@@ -925,7 +978,7 @@ async fn pin_secret(
 ) -> Result<(DeviceSecret, Slot), AppError> {
     let slot = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
     if !crate::pin_unlock::well_formed(&pin) {
-        return Err(AppError::app(AppCode::PinRejected, "a PIN is six digits"));
+        return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
     }
     let cap = pin_cap(session);
     match state.device.pin_attempt(&slot, pin, cap).await {
@@ -1797,7 +1850,7 @@ fn restored_from_phrase(session: &NetworkSession, id: &dw_engine::WalletId) {
     if let Err(e) = crate::phrase_backup::record(
         session.data_dir(),
         &id.to_string(),
-        crate::phrase_backup::PhraseBackup::Verified,
+        PhraseBackup::Verified,
     ) {
         tracing::warn!(error = %e, "the restored wallet's phrase backup was not recorded");
     }
@@ -1916,6 +1969,10 @@ commands! {
         let passphrase = passphrase.map(new_passphrase).transpose()?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
+        if session.vault().vault_id().is_some() {
+            return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
+        }
+        new_vault_phrase_backups(&session)?;
         let status = session
             .vault_op(move |v| v.create(passphrase.as_ref().map(|p| &p[..])))
             .await?;
@@ -1923,7 +1980,6 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
-        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -2127,9 +2183,10 @@ commands! {
 
     /// The renderer's earlier "Later" list (`later`, wallet ids), taken once
     /// for the vault's wallets made before dw-app kept the fact: pending when
-    /// named, backed up otherwise. Taken once only: afterwards it changes
-    /// nothing, and a wallet with no fact reads as pending. The facts in
-    /// force come back, as `phraseBackups`.
+    /// named, backed up otherwise; on a phone pending either way, as no
+    /// published phone build is older than the fact. Taken once only:
+    /// afterwards it changes nothing, and a wallet with no fact reads as
+    /// pending. The facts in force come back, as `phraseBackups`.
     #[facade()]
     fn adopt_phrase_backups(state, later: Vec<String>) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
         let later = later
@@ -2138,9 +2195,18 @@ commands! {
             .collect::<Result<Vec<_>, _>>()?;
         let session = state.session().await?;
         let status: LockStatus = session.vault().status().into();
-        let facts =
-            crate::phrase_backup::migrate(session.data_dir(), &status.wallets_with_secrets, &later)
-                .map_err(|e| AppError::new(EngineCode::Internal, e))?;
+        let unlisted = if state.device.on_phone().await {
+            PhraseBackup::Pending
+        } else {
+            PhraseBackup::Verified
+        };
+        let facts = crate::phrase_backup::migrate(
+            session.data_dir(),
+            &status.wallets_with_secrets,
+            &later,
+            unlisted,
+        )
+        .map_err(|e| AppError::new(EngineCode::Internal, e))?;
         Ok(phrase_backup_entries(&session, &facts))
     }
 
@@ -2321,6 +2387,7 @@ commands! {
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
+        new_vault_phrase_backups(&session)?;
         let dir = session.data_dir().to_owned();
         let secret = DeviceSecret::generate()?;
         let label = state
@@ -2353,7 +2420,6 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
-        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -2652,49 +2718,14 @@ commands! {
     /// Creates a PIN wallet's vault and leaves it unlocked
     /// (docs/design/MOBILE-UNLOCK.md, "App PIN"): a random 256-bit secret is
     /// the vault's passphrase, sealed under `pin` in a device-bound store
-    /// entry. No prompt. `app.pin_rejected` for a PIN that is not six digits.
+    /// entry. No prompt. `app.pin_rejected` for a PIN that is not six or four
+    /// digits.
     #[facade("NetworkSession::vault_op", "Vault::create")]
     fn create_vault_with_pin(state, pin: String) -> LockStatus {
         let pin = Zeroizing::new(pin);
-        check_new_pin(&pin)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
-        if session.vault().vault_id().is_some() {
-            return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
-        }
-        let dir = session.data_dir().to_owned();
-        let secret = DeviceSecret::generate()?;
-        let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Unmarked).await?;
-        drop(pin);
-        let passphrase = secret.passphrase();
-        drop(secret);
-        let created = session
-            .vault_op(move |v| v.create(Some(&passphrase)))
-            .await
-            .map_err(AppError::from);
-        let status = match (created, session.vault().vault_id()) {
-            (result, Some(vault_id)) => {
-                state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
-                forget_set_aside(&state, &session).await;
-                result?
-            }
-            (Err(e), None) if may_have_written(&e) => {
-                tracing::warn!(error = %e, "the vault write failed; its PIN slot stays pending");
-                state.device.hold_unsettled(&session);
-                return Err(e);
-            }
-            (result, None) => {
-                state.device.abandon(&dir, SlotKind::Pin, label).await;
-                result?;
-                return Err(AppError::new(EngineCode::Internal, "the new vault has no id"));
-            }
-        };
-        if let Err(e) = session.adopt_signing_window_default().await {
-            tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
-        }
-        new_vault_phrase_backups(&session);
-        Ok(status.into())
+        create_pin_vault(&state, &session, pin).await
     }
 
     /// Unlocks a PIN wallet: one counted attempt (`app.pin_wrong`,

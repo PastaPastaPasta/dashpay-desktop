@@ -841,6 +841,8 @@ fn return_from_mixing_pays_distinct_unissued_bip44_addresses_per_chunk() {
 #[test]
 fn return_from_mixing_falls_back_to_distinct_available_addresses_at_gap_limit() {
     let (_dir, engine, session, id) = engine_wallet();
+    engine.block_on(session.store_lookahead(id, 30));
+    let session = reopen(&engine, session);
     let mut pool_scripts = std::collections::HashSet::new();
     let current = engine
         .block_on(session.current_receive_address(id))

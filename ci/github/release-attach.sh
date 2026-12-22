@@ -242,7 +242,7 @@ trap cleanup EXIT
 # 0. The stable update manifest (docs/release/STABLE-UPDATES.md): the owner signed it before publication, and it goes
 # on the release with everything else (published releases are immutable). Checked here as the app checks it, before
 # anything is attached: signed by the release key or the backup key, with a signing subkey when the key has one and
-# with its primary key only when it has none (the release key signs with its subkey, the backup with its primary),
+# with its primary key only when it has none (the release key signs with its primary, the backup with its subkey),
 # as one binary SHA-2/SHA-3 signature; exact fields; this version's URLs; current; the payload hashes of the final
 # SHA256SUMS. The sizes and hashes of the attached files are checked again once they exist (step 7).
 # No minisign feed on any release from these signatures: no latest.json (0.3.0 installs trust a compromised key for it).

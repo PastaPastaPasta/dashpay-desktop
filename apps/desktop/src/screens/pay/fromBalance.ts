@@ -262,6 +262,9 @@ const MAYBE_OUT: ReadonlySet<string> = new Set(["internal", "platform.broadcast_
 /** A refusal the engine answered before anything was signed (every coded refusal but `MAYBE_OUT`'s). */
 const definitive = (e: unknown) => isAppError(e) && !MAYBE_OUT.has(e.code);
 
+/** The longest a payment waits for the list of the ones before it. */
+const LIST_WAIT_MS = 5000;
+
 /** One payment from a balance: the grant the quote sizes, then `contactPay` (one call at a time). */
 export class ContactPayFlow extends Model {
   step: FromStep = "confirm";
@@ -330,6 +333,20 @@ export class ContactPayFlow extends Model {
     return (await this.api.contactActivity(this.walletId, this.identity, this.contact, null, "sent")).items.filter((i) => i.source === "shielded");
   }
 
+  /** The ids of the Platform activity as read now, every row's: one named for another contact may come back unnamed.
+   * `null` when the read fails or takes too long to hold a payment for. */
+  private async platformRows(): Promise<ReadonlySet<string> | null> {
+    let late: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const rows = await Promise.race([this.api.platformActivity(this.walletId), new Promise<null>((done) => (late = setTimeout(done, LIST_WAIT_MS, null)))]);
+      return rows && new Set(rows.map((r) => r.id));
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(late);
+    }
+  }
+
   /** A payout row of this contact; one the engine could not name may be this one too. */
   private isMine = (r: PlatformActivity) => r.kind === "contactPayment" && (!r.contact || r.contact.identity === this.contact);
 
@@ -363,10 +380,9 @@ export class ContactPayFlow extends Model {
     this.changed();
   }
 
-  /** `before`: the Platform activity as last read, to tell this payment's row from earlier ones (a
-   * Shielded payment reads the contact's payments itself). `confirmUnrecorded`: the user chose to
-   * send although a Shielded payment from before a restart may still go through. */
-  async pay(quote: ContactPayQuoteInfo, note: string | null, before?: readonly PlatformActivity[] | null, confirmUnrecorded = false, said?: StepSummary): Promise<void> {
+  /** `confirmUnrecorded`: the user chose to send although a Shielded payment from before a restart may
+   * still go through. */
+  async pay(quote: ContactPayQuoteInfo, note: string | null, confirmUnrecorded = false, said?: StepSummary): Promise<void> {
     // What the press that starts this named (or the words its caller passed), taken before anything
     // else is awaited.
     const named = said ? namedElsewhere(said) : this.grants.pressed();
@@ -377,15 +393,18 @@ export class ContactPayFlow extends Model {
     this.running = true;
     this.error = null;
     this.changed();
-    let known: ReadonlySet<string> | null = before ? new Set(before.filter(this.isMine).map((r) => r.id)) : null;
+    let known: ReadonlySet<string> | null = null;
     try {
-      // A lost reply is settled against the payouts listed now: without that read, nothing is sent.
+      // A lost reply is settled against the payouts listed now, never a list from before the last payment, whose row
+      // would pass for this one's. Without that read nothing is sent from Shielded; from Platform the rows' times tell.
       if (shielded) known = new Set((await this.shieldedPayouts()).map((i) => i.reference));
+      const listed = shielded ? null : this.platformRows();
       const grant = { kind: "platformOp" as const, maxDuffs: quote.grant.maxDuffs, maxCredits: quote.grant.maxCredits };
-      const got = await this.grants.withGrant(grant, this.walletId, (g: AuthGrant) => {
-        ran = true;
+      const got = await this.grants.withGrant(grant, this.walletId, async (g: AuthGrant) => {
         this.step = "running";
         this.changed();
+        if (listed) known = await listed;
+        ran = true;
         const pay = () => this.api.contactPay(this.walletId, this.identity, this.contact, { credits: quote.credits, source: quote.source, note, confirmUnrecorded }, g.id);
         return shielded ? outsideShieldedSpend(this.walletId, pay) : pay();
       }, undefined, undefined, named);

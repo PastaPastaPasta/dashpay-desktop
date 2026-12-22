@@ -303,6 +303,40 @@ describe("GrantModel", () => {
   });
 });
 
+describe("a hand-over of a username or tokens", () => {
+  const FEE = { kind: "platformOp", maxDuffs: 0, maxCredits: "300000000" } as const;
+
+  it("asks although payments under the limit don't, and the vault gets the plain purpose", async () => {
+    const { api, calls } = fakeVault();
+    api.paymentAuthentication.mockResolvedValue(false);
+    const grants = new GrantModel(api);
+    const asked = grants.obtain({ ...FEE, handsOver: true }, WALLET_A);
+    await until(() => grants.pending !== null);
+    expect(calls.authorize).toEqual([]);
+    expect(await grants.submit("pw")).toBe(true);
+    expect((await asked)?.id).toBe("grant-1");
+    expect(calls.authorize).toEqual([{ purpose: FEE, walletId: WALLET_A, credential: { kind: "passphrase", passphrase: "pw" } }]);
+    expect(await grants.obtainQuietly({ ...FEE, handsOver: true }, WALLET_A)).toBeNull();
+  });
+
+  it("the same fee for anything else still takes the short path", async () => {
+    const { api, calls } = fakeVault();
+    api.paymentAuthentication.mockResolvedValue(false);
+    const grants = new GrantModel(api);
+    for (const purpose of [FEE, { ...FEE, handsOver: false }]) expect(await grants.obtain(purpose, WALLET_A)).not.toBeNull();
+    expect(grants.pending).toBeNull();
+    expect(calls.authorize.map((c) => [c.purpose, c.credential])).toEqual([[FEE, { kind: "unencrypted" }], [FEE, { kind: "unencrypted" }]]);
+  });
+
+  it("asks for nothing on a wallet without a passphrase", async () => {
+    const { api } = fakeVault({ encrypted: false, state: "unencrypted" });
+    api.paymentAuthentication.mockResolvedValue(false);
+    const grants = new GrantModel(api);
+    expect(await grants.obtain({ ...FEE, handsOver: true }, WALLET_A)).not.toBeNull();
+    expect(grants.pending).toBeNull();
+  });
+});
+
 describe("GrantModel.obtainQuietly (a wallet's own finish of a transfer)", () => {
   const OP = { kind: "platformOp", maxDuffs: 1, maxCredits: "0" } as const;
 

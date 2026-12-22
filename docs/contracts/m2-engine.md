@@ -360,7 +360,7 @@ them adds a code. Parameters that the UI shows (review M-5 rule): `limit_duffs`,
 - **Vault (S1).** `VaultCredential::QuickUnlock` is accepted (§2.9); `enroll_quick_unlock` stops returning
   `NotImplemented` on macOS.
 - **Notices.** `BackupFailed` is sent by the backup rotation (R2).
-- **Import lookahead (R2).** `ImportOptions.lookahead` (and the `core_compat` default of 1000) is
+- **Import lookahead (R2).** `ImportOptions.lookahead` (default 1000, for every import) is
   stored with the wallet and applied again when a session opens; M1 kept it in memory only.
 - **Vault signatures (R2).** `VaultSigner` signs low-R (Core's `CKey::Sign`).
 

@@ -488,6 +488,54 @@ fn coins_spent_whole_make_no_change_and_only_when_chosen() {
 }
 
 #[test]
+fn small_change_is_fee_where_the_draft_says_so() {
+    const AMOUNT: u64 = 18_549_900;
+    let f = fixture(false);
+    f.credit(1, 1_774);
+    let prev = f.credit_with_prev(2, AMOUNT + 2_000);
+    f.remember_previous(prev.clone());
+    let moved = OutPoint::new(prev.txid(), 0);
+    // As any payment: what the fee leaves of the coin comes back.
+    let draft = f.draft(vec![pay(FOREIGN, AMOUNT)]);
+    let plain = f.engine.block_on(draft.estimate()).unwrap();
+    assert_eq!((plain.fee, plain.change), (226, Some(1_774)));
+
+    draft.small_change_to_fee();
+    // Choosing automatic change again, as each write of a draft does, keeps it.
+    draft.set_change(ChangePolicy::Auto).unwrap();
+    let estimate = f.engine.block_on(draft.estimate()).unwrap();
+    assert_eq!(
+        (estimate.fee, estimate.change, estimate.input_count),
+        (2_000, None, 1)
+    );
+    let unsigned = f.engine.block_on(draft.create_unsigned()).unwrap();
+    assert_eq!(unsigned.unsigned_tx.output.len(), 1);
+    let p = f
+        .engine
+        .block_on(draft.prepare(f.spend_grant(AMOUNT + 2_000)))
+        .unwrap();
+    let summary = p.summary();
+    assert_eq!(
+        (summary.inputs.iter().map(|i| i.outpoint)).collect::<Vec<_>>(),
+        vec![moved]
+    );
+    assert_eq!(summary.outputs.len(), 1, "{summary:?}");
+    assert_eq!((summary.total_sent, summary.fee), (AMOUNT, 2_000));
+    f.engine.block_on(draft.abandon(p)).unwrap();
+
+    // Change worth a coin comes back, and so does any to a chosen address.
+    let less = f.draft(vec![pay(FOREIGN, AMOUNT - SMALL_CHANGE)]);
+    less.small_change_to_fee();
+    let kept = f.engine.block_on(less.estimate()).unwrap();
+    assert_eq!((kept.fee, kept.change), (226, Some(1_774 + SMALL_CHANGE)));
+    draft
+        .set_change(ChangePolicy::Address(other_foreign()))
+        .unwrap();
+    let custom = f.engine.block_on(draft.estimate()).unwrap();
+    assert_eq!(custom.change, Some(1_774));
+}
+
+#[test]
 fn subtract_fee_and_coin_control() {
     let f = fixture(false);
     let a = f.credit(1, COIN);

@@ -16,7 +16,7 @@ import type { Ctx, Handlers } from "./handlers";
 import { fundable } from "./registration";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import type { PlatformAddressRow, TopUpFromPlatformOutcome } from "../api/generated/types";
-import { preCheck, type PlatformWorld } from "./pending";
+import { nextRowAt, preCheck, type PlatformWorld } from "./pending";
 import { isHeldOp } from "../platform/move";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { EXP, experimentalOverride } from "../settings/experimental";
@@ -326,7 +326,7 @@ export function topUpHandlers(d: TopUpDeps): Handlers {
       const next = p.nextTopUp;
       p.nextTopUp = "done";
       const id = `ti-${p.activity.length + 1}`;
-      const at = Math.floor(FIXTURE_NOW.getTime() / 1000);
+      const at = nextRowAt(p);
       const state = next === "done" ? "done" : next === "pending" ? "pending" : "failed";
       const mayLand = next === "pending" || next === "held";
       let balance: string | null = null;

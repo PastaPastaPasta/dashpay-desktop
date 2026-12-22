@@ -333,6 +333,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const order = state.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order || !order.invoice || order.txid || Date.now() >= order.expiresAt * 1000) throw fail("The gift card invoice is unavailable.");
       const handle = send.new_tx_draft!({ walletId }, ctx);
+      ctx.world.send.drafts[handle].smallChangeToFee = true;
       state.drafts.set(handle, orderId);
       return handle;
     },
@@ -531,6 +532,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order || !order.invoice || order.txid) throw fail("The CTX invoice is unavailable.");
       const handle = send.new_tx_draft!({ walletId }, ctx);
+      ctx.world.send.drafts[handle].smallChangeToFee = true;
       s.drafts.set(handle, orderId);
       return handle;
     },
@@ -646,7 +648,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       }
       return {
         order: { ...order },
-        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
+        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed && !world.cardsrelayPriceChanged,
+        priceChanged: order.status === "unpaid" && !order.txid && world.cardsrelayPriceChanged === true,
         finished: order.status === "fulfilled" || order.reason === "refunded",
         cards: order.paid ? cardsrelayCards(order) : [],
         refund: order.reason === "refunded" ? (world.cardsrelayRefund ?? null) : null,
@@ -660,6 +663,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order || !order.invoice || order.txid) throw fail("The CardsRelay invoice is unavailable or has expired.");
       const handle = send.new_tx_draft!({ walletId }, ctx);
+      ctx.world.send.drafts[handle].smallChangeToFee = true;
       s.drafts.set(handle, orderId);
       return handle;
     },
@@ -801,6 +805,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order || !order.invoice || order.txid) throw fail("The Bitrefill invoice is unavailable.");
       const handle = send.new_tx_draft!({ walletId }, ctx);
+      ctx.world.send.drafts[handle].smallChangeToFee = true;
       s.drafts.set(handle, orderId);
       return handle;
     },

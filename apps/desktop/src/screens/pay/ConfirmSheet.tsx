@@ -11,7 +11,7 @@
 import { AddressLine } from "../../components/AddressLine";
 import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
+import { isPinCredential, isPinWallet, pinCredential, pinLengthOf } from "../../app/pin";
 import { device as host } from "../../app/device";
 import { elementOnScreen, padOnScreen, PinPadView, usePinEntry } from "../../components/PinPad";
 import { PinGone, useBiometricKey } from "../../components/passphrase";
@@ -180,6 +180,7 @@ export function ConfirmSheet({
   // failed prompt, or a wallet without one, takes the PIN on the pad here, and the last digit sends.
   const unlockStatus = useDeviceUnlock();
   const pinWallet = isPinWallet(unlockStatus);
+  const pinLength = pinLengthOf(unlockStatus);
   const pinBiometric = pinWallet && unlockStatus?.biometricUnlock === true && (host.info.capabilities.biometrics || unlockStatus.biometrics);
   const [padAsked, setPadAsked] = useState(false);
   /** The last attempt took the PIN: only the recovery phrase opens the wallet now. */
@@ -488,7 +489,7 @@ export function ConfirmSheet({
       form.style.removeProperty("--facts-pinned-top");
     };
   }, [padShown]);
-  const aheadEntry = usePinEntry({ disabled: true, active: false, onComplete: async () => false });
+  const aheadEntry = usePinEntry({ length: pinLength, disabled: true, active: false, onComplete: async () => false });
   const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   // The status line of a payment another balance funds says it takes longer; the buttons keep their words.
   const statusText = funded && !creatingUnsigned && !checkingContact ? t("pay.confirm.sendingFunded") : busyText;
@@ -510,6 +511,7 @@ export function ConfirmSheet({
     return () => scroller?.removeEventListener("scroll", check);
   }, [pinPad]);
   const pinEntry = usePinEntry({
+    length: pinLength,
     disabled: !pinPad || pinBlocked,
     active: pinPad,
     beforeKey: (pad) => {

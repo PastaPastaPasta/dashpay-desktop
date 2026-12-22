@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { enabledNow, fixtureUrl, fontsReady, type Theme } from "../helpers";
+import type { CoinJoinStatus } from "../../src/api/generated/types";
+import { hasMixed } from "../../src/history/activityTypes";
 
 /** Opens the fixture app in the phone layout and waits for the shell (or onboarding). */
 export async function openPhone(page: Page, scenario = "funded", theme: Theme = "light", extra = "", os: "ios" | "android" = "ios") {
@@ -31,10 +33,32 @@ export async function openActivity(page: Page) {
 
 /** Opens a More row by its test id suffix (`settings-general`, `coinJoin`, …), wherever the hub holds
  * it: on the hub, or in its Settings, Tools, Help & support or Advanced list. */
+/** Whether the shown wallet asked for CoinJoin, from its status as the fixture answers it. */
+async function askedCoinJoin(page: Page): Promise<boolean> {
+  const status = await page.evaluate(() => {
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } };
+    return w.__TAURI_INTERNALS__.invoke("coinjoin_status", { walletId: window.__dwFixture!.world.wallets[0].summary.walletId });
+  });
+  return hasMixed(status as CoinJoinStatus);
+}
+
 export async function fromMore(page: Page, row: string) {
   await tab(page, "more");
   await page.getByTestId("page-more").waitFor();
   const target = page.getByTestId(`more-${row}`);
+  // A wallet that never asked for CoinJoin finds it only under Settings ▸ Advanced (app/coinJoinAsked.ts);
+  // one that asked gets More's row once its status is read.
+  const coinJoinRow = row === "coinJoin" || row === "settings-coinjoin";
+  const asked = coinJoinRow && (await askedCoinJoin(page));
+  if (asked) await expect(page.getByTestId("more-coinJoin")).toBeVisible();
+  if (coinJoinRow && !asked) {
+    await page.getByTestId("more-search").fill("CoinJoin");
+    await page.getByTestId("more-results").getByTestId("more-find-coinjoin").tap();
+    await page.getByTestId("settings-coinjoin-open").tap();
+    if (row === "coinJoin") return;
+    await page.getByTestId("coinjoin-open-settings").tap();
+    return;
+  }
   // CoinJoin's settings open from CoinJoin's page; the hub's search finds them too.
   if (row === "settings-coinjoin") {
     await page.getByTestId("more-search").fill("CoinJoin settings");

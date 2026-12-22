@@ -37,6 +37,8 @@ export interface ShortcutContext {
   shielded: boolean;
   /** A paired Trezor account: Core payments only, no DashPay, Platform, Shielded, CoinJoin or recovery phrase. */
   trezor?: boolean;
+  /** False on a phone whose wallet never asked for CoinJoin (app/coinJoinAsked.ts) and has no CoinJoin shortcut placed. */
+  coinJoin?: boolean;
 }
 
 export interface ShortcutDef {
@@ -59,7 +61,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: "stores", shows: always },
   { id: "atms", shows: always },
   { id: "buyDash", shows: always },
-  { id: "coinJoin", shows: notTrezor },
+  { id: "coinJoin", shows: (c) => !c.trezor && c.coinJoin !== false },
   { id: "shielded", shows: (c) => c.shielded && !c.trezor },
   { id: "backup", shows: notTrezor },
   { id: "walletConnect", shows: (c) => c.walletConnect },

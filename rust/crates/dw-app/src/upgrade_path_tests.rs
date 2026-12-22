@@ -1181,9 +1181,24 @@ fn answer_diffs(cmd: &str, want: &Value, got: &Value, path: &str) -> Vec<String>
 }
 
 /// Every field of `want` is in `got` with an equal value, recursively;
-/// arrays match element by element. Differences go to `diffs`.
+/// arrays match element by element. The address list also holds the unused
+/// addresses the wider scan window derives. Differences go to `diffs`.
 fn contains(cmd: &str, want: &Value, got: &Value, path: &str, diffs: &mut Vec<String>) {
     match (want, got) {
+        (Value::Array(w), Value::Array(g)) if cmd == "addresses" => {
+            let at = |v: &Value| (v["chain"].to_string(), v["index"].to_string());
+            let mut rest: std::collections::HashMap<_, _> = g.iter().map(|v| (at(v), v)).collect();
+            for wv in w {
+                let row = format!("{path}[{} {}]", wv["chain"], wv["index"]);
+                match rest.remove(&at(wv)) {
+                    None => diffs.push(format!("{row}: missing (release: {wv})")),
+                    Some(gv) => contains(cmd, wv, gv, &row, diffs),
+                }
+            }
+            for gv in rest.values().filter(|v| v["used"] != json!(false)) {
+                diffs.push(format!("{path}: only this build lists {gv}"));
+            }
+        }
         (Value::Object(w), Value::Object(g)) => {
             for (key, wv) in w {
                 if DROPPED.iter().any(|d| d.0 == cmd && d.1 == key) {

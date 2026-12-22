@@ -12,25 +12,30 @@ import type { ReviewAtPress } from "../components/sheet";
 /** `authorizePlatformSend` only where a tool asks for a `platformSend` grant (Pay from Platform). */
 type Api = Pick<Backend, "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"> & Partial<Pick<Backend, "authorizePlatformSend" | "authorizeSet">>;
 
+/** A vault purpose. `handsOver`: a `platformOp` that gives away something the spending limit can't
+ * count (a username, tokens), so it is asked for each time, as a payment over the limit is. `pays`: the
+ * payment a move is for, approved with it under a grant of its own (`spendGrant`). */
+type VaultAsk = GrantPurposeSpec & { handsOver?: boolean; pays?: { maxDuffs: number; to: PaymentTarget } };
+
 /** What a grant is asked for: a vault purpose, or the quoted Platform send `operation`, whose
  * `platformOp` grant the engine sizes from the quote and binds to it: the only grant that send takes. */
 type IssuedGrant = AuthGrant & { spendGrant?: AuthGrant };
-/** `pays`: the payment a move is for, approved with it under a grant of its own (`spendGrant`). */
-type VaultAsk = GrantPurposeSpec & { pays?: { maxDuffs: number; to: PaymentTarget } };
 export type GrantAsk = VaultAsk | { kind: "platformSend"; operation: string; credits?: string };
 
 export function grantPurposes(ask: VaultAsk): [GrantPurposeSpec] | [GrantPurposeSpec, GrantPurposeSpec] {
-  if (ask.kind !== "platformOp" || ask.pays === undefined) return [ask];
-  const { pays, ...move } = ask;
-  return [move, { kind: "payment", ...pays }];
+  if (ask.kind !== "platformOp") return [ask];
+  const { pays, handsOver: _, ...move } = ask;
+  return pays === undefined ? [move] : [move, { kind: "payment", ...pays }];
 }
 
 /** Payments and Platform spends follow "Require authentication for every payment" (E0-13 D11);
- * an App Connect sign-in takes the passphrase every time, never the unlock in memory; the rest
+ * an App Connect sign-in and a hand-over of a username or tokens take the passphrase every time,
+ * never the unlock in memory; the rest
  * need the passphrase only while the vault is not fully unlocked. */
 export function needsPassphrase(purpose: GrantAsk, lock: LockStatus, paymentAuth: boolean): boolean {
   if (!lock.encrypted) return false;
   if (purpose.kind === "appConnect" || purpose.kind === "appDisconnect" || purpose.kind === "appSign") return true;
+  if (purpose.kind === "platformOp" && purpose.handsOver) return true;
   if (purpose.kind === "spend" || purpose.kind === "payment" || purpose.kind === "platformOp" || purpose.kind === "platformSend" || purpose.kind === "shieldPayment") return paymentAuth || lock.state !== "unlocked";
   return lock.state !== "unlocked";
 }

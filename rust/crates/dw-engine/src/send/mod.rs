@@ -51,7 +51,7 @@ use platform_wallet::PlatformWalletError;
 use platform_wallet::wallet::core::{SEND_FUNDING_SOURCES, SignedCoreTransaction};
 use platform_wallet::wallet::platform_wallet::PlatformWallet;
 
-use self::plan::{InputChoice, MAX_MONEY, Plan, PlanError, PlanOutput, dust_threshold};
+use self::plan::{ChangeRule, InputChoice, MAX_MONEY, Plan, PlanError, PlanOutput, dust_threshold};
 use crate::coins::{CoinFence, CoinSnapshot, now_secs};
 use crate::platform::lease::fence::HandOff;
 use crate::platform::lease::{
@@ -74,6 +74,9 @@ pub const MIN_FEE_PER_KB: u64 = 1_000;
 pub const MAX_FEE_PER_KB: u64 = 10_000_000;
 /// Longest confirmation target dash-qt offers (QT-057).
 pub const MAX_CONF_TARGET: u32 = 1008;
+/// The most change, in duffs, [`TxDraft::small_change_to_fee`] gives to the
+/// fee: a coin worth less than what spending it later would reveal.
+pub const SMALL_CHANGE: u64 = 10_000;
 
 /// Which coins a draft may spend.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -865,6 +868,9 @@ struct DraftState {
     /// transaction has no change output, and what the coins hold beyond the
     /// recipients is its fee.
     whole: bool,
+    /// Set by `small_change_to_fee`: automatic change of at most
+    /// [`SMALL_CHANGE`] is fee.
+    small_change_to_fee: bool,
 }
 
 static NEXT_DRAFT_ID: AtomicU64 = AtomicU64::new(1);
@@ -933,8 +939,8 @@ struct Resolved {
     /// The wallet's processed height the plan was made at (coinbase
     /// maturity in key-wallet's selector).
     height: u32,
-    /// No change output: funded by fully mixed CoinJoin coins, or chosen
-    /// coins spent whole. Signed by the engine, not key-wallet's builder,
+    /// No change output: funded by fully mixed CoinJoin coins, chosen
+    /// coins spent whole, or small change given to the fee. Signed by the engine, not key-wallet's builder,
     /// which would add change.
     no_change: bool,
     /// An ordinary payment spending a denomination of the CoinJoin account
@@ -1183,6 +1189,7 @@ impl NetworkSession {
                 instant_send: false,
                 address_book: true,
                 whole: false,
+                small_change_to_fee: false,
             }),
             exempt,
             coinjoin_exempt,
@@ -1628,6 +1635,15 @@ impl TxDraft {
         self.state().whole = true;
     }
 
+    /// Gives change of at most [`SMALL_CHANGE`] to the fee instead of making
+    /// a coin of it. For a payment whose Dash may have been moved in for it:
+    /// what the move brought beyond the payment and its fee would be a
+    /// leftover worth nothing, which a later payment links to this one.
+    /// Change to a custom address is made as ever.
+    pub fn small_change_to_fee(&self) {
+        self.state().small_change_to_fee = true;
+    }
+
     /// Adds `output`, an `OP_RETURN` script with a value, after the
     /// recipients: a governance proposal's fee (MG-06 D1). Its change can
     /// only be automatic, so every other output is P2PKH.
@@ -1753,6 +1769,15 @@ impl TxDraft {
             ));
         }
         let no_change = coinjoin || state.whole;
+        let small_change = match state.change {
+            ChangeTarget::Auto if state.small_change_to_fee => SMALL_CHANGE,
+            _ => 0,
+        };
+        let change_rule = if no_change {
+            ChangeRule::Never
+        } else {
+            ChangeRule::Above(small_change)
+        };
         let Offered {
             mut rounds,
             mut too_long,
@@ -1829,7 +1854,7 @@ impl TxDraft {
             } else {
                 InputChoice::Select(coins)
             };
-            plan::plan_with(choice, &outputs, state.fee, change_len, height, no_change)
+            plan::plan_with(choice, &outputs, state.fee, change_len, height, change_rule)
         };
         let mut coins: Vec<Utxo> = Vec::new();
         let mut planned = Err(PlanError::AmountExceedsBalance { available: 0 });
@@ -1858,6 +1883,8 @@ impl TxDraft {
             e => SendFailure::from(e),
         })?;
         let plan = finish(plan, no_change, change_len)?;
+        // key-wallet's builder would make the small change an output again.
+        let no_change = no_change || (small_change > 0 && plan.change.is_none());
         (self.session).check_mempool_chain(&self.wallet_id, &plan.inputs, plan.estimated_size)?;
         let pooled =
             !coinjoin && (plan.inputs.iter()).any(|u| coinjoin_coins.contains(&u.outpoint));

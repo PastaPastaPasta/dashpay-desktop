@@ -19,6 +19,13 @@ describe("Home's shortcuts", () => {
     expect(available(everything)).toEqual(SHORTCUTS.map((s) => s.id));
   });
 
+  it("offers CoinJoin on a phone only to a wallet that asked for it or placed it, and always in a window", () => {
+    expect(available({ ...phone, coinJoin: false })).not.toContain("coinJoin");
+    expect(available({ ...phone, coinJoin: true })).toContain("coinJoin");
+    expect(available(base)).toContain("coinJoin");
+    expect(available({ ...phone, coinJoin: true, trezor: true })).not.toContain("coinJoin");
+  });
+
   it("offers Swap on every network (off mainnet its page is a preview)", () => {
     expect(available(phone)).toContain("swap");
   });
