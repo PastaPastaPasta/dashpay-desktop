@@ -2,7 +2,8 @@
 # Sourced by android-release-build.sh (the release APK) and android-compile-check.sh (pull requests), with `gen` (the
 # Gradle project, rust/crates/dw-app/gen/android) and `root` (the checkout) set: checks the Gradle pins, writes them into
 # this checkout, points Gradle at its own home and fetches buildSrc's dependencies. It sets an EXIT trap, which also
-# removes the caller's `once_dir`, and leaves a Gradle home the caller supplied as it was.
+# removes the caller's `once_dir`, and leaves a Gradle home the caller supplied as it was (one build at a
+# time: a second in the same home would keep the first one's settings).
 wrapper_jar_sha256=497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7 # gradle-9.6.1-wrapper.jar
 dist_url='https\://services.gradle.org/distributions/gradle-9.9.2-bin.zip'
 dist_sha256=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b
@@ -34,16 +35,17 @@ fi
 # into $HOME/.gradle/gradle.properties.
 gradle_home_tmp=""
 gradle_home_was=""
+gradle_home_kept=""
 once_dir=""
 cleanup() {
   [[ -z "$once_dir" ]] || rm -rf "$once_dir"
-  if [[ -n "$gradle_home_was" ]]; then
+  if [[ -n "$gradle_home_kept" ]]; then
     local f
     for f in gradle.properties init.d/central-mirror.gradle; do
       if [[ -e "$gradle_home_was/$f" ]]; then cp "$gradle_home_was/$f" "$gradle_home/$f"; else rm -f "$gradle_home/$f"; fi
     done
-    rm -rf "$gradle_home_was"
   fi
+  [[ -z "$gradle_home_was" ]] || rm -rf "$gradle_home_was"
   if [[ -n "$gradle_home_tmp" ]]; then
     "$gen/gradlew" --stop >/dev/null 2>&1 || true
     rm -rf "$gradle_home_tmp"
@@ -63,6 +65,7 @@ if [[ -z "$gradle_home_tmp" ]]; then
   for f in gradle.properties init.d/central-mirror.gradle; do
     [[ ! -e "$gradle_home/$f" ]] || cp "$gradle_home/$f" "$gradle_home_was/$f"
   done
+  gradle_home_kept=1
 fi
 # Kotlin compiles inside the Gradle daemon, so no separate Kotlin daemon stays resident for the rest of the build.
 cat >>"$gradle_home/gradle.properties" <<'PROPS'

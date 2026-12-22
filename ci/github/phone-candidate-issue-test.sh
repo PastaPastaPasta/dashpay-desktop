@@ -15,8 +15,8 @@ if [[ $1 == api ]]; then
     */workflows/7/runs*) jq -r "$4" "$FAKE/runs.json" ;;
     */runs/*/jobs*) id=${2#*/runs/}; jq -c "$4" "$FAKE/${id%%/*}.json" ;;
     */releases/tags/*)
-      [[ ! -e "$FAKE/down" ]] || { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
-      [[ -e "$FAKE/${2##*/}.release" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+      [[ ! -e "$FAKE/down" ]] || { echo '{"message":"Server Error","status":"500"}'; echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+      [[ -e "$FAKE/${2##*/}.release" ]] || { echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
       jq -c "$4" "$FAKE/${2##*/}.release" ;;
     *) exit 9 ;;
   esac
@@ -46,10 +46,10 @@ release() {
 }
 reset() { FAKE=$work/$1; export FAKE; mkdir "$FAKE"; echo '[]' >"$FAKE/issues.json"; : >"$FAKE/calls"; }
 runs() { jq -s '{workflow_runs: .}' >"$FAKE/runs.json"; }
-# open_issue [URL]: open, and its body names that run
+# open_issue [HEADLINE]: open, and its body starts with it
 open_issue() {
   echo '[{"number": 5, "title": "Nightly failure: phone builds of a release candidate"}]' >"$FAKE/issues.json"
-  jq -n --arg u "${1:-https://x/0}" '{body: "lost: \($u)\n\nmore", comments: []}' >"$FAKE/issue.json"
+  jq -n --arg u "${1:-v1.0.0-rc.0 was published without a phone app: https://x/0}" '{body: "\($u)\n\nmore", comments: []}' >"$FAKE/issue.json"
 }
 report() { PATH=$work/bin:$PATH GH_REPO=o/r "$here/phone-candidate-issue.sh" 7 >"$FAKE/out"; }
 check() {
@@ -112,9 +112,9 @@ reset built-not-published
 { run 2 v1.0.0-rc.2 2026-12-02T00:00:00Z failure; run 1 v1.0.0-rc.1 2026-12-01T00:00:00Z; } | runs
 jobs 1 failure skipped success; release v1.0.0-rc.1 ipa
 jobs 2 success success success failure
-open_issue https://x/1
+open_issue "v1.0.0-rc.1 was published without a phone app: https://x/1"
 report
-check "both apps built but nothing published closes nothing, and says nothing twice" '[[ ! -s "$FAKE/calls" ]]'
+check "both apps built but nothing published goes on to the one before it, and says nothing twice" '[[ ! -s "$FAKE/calls" ]] && grep -q "rc.1 .* already" "$FAKE/out"'
 
 reset skipped
 { run 2 v1.0.0-rc.2 2026-12-02T00:00:00Z; run 1 v1.0.0-rc.1 2026-12-01T00:00:00Z; } | runs
@@ -129,11 +129,11 @@ jobs 1 failure skipped success; release v1.0.0-rc.1 ipa
 jobs 2 success skipped cancelled skipped
 report
 check "a newer candidate cancelled before it published does not hide the one before it" 'grep -q "^issue create" "$FAKE/calls" && grep -q "v1.0.0-rc.1 was published without" "$FAKE/calls"'
-open_issue https://x/1
+open_issue "v1.0.0-rc.1 was published without a phone app: https://x/1"
 : >"$FAKE/calls"
 report
-check "and that one is not reported twice" '[[ ! -s "$FAKE/calls" ]]'
-open_issue https://x/11
+check "and that one is not reported twice" '[[ ! -s "$FAKE/calls" ]] && grep -q "rc.1 .* already" "$FAKE/out"'
+open_issue "v1.0.0-rc.1 was published without a phone app: https://x/11"
 report
 check "another run's longer number is not taken for it" 'grep -q "^issue comment 5" "$FAKE/calls"'
 
@@ -142,6 +142,13 @@ run 1 v1.0.0-rc.1 2026-12-01T00:00:00Z cancelled | runs
 jobs 1 failure skipped success cancelled
 report
 check "a phone job that failed before its run was cancelled counts" 'grep -q "https://x/a" "$FAKE/calls"'
+
+reset rerun
+run 1 v1.0.0-rc.1 2026-12-01T00:00:00Z | runs
+jobs 1 failure skipped success; release v1.0.0-rc.1 ipa
+open_issue "v1.0.0-rc.1 lost a phone app (and published nothing): https://x/1"
+report
+check "a rerun that published after all is reported again" 'grep -q "^issue comment 5" "$FAKE/calls" && grep -q "was published without" "$FAKE/calls"'
 
 reset half
 run 1 v1.0.0-rc.1 2026-12-01T00:00:00Z | runs

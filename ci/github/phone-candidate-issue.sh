@@ -17,21 +17,24 @@ trap 'rm -f "$err"' EXIT
 
 # The names of a tag's release files, `null` when it has no release.
 files() {
-  gh api "repos/$GH_REPO/releases/tags/$1" --jq '[.assets[].name]' 2>"$err" && return
+  local names
+  # On an error gh prints GitHub's answer to stdout, --jq or not.
+  names=$(gh api "repos/$GH_REPO/releases/tags/$1" --jq '[.assets[].name]' 2>"$err") && { echo "$names"; return; }
   grep -q 'HTTP 404' "$err" || { cat "$err" >&2; return 1; }
   echo null
 }
 
-# Opens the issue or comments on it, once for a run: a later run that has no result comes back to this one.
+# Opens the issue or comments on it, unless it says HEADLINE already: a later run that has no result comes back to this
+# one, and a rerun can publish what the first attempt did not.
 report() {
-  local url=$1 number
+  local headline=$1 number
   number=$(gh issue list --state open --label nightly-failure --limit 100 --json number,title |
     jq -r --arg t "Nightly failure: $source" '[.[] | select(.title == $t) | .number][0] // empty')
   if [[ -n "$number" ]] && gh issue view "$number" --json body,comments |
-    jq -e --arg u "$url" '[.body, .comments[].body] | any(test("\\Q" + $u + "\\E(\\s|$)"))' >/dev/null; then
-    echo "phone-candidate-issue: issue $number has $url already"
+    jq -e --arg h "$headline" '[.body, .comments[].body] | any(test("\\Q" + $h + "\\E(\\s|$)"))' >/dev/null; then
+    echo "phone-candidate-issue: issue $number says \"$headline\" already"
   else
-    "$here/nightly-issue.sh" failed "$source" "$2"
+    "$here/nightly-issue.sh" failed "$source" "$headline"$'\n\n'"$2"
   fi
 }
 
@@ -64,7 +67,7 @@ while read -r run tag url ended; do
   fi
   outcome="was published without a phone app"
   [[ "$published" != null ]] || outcome="lost a phone app (and published nothing)"
-  report "$url" "$tag $outcome: $url"$'\n\n'"These jobs failed or ran out of time:"$'\n\n'"$failed"$'\n\n'"The next candidate published with both phone apps closes this issue."
+  report "$tag $outcome: $url" "These jobs failed or ran out of time:"$'\n\n'"$failed"$'\n\n'"The next candidate published with both phone apps closes this issue."
   exit 0
 done <<<"$runs"
 echo "phone-candidate-issue: no recent candidate has a result for the phone apps; nothing to report"
