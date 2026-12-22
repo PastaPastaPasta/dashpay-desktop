@@ -163,7 +163,7 @@ export const dex = {
     invalid: "Enter a valid {chain} address.",
     /** `starts` is how such addresses begin: "bc1…, 1…, 3…". */
     invalidStarts: "Enter a valid {chain} address ({starts}).",
-    sui: "Enter a valid Sui address (0x + 64 hex chars).",
+    hex: "Enter a valid {chain} address (0x + 64 hex chars).",
     near: "Enter a valid NEAR account (e.g. alice.near).",
     destination: "Enter a valid destination address.",
   },
