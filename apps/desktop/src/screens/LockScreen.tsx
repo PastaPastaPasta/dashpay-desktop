@@ -183,7 +183,8 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   }, []);
   const [passphrase, setPassphrase] = useState("");
   const [asked, setShown] = useState(false);
-  const shown = asked && !useCaptured();
+  const captured = useCaptured();
+  const shown = asked && !captured;
   const [mixingOnly, setMixingOnly] = useState(false);
   const [scan, setScan] = useState<ScanToPayState>("idle");
   const scanBefore = useRef<Route | null>(null);
