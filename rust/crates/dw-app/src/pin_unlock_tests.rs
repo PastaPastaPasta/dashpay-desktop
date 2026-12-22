@@ -4106,6 +4106,80 @@ fn a_last_wrong_pin_that_waited_keeps_the_key_of_a_wallet_added_meanwhile() {
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
 }
 
+/// The commands that give the vault a wallet's keys, beside `create_wallet`: the files are not there,
+/// so only the lock and the refusals before it are reached.
+fn other_ways_in(demo: &Demo) -> [(&'static str, Value); 5] {
+    let file = session_dir(demo).join("no-such-file");
+    let state = demo.handle().state::<AppState>();
+    state
+        .chosen_files
+        .record_chosen(file.clone(), crate::shell::files::FilePurpose::WalletFile);
+    let options = json!({ "birthHeight": 0 });
+    [
+        (
+            "import_wallet",
+            json!({ "mnemonic": TYPED, "bip39Passphrase": null, "options": options }),
+        ),
+        (
+            "restore_backup",
+            json!({ "path": file, "passphrase": "typed" }),
+        ),
+        (
+            "import_dump_wallet",
+            json!({ "path": file, "options": options }),
+        ),
+        (
+            "import_wallet_dat",
+            json!({ "path": file, "walletPassphrase": null, "options": options }),
+        ),
+        (
+            "import_key_material",
+            json!({ "material": { "kind": "hdSeed", "seedHex": "11".repeat(32) }, "options": options }),
+        ),
+    ]
+}
+
+/// While a PIN attempt has its turn, nothing that would change what the last one may do goes on:
+/// not a wallet added on any path, not a backup recorded.
+#[test]
+fn no_wallet_and_no_backup_record_changes_during_a_pin_attempt() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    let mut commands = other_ways_in(&demo).to_vec();
+    commands.extend([
+        ("create_wallet", json!({ "wordCount": 12 })),
+        (
+            "confirm_phrase_backup",
+            json!({ "ticket": "none", "words": [] }),
+        ),
+        ("adopt_phrase_backups", json!({ "later": [] })),
+    ]);
+    let state = demo.handle().state::<AppState>();
+    let turn = tauri::async_runtime::block_on(state.device.pin_turn());
+    let call = demo.caller();
+    std::thread::scope(|s| {
+        let calls: Vec<_> = commands
+            .into_iter()
+            .map(|(command, args)| (command, s.spawn(move || call(command, args))))
+            .collect();
+        std::thread::sleep(Duration::from_secs(2));
+        let went_on: Vec<_> = (calls.iter())
+            .filter(|(_, c)| c.is_finished())
+            .map(|(command, _)| *command)
+            .collect();
+        drop(turn);
+        assert_eq!(went_on, [""; 0]);
+        for (command, c) in calls {
+            let answer = c.join().unwrap();
+            assert!(
+                answer.is_ok() || code(&answer.clone().unwrap_err()) != "app.pin_destroyed",
+                "{command}: {answer:?}"
+            );
+        }
+    });
+}
+
 /// The other order: the last attempt is under way when a wallet is added. The wallet waits for it,
 /// and is refused once the PIN is gone, or it would go with the vault at the next lock.
 #[test]
@@ -4137,34 +4211,7 @@ fn a_wallet_added_during_the_last_wrong_pin_waits_for_it_and_is_refused() {
         assert_eq!(code(&e), "app.pin_destroyed", "{e}");
     });
     // Every other way in says the same, and nothing was added or recorded.
-    let file = session_dir(&demo).join("no-such-file");
-    let state = demo.handle().state::<AppState>();
-    state
-        .chosen_files
-        .record_chosen(file.clone(), crate::shell::files::FilePurpose::WalletFile);
-    let options = json!({ "birthHeight": 0 });
-    for (command, args) in [
-        (
-            "import_wallet",
-            json!({ "mnemonic": TYPED, "bip39Passphrase": null, "options": options }),
-        ),
-        (
-            "restore_backup",
-            json!({ "path": file, "passphrase": "typed" }),
-        ),
-        (
-            "import_dump_wallet",
-            json!({ "path": file, "options": options }),
-        ),
-        (
-            "import_wallet_dat",
-            json!({ "path": file, "walletPassphrase": null, "options": options }),
-        ),
-        (
-            "import_key_material",
-            json!({ "material": { "kind": "hdSeed", "seedHex": "11".repeat(32) }, "options": options }),
-        ),
-    ] {
+    for (command, args) in other_ways_in(&demo) {
         demo.err(command, args, "app.pin_destroyed");
     }
     assert_eq!(
