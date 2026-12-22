@@ -687,6 +687,18 @@ test("a CTX order paid through its payment request: the request's outputs are pa
   expect([order.status, order.txid !== null]).toEqual(["paid", true]);
 });
 
+test("a CTX payment request over the card's value warns before paying", async ({ page }) => {
+  await ctxRequestOrder(page, "acknowledged");
+  // 0.12345678 DASH for a $25 card.
+  const note = page.getByTestId("ctx-request-checkout").getByTestId("gift-market-price");
+  await pricesOn(page, "200");
+  await expect(note).toHaveText("Estimated value at the wallet’s USD rate: $24.69");
+  await expect(note).not.toHaveAttribute("role", "alert");
+  await pricesOn(page, "250");
+  await expect(note).toHaveText("About $30.86: more than 5% over the card value.");
+  await expect(note).toHaveAttribute("role", "alert");
+});
+
 test("a CTX request payment CTX never acknowledges stays sent and names what to send support", async ({ page }) => {
   await ctxRequestOrder(page, "notAcknowledged");
   await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
