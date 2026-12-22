@@ -326,6 +326,9 @@ impl Effects {
     }
 }
 
+/// See [`LeaseTable::tip_time`].
+type TipTime = Box<dyn Fn() -> Option<(u64, bool)> + Send + Sync>;
+
 pub struct LeaseTable {
     j: Mutex<Inner>,
     /// Woken when the barrier, a gate, a permit or an attempt changes.
@@ -339,9 +342,10 @@ pub struct LeaseTable {
     pub(crate) journal: super::fence::JournalSlot,
     /// Mode B's evidence source (§2a.5); the session installs it.
     pub(crate) tracked: OnceLock<Arc<dyn super::mode_b::TrackedLocks>>,
-    /// The synced chain tip's block time, which bounds a release's own time
-    /// ([`Self::release_time`]); the session installs it.
-    pub(crate) tip_time: OnceLock<Box<dyn Fn() -> Option<u64> + Send + Sync>>,
+    /// The latest block time known and whether it is the chain tip's, which
+    /// bounds a release's own time ([`Self::release_time`]); the session
+    /// installs it.
+    pub(crate) tip_time: OnceLock<TipTime>,
     /// Serializes Mode B's snapshot refreshes.
     pub(crate) refresh: tokio::sync::Mutex<()>,
     /// The refreshes and resume passes running in the background, which

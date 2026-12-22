@@ -100,6 +100,17 @@ impl At {
     fn synced(&self, step: &str, ago: u64) {
         let now = crate::events::unix_now();
         (self.s.leases).set_release_at(self.wallet, step, now - ago);
+        let (s, id) = (Arc::clone(&self.s), self.wallet);
+        (self.engine)
+            .block_on(self.s.on_runtime(async move {
+                let wallet = s.wallet(&id).await?;
+                crate::events::set_checkpoint(&mut wallet.state_mut().await.core_wallet, 1000);
+                Ok(())
+            }))
+            .unwrap();
+        (self.s.hub).update_wallet_state(self.wallet, |s| {
+            (s.synced_height, s.scan_target) = (1000, 1000);
+        });
         let mut tracker = self.s.hub.tracker();
         tracker.set_tip_height(1000);
         tracker.set_tip_time(1000, Some(now));
@@ -313,7 +324,7 @@ fn kill9_a_funding_killed_while_signing_lets_the_next_one_through() {
 
 /// Killed between the two databases: the journal names the lock and the
 /// wallet does not, so its coins are held and it is not funded again; a day
-/// of chain without it frees both, for good.
+/// of chain without it frees both, for good. A top-up stays for Repair.
 #[test]
 #[ignore = "H-03 kill -9 matrix (nightly): cargo test -p dw-engine --lib kill9 -- --ignored --skip kill9_finding"]
 fn kill9_a_funding_killed_between_the_two_databases_comes_back() {
@@ -332,6 +343,13 @@ fn kill9_a_funding_killed_between_the_two_databases_comes_back() {
         assert_eq!(at.block(&step), maybe, "{name}: not funded again");
         at.synced(&step, DAY + 600);
         at.settle();
+        if flow == Flow::TopUp {
+            assert_eq!(at.held(), coins, "{name}");
+            assert_eq!(at.block(&step), maybe, "{name}");
+            drop(at.s);
+            kill9::close(at.engine);
+            continue;
+        }
         assert!(at.held().is_empty(), "{name}");
         assert_eq!(at.block(&step), None, "{name}");
         drop(at.s);

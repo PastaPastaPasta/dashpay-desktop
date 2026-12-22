@@ -762,6 +762,7 @@ impl DashPay {
     pub async fn shield_quote(&self, amount: FundAmount) -> Result<ShieldQuote, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            session.settle_unsent_fundings(wallet).await;
             match amount {
                 FundAmount::Duffs { duffs } => pool::shield_quote(&session, &lib, duffs).await,
                 FundAmount::All | FundAmount::QuotedAll { .. } => {
@@ -787,6 +788,7 @@ impl DashPay {
     ) -> Result<ShieldQuote, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            session.settle_unsent_fundings(wallet).await;
             match coins {
                 None => pool::payment_quote(&session, &lib, &to, amount_duffs).await,
                 Some(coins) => {
@@ -864,6 +866,7 @@ impl DashPay {
     pub async fn shield_mixed_quote(&self) -> Result<MixedShieldQuote, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            session.settle_unsent_fundings(wallet).await;
             super::shield_drain::quote(&session, wallet, &lib).await
         })
         .await
