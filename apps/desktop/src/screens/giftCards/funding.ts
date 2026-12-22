@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import type { Backend } from "../../api/backend";
 import { hasCode, isAppError } from "../../api/backend";
-import type { NetworkInfo, PurchaseIntent, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
+import type { NetworkInfo, PurchaseIntent, PurchaseMove, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/queries";
 import { t } from "../../i18n";
@@ -70,7 +70,7 @@ export interface FundingPlan {
  * way to a Dash wallet that could spend `had` when they were counted. What the wallet can spend beyond
  * `had` has arrived. A payment that comes meanwhile waits for the rest instead of moving the same Dash
  * a second time. Kept in memory, for a quarter of an hour at most; the purchase a move was made for finds
- * it after that, and after a restart, by `comingFor`. */
+ * it after that, and after a restart, by `madeFor`. */
 const onTheWay = new Map<string, { duffs: number; had: bigint; until: number }>();
 
 /** What is still on its way to a Dash wallet that can spend `available` now, in duffs. */
@@ -86,12 +86,17 @@ function sent(walletId: string, duffs: number, available: bigint) {
   onTheWay.set(walletId, { duffs: arriving(walletId, available) + duffs, had: available, until: Date.now() + ON_THE_WAY_MS });
 }
 
-/** What is on its way for `purchase`, in duffs, as the engine keeps it: a move an earlier run of the app
- * made is found by its order and amount. Unread, it throws, and nothing moves. */
-async function comingFor(api: Pick<Backend, "purchaseMoves">, walletId: string, purchase: PurchaseIntent): Promise<number> {
+/** The moves made for `purchase`, as the engine keeps them: one an earlier run of the app made is found by
+ * its order and amount. Unread, it throws, and nothing moves. */
+async function madeFor(api: Pick<Backend, "purchaseMoves">, walletId: string, purchase: PurchaseIntent): Promise<PurchaseMove[]> {
   const moves = await api.purchaseMoves(walletId, purchase.provider, purchase.order);
-  return moves.filter((m) => m.arriving && m.duffs === purchase.duffs).reduce((sum, m) => sum + m.brings, 0);
+  return moves.filter((m) => m.duffs === purchase.duffs);
 }
+
+const brings = (moves: PurchaseMove[]): number => moves.reduce((sum, m) => sum + m.brings, 0);
+
+/** What of `moves` is still on its way, in duffs. */
+const coming = (moves: PurchaseMove[]): number => brings(moves.filter((m) => m.arriving));
 
 /** Tests: no move is on its way (a fresh app). */
 export function resetFunding() {
@@ -183,15 +188,15 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
   const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
   if (mixed === null) return null;
-  const own = await comingFor(api, walletId, purchase).catch(() => null);
-  if (own === null) return null;
-  const coming = Math.max(arriving(walletId, short.available), own);
-  const rest = lacks(short) - BigInt(coming);
-  if (rest <= 0n) return fundedEstimate(amount, short, null, mixed, coming);
+  const made = await madeFor(api, walletId, purchase).catch(() => null);
+  if (made === null) return null;
+  const onWay = Math.max(arriving(walletId, short.available), coming(made));
+  const rest = lacks(short) - BigInt(onWay);
+  if (rest <= 0n) return fundedEstimate(amount, short, null, mixed, onWay);
   const status = await api.shieldedStatus(walletId).catch(() => null);
   if (!spendsFrom(status) || BigInt(status.balance) < rest * CREDITS_PER_DUFF) return null;
   const move = await sizeMove(api, walletId, rest).catch(() => null);
-  return move && fundedEstimate(amount, short, move, mixed, coming);
+  return move && fundedEstimate(amount, short, move, mixed, onWay);
 }
 
 /** Runs `plan`'s move for `purchase` under `grantId`, then waits until the Dash wallet can pay `spec` (its own
@@ -224,7 +229,8 @@ export async function runFunding(
     }
   };
   // Read before the Dash wallet is: Dash that lands between the two is counted twice, never missed.
-  const own = await comingFor(api, walletId, purchase);
+  const made = await madeFor(api, walletId, purchase);
+  const own = coming(made);
   const first = await ask();
   if ("paid" in first) return { estimate: first.paid, cost: 0 };
   // The app closed on this purchase's own move: this payment goes on with it.
@@ -235,9 +241,10 @@ export async function runFunding(
   if (plan.credits !== null && grantId !== null && BigInt(arriving(walletId, first.short.available)) < lacks(first.short)) {
     const credits = plan.credits;
     // A move cut off part way is finished on its own once the app is open again: this payment moves what is
-    // left of it, so that finish is given up first. One that ran meanwhile was not in the review.
+    // left of it, so that finish is given up first. One that ran meanwhile was not in the review, whether or
+    // not the Dash of either is in by now.
     await api.stopPurchaseMoves(walletId, purchase.provider, purchase.order);
-    if ((await comingFor(api, walletId, purchase)) > own) throw new PayFundingRefused(t("pay.error.changed"));
+    if (brings(await madeFor(api, walletId, purchase)) !== brings(made)) throw new PayFundingRefused(t("pay.error.changed"));
     try {
       moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, purchase)));
     } catch (e) {

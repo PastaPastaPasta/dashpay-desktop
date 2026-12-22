@@ -417,6 +417,20 @@ describe("a payment whose app closed while its Dash moved", () => {
     expect((await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.credits).toBeNull();
   });
 
+  it.each([
+    ["its first part lands during the wait", [{ ...ORDER, brings: 9_000_000, arriving: false }]],
+    ["its first part was refused for good", []],
+  ])("asks for a new review where %s and the second was made on its own meanwhile", async (_, first) => {
+    const { a, kept } = await closedOnItsMove();
+    kept[0].brings = 9_000_000;
+    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    expect(again?.fundedBy?.credits).toBe(String((INVOICE + FEE_ROOM - 9_000_000 + 190) * 1000));
+    vi.mocked(a.stopPurchaseMoves).mockImplementationOnce(async () => (kept.splice(0, 1, ...first, { ...ORDER, brings: 3_347_678, arriving: true }), null));
+    const finished = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", Date.now() + 1_000, said, ORDER, noWait);
+    await expect(finished).rejects.toMatchObject({ text: "The payment changed. Review it again." });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+  });
+
   it("moves again once Platform refused the move for good, or its Dash was spent elsewhere", async () => {
     const refused = await closedOnItsMove();
     refused.kept.length = 0;
