@@ -275,6 +275,8 @@ class NativeScanner(
         hypot((p.topLeft.x + p.bottomRight.x) / 2.0 - middleX, (p.topLeft.y + p.bottomRight.y) / 2.0 - middleY)
       }
       for (r in ordered) {
+        // One part of a message split over several codes: a payment link would lose its end.
+        if (r.sequenceSize > 0) continue
         val text = r.text
         if (!text.isNullOrBlank()) seen.add(text)
       }

@@ -102,13 +102,14 @@ function NativeScan({ onCodes, onClose, testId, actions }: { onCodes: ScanHandle
     } catch (e) {
       why = imageError(e);
     }
-    taking.current = false;
     setBusyState(false);
-    if (!mounted.current) return;
-    if (why === null) {
+    // One taken: the camera still runs until the page has closed, and no second code may follow it.
+    if (why === null && mounted.current) {
       device.haptic("success");
       return onClose();
     }
+    taking.current = false;
+    if (!mounted.current || why === null) return;
     device.haptic("error");
     if (fromCamera) model.noteRejected(texts);
     setProblem(why);

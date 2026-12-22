@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import Tauri
 import UIKit
 import WebKit
@@ -329,6 +330,15 @@ final class NativeScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
     }
   }
 
+  /// One part of a message split over several codes (mode 0011, structured append): a payment link
+  /// would lose its end.
+  private func isPart(_ code: AVMetadataMachineReadableCodeObject) -> Bool {
+    guard let payload = (code.descriptor as? CIQRCodeDescriptor)?.errorCorrectedPayload,
+      let first = payload.first
+    else { return false }
+    return first >> 4 == 0b0011
+  }
+
   func metadataOutput(
     _ output: AVCaptureMetadataOutput,
     didOutput metadataObjects: [AVMetadataObject],
@@ -342,7 +352,8 @@ final class NativeScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
       guard let code = object as? AVMetadataMachineReadableCodeObject,
         code.type == .qr,
         let raw = code.stringValue,
-        !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        !isPart(code)
       else { continue }
       if seen.insert(raw).inserted {
         texts.append(raw)

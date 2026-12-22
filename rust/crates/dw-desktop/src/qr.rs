@@ -12,7 +12,9 @@ use image::{GrayImage, ImageFormat, ImageReader};
 use rxing::common::HybridBinarizer;
 use rxing::multi::MultipleBarcodeReader;
 use rxing::qrcode::cpp_port::QrReader;
-use rxing::{BarcodeFormat, BinaryBitmap, DecodeHints, Luma8LuminanceSource};
+use rxing::{
+    BarcodeFormat, BinaryBitmap, DecodeHints, Luma8LuminanceSource, RXingResultMetadataType,
+};
 
 use crate::DesktopError;
 
@@ -145,6 +147,13 @@ fn decode_with_rxing(luma: GrayImage) -> Vec<((i32, i32), String)> {
     };
     results
         .into_iter()
+        // One part of a message split over several codes, which rqrr refuses too: a payment link
+        // cut inside its amount would read as a smaller one.
+        .filter(|result| {
+            !result
+                .getRXingResultMetadata()
+                .contains_key(&RXingResultMetadataType::STRUCTURED_APPEND_SEQUENCE)
+        })
         .map(|result| {
             let corner = result
                 .getRXingResultPoints()
@@ -182,10 +191,11 @@ mod tests {
     }
 
     fn render_codes(texts: &[&str]) -> GrayImage {
-        let codes: Vec<QrCode> = texts
-            .iter()
-            .map(|t| QrCode::new(t.as_bytes()).unwrap())
-            .collect();
+        let codes = texts.iter().map(|t| QrCode::new(t.as_bytes()).unwrap());
+        draw_codes(&codes.collect::<Vec<_>>())
+    }
+
+    fn draw_codes(codes: &[QrCode]) -> GrayImage {
         let (scale, quiet) = (SCALE, QUIET);
         let sizes: Vec<u32> = codes.iter().map(|c| c.width() as u32).collect();
         let width: u32 = sizes.iter().map(|s| (s + 2 * quiet) * scale).sum();
@@ -391,6 +401,35 @@ mod tests {
                 "{w}x{h}"
             );
         }
+    }
+
+    /// One of two codes that share a payment link holds only its half: not a code to pay.
+    #[test]
+    fn a_part_of_a_split_code_is_not_read_as_a_whole_one() {
+        use qrcode::bits::{Bits, ExtendedMode};
+        use qrcode::types::Mode;
+        let half = b"dash:yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf?amount=1";
+        let draw = |split: bool| {
+            let mut bits = Bits::new(qrcode::Version::Normal(5));
+            if split {
+                bits.push_mode_indicator(ExtendedMode::StructuredAppend)
+                    .unwrap();
+                // Mode indicators as plain nibbles: the second of two, and a parity byte.
+                for nibble in [Mode::Numeric, Mode::Numeric, Mode::Byte, Mode::Byte] {
+                    bits.push_mode_indicator(ExtendedMode::Data(nibble))
+                        .unwrap();
+                }
+            }
+            bits.push_byte_data(half).unwrap();
+            bits.push_terminator(qrcode::EcLevel::M).unwrap();
+            let code = QrCode::with_bits(bits, qrcode::EcLevel::M).unwrap();
+            encode(&draw_codes(&[code]), ImageFormat::Png)
+        };
+        assert_eq!(
+            decode(&draw(false)).unwrap(),
+            [std::str::from_utf8(half).unwrap()]
+        );
+        assert!(matches!(decode(&draw(true)), Err(DesktopError::NoQrCode)));
     }
 
     /// A panic while the decoder reads the image's dimensions is a refusal.
