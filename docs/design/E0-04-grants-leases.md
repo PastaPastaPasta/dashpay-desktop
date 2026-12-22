@@ -2380,6 +2380,17 @@ session. The journal is closed last, after the manager's shutdown: it is per net
 one journal and opens the other. E0-05 owns the cancelation of the bring-up task. This design adds only the lease
 steps.
 
+**Quit.** The app's exit closes every session, with a limit (issue 426):
+1. every vault locks first, before anything that can wait: a lock at a quit is `lock_vault`'s gate and freeze
+   (§8.1), so a call admitted before it keeps its permit and ends in the drain;
+2. the sessions close as above. The app waits 30 s for that (`QUIT_LIMIT`), which is longer than H;
+3. five seconds later the process ends itself, should the rest of the exit be stuck.
+
+What is still running at the limit ends as a crash would end it, and that loses nothing that was signed or sent: the
+artifact, or the mark that it may have gone out, is on disk before the hand-off (I1; H-03 for a Core send; a Shielded
+spend is stored before its first broadcast), so the next start resends or settles it (§2a). The session's
+open marker stays too, so the next start runs the checks it runs after a crash.
+
 ### 8.6 Other revocations and epoch changes
 
 | Event | Leases | Drain | Background lease |

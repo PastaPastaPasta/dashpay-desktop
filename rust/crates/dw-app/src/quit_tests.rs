@@ -1,0 +1,140 @@
+//! Quitting (issue 426): the open wallet locks before anything can wait, the engine's close has a
+//! limit, and a quit cut short leaves a folder the next start opens as it was.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use tauri::Manager;
+
+use crate::ipc_tests::Demo;
+use crate::state::{AppState, QUIT_LIMIT};
+
+const LIMIT: Duration = Duration::from_millis(400);
+/// A close that never ends, as far as a test can wait.
+const HUNG: Duration = Duration::from_secs(3600);
+
+/// An open network with an unlocked wallet, whose quit has `LIMIT` and an engine that hangs for `close`.
+fn unlocked(demo: &Demo, close: Duration) {
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "unlocked");
+    let state = demo.handle().state::<AppState>();
+    *state.quit_for_test.lock().unwrap() = Some((LIMIT, close));
+}
+
+/// Quits on this thread as `RunEvent::Exit` does; how long it took.
+fn quit(demo: &Demo) -> Duration {
+    let state = demo.handle().state::<AppState>();
+    let at = Instant::now();
+    tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())).unwrap();
+    at.elapsed()
+}
+
+fn vault_state(demo: &Demo) -> dw_vault::LockState {
+    let session = demo.handle().state::<AppState>().session_for_lock();
+    session.expect("a session").vault().status().state
+}
+
+#[test]
+fn a_quit_locks_the_wallet_while_its_close_hangs_and_gives_up_at_its_limit() {
+    let demo = Demo::new();
+    unlocked(&demo, HUNG);
+    let handle = demo.handle().clone();
+    let locked = std::thread::spawn(move || {
+        let session = handle.state::<AppState>().session_for_lock().unwrap();
+        let at = Instant::now();
+        while session.vault().status().state != dw_vault::LockState::Locked {
+            assert!(at.elapsed() < Duration::from_secs(20), "never locked");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Instant::now()
+    });
+    let started = Instant::now();
+    let took = quit(&demo);
+    assert!(took >= LIMIT, "{took:?}");
+    assert!(took < Duration::from_secs(20), "{took:?}");
+    let locked = locked.join().unwrap();
+    assert!(locked < started + took, "locked only after the wait");
+}
+
+/// A command that never lets go of the session does not hold up the lock.
+#[test]
+fn a_quit_locks_the_wallet_while_a_command_holds_the_session() {
+    let demo = Demo::new();
+    unlocked(&demo, HUNG);
+    let state = demo.handle().state::<AppState>();
+    let slot = tauri::async_runtime::block_on(state.session_slot());
+    quit(&demo);
+    assert_eq!(vault_state(&demo), dw_vault::LockState::Locked);
+    drop(slot);
+}
+
+#[test]
+fn a_quit_that_can_close_waits_for_it_and_not_for_its_limit() {
+    let demo = Demo::new();
+    unlocked(&demo, Duration::ZERO);
+    *demo
+        .handle()
+        .state::<AppState>()
+        .quit_for_test
+        .lock()
+        .unwrap() = Some((HUNG, Duration::ZERO));
+    let dir = network_dir(&demo);
+    quit(&demo);
+    assert!(!dir.join(".session-open").exists(), "closed cleanly");
+}
+
+/// Longer than what a call admitted before the quit may take to end (E0-04, H = 10 s).
+#[test]
+fn the_limit_leaves_a_call_in_flight_its_time() {
+    assert!(QUIT_LIMIT > dw_engine::platform::lease::LeaseConfig::default().permit_ttl * 2);
+}
+
+fn network_dir(demo: &Demo) -> PathBuf {
+    let session = demo.handle().state::<AppState>().session_for_lock();
+    session.expect("a session").data_dir().to_owned()
+}
+
+const PROBE: &str = "DW_CUT_QUIT_PROBE";
+
+/// Run by the test below in a process of its own: a quit cut short, then the process's end.
+#[test]
+fn cut_quit_probe() {
+    let Some(root) = std::env::var_os(PROBE) else {
+        return;
+    };
+    let demo = Demo::launched(|launch, _| launch.data_dir = Some(root.into()));
+    unlocked(&demo, HUNG);
+    quit(&demo);
+    assert!(
+        network_dir(&demo).join(".session-open").exists(),
+        "not closed"
+    );
+    std::process::exit(7);
+}
+
+#[test]
+fn a_quit_cut_short_leaves_the_folder_free_and_the_wallet_as_it_was() {
+    let dir = dw_testutil::private_tempdir();
+    let root = dir.path().join("data");
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "quit_tests::cut_quit_probe", "--test-threads=1"])
+        .env(PROBE, &root)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(7));
+    let lock = crate::instance::InstanceLock::acquire(&root, Duration::ZERO);
+    drop(lock.expect("the folder is free"));
+    let demo = Demo::launched(|launch, _| launch.data_dir = Some(root));
+    demo.open();
+    assert_eq!(
+        demo.ok("list_wallets", json!({})).as_array().unwrap().len(),
+        1
+    );
+    let status = demo.ok("unlock", json!({ "passphrase": "typed" }));
+    assert_eq!(status["state"], "unlocked", "{status}");
+}

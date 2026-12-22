@@ -34,6 +34,8 @@ pub mod pin_unlock;
 mod pin_unlock_tests;
 #[cfg(target_os = "linux")]
 mod portal;
+#[cfg(test)]
+mod quit_tests;
 pub mod settings;
 pub mod shell;
 pub mod state;
@@ -561,10 +563,12 @@ fn run_desktop() {
         if let RunEvent::Exit = event
             && let Some(state) = handle.try_state::<AppState>()
         {
+            #[cfg(desktop)]
+            shell::quit::end_if_stuck();
             shell::quit::hide_for_exit(handle);
             #[cfg(desktop)]
             shell::device::clear_secret();
-            // Flush and release every wallet database before the process ends.
+            // Lock, then flush and release every wallet database before the process ends.
             // Boxed: this is the main thread (#2094).
             if let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())) {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");

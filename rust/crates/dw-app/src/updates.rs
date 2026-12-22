@@ -977,7 +977,8 @@ pub(crate) async fn download_offer(
     download.finish().map_err(rejected)
 }
 
-/// The engine shuts down before the Windows installer replaces the app.
+/// The engine shuts down before the Windows installer replaces the app. The process is not ended at a
+/// limit here (`shell::quit::end_if_stuck`): it goes on when the installer does not start.
 fn before_exit<R: Runtime>(app: AppHandle<R>) -> impl Fn() + Send + Sync + 'static {
     move || {
         if let Some(state) = app.try_state::<crate::state::AppState>() {

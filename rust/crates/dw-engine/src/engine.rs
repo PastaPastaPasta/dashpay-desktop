@@ -570,9 +570,7 @@ impl Engine {
             .spawn(async move {
                 let mut sessions = shared.sessions.lock().await;
                 let drained: Vec<_> = sessions.drain().collect();
-                for (_, session) in &drained {
-                    session.platform.hook_fence.close();
-                }
+                lock_all(&drained);
                 for (network, session) in drained {
                     if shows_prices(&network) {
                         shared.rates.priced_closed();
@@ -611,6 +609,16 @@ impl Engine {
     }
 }
 
+/// The start of every session's end: no new spend, and every vault locked before the first close, whose
+/// drains may take long or hang. As a lock at any other time: a call admitted before it ends in the
+/// close's own drain.
+fn lock_all(sessions: &[(DashNetwork, Arc<NetworkSession>)]) {
+    for (_, session) in sessions {
+        session.platform.hook_fence.close();
+        session.lock_vault_unadmitted();
+    }
+}
+
 impl Drop for Engine {
     /// Hosts should call [`Engine::shutdown`] first. Otherwise the open
     /// sessions are closed (databases flushed and released) on a background
@@ -630,9 +638,7 @@ impl Drop for Engine {
                 rt.block_on(async move {
                     let mut sessions = shared.sessions.lock().await;
                     let drained: Vec<_> = sessions.drain().collect();
-                    for (_, session) in &drained {
-                        session.platform.hook_fence.close();
-                    }
+                    lock_all(&drained);
                     for (_, session) in drained {
                         session.close().await;
                     }
