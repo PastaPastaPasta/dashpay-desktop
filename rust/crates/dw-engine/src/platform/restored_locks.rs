@@ -577,6 +577,7 @@ async fn step(session: &Arc<NetworkSession>, wallet: WalletId, lib: &PwLib) -> S
             false => Step::Done,
         };
     }
+    registration::drop_unfinishable(session, wallet, lib).await;
     let top_ups = topup::restored(session, wallet, lib).await;
     let registrations = registration::restored_free(session, wallet, lib).await;
     let waiting = found.waiting || top_ups.waiting || registrations.waiting;

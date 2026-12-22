@@ -58,7 +58,7 @@ use dpp::version::PlatformVersion;
 use drive::drive::document::cost::{
     CostAssumptions, DocumentCreateCost, FieldChoice, document_type_create_cost,
 };
-use platform_wallet::AssetLockFundingType;
+use platform_wallet::{AssetLockFundingType, TrackedAssetLock};
 
 use super::credits::{CostTable, CreditLevel};
 use super::errors::PlatformError;
@@ -199,19 +199,15 @@ pub(crate) fn registration_floor_duffs(
 /// network. `None` when it can't be told: no lock is then taken for too small.
 pub(crate) fn registration_least(session: &NetworkSession) -> Option<u64> {
     let keys = super::keys_policy::registration_specs().len();
-    let least = (session.manager().map_err(PlatformError::from))
-        .and_then(|m| registration_floor_duffs(m.sdk_arc().version(), keys));
-    least
-        .inspect_err(
-            |e| tracing::warn!(error = %e, "the least a registration lock must hold is unknown"),
-        )
-        .ok()
+    registration_floor_duffs(session.manager().ok()?.sdk_arc().version(), keys).ok()
 }
 
-/// Whether a lock of `funding` and `duffs` is a registration's that holds
-/// less than `least` ([`registration_least`]).
-pub(crate) fn pays_no_identity(funding: AssetLockFundingType, duffs: u64, least: u64) -> bool {
-    funding == AssetLockFundingType::IdentityRegistration && duffs < least
+/// Whether `lock` is a registration's this app can make no identity from: it
+/// holds less than `least` ([`registration_least`]), or its credit is not the
+/// transaction's first, the only one whose key the library signs with.
+pub(crate) fn makes_no_identity(lock: &TrackedAssetLock, least: Option<u64>) -> bool {
+    lock.funding_type == AssetLockFundingType::IdentityRegistration
+        && (lock.out_point.vout != 0 || least.is_some_and(|least| lock.amount < least))
 }
 
 /// A bound on the fee Platform meters for a withdrawal at `network`

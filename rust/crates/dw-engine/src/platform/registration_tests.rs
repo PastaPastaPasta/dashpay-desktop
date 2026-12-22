@@ -813,17 +813,14 @@ fn published(profile: &ProfileRecord) -> ProfileRecord {
 
 impl RegistrationLib for Fake {
     async fn tracked_locks(&self) -> Vec<LockInfo> {
-        // As `PwLib` reads a lock too small for an identity.
+        // As `PwLib` reads a lock no identity can be made from.
         let keys = super::keys_policy::registration_specs().len();
         let version = PlatformVersion::latest();
         let least = super::credit_costs::registration_floor_duffs(version, keys).unwrap();
         let mut locks = self.w().locks.clone();
-        for lock in locks
-            .iter_mut()
-            .filter(|l| l.registration && l.amount < least)
-        {
-            if lock.status != LockStatus::Consumed {
-                lock.status = LockStatus::TooSmall;
+        for lock in locks.iter_mut().filter(|l| l.registration) {
+            if lock.amount < least || lock.outpoint.vout != 0 {
+                lock.status = lock.status.unfit();
             }
         }
         locks
@@ -1016,9 +1013,8 @@ impl RegistrationLib for Fake {
             LockStatus::InstantSendLocked => TrackedStatus::InstantSendLocked,
             LockStatus::ChainLocked => TrackedStatus::ChainLocked,
             LockStatus::Consumed => TrackedStatus::Consumed,
-            LockStatus::RecoveredFromChain | LockStatus::TooSmall => {
-                TrackedStatus::RecoveredFromChain
-            }
+            LockStatus::RecoveredFromChain => TrackedStatus::RecoveredFromChain,
+            LockStatus::Unfit { .. } => unreachable!("read, never tracked"),
         };
         // As `fund` signs it: one input, its sighash the txid's bytes.
         Some(TrackedRow {

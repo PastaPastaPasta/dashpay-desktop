@@ -1328,6 +1328,7 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
     } else {
         None
     };
+    drop_unfinishable(session, wallet, &*lib).await;
     // Checked here so a refused start keeps its grant, and again with the
     // insert, in the one job of the wallet's actor (DEC-173).
     let (locks, identities) = (lib.tracked_locks().await, lib.identities().await?);
@@ -1529,7 +1530,7 @@ pub(crate) async fn statuses<L: RegistrationLib>(
     let mut spendable = None;
     let mut watches = None;
     let mut out = Vec::new();
-    for row in (ledger.rows().iter()).filter(|r| !ledger.unfinishable(r)) {
+    for row in ledger.rows() {
         let state = session.platform.registrations.get((wallet, row.id));
         let phase = Phase::parse(&row.phase);
         let failure = match flow::failure_of(row) {
@@ -1968,6 +1969,7 @@ async fn finish_under<L: RegistrationLib>(
     lease: &Lease,
 ) -> Result<FinishReport, RegistrationError> {
     let mut report = FinishReport::default();
+    drop_unfinishable(session, wallet, lib).await;
     let (locks, identities) = (lib.tracked_locks().await, lib.identities().await?);
     let held = lib.funding_hold().is_some();
     let now = crate::events::unix_now();
@@ -1982,7 +1984,7 @@ async fn finish_under<L: RegistrationLib>(
         flow::signal(session, wallet, draft);
     }
     let ledger = ledger(session, wallet, lib).await?;
-    for row in (ledger.rows().iter()).filter(|r| !ledger.unfinishable(r)) {
+    for row in ledger.rows() {
         // DEC-171 (4): funded by its evidence, whatever its phase says.
         let Ok((phase, funding)) = flow::interpret(row) else {
             continue;
@@ -2029,6 +2031,73 @@ async fn finish_under<L: RegistrationLib>(
     Ok(report)
 }
 
+/// Deletes the rows no run can finish ([`Ledger::unfinishable`]), which would
+/// hold up every registration. The lock stays tracked: should Platform come
+/// to ask for less, "Finish transfers" makes its row again.
+pub(super) async fn drop_unfinishable<L: RegistrationLib>(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &L,
+) {
+    let rows: Vec<i64> = match ledger(session, wallet, lib).await {
+        Ok(ledger) => (ledger.rows().iter())
+            .filter(|r| ledger.unfinishable(r))
+            .map(|r| r.id)
+            .collect(),
+        Err(e) => {
+            tracing::debug!(wallet_id = %wallet, error = %e, "the registrations could not be read");
+            return;
+        }
+    };
+    for id in rows {
+        match drop_row(session, wallet, lib, id).await {
+            Ok(false) => {}
+            Ok(true) => {
+                flow::signal(session, wallet, id);
+                tracing::info!(
+                    draft = id,
+                    "a registration no payment can finish was removed"
+                );
+            }
+            Err(e) => {
+                tracing::warn!(draft = id, error = %e, "a registration no payment can finish could not be removed");
+            }
+        }
+    }
+}
+
+/// Deletes row `id` if it is still [`Ledger::unfinishable`] and nothing runs
+/// it.
+async fn drop_row<L: RegistrationLib>(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &L,
+    id: i64,
+) -> Result<bool, PlatformError> {
+    let flows = &session.platform.registrations;
+    let Some(claim) = flows.claim(session, (wallet, id)).await? else {
+        return Ok(false);
+    };
+    let (locks, identities) = (lib.tracked_locks().await, lib.identities().await?);
+    let (w, owner) = (wallet.to_string(), claim.owner());
+    let leases = Arc::clone(&session.leases);
+    flow::ledger_op(session, wallet, move |db, flows| {
+        let ledger = Ledger::read(db, flows, &leases, wallet, locks, identities)?;
+        let Some(row) = ledger.row(id).filter(|r| ledger.unfinishable(r)) else {
+            return Ok(false);
+        };
+        let outpoint = row.asset_lock_outpoint.as_deref();
+        let deleted = db
+            .delete_registration(&w, id, owner, &row.phase, outpoint)
+            .map_err(flow::db_error)?;
+        if deleted {
+            flows.forget((wallet, id));
+        }
+        Ok(deleted)
+    })
+    .await
+}
+
 /// The registration locks a restore read back from the chain that nothing
 /// of this install claims and that can pay for an identity: those
 /// `restored_locks` asks Platform about once they have their proof. A row of
@@ -2040,11 +2109,7 @@ pub(super) async fn restored_free<L: RegistrationLib>(
 ) -> Restored {
     match ledger(session, wallet, lib).await {
         Ok(ledger) => (ledger.locks().iter())
-            .filter(|l| {
-                l.status != flow::LockStatus::Built
-                    && l.outpoint.vout == 0
-                    && ledger.owner(l) == Some(Owner::Free)
-            })
+            .filter(|l| l.status != flow::LockStatus::Built && ledger.owner(l) == Some(Owner::Free))
             .collect(),
         Err(e) => {
             tracing::warn!(wallet_id = %wallet, error = %e, "the restored registration locks could not be read");

@@ -172,10 +172,11 @@ pub(crate) enum LockStatus {
     ChainLocked,
     Consumed,
     RecoveredFromChain,
-    /// A registration lock that can pay for no identity, whatever the
-    /// library tracks it as ([`credit_costs::registration_least`]): nothing
-    /// this app does can finish it, so nothing waits for it.
-    TooSmall,
+    /// A registration lock this app can make no identity from
+    /// ([`credit_costs::makes_no_identity`]), and whether it has its proof.
+    Unfit {
+        proved: bool,
+    },
 }
 
 impl LockStatus {
@@ -184,8 +185,21 @@ impl LockStatus {
     pub(crate) fn has_proof(self) -> bool {
         matches!(
             self,
-            Self::InstantSendLocked | Self::ChainLocked | Self::RecoveredFromChain
+            Self::InstantSendLocked
+                | Self::ChainLocked
+                | Self::RecoveredFromChain
+                | Self::Unfit { proved: true }
         )
+    }
+
+    /// The status of a lock no identity can be made from; a used one's stands.
+    pub(crate) fn unfit(self) -> Self {
+        match self {
+            Self::Consumed => self,
+            _ => Self::Unfit {
+                proved: self.has_proof(),
+            },
+        }
     }
 }
 
@@ -4055,27 +4069,25 @@ impl RegistrationLib for PwLib {
             false => HashSet::new(),
         };
         (locks.into_iter())
-            .map(|l| LockInfo {
-                outpoint: l.out_point,
-                registration: l.funding_type == AssetLockFundingType::IdentityRegistration,
-                identity_index: l.identity_index,
-                account: l.account_index,
-                amount: l.amount,
-                status: match lock_status(&l.status) {
+            .map(|l| {
+                let status = match lock_status(&l.status) {
                     _ if restored(&l) && used.contains(&l.out_point) => LockStatus::Consumed,
-                    status
-                        if status != LockStatus::Consumed
-                            && least.is_some_and(|least| {
-                                credit_costs::pays_no_identity(l.funding_type, l.amount, least)
-                            }) =>
-                    {
-                        LockStatus::TooSmall
-                    }
                     LockStatus::InstantSendLocked if restored(&l) && l.proof.is_none() => {
                         LockStatus::Broadcast
                     }
                     status => status,
-                },
+                };
+                LockInfo {
+                    outpoint: l.out_point,
+                    registration: l.funding_type == AssetLockFundingType::IdentityRegistration,
+                    identity_index: l.identity_index,
+                    account: l.account_index,
+                    amount: l.amount,
+                    status: match credit_costs::makes_no_identity(&l, least) {
+                        true => status.unfit(),
+                        false => status,
+                    },
+                }
             })
             .collect()
     }

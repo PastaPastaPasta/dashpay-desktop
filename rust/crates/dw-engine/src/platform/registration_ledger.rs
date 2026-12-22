@@ -86,8 +86,8 @@ pub(crate) enum Owner {
     /// It may be the lock of an `Unknown` step (I5).
     Contested,
     /// A tombstone, or signed by a step that is no longer outstanding: it
-    /// cannot land. Or a lock nothing claims that can pay for no identity
-    /// ([`LockStatus::TooSmall`]).
+    /// cannot land. Or a lock no step signed that no identity can be made
+    /// from ([`LockStatus::Unfit`]).
     Dead,
     Free,
 }
@@ -642,14 +642,15 @@ impl Ledger {
         if let Some(s) = signers.next() {
             return Some(Owner::Step(s.view.draft));
         }
+        // Before the rows and steps it might be of: none funds with one.
+        if matches!(lock.status, LockStatus::Unfit { .. }) {
+            return Some(Owner::Dead);
+        }
         if self.may_be_unreadables(lock) {
             return Some(Owner::Parked);
         }
         if self.contested(lock) {
             return Some(Owner::Contested);
-        }
-        if lock.status == LockStatus::TooSmall {
-            return Some(Owner::Dead);
         }
         Some(Owner::Free)
     }
@@ -804,7 +805,8 @@ impl Ledger {
     // --- §5.3 -----------------------------------------------------------
 
     /// `pending` (§5.3): the outstanding steps no row holds a lock of, plus
-    /// the locks that are `Parked`, `Contested` or `Free`. An `Unknown` step
+    /// the locks that are `Parked`, `Contested` or `Free`, or that no identity
+    /// can be made from. An `Unknown` step
     /// and a `Contested` lock that may be its count as two.
     pub(crate) fn pending(&self) -> u32 {
         let steps = self
@@ -815,11 +817,10 @@ impl Ledger {
         let locks = self
             .locks
             .iter()
-            .filter(|l| {
-                matches!(
-                    self.owner(l),
-                    Some(Owner::Parked | Owner::Contested | Owner::Free)
-                )
+            .filter(|l| match self.owner(l) {
+                Some(Owner::Parked | Owner::Contested | Owner::Free) => true,
+                Some(Owner::Dead) => matches!(l.status, LockStatus::Unfit { .. }),
+                _ => false,
             })
             .count();
         u32::try_from(steps + locks).unwrap_or(u32::MAX)
@@ -957,28 +958,25 @@ impl Ledger {
 
     // --- §5.4 gates -----------------------------------------------------
 
-    /// A row an earlier version made for a lock that can pay for no identity
+    /// A row an earlier version made for a lock no identity can be made from
     /// ([`Taker::Recovery`]; none is made now): unnamed, with no step of its
-    /// own, holding that lock. It can never finish, so nothing waits for it,
-    /// runs it or shows it. It is kept, and is a registration to finish again
-    /// should Platform come to ask for less.
+    /// own, holding that lock. It can never finish, and says nothing the lock
+    /// does not.
     pub(crate) fn unfinishable(&self, row: &RegistrationRow) -> bool {
         row.label.is_empty()
             && row.identity.is_none()
+            && !is_unsupported(row)
             && self.steps_of(row.id).next().is_none()
             && self.live(row).is_some_and(|o| {
-                (self.locks.iter()).any(|l| l.outpoint == o && l.status == LockStatus::TooSmall)
+                (self.locks.iter())
+                    .any(|l| l.outpoint == o && matches!(l.status, LockStatus::Unfit { .. }))
             })
     }
 
     /// "In progress" (§5.4) for one row: (no failure and not Done), or
     /// retryable, or (committed and not Done). A `Cancelled` row never is;
-    /// an unreadable one while committed. Nor is an [`Self::unfinishable`]
-    /// one.
+    /// an unreadable one while committed.
     pub(crate) fn in_progress(&self, row: &RegistrationRow) -> bool {
-        if self.unfinishable(row) {
-            return false;
-        }
         let done = row.phase == Phase::Done.as_str();
         match self.standing(row) {
             Standing::Cancelled(_) => false,

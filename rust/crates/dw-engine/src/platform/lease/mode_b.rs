@@ -189,8 +189,7 @@ pub struct TrackedRow {
     /// The key's identity index names the identity the lock funds
     /// ([`index_trusted`], [`attributed_row`]). A row that is not is
     /// *unattributed*: it may be the lock of any step of its funding type
-    /// (the module doc's "Unattributed rows"). Also set for a registration
-    /// row that can pay for no identity: a step may fund past it.
+    /// (the module doc's "Unattributed rows").
     pub trusted: bool,
     /// A pending row's verified input sighashes ([`StoredLock`]): the
     /// resume pass sends no lock a funding call of this process signed
@@ -2242,14 +2241,13 @@ impl TrackedLocks for SessionTracked {
         let mut rows: Vec<TrackedRow> = info
             .tracked_asset_locks
             .values()
-            .map(|lock| {
-                let mut row = attributed_row(lock, &identities);
-                // Of no use to any step: none waits for it.
-                row.trusted |= least.is_some_and(|least| {
-                    credit_costs::pays_no_identity(lock.funding_type, lock.amount, least)
-                });
-                row
+            .map(|lock| (lock, attributed_row(lock, &identities)))
+            // Final, of no step's index and of no use to any: a step that lost
+            // its marker may fund past it.
+            .filter(|(lock, row)| {
+                row.trusted || !row.status.proved() || !credit_costs::makes_no_identity(lock, least)
             })
+            .map(|(_, row)| row)
             .collect();
         #[cfg(test)]
         rows.extend(

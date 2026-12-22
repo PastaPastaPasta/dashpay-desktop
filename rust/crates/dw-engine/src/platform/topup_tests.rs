@@ -662,7 +662,7 @@ fn row_of(lock: &LockInfo) -> TrackedRow {
         LockStatus::ChainLocked => TrackedStatus::ChainLocked,
         LockStatus::Consumed => TrackedStatus::Consumed,
         LockStatus::RecoveredFromChain => TrackedStatus::RecoveredFromChain,
-        LockStatus::TooSmall => unreachable!("a registration's"),
+        LockStatus::Unfit { .. } => unreachable!("a registration's"),
     };
     let txid = lock.outpoint.txid;
     TrackedRow {
@@ -683,7 +683,7 @@ fn asset_lock_status(status: LockStatus) -> AssetLockStatus {
         LockStatus::ChainLocked => AssetLockStatus::ChainLocked,
         LockStatus::Consumed => AssetLockStatus::Consumed,
         LockStatus::RecoveredFromChain => AssetLockStatus::RecoveredFromChain,
-        LockStatus::TooSmall => unreachable!("a registration's"),
+        LockStatus::Unfit { .. } => unreachable!("a registration's"),
     }
 }
 
