@@ -774,6 +774,9 @@ pub struct CheckedPassphraseChange {
     new: Zeroizing<Vec<u8>>,
     /// Slot P as checked: the vault id and its wrapped data key.
     slot: (Vec<u8>, crypto::Sealed),
+    /// Nobody can give the old passphrase any more
+    /// ([`Vault::check_lost_passphrase_change`]).
+    lost: bool,
 }
 
 impl std::fmt::Debug for CheckedPassphraseChange {
@@ -970,6 +973,31 @@ impl Vault {
         file::write(&self.shared.dir, &next)?;
         self.inner().file = Some(next);
         Ok(())
+    }
+
+    /// [`Self::persist`] of a file that must not be left between two states: a
+    /// write that failed is tried again, and then what is on disk decides. A
+    /// file that landed although its write failed counts as written: with the
+    /// one before it in memory, the next write of any kind would put that back.
+    /// An error means the file is not there, or that it can't be read.
+    fn persist_or_read_back(
+        &self,
+        writer: &WriteGuard<'_>,
+        next: VaultFile,
+    ) -> Result<(), VaultError> {
+        let mut written = Ok(());
+        for _ in 0..3 {
+            written = self.persist(writer, next.clone());
+            if written.is_ok() {
+                return written;
+            }
+        }
+        if matches!(file::read(&self.shared.dir), Ok(Some(there)) if there == next) {
+            tracing::warn!("the vault file landed, though each of its writes failed");
+            self.inner().file = Some(next);
+            return Ok(());
+        }
+        written
     }
 
     /// [`Self::persist`] of a file whose manifest is at `generation`: the
@@ -1553,7 +1581,12 @@ impl Vault {
         let writer = self.writer();
         let (dek, _) = self.check_passphrase(&writer, old)?;
         let slot = self.slot_identity(&self.inner())?;
-        Ok(CheckedPassphraseChange { dek, new, slot })
+        Ok(CheckedPassphraseChange {
+            dek,
+            new,
+            slot,
+            lost: false,
+        })
     }
 
     /// [`Self::check_passphrase_change`] for a vault whose passphrase nobody
@@ -1570,7 +1603,12 @@ impl Vault {
         let inner = self.inner();
         let slot = self.slot_identity(&inner)?;
         let dek = Self::memory_dek(&inner)?;
-        Ok(CheckedPassphraseChange { dek, new, slot })
+        Ok(CheckedPassphraseChange {
+            dek,
+            new,
+            slot,
+            lost: true,
+        })
     }
 
     /// The second half of [`Self::change_passphrase`]: re-wraps the data key
@@ -1581,7 +1619,12 @@ impl Vault {
         &self,
         change: CheckedPassphraseChange,
     ) -> Result<VaultStatus, VaultError> {
-        let CheckedPassphraseChange { dek, new, slot } = change;
+        let CheckedPassphraseChange {
+            dek,
+            new,
+            slot,
+            lost,
+        } = change;
         let writer = self.writer();
         {
             let inner = self.inner();
@@ -1609,7 +1652,11 @@ impl Vault {
         });
         let retired = device::enrollment(&next);
         next.slot_b = None;
-        self.persist(&writer, next)?;
+        if lost {
+            self.persist_or_read_back(&writer, next)?;
+        } else {
+            self.persist(&writer, next)?;
+        }
         {
             let ops = self.epoch_guard();
             let mut inner = self.inner();
@@ -4937,6 +4984,27 @@ mod tests {
         assert!(v.unlock(b"old-pw", UnlockScope::Full).is_err());
         v.unlock(b"new-pw", UnlockScope::Full).unwrap();
         assert!(v.has_wallet_secret(&w));
+
+        // Not written at all: the old passphrase stays, in memory and on disk.
+        let tmp = dir.path().join("vault").join(file::TMP_NAME);
+        std::fs::create_dir(&tmp).unwrap();
+        let changed = v.check_lost_passphrase_change(b"third-pw").unwrap();
+        assert!(v.apply_passphrase_change(changed).is_err());
+        std::fs::remove_dir(&tmp).unwrap();
+        v.lock();
+        v.unlock(b"new-pw", UnlockScope::Full).unwrap();
+        // Written, though every try says it failed: the new one is in force, and no later write (a
+        // refused passphrase is counted in the file) puts the old one back.
+        for _ in 0..3 {
+            crate::fault::arm(&dir.path().join("vault"), crate::fault::Fault::DirSync);
+        }
+        let changed = v.check_lost_passphrase_change(b"third-pw").unwrap();
+        v.apply_passphrase_change(changed).unwrap();
+        v.lock();
+        assert!(v.unlock(b"new-pw", UnlockScope::Full).is_err());
+        let there = file::read(&dir.path().join("vault")).unwrap().unwrap();
+        assert_eq!(Some(&there), v.inner().file.as_ref());
+        v.unlock(b"third-pw", UnlockScope::Full).unwrap();
 
         let dir = tempfile::tempdir().unwrap();
         let open = vault_with_wallet(dir.path(), None, 0x5a);

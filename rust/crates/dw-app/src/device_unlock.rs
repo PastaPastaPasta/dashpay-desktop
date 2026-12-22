@@ -741,8 +741,8 @@ pub struct DeviceUnlock {
     changes: tokio::sync::Mutex<()>,
     /// See [`PinLimit`].
     limit: tokio::sync::Mutex<()>,
-    /// PIN slots an open wallet alone may not replace ([`Self::takes_phrase`]).
-    phrase_only: Arc<Mutex<HashSet<String>>>,
+    /// PIN slots an attempt of this process may have destroyed ([`Self::may_be_spent`]).
+    spent: Arc<Mutex<HashSet<String>>>,
     /// PIN slots whose vault write failed: their secret may not open the vault
     /// ([`Self::is_unproven`]). With each, the slots it was to replace.
     unproven: Mutex<HashMap<String, Vec<Slot>>>,
@@ -763,7 +763,7 @@ impl Default for DeviceUnlock {
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
             limit: tokio::sync::Mutex::new(()),
-            phrase_only: Arc::default(),
+            spent: Arc::default(),
             unproven: Mutex::default(),
             unsettled: Mutex::new(Weak::new()),
             pin_probe: Arc::new(Mutex::new(ProbeCache::default())),
@@ -1019,13 +1019,13 @@ impl DeviceUnlock {
         *self.unsettled.lock().unwrap_or_else(|p| p.into_inner()) = Weak::new();
     }
 
-    pub(crate) fn settled(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
+    pub(crate) fn settled(&self, session: &NetworkSession) -> Result<(), AppError> {
         let held = self
             .unsettled
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .upgrade();
-        if held.is_some_and(|h| Arc::ptr_eq(&h, session)) {
+        if held.is_some_and(|h| std::ptr::eq(Arc::as_ptr(&h), session)) {
             return Err(AppError::app(
                 AppCode::DeviceUnlockRestart,
                 "an earlier vault write may have finished: restart the app",
@@ -2139,7 +2139,7 @@ impl DeviceUnlock {
         let clock = self.clock();
         let label = slot.label.clone();
         let dir = slot.dir.clone();
-        let phrase_only = Arc::clone(&self.phrase_only);
+        let spent = Arc::clone(&self.spent);
         let result = tauri::async_runtime::spawn_blocking(move || {
             let items = StoreItems::new(&*store, &label, &dir).map_err(PinRefusal::Store)?;
             // The attempt that may destroy the seal never runs on a slot still marked from the
@@ -2148,12 +2148,12 @@ impl DeviceUnlock {
                 let (record, _) = pin_unlock::record_now(&items, &*clock, &label, cap)?;
                 if record.failures + 1 >= pin_unlock::PIN_MAX_ATTEMPTS {
                     // Before it is tried: nothing after can miss it.
-                    (phrase_only.lock().unwrap_or_else(|p| p.into_inner())).insert(label.clone());
+                    (spent.lock().unwrap_or_else(|p| p.into_inner())).insert(label.clone());
                     unmark_pin_from_device(&dir, &label).map_err(PinRefusal::Store)?;
                 }
             }
             let secret = pin_unlock::attempt(&items, &*clock, &pin, &label, cap)?;
-            (phrase_only.lock().unwrap_or_else(|p| p.into_inner())).remove(&label);
+            (spent.lock().unwrap_or_else(|p| p.into_inner())).remove(&label);
             Ok(secret)
         })
         .await
@@ -2242,24 +2242,18 @@ impl DeviceUnlock {
         .map_err(|e| AppError::app(AppCode::DeviceUnlockFailed, format!("store task: {e}")))?
     }
 
-    /// Whether only the recovery phrase may replace `slot`'s PIN, whatever the open wallet and its
-    /// backup record say, until that PIN is given again. Kept for this process, which is enough:
-    /// a wallet that is open now was opened by it. Two things of an open app bring it about:
-    ///
-    /// - a last attempt was made on it and did not succeed: wrong PINs may have destroyed it;
-    /// - a wallet was added while every phrase was backed up ([`Self::require_phrase`]): its own
-    ///   phrase, not written down yet, says nothing of who holds the phone.
-    pub(crate) fn takes_phrase(&self, slot: &Slot) -> bool {
-        (self.phrase_only.lock().unwrap_or_else(|p| p.into_inner())).contains(&slot.label)
+    /// Whether wrong PINs may have destroyed `slot` in this process: a last attempt was made on it
+    /// and did not succeed. Certain for a vault that is open now: its PIN opened it, or its
+    /// biometric item with the PIN there, since this process started.
+    pub(crate) fn may_be_spent(&self, slot: &Slot) -> bool {
+        (self.spent.lock().unwrap_or_else(|p| p.into_inner())).contains(&slot.label)
     }
 
-    pub(crate) fn require_phrase(&self, slot: &Slot) {
-        (self.phrase_only.lock().unwrap_or_else(|p| p.into_inner())).insert(slot.label.clone());
-    }
-
-    /// `slot` was made for a vault write that failed: the vault may still take the secret before it.
-    pub(crate) fn is_unproven(&self, slot: &Slot) -> bool {
-        (self.unproven.lock().unwrap_or_else(|p| p.into_inner())).contains_key(&slot.label)
+    /// `slot` was made for a vault write of `session` that failed: the vault may still take the
+    /// secret before it. A new session reads the vault from disk, and its answer counts again.
+    pub(crate) fn is_unproven(&self, session: &NetworkSession, slot: &Slot) -> bool {
+        self.settled(session).is_err()
+            && (self.unproven.lock().unwrap_or_else(|p| p.into_inner())).contains_key(&slot.label)
     }
 
     pub(crate) fn hold_unproven(&self, label: String, replaces: Vec<Slot>) {

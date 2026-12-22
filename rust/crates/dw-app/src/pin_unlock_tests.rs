@@ -4443,46 +4443,72 @@ fn a_wallet_the_open_app_adds_makes_no_new_pin_due() {
     );
     lose_pin_key(&store);
     demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    // Nor after the next start, opened by the biometric.
+    demo.ok("close_network", json!({}));
+    demo.open();
+    demo.ok(
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+    );
     store.enroll_new_biometric();
     assert!(!new_pin_due(&demo));
     let e = replace_pin(demo.caller(), SHORT).unwrap_err();
     assert_eq!(code(&e), "app.restore_needed", "{e}");
 }
 
-/// The vault's write fails while the new PIN is set. Once or twice: it is tried again and the PIN is
-/// in force. Every time: the wallet is still open, a new PIN is still due, no wallet is added, and
-/// the next try makes it good.
+/// Every write of the vault says it failed, though each landed: the new PIN is in force at once, a
+/// wrong one counted after it changes nothing of that, and it opens the wallet from disk too.
 #[test]
-fn a_new_pin_whose_vault_write_failed_is_tried_again_while_the_wallet_is_open() {
-    for failures in [1, 3] {
-        let (store, clock) = (FakeStore::new(), FakeClock::new());
-        let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
-        let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
-        for _ in 0..failures {
-            dw_vault::fault::arm(&vault, dw_vault::fault::Fault::DirSync);
-        }
-        let set = replace_pin(demo.caller(), SHORT);
-        let pin = if failures == 1 {
-            set.unwrap();
-            SHORT
-        } else {
-            assert_eq!(code(&set.unwrap_err()), "storage");
-            assert!(new_pin_due(&demo));
-            demo.err(
-                "create_wallet",
-                json!({ "wordCount": 12 }),
-                "app.new_pin_needed",
-            );
-            replace_pin(demo.caller(), NEW_PIN).unwrap();
-            NEW_PIN
-        };
-        assert!(!new_pin_due(&demo));
-        assert_eq!(pin_entries(&store).len(), 2, "a seal and its record");
-        demo.ok("create_wallet", json!({ "wordCount": 12 }));
-        demo.ok("close_network", json!({}));
-        demo.open();
-        assert_eq!(unlock_pin(&demo, pin).unwrap()["state"], "unlocked");
+fn a_new_pin_whose_vault_write_landed_is_in_force_whatever_the_write_said() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
+    for _ in 0..3 {
+        dw_vault::fault::arm(&vault, dw_vault::fault::Fault::DirSync);
     }
+    replace_pin(demo.caller(), SHORT).unwrap();
+    assert!(!new_pin_due(&demo));
+    demo.ok("lock", json!({}));
+    assert_eq!(
+        code(&unlock_pin(&demo, SHORT_OTHER).unwrap_err()),
+        "app.pin_wrong"
+    );
+    assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
+}
+
+/// The vault can't be written at all: the wallet stays open, a new PIN stays due, no wallet is added,
+/// and the PIN that did not make it is not tried on the vault. The next try makes it good.
+#[test]
+fn a_new_pin_whose_vault_write_failed_stays_due_and_the_next_one_makes_it_good() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
+    let blocker = vault.join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "storage", "{e}");
+    std::fs::remove_dir(&blocker).unwrap();
+    assert!(new_pin_due(&demo));
+    demo.err(
+        "create_wallet",
+        json!({ "wordCount": 12 }),
+        "app.new_pin_needed",
+    );
+    let file = vault.join("vault.dwv");
+    let before = std::fs::read(&file).unwrap();
+    let e = unlock_pin(&demo, SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.device_unlock_restart", "{e}");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    replace_pin(demo.caller(), NEW_PIN).unwrap();
+    assert!(!new_pin_due(&demo));
+    assert_eq!(pin_entries(&store).len(), 2, "a seal and its record");
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
 }
 
 /// The new PIN's entry reads back wrong: the vault keeps its old secret, and the PIN stays due.

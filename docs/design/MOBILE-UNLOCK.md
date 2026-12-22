@@ -758,18 +758,20 @@ recovery phrase opens it. The status read says it without a prompt (`key_state`)
   on such a wallet a key the phone lost looks the same as a PIN whose ten tries were used up.
 
 Both are read again under the PIN limit's lock right before the new PIN is written, and held until it
-is in force. Two things of the open app itself never make a new PIN due (`takes_phrase`, kept until
-the PIN is given again; a vault that is open was opened by this process): a last attempt on the PIN,
-remembered before it is tried, so a backup record damaged since changes nothing; and a wallet added
-while every phrase was backed up, whose own unwritten phrase says nothing of the others. Whatever is
-not certain
+is in force. Two things of the open app itself never make a new PIN due. A last attempt on the PIN is
+remembered before it is tried (`may_be_spent`; a vault that is open was opened by this process), so a
+backup record damaged since changes nothing. And a wallet added while every phrase was backed up sets
+`phraseOnly` in the backup record until the PIN is given again: its own unwritten phrase says nothing
+of the others. Whatever is not certain
 takes the phrase: a record that can't be read, a phone whose lock the store can't ask (Android 10),
 an index that can't be read.
 
-The new seal is read back and opened before the vault goes by it. A vault write that fails is tried
-again at once, with the key still in memory; if it keeps failing the wallet stays open, the new PIN
-stays due and no wallet is added, and the next try makes it good. A crash between the seal and the
-vault write loses nothing that was not lost already: the old key is gone.
+The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
+it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,
+whatever its write said. If it did not land the wallet stays open, the new PIN stays due and no wallet
+is added; the next try makes it good, and until then that PIN is not tried on the vault
+(`app.device_unlock_restart`). A crash between the seal and the vault write loses nothing that was not
+lost already: the old key is gone.
 
 Accepted: on a phone that has no lock left to ask, the open wallet is the only proof of who sets the new
 PIN. Only a wallet that would otherwise be lost for certain takes it.
