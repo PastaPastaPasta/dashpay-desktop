@@ -88,6 +88,17 @@ describe("Pay ▸ Scan with Camera", () => {
     expect(onScanned).toHaveBeenCalledWith(expect.objectContaining({ address: link }));
   });
 
+  it("takes a code for another address beside a refused one, whichever was read first", async () => {
+    const { model, onScanned } = setup();
+    const address = "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH";
+    const refused = "ripple:r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59?dt=1";
+    for (const texts of [[address, refused], [refused, address]]) {
+      onScanned.mockClear();
+      await model.codes(texts);
+      expect(onScanned).toHaveBeenCalledWith(expect.objectContaining({ address }));
+    }
+  });
+
   it("fills a Shielded address, bare or as a link with its amount and memo", async () => {
     const { model, onScanned } = setup();
     await model.codes([SHIELDED]);
