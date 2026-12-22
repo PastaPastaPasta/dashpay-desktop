@@ -464,8 +464,8 @@ export function Pay({
     : userAddress ?? entry.address;
   const addressNow = useRef(address);
   addressNow.current = address;
-  // Picking a balance can end the card sooner (a balance that pays through another has no amount
-  // and no Review). The room the card took stays until the recipient changes, so a page scrolled
+  // Picking a balance can end the card sooner (a balance that pays through another has no
+  // Review). The room the card took stays until the recipient changes, so a page scrolled
   // to its end does not scroll back and move the balances under the pointer.
   const pageKeep = useRef<HTMLDivElement>(null);
   const keepHeight = () => {
@@ -689,6 +689,22 @@ export function Pay({
     else transferFor(b, walletId).start(move);
   };
   const coreForm = !platform && !external && !shieldedActive && !moveFirst && !routed;
+  // The line under the amount can take two rows in a narrow window, and which it takes changes with the recipient and
+  // the balance: the amount keeps the most room it had, so From stays where it is, until the window is resized.
+  const amountRoom = useRef(0);
+  useLayoutEffect(() => {
+    if (!amountSlot) return;
+    amountRoom.current = Math.max(amountRoom.current, amountSlot.getBoundingClientRect().height);
+    amountSlot.style.minHeight = `${amountRoom.current}px`;
+  });
+  useEffect(() => {
+    const resized = () => {
+      amountRoom.current = 0;
+      if (amountSlot) amountSlot.style.minHeight = "";
+    };
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, [amountSlot]);
   // A send that went out, or may have (a pending result is toasted and dropped at once), clears the form
   // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
   const shieldedSentTo = useRef<string | null>(null);

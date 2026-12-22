@@ -428,9 +428,9 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
     <>
       {notKept}
       {amountField}
-      {!tip && (
+      {(!tip || (max && shown.phone)) && (
         <p className="placeholder-note" data-testid="platform-send-intro">
-          {C.intro}
+          {max && shown.phone ? C.max : C.intro}
         </p>
       )}
       {earlier}

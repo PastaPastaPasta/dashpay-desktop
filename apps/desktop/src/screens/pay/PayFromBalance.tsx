@@ -181,7 +181,7 @@ function FromValue({ row, id }: { row: FromRow; id: string }) {
 
 /** The amount from a balance: what leaves it (P13), with no "subtract fee". A contact's payment has
  * no Max; a send from Shielded passes its `max` (PayFromShielded.tsx) and its refusal as `error`. */
-export function BalanceAmount({ shown, amount, inputRef, max, error = null, hint, line = null, noticeId, disabled }: {
+export function BalanceAmount({ shown, amount: typed, inputRef, max, error = null, hint, line: typedLine = null, noticeId, disabled }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
   inputRef?: Ref<HTMLInputElement>;
@@ -197,9 +197,12 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null, hint
   disabled?: boolean;
 }) {
   const t = useT();
-  const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
+  // Max on: what was typed waits unseen, its value, its refusal and the other currency's switch with it.
+  const amount = max?.on ? { ...typed, duffs: null, error: null, fiat: { ...typed.fiat, active: false, unitName: shown.name, fiat: { ...typed.fiat.fiat, shown: false }, error: null, note: null, toggle: { ...typed.fiat.toggle, shown: false } } } : typed;
+  const line = max?.on ? null : typedLine;
   const all = max?.on ? { value: "", placeholder: t("pay.form.max") } : {};
+  const { fiat } = amount;
   // A phone: Send's one amount row, whatever the source, so changing it moves nothing.
   if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={line?.line ?? fiat.error ?? amount.error ?? error} describedBy={line?.hint ? noticeId : undefined} max={max} field={{ ...all, disabled }} />;
   return (
