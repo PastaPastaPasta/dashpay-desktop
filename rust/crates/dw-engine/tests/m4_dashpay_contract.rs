@@ -150,6 +150,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.platform_addresses",
     "DashPay.platform_activity",
     "DashPay.incoming_transfers",
+    "DashPay.purchase_moves",
     "DashPay.sync_platform_addresses",
     "DashPay.move_to_core_quote",
     "DashPay.move_to_core",
@@ -1872,6 +1873,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.platform_addresses().await.map(drop),
             dp.platform_activity().await.map(drop),
             dp.incoming_transfers().await.map(drop),
+            dp.purchase_moves(s(), s()).await.map(drop),
             dp.sync_platform_addresses().await.map(drop),
             dp.move_to_core_quote(WithdrawAmount::All).await.map(drop),
             dp.move_to_core(WithdrawAmount::All, s(), None, s(), None)
@@ -1920,7 +1922,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .await
                 .map(drop),
             dp.shielded_most(ShieldedSpendKind::Core).await.map(drop),
-            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None)
+            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None, None)
                 .await
                 .map(drop),
             dp.shielded_move_finish(s(), s(), None).await.map(drop),

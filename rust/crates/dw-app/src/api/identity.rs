@@ -37,7 +37,8 @@ use self::platform_addresses::{
     IncomingTransfer, MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
     PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PlatformFundOutcome,
     PlatformFundQuote, PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote,
-    PlatformShieldOutcome, PlatformShieldQuote, TipBinding, TopUpIntent,
+    PlatformShieldOutcome, PlatformShieldQuote, PurchaseIntent, PurchaseMove, TipBinding,
+    TopUpIntent,
 };
 use self::registration::{
     FaucetLockKey, FinishReport, RegistrationQuote, RegistrationRequest, RegistrationStatus,
@@ -764,6 +765,21 @@ commands! {
         Ok(list.into_iter().map(Into::into).collect())
     }
 
+    /// The moves from Shielded made for the gift card order `order` of
+    /// `provider`, the oldest first: a restart in the middle of one goes on
+    /// with it.
+    #[facade("DashPay::purchase_moves")]
+    fn purchase_moves(
+        state,
+        wallet_id: String,
+        provider: String,
+        order: String,
+    ) -> Vec<PurchaseMove> {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let moves = dashpay.purchase_moves(provider, order).await?;
+        Ok(moves.into_iter().map(Into::into).collect())
+    }
+
     /// Runs a Platform-address sync pass now and returns the balance after.
     #[facade("DashPay::sync_platform_addresses")]
     fn platform_addresses_sync(state, wallet_id: String) -> PlatformAddressBalance {
@@ -1433,6 +1449,7 @@ commands! {
 
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` as quoted, in one or more transitions, under `grant`.
+    /// `purchase`: the gift card payment a move to the Dash wallet is for.
     #[facade("DashPay::shielded_move")]
     fn shielded_move(
         state,
@@ -1442,11 +1459,19 @@ commands! {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        purchase: Option<PurchaseIntent>,
     ) -> ShieldedMoveOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_move(to.into(), credits, grant, confirm_unrecorded, progress_id)
+            .shielded_move(
+                to.into(),
+                credits,
+                grant,
+                confirm_unrecorded,
+                progress_id,
+                purchase.map(Into::into),
+            )
             .await?
             .into())
     }

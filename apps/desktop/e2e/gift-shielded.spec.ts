@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
+import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 
 // A gift card bought by a wallet whose Dash wallet can't pay for it and whose Shielded balance can.
@@ -46,6 +48,7 @@ async function reaches(page: Page, duffs: number) {
       { ...w.coins[0], outpoint: { txid, vout: 0 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, isChange: false, spendable: false, reserved: false, userLocked: false },
     ];
     w.rows.unshift({ ...unconfirmed, txid, txType: "platformTransfer", category: "platform", amount: duffs, label: null });
+    for (const p of f.world.pending.shielded!.purchases ?? []) p.arrived = true;
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
   }, duffs);
 }
@@ -303,4 +306,84 @@ test("a card neither balance can pay says what the Dash wallet lacks, as before"
   await page.getByTestId("gift-amount-10000").click();
   await expect(page.getByTestId("gift-insufficient")).toContainText("Add about 3.16666667 DASH");
   await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
+});
+
+/** The app quits and opens again, and the CardsRelay order is opened from My gift cards. */
+async function reopenOrder(page: Page) {
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await toStores(page);
+  await page.getByTestId("explore-my-cards").click();
+  await page.getByTestId("gift-order-cr-order-1").click();
+  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
+}
+
+/** How many moves left Shielded for the Dash wallet, by the engine's record of them. */
+const movesMade = (page: Page) => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity.filter((a) => a.kind === "withdrawal").length);
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`the app closed while the Dash moved: the order goes on with that move, and nothing leaves Shielded twice (${theme})`, async ({ page }) => {
+    await cardsrelayOrder(page, theme, 0);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect.poll(() => movesMade(page)).toBe(1);
+
+    await reopenOrder(page);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    // The payment's own fee alone: the move is made and paid for.
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002000");
+    await confirm(page);
+    await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
+    await reaches(page, 12_347_678);
+    await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+    expect(await movesMade(page)).toBe(1);
+    expect(await made(page, [...AUTH, "shielded_move", "cardsrelay_gift_card_broadcast"])).toEqual(["authorize", "cardsrelay_gift_card_broadcast"]);
+    await noMoveSheet(page);
+  });
+
+  test(`an order that expired after its Dash moved is not payable, and says where the Dash is (${theme})`, async ({ page }) => {
+    await page.clock.install();
+    await cardsrelayOrder(page, theme, 0);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect.poll(() => movesMade(page)).toBe(1);
+    await reopenOrder(page);
+    await expect(page.getByTestId("gift-moved-note")).toHaveCount(0);
+
+    await page.clock.fastForward(16 * 60_000);
+    await expect(page.getByText("This price expired.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+    const note = page.getByTestId("gift-moved-note");
+    await expect(note).toHaveText("The DASH moved for this card is on its way to your Dash wallet.");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await reaches(page, 12_347_678);
+    await expect(note).toHaveText("The DASH moved for this card went to your Dash wallet.");
+    expect(await calls(page)).not.toContain("cardsrelay_gift_card_broadcast");
+    expect(await movesMade(page)).toBe(1);
+  });
+}
+
+test("the app closed after the Dash arrived: the order is paid from the Dash wallet alone", async ({ page }) => {
+  await page.clock.install();
+  await cardsrelayOrder(page, "light", 0);
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reaches(page, 12_347_678);
+  await reopenOrder(page);
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+  expect(await movesMade(page)).toBe(1);
+  expect(await made(page, [...AUTH, "cardsrelay_gift_card_broadcast"])).toEqual(["authorize", "cardsrelay_gift_card_broadcast"]);
+});
+
+test("an order never moved for says nothing of a move once it expired", async ({ page }) => {
+  await page.clock.install();
+  await cardsrelayOrder(page, "light", 50_000_000);
+  await page.clock.fastForward(16 * 60_000);
+  await expect(page.getByText("This price expired.")).toBeVisible();
+  await expect(page.getByTestId("gift-moved-note")).toHaveCount(0);
 });

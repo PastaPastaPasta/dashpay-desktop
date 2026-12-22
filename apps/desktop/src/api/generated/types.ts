@@ -4192,6 +4192,30 @@ export type PsbtStatus = "missingInputInfo" | "needsSignatures" | "complete";
 export type PublishStateName = "local" | "published" | "deferredUntilTwoContacts";
 
 /**
+ * The gift card payment a move from Shielded to the Dash wallet is made
+ * for: the order `order` of the seller `provider`, and what its invoice
+ * asks for.
+ */
+export type PurchaseIntent = { provider: string, order: string, duffs: number, };
+
+/**
+ * A move made for a gift card order that went, or still may.
+ */
+export type PurchaseMove = {
+/**
+ * The payment it was made for (`PurchaseIntent.duffs`).
+ */
+duffs: number,
+/**
+ * What it brings to the Dash wallet at least, in duffs.
+ */
+brings: number,
+/**
+ * The Dash wallet can't spend it yet.
+ */
+arriving: boolean, };
+
+/**
  * QR code modules, row-major: `modules[y * size + x]`, `true` = dark.
  * Error correction level L; no quiet zone.
  */

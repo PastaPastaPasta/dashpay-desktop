@@ -101,6 +101,7 @@ use serde::{Deserialize, Serialize};
 
 use super::errors::{PlatformError, ShieldedError};
 use super::flows::{BudgetPurpose, FlowKind};
+use super::incoming::MovePurchase;
 use super::lease::{Lease, LeaseError};
 use super::registration::grant_cap;
 use super::registration_flow::CREDITS_PER_DUFF;
@@ -281,6 +282,11 @@ pub struct MoveRecord {
     /// without one reads unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// The gift card payment a move to Core is made for (#2688), which each
+    /// of its transitions is linked to. Not covered by the tag: it moves
+    /// nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchase: Option<MovePurchase>,
 }
 
 impl MoveRecord {
@@ -1430,7 +1436,9 @@ async fn destination(
     Ok(match record.to {
         ShieldedMoveTo::Core => match pool::core_address(lib.network(), &record.address) {
             Err(_) => Err(NotOwn::Never),
-            Ok(address) if lib.owns_core_address(&address).await? => Ok(To::Core(address)),
+            Ok(address) if lib.owns_core_address(&address).await? => {
+                Ok(To::Core(address, record.purchase.clone()))
+            }
             Ok(_) => Err(NotOwn::Unresolved),
         },
         ShieldedMoveTo::Platform => match pool::platform_address(lib.network(), &record.address) {
@@ -2057,12 +2065,13 @@ fn from_unshield(
 /// before anything is reserved or signed when the grant does not cover its
 /// total (`platform.grant_exceeded`, the grant kept); its first transition's
 /// refusal is the call's error, and its record, written before the
-/// hand-off, is kept dismissed until pruned.
+/// hand-off, is kept dismissed until pruned. `purchase`: the gift card
+/// payment a move to Core is made for.
 pub(crate) async fn start(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    to: ShieldedMoveTo,
+    (to, purchase): (ShieldedMoveTo, Option<MovePurchase>),
     credits: u64,
     grant: &str,
     confirmed: bool,
@@ -2073,8 +2082,9 @@ pub(crate) async fn start(
     if steps.len() <= 1 {
         return match to {
             ShieldedMoveTo::Core => {
+                let own = (None, purchase);
                 let (o, fee) =
-                    pool::unshield_fee(session, wallet, lib, credits, None, grant, confirmed)
+                    pool::unshield_fee(session, wallet, lib, credits, own, grant, confirmed)
                         .await?;
                 Ok(from_spend(to, &quote, fee, o))
             }
@@ -2122,6 +2132,7 @@ pub(crate) async fn start(
         dismissed: false,
         opening: false,
         tag: None,
+        purchase,
     };
     prune(session, wallet, lib).await;
     let ran = run(

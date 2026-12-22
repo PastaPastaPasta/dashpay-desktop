@@ -4418,3 +4418,113 @@ fn a_tip_accounts_hold_and_rows_read_as_account_0s() {
     });
     assert_eq!(read(), (false, true, false, false), "released");
 }
+
+/// #2688: a move to the Dash wallet made for a gift card payment.
+mod purchase_links {
+    use super::super::super::incoming::{
+        PurchaseIntent, PurchaseMove, PurchaseSlot, note_purchase,
+    };
+    use super::*;
+
+    const PAYMENT: u64 = 12_345_678;
+
+    fn purchase(provider: &str, order: &str) -> PurchaseIntent {
+        PurchaseIntent {
+            provider: provider.into(),
+            order: order.into(),
+            duffs: PAYMENT,
+        }
+    }
+
+    impl Hooked {
+        /// The library hands the hook withdrawal `n`, made for `purchase`.
+        fn withdraw_for(&self, n: u8, purchase: Option<PurchaseIntent>) -> Result<(), String> {
+            let position = u64::from(n);
+            let payload = self.staged_as(n, &[position], ShieldedDispatchKind::Withdraw);
+            let _slot = purchase.map(|p| {
+                let pays = (&core_address(n), NOTE);
+                PurchaseSlot::set(&self.f.session, self.f.wallet, &p.into(), pays)
+            });
+            self.dispatch(payload)
+        }
+    }
+
+    fn moves(f: &topup_tests::Fixture, provider: &str, order: &str) -> Vec<PurchaseMove> {
+        let dashpay = f.session.dashpay(f.wallet);
+        (f.engine)
+            .block_on(dashpay.purchase_moves(provider.into(), order.into()))
+            .unwrap()
+    }
+
+    /// The move is found by its order alone, before and after a restart that
+    /// cut it off once it may have been sent. The library's row was never
+    /// kept here, as for a tip account's withdrawal: the link is enough.
+    #[test]
+    fn a_restart_finds_the_move_of_an_order_and_of_no_other() {
+        let h = Hooked::new();
+        assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
+        assert_eq!(h.withdraw_for(2, None), Ok(()));
+        let made = PurchaseMove {
+            duffs: PAYMENT,
+            brings: NOTE / 1000 - 190,
+            arriving: true,
+        };
+        let Hooked { mut f, .. } = h;
+        for restarted in [false, true] {
+            if restarted {
+                f.reopen(None);
+            }
+            assert_eq!(moves(&f, "piggy", "7"), std::slice::from_ref(&made));
+            assert!(moves(&f, "ctx", "7").is_empty(), "another seller's");
+            assert!(moves(&f, "piggy", "8").is_empty(), "of the same amount");
+        }
+        let scope = dw_appdb::local_scope(&f.wallet.to_string());
+        let links = (f.engine)
+            .block_on(
+                (f.session)
+                    .appdb_op(move |db| db.settings_with_prefix(&scope, "shielded-purchase:")),
+            )
+            .unwrap();
+        assert_eq!(links.len(), 1, "a plain withdrawal has no link");
+        assert!(!links[0].1.contains("piggy"), "{}", links[0].1);
+    }
+
+    /// A move that never went leaves nothing to go on with: settled not
+    /// executed, or killed between its link and its artifact.
+    #[test]
+    fn a_move_that_never_went_is_not_found() {
+        let h = Hooked::new();
+        assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
+        h.rewrite(1, "status = 'not_executed'");
+        assert!(moves(&h.f, "piggy", "7").is_empty());
+
+        let (s, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
+        h.f.engine
+            .block_on(async move {
+                let pays = (&core_address(2), NOTE);
+                let _slot = PurchaseSlot::set(&s, wallet, &purchase("piggy", "8").into(), pays);
+                note_purchase(&s, wallet, [2; 32]).await
+            })
+            .unwrap();
+        assert!(moves(&h.f, "piggy", "8").is_empty());
+    }
+
+    /// A link that cannot be written refuses the send before its artifact.
+    #[test]
+    fn a_move_whose_link_is_not_written_is_not_sent() {
+        let h = Hooked::new();
+        let path = h.f.session.data_dir().join(dw_appdb::APP_DB_FILE);
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER no_links BEFORE INSERT ON settings_kv
+                 WHEN NEW.key LIKE 'shielded-purchase:%'
+                 BEGIN SELECT RAISE(ABORT, 'injected'); END",
+            )
+            .unwrap();
+        let refused = h.withdraw_for(1, Some(purchase("piggy", "7"))).unwrap_err();
+        assert!(refused.contains("purchase"), "{refused}");
+        assert_eq!(h.artifact(1), None);
+        assert_eq!(h.withdraw_for(2, None), Ok(()), "another withdrawal goes");
+    }
+}

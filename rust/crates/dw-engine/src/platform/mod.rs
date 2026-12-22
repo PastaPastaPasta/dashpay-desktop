@@ -204,7 +204,7 @@ pub use identity::{
     FoundBy, FoundIdentity, IdentityDetail, IdentityKeyInfo, IdentityRefresh, IdentitySummary,
     KeyPurpose, KeyType, NamesCheck, SecurityLevel,
 };
-pub use incoming::{IncomingTransfer, Pool};
+pub use incoming::{IncomingTransfer, Pool, PurchaseIntent, PurchaseMove};
 pub use invitations::{
     InvitationInvalidReason, InvitationStatus, StashedLink, StashedLinkKind, TakenLink,
 };

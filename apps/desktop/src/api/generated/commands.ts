@@ -244,6 +244,8 @@ import type {
   ProtocolCompatibility,
   PsbtAnalysis,
   PublishStateName,
+  PurchaseIntent,
+  PurchaseMove,
   QrMatrix,
   QuickUnlockPolicy,
   QuorumSource,
@@ -2726,6 +2728,15 @@ export function incomingTransfers(walletId: string): Promise<Array<IncomingTrans
 }
 
 /**
+ * The moves from Shielded made for the gift card order `order` of
+ * `provider`, the oldest first: a restart in the middle of one goes on
+ * with it.
+ */
+export function purchaseMoves(walletId: string, provider: string, order: string): Promise<Array<PurchaseMove>> {
+  return invoke<Array<PurchaseMove>>("purchase_moves", { walletId, provider, order });
+}
+
+/**
  * Runs a Platform-address sync pass now and returns the balance after.
  */
 export function platformAddressesSync(walletId: string): Promise<PlatformAddressBalance> {
@@ -3184,9 +3195,10 @@ export function shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise
 /**
  * Shielded → the wallet's own Dash wallet or Platform address: moves
  * `credits` as quoted, in one or more transitions, under `grant`.
+ * `purchase`: the gift card payment a move to the Dash wallet is for.
  */
-export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedMoveOutcome> {
-  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId });
+export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null, purchase: PurchaseIntent | null): Promise<ShieldedMoveOutcome> {
+  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId, purchase });
 }
 
 /**
@@ -5875,6 +5887,7 @@ export type CommandArgs = {
   platform_addresses: { walletId: string };
   platform_activity: { walletId: string };
   incoming_transfers: { walletId: string };
+  purchase_moves: { walletId: string; provider: string; order: string };
   platform_addresses_sync: { walletId: string };
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
@@ -5932,7 +5945,7 @@ export type CommandArgs = {
   unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; topUp: TopUpIntent | null };
   shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
   shielded_most: { walletId: string; kind: ShieldedSpendKind };
-  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purchase: PurchaseIntent | null };
   shielded_move_finish: { walletId: string; id: string; grant: string; progressId: number | null };
   shielded_move_dismiss: { walletId: string; id: string };
   shielded_moves: { walletId: string };
@@ -6510,6 +6523,7 @@ export type CommandResults = {
   platform_addresses: PlatformAddressBalance;
   platform_activity: Array<PlatformActivity>;
   incoming_transfers: Array<IncomingTransfer>;
+  purchase_moves: Array<PurchaseMove>;
   platform_addresses_sync: PlatformAddressBalance;
   platform_move_to_core_quote: MoveToCoreQuote;
   platform_shield_quote: PlatformShieldQuote;
@@ -7147,6 +7161,7 @@ export const COMMANDS: Record<CommandName, string> = {
   platform_addresses: "identity",
   platform_activity: "identity",
   incoming_transfers: "identity",
+  purchase_moves: "identity",
   platform_addresses_sync: "identity",
   platform_move_to_core_quote: "identity",
   platform_shield_quote: "identity",

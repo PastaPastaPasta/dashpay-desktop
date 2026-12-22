@@ -67,6 +67,7 @@
     "allow-platform-addresses",
     "allow-platform-activity",
     "allow-incoming-transfers",
+    "allow-purchase-moves",
     "allow-platform-addresses-sync",
     "allow-platform-move-to-core-quote",
     "allow-platform-move-to-core",

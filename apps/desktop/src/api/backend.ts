@@ -7,7 +7,7 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
-import type { TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
+import type { PurchaseIntent, PurchaseMove, TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
@@ -117,7 +117,8 @@ export interface Backend {
   shieldedMoveQuote(walletId: string, to: ShieldedMoveTo, credits: string): Promise<ShieldedSpendQuote>;
   /** The most a spend of `kind` moves out of Shielded now: in one transition, and in a move of several. */
   shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise<ShieldedMost>;
-  shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedMoveOutcome>;
+  /** `purchase`: the gift card payment a move to the Dash wallet is made for (`purchaseMoves`). */
+  shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number, purchase?: PurchaseIntent): Promise<ShieldedMoveOutcome>;
   /** Runs the rest of an unfinished move under a grant of at least what is left of its reviewed total. */
   shieldedMoveFinish(walletId: string, id: string, grant: string, progressId?: number): Promise<ShieldedMoveOutcome>;
   shieldedMoveDismiss(walletId: string, id: string): Promise<ShieldedMoveView>;
@@ -176,6 +177,8 @@ export interface Backend {
   /** Money on its way between the wallet's own balances the screens can't see elsewhere (`incoming_transfers`):
    * Platform → Dash, Platform → Shielded, Shielded → Platform, Shielded → Dash. */
   incomingTransfers(walletId: string): Promise<IncomingTransfer[]>;
+  /** The moves from Shielded made for a gift card order, a run of the app before this one's included. */
+  purchaseMoves(walletId: string, provider: string, order: string): Promise<PurchaseMove[]>;
   /** Applies a pending lock (`resume_platform_fund`). */
   resumePlatformFund(walletId: string, txid: string, grant: string, progressId?: number): Promise<PlatformFundOutcome>;
   syncStatus(): Promise<SyncStatus>;

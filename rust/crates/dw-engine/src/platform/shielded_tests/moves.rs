@@ -55,7 +55,7 @@ fn start(
 ) -> Result<moves::ShieldedMoveOutcome, ShieldedError> {
     let (wallet, grant) = (fx.wallet, grant.to_owned());
     run(fx, lib, move |s, lib| async move {
-        moves::start(&s, wallet, &*lib, to, credits, &grant, false).await
+        moves::start(&s, wallet, &*lib, (to, None), credits, &grant, false).await
     })
 }
 
@@ -130,6 +130,7 @@ fn record_of(notes: &[ShieldedNote], credits: u64, noted: &[StepNote]) -> MoveRe
         dismissed: false,
         opening: false,
         tag: None,
+        purchase: None,
     }
 }
 
@@ -1311,6 +1312,7 @@ fn a_platform_address_not_in_the_account_yet_waits_and_finishes_once_it_is() {
         dismissed: false,
         opening: false,
         tag: None,
+        purchase: None,
     };
     let lib = wallet_of(notes);
     spend_notes(&lib, &record.steps[0]);
@@ -3894,4 +3896,71 @@ fn a_move_tagged_under_a_leases_own_key_finishes_under_the_vaults() {
     let done = finish(&fx, &lib, &id, &vaults).unwrap();
     assert_eq!(done.view.state, State::Done);
     assert_eq!(done.view.moved_credits, all);
+}
+
+/// #2688: every transition of a move made for a gift card payment names the
+/// payment to the hook, of one transition or several, and of a move a
+/// restart cut off once it is finished.
+#[test]
+fn every_transition_of_a_move_for_a_purchase_names_it() {
+    use super::super::incoming::{MovePurchase, PurchaseIntent};
+    let purchase = MovePurchase::from(PurchaseIntent {
+        provider: "piggy".into(),
+        order: "7".into(),
+        duffs: 12_345_678,
+    });
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let probed = |fx: &Fixture, lib: &Arc<FakeShielded>| {
+        let (s, wallet, want) = (Arc::clone(&fx.s), fx.wallet, purchase.clone());
+        *lib.probe.lock().unwrap() = Some(Box::new(move || {
+            let links = s.platform.purchase_intents.lock().unwrap();
+            links.get(&wallet).is_some_and(|l| l.purchase == want)
+        }));
+    };
+    for (credits, transitions) in [(DASH, 1), (all, 2)] {
+        for named in [true, false] {
+            let fx = Fixture::new(0);
+            let lib = wallet_of(nine());
+            probed(&fx, &lib);
+            let (wallet, grant) = (fx.wallet, fx.grant(10 * DASH));
+            let to = (To::Core, named.then(|| purchase.clone()));
+            run(&fx, &lib, move |s, lib| async move {
+                moves::start(&s, wallet, &*lib, to, credits, &grant, false).await
+            })
+            .unwrap();
+            assert_eq!(*lib.probed.lock().unwrap(), vec![named; transitions]);
+            let left = fx.s.platform.purchase_intents.lock().unwrap().len();
+            assert_eq!(left, 0, "nothing stands once the call returned");
+        }
+    }
+
+    // Cut off between its transitions. The tag does not cover the payment:
+    // an older app, which drops the field, finishes the record too.
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let mut record = tagged(
+        &fx,
+        &record_of(&notes, all, &[StepNote::Done, StepNote::Planned]),
+    );
+    record.purchase = Some(purchase.clone());
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put_as_is(&fx, &record);
+    probed(&fx, &lib);
+    let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(*lib.probed.lock().unwrap(), [true]);
+}
+
+/// A record of a version before the payment was kept reads without one, and
+/// one with none is written as that version wrote it.
+#[test]
+fn a_record_from_before_purchases_were_named_reads_and_writes_as_before() {
+    let record = record_of(&nine(), 7 * DASH, &[]);
+    let written = serde_json::to_string(&record).unwrap();
+    assert!(!written.contains("purchase"), "{written}");
+    assert_eq!(
+        serde_json::from_str::<MoveRecord>(&written).unwrap(),
+        record
+    );
 }
