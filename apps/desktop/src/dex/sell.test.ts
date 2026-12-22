@@ -19,6 +19,7 @@ function quote(over: Partial<DexQuote> = {}): DexQuote {
     minToAmount: "0.000495",
     estimatedSeconds: 120,
     feeSummary: null,
+    assetPriceUsd: 95_000,
     requiresMemo: true,
     depositAddress: `XvaultAddress${seq}`,
     depositMemo: `=:b:${DEST}:49500/1/0`,

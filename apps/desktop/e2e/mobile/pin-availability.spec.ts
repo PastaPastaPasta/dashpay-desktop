@@ -39,7 +39,7 @@ test("no secure hardware: the reset with the recovery phrase sets a passphrase, 
   await resetWithThePhrase(page, "&pin=noHardware");
   await expect(page.getByTestId("forgot-new-new")).toBeVisible();
   await expect(page.getByTestId("forgot-pin-keys")).toHaveCount(0);
-  await expect(page.getByTestId("forgot-use-passphrase")).toHaveCount(0);
+  await expect(page.getByTestId("forgot-pin-use-passphrase")).toHaveCount(0);
   await expect(page.getByTestId("forgot-device-lock")).toHaveCount(0);
 });
 
@@ -69,9 +69,9 @@ test("no secure hardware at 360 wide and text at 130%: the step's line and form 
 });
 
 /** The step's way to a passphrase is one quiet link, the same each time, straight to the passphrase. */
-async function passphraseIsTheLink(page: Page, prefix: "onboarding" | "forgot", newPassphrase: string) {
+async function passphraseIsTheLink(page: Page, prefix: "onboarding" | "forgot-pin", newPassphrase: string) {
   const link = page.getByTestId(`${prefix}-use-passphrase`);
-  await expect(link).toHaveText("Use a passphrase instead");
+  await expect(link).toHaveText("Use a passphrase");
   await expect(page.getByTestId(newPassphrase)).toHaveCount(0);
   await link.tap();
   await expect(page.getByTestId(newPassphrase)).toBeVisible();
@@ -101,10 +101,10 @@ async function reachable(page: Page): Promise<string[]> {
 
 /** A screen reader reaches the step's pad and its passphrase link together (the link is a button in
  * the step, never a sheet in another tree), and a hardware keyboard's Tab reaches the link. */
-async function theLinkIsExposed(page: Page, prefix: "onboarding" | "forgot") {
+async function theLinkIsExposed(page: Page, prefix: "onboarding" | "forgot-pin") {
   await settleAnimations(page);
   const seen = await reachable(page);
-  for (const shown of ['group "PIN pad"', 'button "1"', 'button "0"', 'button "Use a passphrase instead"']) expect(seen, shown).toContain(shown);
+  for (const shown of ['group "PIN pad"', 'button "1"', 'button "0"', 'button "Use a 4-digit PIN"', 'button "Use a passphrase"']) expect(seen, shown).toContain(shown);
   expect(await seriousAxeViolations(page)).toEqual([]);
   const link = page.getByTestId(`${prefix}-use-passphrase`);
   await link.focus();
@@ -150,7 +150,7 @@ test("Set a PIN's way to a passphrase is one quiet link, straight to the passphr
 
 test("the new PIN after a reset with the recovery phrase has the same link", async ({ page }) => {
   await toResetNewPin(page);
-  await passphraseIsTheLink(page, "forgot", "forgot-new-new");
+  await passphraseIsTheLink(page, "forgot-pin", "forgot-new-new");
 });
 
 test("Set a PIN: a screen reader and a hardware keyboard reach the pad and the passphrase link", async ({ page }) => {
@@ -160,7 +160,7 @@ test("Set a PIN: a screen reader and a hardware keyboard reach the pad and the p
 
 test("the reset's new PIN: a screen reader and a hardware keyboard reach the pad and the passphrase link", async ({ page }) => {
   await toResetNewPin(page);
-  await theLinkIsExposed(page, "forgot");
+  await theLinkIsExposed(page, "forgot-pin");
 });
 
 /** From now on, records which of `selectors` ever shows, on any change of the page, and whether the
@@ -238,7 +238,7 @@ for (const phone of ["noHardware", "capable"] as const)
     if (await page.getByTestId("forgot-wallet").count()) await page.getByTestId("forgot-wallet").first().tap();
     if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
     await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
-    const wrong = phone === "noHardware" ? ['[data-testid="forgot-pin-keys"]', '[data-testid="forgot-use-passphrase"]'] : ['[data-testid="forgot-new-new"]'];
+    const wrong = phone === "noHardware" ? ['[data-testid="forgot-pin-keys"]', '[data-testid="forgot-pin-use-passphrase"]'] : ['[data-testid="forgot-new-new"]'];
     await watchFor(page, wrong);
     // Held from the moment the new step would mount, through the reset.
     await holdProbe(page);

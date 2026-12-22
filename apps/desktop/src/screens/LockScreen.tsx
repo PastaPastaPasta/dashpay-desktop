@@ -26,7 +26,7 @@ import { PassphrasePrompt } from "../components/passphrase";
 import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
-import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL, PIN_LENGTH } from "../app/deviceUnlock";
+import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL, pinLengthOf } from "../app/deviceUnlock";
 import { FEW_PIN_TRIES, isPinWallet, pinCredential } from "../app/pin";
 import { NewPin, PinDots, PinKeys, PinStatus, useCountdown, usePinEntry } from "../components/PinPad";
 import { useBiometricKey } from "../components/passphrase";
@@ -352,6 +352,8 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
     setNewPinError(null);
     try {
       await backend.resetPinWithBiometric!(pin);
+      // The new PIN may have another length: read before the pad is drawn for it.
+      await recheck();
       setNewPin(false);
       await unlockWith(pinCredential(pin));
     } catch (e) {
@@ -367,6 +369,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   // down on a clock the date never moves: never a deadline of this page's own from before a sleep.
   const pinWait = useCountdown(pinWallet ? statusWaitAt : null);
   const pinEntry = usePinEntry({
+    length: pinLengthOf(deviceUnlock),
     onComplete: async (pin) => {
       const ok = await unlockWith(pinCredential(pin));
       if (ok) return true;
@@ -381,7 +384,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
     onInput: fade,
   });
   // A PIN being tried, and the one that opened the vault, keeps its dots.
-  const shownEntry = opening || pinEntry.busy ? { ...pinEntry, count: PIN_LENGTH } : pinEntry;
+  const shownEntry = opening || pinEntry.busy ? { ...pinEntry, count: pinEntry.length } : pinEntry;
   const biometricKey = useBiometricKey(() => void promptUnlock());
   // A scan's answer is the news now: a Wrong PIN before it (with its count) no longer is. The last
   // few tries stay, with their words, over the scan's answer: they matter more.

@@ -7,7 +7,7 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
-import type { TrezorAccount } from "./generated/types";
+import type { TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
@@ -110,7 +110,8 @@ export interface Backend {
   /** Shielded → one of the wallet's own Platform addresses; `to` null: its receive address. Off on
    * mainnet (`platform.feature_off`). */
   unshieldToPlatformQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
-  unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
+  /** `topUp`: the identity top-up this move is the first step of; its Activity row then names it. */
+  unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number, topUp?: TopUpIntent): Promise<UnshieldToPlatformOutcome>;
   /** Shielded → the wallet's own Dash wallet or Platform address, in as many transitions as the notes
    * take: the amount, every transition's fee summed, what reaches the Dash wallet. */
   shieldedMoveQuote(walletId: string, to: ShieldedMoveTo, credits: string): Promise<ShieldedSpendQuote>;

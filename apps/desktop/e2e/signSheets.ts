@@ -7,7 +7,8 @@
 
 import type { EngineSignSheet } from "../src/fixture/sign";
 
-/** Sheets for actions on the user's own username and profile, as dw-engine's `app_sign_system.rs` says them. */
+/** Sheets for actions on the user's own username, profile, tokens and keys, as dw-engine's `app_sign_system.rs`,
+ * `app_sign_tokens.rs` and `app_sign_describe.rs` say them. */
 const signed = (summary: string, summaryAmount: string | null, warning: string, fields: EngineSignSheet["fields"], complete: boolean): EngineSignSheet => ({
   transitionHash: "77aeefd20749c4667d6ffe0a9f063af5a8d98d1de7612dc1f49d0559c87587c6",
   signingKey: { keyId: 2, purpose: "AUTHENTICATION", securityLevel: "HIGH", keyType: "ECDSA_SECP256K1" },
@@ -56,7 +57,54 @@ export const OWN_SHEETS = {
     named(DPNS, "domain"),
     false,
   ),
+  tokenSale: {
+    ...signed(
+      "List “Like” tokens for sale for 0.01 DASH (1000000000 credits) each",
+      "0.01 DASH",
+      "Anyone can buy them at this price. New tokens are made for each buyer, and the Dash goes to the owner of the token's contract.",
+      [
+        { label: "Contract ID", value: "7YpprPostsCntrctAq3vK8tQ11111111111111111111", mono: true },
+        { label: "Token ID", value: "87EaxM7M6MCvLa8fsASf2epnBayXshBjYTquPtjGAfEy", mono: true },
+        { label: "Token position", value: "0", mono: true },
+        { label: "Contract nonce", value: "3", mono: true },
+        { label: "Price", value: "0.01 DASH (1000000000 credits) each", mono: false },
+      ],
+      true,
+    ),
+    signingKey: { keyId: 1, purpose: "AUTHENTICATION", securityLevel: "CRITICAL", keyType: "ECDSA_SECP256K1" },
+  },
 } satisfies Record<string, EngineSignSheet>;
+
+/** New limits on a key with no bounds: MASTER signs it, and nothing is sent or sold. */
+export const KEY_LIMITS_SHEET: EngineSignSheet = {
+  ...OWN_SHEETS.tokenSale,
+  signingKey: { keyId: 0, purpose: "AUTHENTICATION", securityLevel: "MASTER", keyType: "ECDSA_SECP256K1" },
+  kind: "identity_key_limits_update",
+  summary: "Update limits for key #9",
+  summaryAmount: null,
+  warnings: ["masterKey"],
+  fields: [
+    { label: "Target key ID", value: "9", mono: true },
+    { label: "New budget", value: "0.5 DASH (50000000000 credits)", mono: false },
+    { label: "New expiry (ms)", value: "Unchanged", mono: true },
+    { label: "Nonce", value: "4", mono: true },
+  ],
+  items: [
+    {
+      heading: "Key #9 now",
+      fields: [
+        { label: "Key ID", value: "9", mono: true },
+        { label: "Purpose", value: "AUTHENTICATION", mono: true },
+        { label: "Security level", value: "CRITICAL", mono: true },
+        { label: "Key type", value: "ECDSA_SECP256K1", mono: true },
+        { label: "Bounds", value: "Unbounded (all contracts)", mono: true },
+        { label: "Budget", value: "0.1 DASH (10000000000 credits)", mono: false },
+      ],
+      warning:
+        "This key can spend your DashPay balance, change your DashPay profile and the addresses people pay you at, sell or give away your usernames, send your tokens, and act as you in other apps.",
+    },
+  ],
+};
 
 export const SIGN_SHEETS: Record<"charterElected" | "charterProposal", EngineSignSheet> = {
   "charterElected": {

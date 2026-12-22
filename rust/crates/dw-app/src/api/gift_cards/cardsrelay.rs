@@ -299,6 +299,15 @@ impl OrderResponse {
         self.payment_urls.get("DASH.DASH").map(String::as_str)
     }
 
+    /// The order costs no more than `limit_cents`. An amount CardsRelay leaves
+    /// out is not held against it; one that cannot be read is.
+    pub fn costs_at_most(&self, limit_cents: u32) -> bool {
+        let limit = f64::from(limit_cents) / 100.0 + 0.005;
+        (self.payment_fiat_amount.as_deref().map(str::trim))
+            .filter(|raw| !raw.is_empty())
+            .is_none_or(|raw| raw.parse::<f64>().is_ok_and(|paid| paid < limit))
+    }
+
     /// The UNIX second `expiresAt` names, when it parses.
     pub fn expires_at_secs(&self) -> Option<u64> {
         let raw = self.expires_at.as_deref()?;

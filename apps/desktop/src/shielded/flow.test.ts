@@ -37,7 +37,7 @@ function setup(lock = { encrypted: false }) {
         }),
     ),
     unshieldToCore: vi.fn(async (_w: string, c: string, to: string | null, grant: string, _confirm: boolean, _progressId?: number) => (calls.push(`out ${c} ${to} ${grant}`), SPEND)),
-    unshieldToPlatform: vi.fn(async (_w: string, c: string, to: string | null, grant: string, confirm: boolean, _progressId?: number) => (calls.push(`toPlatform ${c} ${to} ${grant} ${confirm}`), SPEND)),
+    unshieldToPlatform: vi.fn(async (_w: string, c: string, to: string | null, grant: string, confirm: boolean, _progressId?: number) => (calls.push(`toPlatform ${c} ${to} ${grant} ${confirm}`), { ...SPEND, record: null })),
     platformAddressesSync: vi.fn(async (_w: string) => (calls.push("platformSync"), { credits: "0", movableCredits: "0", duffs: 0, addresses: [], syncedAt: null, syncing: false, sendsActive: true, sendsOff: null })),
     // A move of one transition is the ordinary spend (dw-engine `shielded_move::start`).
     shieldedMove: vi.fn((w: string, to: ShieldedMoveTo, c: string, grant: string, confirm: boolean, progressId?: number) => moveThrough(api)(w, to, c, grant, confirm, progressId)),
@@ -242,7 +242,7 @@ describe("the shielded flow", () => {
     await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(2));
     expect(api.platformAddressesSync).toHaveBeenCalledWith(WALLET_A);
     // A pending move, or a move out to the Dash wallet, reads nothing more.
-    api.unshieldToPlatform.mockResolvedValueOnce({ ...SPEND, state: "pending" });
+    api.unshieldToPlatform.mockResolvedValueOnce({ ...SPEND, record: null, state: "pending" });
     flow.close();
     flow.begin("toPlatform");
     flow.next({ kind: "toPlatform", credits: "10000000000" });

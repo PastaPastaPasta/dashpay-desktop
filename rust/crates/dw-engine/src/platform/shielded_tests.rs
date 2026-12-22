@@ -2738,6 +2738,72 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
     assert_eq!(sent.unwrap().state, ShieldedSpendState::Done);
 }
 
+/// A Shielded token send takes only a grant a credential was given for: the
+/// signing window's limit counts its fee, not the tokens. One of the window
+/// is refused and kept, and so is a lease made from one; it still pays an
+/// ordinary Shielded send.
+#[test]
+fn a_token_send_takes_only_a_grant_a_credential_was_given_for() {
+    const PASS: &[u8] = b"token passphrase";
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    let wallet = fx.wallet;
+    fx.engine
+        .block_on(fx.s.vault_op(|v| {
+            let change = v.authorize(
+                dw_vault::GrantPurpose::ChangeCredential,
+                None,
+                dw_vault::Credential::None,
+            )?;
+            v.encrypt(PASS, &change.id)?;
+            v.unlock(PASS, dw_vault::UnlockScope::Full)?;
+            v.set_signing_window_allowed(&v.vault_id().unwrap(), true);
+            Ok::<_, dw_vault::VaultError>(())
+        }))
+        .unwrap();
+    let grant = |credential| {
+        let purpose = dw_vault::GrantPurpose::PlatformOp {
+            max_duffs: 0,
+            max_credits: 10 * NOTE,
+        };
+        (fx.s.vault)
+            .authorize(purpose, Some(&wallet.0), credential)
+            .unwrap()
+            .id
+    };
+    let send = |g: String| {
+        code(run(&fx, &lib, move |s, lib| async move {
+            let payment = pool::TokenPayment {
+                token: dpp::prelude::Identifier::new([7; 32]),
+                contract: dpp::prelude::Identifier::new([8; 32]),
+                position: 0,
+                amount: 1,
+            };
+            pool::send_token(&s, wallet, &*lib, payment, &payee_text(), &g).await
+        }))
+    };
+    let window = grant(dw_vault::Credential::None);
+    assert_eq!(send(window.clone()), "platform.needs_grant");
+    assert!(fx.unused(&window));
+    let lease = fx.flow(FlowKind::ShieldedSpend, vec![window]);
+    assert_eq!(send(lease.clone()), "platform.grant_invalid");
+    assert!(lib.spent.lock().unwrap().is_empty());
+    let paid = run(&fx, &lib, move |s, lib| async move {
+        let options = crate::platform::ShieldedSendOptions {
+            confirm_unrecorded: false,
+            tip: false,
+        };
+        let to = (&*payee_text(), NOTE);
+        pool::send(&s, wallet, &*lib, to, None, &lease, options).await
+    });
+    assert_eq!(paid.unwrap().state, ShieldedSpendState::Done);
+    // Asked for: past the check, to the quote, which this library cannot give.
+    let typed = grant(dw_vault::Credential::Passphrase(PASS));
+    let refusal = send(typed);
+    assert!(!refusal.starts_with("platform.needs_grant"), "{refusal}");
+    assert_ne!(refusal, "platform.grant_invalid");
+}
+
 /// A Shielded token send while an earlier spend of the wallet may still go
 /// through (its signed transition kept, its notes reserved, or its dispatch
 /// journaled and unproved), or while that cannot be read: refused before the
@@ -5323,7 +5389,7 @@ fn the_spends_off_refusals_wait_for_no_pass() {
                 }
             )),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
-            refused!(dp.unshield_to_platform(1, None, String::new(), true, None)),
+            refused!(dp.unshield_to_platform(1, None, String::new(), true, None, None)),
             refused!(dp.shield_from_core(one, String::new(), None)),
             refused!(dp.shield_mixed_coins(String::new())),
         ];
@@ -6394,7 +6460,7 @@ fn shielded_spends_respect_the_runtime_disable_override() {
             "{network:?}"
         );
         let to_platform =
-            engine.block_on(dp.unshield_to_platform(CREDITS, None, "g".into(), false, None));
+            engine.block_on(dp.unshield_to_platform(CREDITS, None, "g".into(), false, None, None));
         assert_eq!(
             to_platform.unwrap_err().code(),
             "platform.unavailable",

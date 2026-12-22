@@ -157,8 +157,8 @@ test.describe("A-60, A-41, A-64: Set PIN", () => {
   test("A-64: the passphrase is one quiet link, a full target, straight to its step", async ({ page }, info) => {
     await setPin(page, info);
     const link = page.getByTestId("onboarding-use-passphrase");
-    await expect(link).toHaveText("Use a passphrase instead");
-    await expectTarget(link, osOf(info), "Use a passphrase instead");
+    await expect(link).toHaveText("Use a passphrase");
+    await expectTarget(link, osOf(info), "Use a passphrase");
     await link.tap();
     await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
   });

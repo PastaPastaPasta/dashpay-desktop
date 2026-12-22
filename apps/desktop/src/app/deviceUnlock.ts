@@ -14,7 +14,7 @@
 // wherever a passphrase is passed, and `BIOMETRIC_CREDENTIAL` for its biometric item. The PIN crosses
 // to the engine once per attempt and is not kept by the renderer after the call.
 
-import type { CredentialSpec, DevicePrompt } from "../api/generated/types";
+import type { CredentialSpec, DevicePrompt, DeviceUnlockStatus } from "../api/generated/types";
 import { t } from "../i18n";
 import { device, type DeviceInfo } from "./device";
 
@@ -28,8 +28,15 @@ export const BIOMETRIC_CREDENTIAL = "\u0000dw:biometric";
 
 export const isBiometricCredential = (passphrase: string | null | undefined): boolean => passphrase === BIOMETRIC_CREDENTIAL;
 
-/** The app PIN's length: digits only. */
+/** The digits of a new app PIN unless another of `PIN_LENGTHS` is chosen. */
 export const PIN_LENGTH = 6;
+export const PIN_LENGTHS = [PIN_LENGTH, 4] as const;
+export type PinLength = (typeof PIN_LENGTHS)[number];
+
+const isPinLength = (digits: number | undefined): digits is PinLength => PIN_LENGTHS.some((n) => n === digits);
+
+/** How many digits the wallet's PIN has, so its last one submits. */
+export const pinLengthOf = (status: DeviceUnlockStatus | null | undefined): PinLength => (isPinLength(status?.pinLength) ? status.pinLength : PIN_LENGTH);
 
 const PIN_MARKER = "\u0000dw:pin:";
 
@@ -41,8 +48,8 @@ export const isPinCredential = (passphrase: string | null | undefined): passphra
 /** The PIN a `pinCredential` carries. */
 export const pinOf = (credential: string): string => credential.slice(PIN_MARKER.length);
 
-/** A PIN as the engine takes it: exactly `PIN_LENGTH` digits. */
-export const isWellFormedPin = (pin: string): boolean => pin.length === PIN_LENGTH && /^[0-9]+$/.test(pin);
+/** A PIN as the engine takes it: digits, as many as one of `PIN_LENGTHS`. */
+export const isWellFormedPin = (pin: string): boolean => isPinLength(pin.length) && /^[0-9]+$/.test(pin);
 
 /** How the phone's prompt opens the wallet, as the OS names it: its biometric when one is
  * enrolled, else its passcode (iOS) or screen lock (Android). */

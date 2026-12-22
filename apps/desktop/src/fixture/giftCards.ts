@@ -648,7 +648,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       }
       return {
         order: { ...order },
-        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
+        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed && !world.cardsrelayPriceChanged,
+        priceChanged: order.status === "unpaid" && !order.txid && world.cardsrelayPriceChanged === true,
         finished: order.status === "fulfilled" || order.reason === "refunded",
         cards: order.paid ? cardsrelayCards(order) : [],
         refund: order.reason === "refunded" ? (world.cardsrelayRefund ?? null) : null,

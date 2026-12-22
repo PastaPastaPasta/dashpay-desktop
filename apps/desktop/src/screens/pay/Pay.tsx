@@ -1439,7 +1439,6 @@ export function Pay({
           flow={flow}
           quote={balance.confirmed}
           payee={reviewed}
-          before={activity.data}
           note={note.trim() || null}
           shown={shown}
           retrying={balance.retrying}

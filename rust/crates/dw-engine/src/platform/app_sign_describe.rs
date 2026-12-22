@@ -44,11 +44,6 @@ use dpp::state_transition::batch_transition::batched_transition::document_transi
 use dpp::state_transition::batch_transition::batched_transition::document_update_price_transition::v0::v0_methods::DocumentUpdatePriceTransitionV0Methods;
 use dpp::state_transition::batch_transition::batched_transition::token_base_transition::v0::v0_methods::TokenBaseTransitionV0Methods;
 use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransitionV0Methods;
-use dpp::state_transition::batch_transition::batched_transition::token_burn_transition::v0::v0_methods::TokenBurnTransitionV0Methods;
-use dpp::state_transition::batch_transition::batched_transition::token_direct_purchase_transition::v0::v0_methods::TokenDirectPurchaseTransitionV0Methods;
-use dpp::state_transition::batch_transition::batched_transition::token_mint_transition::v0::v0_methods::TokenMintTransitionV0Methods;
-use dpp::state_transition::batch_transition::batched_transition::token_transfer_transition::v0::v0_methods::TokenTransferTransitionV0Methods;
-use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
 use dpp::state_transition::contract_fee_claim_transition::accessors::ContractFeeClaimTransitionAccessorsV0;
 use dpp::state_transition::contract_user_moderation_transition::accessors::ContractUserModerationTransitionAccessorsV0;
 use dpp::state_transition::data_contract_create_transition::accessors::DataContractCreateTransitionAccessorsV0;
@@ -67,7 +62,7 @@ use dpp::state_transition::shield_from_identity_transition::accessors::ShieldFro
 use dpp::system_data_contracts::{dashpay_contract, dpns_contract};
 use serde::{Deserialize, Serialize};
 
-use super::app_sign_system;
+use super::{app_sign_system, app_sign_tokens};
 use crate::DashNetwork;
 
 /// High-visibility warning flags rendered on the approval sheet.
@@ -122,7 +117,7 @@ pub(crate) fn b58(id: &Identifier) -> String {
     id.to_string(Encoding::Base58)
 }
 
-fn field(label: impl Into<String>, value: impl Into<String>, mono: bool) -> SignField {
+pub(super) fn field(label: impl Into<String>, value: impl Into<String>, mono: bool) -> SignField {
     SignField {
         label: label.into(),
         value: value.into(),
@@ -145,11 +140,21 @@ pub(crate) fn format_credits_dash(credits: u64) -> String {
 
 /// Formats credits as DASH (1 DASH = 100,000,000,000 credits = 1e11 credits)
 /// alongside the exact raw credit count so nothing is rounded away.
-fn format_credits(credits: u64) -> String {
+pub(super) fn format_credits(credits: u64) -> String {
     format!("{} ({credits} credits)", format_credits_dash(credits))
 }
 
-fn format_token_amount(amount: u64, token_name: Option<&str>, decimals: Option<u8>) -> String {
+/// A token's name in quotes: its contract chose it, and it may read as part
+/// of the sentence around it.
+pub(super) fn quoted(name: &str) -> String {
+    format!("“{}”", name.replace(['“', '”', '"'], ""))
+}
+
+pub(super) fn format_token_amount(
+    amount: u64,
+    token_name: Option<&str>,
+    decimals: Option<u8>,
+) -> String {
     let formatted = match decimals {
         Some(0) | None => amount.to_string(),
         Some(d) if d <= 18 => {
@@ -168,7 +173,7 @@ fn format_token_amount(amount: u64, token_name: Option<&str>, decimals: Option<u
         Some(_) => amount.to_string(),
     };
     match token_name {
-        Some(name) => format!("{formatted} {name} ({amount} base units)"),
+        Some(name) => format!("{formatted} {} ({amount} base units)", quoted(name)),
         None => format!("{amount} base units"),
     }
 }
@@ -199,7 +204,7 @@ fn clean_doc_type(raw: &str) -> String {
         .unwrap_or_else(|| "(invalid)".to_owned())
 }
 
-fn clean_public_note(raw: &str) -> Option<String> {
+pub(super) fn clean_public_note(raw: &str) -> Option<String> {
     dw_uri::text::strip_display_controls(raw, Some(dw_uri::text::MAX_UNTRUSTED_TEXT_CHARS))
 }
 
@@ -250,9 +255,31 @@ fn format_bounds(bounds: Option<&ContractBounds>) -> String {
     }
 }
 
-/// What a key with these bounds can do to the user's usernames, DashPay
-/// profile or contacts, after "a key that can "; `None` for a key bound to
-/// anything else.
+/// What a key can do with the user's balance, usernames, DashPay profile,
+/// contacts or tokens, after "a key that can "; `None` for one that reaches
+/// none of them. A MASTER key signs none of this itself.
+fn key_can(
+    purpose: Purpose,
+    level: SecurityLevel,
+    bounds: Option<&ContractBounds>,
+) -> Option<&'static str> {
+    let Some(bounds) = bounds else {
+        // These documents take a HIGH key, and a token action a CRITICAL one.
+        return match (purpose, level) {
+            (Purpose::AUTHENTICATION, SecurityLevel::CRITICAL) => Some(
+                "spend your DashPay balance, change your DashPay profile and the addresses people pay you at, sell or give away your usernames, send your tokens, and act as you in other apps",
+            ),
+            (Purpose::AUTHENTICATION, SecurityLevel::HIGH) => Some(
+                "spend your DashPay balance, change your DashPay profile and the addresses people pay you at, sell or give away your usernames, and act as you in other apps",
+            ),
+            _ => None,
+        };
+    };
+    system_key(purpose, bounds)
+}
+
+/// [`key_can`] for a key with bounds. A contract joins a group only in the
+/// transition that creates it, so no group holds the DashPay or DPNS contract.
 fn system_key(purpose: Purpose, bounds: &ContractBounds) -> Option<&'static str> {
     let (id, doc_type) = match bounds {
         ContractBounds::SingleContract { id } => (id, None),
@@ -305,20 +332,10 @@ fn describe_key_in_creation(k: &IdentityPublicKeyInCreation) -> SignItem {
     }
     let warning = if k.security_level() == SecurityLevel::MASTER {
         Some("Adds a MASTER key with full control over this identity.".into())
-    } else if let Some(does) =
-        (k.contract_bounds()).and_then(|bounds| system_key(k.purpose(), bounds))
-    {
+    } else if let Some(does) = key_can(k.purpose(), k.security_level(), k.contract_bounds()) {
         Some(format!("Adds a key that can {does}."))
-    } else if k.contract_bounds().is_none()
-        && k.purpose() == Purpose::AUTHENTICATION
-        && matches!(
-            k.security_level(),
-            SecurityLevel::CRITICAL | SecurityLevel::HIGH
-        )
-    {
-        Some("Adds an unbounded key that can act across any contract on this identity.".into())
     } else if k.purpose() == Purpose::TRANSFER {
-        Some("Adds a TRANSFER key that can transfer or withdraw credits from this identity.".into())
+        Some("Adds a TRANSFER key that can transfer or withdraw credits from this identity, and send your tokens.".into())
     } else {
         None
     };
@@ -634,7 +651,7 @@ pub(crate) fn describe_transition(
                 t.key_id(),
                 identity,
                 |k| {
-                    let does = system_key(k.purpose(), k.contract_bounds()?)?;
+                    let does = key_can(k.purpose(), k.security_level(), k.contract_bounds())?;
                     Some(format!("This key can {does}."))
                 },
             ));
@@ -830,84 +847,24 @@ pub(crate) fn describe_transition(
                             description_complete = false;
                             mfields.push(field("Group action", format!("{group:?}"), true));
                         }
-                        let action = match tok {
-                            TokenTransition::Transfer(tr) => {
-                                warnings.push(SignWarning::MovesFunds);
-                                let amt =
-                                    format_token_amount(tr.amount(), tok_name.as_deref(), decimals);
-                                let recip = b58(&tr.recipient_id());
-                                mfields.push(field("Amount", &amt, false));
-                                mfields.push(field("Recipient identity", &recip, true));
-                                if let Some(note) =
-                                    tr.public_note().and_then(|n| clean_public_note(n))
-                                {
-                                    mfields.push(field("Public note", note, false));
-                                }
-                                if tr.shared_encrypted_note().is_some()
-                                    || tr.private_encrypted_note().is_some()
-                                {
-                                    description_complete = false;
-                                    mfields.push(field("Encrypted note", "Included", false));
-                                }
-                                format!("Transfer {amt}")
-                            }
-                            TokenTransition::DirectPurchase(dp) => {
-                                warnings.push(SignWarning::MovesFunds);
-                                let amt = format_token_amount(
-                                    dp.token_count(),
-                                    tok_name.as_deref(),
-                                    decimals,
-                                );
-                                let price = format_credits(dp.total_agreed_price());
-                                if count == 1 {
-                                    single_summary_amount =
-                                        Some(format_credits_dash(dp.total_agreed_price()));
-                                }
-                                mfields.push(field("Token amount", &amt, false));
-                                mfields.push(field("Total agreed price", &price, false));
-                                format!("Buy {amt} for {price}")
-                            }
-                            TokenTransition::Mint(m) => {
-                                let amt =
-                                    format_token_amount(m.amount(), tok_name.as_deref(), decimals);
-                                mfields.push(field("Amount", &amt, false));
-                                if let Some(recip) = m.issued_to_identity_id() {
-                                    mfields.push(field("Recipient identity", b58(&recip), true));
-                                }
-                                if let Some(note) =
-                                    m.public_note().and_then(|n| clean_public_note(n))
-                                {
-                                    mfields.push(field("Public note", note, false));
-                                }
-                                format!("Mint {amt}")
-                            }
-                            TokenTransition::Burn(b) => {
-                                warnings.push(SignWarning::MovesFunds);
-                                let amt = format_token_amount(
-                                    b.burn_amount(),
-                                    tok_name.as_deref(),
-                                    decimals,
-                                );
-                                mfields.push(field("Amount", &amt, false));
-                                if let Some(note) =
-                                    b.public_note().and_then(|n| clean_public_note(n))
-                                {
-                                    mfields.push(field("Public note", note, false));
-                                }
-                                format!("Burn {amt}")
-                            }
-                            other => {
-                                description_complete = false;
-                                format!("Token action: {other:?}")
-                                    .chars()
-                                    .take(96)
-                                    .collect()
-                            }
-                        };
+                        let (does, shown) = app_sign_tokens::describe(
+                            tok,
+                            identity.id(),
+                            tok_name.as_deref(),
+                            decimals,
+                        );
+                        mfields.extend(shown);
+                        if does.moves_value {
+                            warnings.push(SignWarning::MovesFunds);
+                        }
+                        description_complete &= does.described;
+                        if count == 1 && does.amount.is_some() {
+                            single_summary_amount = does.amount;
+                        }
                         items.push(SignItem {
-                            heading: format!("#{}: {action}", idx + 1),
+                            heading: format!("#{}: {}", idx + 1, does.heading),
                             fields: mfields,
-                            warning: None,
+                            warning: does.warning,
                         });
                     }
                 }

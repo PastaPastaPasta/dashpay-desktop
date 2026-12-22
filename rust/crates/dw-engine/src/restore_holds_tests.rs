@@ -1797,6 +1797,7 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
         None,
         g.clone(),
         false,
+        None,
         None
     ));
     call!("shield_from_core", |g| dp.shield_from_core(

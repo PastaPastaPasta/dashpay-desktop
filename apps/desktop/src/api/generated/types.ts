@@ -531,6 +531,11 @@ refundAddress: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**
+ * CardsRelay now asks more than the card may cost, or DASH worth far
+ * more: not payable.
+ */
+priceChanged: boolean,
+/**
  * The order may go from the wallet: its cards are issued and any refund
  * sent, or it expired or was cancelled a week ago. An underpaid order,
  * a refund due or an unknown reason keeps it.
@@ -1589,6 +1594,13 @@ pinWaitSecs: number | null,
  */
 pinAttemptsLeft: number | null,
 /**
+ * The digits of a PIN wallet's PIN (`pin_unlock::PIN_LENGTHS`), so a pad
+ * draws as many dots and takes the last digit as the end. For a PIN that
+ * can never open the wallet again, the shortest: the attempt says why.
+ * Absent while the seal that says it can't be read.
+ */
+pinLength?: number,
+/**
  * Why this device can't keep a new app PIN (no secure hardware for its
  * items, an OS too old, not a phone), as the PIN probe already answered
  * ([`DeviceUnlock::pin_probe`]); a status never asks it. A PIN is
@@ -1621,11 +1633,15 @@ export type DexDirection = "sell" | "buy";
 
 export type DexOrder = { id: string, direction: DexDirection, provider: DexProvider, assetId: string, symbol: string, chain: string, fromAmount: string, expectedToAmount: string, actualToAmount: string | null, toAddress: string, refundAddress: string | null, depositAddress: string, depositMemo: string | null, dashTxid: string | null, outboundTxHash: string | null, explorerUrl: string | null, refundReason: string | null, status: DexOrderStatus, createdAt: number, expiresAt: number | null, updatedAt: number, };
 
-export type DexOrderStatus = "awaitingDeposit" | "pending" | "swapping" | "completed" | "refunded" | "failed" | "expired";
+export type DexOrderStatus = "awaitingDeposit" | "incomplete" | "pending" | "swapping" | "completed" | "refunded" | "failed" | "expired";
 
 export type DexProvider = "near" | "maya";
 
-export type DexQuote = { direction: DexDirection, provider: DexProvider, assetId: string, fromAmount: string, expectedToAmount: string, minToAmount: string | null, estimatedSeconds: number | null, feeSummary: string | null, requiresMemo: boolean, depositAddress: string | null, depositMemo: string | null, expiresAt: number | null,
+export type DexQuote = { direction: DexDirection, provider: DexProvider, assetId: string, fromAmount: string, expectedToAmount: string, minToAmount: string | null, estimatedSeconds: number | null, feeSummary: string | null,
+/**
+ * The catalog's price of the non-DASH asset when it was quoted; 0 when it has none.
+ */
+assetPriceUsd: number, requiresMemo: boolean, depositAddress: string | null, depositMemo: string | null, expiresAt: number | null,
 /**
  * Populated when `dry == false` for Buy orders (already persisted in the wallet).
  */
@@ -3553,7 +3569,12 @@ winnerKnown?: boolean,
  * to one of the wallet's own Platform addresses, it pays no one;
  * absent on every other row.
  */
-cancels?: string, };
+cancels?: string,
+/**
+ * The identity top-up a `fromShielded` row moved its credits for;
+ * absent on every other row.
+ */
+topUp?: TopUpIntent, };
 
 /**
  * `incoming` and `outgoing`: a balance change a sync pass saw;
@@ -5884,6 +5905,12 @@ debitCredits: string,
  * Each address with its claim, the fee's address first.
  */
 inputs: Array<PlatformAddressRow>, grant: GrantRequest, };
+
+/**
+ * The top-up a move from Shielded to Platform is the first step of: the
+ * identity (base58) and what it is to gain.
+ */
+export type TopUpIntent = { identity: string, credits: string, };
 
 export type TopUpOutcome = {
 /**

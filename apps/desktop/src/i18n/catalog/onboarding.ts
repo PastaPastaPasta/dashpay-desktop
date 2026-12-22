@@ -378,7 +378,7 @@ export const onboarding = {
       pin_biometric_unavailable: "Enter your PIN.",
       pin_required: "Enter your PIN.",
       pin_not_protected: "This wallet has no PIN.",
-      pin_rejected: "A PIN is 6 digits.",
+      pin_rejected: "A PIN is 6 or 4 digits.",
       pin_unavailable: "A PIN isn't available here yet. Use a passphrase.",
     },
     compat: {

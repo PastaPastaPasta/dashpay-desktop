@@ -108,6 +108,9 @@ export interface SourceInputs {
   platform: PlatformAddressBalance | null | undefined | "unread";
   hold: PlatformHold;
   shieldedDuffs: number | null | undefined;
+  /** An earlier top-up's move out of Shielded for this identity is still on its way; `undefined` while
+   * Activity is unread, `"unread"` when it could not be read: another could move the amount twice. */
+  shieldedMoving?: boolean | "unread";
   amount: (duffs: number) => string;
   discreet: boolean;
 }
@@ -127,7 +130,7 @@ export interface SourceRow {
 }
 
 /** One row per source, Dash wallet first. Platform pays when its addresses hold something a move
- * can take and nothing holds them; Shielded pays when it has a balance. */
+ * can take and nothing holds them; Shielded pays when it has a balance and no earlier move is on its way. */
 export function topUpSources(i: SourceInputs): SourceRow[] {
   const shown = (duffs: number | null | undefined) => (duffs === null || duffs === undefined || i.discreet ? null : i.amount(duffs));
   const p = i.platform;
@@ -154,7 +157,13 @@ export function topUpSources(i: SourceInputs): SourceRow[] {
         ? SOURCE_COPY.loading
         : i.shieldedDuffs <= 0
           ? SOURCE_COPY.shieldedEmpty
-          : null;
+          : i.shieldedMoving === undefined
+            ? SOURCE_COPY.loading
+            : i.shieldedMoving === "unread"
+              ? SOURCE_COPY.unread
+              : i.shieldedMoving
+                ? FROM_SHIELDED_COPY.running.text
+                : null;
   return [
     { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs ?? null, reason: i.coreHeld ? RESCAN_HOLD_TEXT.text : null },
     {
