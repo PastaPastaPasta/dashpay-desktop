@@ -816,6 +816,21 @@ impl NetworkSession {
         .await
     }
 
+    /// [`Self::change_passphrase`] of an open vault whose passphrase is lost
+    /// (`Vault::check_lost_passphrase_change`). The caller has made sure who
+    /// may ask.
+    pub async fn change_lost_passphrase(
+        self: &Arc<Self>,
+        new: Zeroizing<Vec<u8>>,
+    ) -> Result<VaultStatus, EngineError> {
+        self.checked_revoking_vault_op(
+            RevokeCause::PassphraseChange,
+            move |v| v.check_lost_passphrase_change(&new),
+            |v, change| v.apply_passphrase_change(change),
+        )
+        .await
+    }
+
     /// [`Self::revoking_vault_op`] after `check`, which runs on the blocking
     /// pool before the freeze: its refusal revokes nothing.
     async fn checked_revoking_vault_op<P, T, C, F>(

@@ -169,6 +169,7 @@ export class IpcBackend implements Backend {
       () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
       () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
     );
+  replaceLostPin = (newPin: string) => cmd.replaceLostPin(newPin, devicePrompt("confirm"));
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;
@@ -219,7 +220,7 @@ export class IpcBackend implements Backend {
   recoverTransferQuote = (...a: Parameters<typeof cmd.recoverTransferQuote>) => orUnavailable(cmd.recoverTransferQuote(...a));
   recoverTransfer = (...a: Parameters<typeof cmd.recoverTransfer>) => orUnavailable(cmd.recoverTransfer(...a));
   shieldedSendQuote = (...a: Parameters<typeof cmd.shieldedSendQuote>) => orUnavailable(cmd.shieldedSendQuote(...a));
-  shieldedSend: Backend["shieldedSend"] = (wallet, to, credits, memo, grant, confirm, tip = false) => orUnavailable(cmd.shieldedSend(wallet, to, credits, memo, grant, confirm, tip));
+  shieldedSend: Backend["shieldedSend"] = (wallet, to, credits, memo, grant, confirm, tip = null) => orUnavailable(cmd.shieldedSend(wallet, to, credits, memo, grant, confirm, tip));
   unshieldQuote = (...a: Parameters<typeof cmd.unshieldQuote>) => orUnavailable(cmd.unshieldQuote(...a));
   unshieldToCore: Backend["unshieldToCore"] = (walletId, credits, to, grant, confirmed, progressId) => orUnavailable(cmd.unshieldToCore(walletId, credits, to, grant, confirmed, progressId ?? null));
   unshieldToPlatformQuote = (...a: Parameters<typeof cmd.unshieldToPlatformQuote>) => orUnavailable(cmd.unshieldToPlatformQuote(...a));

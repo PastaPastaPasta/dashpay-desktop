@@ -140,6 +140,13 @@ describe("nativeBridge", () => {
     const unable = nativeBridge(fromNative({ os: "android", mobile: true, capabilities }, {}));
     expect(unable.screenBright).toBeUndefined();
     expect(unable.locate).toBeUndefined();
+    expect(typeof able.scannerStart).toBe("function");
+    expect(typeof able.scannerStop).toBe("function");
+    expect(typeof able.scannerTorch).toBe("function");
+    const noScan = nativeBridge(fromNative({ os: "ios", mobile: true, capabilities: { ...capabilities, nativeScan: false } }, {}));
+    expect(noScan.scannerStart).toBeUndefined();
+    expect(noScan.scannerStop).toBeUndefined();
+    expect(noScan.scannerTorch).toBeUndefined();
   });
   it("reads the clipboard through a phone's plugin (Android's web view refuses it), never on a computer", () => {
     const android = nativeBridge(fromNative({ os: "android", mobile: true, capabilities: { ...capabilities, pasteText: true } }, {}));

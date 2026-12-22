@@ -95,6 +95,12 @@ pub enum ShellEvent {
         #[ts(optional, type = "number")]
         id: Option<u64>,
     },
+    /// The phone's native live QR scanner (`device_scanner_start`) decoded one
+    /// or more codes. Texts may carry bearer keys, so never log them.
+    Scanned { texts: Vec<String> },
+    /// The live scanner's camera failed or another app took it: its preview
+    /// is gone, and `device_scanner_start` tries again.
+    ScannerLost,
 }
 
 /// Whether the user is in the app, on a phone.
@@ -868,6 +874,16 @@ mod tests {
                 id: Some(7)
             }),
             serde_json::json!({"kind": "pasted", "text": "yLrh", "id": 7})
+        );
+        assert_eq!(
+            json(ShellEvent::Scanned {
+                texts: vec!["dash:X123".into()]
+            }),
+            serde_json::json!({"kind": "scanned", "texts": ["dash:X123"]})
+        );
+        assert_eq!(
+            json(ShellEvent::ScannerLost),
+            serde_json::json!({"kind": "scannerLost"})
         );
     }
 }
