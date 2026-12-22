@@ -589,6 +589,9 @@ pub(super) async fn ctx_purchase(
         .with_access(|access| async move { ctx.purchase(&access, merchant_id, fiat_amount, "USD").await })
         .await?;
     checked_id(&created.id)?;
+    if !created.is_for(cents) {
+        return Err(fail("CTX returned an order that differs from the one asked for."));
+    }
     let network = context.session.network().core_network();
     let payment_request = request::request_quote(&created, &request::requests(state, context.session.network()))
         .ok()
@@ -679,7 +682,8 @@ pub(super) async fn ctx_order_details(
             id: order_id.clone(),
             merchant_name: data.merchant_name.clone().unwrap_or_default(),
             cents: data
-                .payment_fiat_amount
+                .card_fiat_amount
+                .or(data.payment_fiat_amount)
                 .and_then(super::ctx::f64_to_exact_cents),
             status: status.clone(),
             invoice: None,
@@ -707,7 +711,8 @@ pub(super) async fn ctx_order_details(
     let derived_invoice = view.invoice.is_none()
         && view.request.is_none()
         && matches!(status, CtxOrderStatus::Unpaid)
-        && view.expires_at > 0;
+        && view.expires_at > 0
+        && view.cents.is_none_or(|cents| data.is_for(cents));
     if derived_invoice {
         view.request = request::request_quote(&data, &requests)
             .ok()
@@ -823,6 +828,9 @@ fn ctx_invoice_problem(
     let Some(uri) = data.dash_payment_uri() else {
         return Some(Problem::NoInvoice);
     };
+    if shown.cents.is_some_and(|cents| !data.is_for(cents)) {
+        return Some(Problem::Changed);
+    }
     match request::request_quote(data, requests) {
         Err(problem) => return Some(problem),
         Ok(Some((now, _))) => {
@@ -1142,6 +1150,7 @@ mod tests {
             barcode_content: None,
             redeem_url_challenge: None,
             redeem_url: None,
+            card_fiat_amount: None,
             payment_fiat_amount: Some(25.0),
             payment_crypto_amount: None,
             payment_crypto_currency: None,
@@ -1902,6 +1911,37 @@ mod tests {
         assert_eq!((address.as_str(), duffs), (REGTEST_ADDR, 12_345_678));
     }
 
+    /// A price that arrives after the purchase is held to the amount asked
+    /// for too, whether CTX sends an address or a payment request.
+    #[test]
+    fn a_late_ctx_price_for_another_amount_is_not_kept_or_payable() {
+        let direct = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        for uri in [direct.as_str(), "dash:?r=https://pay.ctx.com/pr/1"] {
+            let answer = |paid: &str| -> &'static str {
+                json!({
+                    "id": ORDER, "status": "unpaid", "paymentUrls": { "DASH.DASH": uri },
+                    "paymentCryptoAmount": "0.12345678", "paymentCryptoCurrency": "DASH",
+                    "cardFiatAmount": "25.00", "paymentFiatAmount": paid,
+                })
+                .to_string()
+                .leak()
+            };
+            let (base, _server) = mock_ctx(vec![answer("250.00"), answer("250.00"), answer("25.00")]);
+            let (demo, wallet, _) = ctx_wallet(base);
+            reopen_stored_quote(&demo, wallet, None);
+            for _ in 0..2 {
+                let details = details_json(&demo, wallet).unwrap();
+                assert_eq!(details["invoiceVerifiable"], false, "{details}");
+                assert_eq!(details["invoiceProblem"], "changed", "{details}");
+                let kept = stored_order(&demo, wallet).view;
+                assert!(kept.invoice.is_none() && kept.request.is_none(), "{uri}");
+            }
+            assert_eq!(details_json(&demo, wallet).unwrap()["invoiceVerifiable"], true, "{uri}");
+            let kept = stored_order(&demo, wallet).view;
+            assert_eq!((kept.invoice.is_some(), kept.request.is_some()), (uri == direct, uri != direct));
+        }
+    }
+
     /// A CTX answer that cannot be read is an error, not a waiting state.
     #[test]
     fn an_unreadable_ctx_order_read_is_an_error() {
@@ -2572,6 +2612,35 @@ mod tests {
         assert_eq!(order.request, Some(super::super::CtxPaymentRequest { duffs: PRICE, host: "127.0.0.1".into() }));
         assert!(order.invoice.is_none());
         assert_eq!(stored_order(&demo, wallet).view.request.map(|r| r.duffs), Some(PRICE));
+    }
+
+    /// An order for another amount than the one asked for is not kept, so
+    /// nothing can pay it.
+    #[test]
+    fn a_ctx_purchase_for_another_amount_is_refused_and_not_kept() {
+        let pki = TestPki::new("CTX");
+        let answer = |id: &str, card: &str, paid: &str| -> &'static str {
+            json!({
+                "id": id, "status": "unpaid", "paymentUrls": { "DASH.DASH": "dash:?r=http://127.0.0.1:9/pr/1" },
+                "paymentCryptoAmount": "0.0015", "paymentCryptoCurrency": "DASH",
+                "cardFiatAmount": card, "paymentFiatAmount": paid,
+            })
+            .to_string()
+            .leak()
+        };
+        let (ctx, _server) = mock_ctx(vec![answer("dearer", "25.00", "250.00"), answer("smaller", "2.50", "2.50"), answer("discounted", "25.00", "23.75")]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let state = demo.state();
+        let buy = || tauri::async_runtime::block_on(ctx_purchase(&state, &wallet.to_string(), "merchant-1".into(), 2500));
+        for _ in 0..2 {
+            assert_eq!(buy().err().unwrap().message, "CTX returned an order that differs from the one asked for.");
+        }
+        assert_eq!(buy().unwrap().cents, Some(2500));
+        let kept = tauri::async_runtime::block_on(async {
+            CtxContext::open_wallet(&state, wallet).await.unwrap().read_ctx_orders().await.unwrap()
+        });
+        let ids: Vec<&str> = kept.iter().map(|o| o.view.id.as_str()).collect();
+        assert!(ids.contains(&"discounted") && !ids.contains(&"dearer") && !ids.contains(&"smaller"), "{ids:?}");
     }
 
     #[test]

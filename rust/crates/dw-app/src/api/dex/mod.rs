@@ -38,6 +38,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 
 const CATALOG_TTL: Duration = Duration::from_secs(60);
 const SLIPPAGE_BPS: u32 = 200; // 2%
+/// Maya's memo may write its limit short (`271e4`), rounded down.
+const MAYA_LIMIT_BPS: u32 = SLIPPAGE_BPS + 100;
+/// A fixed receive amount whose DASH is worth more than this many times what arrives is refused.
+const MAX_DEPOSIT_MULTIPLE: f64 = 2.0;
+/// The payout's flat fee can double a very small swap; Review warns about a loss below this.
+const REFUSED_LOSS_USD: f64 = 5.0;
+/// How old the wallet's own DASH price may be to check a quote against, as Review shows it.
+const RATE_FRESH_SECS: u64 = 1_800;
 const QUOTE_DEADLINE_SECS: u64 = 3_600; // 1 hour deposit window
 const MAYA_MIN_DEPOSIT_DUFFS: u64 = 10_000;
 const MAX_SWAP_MEMO_BYTES: usize = 80;
@@ -341,6 +349,8 @@ pub enum DexProvider {
 #[serde(rename_all = "camelCase")]
 pub enum DexOrderStatus {
     AwaitingDeposit,
+    /// Less than the quoted amount arrived: refunded at the deadline, not swapped.
+    Incomplete,
     Pending,
     Swapping,
     Completed,
@@ -406,6 +416,8 @@ pub struct DexQuote {
     pub min_to_amount: Option<String>,
     pub estimated_seconds: Option<u64>,
     pub fee_summary: Option<String>,
+    /// The catalog's price of the non-DASH asset when it was quoted; 0 when it has none.
+    pub asset_price_usd: f64,
     pub requires_memo: bool,
     pub deposit_address: Option<String>,
     pub deposit_memo: Option<String>,
@@ -446,6 +458,42 @@ impl SellAmount {
             }
         }
     }
+}
+
+/// Refuses a quote whose minimum is more than `slippage_bps` below what it
+/// shows: the provider may pay out that minimum. Providers round it down.
+fn check_slippage(expected: Option<&str>, minimum: Option<&str>, slippage_bps: u32) -> Result<(), AppError> {
+    let units = |raw: Option<&str>| raw?.trim().parse::<u128>().ok().filter(|v| *v > 0);
+    let kept = u128::from(10_000 - slippage_bps);
+    let least = units(expected).and_then(|v| v.checked_mul(kept)).map(|v| v / 10_000);
+    if least.is_none() || units(minimum) < least {
+        return Err(fail("This quote may pay much less than it shows. Refresh it, or try again later."));
+    }
+    Ok(())
+}
+
+/// Refuses a fixed receive amount that asks for far more DASH than it is
+/// worth. Without the wallet's own DASH price or the asset's, there is
+/// nothing to compare with, and Review says the value could not be checked.
+fn check_deposit_value(deposit_duffs: u64, receive: &str, asset_usd: f64, dash_usd: Option<f64>) -> Result<(), AppError> {
+    let received_usd = receive.parse::<f64>().unwrap_or(0.0) * asset_usd;
+    let Some(dash_usd) = dash_usd.filter(|_| received_usd > 0.0) else {
+        return Ok(());
+    };
+    let deposit_usd = deposit_duffs as f64 / 100_000_000.0 * dash_usd;
+    if deposit_usd > received_usd * MAX_DEPOSIT_MULTIPLE && deposit_usd - received_usd > REFUSED_LOSS_USD {
+        return Err(fail("This quote asks for far more DASH than the amount is worth. Refresh it, or try again later."));
+    }
+    Ok(())
+}
+
+/// The wallet's own price of a DASH in USD, from the price service rather
+/// than from who quotes the swap. `None` with prices off or out of date.
+async fn wallet_dash_usd(state: &AppState) -> Option<f64> {
+    let engine = state.engine.clone().wait().await.ok()?;
+    let usd = engine.rates().currencies().into_iter().find(|c| c.code == "USD")?;
+    let fresh = now_secs().checked_sub(usd.rate_at).is_some_and(|age| age <= RATE_FRESH_SECS);
+    usd.price.parse::<f64>().ok().filter(|price| fresh && *price > 0.0)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -509,12 +557,13 @@ async fn open_mainnet(state: &AppState) -> Result<(Arc<NetworkSession>, u64), Ap
 const PREVIEW_RECEIVE_ADDRESS: &str = "XagqqFetxiDb9wbartKDrXgnqLah6SqX2S";
 
 /// Quotes a swap for `wallet_receive`; a live (`dry: false`) Buy is kept in `store`, which a preview
-/// does not have.
+/// does not have. `dash_usd` is the wallet's own DASH price ([`wallet_dash_usd`]).
 async fn quote_swap(
     state: &AppState,
     request: DexQuoteRequest,
     wallet_receive: String,
     store: Option<DexStore>,
+    dash_usd: Option<f64>,
 ) -> Result<DexQuote, AppError> {
     let (catalog, dash_near_id) = load_catalog(state).await?;
     let asset = catalog
@@ -581,11 +630,13 @@ async fn quote_swap(
                         &asset.chain,
                     )
                 })?;
+            check_slippage(resp.quote.amount_out.as_deref(), resp.quote.min_amount_out.as_deref(), SLIPPAGE_BPS)?;
             let expected = resp
                 .quote
-                .amount_out_formatted
-                .clone()
-                .or_else(|| resp.quote.amount_out.as_deref().map(|v| base_units_to_human(v, 8)))
+                .amount_out
+                .as_deref()
+                .map(|v| base_units_to_human(v, 8))
+                .or_else(|| resp.quote.amount_out_formatted.clone())
                 .unwrap_or_else(|| "0".into());
             let min_out = resp
                 .quote
@@ -647,6 +698,7 @@ async fn quote_swap(
                 min_to_amount: min_out,
                 estimated_seconds: resp.quote.time_estimate,
                 fee_summary: None,
+                asset_price_usd: asset.price_usd,
                 requires_memo: resp
                     .quote
                     .deposit_memo
@@ -708,6 +760,10 @@ async fn quote_swap(
                             explain_near_quote_error(err, asset.decimals, &asset.symbol)
                         } else {
                             sell_quote_error(err)
+                        })
+                        .and_then(|near| {
+                            check_slippage(near.quote.amount_out.as_deref(), near.quote.min_amount_out.as_deref(), SLIPPAGE_BPS)?;
+                            Ok(near)
                         }),
                 )
             };
@@ -735,6 +791,7 @@ async fn quote_swap(
                         return None;
                     }
                     let limit = validate_maya_memo(memo, maya_id, &dest_addr)?;
+                    check_slippage(q.expected_amount_out.as_deref(), Some(&limit.to_string()), MAYA_LIMIT_BPS).ok()?;
                     Some((q, limit))
                 })
             });
@@ -756,6 +813,9 @@ async fn quote_swap(
                 && (maya_ok.is_none() || near_out_f >= maya_out_f)
             {
                 let duffs = amount.deposit(&near.quote)?;
+                if let SellAmount::Receive(target) = &amount {
+                    check_deposit_value(duffs, &base_units_to_human(target, asset.decimals), asset.price_usd, dash_usd)?;
+                }
                 if !request.dry && (near.quote.deposit_address.as_deref().is_none_or(|address| address.trim().is_empty())
                     || near.quote.deposit_memo.as_deref().is_some_and(|memo| !memo.trim().is_empty())) {
                     return Err(fail("The quote requires an unsupported DASH deposit."));
@@ -777,7 +837,14 @@ async fn quote_swap(
                     expected_to_amount: expected,
                     min_to_amount: min_out,
                     estimated_seconds: near.quote.time_estimate,
-                    fee_summary: None,
+                    fee_summary: near
+                        .quote
+                        .withdraw_fee
+                        .as_deref()
+                        .map(|raw| base_units_to_human(raw, asset.decimals))
+                        .filter(|fee| fee != "0")
+                        .map(|fee| format!("{fee} {}", asset.symbol)),
+                    asset_price_usd: asset.price_usd,
                     requires_memo: false,
                     deposit_address: near.quote.deposit_address.clone(),
                     deposit_memo: None,
@@ -827,6 +894,7 @@ async fn quote_swap(
                     min_to_amount: min_out,
                     estimated_seconds: Some(est),
                     fee_summary,
+                    asset_price_usd: asset.price_usd,
                     requires_memo: memo.is_some(),
                     deposit_address: maya.inbound_address.clone(),
                     deposit_memo: memo,
@@ -1113,7 +1181,8 @@ fn asset_rank(id: &str) -> u8 {
 fn map_near_status(raw: &str) -> DexOrderStatus {
     match raw.to_ascii_uppercase().as_str() {
         "PENDING_DEPOSIT" => DexOrderStatus::AwaitingDeposit,
-        "KNOWN_DEPOSIT_TX" | "INCOMPLETE_DEPOSIT" => DexOrderStatus::Pending,
+        "KNOWN_DEPOSIT_TX" => DexOrderStatus::Pending,
+        "INCOMPLETE_DEPOSIT" => DexOrderStatus::Incomplete,
         "PROCESSING" => DexOrderStatus::Swapping,
         "SUCCESS" => DexOrderStatus::Completed,
         "REFUNDED" => DexOrderStatus::Refunded,
@@ -1125,7 +1194,10 @@ fn map_near_status(raw: &str) -> DexOrderStatus {
 fn is_active_status(status: DexOrderStatus) -> bool {
     matches!(
         status,
-        DexOrderStatus::AwaitingDeposit | DexOrderStatus::Pending | DexOrderStatus::Swapping
+        DexOrderStatus::AwaitingDeposit
+            | DexOrderStatus::Incomplete
+            | DexOrderStatus::Pending
+            | DexOrderStatus::Swapping
     )
 }
 
@@ -1314,10 +1386,10 @@ fn reconcile_buy_orders(orders: &mut [DexOrder], received: &[TxRecord], now: u64
     }
 
     // Pass 2: address + recency + expected-amount match for in-flight Buy orders
-    // whose deposit NEAR already acknowledged (never AwaitingDeposit, so an unrelated
-    // receipt cannot hide deposit instructions on an unfunded order).
+    // whose deposit NEAR already acknowledged in full (never AwaitingDeposit or Incomplete, so an
+    // unrelated receipt cannot hide deposit instructions or a coming refund).
     for &i in &active_indices {
-        if !is_active_buy(&orders[i]) || orders[i].status == DexOrderStatus::AwaitingDeposit {
+        if !is_active_buy(&orders[i]) || matches!(orders[i].status, DexOrderStatus::AwaitingDeposit | DexOrderStatus::Incomplete) {
             continue;
         }
         let Some(exp) = expected_duffs(&orders[i]) else {
@@ -1668,13 +1740,15 @@ commands! {
         "Vault::status",
         "NetworkSession::current_receive_address",
         "NetworkSession::write_dex_rows",
-        "Vault::seal_wallet_data"
+        "Vault::seal_wallet_data",
+        "Engine::rates",
+        "Rates::currencies"
     )]
     fn dex_quote(state, wallet_id: String, request: DexQuoteRequest) -> DexQuote {
         let wid = check_wallet_id(&wallet_id)?;
         let (session, _) = open_mainnet(&state).await?;
         let wallet_receive = session.current_receive_address(wid).await?.address;
-        quote_swap(&state, request, wallet_receive, Some(DexStore::new(Arc::clone(&session), wid))).await
+        quote_swap(&state, request, wallet_receive, Some(DexStore::new(Arc::clone(&session), wid)), wallet_dash_usd(&state).await).await
     }
 
     /// Dash DEX's assets with live prices on a network where swaps don't run (testnet): read only,
@@ -1687,10 +1761,10 @@ commands! {
 
     /// A dry quote for that preview: an example address stands in for the wallet's, and nothing is
     /// issued, kept or sent.
-    #[facade()]
+    #[facade("Engine::rates", "Rates::currencies")]
     fn dex_preview_quote(state, request: DexQuoteRequest) -> DexQuote {
         let request = DexQuoteRequest { dry: true, ..request };
-        quote_swap(&state, request, PREVIEW_RECEIVE_ADDRESS.to_owned(), None).await
+        quote_swap(&state, request, PREVIEW_RECEIVE_ADDRESS.to_owned(), None, wallet_dash_usd(&state).await).await
     }
 
     /// Quotes the largest Sell deposit the wallet can fund, including its network fee.
@@ -2122,6 +2196,7 @@ mod tests {
             min_to_amount: Some("0.0004".into()),
             estimated_seconds: Some(60),
             fee_summary: None,
+            asset_price_usd: 90_000.0,
             requires_memo: memo.is_some(),
             deposit_address: Some(DEPOSIT.into()),
             deposit_memo: memo.map(str::to_owned),
@@ -2184,6 +2259,44 @@ mod tests {
         quote.min_amount_out = Some("10000000".into());
         quote.amount_out = Some("9999999".into());
         assert!(amount.deposit(&quote).is_err());
+    }
+
+    #[test]
+    fn a_quote_keeps_the_slippage_asked_for() {
+        let check = |expected, minimum| check_slippage(expected, minimum, SLIPPAGE_BPS);
+        // Live NEAR Intents pairs: 98% of the estimate, rounded down.
+        for (expected, minimum) in [("10320", "10113"), ("162264776", "159019480"), ("36992263681958541", "36252418408319370")] {
+            assert!(check(Some(expected), Some(minimum)).is_ok(), "{expected} {minimum}");
+        }
+        assert!(check(Some("10000000"), Some("10000000")).is_ok());
+        for (expected, minimum) in [
+            (Some("10320"), Some("10112")),
+            (Some("10000000"), Some("1")),
+            (Some("10000000"), Some("0")),
+            (Some("10000000"), Some("9.9")),
+            (Some("10000000"), None),
+            (None, Some("10000000")),
+            (Some("0"), Some("0")),
+            (Some("340282366920938463463374607431768211455"), Some("340282366920938463463374607431768211455")),
+        ] {
+            assert!(check(expected, minimum).is_err(), "{expected:?} {minimum:?}");
+        }
+        assert!(check_slippage(Some("2773000"), Some("2710000"), MAYA_LIMIT_BPS).is_ok());
+        assert!(check_slippage(Some("2773000"), Some("2680000"), MAYA_LIMIT_BPS).is_err());
+    }
+
+    #[test]
+    fn a_fixed_receive_amount_far_above_market_is_refused_when_a_price_is_known() {
+        let check = |duffs, dash_usd| check_deposit_value(duffs, "0.01", 90_000.0, dash_usd);
+        // $900 of BTC: 30 DASH at $30, and up to twice that.
+        assert!(check(3_060_000_000, Some(30.0)).is_ok());
+        assert!(check(6_000_000_000, Some(30.0)).is_ok());
+        assert!(check(6_000_000_001, Some(30.0)).is_err());
+        assert!(check(10_000_000_000, Some(30.0)).is_err());
+        assert!(check(10_000_000_000, None).is_ok(), "no price of the wallet's own");
+        // $0.25 for a deposit of $0.63: the flat fee, for Review to warn about.
+        assert!(check_deposit_value(2_100_000, "0.25", 1.0, Some(30.0)).is_ok());
+        assert!(check_deposit_value(10_000_000_000, "0.01", 0.0, Some(30.0)).is_ok(), "an asset without a price");
     }
 
     #[test]
@@ -2629,6 +2742,24 @@ mod tests {
         assert_eq!(orders[0].status, DexOrderStatus::Completed);
         assert_eq!(orders[0].dash_txid.as_deref(), Some("exact_tx"));
         assert_eq!(orders[0].actual_to_amount.as_deref(), Some("0.3"));
+    }
+
+    #[test]
+    fn a_short_deposit_is_its_own_state_until_it_is_refunded() {
+        let status = |raw: &str| NearStatusEnvelope { status: raw.into(), swap_details: None };
+        let mut orders = vec![buy_order("a", DexOrderStatus::AwaitingDeposit, 1_000, "1.0")];
+        apply_near_status(&mut orders[0], status("INCOMPLETE_DEPOSIT"));
+        assert_eq!(orders[0].status, DexOrderStatus::Incomplete);
+        assert!(is_active_buy(&orders[0]), "read until the refund");
+        // A receive of about that amount is not this swap's: nothing was swapped.
+        let received = [receive_record(PAID_TXID, BUY_ADDR, 100_000_000, Some(1_100), true, 0)];
+        assert!(reconcile_buy_orders(&mut orders, &received, 1_200).is_empty());
+        assert_eq!(orders[0].status, DexOrderStatus::Incomplete);
+        apply_near_status(&mut orders[0], status("PENDING_DEPOSIT"));
+        assert_eq!(orders[0].status, DexOrderStatus::Incomplete);
+        apply_near_status(&mut orders[0], status("REFUNDED"));
+        assert_eq!(orders[0].status, DexOrderStatus::Refunded);
+        assert_eq!(serde_json::to_value(DexOrderStatus::Incomplete).unwrap(), "incomplete");
     }
 
     #[test]
@@ -3085,9 +3216,10 @@ mod tests {
         let affiliate = "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0:ns:12";
         let bad_op = "+:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0";
         let zero_limit = "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:0/1/0";
+        let low_limit = "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2000000/1/0";
         let valid = LIMITED;
 
-        let rejected = [wrong_dest, maya_name, wrong_asset, affiliate, bad_op, zero_limit];
+        let rejected = [wrong_dest, maya_name, wrong_asset, affiliate, bad_op, zero_limit, low_limit];
         let mut replies = rejected.to_vec();
         replies.push(valid);
         let expected_calls = replies.len();
@@ -3135,6 +3267,7 @@ mod tests {
                 request(),
                 PREVIEW_RECEIVE_ADDRESS.to_owned(),
                 None,
+                None,
             ))
             .expect_err(&format!("tampered memo should be refused: {memo}"));
             assert_eq!(err.message, "No swap route is currently available for this amount.");
@@ -3146,6 +3279,7 @@ mod tests {
             request(),
             PREVIEW_RECEIVE_ADDRESS.to_owned(),
             None,
+            None,
         ))
         .expect("valid Maya memo should succeed");
         assert_eq!(ok.provider, DexProvider::Maya);
@@ -3153,5 +3287,107 @@ mod tests {
         assert_eq!(ok.min_to_amount.as_deref(), Some("0.0271754"));
         assert_eq!(state.dex.quotes().len(), 1);
         assert_eq!(server.join().unwrap(), expected_calls);
+    }
+
+    fn btc_catalog() -> DexCatalog {
+        DexCatalog {
+            assets: vec![DexAsset {
+                id: "BTC.BTC".into(),
+                symbol: "BTC".into(),
+                name: "Bitcoin".into(),
+                chain: "BTC".into(),
+                chain_name: "Bitcoin".into(),
+                decimals: 8,
+                price_usd: 90_000.0,
+                near_asset_id: Some("nep141:btc.omft.near".into()),
+                maya_asset_id: None,
+                supports_buy: true,
+                supports_sell: true,
+                halted: false,
+                example_address: Some(DEST.into()),
+            }],
+            dash_price_usd: 30.0,
+            maya_global_halt: false,
+            near_error: None,
+        }
+    }
+
+    /// Answers one NEAR Intents quote with `quote`, then quotes a swap from it.
+    fn near_quote_swap(quote: serde_json::Value, request: DexQuoteRequest, dash_usd: Option<f64>) -> (Result<DexQuote, AppError>, usize) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(socket.try_clone().unwrap());
+            let (mut line, mut length) = (String::new(), 0);
+            while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+                line.clear();
+            }
+            reader.read_exact(&mut vec![0; length]).unwrap();
+            let body = serde_json::json!({ "quote": quote }).to_string();
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let demo = crate::ipc_tests::Demo::new();
+        let state = demo.state();
+        let _ = state.dex.clients.set(Ok(DexClients::with_near_base(base)));
+        state.dex.store_cache(btc_catalog(), Some("nep141:dash.omft.near".into()));
+        let result = tauri::async_runtime::block_on(quote_swap(&state, request, PREVIEW_RECEIVE_ADDRESS.to_owned(), None, dash_usd));
+        server.join().unwrap();
+        let issued = state.dex.quotes().len();
+        (result, issued)
+    }
+
+    fn sell_btc(amount: &str, exact_output: bool) -> DexQuoteRequest {
+        DexQuoteRequest {
+            direction: DexDirection::Sell,
+            asset_id: "BTC.BTC".into(),
+            amount: amount.into(),
+            exact_output,
+            address: Some(DEST.into()),
+            dry: false,
+        }
+    }
+
+    #[test]
+    fn a_near_quote_below_the_slippage_asked_for_is_refused_and_cannot_be_paid() {
+        let quote = |minimum: &str| serde_json::json!({
+            "depositAddress": DEPOSIT, "amountIn": "20000000", "amountOut": "10320", "minAmountOut": minimum, "withdrawFee": "1900",
+        });
+        let (ok, issued) = near_quote_swap(quote("10113"), sell_btc("0.2", false), None);
+        let ok = ok.expect("98% of the estimate");
+        assert_eq!((ok.min_to_amount.as_deref(), ok.fee_summary.as_deref(), issued), (Some("0.00010113"), Some("0.000019 BTC"), 1));
+
+        let (low, issued) = near_quote_swap(quote("9000"), sell_btc("0.2", false), None);
+        assert_eq!((low.unwrap_err().message.as_str(), issued), ("This quote may pay much less than it shows. Refresh it, or try again later.", 0));
+
+        let buy = DexQuoteRequest { direction: DexDirection::Buy, dry: true, ..sell_btc("0.001", false) };
+        let (low, _) = near_quote_swap(serde_json::json!({ "amountOut": "100000000", "minAmountOut": "50000000" }), buy, None);
+        assert_eq!(low.unwrap_err().message, "This quote may pay much less than it shows. Refresh it, or try again later.");
+    }
+
+    #[test]
+    fn a_fixed_receive_quote_far_above_market_is_refused_and_cannot_be_paid() {
+        let quote = |deposit: &str| serde_json::json!({
+            "depositAddress": DEPOSIT, "amountIn": deposit, "amountOut": "1000000", "minAmountOut": "1000000",
+        });
+        // 0.01 BTC is $900: 30 DASH at the wallet's $30.
+        let (fair, issued) = near_quote_swap(quote("3060000000"), sell_btc("0.01", true), Some(30.0));
+        assert_eq!((fair.unwrap().from_amount.as_str(), issued), ("30.6", 1));
+        let (far, issued) = near_quote_swap(quote("10000000000"), sell_btc("0.01", true), Some(30.0));
+        assert_eq!(
+            (far.unwrap_err().message.as_str(), issued),
+            ("This quote asks for far more DASH than the amount is worth. Refresh it, or try again later.", 0),
+        );
+        let (unknown, issued) = near_quote_swap(quote("10000000000"), sell_btc("0.01", true), None);
+        assert_eq!((unknown.unwrap().from_amount.as_str(), issued), ("100", 1));
     }
 }

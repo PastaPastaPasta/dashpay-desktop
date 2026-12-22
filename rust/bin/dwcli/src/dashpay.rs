@@ -890,6 +890,7 @@ fn platform_params(e: &PlatformError) -> Value {
         | P::LeaseExpired
         | P::NetworkNotOpen
         | P::WalletNotFound
+        | P::GapLimit
         | P::RescanInterrupted
         | P::NotForSale
         | P::Identity(IdentityError::NotFound)
