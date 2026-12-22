@@ -21,7 +21,7 @@ v9.1.6, the SDK it pins, and DashSync. Facts marked **open** still need a run on
 7. **What is read from the old store never passes the web view.** A row that was moved is shown from our own sealed copy when the user
    opens it, as a gift card is today; a loose key is listed by its address only. What the user types (old PIN, phrase, password) goes as our own PIN and
    phrase go today: once, as the argument of one command. Rust zeroes its copy and the page drops its own when the call is made (a
-   web page can't zero a string). Neither is ever logged, written to a file or kept in React state. The journal holds ids, counts
+   web page can't zero a string). Neither is ever logged, written to a file or kept in React state: the fields are read once, at the call. The journal holds ids, counts
    and states only.
 
 ## 2. Detection
@@ -92,7 +92,8 @@ Phrases may be in any of our ten languages, 12 to 24 words.
 ## 4. States
 
 One journal, `<data root>/legacy-import.json`, written to a new file, synced and renamed. An entry for each old wallet: its old ids,
-networks and state; once imported our wallet id, **our vault's id**, and a line for every loose key and row sealed to it, `moved` or `gone`.
+networks and state; once imported our wallet id, **our vault's id**, whether this import made that vault, and a line for every loose key and row
+sealed to it, `moved` or `gone`.
 Before the old credential was accepted there is one entry for all of them. A journal that can't be read means "undecided", never "nothing here".
 
 | State | Meaning |
@@ -114,25 +115,34 @@ detect ─ absent ────────────────────�
 ```
 
 - **`done` is checked at every start, not trusted.** It holds while the vault in use has the entry's vault id and a secret for its
-  wallet, and every line marked `moved` is there. All of it can be read while locked.
+  wallet, and every line marked `moved` is there. All of it can be read while locked. An entry whose `done` no longer holds counts as
+  `undecided` for the guard.
+- **The entries of one run leave `importing` together, at its end**, for `done` or `failed`, after the mark is settled (§6). Going on after a kill
+  there only settles the mark and writes the states: it needs no old credential.
 - **It does not fall by itself.** Whatever takes a row away on purpose (a swept key, once the sweep is confirmed; a card, key or
   invitation used, dismissed or removed) first marks its line `gone`, reads that back, and only then deletes the row. If the mark can't
   be written, the row stays. Killed in between: the line is `gone`, and the next start finishes the deletion.
 - **When it does fall** because a recovery kept another wallet only, or a secret or row is missing, our vault still opens: Home says so,
   and the old copy comes back behind our lock and the old credential. A recovery moves the entry of the wallet whose phrase it proved to
   the new vault first. Kept rows are sealed to that wallet's seed and survive it; masternode keys are not, and come back from the old copy.
-- **A vault of ours that can't be opened for good** is one whose PIN item and biometric item the phone's store itself reports as
-  destroyed, invalidated or missing (`key_lost`), never one behind an error. A password has no such item, so a password vault never counts.
-  It is **set aside, never deleted**: the network moves on to a new folder, as `recover_in_fresh_folder` does after a refused open, and the
-  old folder stays whole: vault, PIN and biometric index, databases, and the store's items they name. The new folder is held until its first
-  full sync, as there. (Making a vault in the same folder
-  would delete them: `forget_every_slot`, api/vault.rs.) A wallet whose secret only that vault holds is named before: "Savings can't be
-  opened any more. It stays on this phone." Then the old wallet is offered.
+- **A vault of ours that can't be opened for good.** Its PIN item and its PIN-biometric item, or its device-lock item, are asked for one by one, and the
+  phone's store itself answers `Missing` or `Invalidated` for each it has an index for. The status's `key_lost` is not this test: it is also true
+  when an index can't be read, and it takes an error on the biometric item for its absence (`device_unlock.rs`, `status`). An error, or an index
+  that is damaged, sets nothing aside: the user sees "Your wallet can't be opened right now", Try again and the recovery phrase. A password has no
+  such item, so a password vault never counts.
+- Such a vault is **set aside, never deleted**: the network moves on to a new folder and the old one stays whole: vault, indexes, databases, and the
+  store's items they name. (Making a vault in the same folder would delete them: `forget_every_slot`, api/vault.rs.) This is an engine call of its
+  own: `recover_in_fresh_folder` refuses an open network and anything but a refused open. It closes the network, then uses the same
+  `network_folders::recover`. If the network can't be closed (a shielded payment whose result isn't known), nothing changes, and it is done at the
+  next start, before the network is opened. The new folder is held until its first full sync, as after any such recovery. A wallet whose secret only
+  the old vault holds is named before: "Savings can't be opened any more. It stays on this phone." Then the old wallet is offered.
 - **Killed at any step.** `undecided`, or `importing` without a vault: start over. With a vault: our lock screen, then the import goes on
   before anything else, so an empty wallet list never opens Welcome. A wallet that is there already is proved like the rest. Extras have
   fixed keys and are written once.
-- **Stuck in `importing`:** the password just chosen is forgotten, or the Keystore dies. The lock screen has "Start again" while an entry is
-  `importing`: the old credential is asked, the vault is set aside as above, and the import starts over.
+- **Stuck in `importing`:** the password just chosen is forgotten, or the Keystore dies. The lock screen has "Start again" when the journal says this
+  import made the vault and the vault holds no wallet but the old store's: the old credential is asked, the vault is set aside as above, and the
+  import starts over. A vault that was there before, or holds another wallet, is not set aside for this: the lock screen has "Not now" instead, and
+  the entries go back to `left`.
 - **Going on needs the old credential again** when the old store doesn't open by itself: the user came in by phrase, or the Keystore is dead.
 
 **The guard.** Every command that makes a vault or a wallet, or replaces a vault, is refused with `app.old_wallet_present` while an old
@@ -157,9 +167,10 @@ password after the old PIN was accepted, on going on as well. Android 10 can kee
 
 For each wallet:
 
-1. **Backup fact first.** The new vault's mark (`mark_migrated`) is saved and read back before the vault, and the wallet's fact before the
-   wallet, as `create_pin_vault` and `import_wallet` do; if either can't be, nothing is made. These two are the only authority: the
-   importer relies on nothing the renderer sends.
+1. **Backup fact first.** The new vault's mark (`mark_migrated`) is saved and read back before the vault. The importer writes the wallet's fact
+   itself, `Pending` or `Unchecked`, with `phrase_backup::record`, before the session call; it never calls the `import_wallet` command or
+   `phrase_backup::imported`, which would take the phrase for one the user typed. If either can't be saved, nothing is made. These two are the only
+   authority: the importer relies on nothing the renderer sends.
 2. **Import** with `NetworkSession::import_wallet(phrase, "", options)`, not the command, which takes the phrase from JavaScript
    and records it as verified.
    - `lookahead: Some(1000)`. A failed raise is only logged today, so after the import and after the next opening every BIP44,
@@ -185,7 +196,8 @@ never be the reason an old wallet is offered again.
 
 A wallet with one failure does not hold back the others. The backup fact gets a value `Unchecked`: the old app says the phrase was
 written down (Android `remind_backup_seed` false, iOS `walletNeedsBackup` false), so Home does not nag. For the PIN limit it is
-the same as `Pending`.
+the same as `Pending`. It is a new value of `PhraseBackup`. An older build can't read a file that has it: it destroys nothing, and at its next save
+sets the file aside and counts every wallet as `Pending`, so the reminder is back and nothing is lost.
 
 "Imported" and "fully scanned" are different: until the first scan ends, Home shows the balance as still being found.
 
@@ -219,21 +231,38 @@ the same as `Pending`.
 - **The credential-replaced mark.** Our app can hold an old wallet under something other than the old PIN. From then on the old PIN is one
   its owner gave up, and it must not open the old copy alone.
   - *Where.* Android: `<data root>/legacy-credential.json`. iOS: an item of its own in our keychain service, `ThisDeviceOnly`, which outlives
-    a reinstall. No Wipe or Remove deletes it while one old item is left, orphans included. One that can't be read counts as set.
-  - *When.* It is written and read back **before** such a credential takes effect, and if it can't be, the command is refused with nothing
-    changed: "Choose a new PIN" and the password in the import; an import into a vault made with another credential (from `left`); and, once a
-    vault holds an imported wallet, `change_pin`, `reset_pin_with_biometric`, `pin_to_passphrase`, `passphrase_to_pin`, `device_to_pin`,
-    `add_passphrase`, `encrypt_vault`, `change_passphrase` and the three recoveries.
-  - *How.* After the current credential was accepted and before the new one is written. If that call ends with nothing changed, a mark it made is
-    removed; killed in between, it stays.
-  - *From when.* It holds nothing back while the journal is there and every entry with a wallet of ours is still `importing`: until the import has
-    ended the old PIN is still the owner's, or a kill or a password forgotten at once would shut them out. From then on, or without a journal, it
-    counts.
-  - *What it does.* Every offer of any old wallet asks the old PIN **and the phone's lock**; one that never had a PIN asks the lock. The mark keeps
-    whether the phone had a lock when our own credential last opened the app: a lock set up later, by someone who can't open our app, proves
-    nothing. Where no lock was known, only a matching phrase opens it.
+    a reinstall. No Wipe or Remove deletes it while one old item is left, orphans included. One that can't be read counts as armed. It holds
+    `armed`, the id of the import that made it, and whether the phone had a lock. The journal has that id first and keeps it until the entries leave
+    `importing`: going on after a kill, starting over and Start again are the same import.
+  - *Written* and read back **before** such a credential takes effect; if it can't be, the command is refused with nothing changed.
+    By an import that uses "Choose a new PIN", a password, or a vault made with another credential (from `left`): before the vault, or before the
+    first wallet goes into one that was there. And, once a vault holds an imported wallet, by `change_pin`, `reset_pin_with_biometric`,
+    `pin_to_passphrase`, `passphrase_to_pin`, `device_to_pin`, `add_passphrase`, `encrypt_vault`, `change_passphrase` and the three recoveries:
+    after the current credential was accepted, before the new one is written.
+  - *Unarmed* only when an import writes it and there is none yet: no mark means that no credential was replaced, so until the import has ended the old PIN
+    is still the owner's, and a kill or a password forgotten at once must not shut them out. An unarmed mark holds nothing back. Everything
+    else writes it armed.
+  - *Armed*, and read back, as the last step before the entries leave `importing`, whichever way they go (`done`, `failed`, or `left` by "Not now"),
+    if the vault then holds a wallet from the old store. If it holds none, nothing was replaced, and this import's own unarmed mark is removed
+    instead. If arming fails, the entries stay `importing` and it is tried again. A mark found without a journal, or by an import that didn't make it, is armed
+    before anything is offered.
+  - *Never unarmed again.* Armed, it counts in every state, for every offer of any old wallet, whatever happened to our vault.
+  - A command that ends with nothing changed removes the mark it made. One that may have written (`may_have_written`, api/vault.rs) or was killed keeps it.
+  - *What it does.* Every offer asks the old PIN **and the phone's lock**; an old wallet that never had a PIN asks the lock. Where no lock was known,
+    only a matching phrase opens it. If a lock was known and the phone has none now, the screen asks to set one, then asks it.
+  - *The lock record* is first taken when the mark is written. After that it changes only when a credential opens an **owner's vault**: the vault in
+    use, its id in an entry whose run has ended, still holding that entry's wallet, proved from the old store (§5). Nobody has one without having
+    passed the old credential, so a stranger's new vault and a passcode set up later prove nothing.
+  - *From inside an owner's vault* our own credential, asked again as for Change PIN, is enough to go on with any other old wallet, `failed`, `left`,
+    `unresolved` or on the other network, and with a missing row. The old credential was one for the whole old store, it was passed, and ours
+    replaced it. What the old store itself needs is still asked (the old PIN, when only the copy under it opens).
+  - *The first return to a wallet that was left* opens as in the old app: making a new wallet instead writes no mark, because no old wallet is in that vault.
+    With no old PIN and no phone lock it opens without either. The mark is written when that import goes on.
   - So a user who changed the PIN, never wrote the phrase down and whose Keystore then dies comes back with the old PIN and the phone's lock.
     Without both a lock and a phrase nothing opens it, and nothing is deleted (§10).
+- **Two calls, one acceptance.** Where the old credential is one screen and the new PIN or password the next, Rust keeps what the first call opened, in
+  memory and zeroed after use, under a ticket used once and gone after ten minutes. The page holds the ticket only. Without it the old
+  credential is asked again.
 - Right: the counters are cleared as the old app does, and the same PIN seals the new vault, with the PIN lane's
   `create_pin_vault(state, session, pin)`, holding `state.device.changes()`. A PIN that is not 4 or 6 digits: "Choose a new PIN". Security
   offers six digits, with no reminder. Face ID or fingerprint is offered after the PIN, never instead of it.
@@ -255,7 +284,8 @@ A plugin class beside the secure store, `dw-legacy`, that no renderer permission
   and deleted: opened in place it would be written to.
 - What the user types comes the other way, as our own PIN and phrase do: one argument of one command, taken over in Rust into a buffer that is
   zeroed, never logged or stored. The page gets ids, counts and states back, and a moved row only from our own sealed copy (`legacy_kept`).
-- The renderer has `legacy_status`, `legacy_import(credential)`, `legacy_import_additional(ticket, credential)`, `legacy_leave`,
+- The renderer has `legacy_status`, `legacy_import(credential)`, `legacy_import_with(ticket, new_credential)`,
+  `legacy_import_additional(ticket, credential)`, `legacy_leave`,
   `legacy_delete(credential)` (§9) and `legacy_kept`. Parsing is a crate, `dw-legacy`, without Tauri or engine.
 
 ## 8. Extras, and what the user sees
@@ -297,7 +327,10 @@ Formats that would go wrong silently, each a test: categories are names on Andro
 | Unreadable | **Your wallet is on this phone** · It can't be opened right now · **Try again** · *Use recovery phrase* · *Get help* |
 | Phrase of another wallet | This isn't the wallet on this phone · **Add it anyway** |
 | PIN was changed since | after the PIN, the phone's own lock sheet; without a known lock: **Enter your recovery phrase** |
-| Our lock screen, import not finished | *Start again* |
+| The same, the phone has no lock now | **Set a screen lock first** · opens the phone's settings |
+| Our lock screen, import not finished | *Start again*; in a vault that was there before: *Not now* |
+| Our vault can't be read | **Your wallet can't be opened right now** · Try again · *Use recovery phrase* |
+| After the first change of our PIN or password | once: "Your old PIN and this phone's lock can still open the old copy" · *Delete old wallet* where §9 allows it · OK |
 | Our vault can't be opened | **Your wallet is here** · Enter the PIN from before the update |
 | Start new (small) | *Set up a new wallet* → **Leave the old wallet?** · It stays on this phone, and you can come back to it in Settings · Leave it / Cancel |
 | Kept list | on Home: "From your old wallet · 3 items"; then a row in Tools while it has rows |
@@ -319,7 +352,7 @@ and is offered again.
 - **iOS:** `store.db` goes when no other old wallet is left that is offered. The PIN items and the mark (§6) go last, when no old phrase is left
   at all, orphans included: an orphan can turn into an unresolved phrase, and without a PIN item it would look like a wallet that never had one.
 - **Delete old wallet**, in Settings ▸ Security ▸ Old wallet, is its own action, for a wallet that is `done`, `failed` or `left`. It names the wallet and
-  needs its old credential, with the mark's rules. It is **refused while the wallet has a row that can hold money**, moved or not: it names
+  needs its old credential, with the mark's rules, or our own from inside an owner's vault (§6). It is **refused while the wallet has a row that can hold money**, moved or not: it names
   them, and they are swept, used or marked first. Our copy alone is not enough: Forgot PIN keeps one wallet of the vault only.
 - **Otherwise the old secrets stay**, readable by the app without our PIN, as today. A later release may delete them for a wallet whose phrase
   is `Verified` in ours and that has no row that can hold money; never because a release has passed.
@@ -337,6 +370,7 @@ and is offered again.
 | Wrong PIN 8 times; forgot PIN | the phrase is asked | Only without a phrase, as today |
 | Killed; disk full; password forgotten in the middle | goes on, asks the PIN again, or Start again | No |
 | Our vault can't be opened any more (key lost) | the old wallet is offered again: old PIN, and the phone's lock if the PIN was changed | No |
+| Our vault's index is damaged, or the store gives an error | Your wallet can't be opened right now · Try again · the phrase | Without a phrase **unreachable** until it reads again. Nothing is set aside or deleted |
 | The same, PIN changed, no phone lock, phrase never written down | the phrase is asked | **Unreachable.** Nothing is deleted |
 | Our PIN or password forgotten, phrase never written down | waits; the old copy is not offered around a vault that works | **Unreachable**, as today. Nothing is deleted |
 | A wallet only our lost vault had | it is named, and stays on the phone | **Yes without its phrase** |
@@ -367,23 +401,39 @@ and is offered again.
 random input; the PIN rules with a moved clock; a fuzz target.
 
 **Import** (dw-app, a fake native side): stop after every write of §4 and §9; every refusal of §10; and, each failing without its rule:
-- a wallet without a fact, and then with the renderer's list handed over: never `Verified`, and the limit only waits;
+- a wallet without a fact, and then with the renderer's list handed over: never `Verified`, and the limit only waits; every imported wallet's fact is
+  `Pending` or `Unchecked`, there before the wallet;
 - the fact or the vault's mark can't be written: no vault, no wallet;
 - `None` never reaches the engine as a birth height; all pools are 1000 wide after reopening;
 - each guarded command is refused while an old wallet is undecided, the list taken from the declarations; on mainnet it is not refused for a
   testnet-only wallet or a twin; after `recover_in_fresh_folder` it is refused in the new folder;
 - **replaced credential:** import, change the PIN, confirm the phrase, eleven wrong PINs: the key is there and nothing is offered; the same with
   only an orphan left. Each command of §6's list writes the mark before its credential works and is refused with nothing changed when it can't;
-  the mark outlives Wipe and Remove while one old item is left, and an iOS reinstall. With it, the old PIN alone opens nothing after our key is
-  lost; with the phone's lock it does; with a lock first set up afterwards it doesn't, and a phrase does; an unreadable mark counts as set; killed
-  anywhere before the import has ended, the old PIN alone still goes on;
+  one that may have written keeps it; the mark outlives Wipe and Remove while one old item is left, and an iOS reinstall. With it, the old PIN alone
+  opens nothing after our key is lost; with the phone's lock it does; a phrase does; an unreadable mark counts as armed;
+- **the mark counts in every state:** with an armed mark the old PIN alone opens nothing (a) after an iOS reinstall, a new wallet, Leave, and Old wallet in
+  Settings; (b) after a Wipe that leaves a `failed` or a `left` wallet; (c) after our vault was set aside and the old wallet left; (d) when `done`
+  fell and the entry is `importing` again;
+- **arming:** the import killed at every step with a new password: before the entries leave `importing` the old PIN alone goes on, after it doesn't, and
+  the step between needs no credential; Start again keeps the import's id, so its own mark isn't armed for it; `failed` and "Not now" arm it when an old wallet is in the vault and remove it when none is; an arming that
+  can't be saved leaves the entries `importing`; an unarmed mark without its journal, or of another import, is armed first; the second import after a dead
+  Keystore, killed before its password vault was made, still opens with the old PIN;
+- **the lock record:** an iPhone without a passcode, PIN changed; reinstall, a new wallet, a passcode set, the app opened: the old PIN and that passcode open
+  nothing. A lock set up while the owner's vault is in use counts from its next unlock. A known lock that is gone: the screen asks to set one, then asks it;
+- **the first return to a left wallet** with no old PIN and no phone lock opens, and writes the mark only when the import goes on;
+- **from inside an owner's vault** with no known lock, our credential alone goes on with a second old wallet that `failed` or was left; from a vault
+  that holds only a new wallet, or an added one, it doesn't;
+- Start again is offered only for a vault this import made that holds nothing else; with a vault from before, or a wallet added to it, "Not now"
+  leaves vault, folder and items as they were and the entry `left`;
 - orphans: a Wipe without the second yes leaves them and the PIN items; an orphan's or unresolved phrase typed at Forgot PIN is no match;
 - `done` falls when the vault's id changes, a wallet's secret goes, or a `moved` row is missing; it stays through a sweep, a used card, a
   dismissed row and a removed key, killed before and after each deletion;
 - Delete old wallet is refused with an unswept key, an unused invitation, an unused card, an owner key, moved or not;
 - the store reports our key lost: the folder is set aside with every file and store item, a wallet only it had is named, and the import runs in the
-  new one; a store *error* sets nothing aside;
+  new one; an error on either item, a damaged index, and one item missing while the other is there set nothing aside; a network that can't be closed is
+  moved at the next start;
 - killed in `importing`, then the password forgotten, then the Keystore dead: Start again, both times;
+- a ticket works once and not after its time; without one the old credential is asked again;
 - `legacy_import_additional`: refused without a ticket, twice with one, after two minutes, and for a phrase that matches; the wallet is `Pending`, the
   old one `left`, and no row of it is shown;
 - iOS: cut between the two counter writes: the try counts;
@@ -431,3 +481,8 @@ Each can merge alone. **The app id must not change before 1 to 3 and the private
 6. A forgotten PIN or password of ours is not a way back to the old copy while our vault works: that would let the old PIN and the phone's lock
    undo a changed PIN. Only a vault whose key is lost for good brings the old copy back.
 7. A vault set aside is kept, by Wipe too.
+8. **Accepted cost, not yet confirmed by the owner.** After the PIN was changed, the old PIN together with the phone's lock can still open the copy the old
+   app left, and on iOS someone who has both can bring that about by reinstalling. On Android they can't choose the moment: a reinstall deletes the copy
+   too, and removing the screen lock ends a device-lock vault, which the import never makes, but not a PIN wallet's key (`SecureStore.kt`). If that key is lost
+   anyway while the phone has no lock, a lock set then passes. The other choice shuts out an owner whose key dies and who never wrote the phrase down.
+   The app says so once, after the first such change, and offers Delete old wallet where §9 allows it.
