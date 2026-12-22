@@ -229,6 +229,7 @@ describe("wipe", () => {
     install("two-wallets");
     const model = new WipeModel(b);
     await model.load();
+    expect(model.anyClosed).toBe(false);
     model.accept("I accept");
     expect(model.error).toBe(SecurityText.acceptPhraseMismatch);
     expect(model.step).toBe("sentence");
@@ -288,6 +289,8 @@ describe("wipe", () => {
     await b.unloadWallet(SECOND_WALLET_ID);
     const model = new WipeModel(b);
     await model.load();
+    // Its text can't say that a phrase alone brings a closed wallet back.
+    expect(model.anyClosed).toBe(true);
     model.accept(SecurityText.wipeAcceptPhrase);
     await model.wipe(PASS);
     expect(model.step).toBe("done");

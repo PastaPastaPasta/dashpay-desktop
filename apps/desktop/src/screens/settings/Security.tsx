@@ -714,7 +714,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   const [known, setKnown] = useState(now);
   if (now !== null && now !== known && known !== true) setKnown(now);
   const phraseOnly = known !== false;
-  const holdsKeys = useWallets().data?.some(needsItsKeys) ?? false;
+  const open = useWallets().data;
   const backend = useBackend();
   const client = useQueryClient();
   const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend));
@@ -760,7 +760,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
           }}
         >
           <p className="sheet-warning settings-wipe-warning" role="note">
-            {phraseOnly ? t(holdsKeys ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
+            {phraseOnly ? t(model.anyClosed || open?.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
           {!phraseOnly && (
             <p className="field-hint" data-testid="settings-wipe-keeps">
