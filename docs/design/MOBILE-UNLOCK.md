@@ -558,10 +558,11 @@ length are one atomic write: no crash leaves a lock screen that asks for the wro
   seal. The biometric item still opens the wallet there, and so does the PIN after the update.
 
 **Going back to an older build on Android 10.** Builds from before the app PIN worked there refuse to
-write its items below Android 11, and an attempt is written before a PIN is tried: a PIN of either
-length answers `app.pin_unavailable`, and there is no fingerprint to fall back on. Nothing is counted
-or deleted, and the PIN works again once the newer build is back. Until then only the recovery phrase
-opens the wallet, onto a passphrase; or change the PIN to a passphrase before going back.
+write its items below Android 11, and an attempt is written before a PIN is tried: a six-digit PIN
+answers `app.pin_unavailable`, and a four-digit one fails as above. There is no fingerprint to fall
+back on. Nothing is counted or deleted, and the PIN works again once the newer build is back. Until
+then only the recovery phrase opens the wallet, onto a passphrase; or change the PIN to a passphrase
+before going back.
 
 The length is not in the index file: older builds refuse an index with a field they don't know and
 would read the PIN as lost. A status reads the seal once per process for it (one Keystore operation,
@@ -612,9 +613,11 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
 - If the app stops between the vault and the last import, the vault holds fewer wallets than the old
   one. The importer keeps its own record of what is left and goes on after the next unlock; it deletes
   nothing of the old wallet before then. If it stops after a wallet was added and before it noted so,
-  importing that wallet again answers `WalletAlreadyExists` with the same id: the wallet is there. Put
-  its earlier record back (`not_imported`), note the wallet as added, and go on with the next. On this
-  path never record it as `Verified`: it is that only if the earlier record already said so.
+  importing that wallet again answers `WalletAlreadyExists` with the same id. Put its earlier record
+  back (`not_imported`). Note the wallet as added, and go on with the next, only when the vault holds
+  its keys (`wallets_with_secrets` in the vault's status names it): a closed wallet gives the same
+  answer without them. Then open it (`load_wallet`) and import again, which adds the keys. On this path
+  never record it as `Verified`: it is that only if the earlier record already said so.
 
 ### Attempts
 
