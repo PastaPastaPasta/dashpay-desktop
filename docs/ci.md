@@ -444,8 +444,8 @@ it is worth the runner, and the filter keeps that to three or four merges a day.
 Android cache (621 MB unpacked) would save two of about eleven minutes and push another out of GitHub's 10 GB.
 
 **The suite.** `apps/desktop/scripts/phone-suite.sh` runs a shard, then what failed in it once more, one test at a time:
-many tests count painted frames, which a runner busy with four browsers skips. One that passes alone is named in a
-warning and the shard stays green. A check that finds a known defect is skipped with its issue's number. Measured in the Playwright image on four CPUs with four workers (12-22): WebKit 180 minutes, each Chromium project
+many tests count painted frames, which a runner busy with four browsers skips. When all of
+them pass alone, a warning says how many there were and the shard stays green. A check that finds a known defect is skipped with its issue's number. Measured in the Playwright image on four CPUs with four workers (12-22): WebKit 180 minutes, each Chromium project
 about 100. The nightly's 18 shards take 6 to 50 minutes each, six at a time. `main` leaves out `review-locales` (every
 sheet in twelve languages) and `transfer-settle` (every width, pixel by pixel), a fifth of the project's time; the
 rest is about 20 minutes for each of its four shards.

@@ -4,17 +4,21 @@
 #   scripts/phone-suite.sh [playwright test arguments]
 #
 # Many of these tests count painted frames, and a runner busy with four browsers skips some, WebKit's most of all. A
-# test that passes on its own is named and lets the run pass; one that fails again fails it. More than 25 failures are
-# not a busy runner's, so nothing is run again.
+# test that passes on its own lets the run pass, with a warning; one that fails again fails it. Nothing is run again when
+# the run was interrupted, reported an error outside a test, or failed more than 25 tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 suite=(pnpm exec playwright test -c playwright.mobile.config.ts)
 last=test-results-mobile/.last-run.json
+report=$(mktemp)
+trap 'rm -f "$report"' EXIT
 rm -f "$last"
 rc=0
-"${suite[@]}" "$@" || rc=$?
-((rc != 0)) && [[ -f "$last" ]] || exit "$rc"
+PLAYWRIGHT_JSON_OUTPUT_FILE=$report "${suite[@]}" "$@" --reporter=list,json || rc=$?
+((rc == 1)) && [[ -s "$last" && -s "$report" ]] || exit "$rc"
+errors=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).errors.length' "$report")
+((errors == 0)) || { echo "phone-suite: $errors error(s) outside a test; not run again"; exit "$rc"; }
 failed=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).failedTests.length' "$last")
 ((failed > 0 && failed <= 25)) || exit "$rc"
 

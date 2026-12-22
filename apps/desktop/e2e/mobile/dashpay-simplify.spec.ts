@@ -3,10 +3,6 @@ import { deliverConnect } from "../connect";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
-// WebKit on a busy runner can sleep through a whole 120 ms fade, so there is no frame to judge: try again. A menu that
-// does not fade fails every time.
-test.describe.configure({ retries: process.env.CI ? 2 : 0 });
-
 // The DashPay tab on a phone keeps one way to each place: no profile card and no bell over the
 // contacts (the avatar and More's card open My Profile; the tab's badge and Contact requests say
 // what the bell would). A contact's page has one button, Pay; Send tip is in its top bar's ⋯, and
@@ -562,18 +558,23 @@ test("a pick in the ⋯ menu removes it in that frame and opens Send to them", a
 for (const how of ["Escape", "a tap outside", "back"] as const)
   test(`the ⋯ menu dismissed by ${how} fades where it was, the bar raised only while it is drawn`, async ({ page }) => {
     const rest = await moreAtRest(page);
-    await openMore(page);
-    const open = await page.locator(MORE_LIST).evaluate((l) => {
-      const r = l.getBoundingClientRect();
-      return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
-    });
-    await watchMore(page, 30, how === "back" ? ["popstate"] : ["pointerdown", "keydown"]);
-    if (how === "Escape") await page.keyboard.press("Escape");
-    else if (how === "a tap outside") {
-      const at = (await page.locator("#contact-detail-name").boundingBox())!;
-      await page.touchscreen.tap(at.x + 4, at.y + at.height / 2);
-    } else await page.goBack();
-    const { after } = await moreFrames(page);
+    const dismissed = async () => {
+      await openMore(page);
+      const open = await page.locator(MORE_LIST).evaluate((l) => {
+        const r = l.getBoundingClientRect();
+        return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+      });
+      await watchMore(page, 30, how === "back" ? ["popstate"] : ["pointerdown", "keydown"]);
+      if (how === "Escape") await page.keyboard.press("Escape");
+      else if (how === "a tap outside") {
+        const at = (await page.locator("#contact-detail-name").boundingBox())!;
+        await page.touchscreen.tap(at.x + 4, at.y + at.height / 2);
+      } else await page.goBack();
+      return { open, after: (await moreFrames(page)).after };
+    };
+    // A busy WebKit can paint nothing for the whole 150 ms fade, which leaves no frame to judge: only then, again.
+    let { open, after } = await dismissed();
+    for (let more = 4; more > 0 && !after.some((f) => f.list); more--) ({ open, after } = await dismissed());
     const drawn = after.filter((f) => f.list);
     expect(drawn.length, "frames that drew it fading").toBeGreaterThan(0);
     expect(drawn.filter((f) => !f.closing), "frames it was drawn open after the dismiss").toEqual([]);
