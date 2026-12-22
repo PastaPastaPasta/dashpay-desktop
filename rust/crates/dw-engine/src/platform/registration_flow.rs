@@ -359,8 +359,9 @@ pub(crate) trait RegistrationLib: Send + Sync {
         outpoint: OutPoint,
     ) -> impl Future<Output = Result<Option<String>, PlatformError>> + Send;
     /// Searches Platform for the seed's identities from index 0, until `gap`
-    /// indexes in a row are empty, and stores what it finds. `Err` when the search could not be done: the vault
-    /// needs the user, or Platform left a read unanswered.
+    /// indexes in a row are empty, and stores what it finds. `Err` when the
+    /// search could not be done: the vault needs the user, or Platform left a
+    /// read unanswered.
     fn search_identities(&self, gap: u32)
     -> impl Future<Output = Result<(), PlatformError>> + Send;
     /// Tracks the registration lock at `outpoint`, which a row holds, at that

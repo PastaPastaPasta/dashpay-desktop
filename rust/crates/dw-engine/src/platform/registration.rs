@@ -369,9 +369,7 @@ impl DashPay {
     ) -> Result<RegistrationQuote, RegistrationError> {
         let wallet = self.wallet_id;
         self.on_lib(move |session, _, lib| async move {
-            let quoted = quote(&*lib, &req).await?;
-            registration_look::begin_search(&session, wallet, lib);
-            Ok(quoted)
+            quote_and_search(&session, wallet, lib, &req).await
         })
         .await
     }
@@ -963,6 +961,19 @@ async fn invitation_plan<L: RegistrationLib>(
         credits_held,
         ..base
     })
+}
+
+/// [`quote`] for the registration screen, whose opening also starts the
+/// search that a start waits for.
+pub(crate) async fn quote_and_search<L: RegistrationLib + 'static>(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: Arc<L>,
+    req: &RegistrationRequest,
+) -> Result<RegistrationQuote, RegistrationError> {
+    let quoted = quote(&*lib, req).await?;
+    registration_look::begin_search(session, wallet, lib);
+    Ok(quoted)
 }
 
 pub(crate) async fn quote<L: RegistrationLib>(

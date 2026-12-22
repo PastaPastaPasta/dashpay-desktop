@@ -2123,7 +2123,7 @@ fn a_search_before_paying_keeps_the_proven_absence_until_it_finds() {
         let none = |status: &_| matches!(status, DashPayStatus::NoIdentity { .. });
         assert!(none(&before), "{before:?}");
 
-        let searched = engine.block_on(s.search_identities_of(id));
+        let searched = engine.block_on(s.search_identities_of(id, 5));
         assert_eq!(searched.is_err(), search_incomplete);
         let proof = db.setting(&scope, NO_IDENTITY_KEY).unwrap();
         assert_eq!(proof.is_some(), found == 0);

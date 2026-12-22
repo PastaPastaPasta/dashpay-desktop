@@ -134,6 +134,16 @@ async fn search_before_first<L: RegistrationLib>(
     let checks = &session.platform.identity_checks;
     let searching = checks.searching(wallet);
     let _one = searching.lock().await;
+    search_once(session, wallet, lib).await
+}
+
+/// [`search_before_first`] for the one that holds the search's lock.
+async fn search_once<L: RegistrationLib>(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &L,
+) -> Result<Look, PlatformError> {
+    let checks = &session.platform.identity_checks;
     if !lib.identities().await?.is_empty() {
         return Ok(Look::Found);
     }
@@ -152,21 +162,23 @@ async fn search_before_first<L: RegistrationLib>(
 
 /// Starts [`search_before_first`] in the background for a wallet with no
 /// identity: its registration screen asked what one costs. What it cannot
-/// answer the start asks again.
+/// answer the start asks again. A screen asks often, so nothing is started
+/// while a search runs: a start would wait for each in turn.
 pub(super) fn begin_search<L: RegistrationLib + 'static>(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: Arc<L>,
 ) {
-    let weak = Arc::downgrade(session);
+    let held = Arc::clone(session);
     let task = async move {
-        let Some(session) = weak.upgrade() else {
+        let searching = held.platform.identity_checks.searching(wallet);
+        let Ok(_one) = searching.try_lock() else {
             return;
         };
         if !matches!(lib.identities().await, Ok(known) if known.is_empty()) {
             return;
         }
-        if let Err(e) = search_before_first(&session, wallet, &*lib).await {
+        if let Err(e) = search_once(&held, wallet, &*lib).await {
             tracing::debug!(wallet_id = %wallet, error = %e, "the search before a registration did not finish");
         }
     };

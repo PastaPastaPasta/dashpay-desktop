@@ -477,13 +477,13 @@ fn platform_identity() -> String {
     flow::b58(&dpp::prelude::Identifier::from([0x51u8; 32]))
 }
 
-/// The first identity index the double's search does not reach.
+/// An identity index that no search reaches.
 const FAR: u32 = 25;
 
 #[derive(Default)]
 struct World {
-    /// The seed's identities on Platform that the wallet does not know; the
-    /// search does not reach those from [`FAR`] on.
+    /// The seed's identities on Platform that the wallet does not know; a
+    /// search reaches those below its gap.
     elsewhere: Vec<(u32, String)>,
     /// What asking Platform for an identity, and the search, fail with.
     unreachable: Option<PlatformError>,
@@ -1070,7 +1070,7 @@ impl RegistrationLib for Fake {
         Ok(on_platform.map(|(_, i)| i).any(|i| *i == id).then_some(id))
     }
 
-    async fn search_identities(&self, _gap: u32) -> Result<(), PlatformError> {
+    async fn search_identities(&self, gap: u32) -> Result<(), PlatformError> {
         while self.search_hold.load(Ordering::SeqCst) {
             self.hung.store(true, Ordering::SeqCst);
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1081,7 +1081,7 @@ impl RegistrationLib for Fake {
             return Err(e);
         }
         let found = std::mem::take(&mut w.elsewhere);
-        let (near, far) = found.into_iter().partition(|(index, _)| *index < FAR);
+        let (near, far) = found.into_iter().partition(|(index, _)| *index < gap);
         w.identities.extend::<Vec<_>>(near);
         w.elsewhere = far;
         w.search_ends.clone().map_or(Ok(()), Err)

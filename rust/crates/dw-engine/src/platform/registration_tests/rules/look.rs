@@ -27,6 +27,13 @@ impl Fixture {
         Ok(draft.parse().unwrap())
     }
 
+    /// The registration screen opens, or asks again what one costs.
+    fn quotes(&self, lib: &Arc<Hooked>) {
+        let (lib, req) = (Arc::clone(lib), request("erin2"));
+        let quote = registration::quote_and_search(&self.session, self.wallet, lib, &req);
+        self.engine.block_on(quote).unwrap();
+    }
+
     fn resumes(&self, lib: &Arc<Hooked>, draft: i64) {
         self.engine
             .block_on(registration::resume(
@@ -70,12 +77,13 @@ fn a_registration_finds_an_identity_made_in_another_app() {
         let f = fixture(false);
         let lib = Arc::new(f.over_the_library());
         let (_, identity) = f.paid_elsewhere(status, used);
-        lib.fake.w().elsewhere = vec![(0, identity.clone())];
+        // Past what a bring-up reaches: Platform said that it exists.
+        lib.fake.w().elsewhere = vec![(7, identity.clone())];
         lib.fake.w().search_ends = ends[n].clone();
         let grant = f.whole_grant();
         let refused = f.starts(&lib, &grant).unwrap_err();
         assert_eq!(refused.code(), "registration.identity_found", "{n}");
-        assert_eq!(lib.fake.w().identities, [(0, identity)], "{n}");
+        assert_eq!(lib.fake.w().identities, [(7, identity)], "{n}");
         assert_eq!(lib.fake.counts(), (0, 0), "{n}");
         assert!(f.rows().is_empty(), "{n}");
         let kept = (f.session.vault()).check_grant(
@@ -358,7 +366,7 @@ fn a_start_waits_for_the_search_its_screen_began() {
             lib.fake.w().elsewhere = vec![(0, "by-invitation".into())];
         }
         lib.fake.search_hold.store(true, Ordering::SeqCst);
-        registration_look::begin_search(&f.session, f.wallet, Arc::clone(&lib));
+        f.quotes(&lib);
         eventually("the search runs", || lib.fake.hung.load(Ordering::SeqCst));
         let grant = f.whole_grant();
         std::thread::scope(|s| {
@@ -378,6 +386,31 @@ fn a_start_waits_for_the_search_its_screen_began() {
         });
         assert_eq!(lib.fake.w().searches, 1);
     }
+}
+
+/// The screen asks for its quote again and again while Platform does not
+/// answer: a start waits for the one search that runs, then does its own.
+#[test]
+fn searches_that_fail_do_not_queue_before_a_start() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    lib.fake.w().unsearchable = Some(PlatformError::Unavailable);
+    lib.fake.search_hold.store(true, Ordering::SeqCst);
+    f.quotes(&lib);
+    eventually("the search runs", || lib.fake.hung.load(Ordering::SeqCst));
+    (0..5).for_each(|_| f.quotes(&lib));
+    std::thread::sleep(Duration::from_millis(300));
+    let grant = f.whole_grant();
+    std::thread::scope(|s| {
+        let start = s.spawn(|| f.starts(&lib, &grant));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!start.is_finished(), "it did not wait");
+        lib.fake.search_hold.store(false, Ordering::SeqCst);
+        let refused = start.join().unwrap().unwrap_err();
+        assert_eq!(refused.code(), "registration.identity_unchecked");
+    });
+    assert_eq!(lib.fake.w().searches, 2);
+    assert!(f.rows().is_empty());
 }
 
 /// What the search said serves a second try, and not a screen come back to
