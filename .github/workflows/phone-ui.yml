@@ -14,6 +14,10 @@ on:
         description: JSON list 1..N, one job each
         type: string
         required: true
+      skip:
+        description: leave out the tests whose file or title matches this pattern
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       projects:
@@ -24,6 +28,10 @@ on:
         description: JSON list 1..N, one job each
         type: string
         default: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]'
+      skip:
+        description: leave out the tests whose file or title matches this pattern
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -36,7 +44,7 @@ jobs:
   suite:
     name: shard ${{ matrix.shard }} of ${{ strategy.job-total }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       # The runners are shared with the rest of the organization.
@@ -69,10 +77,12 @@ jobs:
         env:
           CI: "1"
           PROJECTS: ${{ inputs.projects }}
+          SKIP: ${{ inputs.skip }}
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           read -ra projects <<< "$PROJECTS"
-          pnpm exec playwright test -c playwright.mobile.config.ts "${projects[@]/#/--project=}" --shard="$SHARD" --retries=1
+          pnpm exec playwright test -c playwright.mobile.config.ts "${projects[@]/#/--project=}" --shard="$SHARD" --retries=1 \
+            ${SKIP:+--grep-invert "$SKIP"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:

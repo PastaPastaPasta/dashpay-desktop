@@ -31,7 +31,7 @@ request runs at most these checks: `lint`, `rust-linux` (only the changed packag
 `desktop-renderer`, `ui-playwright` (Chromium), `android-check` and `ios-check` (the one job on a macOS runner) in
 `ci.yml`, picked by its changed files (below), and `script-tests` and `decide` in `release.yml` only when it changes
 `release.yml`, `ci/`, `packaging/` or `rust/crates/dw-app/tauri.conf.json` (pull requests run `release-publish-test.sh` with `DW_TEST_FAST=1`, skipping the exhaustive retired-`continuous` fault matrix; daily/tag runs still run the full matrix). The first four `ci.yml` jobs and
-`changes` are the required status checks on `main`. Pushes to `main` (not docs-only) run the Linux `ci.yml` suite: full workspace Rust checks, `desktop-renderer`, 4-shard Chromium Playwright, `windows-cross-check` (MinGW), `e2e-tauri-linux`, and the phone jobs `android-check`, `ios-check` and `phone-ui`. The hosted macOS and Windows engine suites, 3-OS deep-link tests, Playwright WebKit, the whole phone suite, and Chromium visual baselines run daily in `nightly.yml` (05:17 UTC, staggered after `release.yml`'s 02:47 UTC run) and on manual dispatch, freeing the 5-concurrent macOS runner pool during the workday. The release bundles build on a release tag, on the 02:47 UTC daily schedule (builds, never publishes) and on a
+`changes` are the required status checks on `main`. Pushes to `main` (not docs-only) run the Linux `ci.yml` suite: full workspace Rust checks, `desktop-renderer`, 4-shard Chromium Playwright, `windows-cross-check` (MinGW), `e2e-tauri-linux`, and the phone jobs `android-check` and `phone-ui`. The hosted macOS and Windows engine suites, 3-OS deep-link tests, Playwright WebKit, the whole phone suite, and Chromium visual baselines run daily in `nightly.yml` (05:17 UTC, staggered after `release.yml`'s 02:47 UTC run) and on manual dispatch, freeing the 5-concurrent macOS runner pool during the workday. The release bundles build on a release tag, on the 02:47 UTC daily schedule (builds, never publishes) and on a
 dispatch, not on each merge. A release tag's run never waits for the macOS runners behind a scheduled build:
 it cancels any unfinished scheduled `release.yml` run and dispatch on `main`, and a scheduled run (or dispatch on
 `main`) that starts while a tag's run is unfinished skips its build jobs and ends green. To run everything for a branch before it
@@ -63,11 +63,8 @@ Two more jobs are picked by path, beside the table above:
 
 - `android-check`: a file under `rust/` that is not a test, the CLI (`rust/bin/`) or a fuzz target; `ci/android/`; the
   scripts the job runs; `ci.yml`.
-- `ios-check`: Swift, `gen/apple`, the device plugin's `ios/`, the job's scripts, or a Rust file or `Cargo.toml` that
-  names iOS (`target_os = "ios"`, `target_vendor = "apple"`), whichever lines changed.
-
-Replayed over the 215 merges of 12-14 to 12-21, `android-check` ran for 74 and `ios-check` for 13. The merge that broke
-both phone builds of v1.0.0-rc.59 (#2642) is one of the 13.
+- `ios-check`: Swift, `gen/apple`, the device plugin's `ios/`, the job's scripts, `rust/Cargo.lock`, or a Rust file or
+  `Cargo.toml` that names iOS (`target_os = "ios"`, `target_vendor = "apple"`), whichever lines changed.
 
 Renderer files the Rust tests read, and the tests that read them:
 
@@ -133,8 +130,8 @@ nothing.
 | UI tests (Playwright, axe) | `ubuntu-24.04` in `mcr.microsoft.com/playwright:v1.65.2-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test --project=chromium` on the fixture backend in four shards (`ui-playwright-shard`); `ui-playwright` merges the HTML report. WebKit and visual baselines run in `nightly.yml` |
 | Tauri E2E (tauri-driver, Linux) | `ubuntu-24.04` | `linux-host-deps.sh tauri` (WebKitGTK, `webkit2gtk-driver`, Xvfb), `cargo install tauri-driver --version 2.1.0 --locked`, then `xvfb-run -a pnpm e2e:tauri`: the debug app with the production renderer and the real engine, driven through one smoke flow; screenshots and logs uploaded as `e2e-tauri-linux` |
 | Android compile (phone app) | `ubuntu-24.04` | `ci/github/android-compile-check.sh`: clippy for `aarch64-linux-android`, then Gradle compiles the Kotlin and runs the device plugin's unit tests |
-| iOS compile (phone app) | `macos-26` | `ci/github/ios-compile-check.sh`: `cargo check -p dw-app` for a device and the simulator, which compiles the Swift packages too |
-| Phone UI tests | `ubuntu-24.04` in the Playwright image | `phone-ui.yml` with the project `android-chromium`, in four shards |
+| iOS compile (phone app) | `macos-26` | pull requests that change iOS code, and dispatches: `ci/github/ios-compile-check.sh`: `cargo check -p dw-app` for a device and the simulator, which compiles the Swift packages too |
+| Phone UI tests | `ubuntu-24.04` in the Playwright image | `main` and dispatches: `phone-ui.yml` with the project `android-chromium`, less two long files, in four shards |
 
 The Linux Rust jobs install the WebKitGTK development packages first (the `rust` set of
 `ci/github/linux-host-deps.sh`, the list in G-01's `apps/desktop/README.md`, through the cached `tauri` set below): once the Tauri crate `rust/crates/dw-app` lands,
@@ -390,6 +387,42 @@ Playwright image with `scripts/e2e-docker.sh --update-snapshots`, and run as a b
 A mismatch leaves the actual and diff PNGs in the `nightly-ui-playwright-shard-1` artifact; regenerate the
 baselines in the image whenever a screen changes on purpose. The per-state screenshots of the other suites are
 artifacts only.
+
+## The phone app
+
+The phone apps build from the same crate and renderer as the desktop app, so a desktop change can break them. What finds
+it, and how soon:
+
+| Check | When | Finds |
+|---|---|---|
+| `android-check` in `ci.yml` | pull requests that change what the phone app compiles; `main` | Rust that does not build with `cfg(mobile)` or for Android, clippy on it, Kotlin, the device plugin's unit tests |
+| `ios-check` in `ci.yml` | pull requests that change iOS code (the filter is under "Pull request checks") | Rust and Swift that do not build for a device or the simulator |
+| `phone-ui` in `ci.yml` | `main` | the phone layout in Android's browser engine and size |
+| Phone UI tests in `nightly.yml` | daily | the phone layout in all three projects: iPhone in WebKit, both phones in Chromium |
+| `android` and `ios` in `release.yml` | daily, every release candidate | the release APK and IPA |
+
+A red `android-check` or `phone-ui` on `main` opens the red-main issue, a red phone suite at night the nightly's, a red
+daily APK or IPA "Nightly failure: Release on main". None is a required check.
+
+**Which merges run them.** Over the 211 merges of 12-14 to 12-21, the filter picks `android-check` for 73 and `ios-check`
+for 15. #2642, which broke both phone builds of v1.0.0-rc.59, is among both.
+
+**iOS stays off `main`.** GitHub gives the whole organization five macOS runners, and Release's daily run already takes one
+for 62 to 82 minutes to archive the iOS app (12-20 to 12-21), which compiles everything `ios-check` does for a device. On
+`main` it would add a macOS job to each of 6 to 41 runs a day to learn the same thing a few hours sooner. On a pull request
+it is worth the runner, and the filter keeps that to about two merges a day.
+
+**No cache of their own.** Both restore the desktop jobs' Rust cache for the crates' sources and the build scripts. An
+Android cache (621 MB unpacked) would save two of about eleven minutes and push another out of GitHub's 10 GB.
+
+**The suite.** `phone-ui.yml` runs each test once more when it fails, since a loaded runner can skip the frames a motion test
+counts; one that passes the second time is listed as flaky. A test that finds a known defect is skipped with its issue's
+number. `main` leaves out `review-locales` (every sheet in twelve languages) and `transfer-settle` (every width, pixel
+by pixel), a quarter of the project's time.
+
+**A candidate that loses a phone app.** The candidate still publishes, without the file and with a line in its notes.
+`main-result.yml` then opens "Nightly failure: phone builds of a release candidate", naming the jobs that failed, and the
+next candidate with both apps closes it ([`release/MOBILE-CANDIDATES.md`](release/MOBILE-CANDIDATES.md)).
 
 ## Main CI wall time
 
