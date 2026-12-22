@@ -696,7 +696,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const spend = { walletId, to: order.invoice.address, credits: `${order.invoice.duffs}000`, memo: null, grant, confirmUnrecorded: false, tip: false };
       const { state } = SHIELDED_HANDLERS.shielded_send(spend as never, ctx) as ShieldedSpendOutcome;
       order.txid = "5e".repeat(32);
-      if (ctx.world.pending.shielded!.recordLost) throw { code: "platform.broadcast_unknown", message: "outcome unknown", data: { kind: "artifact", artifact: "shielded transfer" } } satisfies AppError;
+      if (ctx.world.pending.shielded!.recordLost) throw { code: "platform.broadcast_unknown", message: "fixture: this payment left and its record is lost", data: { kind: "artifact", artifact: "shielded transfer" } } satisfies AppError;
       if (state === "done") Object.assign(order, { paid: true, status: "fulfilled" });
       return { txid: order.txid };
     },
