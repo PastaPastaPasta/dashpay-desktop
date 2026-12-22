@@ -64,8 +64,8 @@ pub(crate) fn amount(duffs: u64, network: &str) -> String {
 impl PaymentWords {
     /// The title and the line under it in `language` (a BCP 47 tag), English
     /// for one the wallet has no words in. Several payees: the first, and how
-    /// many more.
-    pub(crate) fn lines(&self, language: Option<&str>) -> (String, String) {
+    /// many more. No line under it for a transaction that pays nobody else.
+    pub(crate) fn lines(&self, language: Option<&str>) -> (String, Option<String>) {
         let language = language.unwrap_or_default();
         let (tag, send, to) = PHRASES
             .iter()
@@ -78,13 +78,13 @@ impl PaymentWords {
             "ar" => format!("\u{2066}{text}\u{2069}"),
             _ => text,
         };
-        let mut who = self.payees.first().cloned().unwrap_or_default();
-        if self.payees.len() > 1 {
-            who = format!("{who} +{}", self.payees.len() - 1);
-        }
+        let who = (self.payees.first()).map(|first| match self.payees.len() - 1 {
+            0 => first.clone(),
+            more => format!("{first} +{more}"),
+        });
         (
             send.replace("{amount}", &isolated(amount(self.duffs, &self.network))),
-            to.replace("{who}", &isolated(who)),
+            who.map(|who| to.replace("{who}", &isolated(who))),
         )
     }
 }
@@ -166,16 +166,18 @@ mod tests {
         let one = words(&[ADDRESS]);
         assert_eq!(
             one.lines(Some("en")),
-            ("Send 1.50 DASH".into(), "to XqTz1abc…VWXyz234".into())
+            ("Send 1.50 DASH".into(), Some("to XqTz1abc…VWXyz234".into()))
         );
         assert_eq!(one.lines(None), one.lines(Some("en")));
         assert_eq!(one.lines(Some("xx")), one.lines(Some("en")));
         assert_eq!(one.lines(Some("DE")).0, "1.50 DASH senden");
         let (send, to) = one.lines(Some("ar"));
         assert_eq!(send, "إرسال \u{2066}1.50 DASH\u{2069}");
-        assert!(to.ends_with('\u{2069}'), "{to}");
+        assert!(to.is_some_and(|to| to.ends_with('\u{2069}')));
         let more = words(&[ADDRESS, "yOther", "yThird"]);
-        assert!(more.lines(Some("en")).1.ends_with(" +2"));
+        assert!((more.lines(Some("en")).1).is_some_and(|to| to.ends_with(" +2")));
+        let nobody = words(&[]).lines(Some("en"));
+        assert_eq!(nobody, ("Send 1.50 DASH".into(), None));
     }
 
     #[test]

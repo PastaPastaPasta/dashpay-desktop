@@ -257,7 +257,7 @@ export class SendRouteFlow extends Model {
     });
   }
 
-  /** Step 2 of a ready route under a `spend` grant of its amount and fee room. `said`: what its PIN
+  /** Step 2 of a ready route under a `payment` grant of its amount and fee room. `said`: what its PIN
    * step names when no review that hosts this flow asked (a row on another sheet). */
   finish(v: SendRouteView, said?: StepSummary): Promise<SendRouteView | null> {
     const named = said ? namedElsewhere(said) : this.grants.pressed();

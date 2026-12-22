@@ -4810,11 +4810,11 @@ renames or reshapes them takes the next version bump:
       DIP-15 address, counted as leaving the wallet: the fee is the payment's.
     - **`prepare`.** In order: the contact again (now established: a pending request is
       `contact.ineligible{PendingIncoming}`), the grant's vault check, the contact crypto, the plan, the lease, the
-      `Spend` charge of amount plus fee (`send.grant_exceeded`), then the reservation of the contact's next address
+      `Payment` charge of amount plus fee (`send.grant_exceeded`), then the reservation of the contact's next address
       (`DashPayView::reserve_payment_address`, the pinned library's; E0-11 is retired), swapped into the planned
       output, then signing. A refusal before the reservation takes no address. A contact payment is always leased:
-      a lease id must be an `AcceptAndPay` or `ContactPayment` lease with a `Spend` grant (else `send.grant_invalid`);
-      a plain `Spend` grant becomes a one-payment `ContactPayment` lease. So the dispatch fence hands it off, a lock
+      a lease id must be an `AcceptAndPay` or `ContactPayment` lease with a `Payment` grant (dwcli: `Spend`; else `send.grant_invalid`);
+      a plain `Payment` grant becomes a one-payment `ContactPayment` lease. So the dispatch fence hands it off, a lock
       before the hand-off is `send.cancelled`, and a definitely unsent attempt leaves its tombstone. The reservation
       drains queued contact crypto through the lease's, else the wallet's background crypto; with crypto queued and
       neither, `send.vault_locked` before the grant is redeemed.

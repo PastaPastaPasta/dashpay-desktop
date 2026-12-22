@@ -206,7 +206,7 @@ impl DevicePrompt {
         let (title, subtitle) = words.lines(self.language.as_deref());
         Self {
             title,
-            subtitle: Some(subtitle),
+            subtitle,
             ..self
         }
     }

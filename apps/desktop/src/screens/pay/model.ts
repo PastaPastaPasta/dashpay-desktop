@@ -547,7 +547,7 @@ export interface Confirmed {
   changeAddress: string | null;
   /** What leaves the wallet at most: the recipients' amount plus the fee, and the change when it
    * goes to a custom address (U-03 D21: the engine counts it if the wallet does not own the
-   * address, and the renderer cannot tell). The `spend` grant's cap. */
+   * address, and the renderer cannot tell). The `payment` grant's cap. */
   total: number;
   /** True for Maya Protocol DEX sell swaps carrying a single zero-value OP_RETURN memo output. */
   hasSwapMemo?: boolean;
@@ -557,7 +557,7 @@ export interface Confirmed {
  * alone, paid with the Shielded balance. The review shows it as one payment, and one authorization covers
  * the move and the payment. */
 export interface PayFunding {
-  /** The move's caps: a `platformOp` grant, asked for with the payment's `spend` grant. `null`: the Dash
+  /** The move's caps: a `platformOp` grant, asked for with the payment's `payment` grant. `null`: the Dash
    * is already on its way to the Dash wallet, and the payment only waits for it. */
   grant: { maxDuffs: number; maxCredits: string } | null;
   /** What of the review's fee is the move's cost, in duffs: the other balance pays it, never the payment. */
@@ -575,10 +575,10 @@ export class PayFundingRefused extends Error {
   }
 }
 
-/** How long a `spend` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
+/** How long a `payment` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
 export const GRANT_LIFE_MS = 120_000;
 
-/** How long before its end a `spend` grant is taken as used up: a prepare started later may outlast it. */
+/** How long before its end a `payment` grant is taken as used up: a prepare started later may outlast it. */
 export const GRANT_MARGIN_MS = 15_000;
 
 /** What a funded payment's signature is held to (`keepsPromise`), once the Dash wallet can pay it:

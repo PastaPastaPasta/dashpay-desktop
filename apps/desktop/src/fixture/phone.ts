@@ -270,13 +270,16 @@ function paymentPrompt(world: World, payload: Record<string, unknown>, prompt: D
   const payment = purposes.find((p) => p?.kind === "payment");
   if (payment?.kind !== "payment") return prompt;
   const { duffs, payees } = paidBy(world, payment.to);
-  if (payees.length === 0) return prompt;
+  // Not in this world: the handler answers.
+  if (duffs === 0) return prompt;
   const unit = world.launch.network.kind === "mainnet" ? "DASH" : "tDASH";
   const [whole, frac] = (duffs / 1e8).toFixed(8).split(".");
   const amount = `${whole}.${frac.replace(/0+$/, "").padEnd(2, "0")} ${unit}`;
   const short = (s: string) => (s.startsWith("@") || s.length <= 17 ? s : `${s.slice(0, 8)}…${s.slice(-8)}`);
+  const title = t("components.pinStep.action.send", { amount });
+  if (payees.length === 0) return { ...prompt, title, subtitle: undefined };
   const who = short(payees[0]) + (payees.length > 1 ? ` +${payees.length - 1}` : "");
-  return { ...prompt, title: t("components.pinStep.action.send", { amount }), subtitle: t("components.pinStep.tail.send", { who }) };
+  return { ...prompt, title, subtitle: t("components.pinStep.tail.send", { who }) };
 }
 
 /** Whom a payment pays and how much: a contact by its username. */

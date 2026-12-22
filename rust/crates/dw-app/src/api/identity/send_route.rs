@@ -519,7 +519,7 @@ pub(crate) async fn start(
     view_of(session, dashpay, wallet, &id).await
 }
 
-/// `sendRouteFinish`: step 2 under `grant` (a `spend` grant).
+/// `sendRouteFinish`: step 2 under `grant` (a `payment` grant naming the route).
 pub(crate) async fn finish(
     session: &Arc<NetworkSession>,
     dashpay: &DashPay,

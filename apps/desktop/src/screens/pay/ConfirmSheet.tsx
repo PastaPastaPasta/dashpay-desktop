@@ -1,6 +1,6 @@
 // The confirm sheet (UX-SPEC §4.7 C23, iOS ConfirmPaymentSheet): what leaves the wallet, to
 // whom, the fee and the coins used; the passphrase when the payment policy asks (U-03 D3).
-// Send: a `spend` grant capped at the confirmed total, the signature, the check that the signed
+// Send: a `payment` grant for this payment, capped at the confirmed total, the signature, the check that the signed
 // transaction keeps the sheet's promise, then the broadcast (U-03 D2). Create Unsigned makes the
 // draft a PSBT instead, copies it and opens Tools ▸ PSBT with it; a paired Trezor signs directly
 // in this sheet. Advanced can still open an export-only review.

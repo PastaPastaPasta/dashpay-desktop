@@ -609,7 +609,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
 
     // PSBT (QT-076…079)
     analyze_psbt: ({ walletId, psbt }, { world }) => analyze(world, deps, walletId, psbtOf(world, psbt), psbt),
-    // Signs every input the wallet holds the key of, under a `spend` grant covering the total.
+    // Signs every input the wallet holds the key of, under a `payment` grant covering the total.
     sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, false),
     trezor_sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, true),
     tx_message: ({ walletId, txid }, { world }) => world.tools.messages[`${walletId}:${txid}`] ?? null,
