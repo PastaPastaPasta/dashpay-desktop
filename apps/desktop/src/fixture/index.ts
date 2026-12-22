@@ -618,6 +618,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     pinLengthUnread: p.has("pinLengthUnread") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinLengthUnread"))) || 0)) : undefined,
     pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     pinInvalidated: p.get("pinInvalidated") === "1" || undefined,
+    keyGone: p.get("keyGone") === "1" || undefined,
     noHardware: oneOf(p, "pin", PIN_OPTIONS) === "noHardware" || undefined,
     pinUnknownReads: p.has("pinUnknown") ? Math.max(0, Math.min(20, Math.trunc(Number(p.get("pinUnknown"))) || 0)) : undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,

@@ -199,6 +199,8 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   // A PIN wallet (briefs/pin-unlock.md) is "protected" too, but by its PIN: not the phone's lock.
   const deviceUnlock = useDeviceUnlock();
   const pinWallet = isPinWallet(deviceUnlock);
+  // The phone lost this wallet's key: no credential it had proves anything, only a new PIN is offered.
+  const newPinDue = deviceUnlock?.newPinDue === true;
   // Moving to a PIN needs a build that makes PIN wallets and a phone that can keep one; a phone
   // shows the page once it knows, so no row is offered and then taken back.
   // Only the first answer gates the page: once drawn it stays (an open sheet keeps its form) when
@@ -235,12 +237,12 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
               {t("settings.security.encrypt")}
             </ActionOnPhone>
           )}
-          {encrypted && pinWallet && (
-            <ActionOnPhone icon="pin" variant="tintedBlue" data-testid="settings-change-pin" onClick={() => setSheet("change-pin")}>
-              {t("settings.security.pin.change")}
+          {encrypted && (pinWallet || newPinDue) && (
+            <ActionOnPhone icon="pin" variant="tintedBlue" data-testid="settings-change-pin" onClick={() => (newPinDue ? ui.set({ dialog: "lostPin" }) : setSheet("change-pin"))}>
+              {t(newPinDue ? "lock.pin.setNew" : "settings.security.pin.change")}
             </ActionOnPhone>
           )}
-          {encrypted && !pinWallet && (
+          {encrypted && !pinWallet && !newPinDue && (
             <ActionOnPhone icon="pin" variant="tintedBlue" data-testid="settings-change-passphrase" onClick={() => setSheet("change")}>
               {deviceLock ? t("settings.security.addPassphrase") : t("settings.security.change")}
             </ActionOnPhone>

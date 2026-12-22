@@ -1556,6 +1556,23 @@ impl Vault {
         Ok(CheckedPassphraseChange { dek, new, slot })
     }
 
+    /// [`Self::check_passphrase_change`] for a vault whose passphrase nobody
+    /// can give any more (a phone lost the key it was kept under), while the
+    /// vault is open: the data key in memory stands for the old passphrase.
+    /// Refused while locked or open for mixing only. It proves nothing about
+    /// who asks: the caller decides that first.
+    pub fn check_lost_passphrase_change(
+        &self,
+        new: &[u8],
+    ) -> Result<CheckedPassphraseChange, VaultError> {
+        let new = new_passphrase(new)?;
+        let _writer = self.writer();
+        let inner = self.inner();
+        let slot = self.slot_identity(&inner)?;
+        let dek = Self::memory_dek(&inner)?;
+        Ok(CheckedPassphraseChange { dek, new, slot })
+    }
+
     /// The second half of [`Self::change_passphrase`]: re-wraps the data key
     /// under the checked new passphrase. Refused with `WrongPassphrase` (not
     /// counted as an attempt) when slot P changed since the check: the old
@@ -4892,6 +4909,41 @@ mod tests {
         // The next successful write carries the reset counter.
         v.change_passphrase(b"pw", b"pw2").unwrap();
         assert_eq!(open().status().failed_attempts, 0);
+    }
+
+    /// The key in memory stands for a lost passphrase only while the vault is open in full: the new
+    /// passphrase then opens the same seed, and the old one no longer does.
+    #[test]
+    fn a_lost_passphrase_is_replaced_only_while_the_vault_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = vault_with_wallet(dir.path(), Some(b"old-pw"), 0x5a);
+        let w = [1u8; 32];
+        v.lock();
+        assert!(matches!(
+            v.check_lost_passphrase_change(b"new-pw"),
+            Err(VaultError::Locked)
+        ));
+        v.unlock(b"old-pw", UnlockScope::MixingOnly).unwrap();
+        assert!(matches!(
+            v.check_lost_passphrase_change(b"new-pw"),
+            Err(VaultError::MixingOnly)
+        ));
+        v.lock();
+        v.unlock(b"old-pw", UnlockScope::Full).unwrap();
+        assert!(v.check_lost_passphrase_change(b"").is_err());
+        let changed = v.check_lost_passphrase_change(b"new-pw").unwrap();
+        v.apply_passphrase_change(changed).unwrap();
+        v.lock();
+        assert!(v.unlock(b"old-pw", UnlockScope::Full).is_err());
+        v.unlock(b"new-pw", UnlockScope::Full).unwrap();
+        assert!(v.has_wallet_secret(&w));
+
+        let dir = tempfile::tempdir().unwrap();
+        let open = vault_with_wallet(dir.path(), None, 0x5a);
+        assert!(matches!(
+            open.check_lost_passphrase_change(b"new-pw"),
+            Err(VaultError::NotEncrypted)
+        ));
     }
 
     /// Review DW-E0-03 r3 m3: a passphrase change ends the epoch. Grants

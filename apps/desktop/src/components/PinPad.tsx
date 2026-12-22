@@ -462,12 +462,15 @@ export function useNewPin({ disabled, onPin }: { disabled?: boolean; onPin: (pin
 /** A new PIN in a sheet: Set a PIN, then Confirm PIN; `onPin` gets the PIN once both agree. */
 export function NewPin({
   testId,
+  title,
   error,
   busy = false,
   onPin,
   onPassphrase,
 }: {
   testId: string;
+  /** The first entry's heading, where the sheet's own title already says "Set a PIN". */
+  title?: string;
   error?: string | null;
   busy?: boolean;
   onPin: (pin: string) => void | Promise<void>;
@@ -479,7 +482,7 @@ export function NewPin({
   return (
     <>
       <PinPadView
-        title={confirming ? t("lock.pin.confirm") : t("lock.pin.set")}
+        title={confirming ? t("lock.pin.confirm") : (title ?? t("lock.pin.set"))}
         testId={testId}
         entry={entry}
         disabled={busy}
