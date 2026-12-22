@@ -41,8 +41,6 @@ impl Sealed {
 pub struct Stores {
     /// SharedPreferences `security`, its strings.
     pub security: BTreeMap<String, String>,
-    /// Its `modern_encryption_migration_complete`: 11.6 has moved the values to the newer shape.
-    pub migrated: bool,
     /// DataStore `security_backup` (11.3 and later).
     pub backup: Prefs,
     /// `files/security_backup/`, by file name (11.3 and later).
@@ -87,15 +85,18 @@ impl Stores {
 ///
 /// The spare copies are asked for the password, which never changes. A spare copy of the PIN may
 /// be from before the last change, so for the PIN only the value in force counts: the newer one,
-/// or the older one while 11.6 has not moved it.
+/// or the older one where there is no newer. The old app's own mark that it moved the values is
+/// no guide: it is set even when one could not be moved.
 pub fn candidates(stores: &Stores, what: Sealed) -> Vec<SealedBlob> {
     let mut out = Vec::new();
-    let primary = stores.security(&format!("primary_{}", what.alias()));
-    out.extend(primary.and_then(|b| SealedBlob::parse(&b).ok()));
+    let primary = format!("primary_{}", what.alias());
+    let sealed = stores.security(&primary);
+    out.extend(sealed.and_then(|b| SealedBlob::parse(&b).ok()));
 
     let mut values: Vec<Vec<u8>> = Vec::new();
     match what {
-        Sealed::Pin if stores.migrated => {}
+        // Also when it can't be read: an older value is then an earlier PIN's.
+        Sealed::Pin if stores.security.contains_key(&primary) => {}
         Sealed::Pin => values.extend(stores.security(what.alias())),
         Sealed::WalletPassword => {
             values.extend(stores.security(what.alias()));

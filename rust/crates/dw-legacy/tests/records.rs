@@ -104,12 +104,12 @@ fn only_the_pin_in_force_is_asked_for() {
     // A copy from before the last PIN change.
     old.files = BTreeMap::from([("ui_pin_key_backup.dat".to_owned(), text(&[7; 20]))]);
     assert_eq!(first_bytes(&old, Sealed::Pin), [(4, 3)]);
-    // 11.6 moved the values: what is left in the older shape is not the PIN.
-    old.migrated = true;
-    assert_eq!(first_bytes(&old, Sealed::Pin), []);
-    let newer = text(&blob(1, 2));
-    old.security.insert("primary_ui_pin_key".into(), newer);
+    // With a newer value, readable or not, the older one is an earlier PIN's.
+    let newer = "primary_ui_pin_key".to_owned();
+    old.security.insert(newer.clone(), text(&blob(1, 2)));
     assert_eq!(first_bytes(&old, Sealed::Pin), [(1, 2)]);
+    old.security.insert(newer, "damaged !".into());
+    assert_eq!(first_bytes(&old, Sealed::Pin), []);
 }
 
 #[test]
