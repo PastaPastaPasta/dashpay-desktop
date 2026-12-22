@@ -3517,6 +3517,7 @@ select.verbatim,
 .sheet .connect-binding .check-row > span,
 .connect-group-name,
 [data-testid="marketplace-transfer-not-found"],
+[data-testid="marketplace-sell-sheet"] .verbatim,
 .saved-link-title,
 .sheet :is([data-testid="platform-cancel-body"], [data-testid="platform-cancel-outcome"] .sheet-text),
 :is([data-testid="mn-untrack-sheet"], [data-testid="mn-add-key-sheet"], [data-testid="mn-withdraw"]) .mg-sheet-body > p.mg-flush:first-child,
@@ -4528,6 +4529,42 @@ select.verbatim,
   gap: var(--dw-space-m);
 }
 
+.coins-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
+.coins-toolbar > .ph-search {
+  flex: 1 1 auto;
+}
+
+:where(:root:not([data-layout="compact"])) .coins-toolbar > .ph-search {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-field-fill);
+}
+
+:where(:root:not([data-layout="compact"])) .coins-toolbar .ph-search-field {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  outline: none;
+}
+
+:where(:root:not([data-layout="compact"])) .coins-toolbar > .ph-search:focus-within {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
+}
+
 .fee-sheet-line {
   margin: 0;
   color: var(--dw-role-text-secondary);
@@ -4730,7 +4767,7 @@ select.verbatim,
 }
 
 @media (hover: hover) {
-  .pay-from-row:hover:not(:has(input:checked)) {
+  .pay-from-row:hover:not(:has(input:checked)):not([data-disabled]) {
     background: var(--dw-role-field-fill);
   }
 }
@@ -4784,6 +4821,10 @@ select.verbatim,
 }
 
 .pay-from-row[data-blocked] .pay-from-name {
+  color: var(--dw-role-text-secondary);
+}
+
+.pay-with-source[data-disabled] .pay-from-name {
   color: var(--dw-role-text-secondary);
 }
 
@@ -5452,6 +5493,40 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+}
+
+/* Why Receive's code is not drawn yet (its payment link is not built): said in the code's tile once it lasts, so a
+   link built in a few frames leaves the tile blank as before. Reduced motion: the same wait, no fade. */
+.qr-placeholder-waiting .qr-placeholder-label {
+  animation: qr-waiting-in 160ms ease-out 400ms both;
+}
+
+@keyframes qr-waiting-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qr-placeholder-waiting .qr-placeholder-label {
+    animation: qr-waiting-in 0s linear 400ms both !important;
+  }
+}
+
+/* The tile says why Copy link waits, so its reason line takes no room in the row; the button keeps it as its
+   description and title. */
+.receive-card .card-actions > [data-testid="receive-copy-uri"] + .dash-button-why {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .qr-problem {
@@ -9118,27 +9193,6 @@ details[open]:not(.row-menu) > summary::before,
   padding: 0 var(--dw-layout-card-padding) var(--dw-space-m);
 }
 
-.pay-external-banner {
-  display: grid;
-  gap: var(--dw-space-s);
-  margin-top: var(--dw-space-m);
-  padding: var(--dw-space-m) var(--dw-space-l);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-accent-tint);
-  border: 1px solid var(--dw-role-accent-tint-strong);
-}
-
-.pay-external-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--dw-space-s);
-}
-
-.pay-external-banner p {
-  margin: 0;
-}
-
 .pay-external-amount-head {
   display: flex;
   align-items: center;
@@ -9527,6 +9581,35 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+/* About ▸ Third-party licenses: as tall as its sheet may be from the start, so nothing moves when the
+   text arrives. Its hundreds of blocks are laid out as they near the viewport. */
+.notice-text {
+  min-height: 100vh;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  user-select: text;
+}
+
+.notice-text > section {
+  content-visibility: auto;
+}
+
+.notice-text h3 {
+  margin: 0;
+  padding: var(--dw-space-l) 0 var(--dw-space-s);
+  color: var(--dw-role-text-primary);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.notice-text pre {
+  margin: 0;
+  font-family: var(--dw-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .coinjoin-levels,
 .coinjoin-mix-amount,
 .coinjoin-move {
@@ -9769,6 +9852,10 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: 50%;
   color: var(--dw-role-text-link);
   background: var(--dw-role-accent-tint);
+}
+
+.tip-icon .glyph {
+  margin: 0;
 }
 
 .tip-kind {
@@ -10259,6 +10346,19 @@ details[open]:not(.row-menu) > summary::before,
 
 /* "Make your username private": a source's note, balance and reason, one line each. */
 .pay-with-source .topup-choice-buys > span {
+  display: block;
+}
+
+/* The registration source picker uses the same balance cards as the payment source picker on
+   regular windows. The phone keeps its compact radio cards and folds them into a sheet. */
+.pay-with-source .pay-from-source-details {
+  grid-column: 2;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.pay-with-source .pay-from-source-details > span {
   display: block;
 }
 
@@ -12955,6 +13055,13 @@ details[open]:not(.row-menu) > summary::before,
 .marketplace-detail-fields dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.marketplace-wallets {
+  max-height: calc(3 * var(--dw-layout-tx-row-min-height));
+  overflow-y: auto;
+  border-radius: var(--dw-radius-group);
+  background: var(--dw-role-field-fill);
 }
 
 .marketplace-actions {

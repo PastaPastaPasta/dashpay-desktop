@@ -72,8 +72,8 @@ export type Handlers = { [K in CommandName]?: (args: CommandArgs[K], ctx: Ctx) =
 
 /** dw-app's `ProjectLinkName::url` table, for the fixture's failed opens. */
 const PROJECT_LINKS = {
-  sourceCode: "https://github.com/PastaPastaPasta/dashwallet-desktop",
-  issues: "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
+  sourceCode: "https://github.com/dashpay/dashpay-desktop",
+  issues: "https://github.com/dashpay/dashpay-desktop/issues",
   website: "https://www.dash.org",
   webViewUpdate: "https://play.google.com/store/apps/details?id=com.google.android.webview",
 } as const;
@@ -918,7 +918,10 @@ export const HANDLERS: Handlers = {
     writeLease,
     isIdentityId,
     ownIdentity: (w, walletId, identity) => dashpay(w, walletId).identities.find((i) => i.identity === identity) ?? null,
-    domainOwner: (w, walletId, label) => dashpay(w, walletId).directory.find((u) => u.username === label)?.identity ?? null,
+    domainOwner: (w, walletId, label) => {
+      const dp = dashpay(w, walletId);
+      return dp.identities.find((i) => i.names.some((n) => n.toLowerCase() === label))?.identity ?? dp.directory.find((u) => u.username === label)?.identity ?? null;
+    },
   }),
   ...tokenHandlers({ fail, wallet, identityOf: (w, walletId, identity) => dashpay(w, walletId, identity) }),
   ...dexHandlers(send),

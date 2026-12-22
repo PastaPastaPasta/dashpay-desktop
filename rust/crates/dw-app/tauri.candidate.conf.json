@@ -2,7 +2,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/dashpay-desktop-rc-feed/latest.json"
+        "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"
       ]
     }
   }

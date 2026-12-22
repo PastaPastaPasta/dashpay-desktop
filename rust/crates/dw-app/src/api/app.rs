@@ -13,7 +13,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 /// The repository's GitHub releases page, built in Rust so the renderer has
 /// no opener or shell grant (`open_releases_page`).
 pub(crate) const RELEASES_URL: &str =
-    "https://github.com/PastaPastaPasta/dashwallet-desktop/releases";
+    "https://github.com/dashpay/dashpay-desktop/releases";
 
 /// The project pages Settings ▸ About links to, and the Play Store page the
 /// Android System WebView update screen opens (apps/desktop/public/webview-floor.js).
@@ -37,8 +37,8 @@ pub enum ProjectLinkName {
 impl ProjectLinkName {
     pub(crate) fn url(self) -> &'static str {
         match self {
-            Self::SourceCode => "https://github.com/PastaPastaPasta/dashwallet-desktop",
-            Self::Issues => "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
+            Self::SourceCode => "https://github.com/dashpay/dashpay-desktop",
+            Self::Issues => "https://github.com/dashpay/dashpay-desktop/issues",
             Self::Website => "https://www.dash.org",
             Self::WebViewUpdate => {
                 "https://play.google.com/store/apps/details?id=com.google.android.webview"

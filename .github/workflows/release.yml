@@ -51,7 +51,7 @@
 #   push of a tag vX.Y.Z-rc.N that candidate's prerelease (never Latest, no .asc): the macOS .dmg is signed with
 #                             CI's Developer ID, notarized and stapled (macos-sign); Windows and Linux stay
 #                             keyless. 8 assets, plus latest.json and the notarized .app.tar.gz (10) with the
-#                             candidate update feed, which also moves dashpay-desktop-rc-feed; plus the signed APK
+#                             candidate update feed, which also moves the branch update-feed; plus the signed APK
 #                             with its Gradle SBOM and the unsigned IPA (13), each when its job succeeded, with an
 #                             install section in the notes;
 #   push of a tag vX.Y.Z      fails closed by default: attests the unsigned build artifacts and CI's macOS signature
@@ -93,8 +93,8 @@
 # candidate feed URL (the app pins the candidate public key); macos-sign packs the notarized app into
 # dashpay-desktop-<version>-macos-universal.app.tar.gz; and dashpay-desktop-rc-feed, in `release-signing`, signs it,
 # the AppImage and the NSIS installer with CI's candidate updater key into latest.json. The candidate's release
-# then carries those two files as well (10 assets), and latest.json also becomes the asset of the rolling prerelease
-# dashpay-desktop-rc-feed, the URL the app reads once the user turns on "Get release candidates".
+# then carries those two files as well (10 assets), and latest.json also becomes candidate/latest.json on the branch
+# update-feed, the URL the app reads once the user turns on "Get release candidates".
 #
 # Caches: no job here restores or saves an Actions cache. Workflow runs on main write the repository's
 # caches, a tag's run reads main's, and restoring an entry extracts a tar archive that can write any path
@@ -110,8 +110,8 @@
 # runs only when a read-only `decide` job says so (a push to main, or a release tag vX.Y.Z[-rc.N], in this repository, on a commit that is an ancestor of a
 # freshly fetched origin/main) and the event is a push; the script checks again. Dry-run tags
 # (v0.0.0-rel<N>) build only and never start the publish job.
-# Repository setting: "Immutable releases" must stay off while candidates replace latest.json on the rolling
-# dashpay-desktop-rc-feed prerelease (and `continuous`, if it ever publishes again, renames assets and moves its tag).
+# Repository setting: "Immutable releases" can be on. The candidate feed is a file on the branch update-feed, not a
+# release asset. (`continuous`, which no longer publishes, renamed assets and moved its tag; it would need it off.)
 name: Release
 
 on:
@@ -129,6 +129,7 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/release-publish-signed.yml
       - .github/workflows/release-sign.yml
+      - .github/workflows/release-sign-stable.yml
       - ci/**
       - docs/release/*-notes.md
       - scripts/sign-stable-release*.sh
@@ -183,7 +184,12 @@ jobs:
         run: ci/github/linux-package-version-test.sh
       - name: Check the Windows installer version of a release candidate
         run: ci/github/windows-package-version-test.sh
-      - run: ci/github/release-publish-test.sh
+      - name: Release publish and decide tests
+        # Pull requests skip the exhaustive continuous-release fault-injection matrix (DW_TEST_FAST=1,
+        # ~25 s instead of ~13 min); daily scheduled runs and release tags still run the full matrix.
+        env:
+          DW_TEST_FAST: ${{ github.event_name == 'pull_request' && '1' || '' }}
+        run: ci/github/release-publish-test.sh
       - run: ci/github/android-sign-test.sh
       - run: scripts/sign-stable-release-test.sh
       - run: ci/github/workflow-lint-test.sh
@@ -646,7 +652,7 @@ jobs:
         run: |
           ci/release/sign-rc-feed.sh --version "$VERSION" --dist-dir "$RUNNER_TEMP/dist" \
             --mac-archive "$RUNNER_TEMP/rc-feed-macos/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" \
-            --out-dir "$RUNNER_TEMP/rc-feed" --repo PastaPastaPasta/dashwallet-desktop
+            --out-dir "$RUNNER_TEMP/rc-feed" --repo dashpay/dashpay-desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dashpay-desktop-rc-feed-v${{ env.VERSION }}
@@ -1260,7 +1266,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    # Candidates with a feed share one group: each moves the rolling dashpay-desktop-rc-feed release, whose
+    # Candidates with a feed share one group: each moves the feed on the branch update-feed, whose
     # read-compare-upload must not interleave with another candidate's.
     concurrency:
       group: release-publish-${{ needs.decide.outputs.rc_feed == 'true' && 'dashpay-desktop-rc-feed' || (github.ref == 'refs/heads/main' && 'main' || github.ref) }}
@@ -1287,7 +1293,7 @@ jobs:
           name: macos-signed-v${{ env.VERSION }}
           path: ${{ runner.temp }}/macos-signed
       # The candidate's update feed: release-publish.sh verifies it against the pinned candidate key, adds it to the
-      # candidate's release and moves dashpay-desktop-rc-feed to it.
+      # candidate's release and moves the branch update-feed to it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ needs.decide.outputs.rc_feed == 'true' }}
         with:

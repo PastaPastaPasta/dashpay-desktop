@@ -46,7 +46,7 @@ and the DashPay flows that only the browser suite's fixture tests cover, run in 
 | PC, x64 | Windows 10 22H2 | the same installer | VM is enough |
 | PC, Arm (optional) | Windows 11 on Arm | the same x64 installer, under emulation | VM is enough (for example on an Apple silicon Mac) |
 
-Releases, from <https://github.com/PastaPastaPasta/dashwallet-desktop/releases>: `v0.1.0`, `v0.2.0`, `v0.3.0`, and
+Releases, from <https://github.com/dashpay/dashpay-desktop/releases>: `v0.1.0`, `v0.2.0`, `v0.3.0`, and
 the candidate under test, written `RC` below (`vX.Y.Z-rc.N`). `<v>` is a release's version without the `v`. Until
 `v0.3.0` and the candidate are published, their rows in the results are **pending**, not skipped.
 
@@ -109,7 +109,7 @@ For each release you install:
 - [ ] macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`. Expected: `dash-wallet-<v>-macos-universal.dmg: OK`.
 - [ ] Windows (PowerShell): `(Get-FileHash dash-wallet-<v>-windows-x64-setup.exe).Hash` equals that file's line
       in `SHA256SUMS` (case does not matter).
-- [ ] If the GitHub CLI is installed: `gh attestation verify <file> --repo PastaPastaPasta/dashwallet-desktop`
+- [ ] If the GitHub CLI is installed: `gh attestation verify <file> --repo <the repository the file was built in>` (see `docs/release/verifying.md`)
       passes ([`verifying.md`](../release/verifying.md)).
 
 **Fail if:** a checksum does not match, or an attestation does not verify. Stop: do not install that file.
@@ -518,23 +518,23 @@ regtest wallet that `dwcli` creates on the runner and a local regtest `dashd` fu
 the wallets above.
 
 - [ ] Note the time (UTC), then dispatch:
-      `gh workflow run tauri-selftest.yml --repo PastaPastaPasta/dashwallet-desktop --ref vX.Y.Z-rc.N -f os=both`.
+      `gh workflow run tauri-selftest.yml --repo dashpay/dashpay-desktop --ref vX.Y.Z-rc.N -f os=both`.
       The GitHub CLI prints the new run's URL when GitHub returns it
-      (`https://github.com/PastaPastaPasta/dashwallet-desktop/actions/runs/<id>`): the number at its end is the run
+      (`https://github.com/dashpay/dashpay-desktop/actions/runs/<id>`): the number at its end is the run
       ID. Write it into the worksheet.
 - [ ] If no URL was printed, list the candidates:
-      `gh run list --repo PastaPastaPasta/dashwallet-desktop --workflow tauri-selftest.yml --event workflow_dispatch --branch vX.Y.Z-rc.N --json databaseId,headSha,createdAt`.
+      `gh run list --repo dashpay/dashpay-desktop --workflow tauri-selftest.yml --event workflow_dispatch --branch vX.Y.Z-rc.N --json databaseId,headSha,createdAt`.
       The run is the one created after the time you noted. If none matches, wait a minute and list again; if more
       than one matches, stop and ask whoever else dispatched one which is yours rather than guess.
-- [ ] Check the run's commit: `gh run view <id> --repo PastaPastaPasta/dashwallet-desktop --json headSha --jq .headSha`
-      prints the same SHA as `gh api repos/PastaPastaPasta/dashwallet-desktop/commits/vX.Y.Z-rc.N --jq .sha`. If it
+- [ ] Check the run's commit: `gh run view <id> --repo dashpay/dashpay-desktop --json headSha --jq .headSha`
+      prints the same SHA as `gh api repos/dashpay/dashpay-desktop/commits/vX.Y.Z-rc.N --jq .sha`. If it
       differs, stop: that run is not evidence for the candidate.
-- [ ] Wait until both jobs have finished: `gh run watch <id> --repo PastaPastaPasta/dashwallet-desktop`, or
-      `gh run view <id> --repo PastaPastaPasta/dashwallet-desktop --json status,conclusion` until `status` is
+- [ ] Wait until both jobs have finished: `gh run watch <id> --repo dashpay/dashpay-desktop`, or
+      `gh run view <id> --repo dashpay/dashpay-desktop --json status,conclusion` until `status` is
       `completed`. Expected: `conclusion` `success`, with both jobs, "Tauri on macos" and "Tauri on windows",
       succeeded. The job's `--selftest` step fails when the report fails `ci/github/selftest-judge.jq` (all four
       screens recorded in light and dark, every check passed) and prints the problems.
-- [ ] Only then `gh run download <id> --repo PastaPastaPasta/dashwallet-desktop`: the artifacts `tauri-macos` and
+- [ ] Only then `gh run download <id> --repo dashpay/dashpay-desktop`: the artifacts `tauri-macos` and
       `tauri-windows` hold `selftest-<os>.json`, `selftest.log` and a screenshot of a second launch. Open each
       screenshot. Write the run's URL into the results.
 

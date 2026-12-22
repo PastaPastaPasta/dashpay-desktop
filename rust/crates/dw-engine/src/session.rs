@@ -1279,6 +1279,7 @@ impl NetworkSession {
                     .load_journal_with(None, Vec::new(), Vec::new(), Default::default())
             }
         }
+        crate::platform::shielded_metadata::migrate_best_effort(&session).await;
         crate::platform::shielded_pool::import_fork_holds(&session).await;
         session.leases.start_reaper();
         session.masternodes.follow(&session);

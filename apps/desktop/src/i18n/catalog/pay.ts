@@ -257,6 +257,10 @@ export const pay = {
     loading: "Loading coins",
     loadFailed: "Could not load the coins: {error}",
     none: "This wallet has no coins yet.",
+    noMatches: "No coins match your search.",
+    search: "Search coins",
+    selectAll: "Select all",
+    selectNone: "Select none",
     insufficient: "Insufficient funds! The selected coins do not cover the amount and the fee.",
     fee: "Transaction fee",
     recommended: "Recommended",
@@ -684,7 +688,6 @@ export const pay = {
   },
   /** Non-Dash cryptocurrency address detected on the Pay screen, handing off to Dash DEX. */
   external: {
-    detected: "{chain} ({symbol}) address detected",
     subtitle: "Enter the amount. The swap converts it and delivers {symbol} to this address.",
     networkAsset: "Network & asset",
     denomination: "Amount denomination",

@@ -123,7 +123,7 @@ an encrypted offline drive), not only in GitHub. GitHub secrets cannot be read b
 2. Set the four secrets:
 
    ```sh
-   R=PastaPastaPasta/dashwallet-desktop
+   R=dashpay/dashpay-desktop
    base64 < dashpay-mobile-rc.p12 | tr -d '\n' | gh secret set ANDROID_RC_KEYSTORE_B64 --env release-signing --repo "$R"
    gh secret set ANDROID_RC_KEYSTORE_PASSWORD --env release-signing --repo "$R"   # prompts: the keystore password
    gh secret set ANDROID_RC_KEY_PASSWORD --env release-signing --repo "$R"        # prompts: the same password
@@ -134,7 +134,7 @@ an encrypted offline drive), not only in GitHub. GitHub secrets cannot be read b
    and set the repository variable:
 
    ```sh
-   R=PastaPastaPasta/dashwallet-desktop
+   R=dashpay/dashpay-desktop
    cert=$(keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc |
      sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
    echo "$cert"                                                                  # 64 hex digits

@@ -23,12 +23,24 @@
    permission. The one exception is `preempt`, which may grant `actions: write` and no other write, to cancel scheduled
    builds a release tag's run would wait behind; it is in no environment and, like a job in one, uses no action but
    checkout and the artifact actions and runs no build or package tool.
+6. `runs-on` is one of these forms, and anything else fails (docs/ci.md, "Runners"):
+   - a GitHub-hosted label, named literally. It is the only form for a job of a release workflow, or one that is in an
+     environment, names a secret or may write contents, packages, id-token or attestations: the build provenance users
+     verify says so, and no key may reach our machines;
+   - a literal `fromJSON('{…}')[matrix.x]` map of hosted labels;
+   - `vars.X || 'ubuntu-24.04'`, the way to our self-hosted pool. A workflow that runs on pull_request or
+     workflow_call must also send a fork's pull request to the hosted runner.
+   A job that runs in a cancelled run too (always(), cancelled(), !success(), !failure()) may not name a hosted label,
+   unless it is one that must: while it waits for a hosted runner, the run that replaced it cannot start.
+   A reusable workflow is a local one, so that its runners are checked too, and only a release workflow hands one a
+   release write permission.
 
 The files are parsed as YAML (PyYAML, part of the hosted Ubuntu runner's Python), so flow style, quoting
 and anchors read as GitHub reads them. Exits 1 and prints every break.
 """
 
 import argparse
+import json
 import pathlib
 import re
 import sys
@@ -40,7 +52,7 @@ except ImportError:  # pragma: no cover
 
 PINNED = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}$")
 DOCKER = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
-RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.yml")
+RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-sign-stable.yml", "release-publish-signed.yml")
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
@@ -51,14 +63,25 @@ CCACHE_ASSIGNMENT = re.compile(
     re.I,
 )
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
-SECRETS = re.compile(r"\bsecrets\s*(?:\.|\[|\))")
+SECRETS = re.compile(r"\bsecrets\s*(?:\.|\[|\))", re.I)
 KEY_JOB_ACTIONS = ("actions/checkout", "actions/download-artifact", "actions/upload-artifact")
 BUILD_TOOLS = re.compile(
     r"(?:^|[\s;&|(`$/])(?:cargo|rustup|rustc|pnpm|npm|npx|yarn|node|gradlew?|tauri|xcodebuild|xcrun|swift|make|cmake|"
     r"pip3?|apt-get|apt|brew|dpkg|flatpak-builder)(?=$|[\s;&|)`])",
     re.MULTILINE,
 )
-SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
+HOSTED = re.compile(r"^(?:ubuntu-(?:latest|\d\d\.\d\d)|macos-(?:latest|\d\d)|windows-(?:latest|\d{4}))$")
+HOSTED_MATRIX = re.compile(r"^\$\{\{ fromJSON\('(\{[^']*\})'\)\[matrix\.\w+\] \}\}$")
+RELEASE_WRITES = ("contents", "id-token", "attestations", "packages")
+HOSTED_DEFAULT = r"'ubuntu-\d\d\.\d\d'"
+DEFAULTED = r"vars\.[A-Z0-9_]+ \|\| " + HOSTED_DEFAULT + r" \}\}$"
+POOL_RUNNER = re.compile(r"^\$\{\{ " + DEFAULTED)
+FORK_SAFE_RUNNER = re.compile(
+    r"^\$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != "
+    r"github\.repository && " + HOSTED_DEFAULT + r" \|\| " + DEFAULTED
+)
+RUNS_WHEN_CANCELLED = re.compile(r"\balways\s*\(|(?<!!)\bcancelled\s*\(|!\s*(?:success|failure)\s*\(", re.I)
+SIGNING_WORKFLOWS = ("release-sign.yml", "release-sign-stable.yml", "release-publish-signed.yml")
 BREW_PACKAGE_INSTALL = re.compile(
     r"(?:^|[;&|])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
     r"brew[ \t]+(?:install|reinstall|upgrade)[ \t]+[^\n;&|]+",
@@ -316,6 +339,51 @@ def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
     return errors
 
 
+def hosted_matrix(runner: str) -> bool:
+    m = HOSTED_MATRIX.match(runner)
+    return bool(m) and all(HOSTED.match(str(v)) for v in json.loads(m[1]).values())
+
+
+def release_writes(perms) -> bool:
+    if isinstance(perms, dict):
+        return any(str(perms.get(k)).strip() == "write" for k in RELEASE_WRITES)
+    return str(perms).strip() == "write-all"
+
+
+def runner_breaks(rel: pathlib.PurePath, doc, release: bool) -> list[str]:
+    """Rule 6."""
+    errors = []
+    if not isinstance(doc, dict):
+        return errors
+    on = doc.get("on")
+    on = [on] if isinstance(on, str) else on or []
+    forks = "pull_request" in on or "workflow_call" in on
+    for name, job in (doc.get("jobs") or {}).items():
+        if not isinstance(job, dict):
+            continue
+        if "uses" in job and not str(job["uses"]).startswith("./"):
+            errors.append(f"{rel}: jobs.{name}.uses: {job['uses']}: its runners cannot be checked here; call a local workflow")
+        if "uses" in job and not release and release_writes(job.get("permissions", doc.get("permissions"))):
+            errors.append(f"{rel}: jobs.{name}.permissions: hands a release write permission to a reusable workflow")
+        if "runs-on" not in job:
+            continue
+        runner = job["runs-on"] if isinstance(job["runs-on"], str) else yaml.safe_dump(job["runs-on"])
+        where = f"{rel}: jobs.{name}.runs-on"
+        keyed = "environment" in job or release_writes(job.get("permissions", doc.get("permissions")))
+        if release or keyed or SECRETS.search(yaml.safe_dump([doc.get("env"), job])):
+            if not HOSTED.match(runner):
+                errors.append(f"{where}: {runner}: a release job, or one with an environment, a secret or a release write "
+                              "permission, names its GitHub-hosted runner literally")
+        elif not (HOSTED.match(runner) or hosted_matrix(runner)
+                  or (FORK_SAFE_RUNNER if forks else POOL_RUNNER).match(runner)):
+            errors.append(f"{where}: {runner}: name a GitHub-hosted runner, or use `vars.X || 'ubuntu-24.04'`"
+                          + (", and the hosted runner for a fork's pull request" if forks else ""))
+        elif HOSTED.match(runner) and RUNS_WHEN_CANCELLED.search(str(job.get("if") or "")):
+            errors.append(f"{where}: {runner}: this job runs in a cancelled run too, so it takes the light pool through "
+                          "a variable with a hosted default")
+    return errors
+
+
 def release_publish_gate_breaks(rel: pathlib.PurePath, doc) -> list[str]:
     """In release.yml, script-tests-macos must gate publish whenever both jobs are defined."""
     errors = []
@@ -408,6 +476,7 @@ def lint(root: pathlib.Path) -> list[str]:
             errors.append(f"{path.relative_to(root)}: used by a release workflow but missing or unreadable")
             continue
         errors += release_breaks(root, path, docs[path])
+        errors += runner_breaks(path.relative_to(root), docs[path], release=True)
         if path.name == "release.yml" and path.parent.name == "workflows":
             errors += key_job_breaks(path.relative_to(root), docs[path])
             errors += release_publish_gate_breaks(path.relative_to(root), docs[path])
@@ -422,6 +491,8 @@ def lint(root: pathlib.Path) -> list[str]:
                     errors.append(f"{path.relative_to(root)}: {where}: {ref} has Actions cache steps: "
                                   "call it with `cache: 'false'`")
                 todo.append(target)
+    for path in docs.keys() - seen:
+        errors += runner_breaks(path.relative_to(root), docs[path], release=False)
     nightly = github / "workflows" / "nightly.yml"
     if nightly in docs:
         errors += nightly_release_check_breaks(root, nightly.relative_to(root), docs[nightly])
@@ -437,7 +508,7 @@ def main() -> int:
         print(f"::error::workflow-lint: {e}", file=sys.stderr)
     if errors:
         return 1
-    print("workflow-lint: action pins, signing tools, release cache and key-job rules passed")
+    print("workflow-lint: action pins, signing tools, release cache, key-job and runner rules passed")
     return 0
 
 

@@ -19,6 +19,7 @@ use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualifi
 use dashcore::{OutPoint, ScriptBuf};
 use dpp::balances::credits::CREDITS_PER_DUFF;
 use dw_appdb::dispatch::{ArtifactStatus, ShieldedArtifact};
+use dw_vault::Vault;
 use platform_wallet::wallet::shielded::{
     ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedActivityStatus as Status,
     ShieldedDirection as Direction, sort_activity_for_display,
@@ -28,14 +29,14 @@ use serde::{Deserialize, Serialize};
 use super::shielded_restored::scanned;
 use crate::{NetworkSession, WalletId};
 
-const PREFIX: &str = "shielded.history_row.";
+pub(super) const PREFIX: &str = "shielded.history_row.";
 
 fn key(id: &[u8; 32]) -> String {
     format!("{PREFIX}{}", hex::encode(id))
 }
 
 /// A kept row as `app.sqlite` stores it, its bytes in hex.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Stored {
     kind: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,11 +46,41 @@ struct Stored {
     fee: Option<u64>,
     counterparty: Option<String>,
     memo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    private: Option<String>,
     block_height: Option<u64>,
     status: u8,
     created_at_ms: u64,
     note_cmxs: Vec<String>,
     spent_nullifiers: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, zeroize::ZeroizeOnDrop)]
+struct PrivateDetails {
+    counterparty: Option<String>,
+    memo: Option<String>,
+}
+
+// The Core output script and the token ID are public and are also used
+// to recognize withdrawals and group token activity while locked.
+fn public_counterparty(kind: u8) -> bool {
+    kind == Kind::Withdrawal.tag() || kind == Kind::TokenShieldedTransfer.tag()
+}
+
+pub(super) fn migrate(
+    vault: &Vault,
+    wallet: &str,
+    key: &str,
+    value: &str,
+) -> Result<Option<String>, dw_appdb::AppDbError> {
+    let mut row: Stored = match serde_json::from_str(value) {
+        Ok(row) => row,
+        Err(_) => return Ok(None),
+    };
+    row.seal(vault, wallet, key)?;
+    serde_json::to_string(&row)
+        .map(Some)
+        .map_err(super::shielded_metadata::encode_error)
 }
 
 fn identity_of(kind: &Kind) -> Option<[u8; 32]> {
@@ -80,6 +111,7 @@ impl Stored {
             fee: e.fee,
             counterparty: e.counterparty.as_ref().map(hex::encode),
             memo: e.memo.as_ref().map(hex::encode),
+            private: None,
             block_height: e.block_height,
             status: match e.status {
                 Status::Pending => 0,
@@ -91,6 +123,49 @@ impl Stored {
             note_cmxs: e.note_cmxs.iter().map(hex::encode).collect(),
             spent_nullifiers: e.spent_nullifiers.iter().map(hex::encode).collect(),
         }
+    }
+
+    fn details(&mut self) -> PrivateDetails {
+        PrivateDetails {
+            counterparty: (!public_counterparty(self.kind))
+                .then(|| self.counterparty.take())
+                .flatten(),
+            memo: self.memo.take(),
+        }
+    }
+
+    fn seal(&mut self, vault: &Vault, wallet: &str, key: &str) -> Result<(), dw_appdb::AppDbError> {
+        let details = self.details();
+        if details.counterparty.is_some() || details.memo.is_some() {
+            self.private = Some(super::shielded_metadata::seal(
+                vault, wallet, key, &details,
+            )?);
+        }
+        Ok(())
+    }
+
+    fn opened_entry(
+        mut self,
+        vault: &Vault,
+        wallet: &str,
+        key: &str,
+        id: [u8; 32],
+    ) -> Option<ShieldedActivityEntry> {
+        // Legacy plaintext is input to migration only.
+        self.details();
+        let private = self.private.take();
+        let mut entry = self.entry(id)?;
+        if let Some(private) = private
+            && let Some(details) =
+                super::shielded_metadata::open::<PrivateDetails>(vault, wallet, key, &private)
+        {
+            let decode = |s: Option<&str>| s.and_then(|v| hex::decode(v).ok());
+            if !public_counterparty(entry.kind.tag()) {
+                entry.counterparty = decode(details.counterparty.as_deref());
+            }
+            entry.memo = decode(details.memo.as_deref());
+        }
+        Some(entry)
     }
 
     fn entry(self, id: [u8; 32]) -> Option<ShieldedActivityEntry> {
@@ -258,13 +333,17 @@ pub(crate) fn merge(
 /// `wallet`'s kept rows. A row that cannot be read is skipped.
 pub(crate) fn read(
     db: &dw_appdb::AppDb,
+    vault: &Vault,
     wallet: WalletId,
 ) -> Result<Vec<ShieldedActivityEntry>, dw_appdb::AppDbError> {
-    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let wallet = wallet.to_string();
+    let scope = dw_appdb::local_scope(&wallet);
     Ok((db.settings_with_prefix(&scope, PREFIX)?.into_iter())
         .filter_map(|(key, value)| {
             let id = hex32(&key[PREFIX.len()..])?;
-            serde_json::from_str::<Stored>(&value).ok()?.entry(id)
+            serde_json::from_str::<Stored>(&value)
+                .ok()?
+                .opened_entry(vault, &wallet, &key, id)
         })
         .collect())
 }
@@ -845,16 +924,19 @@ pub(crate) async fn own_withdrawals(
 
 pub(super) fn write_payment(
     db: &dw_appdb::AppDb,
+    vault: &Vault,
     wallet: WalletId,
     txid: dashcore::Txid,
     row: &ShieldedActivityEntry,
 ) -> Result<(), dw_appdb::AppDbError> {
-    let value = serde_json::to_string(&Stored::of(row))
-        .map_err(|error| dw_appdb::AppDbError::Corrupt(error.to_string()))?;
+    let name = key(&row.id);
+    let mut stored = Stored::of(row);
+    stored.seal(vault, &wallet.to_string(), &name)?;
+    let value = serde_json::to_string(&stored).map_err(super::shielded_metadata::encode_error)?;
     db.set_scoped_settings_durable(&[
         (
             &dw_appdb::local_scope(&wallet.to_string()),
-            &key(&row.id),
+            &name,
             Some(&value),
         ),
         (
@@ -868,42 +950,58 @@ pub(super) fn write_payment(
 /// Keeps `rows` for `wallet`, durably, replacing what it kept of each.
 pub(crate) fn write(
     db: &dw_appdb::AppDb,
+    vault: &Vault,
     wallet: WalletId,
     rows: &[ShieldedActivityEntry],
 ) -> Result<(), dw_appdb::AppDbError> {
-    if rows.is_empty() {
-        return Ok(());
-    }
-    let scope = dw_appdb::local_scope(&wallet.to_string());
-    let mut values = Vec::with_capacity(rows.len());
+    let wallet = wallet.to_string();
+    let scope = dw_appdb::local_scope(&wallet);
+    let mut replacements = Vec::with_capacity(rows.len());
     for row in rows {
         let name = key(&row.id);
-        let value = serde_json::to_string(&Stored::of(row))
-            .map_err(|error| dw_appdb::AppDbError::Corrupt(error.to_string()))?;
-        if row.kind == Kind::ShieldFromAssetLock {
-            let stored = db.setting(&scope, &name)?;
-            if let Some(previous) = stored
+        let mut replacement = Stored::of(row);
+        replacement.seal(vault, &wallet, &name)?;
+        replacements.push((name, replacement));
+    }
+    loop {
+        let mut batch = Vec::with_capacity(replacements.len());
+        for (name, replacement) in &replacements {
+            let current = db.setting(&scope, name)?;
+            let mut next = replacement.clone();
+            if let Some(mut previous) = current
                 .as_deref()
                 .and_then(|text| serde_json::from_str::<Stored>(text).ok())
-                && previous.kind == Kind::Sent.tag()
             {
-                continue;
+                if next.kind == Kind::ShieldFromAssetLock.tag() && previous.kind == Kind::Sent.tag()
+                {
+                    continue;
+                }
+                // A generic row read while locked can update status and
+                // height without erasing its encrypted details.
+                if next.private.is_none() {
+                    previous.seal(vault, &wallet, name)?;
+                    next.private = previous.private;
+                }
             }
-            db.set_scoped_settings_if_durable(
-                Some((&scope, &name, stored.as_deref())),
-                &[(&scope, &name, Some(&value))],
-            )?;
-        } else {
-            values.push((name, value));
+            let value =
+                serde_json::to_string(&next).map_err(super::shielded_metadata::encode_error)?;
+            batch.push((name.as_str(), current, value));
+        }
+        if batch.is_empty() {
+            return Ok(());
+        }
+        let guards: Vec<_> = batch
+            .iter()
+            .map(|(name, old, _)| (scope.as_str(), *name, old.as_deref()))
+            .collect();
+        let writes: Vec<_> = batch
+            .iter()
+            .map(|(name, _, new)| (scope.as_str(), *name, Some(new.as_str())))
+            .collect();
+        if db.set_scoped_settings_guarded_durable(&guards, &writes)? {
+            return Ok(());
         }
     }
-    if values.is_empty() {
-        return Ok(());
-    }
-    let writes: Vec<(&str, Option<&str>)> = (values.iter())
-        .map(|(k, v)| (k.as_str(), Some(v.as_str())))
-        .collect();
-    db.set_settings_durable(&scope, &writes)
 }
 
 /// Keeps `row`, a spend's row as the library holds it before its first
@@ -911,15 +1009,22 @@ pub(crate) fn write(
 /// refined.
 pub(crate) fn stage(
     db: &dw_appdb::AppDb,
+    vault: &Vault,
     wallet: WalletId,
     row: ShieldedActivityEntry,
 ) -> Result<(), dw_appdb::AppDbError> {
-    let scope = dw_appdb::local_scope(&wallet.to_string());
-    let kept: Vec<ShieldedActivityEntry> = (db.setting(&scope, &key(&row.id))?)
-        .and_then(|v| serde_json::from_str::<Stored>(&v).ok()?.entry(row.id))
+    let wallet_key = wallet.to_string();
+    let scope = dw_appdb::local_scope(&wallet_key);
+    let name = key(&row.id);
+    let kept: Vec<ShieldedActivityEntry> = (db.setting(&scope, &name)?)
+        .and_then(|v| {
+            serde_json::from_str::<Stored>(&v)
+                .ok()?
+                .opened_entry(vault, &wallet_key, &name, row.id)
+        })
         .into_iter()
         .collect();
-    write(db, wallet, &to_keep(&[row], &kept))
+    write(db, vault, wallet, &to_keep(&[row], &kept))
 }
 
 /// The activity ids of `wallet`'s spends the journal settled executed.

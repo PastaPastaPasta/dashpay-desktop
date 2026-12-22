@@ -6,7 +6,7 @@ import type { CoinSelectionSummary, OutPoint, Utxo } from "../api/generated/type
 import { appError, settle, WALLET_A } from "../onboarding/testWorld";
 import { failureText } from "../onboarding/model";
 import { notSelectable, outpointKey } from "../screens/pay/model";
-import { CoinSelectionModel, CoinText, coinLabel, columnTitle, copyText } from "./coins";
+import { CoinSelectionModel, CoinText, coinLabel, coinStatus, columnTitle, copyText, sortCoins } from "./coins";
 
 const txid = (n: number) => n.toString(16).padStart(64, "0");
 const key = (n: number) => `${txid(n)}:0`;
@@ -84,6 +84,13 @@ function selection(initial: Utxo[], locked: string[] = []) {
 }
 
 describe("Coin Selection (QT-069…074)", () => {
+  it("status sorting includes the displayed mixing-round label", () => {
+    const mixed = utxo(1, 1_000, { coinjoinRounds: 4 });
+    const plain = utxo(2, 2_000);
+    expect(coinStatus(mixed)).toBe("4 mixing rounds");
+    expect(sortCoins([mixed, plain], { column: "status", ascending: true }).map(coinStatus)).toEqual(["", "4 mixing rounds"]);
+  });
+
   it("QT069_listModeDefaultSortedByAmountDescending", () => {
     const { m } = selection([utxo(1, 100_000), utxo(2, 900_000), utxo(3, 500_000)]);
     expect(m.mode).toBe("list");

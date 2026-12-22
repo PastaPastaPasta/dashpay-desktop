@@ -6,7 +6,7 @@
 import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
 import type { Backend } from "./backend";
 import type { AppEvent } from "./generated/commands";
-import type { DashPayStatus, HistoryRows, MnWithdrawalQuote, PlatformChangeName, ShieldedStatus, UnfinishedTransfers } from "./generated/types";
+import type { DashPayStatus, HistoryRows, MnWithdrawalQuote, PlatformChangeName, ShieldedStatus, UnfinishedTransfers, ShieldedActivity } from "./generated/types";
 import { profileKeys } from "../dashpay/profileQueries";
 import { alertDashPayNews } from "../dashpay/alerts";
 import { recordConnectProgress } from "../dashpay/connect";
@@ -250,6 +250,13 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "vaultLockState") {
       lockStateChanged();
       if (event.state === "locked") closeWalletGate(client);
+      if (event.state === "unlockedMixingOnly") {
+        const history = { queryKey: keys.shieldedHistoryAll };
+        void client.cancelQueries(history);
+        client.setQueriesData<ShieldedActivity[] | null>(history, (rows) =>
+          rows?.map((row) => ({ ...row, counterparty: row.kind === "withdrawal" ? row.counterparty : null, memo: null })) ?? rows,
+        );
+      }
     }
     // Lost events may have held a lock: the gate closes until a status read says otherwise.
     if (event.kind === "eventsOverflowed") {

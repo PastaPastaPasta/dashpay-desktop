@@ -1,21 +1,23 @@
 # Continuous integration (GitHub Actions)
 
 DEC-13 and roadmap task T-03. `main` is pushed to
-[`PastaPastaPasta/dashwallet-desktop`](https://github.com/PastaPastaPasta/dashwallet-desktop), which is
-public, so the hosted Linux, macOS and Windows runners cost nothing. No workflow needs a secret, and every
+[`dashpay/dashpay-desktop`](https://github.com/dashpay/dashpay-desktop), which is
+public, so the hosted Linux, macOS and Windows runners cost nothing, but the whole organization shares 20 hosted jobs
+at a time (5 on macOS); the small jobs run on our own runners instead (see "Runners"). No workflow needs a secret, and every
 job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing and the jobs that open the
 failure issues (`issues: write`: the nightly's `report` and `main-result.yml`).
 
 | Workflow | Triggers | What it runs |
 |---|---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main`, 02:47 UTC daily and manual | T0 on Linux, macOS and Windows; UI tests (Playwright, axe, tauri-driver) |
-| [`nightly.yml`](../.github/workflows/nightly.yml) | 03:17 UTC daily (default branch only), manual | T1 regtest suites; the shielded prover warm-up; the MG-04b release check; fuzzing (H-02); the kill -9 matrix (H-03) |
+| [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main` and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe), `windows-cross-check` (MinGW), `e2e-tauri-linux` |
+| [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; shielded prover warm-up; MG-04b/mix-shield/invite-create release checks; fuzzing (H-02); kill -9 matrix (H-03); Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
-| [`tauri-selftest.yml`](../.github/workflows/tauri-selftest.yml) | manual only | the Tauri app (G-01) built, run with `--selftest` and launched for a screenshot on macOS and Windows |
+| [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
 
 Every action a workflow uses directly is pinned to a commit SHA (the tag is in a comment).
 
-A new push to a branch or a pull request cancels that ref's running CI. On `main` the running run always
+A new push to a branch or a pull request cancels that ref's running CI, and a new nightly dispatch on a branch cancels
+that branch's running nightly. On `main` the running run always
 finishes: GitHub keeps one pending run per group, so a burst of merges queues a single run for the newest
 commit, which covers the merges before it. The scheduled and dispatched runs have their own groups (the event
 is part of the group), so a merge never waits on them, and a re-run of an older run gets its own group. `main-result.yml` counts a cancelled `main` run that had
@@ -27,16 +29,38 @@ Windows) unless it names another shell. Checkouts do not keep the job token (`pe
 
 **Triggers.** A branch is checked once, through its pull request; branch pushes start no run. A pull
 request runs at most the Linux checks: `lint`, `rust-linux` (only the changed packages' tests: below),
-`desktop-renderer` and `ui-playwright` in `ci.yml`, picked by its changed files (below), and `script-tests` and `decide` in `release.yml` only when it changes
-`release.yml`, `ci/`, `packaging/` or `rust/crates/dw-app/tauri.conf.json`. These four `ci.yml` jobs and
-`changes` are the required status checks on `main`. The hosted macOS runners (five at a time across the
-account) were the bottleneck, so the macOS, Windows, deep-link and tauri-driver E2E jobs and
-Playwright run on every push to `main` that is not docs-only (each merge), on a 02:47 UTC schedule and on a
-dispatch. The release bundles build on a release tag, on the same schedule (builds, never publishes) and on a
+`desktop-renderer` and `ui-playwright` (Chromium) in `ci.yml`, picked by its changed files (below), and `script-tests` and `decide` in `release.yml` only when it changes
+`release.yml`, `ci/`, `packaging/` or `rust/crates/dw-app/tauri.conf.json` (pull requests run `release-publish-test.sh` with `DW_TEST_FAST=1`, skipping the exhaustive retired-`continuous` fault matrix; daily/tag runs still run the full matrix). These four `ci.yml` jobs and
+`changes` are the required status checks on `main`. Pushes to `main` (not docs-only) run the Linux `ci.yml` suite: full workspace Rust checks, `desktop-renderer`, 4-shard Chromium Playwright, `windows-cross-check` (MinGW), and `e2e-tauri-linux`. The hosted macOS and Windows engine suites, 3-OS deep-link tests, Playwright WebKit, and Chromium visual baselines run daily in `nightly.yml` (05:17 UTC, staggered after `release.yml`'s 02:47 UTC run) and on manual dispatch, freeing the 5-concurrent macOS runner pool during the workday. The release bundles build on a release tag, on the 02:47 UTC daily schedule (builds, never publishes) and on a
 dispatch, not on each merge. A release tag's run never waits for the macOS runners behind a scheduled build:
 it cancels any unfinished scheduled `release.yml` run and dispatch on `main`, and a scheduled run (or dispatch on
 `main`) that starts while a tag's run is unfinished skips its build jobs and ends green. To run everything for a branch before it
-merges: `gh workflow run ci.yml --ref <branch>` and `gh workflow run release.yml --ref <branch>`.
+merges: `gh workflow run ci.yml --ref <branch>`, `gh workflow run nightly.yml --ref <branch>`, and `gh workflow run release.yml --ref <branch>`.
+
+**Runners.** The jobs that need no Docker, compiler or more than 2 GiB of memory run on `dash-x64-light`, the
+organization's pool of single-use self-hosted containers ([`dash-ci-pool`](https://github.com/dashpay/dash-ci-pool)):
+"What this pull request changes", the "Rust tests (Linux)" and "UI tests (Playwright, axe)" result jobs, the funds
+review gate, `main-result.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
+organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
+
+- To move them all back to hosted runners, for this repository only:
+  `gh variable set DASH_LIGHT_RUNNER --repo dashpay/dashpay-desktop --body ubuntu-24.04` (a repository variable
+  overrides the organization's; delete it to return to the pool). Jobs already queued for the pool must be cancelled
+  and run again.
+- A fork's pull request always takes the hosted runner: the expression checks the head repository.
+- Every job of the release, signing and publishing workflows, and every job in an environment, with a secret (the admin
+  half of `settings-drift.yml`) or with a release write permission, names its GitHub-hosted runner literally.
+- `ci/github/workflow-lint.py` (rule 6) accepts only a known hosted label, a literal matrix map of them, or a variable
+  with a hosted default (with the fork check in a workflow that runs on `pull_request` or `workflow_call`), and refuses
+  any other `runs-on` and any reusable workflow from another repository. It reads the workflow files only: which
+  runners carry a label, and what a variable holds, are settings it cannot see. Nor does it bind a fork, whose pull
+  request can edit the workflow files and the check itself; what stops that is the repository's rule that every outside
+  contributor's workflow run needs approval.
+- The two result jobs run even in a cancelled run (`if: always()`), so a cancelled run cannot leave a required check
+  green. While they needed a hosted runner, a superseded run stayed queued for one and kept its replacement from
+  starting (2026-12-22). Rule 6 therefore refuses a hosted label on any job whose `if` lets it run in a cancelled run,
+  except the jobs that must be hosted. A fork's pull request can still wait this way. If a run is stuck,
+  `gh api -X POST repos/dashpay/dashpay-desktop/actions/runs/<id>/force-cancel` ends it; a plain cancel does not.
 
 **Pull request checks.** Pull requests run the fast checks selected by their changed files, plus
 Playwright in the cases listed below. The tauri-driver E2E, Windows engine tests and the rest of the
@@ -58,7 +82,7 @@ debug-feature (both packages' checks) steps run only when their packages (`dw-ap
 other such file (`rust/Cargo.toml`, `Cargo.lock`, `ci/`, `scripts/`, the renderer files Rust tests read, a
 deleted package) runs the whole workspace, as `main`, nightly and a dispatch always do. `lint`'s
 `clippy --workspace --all-targets` still compiles every package; a dependent package's test that fails on
-`main` is fixed forward. `windows-cross-check` runs on `main`, nightly and a dispatch, not on pull requests.
+`main` is fixed forward. `windows-cross-check` runs on `main` and on a dispatch, not on pull requests.
 
 Renderer files the Rust tests read, and the tests that read them:
 
@@ -72,8 +96,7 @@ Renderer files the Rust tests read, and the tests that read them:
 
 A new Rust test that reads a renderer path adds it to `read_by_rust` in the `changes` job and to this table.
 
-`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), a visual
-baseline (`apps/desktop/e2e/*-snapshots/`), or the desktop dependency manifest, lockfile, or pnpm
+`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`) or the desktop dependency manifest, lockfile, or pnpm
 workspace configuration. Otherwise it runs only when `FUNDS_FULL_SUITE` (the `changes` job's env in `ci.yml`) is
 `"true"` and a funds path changed: any `.rs` file, `rust/`, any renderer file but i18n catalogs, or a path whose lower-cased
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
@@ -84,8 +107,9 @@ schedule, or any failure of `changes` runs every job that event runs. GitHub cou
 cancelling a run while `changes` is pending skips the four jobs, so `changes` ("What this pull request
 changes") is itself a required check: cancelled or failed, it blocks the merge.
 
-**A red main is a stop.** CI's full matrix (Playwright, tauri-driver E2E, deep links, macOS,
-Windows) runs on pushes to `main`; a burst of merges is covered by one run (see the concurrency note above).
+**A red main is a stop.** CI's Linux integration suite (full Rust workspace, `desktop-renderer`,
+4-shard Chromium Playwright, `windows-cross-check`, and `e2e-tauri-linux`) runs on pushes to `main`; a burst of merges is covered by one run (see the concurrency note above).
+Cross-OS engine tests (macOS, Windows), 3-OS deep links, Playwright WebKit, and visual baselines run daily in `nightly.yml`.
 The release bundles build on tags, at 02:47 UTC and on a dispatch, not per merge, so a green merge does not
 mean Release packaged that commit. `main-result.yml` runs when a `ci.yml` push or scheduled run on `main`
 finishes, and when a scheduled `release.yml` run or a green release tag's run does (a dispatched run is not reported). A green
@@ -115,15 +139,12 @@ nothing.
 
 | Job | Runner | Steps |
 |---|---|---|
-| Rust lint | `ubuntu-24.04` | `ci/github/windows-paths.py`: every tracked path can be checked out on Windows (no reserved device names such as `nul`, no trailing dot or space, none of `<>:"\|?*\` or control characters), since Git for Windows refuses the whole checkout otherwise. Files, directories and module names must also agree in case on Windows and macOS. `ci/github/windows-paths-test.py` covers those collisions; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then the same for the feature builds `-p dw-app --features selftest`, `-p dwcli --features mix-shield-test` and `-p dwcli --features platform-addr-fund` (the Nightly's dwcli tests build that feature, so a compile error in its code fails the pull request instead); `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151): `Cargo.lock` against the RustSec database, so a new advisory against a locked crate fails the job until the lock is bumped. The ignores, each with its reason and when to drop it, are in `rust/deny.toml`: unmaintained crates with no compatible replacement (zbus 5's `zvariant`/`zbus_names`/`zvariant_derive`, `chrono` from the platform, tenderdash and rust-dashcore pins and tauri-utils, and `chrono-tz`/`chrono-tz-build` from dpp in the platform pin), plus RUSTSEC-2026-0620 for curve25519-dalek 4.1.3 (AVX-512 backend only, which stable builds cannot enable; no patched 4.x, and dpp's ed25519-dalek 2.2 holds it on 4). Vulnerabilities are fixed by upgrading; `bans` only denies curve25519-dalek 5.0.x, since that advisory's ignore matches every version and 5.1.0 is the fix; licenses and sources are not checked |
-| Windows cross-check (mingw) | `ubuntu-24.04` | `linux-host-deps.sh mingw` (the MinGW-w64 C and C++ compilers), `rustup target add x86_64-pc-windows-gnu`, then `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` and the same for `-p dw-app --features selftest` (the feature the Windows deep-link job builds on `main`): the Windows job's clippy, cross-compiled for the GNU target, so main lints the Windows code paths before the Windows job reports (two mains went red on 11-23 from code no pull request had compiled for Windows). It runs on `main`, nightly and a dispatch, not on pull requests, and is not a required check yet. It restores the Linux jobs' `ci-Linux` cache (the same key: the extra target does not change it) for the registry, git checkouts and host build scripts, and saves nothing: its own cache took 1.5 GB of the 10 GB and pushed `ci-Windows` out |
-| Rust tests (Linux) | `ubuntu-24.04` | Four nextest library shards (`--lib`, two build jobs to avoid the OOM in #1312; `ci/github/rustc-one-large.sh` compiles dw-engine and dw-app one at a time, since their library tests take about 11.5 and 7.5 GB to compile and together filled the 16 GB runner) and two binary and integration shards (`--bins --test '*'`) run in parallel with Cargo doc tests, the dw-app selftest feature suite, the dwcli and dw-engine debug-feature checks, and Tauri binding validation. The first shard of each matrix compares the test identities and ignored status reported by `cargo nextest list` and `cargo test -- --list`. Hash partitions cover all runnable tests, including the dw-engine integration tests. The required `Rust tests (Linux)` check aggregates the shard and extra job results. |
-| Tauri renderer | `ubuntu-24.04`, Node 24, pnpm | `apps/desktop`: `pnpm install --frozen-lockfile`, `pnpm tokens:check`, `pnpm typecheck`, `pnpm test` (vitest, including the per-facade command test and the fixture backend against a mocked IPC), then `pnpm build` and `pnpm build:fixture`, each checked by `scripts/check-bundle.mjs` (see "UI tests") |
-| UI tests (Playwright, axe) | `ubuntu-24.04` in the container `mcr.microsoft.com/playwright:v1.65.2-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test` in Chromium and WebKit on the fixture backend, in two shards (see "UI tests"); `test-results/` and the merged HTML report uploaded as `ui-playwright` |
+| Rust lint | `ubuntu-24.04` | `ci/github/windows-paths.py` and `windows-paths-test.py`; `funds-gate-test.py`; `tools/drive-disconnect-fee-probe/check-pin.py`; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then `-p dw-app --features selftest` and `-p dwcli --features "mix-shield-test,platform-addr-fund"`; `apps/desktop/scripts/licenses.mjs --check-cargo` and `ci/github/third-party-licenses-test.py` ([third-party licenses](third-party-licenses.md)); `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151, `rust/deny.toml`) |
+| Windows cross-check (mingw) | `ubuntu-24.04` | `linux-host-deps.sh mingw` (the MinGW-w64 C and C++ compilers), `rustup target add x86_64-pc-windows-gnu`, then `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` and the same for `-p dw-app --features selftest`: runs on `main` pushes and dispatches, catching Windows compile/lint issues on Linux before nightly's Windows job runs |
+| Rust tests (Linux) | `ubuntu-24.04` | Four nextest library shards (`--lib`, two build jobs to avoid the OOM in #1312; `ci/github/rustc-one-large.sh` compiles dw-engine and dw-app one at a time; shard 1 saves the clean default-feature `ci-Linux` cache on `main`) and two binary and integration shards (`--bins --test '*'`) run in parallel with Cargo doc tests, the dw-app selftest feature suite, the dwcli and dw-engine debug-feature checks, and Tauri binding validation. The required `Rust tests (Linux)` check aggregates the shard and extra job results on a light runner. |
+| Tauri renderer | `ubuntu-24.04`, Node 24, pnpm | `apps/desktop`: `pnpm install --frozen-lockfile`, `pnpm tokens:check`, `pnpm typecheck`, `pnpm test` (vitest), `pnpm e2e:load-order`, `pnpm build` and `pnpm build:fixture` (checked by `scripts/check-bundle.mjs`), `scripts/guard-negative-control.sh` (on `main`/dispatch, or on PRs touching the guard/Vite config/`src/fixture/`), `selftest-judge-test.sh`, and `dw-protx` `no_operator_signing` on renderer-only PRs |
+| UI tests (Playwright, axe) | `ubuntu-24.04` in `mcr.microsoft.com/playwright:v1.65.2-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test --project=chromium` on the fixture backend in four shards (`ui-playwright-shard`); `ui-playwright` merges the HTML report on a light runner, without the image. WebKit and visual baselines run in `nightly.yml` |
 | Tauri E2E (tauri-driver, Linux) | `ubuntu-24.04` | `linux-host-deps.sh tauri` (WebKitGTK, `webkit2gtk-driver`, Xvfb), `cargo install tauri-driver --version 2.1.0 --locked`, then `xvfb-run -a pnpm e2e:tauri`: the debug app with the production renderer and the real engine, driven through one smoke flow; screenshots and logs uploaded as `e2e-tauri-linux` |
-| Deep links (linux, macos, windows) | `ubuntu-24.04`, `macos-latest`, `windows-latest` | U-01: `pnpm tauri build --debug --features selftest` with one bundle per OS (deb, app, NSIS; on Windows `ci/github/tauri-nsis-tools.sh` first puts the bundler's NSIS 3.13 and nsis_tauri_utils 0.6.1 in `%LOCALAPPDATA%\tauri` and points `NSIS_PATH` at that NSIS, downloaded with retries or restored from the Actions cache and checked against the bundler's SHA-1 pins, so the bundler skips its own download), then `ci/github/deep-links.sh`: the bundle's scheme registration (`.desktop` `MimeType`, `CFBundleURLTypes`, `HKCU\Software\Classes`) checked, the app launched with a `dash:` link, and `pay:`, `dashpay:`, `dashwallet:` and a refused `dash:` link opened through the OS (`xdg-open` under `dbus-run-session`, `open`, `start`) and followed in the link trace, then the app stopped, a network choice saved with `dwcli network set mainnet` (built in the job), and a cold start through the OS with a `dashpay://connect` request routed (without a saved choice that start is a first run, which holds links for Welcome's choice, #1867); trace, logs and the registration files uploaded as `deep-links-<os>`. Passing on the hosted linux, macos and windows runners |
-| macOS (engine) | `macos-latest` (arm64: 3 CPUs, 7 GB) | `cargo test --workspace --locked -j2`, built first with `--no-run`, both steps without debuginfo for the workspace crates (`CARGO_PROFILE_DEV_DEBUG`/`CARGO_PROFILE_TEST_DEBUG` `0`, set on the two steps so the rust-cache key stays the same); between them, the files dw-app's build wrote while it ran (tauri-build's `permissions/autogenerated`, in a directory its build script watches, and the content-hashed icons and Info.plist `tauri::generate_context!` writes into `OUT_DIR`) are backdated, as their new mtimes made the test step compile dw-app again (10 minutes). `sysctl hw.ncpu hw.memsize` and `vm_stat` before the build, after it and after the tests, so a slow run shows whether the runner paged out. The `-j2` cap is the Linux jobs' (#1312): the build took 8, then 52, then 88 minutes on identical sources and cache, and 67 minutes with `-j2`, swapping about 24 GB. A larger macOS runner label is not used: this repository belongs to a personal account, and whether it can run on one could not be confirmed |
-| Windows (engine) | `windows-latest` | `cargo test --workspace --exclude dw-app --locked --no-run` (see "Known gaps"), `cargo clippy --workspace --all-targets -- -D warnings` (MSVC; clippy lints the Windows code paths, which the Linux job never compiles), then the tests. The first step builds exactly what the test step runs, so the tests compile nothing; a separate `cargo build --workspace` resolved other features, and the test step compiled about half of its units a second time. No debuginfo for the workspace crates (`CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` on each cargo step, as on macOS). Each step has its own limit (build 90 min, clippy 30, tests 100) inside the job's 240, so a slow run still reaches the cache save; on `main` the cache is saved even when clippy or the tests fail or time out (`cache-on-failure`), but not after a failed build, since a partial cache would keep its key and no later run would replace it. A cold run takes about 140 min (run 46654564752: test build 45, clippy 20, tests 72), a warm one about 100. A main run that timed out at the old 150-min limit saved nothing, so every run after it started cold and timed out again (run 46625111667) |
 
 The Linux Rust jobs install the WebKitGTK development packages first (the `rust` set of
 `ci/github/linux-host-deps.sh`, the list in G-01's `apps/desktop/README.md`, through the cached `tauri` set below): once the Tauri crate `rust/crates/dw-app` lands,
@@ -204,7 +225,7 @@ the network once the cache holds them:
   and downloads it again (its second attempt) without our SHA-256 check. A checked archive that fails to
   unzip means a broken disk or runner, not a bad source.
 
-**Screenshots.** `release.yml` and `tauri-selftest.yml` take their launch screenshots with these helpers:
+**Screenshots.** `release.yml` takes its launch screenshots with these helpers:
 
 - `ci/github/macos-launch-screenshot.sh`: `screencapture -l` of the process's largest on-screen window, found
   with `ci/github/macos-window-id.swift`, plus the whole screen;
@@ -220,12 +241,12 @@ deep-links leg and `release.yml`'s Linux build) uninstalls every toolchain but
 `rust/rust-toolchain.toml`'s (`ci/github/rust-toolchain-only.sh`): with the image's stable left in, a runner image that bumps it moves
 every job to a key that nothing has saved yet. A cold run builds the whole platform graph: it takes about 25–90 minutes per job,
 depending on the job and the runner (about 45 for `Rust tests (Linux)`, which takes under 20 warm), and a warm one much less.
-Only `ci.yml` on `main` saves the regular Rust caches (`ci-Linux`, `ci-macOS`,
-`ci-Windows`; every main run now finishes and saves, as does the 02:47 UTC run in its own group); `release.yml`'s build jobs and `nightly.yml` restore them and never save (nightly's fuzz job
-keeps its own cache, since it also installs a nightly toolchain). Each restoring job installs its toolchains
+`ci.yml`'s `rust-linux-shard` (shard 1) saves `ci-Linux` on `main` pushes (caching only the clean default-feature
+workspace build, without `rust-linux-extras`'s extra feature builds), and `nightly.yml`'s `macos` and `windows` jobs
+save `ci-macOS` and `ci-Windows` on `main`; all other CI and nightly jobs restore them and never save (nightly's fuzz job
+keeps its own cache, since it also installs a nightly toolchain; `release.yml` uses no Actions cache). Each restoring job installs its toolchains
 as the saving job does, since the key hashes every installed toolchain: only `rust/rust-toolchain.toml`'s on
-Linux, and that plus the image's stable on macOS and Windows. The manual
-`tauri-selftest.yml` still saves from whatever branch it runs on. A cache is saved only when its job
+Linux, and that plus the image's stable on macOS and Windows. A cache is saved only when its job
 succeeds, except `ci-Windows`, which is saved after a failed or timed-out clippy or test step too. Past the repository's cache limit (10 GB by default), GitHub evicts the least recently
 used caches, so a branch whose workflows still save their own caches can push `main`'s out. On 12-01 the main caches
 were `ci-Linux` 5.0 GB, `ci-macOS` 1.8 GB, `ci-Windows` 3.1 GB when last saved, and about 0.4 GB of node, apt and
@@ -266,7 +287,7 @@ list may not be read.
     <!-- dwd-review kind=funds verdict=approve sha=<40-hex head> model=claude-opus-5-5 -->
     <!-- dwd-review kind=review verdict=approve sha=<40-hex head> model=claude-opus-5-5 -->
 
-Reviewer lanes post one with `ci/github/funds-gate.py record --repo PastaPastaPasta/dashwallet-desktop --pr <N>
+Reviewer lanes post one with `ci/github/funds-gate.py record --repo dashpay/dashpay-desktop --pr <N>
 --sha <head they reviewed> --kind funds|review --verdict approve|block --model <their model> [--note-file F]`.
 It refuses when the head has moved since the review, and refuses any model but Opus (`claude-opus-…`); Sonnet
 is never a reviewer. Rules:
@@ -364,29 +385,21 @@ xvfb-run -a pnpm e2e:tauri        # the tauri-driver smoke (or DISPLAY from `age
 scripts/atspi-walk-docker.sh OUT  # the screen-reader check (AT-SPI names), built and run in Docker
 ```
 
-**Two shards.** The suite runs as two jobs, `UI tests (Playwright, axe), shard 1 of 2` and `2 of 2`.
-Each runs half of the Chromium tests, then half of the WebKit tests (`--project=<p> --shard=N/2`, a blob
-report each): one `--shard` over both projects cuts the list in order, which gave one shard most of the
-slower WebKit tests. The required check `UI tests (Playwright, axe)`
-then merges the blob reports into the one HTML report of the `ui-playwright` artifact, with both shards'
-`test-results/`, and fails unless both shards passed: a shard that failed, was cancelled or was skipped
-fails it. On a pull request that changes no UI it skips with the shards. The hosted runners vary: the same
-tests ran up to 1.46 times slower from one main run to the next (runs 45024214518 and 45031111418, a
-Rust-only change). Shard 1, which also runs the visual baselines, took 36 minutes on a fast runner
-(dispatch run 45107623759), about 52 on a slow one. By rc.8 the suite had grown: on a slow runner shard 1
-ran its 2299 tests in an hour and hit the old 105-minute limit 13 seconds into the visual baselines (main
-run 47042876397). Each shard's `timeout-minutes` is now 150, about twice a slow run. Playwright's per-test and per-expect timeouts still fail a hung test within minutes. The visual
-baselines run once, in shard 1.
+**Four Chromium shards in `ci.yml`, WebKit + visual in `nightly.yml`.** In `ci.yml`, the Chromium suite runs
+across four shards (`UI tests (Playwright, axe), shard 1 of 4` .. `4 of 4`, `timeout-minutes: 60` each).
+The required check `UI tests (Playwright, axe)` merges the blob reports into the one HTML report of the
+`ui-playwright` artifact, with all shards' `test-results/`, and fails unless all shards passed: a shard that
+failed, was cancelled or was skipped fails it. On a pull request that changes no UI it skips with the shards.
+In `nightly.yml`, `ui-playwright-webkit` runs the WebKit suite in two shards (`--project=webkit`), plus the
+Chromium visual baselines (`DW_VISUAL=1 e2e/visual.spec.ts`, blocking) and `scripts/guard-negative-control.sh`
+on shard 1.
 
-**Visual baselines.** `e2e/visual.spec.ts` compares the four gate screens in light and dark against
+**Visual baselines.** `e2e/visual.spec.ts` compares the screens in light and dark against
 `e2e/visual.spec.ts-snapshots/` (Chromium), and runs only with `DW_VISUAL=1`. The baselines were made in the
-Playwright image with `scripts/e2e-docker.sh --update-snapshots`. Three more runs there matched all eight
-pixel for pixel on agentbox at load 50–60. On the host, the same Chromium build differed on two screens
-(about 1,470 pixels each, font rasterisation), so they are only meaningful inside the image. Whether the
-hosted runners' CPUs rasterise identically is unproven, so CI runs the comparison as a **non-blocking**
-step. A mismatch leaves the actual and diff PNGs in the `ui-playwright` artifact. Make the step blocking
-once it has passed on the runners; regenerate the baselines in the image whenever a screen changes on
-purpose. The per-state screenshots of the other suites are artifacts only.
+Playwright image with `scripts/e2e-docker.sh --update-snapshots`, and run as a blocking check in `nightly.yml`.
+A mismatch leaves the actual and diff PNGs in the `nightly-ui-playwright-shard-1` artifact; regenerate the
+baselines in the image whenever a screen changes on purpose. The per-state screenshots of the other suites are
+artifacts only.
 
 ## Main CI wall time
 
@@ -429,18 +442,22 @@ So, trimming only (no new runners):
 | Release check (dwcli `mix-shield-test`) | The release leg of `dw-engine`'s `tests/mix_shield_release_check.rs`: `cargo test --release -p dw-engine --features test-mix-shield --test mix_shield_release_check --locked`. Its `const` assert fails the build if the regtest suite's test-only CoinJoin calls (`mix_shield_test`) are compiled into a release build; the nightly builds its `dwcli` with `--features mix-shield-test` (debug) for `move-mixed`. |
 | Fuzz the untrusted-input parsers (H-02) | `scripts/fuzz.sh .fuzz 600`: every libFuzzer target of `rust/fuzz` for 10 minutes, Linux only, never on pull requests (see "Fuzzing" below). The corpus carries over from night to night in the Actions cache (`fuzz-corpus-*`); findings and logs are uploaded as `fuzz-findings`. |
 | Kill -9 matrix (H-03) | `cargo test -p dw-engine --lib --locked kill9 -- --ignored --skip kill9_finding`: each row runs a wallet operation in a child process (the test binary again), kills it with SIGKILL at a named point, opens the same data folder again and checks what it finds (`rust/crates/dw-engine/src/kill9/mod.rs`). A `kill9_finding_<issue>` row reproduces an open issue and is skipped until its fix; run one by hand with `cargo test -p dw-engine --lib kill9_finding_<issue> -- --ignored`. |
+| UI tests (Playwright WebKit, visual) | Two shards of `--project=webkit` inside the pinned Playwright image, plus Chromium visual baselines (`DW_VISUAL=1 e2e/visual.spec.ts`, blocking) and `scripts/guard-negative-control.sh` on shard 1. |
+| Deep links (linux, macos, windows) | U-01: debug `--features selftest` bundle per OS (deb, app, NSIS) tested with `ci/github/deep-links.sh` (scheme registration, OS-opened links, and cold start with a saved `network.json`). |
+| macOS (engine) | `cargo test --workspace --locked -j2` on `macos-latest` (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`), saving the `ci-macOS` Rust cache on `main`. |
+| Windows (engine) | `cargo test --workspace --exclude dw-app --locked` and MSVC `cargo clippy --workspace --all-targets` on `windows-latest`, saving the `ci-Windows` Rust cache on `main`. |
 
 GitHub runs `schedule` triggers only from the repository's default branch, which is `main`. To start a run by
-hand: `gh workflow run nightly.yml --ref main`. The nightly's overall status is the regtest,
-shielded, release-check, fuzz and kill -9 jobs'.
+hand: `gh workflow run nightly.yml --ref main`. The nightly's overall status is all nine jobs' (regtest,
+shielded, release-check, fuzz, kill -9, WebKit/visual Playwright, deep-links, macOS and Windows).
 
 A scheduled run ends with the job "Report the nightly's result" (not in the table: it tests nothing). If one of
-those five jobs failed or was cancelled, it opens the issue "Nightly failure: GitHub Actions", labelled
-`nightly-failure`, or adds a comment to the open one; if all five passed, it closes it
+those nine jobs failed or was cancelled, it opens the issue "Nightly failure: GitHub Actions", labelled
+`nightly-failure`, or adds a comment to the open one; if all nine passed, it closes it
 (`ci/github/nightly-issue.sh`). A run started by hand reports nothing, and neither does a rerun of a night
 that is no longer the latest scheduled run. If a rerun cannot read which scheduled run is the latest, it
 fails and leaves the issue as it is. The job can fail on its own (the checkout, or the issue API), which also
-turns the run red: then the five jobs' results say whether the night passed.
+turns the run red: then the nine jobs' results say whether the night passed.
 
 ### Fuzzing (H-02)
 
@@ -556,7 +573,7 @@ as `release-v<version>`.
 on its schedule and on `workflow_dispatch`; all but pull requests build and upload CI artifacts with `contents: read`. Only the `publish` job
 has write permissions (`contents`, `id-token`, `attestations`; `preempt`'s `actions: write`, below, is used only to cancel runs), and its `if` admits a push to `main` or to a release
 tag only when the read-only `decide` job (`ci/github/release-decide.sh`) says `publish=true`: the trigger is a push
-to `main` or a tag `vX.Y.Z[-rc.N]`, in `PastaPastaPasta/dashwallet-desktop`, **and the commit is an ancestor of a
+to `main` or a tag `vX.Y.Z[-rc.N]`, in `dashpay/dashpay-desktop`, **and the commit is an ancestor of a
 freshly fetched `origin/main`**. A fork's pull request, a branch, a dispatch, a dry-run tag and a release tag on a
 commit outside `main` therefore never start the job that holds the write token. This check is code of the pushed
 commit, like the workflow, so it cannot stop a tag whose own workflow file was edited; that needs an environment
@@ -608,9 +625,8 @@ keeps one pending job per group and cancels the older pending one when another a
 builds ran one at a time and a newer pending build replaces an older one, so a burst of pushes skips the immutable release of a
 middle commit; `continuous` follows the newest build that published (it never moves backwards, and its notes
 name its commit). A tag's
-release cannot be displaced by a main push. Repository setting: "Immutable releases" must stay **off**, since
-`continuous` renames and deletes assets and moves its tag (the per-build releases are immutable by this workflow's
-own rule, not the setting). An interrupted `gh release create` can leave a draft or an incomplete release; the
+release cannot be displaced by a main push. Repository setting: "Immutable releases" is **on**.
+`continuous`, which renamed assets and moved its tag, no longer publishes; it would need the setting off. An interrupted `gh release create` can leave a draft or an incomplete release; the
 script then fails with a message rather than treating it as done, and the leftover is deleted by hand. The `decide` job
 (read-only) runs `release-publish.sh classify`; `publish` needs its verdict as well as a push to `main` or a `v*`
 tag. Dev tags (`v*-dev.*`) do not trigger the workflow. `gh` reads that fail with anything other than a 404 are never read as "absent". The publish script does all the
@@ -624,56 +640,11 @@ the `continuous` swap under a failed write, an outage and a kill at every write)
 the real repository: `DRY_RUN=1 ci/github/release-publish.sh publish` after `prepare` runs the reads and prints
 each write. Nothing is signed by hand and no PGP key is involved before 1.0; see `docs/release/verifying.md`.
 
-## `tauri-selftest.yml` (G-02)
+## Retired workflows
 
-```sh
-gh workflow run tauri-selftest.yml --ref <branch with G-01> -f os=both            # or macos / windows
-gh workflow run tauri-selftest.yml --ref <branch> -f os=windows -f theme=dark \
-    -f selftest_args="--datadir D:/a/wallet --network regtest \
-      --selftest-passphrase-file D:/a/pass"                                    # instead of the new wallet
-```
-
-Per OS (`macos-latest`, `windows-latest`): Node 24 and pnpm from `apps/desktop/package.json`,
-`pnpm install --frozen-lockfile`, `pnpm tauri build --no-bundle --features selftest` (the renderer and a
-dedicated self-test binary `rust/target/release/dashpay-desktop`: release profile with dw-app's `selftest`
-feature, which every release and packaged build leaves off, so they have no self-test options,
-commands or grants; E0-13 D17). Without `selftest_args` the job builds `dwcli`, which makes an
-encrypted vault and a wallet in a fresh regtest data root (`--no-platform`). `ci/github/regtest-fund.py`
-then starts a regtest `dashd` from the verified Dash Core release (`regtest/scripts/fetch-dashcore.sh`:
-the tarball on macOS and Linux, the zip on Windows), pays the wallet 1.5 DASH, mines the payment into a
-block and runs `dwcli sync` until the wallet holds it, then stops `dashd`. The history stays in the data
-root, so the app, which opens it on the real engine without a peer, shows the transaction. The vault's
-passphrase file goes to the self-test only (`--selftest-passphrase-file`); the job creates it under
-`umask 077` and `chmod 600` (Windows: `icacls`, inheritance removed, full control for the job's user only),
-because `selftest_unlock` refuses a file others can read (E0-13 D16). (Until U-07 the default was
-`--fixture`, an in-app TypeScript wallet; the fixture backend now runs in browsers only.) Then:
-
-1. `dashpay-desktop <app args> --selftest-passphrase-file <file> --selftest selftest-<os>.json` within 10
-   minutes. dw-app unlocks the vault with the file's first line (`selftest_unlock`, refused without
-   `--selftest`; the renderer never holds the passphrase). The app renders Overview, Transactions and the
-   detail sheet of the newest transaction, then locks to render the lock screen and unlocks again, in light
-   and dark, and writes the `data-testid` boxes, style checks, IPC timings and security probes. The app
-   exits 0 whatever it found, so `ci/github/selftest-judge.jq` judges the report. The step fails when the
-   app fails, times out or writes no report, or when the judge finds any of these: a checkpoint report
-   (`final: false`) rather than the final one; any of the eight screens (`light`/`dark` × `overview`,
-   `transactions`, `txDetail`, `unlock`) not recorded; no history row shown; a failed style check; no
-   `security.navigation` probe; or a security probe that says `NOT REFUSED`. No failed check is excused
-   (until U-07 r1 the history checks were, because the wallet had none): on the funded wallet every check
-   finds its element or is not applicable (on Linux, 212 checks, 0 failed, 12 not applicable).
-   `ci/github/selftest-judge-test.sh` (run by `ci.yml`) proves that a
-   report missing each required screen fails. With `selftest_args`, pass `--selftest-passphrase-file`
-   (a file only its owner can read) and a wallet with history yourself, or the judge fails the run. The populated fixture screens are
-   also checked by Playwright in `ci.yml`, in Chromium and WebKit. The screens, counts, paint times and
-   probes go to the run's step summary.
-2. `dashpay-desktop <app args> --theme <theme>` launched again, with a screenshot (the helpers above). The window
-   is 1280×820, shrunk to the work area on a smaller desktop (`preventOverflow`), and the Windows
-   helper captures the primary screen.
-
-On Windows a step first logs the WebView2 runtime version, or warns that none is registered.
-
-Both, with the logs, are uploaded as `tauri-<os>`. Installers (MSI/NSIS, dmg) are not built here: that is
-U7 in G-02's `ci/gate/tauri.sh`, or PK-02 / W-01 later. On a ref without `apps/desktop` the job fails at its
-first step and says so.
+- `tauri-selftest.yml` (G-02) was retired in favour of `e2e-tauri-linux` (in `ci.yml`), `macos-qa.yml`, and
+  `rc-smoke.yml`. `ci/github/selftest-judge.jq` and `ci/github/selftest-judge-test.sh` remain for the
+  `dw-app --features selftest` report contract (`apps/desktop/src/app/selftest.test.ts`).
 
 ## Known gaps
 
@@ -698,9 +669,7 @@ first step and says so.
    in tauri#13419 do. Then drop the `--exclude`. On Windows, `clippy` checks `dw-app` and the deep-link job builds and links it.
 7. **Closed: the nightly SwiftCrossUI AT-SPI demo.** Retired with the Swift apps; the Tauri app's Linux
    screen-reader check is `apps/desktop/scripts/atspi-walk-docker.sh`.
-8. **The Tauri jobs are untested end to end.** `tauri-selftest.yml` needed a
-   ref that contains G-01, and G-01 is not on GitHub yet. Its first dispatch after G-01 lands is its
-   first real run. (`gate.yml` was retired after G-02/G-03.)
+8. **Closed: `tauri-selftest.yml` retired.** Superseded by `e2e-tauri-linux`, `macos-qa.yml`, and `rc-smoke.yml` (`gate.yml` was retired after G-02/G-03).
 9. **The U-07 jobs have not run on GitHub yet.** `ui-playwright` and `e2e-tauri-linux` were run locally
    with the same commands (the Playwright image; a private X display on agentbox). Their first
    run on GitHub is the first push of U-07.
