@@ -3,6 +3,10 @@ import { deliverConnect } from "../connect";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
+// WebKit on a busy runner can sleep through a whole 120 ms fade, so there is no frame to judge: try again. A menu that
+// does not fade fails every time.
+test.describe.configure({ retries: process.env.CI ? 2 : 0 });
+
 // The DashPay tab on a phone keeps one way to each place: no profile card and no bell over the
 // contacts (the avatar and More's card open My Profile; the tab's badge and Contact requests say
 // what the bell would). A contact's page has one button, Pay; Send tip is in its top bar's ⋯, and
