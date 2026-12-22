@@ -67,6 +67,10 @@ export interface DeviceCapabilities {
   /** `pasteButton` puts the system's one-tap Paste button (iOS 16+'s UIPasteControl) over the
    * renderer's own; its text arrives as the shell event `pasted`. */
   pasteButton?: boolean;
+  /** Settings lists the experimental features: a computer, and a phone's test build. */
+  experiments?: boolean;
+  /** `share` takes `supportLog`: the shell keeps a log it can hand over. */
+  supportLog?: boolean;
 }
 
 export type BiometricKind = "face" | "fingerprint";
@@ -106,6 +110,8 @@ export interface ShareContent {
   url?: string;
   /** A file (a CSV, a QR image); the native share sheet only. */
   file?: { name: string; mimeType: string; dataBase64: string };
+  /** The text goes as a file with the app's log after it (`capabilities.supportLog`). */
+  supportLog?: boolean;
 }
 
 export type NotificationPermission = "granted" | "denied" | "prompt";
@@ -204,6 +210,10 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       locationSettings: mobile && params.get("locationSettings") === "1",
       // And the system Paste button (`&pasteButton=1`): `fixturePasteButton` records it.
       pasteButton: mobile && params.get("pasteButton") === "1",
+      // And it keeps a log, where it has a share sheet.
+      // Its test build's Settings list the experimental features (`&experiments=1`).
+      experiments: !mobile || params.get("experiments") === "1",
+      supportLog: mobile && forced !== null && typeof nav?.share === "function",
     },
   };
 }

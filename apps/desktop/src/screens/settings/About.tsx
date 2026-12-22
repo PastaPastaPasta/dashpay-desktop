@@ -185,8 +185,11 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
     />
   );
   const [copied, setCopied] = useState(false);
-  const report = supportReport({
+  const canLog = !!device.info.capabilities.supportLog;
+  const logAttached = canLog && kind === "issue";
+  const reportWith = (log: boolean) => supportReport({
     kind,
+    logAttached: log,
     appVersion: launch.buildVersion,
     engineVersion: launch.engineVersion,
     network: launch.network.dirName,
@@ -197,14 +200,25 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
     userAgent: node.data?.userAgent ?? null,
     sync: sync ?? null,
   });
-  const copy = async () => setCopied(await copyWithToast(report));
+  const report = reportWith(logAttached);
+  // A copy is the text alone.
+  const copy = async () => setCopied(await copyWithToast(reportWith(false)));
   // A phone hands it to the share sheet; with none (or a computer), it is copied.
   const send = async () => {
-    if (!(await device.share({ title: t("settings.about.support.title"), text: report }))) await copy();
+    if (!(await device.share({ title: t("settings.about.support.title"), text: report, supportLog: logAttached }))) await copy();
   };
   return (
     <Sheet title={t("settings.about.support.title")} width="small" testId="contact-support" onClose={onClose}>
-      <p className="sheet-text">{t("settings.about.support.intro")}</p>
+      <div className="support-intro">
+        <p className="sheet-text" data-hidden={logAttached || undefined} data-testid="contact-support-intro">
+          {t("settings.about.support.intro")}
+        </p>
+        {canLog && (
+          <p className="sheet-text" data-hidden={!logAttached || undefined} data-testid="contact-support-intro-log">
+            {t("settings.about.support.introLog")}
+          </p>
+        )}
+      </div>
       {compact ? (
         // A phone draws the choice as a row of a group; its menu still drops over the sheet.
         <div className="ph-group">

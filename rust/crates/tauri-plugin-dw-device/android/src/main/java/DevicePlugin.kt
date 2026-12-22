@@ -314,6 +314,12 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** How the last run ended ([lastExit]); iOS reports it later, through `exitReport`. */
+  @Command
+  fun exitReports(invoke: Invoke) {
+    invoke.resolve(JSObject().put("reports", org.json.JSONArray(listOfNotNull(lastExit(activity)))))
+  }
+
   /**
    * The app brought back by an intent (a notification, a link, the launcher's icon): with the in-app
    * browser open the user had left it, not closed it (Presence). A notification's tap is reported.

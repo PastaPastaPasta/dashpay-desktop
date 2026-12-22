@@ -332,6 +332,29 @@ impl<R: Runtime> DwDevice<R> {
         Ok(())
     }
 
+    /// Calls `reported` with each account the OS kept of how an earlier run
+    /// of the app ended (a crash, no memory): Android 11+ of the last run, at
+    /// once; iOS (MetricKit) of crashes, some time after the start.
+    #[cfg(mobile)]
+    pub fn on_exit_report(&self, reported: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Event {
+            text: String,
+        }
+        #[derive(Deserialize)]
+        struct Reply {
+            reports: Vec<String>,
+        }
+        let reported = std::sync::Arc::new(reported);
+        let later = reported.clone();
+        self.listen("exitReport", move |e: Event| later(e.text))?;
+        self.call::<Reply>("exitReports", ())?
+            .reports
+            .into_iter()
+            .for_each(&*reported);
+        Ok(())
+    }
+
     /// Calls `changed` each time the user enters or leaves the app, or a
     /// system surface of its own covers it ([`Presence`]). On the platform's
     /// main thread, as [`Self::on_notification_tap`].

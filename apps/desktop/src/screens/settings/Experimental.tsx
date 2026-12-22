@@ -2,6 +2,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { keys } from "../../api/queries";
+import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { ActionOnPhone, RegularOnly, SwitchRow } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
@@ -9,6 +10,7 @@ import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import {
   EXPERIMENTAL_FEATURES,
+  anyExperimentTurnedOn,
   experimentalOverride,
   featureDefault,
   isExperimentalEnabled,
@@ -119,6 +121,12 @@ export function ExperimentalCard({ network }: { network: NetworkInfo }) {
       if (ok) invalidateExperimentalQueries(client);
     });
   };
+
+  // Turning the last one off never takes the card from under the finger: it goes with the page.
+  const offered = !!device.info.capabilities.experiments || anyExperimentTurnedOn(prefs, network.dirName);
+  const [shown, setShown] = useState(offered);
+  if (offered && !shown) setShown(true);
+  if (!shown) return null;
 
   const riskKey = confirming && confirming in MAINNET_RISK_KEYS ? MAINNET_RISK_KEYS[confirming as keyof typeof MAINNET_RISK_KEYS] : "settings.experimental.risks.default";
 

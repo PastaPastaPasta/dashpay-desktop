@@ -9552,6 +9552,16 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+/* Report a problem's two introductions share one place, so the kind moves nothing below them. */
+.support-intro {
+  display: grid;
+}
+.support-intro > p {
+  grid-area: 1 / 1;
+}
+.support-intro > [data-hidden] {
+  visibility: hidden;
+}
 .license-text {
   max-height: 12rem;
   overflow: auto;

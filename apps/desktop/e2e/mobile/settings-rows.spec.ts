@@ -438,8 +438,31 @@ test("More's search leaves the masternode keys out while Show Masternodes is Off
   await expect(page.getByTestId("more-find-mn-keys")).toHaveCount(0);
 });
 
-test("Advanced exposes experimental feature overrides and Restore defaults without sideways overflow", async ({ page }) => {
+test("Advanced lists no experimental features on a release phone, unless one was turned on, which it can turn off", async ({ page }) => {
+  const card = page.getByTestId("settings-experimental");
   await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-reset").waitFor();
+  await expect(card).toHaveCount(0);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "__dwFixture", {
+      configurable: true,
+      set(fixture: NonNullable<typeof window.__dwFixture>) {
+        fixture.world.settings.ui = { ...fixture.world.settings.ui, experimentalOverrides: { mainnet: { protxSending: true } } };
+        Object.defineProperty(window, "__dwFixture", { value: fixture, writable: true });
+      },
+    });
+  });
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  const reset = page.getByTestId("settings-experimental-reset");
+  await reset.tap();
+  await expect(page.getByTestId("settings-experimental-protxSending")).not.toBeChecked();
+  await expect(card).toBeVisible();
+});
+
+test("Advanced exposes experimental feature overrides and Restore defaults without sideways overflow", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet&experiments=1");
   await fromMore(page, "settings-advanced");
   const card = page.getByTestId("settings-experimental");
   await expect(card).toBeVisible();

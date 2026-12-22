@@ -1,0 +1,610 @@
+//! What an event may write into the log file. The file is made to be sent to
+//! other people, and the pinned wallet and Platform crates log a payment with
+//! its payee, amount, address and transaction id, so an event's fields are
+//! written by an allow-list ([`shown`]): a field it does not name reads
+//! `amount_duffs=…`. Nothing an address, identity, key, hash or transaction id
+//! could be is written either, whatever holds it, a message included: a tag
+//! stands for it ([`tag`]). `DW_LOG` on stderr is not touched.
+
+use std::fmt;
+use std::hash::{BuildHasher as _, RandomState};
+use std::sync::LazyLock;
+
+use tracing::field::{Field, Visit};
+use tracing_subscriber::field::RecordFields;
+use tracing_subscriber::fmt::format::Writer;
+use tracing_subscriber::fmt::time::{FormatTime as _, SystemTime};
+use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
+use tracing_subscriber::registry::LookupSpan;
+
+const HIDDEN: char = '…';
+
+/// How a field's value is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Show {
+    /// Words: as a message ([`mask`]).
+    Text,
+    /// A count, a height, a duration, a version: its digits stay.
+    Number,
+    /// Something of the user's that only an id names: its tags and nothing else.
+    Id,
+    Hidden,
+}
+
+#[rustfmt::skip]
+const TEXT: &[&str] = &[
+    "action", "arch", "attempted", "by", "cause", "code", "column", "command", "context", "detail",
+    "dir", "e", "err", "error", "error_kind", "failure", "failure_message", "field", "file", "flow",
+    "folder", "funding_type", "history_type", "host", "how", "kind", "mark", "network", "operation",
+    "os", "outcome", "path", "peer", "phase", "pool_type", "prior_status", "probe", "reason",
+    "refusal", "root", "sdk_network", "site", "stage", "status", "step", "table",
+    "thread", "topic", "tracking_issue", "transition", "verdict", "what", "why", "write",
+];
+
+#[rustfmt::skip]
+const NUMBER: &[&str] = &[
+    "attempt", "attempts", "caught_up", "contacts", "drained", "entries", "errors", "exit", "found",
+    "has_proof", "line", "matched", "max_retries", "on", "peers", "phases", "processed", "removed",
+    "retry_count", "retryable", "rows", "running", "scanned", "scanned_to", "schema",
+    "secs_since_progress", "stalled_for_secs", "still_queued", "timeout", "timeout_secs", "tip",
+    "total", "transient", "version", "wallets",
+];
+
+#[rustfmt::skip]
+const ID: &[&str] = &[
+    "activity_id", "conflicted_txid", "contact", "doc", "document", "from_identity", "id",
+    "identity", "identity_id", "lock_txid", "our_identity", "out_point", "outpoint", "owner",
+    "recipient", "sender", "to_contact", "transition_hash", "txid", "wallet", "wallet_id", "winner",
+    "winning_txid",
+];
+
+fn shown(field: &str) -> Show {
+    if TEXT.contains(&field) {
+        Show::Text
+    } else if NUMBER.contains(&field) || field.ends_with("_ms") || field.ends_with("height") {
+        Show::Number
+    } else if ID.contains(&field) {
+        Show::Id
+    } else {
+        Show::Hidden
+    }
+}
+
+/// The shortest run of letters and digits that can be an address, an
+/// identity, a key, a hash or a transaction id.
+const ID_MIN: usize = 25;
+/// From here on a run is one whatever it is made of (a base58 address of 34
+/// characters without a digit exists; a Rust name this long loses little).
+const ID_SURE: usize = 32;
+/// This many digits, and more, can be an amount in duffs.
+const AMOUNT_DIGITS: usize = 4;
+/// An error's code and a port have no more; a code sent to somebody has.
+const CODE_DIGITS: usize = 5;
+/// And this many are a card's, wherever they stand; a time in milliseconds has 13.
+const CARD_DIGITS: usize = 14;
+/// This many small numbers in brackets, and more, can be a key's bytes.
+const BYTES_MIN: usize = 8;
+
+/// Stands for an id: the same for the same one while the app runs, so its
+/// lines can be read together; nobody can tell which it is, as the key is
+/// made anew at every start and kept nowhere.
+fn tag(id: &str) -> String {
+    static KEY: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    format!("#{:06x}", KEY.hash_one(id) & 0xff_ffff)
+}
+
+fn run(text: &str, of: impl Fn(&u8) -> bool) -> usize {
+    text.bytes().take_while(of).count()
+}
+
+fn is_id(word: &str) -> bool {
+    word.len() >= ID_SURE || (word.len() >= ID_MIN && word.bytes().any(|b| b.is_ascii_digit()))
+}
+
+/// The length of a name as DashPay writes it (`alice.dash`) at the start of
+/// `rest`; a host (`seed.dash.org`) is none.
+fn dash_name(rest: &str) -> Option<usize> {
+    let name = run(rest, |b| b.is_ascii_alphanumeric() || b"-_".contains(b));
+    let after = rest[name..].strip_prefix(".dash")?;
+    let mut next = after.bytes();
+    let ends = match next.next() {
+        Some(b'.') => !next.next().is_some_and(|b| b.is_ascii_alphanumeric()),
+        next => !next.is_some_and(|b| b.is_ascii_alphanumeric()),
+    };
+    (name > 0 && ends).then_some(name)
+}
+
+/// The length of a list of [`BYTES_MIN`] small numbers and more (`[18, 52, …]`).
+fn byte_list(rest: &str) -> Option<usize> {
+    let inside =
+        &rest.strip_prefix('[')?[..run(&rest[1..], |b| b.is_ascii_digit() || b", ".contains(b))];
+    let closed = rest[1 + inside.len()..].starts_with(']');
+    (closed && inside.split(',').count() >= BYTES_MIN).then_some(inside.len() + 2)
+}
+
+/// The length of a number at the start of `rest`, and whether it may be an
+/// amount or a card: with its unit, or long. An IP address or a version is none.
+fn number(rest: &str, digits_stay: bool) -> (usize, bool) {
+    let mut len = run(rest, |b| b.is_ascii_digit() || b".,".contains(b));
+    len -= rest[..len].len() - rest[..len].trim_end_matches(['.', ',']).len();
+    let digits = rest[..len].bytes().filter(|b| b.is_ascii_digit()).count();
+    let unit = rest[len..].trim_start_matches([' ', '\u{a0}']);
+    let unit = &unit[..run(unit, |b| b.is_ascii_alphabetic())];
+    let of_money = ["dash", "tdash", "duff", "duffs", "credit", "credits"]
+        .iter()
+        .any(|u| unit.eq_ignore_ascii_case(u));
+    let dotted = rest[..len].matches('.').count() > 1;
+    (
+        len,
+        of_money || digits >= CARD_DIGITS || (!digits_stay && !dotted && digits >= AMOUNT_DIGITS),
+    )
+}
+
+/// The length of a base64 value at the start of `rest`: a gRPC error's
+/// metadata carries identities and balances so. A path is none: it has no
+/// capital, small letter and digit in one part of it.
+fn base64(rest: &str) -> Option<usize> {
+    let len = run(rest, |b| b.is_ascii_alphanumeric() || b"+/=".contains(b));
+    let has = |of: fn(&u8) -> bool| rest.bytes().take(len).any(|b| of(&b));
+    (len >= ID_MIN
+        && has(u8::is_ascii_uppercase)
+        && has(u8::is_ascii_lowercase)
+        && has(u8::is_ascii_digit))
+    .then_some(len)
+}
+
+/// The length of what quotes hold at the start of `rest`: one word, as an
+/// error quotes a name; a byte string (`b"\x12…"`); or the text a check of a
+/// document's field is about (`"Alice Smith" is longer than 25 characters`).
+/// `before` is what comes before it, so an apostrophe opens nothing; nor does
+/// a quote no letter or digit follows, which closes a longer text.
+fn quoted(rest: &str, before: Option<char>) -> Option<usize> {
+    if let Some(bytes) = rest.strip_prefix("b\"") {
+        let mut escaped = false;
+        let end = bytes.find(|c: char| {
+            let ends = c == '"' && !escaped;
+            escaped = c == '\\' && !escaped;
+            ends
+        });
+        return Some(end.map_or(rest.len(), |end| end + 3));
+    }
+    let open = rest.chars().next()?;
+    let close = match open {
+        '"' | '`' => open,
+        '\'' if !before.is_some_and(char::is_alphanumeric) => open,
+        '‘' => '’',
+        '“' => '”',
+        _ => return None,
+    };
+    let inside = &rest[open.len_utf8()..];
+    if !inside.starts_with(char::is_alphanumeric) {
+        return None;
+    }
+    let inside = &inside[..inside.find(close)?];
+    let len = open.len_utf8() + inside.len() + close.len_utf8();
+    let judged = [" is ", " does "]
+        .iter()
+        .any(|v| rest[len..].starts_with(v));
+    (judged || !inside.contains(char::is_whitespace)).then_some(len)
+}
+
+/// The length of the name Platform's own texts write after `string `, given
+/// what came `before` it (`index_values: [string dash, string alice]`).
+fn platform_text(rest: &str, before: &str) -> Option<usize> {
+    let lead = before.strip_suffix("string ")?.trim_end();
+    let name = rest.find([',', ']', '}', ')']).unwrap_or(rest.len());
+    (lead.ends_with(['[', ',', ':', '(']) && name > 0).then_some(name)
+}
+
+/// Whether the number of `digits` after `before` is a height, an error's code
+/// or a port.
+fn is_plain(before: &str, digits: usize) -> bool {
+    let name = before.trim_end_matches([' ', '=', ':', '(']);
+    let named = |what: &str| name.len() < before.len() && name.ends_with(what);
+    let port = before
+        .strip_suffix(':')
+        .is_some_and(|host| host.ends_with(|c: char| c.is_ascii_digit() || c == ']'));
+    named("height") || (digits <= CODE_DIGITS && (port || named("code")))
+}
+
+/// `text` without a link and all that follows it, an id, a key's bytes, a name
+/// an error quotes or an amount. With `digits_stay`, for heights and versions,
+/// only an amount with its unit goes.
+fn mask(text: &str, digits_stay: bool) -> String {
+    // First, as what marks a link may be masked below.
+    let text = &*dw_uri::redact::redact_links(text);
+    // A gRPC status ends in the server's metadata.
+    let (text, cut) = match text.find("metadata: ") {
+        Some(at) => (&text[..at], "metadata: …"),
+        None => (text, ""),
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next() {
+        let (before, rest) = text.split_at(at);
+        let word = run(rest, u8::is_ascii_alphanumeric);
+        let in_base64 = rest[word..].starts_with(['+', '/', '=']) && base64(rest).is_some();
+        let (taken, put) = if is_id(&rest[..word]) && !in_base64 {
+            (word, tag(&rest[..word]))
+        } else if let Some(value) = base64(rest)
+            .or_else(|| quoted(rest, before.chars().next_back()))
+            .or_else(|| platform_text(rest, before))
+        {
+            (value, HIDDEN.to_string())
+        } else if let Some(name) = dash_name(rest) {
+            (name, HIDDEN.to_string())
+        } else if let Some(list) = byte_list(rest) {
+            (list, format!("[{HIDDEN}]"))
+        } else if c.is_ascii_digit() {
+            let (len, amount) = number(rest, digits_stay || is_plain(before, word));
+            let len = len.max(1);
+            let kept = if amount {
+                HIDDEN.to_string()
+            } else {
+                rest[..len].to_owned()
+            };
+            (len, kept)
+        } else {
+            let len = word.max(c.len_utf8());
+            (len, rest[..len].to_owned())
+        };
+        out.push_str(&put);
+        at += taken;
+    }
+    out + cut
+}
+
+/// The value of a field: one quoted whole is a `Debug` text (`code="busy"`),
+/// not a name in one. A path under the user's home does not name the user.
+fn mask_value(value: &str, digits_stay: bool) -> String {
+    static HOMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+        ["HOME", "USERPROFILE"]
+            .into_iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .filter(|home| home.len() > 1)
+            // As a `Debug` text writes it, too.
+            .flat_map(|home| [home.replace('\\', "\\\\"), home])
+            .collect()
+    });
+    let mut value = value.to_owned();
+    for home in &*HOMES {
+        value = value.replace(home.as_str(), "~");
+    }
+    match value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+        Some(inside) if !inside.contains('"') => {
+            format!("\"{}\"", mask(inside, digits_stay))
+        }
+        _ => mask(&value, digits_stay),
+    }
+}
+
+/// The tags of the ids in `text`, and nothing else of it.
+fn tags(text: &str) -> String {
+    let tags: Vec<_> = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| is_id(word))
+        .map(tag)
+        .collect();
+    if tags.is_empty() {
+        HIDDEN.to_string()
+    } else {
+        tags.join(",")
+    }
+}
+
+struct Fields<'w> {
+    out: Writer<'w>,
+    /// The sync's own messages: their numbers are heights and counts.
+    digits_stay: bool,
+    first: bool,
+    result: fmt::Result,
+}
+
+impl Fields<'_> {
+    fn put(&mut self, field: &Field, value: &str, number: bool) {
+        let name = field.name();
+        // tracing-log's own (`log.target`).
+        if self.result.is_err() || name.starts_with("log.") {
+            return;
+        }
+        let value = match shown(name) {
+            _ if name == "message" => mask_value(value, self.digits_stay),
+            Show::Text | Show::Number if number => value.to_owned(),
+            Show::Text => mask_value(value, self.digits_stay),
+            Show::Number => mask(value, true),
+            Show::Id => tags(value),
+            Show::Hidden => HIDDEN.to_string(),
+        };
+        let space = if std::mem::take(&mut self.first) {
+            ""
+        } else {
+            " "
+        };
+        self.result = if name == "message" {
+            write!(self.out, "{space}{value}")
+        } else {
+            write!(self.out, "{space}{name}={value}")
+        };
+    }
+}
+
+impl Visit for Fields<'_> {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.put(field, &format!("{value:?}"), false);
+    }
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.put(field, value, false);
+    }
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        self.put(field, &value.to_string(), true);
+    }
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.put(field, &value.to_string(), true);
+    }
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.put(field, &value.to_string(), true);
+    }
+}
+
+/// The log file's line: time, level, target, then the event's message and
+/// fields. No span: its fields are another crate's too.
+pub(crate) struct LogLine;
+
+impl<S, N> FormatEvent<S, N> for LogLine
+where
+    S: tracing::Subscriber + for<'a> LookupSpan<'a>,
+    N: for<'a> FormatFields<'a> + 'static,
+{
+    fn format_event(
+        &self,
+        _: &FmtContext<'_, S, N>,
+        mut out: Writer<'_>,
+        event: &tracing::Event<'_>,
+    ) -> fmt::Result {
+        let meta = event.metadata();
+        SystemTime.format_time(&mut out)?;
+        write!(out, " {:>5} {}: ", meta.level(), meta.target())?;
+        let mut fields = Fields {
+            out: out.by_ref(),
+            digits_stay: meta.target().starts_with("dash_spv::sync"),
+            first: true,
+            result: Ok(()),
+        };
+        event.record(&mut fields);
+        fields.result?;
+        out.write_char('\n')
+    }
+}
+
+/// Spans' fields are kept nowhere.
+pub(crate) struct NoFields;
+
+impl<'w> FormatFields<'w> for NoFields {
+    fn format_fields<R: RecordFields>(&self, _: Writer<'w>, _: R) -> fmt::Result {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    const TXID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const ADDRESS: &str = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
+    const NO_DIGIT: &str = "yMsgnHaxKGabcndbqdimrZbGdKgrmGttAV";
+    const PLATFORM: &str = "tdash1kfxturepxatfrmaddrqqqqqqqqqqqqqqqqqqqqq";
+    const PAYER: &str = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx";
+    const PAYEE: &str = "8fixtureXdentityYdBase58xxxxxxxxxxxxxxxxxxxx";
+
+    #[derive(Clone, Default)]
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The lines `log` writes, each from its level on.
+    fn lines(log: impl FnOnce()) -> Vec<String> {
+        let sink = Sink::default();
+        let to = sink.clone();
+        let layer = tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .event_format(LogLine)
+            .fmt_fields(NoFields)
+            .with_writer(move || to.clone());
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), log);
+        let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+        text.lines()
+            .map(|line| line.split_once(' ').unwrap().1.trim_start().to_owned())
+            .collect()
+    }
+
+    /// The events of platform-wallet and key-wallet that say who was paid and
+    /// how much, with their fields as those crates write them.
+    #[test]
+    fn a_payments_events_keep_nothing_of_the_payment() {
+        let amount_duffs = 42_429_871u64;
+        let credits = 42_429_871_000u64;
+        let (txid, from, to) = (TXID, PAYER, PAYEE);
+        let logged = lines(|| {
+            const P: &str = "platform_wallet::wallet::identity::network::payments";
+            const S: &str = "platform_wallet::wallet::shielded::operations";
+            tracing::info!(target: P, from_identity = %from, to_contact = %to, amount_duffs, %txid, payment_address = %ADDRESS, "DashPay payment broadcast");
+            tracing::info!(target: P, owner = %from, contact = %to, %txid, amount_duffs, context = ?Some(3), "Recording incoming DashPay payment");
+            tracing::info!(target: P, owner = %from, contact = %to, %txid, amount_duffs, status = ?"Sent", "Recording reconstructed sent DashPay payment");
+            tracing::info!(target: S, account = 0, credits, fee = 4_242_987u64, inputs = 2, total_input = credits, identity = %from, "IdentityTopUpFromShieldedPool");
+            tracing::info!(target: "key_wallet::transaction_checking::wallet_checker", %txid, context = %"mempool", net_change = %"-0.42429871 DASH", received = %"0.42429871 DASH", sent = %"0.42429871 DASH", "New wallet transaction detected");
+            tracing::info!(target: "platform_wallet::wallet::identity::network::contact_requests", sender = %from, recipient = %to, account_reference = 42_429_871u32, "contact request already on Platform; adopting it instead of sending another");
+            tracing::warn!(target: "platform_wallet::wallet::identity::network::dpns_marketplace", identity = %from, name = "plantedcontact", "DPNS departed-name lookup failed; retaining local state for retry: plantedcontact.dash");
+            tracing::warn!(target: "platform_wallet::wallet::platform_addresses::transfer", target_amount = credits, "[ReduceOutput(0)] output 0 ({credits} credits) is within 2x of the static estimated fee ({} credits)", 42);
+            tracing::info!(target: "platform_wallet::wallet::asset_lock::sync::proof", "Building ChainLock proof for tx {txid} (height={}, SPV-verified locally)", 2_580_770);
+            tracing::info!(target: "dash_spv::client::event_handler", "WalletEvent: TransactionDetected(txid={txid}, context=mempool, balance=Confirmed: 0.42429871 DASH, Unconfirmed: 0 DASH, Total: 0.42429871 DASH, account_balances=[Standard=>0.42429871 DASH], derived=1, locked=0)");
+        });
+        assert_eq!(logged.len(), 10);
+        for line in &logged {
+            for planted in [
+                TXID,
+                ADDRESS,
+                PAYER,
+                PAYEE,
+                "42429",
+                "424298",
+                "plantedcontact",
+            ] {
+                assert!(!line.contains(planted), "{planted} in {line}");
+            }
+            for ends in [&TXID[..8], &ADDRESS[..4], &PAYER[..4], &PAYEE[..4]] {
+                assert!(!line.contains(ends), "{ends} in {line}");
+            }
+        }
+        let [tx, payer, payee] = [TXID, PAYER, PAYEE].map(tag);
+        assert_eq!(
+            logged[0],
+            format!(
+                "INFO platform_wallet::wallet::identity::network::payments: DashPay payment broadcast from_identity={payer} to_contact={payee} amount_duffs=… txid={tx} payment_address=…"
+            )
+        );
+        assert!(logged[5].ends_with("account_reference=…"), "{}", logged[5]);
+        assert!(logged[6].contains("for retry: ….dash"), "{}", logged[6]);
+        assert!(
+            logged[7].contains(
+                "output 0 (… credits) is within 2x of the static estimated fee (… credits)"
+            ),
+            "{}",
+            logged[7]
+        );
+    }
+
+    #[test]
+    fn what_support_reads_stays() {
+        let logged = lines(|| {
+            tracing::info!(target: "dash_spv::sync::filters::manager", "Committed batch {}-{}, committed_height now {}", 2_575_000, 2_579_999, 2_580_000);
+            tracing::info!(target: "dash_spv::network::manager", "peer disconnected: {} | {} peers remaining", "203.0.113.7:9999", 3);
+            tracing::info!(target: "dw_app::bridge", network = %"mainnet", running = true, tip = ?Some(2_580_770), phases = %"Filters 101000/2580770", "sync");
+            tracing::info!(target: "dw_app", version = "1.0.0-dev.5712.g1a2b3c4", os = "ios", "DashPay started");
+            tracing::warn!(target: "dw_app::bridge", code = ?"DapiTimeout", detail = %"server 203.0.113.7:1443 answered 503 in 5 s", "notice");
+            tracing::warn!(target: "dw_app::shell::mobile", exit = %"reason=crash stack=DashPay+1234567 libsystem_c+42", "an earlier run ended");
+            tracing::error!(target: "dw_app", thread = "dw-engine", file = "crates/dw-engine/src/engine.rs", line = 2062, "panicked: no entry");
+        });
+        for (line, end) in logged.iter().zip([
+            "Committed batch 2575000-2579999, committed_height now 2580000",
+            "peer disconnected: 203.0.113.7:9999 | 3 peers remaining",
+            "sync network=mainnet running=true tip=Some(2580770) phases=Filters 101000/2580770",
+            "DashPay started version=1.0.0-dev.5712.g1a2b3c4 os=ios",
+            "notice code=\"DapiTimeout\" detail=server 203.0.113.7:1443 answered 503 in 5 s",
+            "an earlier run ended exit=reason=crash stack=DashPay+1234567 libsystem_c+42",
+            "panicked: no entry thread=dw-engine file=crates/dw-engine/src/engine.rs line=2062",
+        ]) {
+            assert!(line.ends_with(end), "{line:?} does not end with {end:?}");
+        }
+    }
+
+    /// Texts the SDK, the wallet crate and Platform itself put in errors.
+    #[test]
+    fn an_error_keeps_no_name_and_no_metadata() {
+        for (text, masked) in [
+            (
+                "name registration failed: Failed to register DPNS name 'alice': already exists",
+                "name registration failed: Failed to register DPNS name …: already exists",
+            ),
+            (
+                "vote_poll { document_type_name: domain, index_values: [string dash, string alice-bob] } not found",
+                "vote_poll { document_type_name: domain, index_values: [string …, string …] } not found",
+            ),
+            (
+                "index_values: [Text(\"dash\"), Text(\"alice\")]",
+                "index_values: [Text(…), Text(…)]",
+            ),
+            (
+                "Status { code: InvalidArgument, message: \"can't create document\", details: b\"\\x12 alice\", metadata: MetadataMap { headers: {\"dash-serialized-consensus-error-bin\": \"AAEC+yPWxZSJKWLeR32rx2DA+/9\"} }, source: None }",
+                "Status { code: InvalidArgument, message: \"can't create document\", details: …, metadata: …",
+            ),
+            (
+                "bytes yPWxZSJKWLeR32rx2DA+Qz/4k= in /data/data/org.dash.wallet.mobile/files",
+                "bytes … in /data/data/org.dash.wallet.mobile/files",
+            ),
+            (
+                "bytes b\"\\\"alice\\\" bob\" in {\"message\":\"name is taken\",\"label\":\"alice\"}",
+                "bytes … in {…:\"name is taken\",…:…}",
+            ),
+            (
+                "JsonSchemaError: \\\"Alice Smith\\\" is longer than 25 characters, 'Bob Lee' does not match",
+                "JsonSchemaError: \\… is longer than 25 characters, … does not match",
+            ),
+            (
+                "id 8fixtureXdentityYdBase58xxxx+yPW/9k= end, code: 482913",
+                "id … end, code: …",
+            ),
+            ("opened \"dash:yAddr\"?label=secret\" b", "opened \"<link>"),
+            (
+                "pk=yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV&dn=Alice and more",
+                "<link>",
+            ),
+            (
+                "proof height 2580770, code: 40212, peer 203.0.113.7:9999, left 2580770",
+                "proof height 2580770, code: 40212, peer 203.0.113.7:9999, left …",
+            ),
+        ] {
+            assert_eq!(mask(text, false), masked);
+        }
+        assert_eq!(mask_value("\"busy\"", false), "\"busy\"");
+        if let Ok(home) = std::env::var("HOME") {
+            assert_eq!(mask_value(&format!("{home}/x.log"), false), "~/x.log");
+        }
+    }
+
+    #[test]
+    fn a_message_hides_ids_amounts_names_and_bytes() {
+        for id in [
+            TXID,
+            ADDRESS,
+            NO_DIGIT,
+            PLATFORM,
+            PAYER,
+            "6035710012345678901234567",
+        ] {
+            assert_eq!(
+                mask(&format!("sent to ({id}):0"), true),
+                format!("sent to ({}):0", tag(id))
+            );
+        }
+        for (text, masked) in [
+            (
+                "have 1.5 DASH, need 250000 duffs",
+                "have … DASH, need … duffs",
+            ),
+            (
+                "available: 12345, required: 1,234,567",
+                "available: …, required: …",
+            ),
+            (
+                "code 503 in 5s, Dash Core 22.1.0",
+                "code 503 in 5s, Dash Core 22.1.0",
+            ),
+            (
+                "al-ice.dash is taken; seed.dash.org",
+                "….dash is taken; seed.dash.org",
+            ),
+            ("seed [18, 52, 86, 120, 154, 188, 222, 240]", "seed […]"),
+            ("peers [1, 2, 3]", "peers [1, 2, 3]"),
+            ("“é 日” — 日本", "“é 日” — 日本"),
+            ("", ""),
+        ] {
+            assert_eq!(mask(text, false), masked);
+        }
+        assert_eq!(
+            mask("height 2580770 of 1.5 DASH", true),
+            "height 2580770 of … DASH"
+        );
+        assert_eq!(mask("card 6035710012345678", true), "card …");
+        assert_ne!(tag(PAYER), tag(PAYEE));
+    }
+}

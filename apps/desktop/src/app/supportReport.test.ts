@@ -45,6 +45,7 @@ describe("the support report", () => {
     network: "testnet",
     os: "linux",
     mobile: false,
+    logAttached: false,
     layout: "regular",
     language: "en",
     userAgent: "/dash-spv:0.40.0/",
@@ -73,11 +74,12 @@ describe("the support report", () => {
     for (const value of [SECRETS.home, SECRETS.coreAddress, SECRETS.txid, SECRETS.username, SECRETS.email]) expect(report).not.toContain(value);
   });
 
-  it("says where the logs are, and that a phone keeps none", () => {
+  it("says where the logs are, and whether a phone's goes along", () => {
     expect(supportReport(facts)).toContain("Logs: dashpay.log in the logs folder");
-    const phone = supportReport({ ...facts, mobile: true, layout: "compact" });
-    expect(phone).toContain("Logs: a phone or tablet keeps no log files.");
-    expect(phone).not.toContain("dashpay.log");
+    const phone = { ...facts, mobile: true, layout: "compact" as const };
+    expect(supportReport({ ...phone, logAttached: true })).toContain("Logs: attached.");
+    expect(supportReport(phone)).toContain("Logs: not attached.");
+    expect(supportReport(phone)).not.toContain("dashpay.log");
   });
 
   it("says when sync is not known", () => {
