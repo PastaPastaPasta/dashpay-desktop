@@ -113,8 +113,8 @@ is published.
    detached signatures.
 4. `release-publish-signed.yml` publishes. `release-attach.sh` does these checks before it attaches anything:
    - the pair is required on a stable release and refused on a candidate;
-   - the signature must be one binary SHA-2 or SHA-3 signature by the release key (primary or signing subkey) or by
-     the backup key's primary;
+   - the signature must be one binary SHA-2 or SHA-3 signature by the release key or by
+     the backup key's signing subkey;
    - the manifest must have exactly the fields above, this version's URLs, and the payload hashes of the signed
      `SHA256SUMS`;
    - the manifest must be current.

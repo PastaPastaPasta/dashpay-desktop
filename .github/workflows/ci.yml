@@ -211,6 +211,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy -p dw-app --all-targets --features selftest --locked -- -D warnings
       - run: cargo clippy -p dwcli --all-targets --features "mix-shield-test,platform-addr-fund" --locked -- -D warnings
+      # The lockfiles' half of this also runs in every `pnpm build`; cargo knows which crates are in the app.
+      - name: Third-party license notice (docs/third-party-licenses.md)
+        working-directory: .
+        run: |
+          node apps/desktop/scripts/licenses.mjs --check-cargo
+          python3 -I ci/github/third-party-licenses-test.py
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
