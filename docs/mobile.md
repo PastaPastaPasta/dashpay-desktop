@@ -520,8 +520,8 @@ the short report as one text file for the share sheet (`device_share` with
   run ended (`ApplicationExitInfo`: a native crash, no memory, not responding),
   iOS hands over its own crash reports (MetricKit), with the crashed thread's
   frames as `binary+offset`. No third-party crash service.
-- Unless `DW_LOG` is set, a release build prints only startup times and panics (cut at a link) to logcat
-  or the unified log, and on Android a plugin's own warnings.
+- Unless `DW_LOG` is set, a release build prints only startup times, short status lines and panics
+  (cut at a link) to logcat or the unified log, and on Android a plugin's own warnings.
 
 ### Deep links and shortcuts
 

@@ -139,6 +139,9 @@ const AMOUNT_WORDS: [&str; 12] = [
     "supply",
 ];
 
+/// And what they write right after one (`not enough funds: 3 available`).
+const AFTER_AMOUNT: [&str; 2] = ["available", "needed"];
+
 /// Whether what came `before` a number says it is an amount.
 fn names_an_amount(before: &str) -> bool {
     let lead = before.strip_suffix("Some(").unwrap_or(before);
@@ -161,7 +164,9 @@ fn number(rest: &str, before: &str, digits_stay: bool) -> (usize, bool) {
         .iter()
         .any(|u| unit.eq_ignore_ascii_case(u));
     let dotted = rest[..len].matches('.').count() > 1;
-    let amount = digits >= AMOUNT_DIGITS || names_an_amount(before);
+    let amount = digits >= AMOUNT_DIGITS
+        || names_an_amount(before)
+        || AFTER_AMOUNT.iter().any(|w| unit.eq_ignore_ascii_case(w));
     (
         len,
         of_money || digits >= CARD_DIGITS || (!digits_stay && !dotted && amount),
@@ -645,8 +650,12 @@ mod tests {
                 "requires at least …; Balance=…, price …, unbalance 3",
             ),
             (
-                "available 203.0.113.7:9999, 3 available, required2",
-                "available 203.0.113.7:9999, 3 available, required2",
+                "available 203.0.113.7:9999, 3 peers available, required2",
+                "available 203.0.113.7:9999, 3 peers available, required2",
+            ),
+            (
+                "not enough funds: 12 needed, 0 available",
+                "not enough funds: … needed, … available",
             ),
             (
                 "code 503 in 5s, Dash Core 22.1.0",
