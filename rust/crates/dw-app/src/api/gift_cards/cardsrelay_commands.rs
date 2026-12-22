@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dashcore::hashes::sha256;
-use dw_engine::platform::{ShieldedInvoice, ShieldedSendOptions};
+use dw_engine::platform::{PlatformError, ShieldedInvoice, ShieldedSendOptions};
 use dw_engine::{AddressChain, AddressFilter, DashNetwork, NetworkSession, WalletId};
 use dw_vault::{CREDITS_PER_DUFF, LockState};
 use zeroize::Zeroizing;
@@ -759,7 +759,7 @@ pub(super) async fn cardsrelay_purchase(
     let asked = tokio::time::Instant::now();
     let client = context.client;
     let (merchant, refund, keys) = (merchant_id.as_str(), refund_address.as_str(), &keys);
-    let (created, network) = context
+    let created = context
         .with_access(|access| async move {
             let (mut tries, mut network) = (0, network);
             loop {
@@ -774,17 +774,18 @@ pub(super) async fn cardsrelay_purchase(
                     Err(CrError::Declined { code, retry_after, .. }) if code == "REQUEST_IN_PROGRESS" => {
                         retry_after.unwrap_or(1).clamp(1, 5)
                     }
-                    _ => return result.map(|order| (order, network)),
+                    _ => return result,
                 };
                 tries += 1;
                 if tries >= 4 {
-                    return result.map(|order| (order, network));
+                    return result;
                 }
                 tokio::time::sleep(Duration::from_secs(wait)).await;
             }
         })
         .await?;
     checked_id(&created.id)?;
+    let network = if created.is_on(CardsRelayNetwork::Core) { CardsRelayNetwork::Core } else { network };
     if !matches!(order_status(&created.status), CardsRelayOrderStatus::Unpaid)
         || created
             .payment_fiat_currency
@@ -1144,8 +1145,9 @@ pub(super) async fn cardsrelay_pay_shielded(
         .await;
     match (session.invoice_payment(key).await, sent) {
         (Ok(Some(txid)), _) => Ok(super::BroadcastOutcome { txid }),
-        (_, Err(e)) => Err(e.into()),
-        (_, Ok(_)) => Err(fail("The payment was sent, but its record could not be read. Refresh the order.")),
+        (Ok(None), Err(e)) => Err(e.into()),
+        // It went, or may have, and nothing here says which transition.
+        (_, _) => Err(PlatformError::BroadcastUnknown { artifact: "shielded transfer".into() }.into()),
     }
 }
 

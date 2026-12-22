@@ -1040,6 +1040,37 @@ impl FakeShielded {
         [0xb0 + n; 32]
     }
 
+    /// The hook's steps for the next transfer, as `EngineDispatch` takes
+    /// them: the invoice's binding, then the artifact.
+    async fn dispatch_transfer(&self) -> Result<(), SpendError> {
+        let (session, wallet) = self.funder();
+        let n = self.spent.lock().unwrap().len() as u8;
+        let refused = |reason: String| {
+            SpendError::Library(Box::new(PlatformWalletError::ShieldedDispatchRefused {
+                reason,
+            }))
+        };
+        (super::shielded_invoice::bind(&session, wallet, Self::st_hash(n)).await)
+            .map_err(refused)?;
+        let artifact = NewShieldedArtifact {
+            source_account: 0,
+            activity: [n; 32],
+            origin: ArtifactOrigin::Dispatched,
+            st_hash: Some(Self::st_hash(n)),
+            kind: Some(ArtifactKind::Transfer),
+            anchor: Some([7; 32]),
+            identity_id: None,
+            selected: vec![[n.wrapping_add(100); 32]],
+            published: vec![[n.wrapping_add(100); 32]],
+        };
+        (session
+            .leases
+            .record_shielded_artifact(wallet, artifact)
+            .await)
+            .map(drop)
+            .map_err(refused)
+    }
+
     /// The hook's steps for the next withdrawal, as `EngineDispatch`
     /// takes them: the payout's accept, then the artifact. A refusal is
     /// the library's `ShieldedDispatchRefused`, nothing sent.
@@ -1451,6 +1482,9 @@ impl ShieldedLib for FakeShielded {
     ) -> Result<(), SpendError> {
         let to = to.to_bech32m_string(Network::Regtest);
         let keys = permit.shielded_account_keys(account)?;
+        if self.hooks.load(Ordering::SeqCst) {
+            self.dispatch_transfer().await?;
+        }
         self.spend(keys, account, "transfer", to, credits, &memo)
     }
 
@@ -2738,6 +2772,55 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
         .await
     });
     assert_eq!(sent.unwrap().state, ShieldedSpendState::Done);
+}
+
+/// A send names its invoice to the hook while the library signs it, and only
+/// then: the invoice is bound to the transition that pays it, a second send of
+/// it is refused before its grant, and a send of no invoice binds none.
+#[test]
+fn a_send_pays_its_invoice_once() {
+    const INVOICE: [u8; 32] = [0x1c; 32];
+    let fx = Fixture::new(0);
+    let wallet = fx.wallet;
+    let lib = Arc::new(FakeShielded::hooked_to(&fx.s, wallet));
+    let send = |grant: String, invoice: bool| {
+        run(&fx, &lib, move |s, lib| async move {
+            let options = crate::platform::ShieldedSendOptions {
+                invoice: invoice.then(|| crate::platform::ShieldedInvoice {
+                    key: INVOICE,
+                    deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(600),
+                }),
+                ..Default::default()
+            };
+            let to = (&*payee_text(), NOTE);
+            pool::send(&s, wallet, &*lib, to, None, &grant, options).await
+        })
+    };
+    let paid = || {
+        let s = Arc::clone(&fx.s);
+        (fx.engine)
+            .block_on(async move { s.invoice_payment(INVOICE).await })
+            .unwrap()
+    };
+    assert_eq!(
+        send(fx.grant(10 * NOTE), false).unwrap().state,
+        ShieldedSpendState::Done
+    );
+    assert_eq!(paid(), None);
+    assert_eq!(
+        send(fx.grant(10 * NOTE), true).unwrap().state,
+        ShieldedSpendState::Done
+    );
+    let payment = Some(hex::encode(FakeShielded::st_hash(1)));
+    assert_eq!(paid(), payment);
+    assert!(fx.s.platform.invoice_intents.lock().unwrap().is_empty());
+
+    let grant = fx.grant(10 * NOTE);
+    assert_eq!(code(send(grant.clone(), true)), "shielded.spend_refused");
+    assert!(fx.unused(&grant));
+    assert_eq!(lib.spent.lock().unwrap().len(), 2);
+    assert_eq!(send(grant, false).unwrap().state, ShieldedSpendState::Done);
+    assert_eq!(paid(), payment);
 }
 
 /// A Shielded token send takes only a grant a credential was given for: the

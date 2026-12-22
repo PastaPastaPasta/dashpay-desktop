@@ -110,9 +110,11 @@ export function ResultSheet({
       <DetailRow label={t("pay.result.networkFee")}>
         <AmountText text={shown.exact(outcome.fee)} unitName={unit} glyph={false} />
       </DetailRow>
-      <DetailRow label={t("pay.result.txid")} testId="pay-result-txid">
-        <CopyValue value={outcome.txid} action={t("pay.result.copyTxid")} mono truncate />
-      </DetailRow>
+      {outcome.txid && (
+        <DetailRow label={t("pay.result.txid")} testId="pay-result-txid">
+          <CopyValue value={outcome.txid} action={t("pay.result.copyTxid")} mono truncate />
+        </DetailRow>
+      )}
     </dl>
   );
   return (

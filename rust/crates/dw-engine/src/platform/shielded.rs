@@ -972,7 +972,7 @@ impl DashPay {
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            pool::send(
+            let sent = pool::send(
                 &session,
                 wallet,
                 &lib,
@@ -981,7 +981,11 @@ impl DashPay {
                 &grant,
                 options,
             )
-            .await
+            .await;
+            if sent.is_err() && options.invoice.is_some() {
+                super::shielded_invoice::settle_failed(&session, wallet).await;
+            }
+            sent
         })
         .await
     }

@@ -953,6 +953,16 @@ fn a_shielded_purchase_names_its_network_and_a_refund_address_of_its_own() {
 }
 
 #[test]
+fn a_core_order_answers_a_shielded_purchase() {
+    let (base, server) = mock(vec![listing(500), ok(ECHO.into())]);
+    let (demo, wallet, _) = wallet(base, false);
+    let order = buy(&demo, wallet, CardsRelayNetwork::Shielded).unwrap();
+    assert_eq!(order.network, CardsRelayNetwork::Core);
+    assert_eq!(order.invoice.unwrap().address(), REGTEST_ADDR);
+    server.join().unwrap();
+}
+
+#[test]
 fn a_purchase_refused_for_its_network_is_placed_as_a_core_order() {
     let (base, server) = mock(vec![
         listing(500),
@@ -970,13 +980,11 @@ fn a_purchase_refused_for_its_network_is_placed_as_a_core_order() {
 }
 
 #[test]
-fn a_purchase_refuses_an_order_on_another_network() {
+fn a_purchase_refuses_a_shielded_order_it_did_not_ask_for() {
     let shielded_to_core = json!({
         "network": "shielded", "paymentUrls": { "DASH.SHIELDED": uri() },
     });
     let (base, server) = mock(vec![
-        listing(500),
-        ok(ECHO.into()),
         listing(500),
         ok(format!("{ECHO}{}", shielded_fields())),
         listing(500),
@@ -984,7 +992,6 @@ fn a_purchase_refuses_an_order_on_another_network() {
     ]);
     let (demo, wallet, _) = wallet(base, false);
     for (asked, why) in [
-        (CardsRelayNetwork::Shielded, "differs"),
         (CardsRelayNetwork::Core, "differs"),
         (CardsRelayNetwork::Shielded, "valid DASH payment invoice"),
     ] {

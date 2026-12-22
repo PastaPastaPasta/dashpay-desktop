@@ -120,27 +120,39 @@ pub(super) async fn bind(
     }
 }
 
-/// Drops the binding of a send the hook refused before its artifact stood:
-/// it never left the wallet.
+/// Drops the binding to transition `st_hash`, if it has one: a send that never
+/// left the wallet.
 pub(super) async fn unbind(session: &NetworkSession, wallet: WalletId, st_hash: [u8; 32]) {
-    let Some(invoice) = intent(session, wallet) else {
-        return;
-    };
-    let (scope, key) = (wallet.to_string(), hex::encode(invoice.key));
+    let scope = wallet.to_string();
     let value = format!("{PREFIX}{}", hex::encode(st_hash));
     let dropped = session
         .appdb_op(move |db| {
-            db.set_scoped_settings_if_durable(
-                Some((INVOICE_SCOPE, &key, Some(&value))),
-                &[
-                    (INVOICE_SCOPE, &key, None),
-                    (&scope, &invoice_tx_key(&value), None),
-                ],
-            )
+            let reverse = invoice_tx_key(&value);
+            let Some(key) = db.setting(&scope, &reverse)? else {
+                return Ok(());
+            };
+            let mut writes = vec![(scope.as_str(), reverse.as_str(), None)];
+            if db.setting(INVOICE_SCOPE, &key)?.as_ref() == Some(&value) {
+                writes.push((INVOICE_SCOPE, &key, None));
+            }
+            db.set_scoped_settings_durable(&writes)
         })
         .await;
     if let Err(e) = dropped {
-        tracing::warn!(wallet_id = %wallet, error = %e, "a refused shielded payment's invoice was not freed");
+        tracing::warn!(wallet_id = %wallet, error = %e, "an unsent shielded payment's invoice was not freed");
+    }
+}
+
+/// After an invoice's send failed with nothing of it left in the library:
+/// writes to the journal what the library holds of the wallet's spends, as a
+/// sync pass does, so the invoice is payable again now, not after the next
+/// pass. What the library can't prove stays the invoice's payment.
+pub(super) async fn settle_failed(session: &NetworkSession, wallet: WalletId) {
+    let Ok(manager) = session.manager() else {
+        return;
+    };
+    if let Some(coordinator) = manager.shielded_coordinator().await {
+        super::shielded_pool::settle_outcomes(session, &coordinator, wallet).await;
     }
 }
 

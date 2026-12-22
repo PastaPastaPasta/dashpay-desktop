@@ -545,7 +545,17 @@ fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
             .save_activity(subwallet, &pending)
             .unwrap();
     });
+    let paying = h.paying(Duration::from_secs(600));
     assert_eq!(h.dispatch(payload), Ok(()));
+    drop(paying);
+    let settle = || {
+        let (session, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
+        h.f.engine.block_on(async move {
+            super::super::shielded_invoice::settle_failed(&session, wallet).await;
+        });
+    };
+    settle();
+    assert!(h.paid().is_some(), "a pending send still pays its invoice");
 
     let (coordinator, failed) = (
         Arc::clone(&h.coordinator),
@@ -559,15 +569,13 @@ fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
         store.clear_redrive(subwallet, &[1; 32]).unwrap();
         store.save_activity(subwallet, &failed).unwrap();
     });
-    let (session, coordinator, wallet) = (
-        Arc::clone(&h.f.session),
-        Arc::clone(&h.coordinator),
-        h.f.wallet,
-    );
-    h.f.engine.block_on(async move {
-        pool::settle_outcomes(&session, &coordinator, wallet).await;
-    });
+    settle();
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::NotExecuted);
+    assert_eq!(
+        h.paid(),
+        None,
+        "the invoice of a send that never left is payable"
+    );
     let staged = h
         .setting(key.clone())
         .expect("the failed row is rebuilt from it after a restart");

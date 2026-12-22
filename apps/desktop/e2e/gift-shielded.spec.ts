@@ -228,6 +228,19 @@ test("a Shielded payment refused before it left says so, and the card can be pai
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
 });
 
+test("a Shielded payment that may have left without a record says so, with no Try again", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0, "200");
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.recordLost = true));
+  await confirm(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toContainText("Check Activity before you pay again.");
+  await expect(result).not.toContainText("Payment not sent");
+  await expect(result.getByTestId("pay-result-txid")).toHaveCount(0);
+  await expect(result.getByTestId("pay-result-retry")).toHaveCount(0);
+});
+
 test("a card that takes both balances is still a Core order, funded from Shielded", async ({ page }) => {
   // About 1.24 DASH at $20: more than Shielded's 1.25 pays with the price room and its fee.
   await cardsrelayOrder(page, "light", 20_000_000, "20");

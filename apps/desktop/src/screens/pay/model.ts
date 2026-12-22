@@ -569,8 +569,8 @@ export interface PayFunding {
 }
 
 /** A payment another balance sends whole, with no transaction of the Dash wallet's to sign (a gift card's
- * Shielded invoice). `grant`: its `platformOp` caps; `send` sends it under that grant and rejects only when
- * nothing left the wallet, which `said` puts in words. */
+ * Shielded invoice). `grant`: its `platformOp` caps; `send` sends it under that grant and rejects when nothing
+ * left the wallet, or with `platform.broadcast_unknown` when it may have. `said` puts either in words. */
 export interface DirectPayment {
   grant: { maxDuffs: number; maxCredits: string };
   send(grantId: string): Promise<{ txid: string }>;
@@ -727,7 +727,7 @@ export type Outcome =
   /** `note`: what else went through (an accepted contact request, DP3-06 D12). `waits`: it spends a
    * coin someone else sent that is not confirmed yet, so it confirms only after that payment. */
   | { kind: "sent"; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
-  /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
+  /** The transaction `txid` (empty where it is not known) may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
   | { kind: "unknown"; text: string; retry: false; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
