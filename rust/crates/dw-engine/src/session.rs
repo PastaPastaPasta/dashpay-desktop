@@ -1296,7 +1296,12 @@ impl NetworkSession {
         session.leases.install_tracked(tracked.clone());
         let weak = Arc::downgrade(&session);
         let _ = session.leases.tip_time.set(Box::new(move || {
-            weak.upgrade()?.hub.tracker().current_tip_time()
+            let session = weak.upgrade()?;
+            let tracker = session.hub.tracker();
+            Some((
+                tracker.last_tip_time()?,
+                tracker.current_tip_time().is_some(),
+            ))
         }));
         // The persister's tap clears the shielded spend markers (DEC-1057).
         if let Ok(live) = session.live() {

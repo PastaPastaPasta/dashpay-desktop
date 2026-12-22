@@ -18,8 +18,9 @@
 //!   wallet tracks no such lock and never saw its transaction, every coin
 //!   it spends is still unspent, and the synced chain is a day past the
 //!   signature ([`UNTRACKED_FOR`]). A lock any peer took is mined within
-//!   minutes, and the wallet would have found it. Or another ChainLocked
-//!   transaction spent one of its coins, so it can never confirm.
+//!   minutes, and the wallet, whose scan has reached the tip, would have
+//!   found it. Or another ChainLocked transaction spent one of its coins, so
+//!   it can never confirm.
 //!
 //! A step whose call was killed between its first signature and its lock's
 //! record names no lock, so it holds no coin, but it too refuses every
@@ -30,10 +31,12 @@
 //! boundary"). So the next funding passes the step once the synced chain
 //! is an hour past the signature ([`UNRECORDED_FOR`]), DEC-197's rule for a
 //! registration without its question: a lock sent that way is mined by
-//! then, and the wallet lists it as its own unfinished transfer.
+//! then, and is the wallet's own unfinished transfer.
 //!
-//! A registration is left to its own rules (DEC-197, DP1-02 §8.1): its row
-//! names its lock, and the user starts past it.
+//! The chain settles no registration's lock, which has its own rules
+//! (DEC-197, DP1-02 §8.1): its row names it, and the user starts past it. Nor
+//! a top-up's: a lock of it that confirmed after all is listed only while the
+//! step's record names it (`topup.rs`), so Repair settles it.
 //!
 //! The wait is measured in block times from the release's own, which is
 //! bounded by the tip's when it is written (`LeaseTable::release_time`). A
@@ -129,6 +132,7 @@ fn unsent_step(i: &Inner, wallet: WalletId, step: &str) -> Option<UnsentStep> {
     let ended = (i.fence.ended_funding.iter()).any(|f| f.wallet == wallet && f.step == step);
     (info.durable_record
         && !step.starts_with("registration/")
+        && (locks.is_empty() || !step.starts_with("topup/"))
         && !ended
         && info.self_spends.is_empty()
         && locks.iter().all(|l| l.durable)
@@ -214,10 +218,19 @@ impl NetworkSession {
         if !wallet_synced(self, wallet) || self.replay_guard(wallet, 0).await.is_err() {
             return Ok(false);
         }
+        // The headers run ahead of the wallet's scan after a sleep: its coins
+        // are then as old as the scan.
+        let scanned = (self.hub.wallet_state(&wallet)).map_or(0, |s| s.synced_height);
+        let tip = {
+            let tracker = self.hub.tracker();
+            tracker.tip_height().zip(tracker.current_tip_time())
+        };
+        let Some((_, tip_time)) = tip.filter(|(height, _)| scanned >= *height) else {
+            return Ok(false);
+        };
         let past = |wait: u64| {
             let due = found.released_at.saturating_add(wait);
-            crate::events::unix_now() >= due
-                && (self.hub.tracker().current_tip_time()).is_some_and(|t| t >= due)
+            crate::events::unix_now() >= due && tip_time >= due
         };
         if found.locks.is_empty() {
             return Ok(past(UNRECORDED_FOR));
@@ -236,13 +249,17 @@ impl NetworkSession {
         };
         let waited = past(UNTRACKED_FOR);
         let state = crate::wallet_read::info_of(&handle).await?;
-        Ok(found.locks.iter().all(|(lock, inputs)| {
-            (waited && inputs.iter().all(unspent))
-                || inputs.iter().any(|o| {
-                    crate::coins::chain_locked_spend(&state.core_wallet, o)
-                        .is_some_and(|spender| spender != *lock)
+        // The history keeps a ChainLocked transaction, key-wallet does not.
+        let lost = |inputs: &[OutPoint]| {
+            self.hub.history.read(&wallet, |txs| {
+                txs.iter().any(|(txid, e)| {
+                    (e.tx.input.iter()).any(|i| inputs.contains(&i.previous_output))
+                        && crate::coins::tx_chain_locked(&state.core_wallet, txid)
                 })
-        }))
+            })
+        };
+        Ok((found.locks.iter())
+            .all(|(_, inputs)| (waited && inputs.iter().all(unspent)) || lost(inputs)))
     }
 
     /// Runs [`Self::settle_unsent_fundings`] on every loaded wallet while the

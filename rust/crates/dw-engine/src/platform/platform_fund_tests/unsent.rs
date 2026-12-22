@@ -4,11 +4,11 @@
 
 use dashcore::TxOut;
 use key_wallet::Utxo;
-use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
 use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
 
 use super::super::flows::DispatchState;
 use super::*;
+use crate::history::TxEntry;
 
 const STEP: &str = "paddr/0/funding";
 const DAY: u64 = 24 * 60 * 60;
@@ -62,11 +62,27 @@ fn credit(fx: &Fixture, coin: OutPoint) {
     on_account(fx, move |a| a.utxos.insert(coin, utxo));
 }
 
-/// SPV synced to a block of `time`.
+/// SPV and the wallet's scan synced to a block of `time`.
 fn synced_to(fx: &Fixture, time: u64) {
+    scanned_to(fx, 1000);
     let mut tracker = fx.s.hub.tracker();
     tracker.set_tip_height(1000);
     tracker.set_tip_time(1000, Some(time));
+}
+
+/// The wallet's scan at `height`, with no replay under way.
+fn scanned_to(fx: &Fixture, height: u32) {
+    let (s, id) = (Arc::clone(&fx.s), fx.wallet);
+    (fx.engine)
+        .block_on(fx.s.on_runtime(async move {
+            let wallet = s.wallet(&id).await?;
+            crate::events::set_checkpoint(&mut wallet.state_mut().await.core_wallet, height);
+            Ok(())
+        }))
+        .unwrap();
+    (fx.s.hub).update_wallet_state(fx.wallet, |s| {
+        (s.synced_height, s.scan_target) = (height, height);
+    });
 }
 
 fn settle(fx: &Fixture) {
@@ -276,9 +292,9 @@ fn the_signing_time_is_bounded_by_the_chains() {
         assert!((signed..signed + 60).contains(&at), "{tip}: {at}");
     }
     let fx = Fixture::new(0);
-    synced_to(&fx, now - 3 * DAY);
+    synced_to(&fx, now - 30 * DAY);
     let at = fx.s.leases.release_time();
-    assert!(at < now - 2 * DAY, "a clock three days ahead: {at}");
+    assert!(at < now - 20 * DAY, "a clock a month ahead: {at}");
 }
 
 /// The next add asks the chain itself.
@@ -316,54 +332,112 @@ fn an_add_that_may_be_out_stays_held() {
     still(&fx, "its row is on disk");
 }
 
+/// The headers run ahead of the wallet's scan after a sleep: the coins it
+/// holds then say nothing about the blocks in between.
+#[test]
+fn an_add_stays_held_until_the_wallet_has_scanned_to_the_tip() {
+    let now = crate::events::unix_now();
+    let (fx, ..) = left_unknown(now - 2 * DAY);
+    synced_to(&fx, now);
+    scanned_to(&fx, 999);
+    settle(&fx);
+    assert_eq!(status(&fx), Some(DispatchState::MaybeSent));
+    scanned_to(&fx, 1000);
+    settle(&fx);
+    assert_eq!(status(&fx), Some(DispatchState::NotSent));
+}
+
+/// The signing time is bounded by the tip's block: a device clock that is
+/// days behind is not used, nor while a new tip's time is still unread, and
+/// an old block's time makes a signature of now no older.
+#[test]
+fn a_wrong_device_clock_does_not_shorten_the_wait() {
+    let now = crate::events::unix_now();
+    let fx = Fixture::new(0);
+    let release = || fx.s.leases.release_time();
+    synced_to(&fx, now + 3 * DAY);
+    assert_eq!(release(), now + 3 * DAY);
+    fx.s.hub.tracker().set_tip_height(1001);
+    assert_eq!(release(), now + 3 * DAY, "the last one read");
+    synced_to(&fx, now - 3 * DAY);
+    assert!(release() >= now, "nor by a chain view that is behind");
+    synced_to(&fx, now - 30 * DAY);
+    assert_eq!(release(), now - 23 * DAY, "a clock far ahead");
+    fx.s.hub.tracker().set_tip_height(1001);
+    assert!(release() >= now, "an older block bounds it from below only");
+}
+
+/// Repair may be writing its self-spend of the step: nothing is settled
+/// while a journal write runs.
+#[test]
+fn an_add_is_not_freed_while_the_journal_writes() {
+    let now = crate::events::unix_now();
+    let (fx, ..) = left_unknown(now - 2 * DAY);
+    synced_to(&fx, now);
+    fx.s.leases.hold_write(true);
+    settle(&fx);
+    assert_eq!(status(&fx), Some(DispatchState::MaybeSent));
+    fx.s.leases.hold_write(false);
+    settle(&fx);
+    assert_eq!(status(&fx), Some(DispatchState::NotSent));
+}
+
 /// A ChainLocked payment that took one of the lock's coins ends it, however
-/// recent: the lock can never confirm.
+/// recent: the lock can never confirm. The payment reaches the wallet as a
+/// scan hands it over, through key-wallet's own checker, which drops its
+/// record once it is ChainLocked.
 #[test]
 fn an_add_whose_coin_another_payment_took_is_freed() {
-    use key_wallet::account::{AccountType, StandardAccountType};
-    use key_wallet::managed_account::transaction_record::{
-        TransactionDirection, TransactionRecord,
-    };
+    use key_wallet::transaction_checking::WalletTransactionChecker;
     let now = crate::events::unix_now();
     let (fx, _, coin) = left_unknown(now);
-    let payment = dashcore::Transaction {
-        version: 2,
-        lock_time: 0,
-        input: vec![dashcore::TxIn {
-            previous_output: coin,
-            ..Default::default()
-        }],
-        output: Vec::new(),
-        special_transaction_payload: None,
-    };
     let block = BlockInfo::new(900, dashcore::BlockHash::from_byte_array([9; 32]), 0);
-    let record = |context| {
-        TransactionRecord::new(
-            payment.clone(),
-            AccountType::Standard {
-                index: 0,
-                standard_account_type: StandardAccountType::BIP44Account,
-            },
-            context,
-            key_wallet::transaction_checking::TransactionType::Standard,
-            TransactionDirection::Outgoing,
-            Vec::new(),
-            Vec::new(),
-            0,
-        )
+    let paid = |context: TransactionContext| {
+        let (s, id) = (Arc::clone(&fx.s), fx.wallet);
+        let relevant = fx.engine.block_on(fx.s.on_runtime(async move {
+            let address = (s.wallet(&id).await?.core())
+                .next_receive_address_for_account(0)
+                .await?;
+            let payment = dashcore::Transaction {
+                version: 2,
+                lock_time: 0,
+                input: vec![dashcore::TxIn {
+                    previous_output: coin,
+                    ..Default::default()
+                }],
+                output: vec![TxOut {
+                    value: 999_000_000,
+                    script_pubkey: address.script_pubkey(),
+                }],
+                special_transaction_payload: None,
+            };
+            let wm = s.live()?.manager.wallet_manager_arc();
+            let mut wm = wm.write().await;
+            let (wallet, info) = wm.get_wallet_and_info_mut(&id.0).unwrap();
+            let mut wallet = wallet.clone();
+            let checked = (info.core_wallet)
+                .check_core_transaction(&payment, context.clone(), &mut wallet, true, true)
+                .await;
+            s.hub.history.with_wallet(id, |h| {
+                let entry = TxEntry {
+                    tx: payment.clone(),
+                    context,
+                    instant_locked: false,
+                    first_seen: None,
+                    own_inputs: Default::default(),
+                    abandoned: false,
+                };
+                h.txs.insert(payment.txid(), entry);
+            });
+            Ok(checked.is_relevant)
+        }));
+        assert!(relevant.unwrap());
     };
     synced_to(&fx, now);
-    let mined = record(TransactionContext::InBlock(block));
-    on_account(&fx, move |a| {
-        a.utxos.remove(&coin);
-        a.transactions_mut().insert(mined.txid, mined);
-    });
+    paid(TransactionContext::InBlock(block));
     settle(&fx);
     assert_eq!(status(&fx), Some(DispatchState::MaybeSent), "not final yet");
-    let locked = record(TransactionContext::InChainLockedBlock(block));
-    on_account(&fx, move |a| {
-        a.transactions_mut().insert(locked.txid, locked)
-    });
+    paid(TransactionContext::InChainLockedBlock(block));
     settle(&fx);
     assert_eq!(status(&fx), Some(DispatchState::NotSent));
     assert!(held(&fx).is_empty());
