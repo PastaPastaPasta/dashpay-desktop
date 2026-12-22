@@ -149,10 +149,10 @@ fn a_quit_cut_short_leaves_the_folder_free_and_the_wallet_as_it_was() {
     drop(lock.expect("the folder is free"));
     let demo = Demo::launched(|launch, _| launch.data_dir = Some(root));
     demo.open();
+    let status = demo.ok("unlock", json!({ "passphrase": "typed" }));
+    assert_eq!(status["state"], "unlocked", "{status}");
     assert_eq!(
         demo.ok("list_wallets", json!({})).as_array().unwrap().len(),
         1
     );
-    let status = demo.ok("unlock", json!({ "passphrase": "typed" }));
-    assert_eq!(status["state"], "unlocked", "{status}");
 }

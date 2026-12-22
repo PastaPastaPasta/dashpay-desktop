@@ -4298,6 +4298,7 @@ fn a_lost_pin_key_gives_way_to_a_new_pin_while_the_wallet_is_open() {
     for with_dead_biometric in [false, true] {
         let (store, clock) = (FakeStore::new(), FakeClock::new());
         let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+        demo.behind_lock_gate();
         unlock_pin(&demo, PIN).unwrap();
         assert!(!new_pin_due(&demo), "the PIN works");
         if with_dead_biometric {
@@ -4418,6 +4419,7 @@ fn a_new_pin_is_refused_wherever_an_open_app_is_not_enough() {
     // Locked: the vault holds no key to keep.
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    demo.behind_lock_gate();
     demo.ok("lock", json!({}));
     refused(&demo, &store, "app.restore_needed");
 }
