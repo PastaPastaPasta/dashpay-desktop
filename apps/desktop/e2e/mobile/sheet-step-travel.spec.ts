@@ -265,6 +265,19 @@ function travels(frames: Frame[]) {
 function expectTravels(rec: Rec, label: string) {
   const shown = rec.frames.filter((f) => !f.grant && f.step !== null && f.top !== null);
   for (const tr of travels(rec.frames)) {
+    // One the next step took over is read by its heights against where it was headed: one way, never past it (the
+    // next travel goes on from where it was, which that travel's own check reads).
+    if (tr.after && tr.after.step !== tr.frames[0].step) {
+      const aim = rec.heights.filter((h) => h.t <= tr.frames.at(-1)!.t).at(-1);
+      if (!aim) continue;
+      const hs = tr.frames.map((f) => f.h!);
+      const [lo, hi] = [Math.min(aim.from, aim.to) - 0.5, Math.max(aim.from, aim.to) + 0.5];
+      const toward = Math.sign(aim.to - aim.from);
+      const all = [aim.from, ...hs];
+      expect(hs.filter((h) => h < lo || h > hi), `${label}: ${tr.frames[0].step}: heights outside its travel (${aim.from} → ${aim.to})`).toEqual([]);
+      expect(all.slice(1).filter((h, i) => (h - all[i]) * toward < -0.5), `${label}: ${tr.frames[0].step}: heights against its travel`).toEqual([]);
+      continue;
+    }
     const end = tr.after ?? tr.frames.at(-1)!;
     const tops = [tr.from.top!, ...tr.frames.map((f) => f.top!), end.top!];
     const dir = Math.sign(end.top! - tr.from.top!);
