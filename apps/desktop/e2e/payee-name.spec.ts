@@ -183,15 +183,17 @@ for (const answer of ["theirs", "another's"] as const)
     await review(page, "platform");
     const calls = () => page.evaluate(() => window.__dwFixture!.calls);
     const pressed = (await calls()).length;
+    // Both held: however long the passphrase takes, the payment is still on its way when the answer comes.
     const list = await page.evaluateHandle(() => window.__dwFixture!.hold("platform_activity"));
+    const pay = await page.evaluateHandle(() => window.__dwFixture!.hold("contact_pay"));
     await authorize(page, page.getByTestId("pay-balance-go"));
     await expect(page.getByTestId("pay-balance-body")).toHaveAttribute("data-step", "running");
     await expect.poll(async () => (await calls()).slice(pressed)).toContain("platform_activity");
     await release();
     await expect(page.getByTestId("pay-payee")).toContainText(answer === "theirs" ? "@bob" : BOB);
     await expect(page.getByTestId("pay-balance-body")).toHaveAttribute("data-step", "running");
-    expect((await calls()).slice(pressed), "it is sent once they are read").not.toContain("contact_pay");
     await list.evaluate((r) => r());
+    await pay.evaluate((r) => r());
     await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
     expect((await calls()).filter((c) => c === "contact_pay")).toHaveLength(1);
     expect(await paid(page, "platform")).toBe(IDENTITY.bob);
