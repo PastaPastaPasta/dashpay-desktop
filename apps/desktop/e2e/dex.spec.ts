@@ -480,10 +480,11 @@ for (const theme of FUNCTIONAL_THEMES) {
     const sheet = page.getByTestId("pay-confirm");
     await sheet.getByTestId("pay-confirm-passphrase").fill("demo");
     await sheet.getByTestId("pay-confirm-send").click();
-    await expect(page.getByTestId("pay-sending")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("dex_sell_broadcast"))).toBe(true);
     // The app saved the swap and is still sending: the list is read with it waiting.
     await setStatus("awaitingDeposit");
-    await page.getByTestId("pay-sending").getByRole("button", { name: "Close", exact: true }).click();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
     await page.getByTestId("sidebar-home").click();
     await page.getByTestId("sidebar-swap").click();
     await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
