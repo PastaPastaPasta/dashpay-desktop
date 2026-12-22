@@ -122,10 +122,14 @@ fn asked_while_opening(
     let call = demo.caller();
     std::thread::spawn(move || sent.send(call("list_wallets", json!({}))));
     let early = done.recv_timeout(Duration::from_millis(300));
-    assert!(early.is_err(), "answered before the network opened: {early:?}");
+    assert!(
+        early.is_err(),
+        "answered before the network opened: {early:?}"
+    );
     change(&mut slot);
     drop(slot);
-    done.recv_timeout(Duration::from_secs(60)).expect("an answer")
+    done.recv_timeout(Duration::from_secs(60))
+        .expect("an answer")
 }
 
 /// A command that waits for a network being opened goes by the wallet it then finds.
@@ -147,6 +151,44 @@ fn a_command_that_waited_for_a_network_is_refused_when_that_is_locked() {
     tauri::async_runtime::block_on(state.session_slot()).take();
     let answer = asked_while_opening(&demo, |slot| **slot = Some(session));
     assert_eq!(answer.expect("an open wallet").as_array().unwrap().len(), 1);
+}
+
+/// The wallet locked, or a locked one opened, after the command was let in and before it began.
+#[test]
+fn a_command_is_judged_again_as_it_begins() {
+    let (demo, _) = unlocked();
+    let state = demo.handle().state::<AppState>();
+    let begin = |name: &str| {
+        let mut ran = false;
+        let body = async {
+            ran = true;
+            Ok(())
+        };
+        let answer = tauri::async_runtime::block_on(locked::run(&state, name, body));
+        (ran, answer.map_err(|e| serde_json::to_value(e).unwrap()))
+    };
+    assert_eq!(begin("list_wallets"), (true, Ok(())));
+    state.session_for_lock().expect("a session").vault().lock();
+    let (ran, answer) = begin("list_wallets");
+    assert!(!ran && refused(&answer.map(|()| Value::Null)));
+    assert_eq!(begin("lock_status"), (true, Ok(())));
+}
+
+/// A command that waited for a network keeps the open wallet it reached, also when that locks later.
+#[test]
+fn a_command_keeps_the_wallet_it_reached() {
+    let (demo, _) = unlocked();
+    let state = demo.handle().state::<AppState>();
+    let session = state.session_for_lock().expect("a session");
+    tauri::async_runtime::block_on(state.session_slot()).take();
+    let body = async {
+        *state.session_slot().await = Some(Arc::clone(&session));
+        state.session().await?;
+        session.vault().lock();
+        state.session().await.map(drop)
+    };
+    let went_on = tauri::async_runtime::block_on(locked::run(&state, "list_wallets", body));
+    assert!(went_on.is_ok(), "{went_on:?}");
 }
 
 /// A command under way when its own wallet locks goes on: it may have done something already.

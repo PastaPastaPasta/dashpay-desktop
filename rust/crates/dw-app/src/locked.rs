@@ -8,7 +8,7 @@
 //!
 //! The wallet's data on disk is not encrypted (only the vault is): this is about the window, not the files.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -188,9 +188,9 @@ pub(crate) fn admit<R: Runtime>(invoke: Invoke<R>) -> Option<Invoke<R>> {
     None
 }
 
-/// The session an unlisted command was admitted under.
+/// The session of an unlisted command: the one it was admitted under, then the last open one it reached.
 struct Admitted {
-    session: Option<Weak<NetworkSession>>,
+    session: RefCell<Option<Weak<NetworkSession>>>,
     /// The command has had a session since.
     reached: Cell<bool>,
 }
@@ -199,8 +199,9 @@ tokio::task_local! {
     static ADMITTED: Admitted;
 }
 
-/// Runs an admitted command. One that waits for a network being opened or switched is judged again by
-/// the session it then gets ([`check`]).
+/// Runs an admitted command, judged once more as it starts: the wallet may have locked, or another
+/// network opened, since [`admit`]. One that waits for a network being opened or switched is judged again
+/// by the session it then gets ([`check`]).
 pub(crate) async fn run<T>(
     state: &AppState,
     command: &str,
@@ -209,21 +210,36 @@ pub(crate) async fn run<T>(
     if allowed(command) {
         return body.await;
     }
+    let session = state.session_for_lock();
+    if session
+        .as_ref()
+        .is_some_and(|session| locked(state, session))
+    {
+        tokio::time::sleep(REFUSED_AFTER).await;
+        return Err(refused());
+    }
     let admitted = Admitted {
-        session: state.session_for_lock().as_ref().map(Arc::downgrade),
+        session: RefCell::new(session.as_ref().map(Arc::downgrade)),
         reached: Cell::new(false),
     };
     ADMITTED.scope(admitted, body).await
 }
 
-/// Refuses `session` to a command admitted under another one, or under none, when its wallet is locked.
-/// A command that began under it goes on, as any command under way at a lock.
+/// Refuses `session` to a command of another one, or of none, when its wallet is locked. A command that
+/// already had it goes on, as any command under way at a lock.
 pub(crate) async fn check(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
     let first = ADMITTED.try_with(|admitted| {
         let first = !admitted.reached.replace(true);
-        let own = Arc::downgrade(session);
-        let same = admitted.session.as_ref().is_some_and(|s| s.ptr_eq(&own));
-        (!same && locked(state, session)).then_some(first)
+        let mut own = admitted.session.borrow_mut();
+        let session_ref = Arc::downgrade(session);
+        if own.as_ref().is_some_and(|own| own.ptr_eq(&session_ref)) {
+            return None;
+        }
+        if locked(state, session) {
+            return Some(first);
+        }
+        *own = Some(session_ref);
+        None
     });
     let Ok(Some(first)) = first else {
         return Ok(());
