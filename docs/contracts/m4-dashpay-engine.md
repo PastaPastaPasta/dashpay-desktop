@@ -3442,9 +3442,9 @@ pub struct TipBinding {
 impl DashPay {
     pub async fn tip_addresses(&self, identity: String, username: Option<String>) -> Result<TipAddresses, PlatformError>;
     pub async fn update_tip_address(&self, identity: String, change: TipChange, grant: String) -> Result<(), PlatformError>;
-    pub async fn preview_tip_address(&self, identity: String, kind: TipKind) -> Result<String, ShieldedError>;
     pub async fn unowned_tip_addresses(&self, identity: String) -> Result<TipAddresses, PlatformError>;
     pub async fn replace_tip_addresses(&self, identity: String, changes: Vec<TipChange>, grant: String) -> Result<(), PlatformError>;
+    pub async fn preview_tip_address(&self, identity: String, kind: TipKind) -> Result<String, ShieldedError>;
 }
 // src/platform/tokens.rs
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1108,9 +1108,11 @@ export function useUnownedAddresses(walletId: string) {
   const known = read.data !== undefined;
   const before = useRef({ canJudge, unlocked });
   useEffect(() => {
+    // Until the first answer the change is still to come: that read may have begun before it.
+    if (!known) return;
     const was = before.current;
     before.current = { canJudge, unlocked };
-    if (known && ((canJudge && !was.canJudge) || (unlocked && !was.unlocked))) void refetch();
+    if ((canJudge && !was.canJudge) || (unlocked && !was.unlocked)) void refetch();
   }, [canJudge, unlocked, known, refetch]);
   return read;
 }

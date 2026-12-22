@@ -145,8 +145,7 @@ fn plain_label(label: &str) -> bool {
 /// that is not a DashPay username.
 fn username(properties: &Properties) -> Option<&str> {
     let text = |key: &str| properties.get(key).and_then(Value::as_str);
-    let label = text("label")
-        .filter(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))?;
+    let label = text("label").filter(|l| plain_label(l))?;
     let parent = text("normalizedParentDomainName").or_else(|| text("parentDomainName"))?;
     parent.eq_ignore_ascii_case("dash").then_some(label)
 }

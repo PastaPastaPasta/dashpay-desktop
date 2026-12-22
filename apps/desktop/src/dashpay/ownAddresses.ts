@@ -1,7 +1,7 @@
 // The payment addresses an own profile publishes that are not this wallet's: reading them, putting the
 // wallet's own back in one update, and remembering the ones the user chose to keep.
 
-import type { Backend } from "../api/backend";
+import { hasCode, type Backend } from "../api/backend";
 import type { IdentitySummary, TipAddresses, TipChange, TipKindName } from "../api/generated/types";
 import { t } from "../i18n";
 import { namedElsewhere, type GrantModel } from "../tools/grant";
@@ -80,12 +80,14 @@ export function keep(walletId: string, u: UnownedAddresses): void {
 
 /** Publishes the wallet's own address in place of each one in `u`, in one profile update; `false` when the PIN
  * or passphrase was not given. Where the wallet has no address of a kind ready yet, that one is only taken off,
- * so it receives nothing more; with none ready, why. */
+ * so it receives nothing more; with none ready, or while Platform doesn't answer, why. */
 export async function putOwnBack(b: WriteApi, grants: GrantModel, walletId: string, u: UnownedAddresses): Promise<boolean> {
   const { identity, addresses } = u;
   const kinds = unownedKinds(addresses);
   const own = await Promise.allSettled(kinds.map((kind) => b.dashpayPreviewTipAddress(walletId, identity, kind)));
-  if (own.every((o) => o.status === "rejected")) throw own[0].reason;
+  const failed = own.filter((o) => o.status === "rejected").map((o): unknown => o.reason);
+  const passing = failed.find((e) => hasCode(e, "platform.timeout") || hasCode(e, "platform.unavailable"));
+  if (failed.length === kinds.length || passing) throw passing ?? failed[0];
   const changes: TipChange[] = kinds.map((kind, i) => {
     const o = own[i];
     return { revision: addresses.revision, kind, address: o.status === "fulfilled" ? o.value : null };

@@ -84,6 +84,23 @@ test("the notice stays while the PIN is asked, whatever a read says meanwhile", 
   await expect(page.getByTestId("own-address-notice")).toHaveCount(0);
 });
 
+test("the profile is read again once the sync catches up", async ({ page }) => {
+  await home(page, "light");
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_unowned_tip_addresses").length);
+  const sync = (caughtUp: boolean) =>
+    page.evaluate((up) => {
+      const { world, emit } = window.__dwFixture!;
+      world.sync = { ...world.sync, caughtUp: up };
+      emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
+    }, caughtUp);
+  await expect.poll(reads).toBeGreaterThan(0);
+  await sync(false);
+  await page.waitForTimeout(500);
+  const before = await reads();
+  await sync(true);
+  await expect.poll(reads).toBeGreaterThan(before);
+});
+
 test("a failed update says why and keeps the notice", async ({ page }) => {
   await home(page, "light");
   await publish(page, ["core"]);

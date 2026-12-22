@@ -81,6 +81,11 @@ describe("addresses in an own profile that aren't the wallet's", () => {
     const changes = await putBack(found);
     expect(changes.map((c) => [c.kind, c.address === null])).toEqual([["core", false], ["platform", true]]);
 
+    // A time-out passes: nothing is taken off for it.
+    const timeout = { code: "platform.timeout", message: "", data: null };
+    vi.spyOn(backend, "dashpayPreviewTipAddress").mockImplementation((w, i, kind) => (kind === "platform" ? Promise.reject(timeout) : preview(w, i, kind)));
+    await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toBe(timeout);
+
     vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(new Error("not ready"));
     await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toThrow("not ready");
   });
