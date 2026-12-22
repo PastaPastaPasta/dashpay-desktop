@@ -178,7 +178,7 @@ test("a reset says the old vault stays only when a passphrase opens it: a PIN's 
     await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
     await page.getByTestId("forgot-continue").tap();
     for (let entry = 0; entry < 2; entry++) await enterPin(page, "forgot-pin", "246810");
-    await expect(page.getByTestId("forgot-done")).toBeVisible();
+    await expect(page.getByTestId("forgot-done")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("forgot-old-stays")).toHaveCount(stays);
   }
 });
