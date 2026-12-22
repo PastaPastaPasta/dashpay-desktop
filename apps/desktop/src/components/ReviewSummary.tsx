@@ -38,8 +38,8 @@ export function DetailsPanel({ summary, children, testId }: { summary: ReactNode
   useDismiss(open, setOpen, anchor, toggle);
   const measure = useCallback(() => {
     const [a, p, c] = [anchor.current, panel.current, content.current];
-    // A review hidden under a PIN step (no boxes) has nothing to measure, nor one whose sheet is still travelling to
-    // this step's height (sheetMorph.ts `stepTravels`): it is measured once the sheet is at its own.
+    // A review hidden under a PIN step (no boxes) has nothing to measure, nor one whose sheet travels to this step's
+    // height (sheetMorph.ts `stepTravels`): it was measured as the step came, before its travel took hold.
     if (!a || !p || !c || a.getClientRects().length === 0 || a.closest("[data-step-travel]")) return;
     const room = roomAbove(a);
     const gap = a.getBoundingClientRect().top + a.clientTop - p.getBoundingClientRect().bottom;

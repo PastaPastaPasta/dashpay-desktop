@@ -255,7 +255,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
     const stopped = progress.kind === "stopped" ? progress : null;
     const title = progress.kind === "sending" ? t("pay.result.sendingTitle") : progress.kind === "sent" ? t("pay.result.title.sent") : stopped?.ended ? t("pay.result.title.failed") : t("pay.route.pendingTitle");
     return (
-      <Sheet title={title} width="small" testId="pay-route-sheet" stepKey={`progress:${progress.kind}`} grants={flow.grants} focusKey={route === null ? "starting" : progress.kind} onClose={progress.kind === "sent" ? done : close}>
+      <Sheet title={title} width="small" testId="pay-route-sheet" stepKey={`progress:${progress.kind}`} stepHolds={progress.kind === "sending"} grants={flow.grants} focusKey={route === null ? "starting" : progress.kind} onClose={progress.kind === "sent" ? done : close}>
         <RouteProgressView
           progress={progress}
           amount={pay.duffs(quote.amountDuffs)}

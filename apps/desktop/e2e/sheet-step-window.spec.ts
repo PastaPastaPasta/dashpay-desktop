@@ -31,3 +31,19 @@ test("Send from Platform in a window: its steps swap with no travel and no guard
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_send_quote").length)).toBeGreaterThan(before);
   expect(await page.evaluate(() => (window as unknown as { __marks: string[] }).__marks)).toEqual([]);
 });
+
+test("Send from Shielded in a window: while it sends, Send gives its reason as on main", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill("tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2");
+  await page.getByTestId("pay-amount").fill("0.2");
+  await page.getByTestId("pay-continue").click();
+  const go = page.getByTestId("shielded-go");
+  await expect(go).toBeEnabled({ timeout: 20_000 });
+  await expect(go).not.toHaveAttribute("data-arming", "");
+  await go.click();
+  await expect(page.getByTestId("grant-sheet")).toBeVisible();
+  await expect(go).toHaveAttribute("title", "Working…");
+  await expect(page.locator('[data-testid="shielded-sheet"] .dash-button-why')).toHaveText("Working…");
+});

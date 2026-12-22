@@ -10,8 +10,8 @@
 /** How long a closed sheet's place waits for the sheet that opens in it (they swap in one commit). */
 export const PLACE_MS = 100;
 export const MORPH_MS = 200;
-/** How long a step that swapped in place keeps the height before it before travelling (`stepTravels`): a step that
- * lasts less (a payment's Sending that answers at once) is travelled through, not to. */
+/** How long the sheet keeps its height before travelling into a step it only passes through (`stepTravels`, a
+ * payment's Sending): one that lasts less (a Sending that answers at once) is travelled through, not to. */
 export const STEP_HOLD_MS = 100;
 
 let left: { testId: string; top: number; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -51,12 +51,40 @@ const CLICK_MS = 300;
  * dropped. */
 const HELD_MS = 1_000;
 
+/** A key the guard dropped (Enter, Space) presses nothing as it is held or let go: its repeats are dropped, and
+ * Space's release too (a button presses on it), wherever focus goes and after the sheet is gone, until that key is
+ * released or goes down afresh (sheet.tsx's `holdEnterRepeat`; not on a blur, which an OS prompt taking focus
+ * would be). */
+function holdKey(key: string) {
+  const repeat = (e: KeyboardEvent) => {
+    if (e.key !== key) return;
+    if (!e.repeat) return end();
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const release = (e: KeyboardEvent) => {
+    if (e.key !== key) return;
+    if (key === " ") {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    end();
+  };
+  const end = () => {
+    window.removeEventListener("keydown", repeat, true);
+    window.removeEventListener("keyup", release, true);
+  };
+  window.addEventListener("keydown", repeat, true);
+  window.addEventListener("keyup", release, true);
+}
+
 /** While a sheet that took another's place is new, nothing in it takes a press: its buttons sit where the closed
  * sheet's were, so a second tap aimed at that one lands on nothing (compact.css, `data-unarmed`), and Enter or
  * Space on its focused button presses nothing; Escape still closes it. The guard holds until its travel has
  * ended (`travelled`) and 200 ms have passed since its first painted frame, however the travel ended. A pointer
  * that went down while it held presses nothing when it lifts, even after (its click is dropped), until a second
- * past the guard. `end`: the sheet goes. */
+ * past the guard. An Enter or Space it drops presses nothing as it is held or let go either (`holdKey`). `end`: the
+ * sheet goes. */
 function guardPresses(panel: HTMLElement): { travelled: () => void; again: () => void; end: () => void } {
   const doc = panel.ownerDocument;
   let travelled = false;
@@ -64,6 +92,10 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; again: () =>
   let armed = false;
   /** Pointers that went down while it held, and whether each has lifted. */
   const pressed = new Map<number, boolean>();
+  /** Each pointer's latest press: a timer set for an earlier one forgets only that one, not a press reusing its id. */
+  const presses = new Map<number, number>();
+  let pressCount = 0;
+
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const later = (run: () => void, ms: number) => {
     const t = setTimeout(() => {
@@ -74,10 +106,12 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; again: () =>
   };
   const noKey = (e: KeyboardEvent) => {
     if (armed || (e.key !== "Enter" && e.key !== " ")) return;
+    if (e.type === "keydown" && !e.repeat) holdKey(e.key);
     e.preventDefault();
     e.stopPropagation();
   };
   const down = (e: PointerEvent) => {
+    presses.set(e.pointerId, ++pressCount);
     if (!armed) return void pressed.set(e.pointerId, false);
     // A press after the guard: what lifted before it made its click by now, or makes none (a drag, a lift off it).
     for (const [id, lifted] of pressed) if (lifted) pressed.delete(id);
@@ -87,11 +121,16 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; again: () =>
     pressed.delete(id);
     settle();
   };
+  /** Forgets `id`'s press `n` later, unless another press of that pointer has gone down since. */
+  const forgetLater = (id: number, ms: number) => {
+    const n = presses.get(id);
+    later(() => presses.get(id) === n && forget(id), ms);
+  };
   const up = (e: PointerEvent) => {
     if (!pressed.has(e.pointerId)) return;
     if (e.type === "pointercancel") return forget(e.pointerId);
     pressed.set(e.pointerId, true);
-    later(() => forget(e.pointerId), CLICK_MS);
+    forgetLater(e.pointerId, CLICK_MS);
   };
   const click = (e: MouseEvent) => {
     if (pressed.size === 0) return;
@@ -124,7 +163,7 @@ function guardPresses(panel: HTMLElement): { travelled: () => void; again: () =>
     if (!travelled || !timeUp || armed) return;
     armed = true;
     delete panel.dataset.unarmed;
-    for (const [id, lifted] of pressed) if (!lifted) later(() => forget(id), HELD_MS);
+    for (const [id, lifted] of pressed) if (!lifted) forgetLater(id, HELD_MS);
     settle();
   };
   panel.dataset.unarmed = "";
@@ -216,11 +255,16 @@ function travel(panel: HTMLElement, scrim: HTMLElement, from: number, to: number
     panel.animate([{ height: `${from}px` }, { height: `${to}px` }], hold ? { ...timing, delay: hold.ms, fill: "backwards" } : timing),
     ...shown.map((el) => el.animate([{ opacity: 0 }, { opacity: 1 }], hold ? { duration: MORPH_MS, easing: "ease-out" } : timing)),
   ];
-  // The screen's height at the swap: a change from it, even in the first frame, ends the travel.
+  // The screen's height at the swap: a change from it, even in the first frame, ends the travel; for a step, so does
+  // a change of its width, which lays the step out anew (its height aimed at is no longer its own).
   const height = scrim.clientHeight;
-  const sized = new ResizeObserver(() => {
-    if (Math.abs(scrim.clientHeight - height) > 0.5) travelEnds();
-  });
+  const width = scrim.clientWidth;
+  const resized = () => {
+    if (Math.abs(scrim.clientHeight - height) > 0.5 || (hold && Math.abs(scrim.clientWidth - width) > 0.5)) travelEnds();
+  };
+  const sized = new ResizeObserver(resized);
+  // A step hears the window's resize too, which WebKit tells before its observers (a frame sooner).
+  if (hold) window.addEventListener("resize", resized);
   let ended = false;
   let late: ReturnType<typeof setTimeout> | undefined;
   // A travel held on purpose (paused, as a test does) waits; one that never started or stalled ends.
@@ -234,6 +278,7 @@ function travel(panel: HTMLElement, scrim: HTMLElement, from: number, to: number
     cancelAnimationFrame(painted);
     clearTimeout(late);
     sized.disconnect();
+    window.removeEventListener("resize", resized);
     delete panel.dataset.morph;
     body?.style.removeProperty("--morph-below");
     for (const part of parts) part.cancel();
@@ -250,34 +295,44 @@ function travel(panel: HTMLElement, scrim: HTMLElement, from: number, to: number
 }
 
 /** A phone's sheet whose step changes in place (`Sheet`'s `stepKey`). At each change (`step`, given the height the
- * sheet was last painted at) it keeps that height for a moment (STEP_HOLD_MS), then travels to its new one, its
- * actions still at its foot, as the new step fades in. A change while it holds or travels goes on from where the
- * sheet is to the newest step's height, never past it: a step that lasts less than the hold is travelled through. The
+ * sheet was last painted at) it travels from that height to its new one, its actions still at its foot, as the new
+ * step fades in; into a step it only passes through (`holds`, a payment's Sending) it keeps that height for a moment
+ * first (STEP_HOLD_MS). A change while it holds or travels goes on from where the sheet is to the newest step's
+ * height, never past it: a step that lasts less than the hold is travelled through. The
  * credential step in it (a passphrase field) never fades and is never copied. Its controls take no press for 200 ms
  * from each step's first painted frame (`guardPresses`, held again by a step that follows), under reduced motion too,
  * which does not travel; its actions never move, so the guard does not wait for the travel. A lock, leaving the app,
  * another sheet or the screen's height changing ends the travel at the sheet's real height; `end`, the sheet going,
- * ends it all. */
-export function stepTravels(panel: HTMLElement): { step: (painted: number) => void; end: () => void } {
+ * ends it all. `settle`, as the next step commits, lets go of the sheet before that step is measured. */
+export function stepTravels(panel: HTMLElement): { settle: () => void; step: (painted: number, holds: boolean) => void; end: () => void } {
   let guard: ReturnType<typeof guardPresses> | null = null;
   let travelEnds: ReturnType<typeof travel> | null = null;
+  // Where a travel let go of the sheet for the next step (`settle`): the height it was at, and what was left of its hold.
+  let settled: { from: number; left: number } | null = null;
+  const settle = () => {
+    if (!travelEnds) return;
+    settled = { from: panel.getBoundingClientRect().height, left: travelEnds.left() };
+    travelEnds();
+    travelEnds = null;
+  };
   const end = () => {
     running.delete(end);
+    settled = null;
     travelEnds?.();
     travelEnds = null;
     guard?.end();
     guard = null;
   };
   return {
-    step: (painted) => {
+    settle,
+    step: (painted, holds) => {
       const scrim = panel.parentElement;
       if (!scrim || !panel.isConnected) return;
-      // Still holding or travelling: from the height it is at now, read before that travel lets go of it, and what
-      // is left of its hold.
-      const from = Math.max(0, Math.min(travelEnds ? panel.getBoundingClientRect().height : painted, scrim.clientHeight));
-      const left = travelEnds ? travelEnds.left() : STEP_HOLD_MS;
-      travelEnds?.();
-      travelEnds = null;
+      // Still holding or travelling: from the height it was at as it let go, and what was left of its hold.
+      settle();
+      const from = Math.max(0, Math.min(settled?.from ?? painted, scrim.clientHeight));
+      const left = holds ? (settled?.left ?? STEP_HOLD_MS) : 0;
+      settled = null;
       if (guard) guard.again();
       else guard = guardPresses(panel);
       guard.travelled();

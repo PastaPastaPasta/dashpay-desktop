@@ -562,6 +562,7 @@ export function Sheet({
   slideOut = false,
   takesPlaceOf,
   stepKey,
+  stepHolds,
   returnFocus,
   grants,
   children,
@@ -594,6 +595,11 @@ export function Sheet({
    * moment (sheetMorph.ts, `stepTravels`). A sheet given one at first that is given none for a while shows what it
    * shows then at its own height at once, as without one; given one again, it travels from there. */
   stepKey?: string;
+  /** With `stepKey`: the step shown is one the payment only passes through while it works, replaced without anything
+   * the user does (its Sending). The sheet keeps its height a moment before travelling into it, so a step that comes
+   * at once after is travelled to straight; into any other step it travels at once. Timing only: the guard, what may
+   * close and what is drawn are the same either way. */
+  stepHolds?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
@@ -700,21 +706,24 @@ export function Sheet({
   }, [travels]);
   const steps = useRef<ReturnType<typeof stepTravels> | null>(null);
   const shownKey = useRef(stepKey);
-  useLayoutEffect(() => {
+  // Run as the step commits, before the step's own layout effects (`StepEffect`): what travels lets go of the sheet
+  // first, so they lay it out at its own height (a Details panel keeping room above it).
+  const onStep = () => {
     const el = panel.current;
     if (stepKey === shownKey.current) return;
     shownKey.current = stepKey;
     // No step to travel to: whatever travels ends now, before this frame is drawn.
     if (stepKey === undefined) return steps.current?.end();
+    steps.current?.settle();
     const painted = paintedHeight.current;
     if (!el || !travels || painted === null) return;
     // Once what this commit's own layout effects set has been laid out too (a Details panel that keeps room above it
     // renders again before paint): the height the step travels to is its last.
     const key = stepKey;
     queueMicrotask(() => {
-      if (shownKey.current === key && el.isConnected) (steps.current ??= stepTravels(el)).step(painted);
+      if (shownKey.current === key && el.isConnected) (steps.current ??= stepTravels(el)).step(painted, !!stepHolds);
     });
-  }, [stepKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
   useLayoutEffect(() => () => steps.current?.end(), []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -740,8 +749,18 @@ export function Sheet({
     (e.shiftKey ? items.findLast((el) => !after(el)) ?? items.at(-1) : items.find(after) ?? items[0])?.focus();
   };
 
+  const guardedPress = useRef(false);
   const sheet = (
-    <div className="sheet-scrim" inert={inert} onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && !(stepKey !== undefined && panel.current?.hasAttribute("data-unarmed")) && onClose()}>
+    <div
+      className="sheet-scrim"
+      inert={inert}
+      // A press on the dimming counts by where it began: one that began while a new step held or the sheet travelled
+      // presses nothing, however late its mousedown comes (a touch's comes after it lifts); one begun before closes, as
+      // on what was shown.
+      onPointerDown={() => (guardedPress.current = stepKey !== undefined && !!panel.current?.matches("[data-unarmed], [data-step-travel]"))}
+      onPointerCancel={() => (guardedPress.current = false)}
+      onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && !guardedPress.current && onClose()}
+    >
       <div
         ref={panel}
         className={`sheet sheet-${width}${stepped ? " sheet-stepped" : ""}`}
@@ -757,6 +776,7 @@ export function Sheet({
         onFocus={(e) => focusMoved(e.target, panel.current, placed)}
         onBlur={(e) => keepFocusIn(e, panel.current, () => inert || covered)}
       >
+        <StepEffect stepKey={stepKey} effect={onStep} />
         <header className="sheet-header" data-testid={`${testId}-header`}>
           {/* A phone centres the title between two equal sides. */}
           {compact && <span className="sheet-header-side" />}
@@ -781,6 +801,13 @@ export function Sheet({
     </div>
   );
   return layer ? createPortal(sheet, layer) : sheet;
+}
+
+/** Runs `effect` as `stepKey` changes, before the layout effects of what follows it in the sheet: React runs a
+ * commit's layout effects in tree order, a parent's after its children's. */
+function StepEffect({ stepKey, effect }: { stepKey?: string; effect: () => void }) {
+  useLayoutEffect(effect, [stepKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
 
 /** A question with Cancel and one confirming button; `onConfirm` runs after the sheet has closed. On a
