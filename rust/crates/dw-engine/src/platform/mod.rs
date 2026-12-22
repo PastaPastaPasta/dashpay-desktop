@@ -12,6 +12,7 @@ mod app_connect_plan;
 pub(crate) mod app_sign;
 mod app_sign_describe;
 mod app_sign_net;
+mod app_sign_system;
 pub(crate) mod attribution;
 mod avatar;
 mod avatar_cache;

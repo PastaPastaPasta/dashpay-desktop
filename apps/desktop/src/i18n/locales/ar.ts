@@ -267,7 +267,7 @@ export const ar: Record<string, Message> = {
   "components.pinStep.transferName": "نقل هذا الاسم",
   "components.pinStep.nameTo": "{name} إلى {who}",
   "components.pinStep.saveProfile": "حفظ ملفك الشخصي",
-  "components.pinStep.publishTip": "نشر عنوان الدفع هذا",
+  "components.pinStep.publishTip": "نشر عنوان الدفع هذا", "components.pinStep.ownAddress": "إعادة عنوانك الخاص",
   "components.pinStep.removeTip": "إزالة عنوان الدفع هذا",
   "components.pinStep.disconnect": "قطع الاتصال",
   "components.pinStep.disconnectFee": "قطع الاتصال، الرسم {amount}",
@@ -316,4 +316,5 @@ export const ar: Record<string, Message> = {
   "settings.currency.off": "إيقاف",
   "contacts.pane.moreActions": "إجراءات أخرى",
   "activity.list.taxCategory": "الفئة الضريبية", "activity.list.allCategories": "كل الفئات", "activity.tax.title": "الفئة الضريبية", "activity.tax.automatic": "تلقائي ({category})", "activity.tax.income": "دخل", "activity.tax.expense": "مصروف", "activity.tax.transferIn": "تحويل وارد", "activity.tax.transferOut": "تحويل صادر", "activity.tax.internal": "داخلي", "activity.tax.failed": "تعذر حفظ الفئة الضريبية. حاول مرة أخرى.",
+  "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
 };

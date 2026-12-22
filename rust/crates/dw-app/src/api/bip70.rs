@@ -765,7 +765,8 @@ crate::ipc::commands! {
     #[facade(
         "NetworkSession::new_tx_draft",
         "NetworkSession::invoice_payment",
-        "TxDraft::require_instant_send"
+        "TxDraft::require_instant_send",
+        "TxDraft::small_change_to_fee"
     )]
     fn bip70_draft(state, wallet_id: String, request_id: String) -> u64 {
         let id = parse_wallet_id(&wallet_id)?;
@@ -783,6 +784,10 @@ crate::ipc::commands! {
         // The merchant expects it InstantSend-locked: no coin that waits for
         // an incoming payment (as a gift card or a swap deposit).
         draft.require_instant_send();
+        // A gift card order's, as its other drafts.
+        if open.provider.is_some() {
+            draft.small_change_to_fee();
+        }
         draft.set_recipients(open.recipients())?;
         let handle = state.sends.insert_send_draft(epoch, draft, Some(open.key))?;
         state.bip70.bind_draft(handle, &open.id);

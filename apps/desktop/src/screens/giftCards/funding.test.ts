@@ -5,7 +5,7 @@ import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
 import { PayFundingRefused } from "../pay/model";
 import type { DraftSpec } from "../pay/useDraft";
-import { comingCovers, coveredWith, estimateFunded, FEE_ROOM, fundedEstimate, paymentShortfall, resetFunding, runFunding, sizeMove } from "./funding";
+import { comingCovers, coveredWith, estimateFunded, FEE_ROOM, fundedEstimate, paymentShortfall, resetFunding, runFunding, sizeMove, SMALL_CHANGE } from "./funding";
 
 const short = (needed: number, available: number) => ({ needed: BigInt(needed), available: BigInt(available), quoted: true });
 
@@ -71,6 +71,12 @@ describe("a payment's shortfall", () => {
     expect(coveredWith(short(1_000_000, 400_000), undefined)).toBe(false);
     expect(coveredWith(short(1_000_000, 400_000), null)).toBe(false);
   });
+
+  it("does not count a small coin of the Dash wallet's: the payment is made without it", () => {
+    expect(coveredWith(short(1_000_000, SMALL_CHANGE), 1_000_000 + FEE_ROOM - 1)).toBe(false);
+    expect(coveredWith(short(1_000_000, SMALL_CHANGE), 1_000_000 + FEE_ROOM)).toBe(true);
+    expect(coveredWith(short(1_000_000, SMALL_CHANGE + 1), 1_000_000 - SMALL_CHANGE - 1 + FEE_ROOM)).toBe(true);
+  });
 });
 
 describe("sizing the move", () => {
@@ -119,6 +125,31 @@ describe("the review of a payment the Shielded balance funds", () => {
     expect(shown.totalSent).toBe(INVOICE);
     expect(shown.fundedBy).toEqual({ credits: "7348094000", arrives: 7_347_904, cost: 275_001 + 190, grant: move.quote.grant });
     expect([shown.waitsForIncoming, shown.spendsFullyMixed, shown.change]).toEqual([false, false, null]);
+  });
+
+  it("counts all that lands beyond the payment in the fee, up to a small change", () => {
+    // A move raised to the least one brings more than the payment lacks.
+    const least = { duffs: INVOICE + FEE_ROOM + 1_190, quote: quoteOf(String((INVOICE + FEE_ROOM + 1_190) * 1000)) };
+    expect(fundedEstimate(INVOICE, short(INVOICE, 0), least, false).fee).toBe(275_001 + FEE_ROOM + 1_190);
+    // More Dash on its way than the payment takes: the rest is its fee, or comes back less a small change at most.
+    const waiting = (beyond: number) => fundedEstimate(INVOICE, short(INVOICE, 0), null, false, INVOICE + beyond).fee;
+    expect(waiting(SMALL_CHANGE)).toBe(SMALL_CHANGE);
+    expect(waiting(90_000)).toBe(SMALL_CHANGE + FEE_ROOM);
+  });
+
+  it("shows a fee no choice of the coins that landed can pass", () => {
+    // 900,000 and 40,000 held and 62,000 on its way: 900,000 + 62,000 pay a card of 955,000 with a fee of 7,000.
+    expect(fundedEstimate(955_000, short(955_000, 940_000), null, false, 62_000).fee).toBeGreaterThanOrEqual(7_000);
+    // A move in two parts, 900,000 and 3,000, beside a coin of 8,000: 900,000 + 8,000 pay 901,000.
+    const parts = { duffs: 903_000, quote: { ...quoteOf("903000000"), transitions: 2 } };
+    expect(fundedEstimate(901_000, short(901_000, 8_000), parts, false).fee - 275_001).toBeGreaterThanOrEqual(7_000);
+  });
+
+  it("moves the whole payment past a small coin the Dash wallet holds, and the fee leaves that coin out", async () => {
+    const a = api({ shieldedMoveQuote: vi.fn(async (_w: string, _to: string, credits: string) => quoteOf(credits)) });
+    const shown = await estimateFunded(a, WALLET_A, spec(), appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 1_774 }));
+    expect(shown?.fundedBy?.arrives).toBe(INVOICE + FEE_ROOM);
+    expect(shown?.fee).toBe(275_001 + FEE_ROOM);
   });
 
   it("is given where the Dash wallet is short and Shielded covers it, sized to what is missing", async () => {

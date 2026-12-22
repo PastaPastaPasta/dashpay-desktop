@@ -27,7 +27,7 @@ import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSugge
 import { walletMatches, walletRowReason, type WalletPayee } from "./wallet";
 import { WalletSubtitle } from "./WalletPayeeView";
 import { usePlaceholderFit } from "../../components/fitPlaceholder";
-import type { ExternalCryptoMatch } from "../../dex/address";
+import { chainUsesMemo, type ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
 import { PasteButton } from "../../components/PasteButton";
@@ -258,6 +258,8 @@ export function RecipientField({
     : null;
   useEffect(() => onValidation(text, invalid), [text, invalid, onValidation]);
   const error = addressError ?? invalid;
+  const said = external && chainUsesMemo(external.chain) ? <span className="field-hint" data-testid="pay-memo-note">{t("dex.address.noMemo")}</span>
+    : note ? <span className="field-hint" data-testid="pay-recipient-note">{note}</span> : null;
   const checking = walletChecking || (!!check && !address && !found && !disabled && !resolved);
   const hasOptions = open && optionRows.length > 0;
   const activeRow = hasOptions ? optionRows.find((row) => row.key === active) : undefined;
@@ -601,7 +603,7 @@ export function RecipientField({
             <span className="field-error">{error}</span>
             {problem?.join && !addressError && !open && !disabled && joinButton}
           </>
-        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : note && scan.kind !== "reading" && scan.kind !== "capturing" && scan.kind !== "failed" ? <span className="field-hint" data-testid="pay-recipient-note">{note}</span> : (
+        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : said && scan.kind !== "reading" && scan.kind !== "capturing" && scan.kind !== "failed" ? said : (
           scan.kind === "reading" || scan.kind === "capturing" ? (
             <span className="pay-scan-hint" data-testid="pay-scan-status">{t(scan.kind === "reading" ? "pay.scan.reading" : "pay.scan.capturing")}</span>
           ) : scan.kind === "failed" ? (

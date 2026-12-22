@@ -19,7 +19,7 @@ import { shieldedSeam } from "./shieldedSeam";
 import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus } from "./phone";
 import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
-import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
+import type { TipKindName, NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { quickValue } from "../api/quickUnlock";
@@ -72,8 +72,8 @@ export type Handlers = { [K in CommandName]?: (args: CommandArgs[K], ctx: Ctx) =
 
 /** dw-app's `ProjectLinkName::url` table, for the fixture's failed opens. */
 const PROJECT_LINKS = {
-  sourceCode: "https://github.com/PastaPastaPasta/dashwallet-desktop",
-  issues: "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
+  sourceCode: "https://github.com/dashpay/dashpay-desktop",
+  issues: "https://github.com/dashpay/dashpay-desktop/issues",
   website: "https://www.dash.org",
   webViewUpdate: "https://play.google.com/store/apps/details?id=com.google.android.webview",
 } as const;
@@ -225,6 +225,7 @@ const COST_TABLE: CostTable = {
   creditsPerDuff: 1000,
   topUpFee: "50000000",
   topUpMinDuffs: 50_000,
+  platformTopUpReserve: "61500000",
   lowCredits: "1200000000",
   emptyCredits: "61330100",
 };
@@ -1813,6 +1814,34 @@ export const HANDLERS: Handlers = {
     if (change.address && change.kind === "core") (w.receive.tipIndices ??= []).push(++w.receive.issued);
     if (change.address && change.kind === "platform") dp.platformTipIndex = (dp.platformTipIndex ?? 0) + 1;
     tips[identity] = { ...current, [change.kind]: change.address, revision: String(Number(current.revision) + 1) };
+    ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
+    return null;
+  },
+  // DashPay::unowned_tip_addresses: `unowned` marks the kinds of an own profile whose address is not the wallet's.
+  dashpay_unowned_tip_addresses: ({ walletId, identity }, { world }) => {
+    const dp = dashpay(world, walletId);
+    const published = dp.tips?.[identity] ?? { revision: "", core: null, platform: null, shielded: null };
+    const only = (kind: TipKindName) => (dp.unowned?.[identity]?.includes(kind) ? published[kind] : null);
+    return { revision: published.revision, core: only("core"), platform: only("platform"), shielded: only("shielded") };
+  },
+  dashpay_replace_tip_addresses: ({ walletId, identity, changes, grant }, ctx) => {
+    const dp = dashpay(ctx.world, walletId, identity);
+    const tips = dp.tips ??= {};
+    const current = tips[identity] ?? { revision: "", core: null, platform: null, shielded: null };
+    if (changes.length === 0) throw fail("invalid_argument", "no address to publish");
+    if (changes.some((c) => c.revision !== current.revision)) throw fail("profile.conflict", "stale tip address revision");
+    if (changes.some((c) => c.address !== null && c.address !== previewTip({ walletId, identity, kind: c.kind }, ctx))) throw fail("invalid_argument", "receive address changed");
+    writeLease(ctx, walletId, grant, ["profileEdit"], DOCUMENT_10K_CREDITS)();
+    const next = { ...current, revision: String(Number(current.revision) + 1) };
+    const { receive } = wallet(ctx.world, walletId);
+    for (const { kind, address } of changes) {
+      if (address && kind === "core") (receive.tipIndices ??= []).push(++receive.issued);
+      if (address && kind === "platform") dp.platformTipIndex = (dp.platformTipIndex ?? 0) + 1;
+      next[kind] = address;
+    }
+    tips[identity] = next;
+    const left = (dp.unowned?.[identity] ?? []).filter((kind) => !changes.some((c) => c.kind === kind));
+    if (dp.unowned) dp.unowned[identity] = left;
     ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
     return null;
   },

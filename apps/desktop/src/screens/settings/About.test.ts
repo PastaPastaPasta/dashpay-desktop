@@ -9,7 +9,8 @@ import { CopyValue } from "../../components/detail";
 import { HANDLERS } from "../../fixture/handlers";
 import { FIXTURE_LOGS_DIR } from "../../fixture/settings";
 import { t } from "../../i18n";
-import { failedLinkUrl, fullBuild, LinkOpener, LogsFolderNote, LogsFolderOpener, ProjectLinksView, releaseVersion, versionWithCommit } from "./About";
+import { failedLinkUrl, fullBuild, LinkOpener, LogsFolderNote, LogsFolderOpener, ProjectLinksView, releaseVersion, ThirdPartyLicensesRow, versionWithCommit } from "./About";
+import { loadNotice, noticeBlocks, NoticeText } from "./ThirdPartyLicenses";
 
 const render = (failed: { url: string | null } | null) => renderToStaticMarkup(createElement(ProjectLinksView, { failed, onOpen: () => {} }));
 
@@ -26,8 +27,8 @@ describe("About's links", () => {
   });
 
   it.each([
-    ["issues", "https://github.com/PastaPastaPasta/dashwallet-desktop/issues"],
-    ["sourceCode", "https://github.com/PastaPastaPasta/dashwallet-desktop"],
+    ["issues", "https://github.com/dashpay/dashpay-desktop/issues"],
+    ["sourceCode", "https://github.com/dashpay/dashpay-desktop"],
     ["website", "https://www.dash.org"],
   ] as [ProjectLinkName, string][])("gives the %s link to copy when the browser doesn't open", (link, url) => {
     const world = { linkOpenFails: true };
@@ -164,5 +165,38 @@ describe("the release a phone's About names", () => {
     expect(versionWithCommit("1.0.0", "")).toBe("1.0.0");
     expect(fullBuild("1.0.0-dev", "9f8e7d6c5")).toBe("1.0.0-dev (9f8e7d6c5)");
     expect(fullBuild("0.1.0-dev.57.g1a2b3c4", "9f8e7d6c5")).toBe("0.1.0-dev.57.g1a2b3c4");
+  });
+});
+
+describe("About's third-party licenses", () => {
+  const index = JSON.parse(readFileSync(new URL("../../../licenses/index.json", import.meta.url), "utf8")) as { rust: { shipped: string[] }; npm: { shipped: string[] } };
+
+  it("has a row, in the window's license card and on a phone's Licenses page", () => {
+    const html = renderToStaticMarkup(createElement(ThirdPartyLicensesRow, { onOpen: () => {} }));
+    expect(html).toMatch(/<button[^>]*data-testid="settings-third-party-licenses"/);
+    expect(html).toContain("Third-party licenses");
+    const src = readFileSync(new URL("./About.tsx", import.meta.url), "utf8");
+    expect(src.match(/<ThirdPartyLicensesRow onOpen=/g)).toHaveLength(2);
+  });
+
+  it("opens the notice the bundles ship, naming every crate and npm package in it", async () => {
+    const notice = await loadNotice();
+    expect(notice).toBe(readFileSync(new URL("../../../licenses/THIRD-PARTY-LICENSES.txt", import.meta.url), "utf8"));
+    const lines = new Set(notice.split("\n"));
+    const crates = index.rust.shipped.map((id) => id.split(" ").slice(0, 2).join(" "));
+    const packages = index.npm.shipped.map((id) => id.replace(/@([^@]+)$/, " $1"));
+    expect([...crates, ...packages].filter((name) => !lines.has(name))).toEqual([]);
+    expect(lines).toContain("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007");
+  });
+
+  it("shows every line of it but the rules between its parts", async () => {
+    const notice = await loadNotice();
+    const blocks = noticeBlocks(notice);
+    expect(blocks.filter((b) => b.title?.startsWith("License of: ")).length).toBeGreaterThan(500);
+    const words = (text: string) => text.replace(/^(?:={78}|-{78})$/gm, "").replace(/\s+/g, " ").trim();
+    expect(words(blocks.map((b) => `${b.title ?? ""}\n${b.text}`).join("\n"))).toBe(words(notice));
+    const html = renderToStaticMarkup(createElement(NoticeText, { blocks: blocks.slice(0, 8), label: "Third-party licenses" }));
+    expect(html).toContain('lang="en" dir="ltr"');
+    expect(html).toContain("<h3>License of: Inter typeface</h3>");
   });
 });

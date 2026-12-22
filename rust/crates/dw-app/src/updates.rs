@@ -30,8 +30,10 @@ use crate::error::{AppCode, AppError};
 /// GitHub's "latest" is never a pre-release or a draft. A stable release
 /// carries no `latest.json`: copies of 0.3.0 read that one, with a key that
 /// must never sign again.
-pub const FEED_URL: &str = "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json";
-pub const STABLE_SIGNATURE_URL: &str = "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json.asc";
+pub const FEED_URL: &str =
+    "https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json";
+pub const STABLE_SIGNATURE_URL: &str =
+    "https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json.asc";
 
 /// The owner's OpenPGP public keys and their fingerprints, pinned at build
 /// time (`ci/release/pin-release-keys.sh`): the release key, which also
@@ -73,12 +75,14 @@ pub fn owner_keys() -> Result<&'static [OwnerKey], &'static Rejection> {
         .map(Vec::as_slice)
 }
 
-/// The release-candidate channel's feed: the `latest.json` of the rolling
-/// `dashpay-desktop-rc-feed` prerelease, which CI replaces on every release
-/// candidate tag (never with an older version).
-pub const CANDIDATE_FEED_URL: &str = "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/dashpay-desktop-rc-feed/latest.json";
+/// The release-candidate channel's feed: `candidate/latest.json` on the
+/// branch `update-feed`, which CI replaces on every release candidate tag
+/// (never with an older version). It is not a release asset, so published
+/// releases can be immutable.
+pub const CANDIDATE_FEED_URL: &str =
+    "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json";
 
-/// The candidate updater public key (minisign key ID 62E35E5FD661FA21), as
+/// The candidate updater public key (minisign key ID 204CD5E2247145F9), as
 /// `tauri signer generate` writes it. Its private key lives only in CI's
 /// `release-signing` environment; it verifies the candidate feed and nothing
 /// else. The stable track never trusts a minisign key.
@@ -100,8 +104,7 @@ const DOWNLOAD_USER_AGENT: &str = concat!("dashpay-desktop/", env!("CARGO_PKG_VE
 
 /// Where a candidate's packages come from: its own release on this
 /// repository, `…/releases/download/v<version>/<file>`.
-const RELEASES_DOWNLOAD: &str =
-    "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/";
+const RELEASES_DOWNLOAD: &str = "https://github.com/dashpay/dashpay-desktop/releases/download/";
 
 /// Whether this copy of the app can update itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

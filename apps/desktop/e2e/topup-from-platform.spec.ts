@@ -350,3 +350,35 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`from Shielded with no Platform balance: both steps go through, a second try pays from Platform (${theme})`, async ({ page }) => {
+    const errors = await openTopUp(page, theme);
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.world.pending.platform!.addresses = [];
+      f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
+    });
+    await page.getByTestId("topup-source-shielded").click();
+    await page.getByTestId("topup-other").click();
+    await page.getByTestId("topup-other-field").fill("0.005");
+    await expect(page.getByTestId("topup-amount-problem")).toContainText("0.01");
+    await expect(page.getByTestId("topup-next")).toBeDisabled();
+    await shot(page, theme, "shielded-minimum");
+    await page.getByTestId("topup-other-field").fill("0.01");
+    await page.getByTestId("topup-next").click();
+    await expect(page.getByTestId("topup-shielded-message")).toContainText("Move 0.01");
+    await shot(page, theme, "shielded-confirm");
+    await authorize(page, page.getByTestId("topup-pay"));
+    await expect(page.getByTestId("topup-platform-message")).toBeVisible();
+    await expect(sheet(page)).toHaveAttribute("data-phase", "platformTopUp");
+    await shot(page, theme, "shielded-step-2");
+    await page.getByTestId("topup-back").click();
+    await expect(page.getByTestId("topup-source-platform").locator("input")).toBeChecked();
+    await page.getByTestId("topup-next").click();
+    await authorize(page, page.getByTestId("topup-pay"));
+    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}

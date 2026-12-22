@@ -8,9 +8,9 @@
 Send Dash, pay contacts by username, and manage your wallets on macOS, Windows and Linux.</p>
 
 <p align="center">
-  <a href="https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/PastaPastaPasta/dashwallet-desktop?display_name=tag&sort=semver&label=latest%20release" alt="Latest release"></a>
+  <a href="https://github.com/dashpay/dashpay-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/dashpay/dashpay-desktop?display_name=tag&sort=semver&label=latest%20release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-1677ff" alt="Platforms: macOS, Windows and Linux">
-  <a href="https://github.com/PastaPastaPasta/dashwallet-desktop/releases"><img src="https://img.shields.io/github/downloads/PastaPastaPasta/dashwallet-desktop/total?label=downloads" alt="GitHub downloads"></a>
+  <a href="https://github.com/dashpay/dashpay-desktop/releases"><img src="https://img.shields.io/github/downloads/dashpay/dashpay-desktop/total?label=downloads" alt="GitHub downloads"></a>
 </p>
 
 <p align="center">
@@ -19,16 +19,16 @@ Send Dash, pay contacts by username, and manage your wallets on macOS, Windows a
 
 DashPay Desktop brings the DashPay wallet from iOS and Android to the desktop. One recovery phrase holds your Dash wallet, your DashPay identity and contacts, your Shielded balance and your Platform addresses. On first run, the app asks which network to use (mainnet or testnet) before syncing anything. Dash Core (`dash-qt`) remains the power-user tool for running a node and advanced workflows; DashPay Desktop complements it with a wallet-first experience.
 
-> **No security review has been done. Use small amounts only.** Read the [1.0 release notes](docs/release/1.0.0-notes.md) for current limitations and features gated to test networks.
+> **No third-party security audit has been done. Use small amounts only.** Read the [1.0 release notes](docs/release/1.0.0-notes.md) for current limitations and features gated to test networks.
 
 ## Download
 
-Get the installer for your operating system from the [latest release](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest), or browse [all releases](https://github.com/PastaPastaPasta/dashwallet-desktop/releases) for release candidates.
+Get the installer for your operating system from the [latest release](https://github.com/dashpay/dashpay-desktop/releases/latest), or browse [all releases](https://github.com/dashpay/dashpay-desktop/releases) for release candidates.
 
 <p>
-  <a href="https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest"><img src="https://img.shields.io/badge/Download-macOS-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
-  <a href="https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-111827?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
-  <a href="https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest"><img src="https://img.shields.io/badge/Download-Linux%20AppImage-111827?style=for-the-badge&logo=linux&logoColor=white" alt="Download Linux AppImage"></a>
+  <a href="https://github.com/dashpay/dashpay-desktop/releases/latest"><img src="https://img.shields.io/badge/Download-macOS-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
+  <a href="https://github.com/dashpay/dashpay-desktop/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-111827?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/dashpay/dashpay-desktop/releases/latest"><img src="https://img.shields.io/badge/Download-Linux%20AppImage-111827?style=for-the-badge&logo=linux&logoColor=white" alt="Download Linux AppImage"></a>
 </p>
 
 The release page also includes Linux `.deb` and Flatpak bundles when published. The AppImage and `.deb` need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later). On current 1.0 release candidates, the macOS app is signed with a Developer ID and notarized by Apple, while the Windows installer is not yet code-signed (Windows shows a first-run SmartScreen warning). See the [release notes](docs/release/1.0.0-notes.md#install) for per-OS install steps.
@@ -98,12 +98,12 @@ Keep separate wallets in one app, switch between them from the toolbar and choos
 - **Quick unlock:** With a passphrase-protected wallet, turn on Touch ID on a supported Mac or Windows Hello on a supported PC in **Settings → Security → Unlocking**. Each device approval covers one payment, including fees. Set the spending limit to 0 to use quick unlock only for opening the wallet.
 - **Encrypted backups:** Make an encrypted `.dwbackup` in **Settings → Backups** before upgrades. Automatic backups are on by default and keep the last 10 for each wallet; change how many to keep in **Settings → Backups → Automatic backups**. You can also import a Dash Core wallet here.
 - **Dash Core export:** **Settings → Advanced → Export for Dash Core** writes an unencrypted file (`wallet.dat`, `dumpwallet`, or `importdescriptors` JSON) containing private keys.
-- **Security status:** No security review has been completed yet. Use small amounts only, and check the [1.0 release notes](docs/release/1.0.0-notes.md#off-on-mainnet-in-10) for features that stay off on mainnet.
+- **Security status:** No third-party security audit has been done yet. Use small amounts only, and check the [1.0 release notes](docs/release/1.0.0-notes.md#off-on-mainnet-in-10) for features that stay off on mainnet.
 - **Verify downloads:** Every release file and `SHA256SUMS` carries a GitHub build attestation proving where and from what commit it was built (not that the code is safe). Verify both before installing:
 
 ```sh
-gh attestation verify <downloaded-file> --repo PastaPastaPasta/dashwallet-desktop
-gh attestation verify SHA256SUMS --repo PastaPastaPasta/dashwallet-desktop
+gh attestation verify <downloaded-file> --repo dashpay/dashpay-desktop
+gh attestation verify SHA256SUMS --repo dashpay/dashpay-desktop
 sha256sum -c --ignore-missing SHA256SUMS      # Linux; on macOS: grep <file> SHA256SUMS | shasum -a 256 -c
 ```
 
@@ -120,4 +120,4 @@ DashPay Desktop is the DashPay wallet on desktop, not a replacement for Dash Cor
 
 ## License
 
-DashPay Desktop is free software, released under the MIT License.
+DashPay Desktop is free software, released under the [MIT License](LICENSE).

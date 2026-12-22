@@ -19,7 +19,7 @@ import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { showToast } from "../../components/toast";
-import { validateDexAddress } from "../../dex/address";
+import { chainUsesMemo, validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput, receiveInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
@@ -842,6 +842,13 @@ function UnverifiedNotice({ asset }: { asset: Pick<DexAsset, "id" | "chain" | "s
   );
 }
 
+/** On the steps that name the destination, for a chain whose exchanges need a tag or memo. */
+function NoMemoNotice({ chain, id }: { chain: string; id?: string }) {
+  const t = useT();
+  if (!chainUsesMemo(chain)) return null;
+  return <div id={id} className="dex-banner dex-banner-warn" role="note" data-testid="dex-no-memo">{t("dex.address.noMemo")}</div>;
+}
+
 function shortContract(contract: string): string {
   return contract.length > 14 ? `${contract.slice(0, 8)}…${contract.slice(-4)}` : contract;
 }
@@ -954,6 +961,7 @@ export function SellFlow({
 
   // Only opening Review or pressing Refresh asks for a live quote.
   const sellVisitId = useId();
+  const noMemoId = useId();
   const [quoteNonce, setQuoteNonce] = useState(0);
   const reviewIdentity = `${sellVisitId}:${quoteNonce}`;
   const [reviewed, setReviewed] = useState<ReviewedSell | null>(null);
@@ -1254,6 +1262,7 @@ export function SellFlow({
             {(p) => (
               <input
                 {...p}
+                aria-describedby={chainUsesMemo(asset.chain) ? `${p["aria-describedby"]} ${noMemoId}` : p["aria-describedby"]}
                 className="verbatim"
                 data-testid="dex-sell-address"
                 spellCheck={false}
@@ -1264,6 +1273,7 @@ export function SellFlow({
               />
             )}
           </FormField>
+          <NoMemoNotice chain={asset.chain} id={noMemoId} />
 
           <ActionBar className="dex-actions">
             <DashButton variant="tintedGray" onClick={() => goStep("amount")}>{t("dex.sell.back")}</DashButton>
@@ -1291,6 +1301,7 @@ export function SellFlow({
             </DashButton>
           </div>
           <UnverifiedNotice asset={asset} />
+          <NoMemoNotice chain={asset.chain} />
 
           {!quote && (reviewQuoteProblem
             ? <p className="form-problem" role="alert">{reviewQuoteProblem}</p>

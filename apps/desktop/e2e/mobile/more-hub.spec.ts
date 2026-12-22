@@ -272,6 +272,11 @@ test("About: version and network, licenses on a page of their own; no engine or 
   await expect(licenses).toContainText("MIT License");
   await expect(licenses.locator("pre")).toHaveCount(0);
   await noSideways(page);
+  await page.getByTestId("settings-third-party-licenses").tap();
+  await expect(page.getByTestId("third-party-licenses-text")).toContainText("License of: Inter typeface");
+  await noSideways(page);
+  await page.goBack();
+  await expect(page.getByTestId("third-party-licenses")).toHaveCount(0);
   await page.goBack();
   await expect(licenses).toHaveCount(0);
   await expect(page.getByTestId("compact-title")).toHaveText("About");
