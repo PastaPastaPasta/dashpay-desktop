@@ -1416,14 +1416,7 @@ impl NetworkSession {
 /// Creates `dest` (failing `AlreadyExists` if it exists) with mode 0600, and
 /// writes and syncs `bytes`. A failed write removes the partial file.
 fn write_new_private_io(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(dest)?;
+    let mut f = dw_fs::create_new_private(dest)?;
     if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
         drop(f);
         let _ = std::fs::remove_file(dest);

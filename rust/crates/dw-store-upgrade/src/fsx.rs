@@ -98,20 +98,13 @@ pub(crate) fn write_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub(crate) fn create_partial(path: &Path) -> io::Result<fs::File> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    match options.open(path) {
+    match dw_fs::create_new_private(path) {
         Err(e)
             if e.kind() == io::ErrorKind::AlreadyExists
                 && fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) =>
         {
             fs::remove_file(path)?;
-            options.open(path)
+            dw_fs::create_new_private(path)
         }
         result => result,
     }

@@ -60,21 +60,40 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Exclusively creates a file readable and writable by its owner only.
+/// On Windows it fails where the volume does not keep that.
 pub fn create_new_owner_only(path: &Path) -> io::Result<std::fs::File> {
     #[cfg(windows)]
     return owner_only::create(path);
 
     #[cfg(not(windows))]
-    {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+    create_new_plain(path)
+}
+
+/// [`create_new_owner_only`] for a file of the wallet that must be written
+/// wherever its folder is: on a Windows volume that keeps no permissions
+/// (FAT, some network shares) the file gets the folder's, as any file there.
+pub fn create_new_private(path: &Path) -> io::Result<std::fs::File> {
+    match create_new_owner_only(path) {
+        #[cfg(windows)]
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+            let file = create_new_plain(path)?;
+            tracing::warn!(error = %e, "this folder keeps no owner-only files");
+            Ok(file)
         }
-        options.open(path)
+        created => created,
     }
+}
+
+/// 0600 on Unix, the folder's permissions on Windows.
+fn create_new_plain(path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
 }
 
 /// Creates `dir` and any missing parents, each 0700 whatever the umask.

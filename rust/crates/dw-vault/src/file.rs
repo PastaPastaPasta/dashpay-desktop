@@ -241,14 +241,7 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
         Err(e) => return Err(e.into()),
     }
     {
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&tmp)?;
+        let mut f = dw_fs::create_new_private(&tmp)?;
         f.write_all(&bytes)?;
         f.sync_all()?;
     }
@@ -279,14 +272,7 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
             format!("{REPLACED_PREFIX}{now}-{n}")
         };
         let path = dir.join(name);
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        match opts.open(&path) {
+        match dw_fs::create_new_private(&path) {
             Ok(mut f) => {
                 f.write_all(&source)?;
                 f.sync_all()?;

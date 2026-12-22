@@ -196,6 +196,16 @@ mod tests {
     use super::*;
     use std::io::Write;
     #[test]
+    fn a_private_file_is_owner_only_where_the_volume_keeps_it() {
+        let dir = dw_testutil::private_tempdir();
+        let path = dir.path().join("vault.dwv.tmp");
+        drop(crate::create_new_private(&path).unwrap());
+        with_user_sid(|sid| verify(&File::open(&path).unwrap(), sid)).unwrap();
+        let taken = crate::create_new_private(&path).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[test]
     fn renamed_export_has_only_the_users_explicit_access() {
         let dir = dw_testutil::private_tempdir();
         let part = dir.path().join("export.part");
