@@ -593,11 +593,12 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
 - A PIN of another length (`app.pin_rejected`) leaves nothing behind: ask for a new one.
   `vault.already_exists` when there is a vault.
 - **Phrase backed up.** Record each wallet before it is added, as `import_wallet` does:
-  `phrase_backup::importing` with the id `api::wallets::wallet_id_of` gives, which saves it as
-  `Pending`. If that fails, don't add the wallet; if the import is refused, call `not_imported`. Once
-  it is there, `phrase_backup::record` it as `Verified` only where the old wallet knew its phrase was
-  backed up. Don't call `phrase_backup::imported`: it takes a phrase this process did not make as one
-  the user typed, and would let the tenth wrong PIN destroy the key.
+  `phrase_backup::importing`, with the id `api::wallets::wallet_id_of` gives, always saves it as
+  `Pending` and returns the record there was before. If that fails, don't add the wallet. If the wallet
+  is then not added, `not_imported` puts the earlier record back. Write another state
+  (`phrase_backup::record`) only once the wallet is added and proved, and `Verified` only where the old
+  wallet knew its phrase was backed up. Don't call `phrase_backup::imported`: it takes a phrase this
+  process did not make as one the user typed, and would let the tenth wrong PIN destroy the key.
 - An error can leave a vault behind (a write that failed after it landed). Another call then answers
   `app.device_unlock_restart` until the app is opened again, and `vault.already_exists` after that,
   for the importer's own vault, whose PIN is the one it was given.
