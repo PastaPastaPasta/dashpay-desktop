@@ -11,7 +11,7 @@ import { legacyNote } from "../history/notes";
 import { t } from "../i18n";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
-import { RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
+import { needsItsKeys, RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
 
 let fixture: FixtureHandle;
 let b: IpcBackend;
@@ -287,6 +287,8 @@ describe("remove wallet", () => {
     for (const over of [{ hasMnemonic: false }, { legacyIssued: true }])
       for (const text of said(over)) expect(text).toMatch(/Only the file or keys you added it with, or an export for Dash Core, can bring all of it back\./);
     expect(said({ hasMnemonic: null, legacyIssued: null })[0]).toMatch(/Only its recovery phrase, an export for Dash Core, or the file or keys you added it with can bring it back\./);
+    // Wipe names those keys too, and not for a wallet that holds none.
+    expect([{}, { watchOnly: true, hasMnemonic: false }, { hasMnemonic: false }, { legacyIssued: true }].map((over) => needsItsKeys({ ...row, ...over }))).toEqual([false, false, true, true]);
     // A wallet with a typed passphrase, and one that signs elsewhere, keep their own words.
     expect(removeQuestionKey(row)).toBe("settings.wallets.removeQuestion");
     expect(removeQuestionKey({ ...row, watchOnly: true }, true)).toBe("settings.wallets.removeWatchOnlyQuestion");

@@ -30,6 +30,19 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   await expect(page.getByTestId("settings-wipe-continue")).toHaveCount(0);
 });
 
+test("Wipe wallet names the keys too where a wallet holds some no phrase brings back", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const w = world.wallets[1].summary;
+    w.hasMnemonic = false;
+    emit({ kind: "walletCreated", network: world.launch.network.dirName, walletId: w.walletId });
+  });
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, or the file or keys you added a wallet with, brings them back");
+});
+
 test("a wallet with a passphrase still names its backups in Wipe wallet", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-security");

@@ -24,6 +24,7 @@ import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel, spendLimits } from "../../settings/security";
+import { needsItsKeys } from "../../settings/wallets";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
@@ -713,6 +714,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   const [known, setKnown] = useState(now);
   if (now !== null && now !== known && known !== true) setKnown(now);
   const phraseOnly = known !== false;
+  const holdsKeys = useWallets().data?.some(needsItsKeys) ?? false;
   const backend = useBackend();
   const client = useQueryClient();
   const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend));
@@ -758,7 +760,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
           }}
         >
           <p className="sheet-warning settings-wipe-warning" role="note">
-            {phraseOnly ? t("settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
+            {phraseOnly ? t(holdsKeys ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
           {!phraseOnly && (
             <p className="field-hint" data-testid="settings-wipe-keeps">
