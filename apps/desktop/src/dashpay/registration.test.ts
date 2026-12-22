@@ -405,6 +405,8 @@ describe("refusals of a start", () => {
     expect(startErrorText(appError("registration.identity_found"), amount)).toMatch(/already has a DashPay identity.*Nothing was paid\.$/);
     expect(startErrorText(appError("registration.identity_out_of_reach"), amount)).toMatch(/can't be opened here.*you'll pay again\.$/);
     expect(kinds(row({ phase: "failed", waiting: null, fundsCommitted: false, failure: failure("registration.identity_out_of_reach", { retryable: true }) }))).toEqual(["retry", "continue", "another"]);
+    const claim = row({ phase: "failed", waiting: null, fundsCommitted: false, invitation: { linkId: "l1", inviter: null, requestFailure: null }, failure: failure("registration.identity_out_of_reach", { retryable: true }) });
+    expect(screenModel(claim, I).lines.join(" ")).toMatch(/use the invitation to create a new one\./);
     expect(startErrorText(appError("registration.identity_unchecked"), amount)).toMatch(/couldn't check.*Nothing was paid\. Try again\.$/);
     expect(startErrorText(new Error("boom"), amount)).toBe("boom");
   });

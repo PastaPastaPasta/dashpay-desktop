@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::topup_restore_tests::hold_identity_as;
 use crate::platform::{registration_look, restored_locks};
 use platform_wallet::AssetLockStatus;
 
@@ -209,6 +210,10 @@ fn a_started_registration_looks_before_it_pays() {
         assert_eq!(failure, (Some("registration.identity_found"), false));
         assert_eq!(lib.fake.counts(), (0, 0));
         assert_eq!(lib.fake.w().identities.len(), 1);
+        // It holds nothing up: the next start is stopped at the identity
+        // itself, once, and the one after goes on.
+        let next = f.starts(&lib, &f.whole_grant()).unwrap_err();
+        assert_eq!(next.code(), "registration.identity_found");
         f.starts(&lib, &f.whole_grant())
             .expect("the stopped one holds nothing up");
     }
@@ -279,13 +284,18 @@ fn an_identity_that_turns_up_while_a_registration_waits_stops_it() {
 fn an_identity_found_between_two_starts_stops_the_second() {
     let f = fixture(false);
     let lib = Arc::new(f.over_the_library());
-    let (_, identity) = f.paid_elsewhere(RECOVERED, false);
+    let (at, identity) = f.paid_elsewhere(RECOVERED, false);
     lib.fake.w().unreachable = Some(PlatformError::Unavailable);
     let grant = f.whole_grant();
     let unchecked = f.starts(&lib, &grant).unwrap_err();
     assert_eq!(unchecked.code(), "registration.identity_unchecked");
 
     lib.fake.w().unreachable = None;
+    // As a bring-up does: the library, which the funding check reads, has it.
+    let raw = flow::identity_for(at).to_buffer();
+    let manager = f.session.manager().unwrap();
+    f.engine
+        .block_on(hold_identity_as(&manager, f.wallet, raw, 0));
     lib.fake.w().identities = vec![(0, identity)];
     let found = f.starts(&lib, &grant).unwrap_err();
     assert_eq!(found.code(), "registration.identity_found");
