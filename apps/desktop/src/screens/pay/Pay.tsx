@@ -240,6 +240,8 @@ export function Pay({
   const restoreAmountFocus = useRef(false);
   // Opened with its recipient already chosen (a contact's or a wallet's Pay): the amount is next, as after a pick here.
   const focusAmountFirst = useRef(selection !== null || targetWalletId !== null || !!prefill?.user);
+  /** Where the amount stands: a Platform payment puts its own there. */
+  const [amountSlot, setAmountSlot] = useState<HTMLElement | null>(null);
   const bindAmountField = useCallback((input: HTMLInputElement | null) => {
     if (input === null) restoreAmountFocus.current = document.activeElement === amountField.current;
     else {
@@ -987,11 +989,10 @@ export function Pay({
   );
   const externalNote = !externalChoice ? undefined : phoneForm ? externalAsks : <>{t("pay.recipient.kind.external", { chain: externalChoice.chainName })} · {t("pay.external.subtitle", { symbol: externalChoice.symbol })} {externalAsks}</>;
   const phoneLine = external ? (phoneForm ? externalLine : null) : amountLine;
-  // To a username From comes first whatever it pays: picking a balance never moves the balances.
-  const amountUnderFrom = address?.route === "shielded" || !!tip;
+  // The amount, then From, whatever the recipient and the balance: neither moves as an address is read or a balance is picked.
   const amountFields = (
     <>
-      {moveFirst || platformPay ? null : external ? (
+      {external ? (
         <section className="pay-section pay-amount-main">
           {phoneForm
             ? <ExternalPhoneAmount shown={shown} amount={externalAmount} discreet={discreet} line={externalLine} inputRef={bindAmountField} />
@@ -999,18 +1000,13 @@ export function Pay({
           {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
         </section>
       ) : (
-        <section className="pay-section pay-amount-main">
-          {shieldedActive ? (
+        <section ref={setAmountSlot} className="pay-section pay-amount-main">
+          {platformPay ? null : shieldedActive ? (
             <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} line={amountLine} noticeId="pay-amount-notice" />
-          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (
+          ) : balance.active || routed || moveFirst ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (
             <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={maxOn} line={amountLine} noticeId="pay-amount-notice" />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
-        </section>
-      )}
-      {shieldedTo && (shieldedActive || (routeSource === "core" && memo !== "")) && (
-        <section className="pay-section">
-          <ShieldedMemo memo={memo} onChange={setMemo} />
         </section>
       )}
     </>
@@ -1095,7 +1091,7 @@ export function Pay({
         )}
         {!held && !card && (
           <>
-            {!amountUnderFrom && amountFields}
+            {amountFields}
             {!external && multi && more.map((row, i) => (
               <div key={row.id} hidden={platform}>
                 <MoreRecipient
@@ -1152,10 +1148,14 @@ export function Pay({
                 )}
               </section>
             )}
-            {amountUnderFrom && amountFields}
+            {shieldedTo && (shieldedActive || (routeSource === "core" && memo !== "")) && (
+              <section className="pay-section">
+                <ShieldedMemo memo={memo} onChange={setMemo} />
+              </section>
+            )}
             {platformPay && (
-              <section className="pay-section pay-amount-main">
-                <PayFromPlatform tip={tip} key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} onLeave={(paid) => finished(paid && found?.identity === paid.identity ? found : null)} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
+              <section className="pay-section">
+                <PayFromPlatform amountSlot={amountSlot} amountLine={amountLine} tip={tip} key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} onLeave={(paid) => finished(paid && found?.identity === paid.identity ? found : null)} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
               </section>
             )}
             {(coinsChosen || (routeSource === "core" && routeCoinsShown)) && (

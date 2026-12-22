@@ -748,6 +748,7 @@ export function PhoneAmountRow({
   describedBy,
   max,
   onValue,
+  field,
   children,
 }: {
   shown: Shown;
@@ -761,6 +762,8 @@ export function PhoneAmountRow({
   max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null; on?: boolean };
   /** What a key does to the text: the entry's own change by default. */
   onValue?: (text: string) => void;
+  /** What the field shows in place of the typed amount (Max), and whether it takes keys. */
+  field?: { value?: string; placeholder?: string; disabled?: boolean };
   children?: ReactNode;
 }) {
   const t = useT();
@@ -783,6 +786,7 @@ export function PhoneAmountRow({
           aria-invalid={!!said}
           aria-describedby={said ? [`${id}-error`, describedBy].filter(Boolean).join(" ") : `${id}-sub`}
           onValue={onValue ?? fiat.onChange}
+          {...field}
         />
       </label>
       {max && (
