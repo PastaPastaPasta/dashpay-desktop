@@ -24,7 +24,16 @@ use crate::error::{AppCode, AppError};
 use crate::ipc::commands;
 use crate::state::parse_wallet_id;
 
-pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
+pub(crate) const EXCLUDED: &[(&str, &str)] = &[
+    (
+        "NetworkSession::back_up_after_credential_change",
+        "internal: the credential commands call it once the old slots are gone",
+    ),
+    (
+        "NetworkSession::set_device_bound",
+        "internal: `open_network` tells the engine which vaults only this device opens",
+    ),
+];
 
 /// A `.dwbackup` file: the wallet it holds and when it was written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
