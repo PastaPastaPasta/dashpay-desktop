@@ -51,7 +51,7 @@ pub(crate) struct SystemAction {
 }
 
 impl SystemAction {
-    fn plain(heading: impl Into<String>) -> Self {
+    pub(super) fn plain(heading: impl Into<String>) -> Self {
         Self {
             heading: heading.into(),
             warning: None,
@@ -61,15 +61,32 @@ impl SystemAction {
         }
     }
 
-    fn moving(heading: impl Into<String>, warning: impl Into<String>) -> Self {
+    pub(super) fn warned(heading: impl Into<String>, warning: impl Into<String>) -> Self {
         Self {
             warning: Some(warning.into()),
+            ..Self::plain(heading)
+        }
+    }
+
+    pub(super) fn moves(heading: impl Into<String>) -> Self {
+        Self {
             moves_value: true,
             ..Self::plain(heading)
         }
     }
 
-    fn priced(self, credits: u64) -> Self {
+    pub(super) fn moving(heading: impl Into<String>, warning: impl Into<String>) -> Self {
+        Self {
+            moves_value: true,
+            ..Self::warned(heading, warning)
+        }
+    }
+
+    pub(super) fn described(self, described: bool) -> Self {
+        Self { described, ..self }
+    }
+
+    pub(super) fn priced(self, credits: u64) -> Self {
         Self {
             amount: Some(format_credits_dash(credits)),
             ..self
@@ -77,13 +94,11 @@ impl SystemAction {
     }
 
     fn unknown(what: &str) -> Self {
-        Self {
-            described: false,
-            ..Self::moving(
-                format!("Changes {what} in a way this wallet can't describe"),
-                "Approve it only if you know exactly what it does.",
-            )
-        }
+        Self::moving(
+            format!("Changes {what} in a way this wallet can't describe"),
+            "Approve it only if you know exactly what it does.",
+        )
+        .described(false)
     }
 }
 
@@ -221,16 +236,10 @@ fn username_action(
             "Anyone can then register it and receive payments made to it.",
         )),
         DocumentTransition::Purchase(p) if !mine => Some(
-            SystemAction {
-                warning: None,
-                ..SystemAction::moving(
-                    format!(
-                        "Buys the username {name} for {}",
-                        format_credits_dash(p.price())
-                    ),
-                    "",
-                )
-            }
+            SystemAction::moves(format!(
+                "Buys the username {name} for {}",
+                format_credits_dash(p.price())
+            ))
             .priced(p.price()),
         ),
         _ => None,
