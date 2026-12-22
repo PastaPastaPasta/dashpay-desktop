@@ -1635,6 +1635,8 @@ fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
         json!({ "passphrase": FIRST, "newPin": SHORT }),
     );
     demo.ok("change_pin", json!({ "oldPin": SHORT, "newPin": PIN }));
+    // Time for a backup that should not be made.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(listed(), [old.clone()]);
     assert!(restores_with(&old, FIRST));
     assert_eq!(std::fs::read(&old).unwrap(), bytes);
@@ -1662,7 +1664,8 @@ fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
         .iter()
         .any(|p| !p.to_string_lossy().contains(".2020-"))
     {
-        set_aside(3);
+        let (again, _) = set_aside(3);
+        assert!(restores_with(&again, NEXT), "not one made under the PIN");
     }
     assert!(restores_with(&kept, NEXT));
     assert_eq!(std::fs::read(&kept).unwrap(), kept_bytes);
@@ -1679,6 +1682,46 @@ fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
     );
     for file in left {
         assert!(restores_with(&file, LAST), "{file:?}");
+    }
+}
+
+/// A reset to a passphrase on a phone that had a PIN, with backups from
+/// before the PIN: they and the replaced vault go once the new vault has a
+/// backup of its own.
+#[test]
+fn a_reset_to_a_passphrase_from_a_pin_gives_up_the_earlier_backups() {
+    const FIRST: &str = "correct horse battery";
+    const LAST: &str = "another horse battery";
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": FIRST }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let wallet = created["walletId"].as_str().unwrap().to_owned();
+    let listed = || -> Vec<std::path::PathBuf> {
+        let listed = demo.ok("automatic_backups", json!({ "walletId": null }));
+        (listed.as_array().unwrap().iter())
+            .map(|b| b["path"].as_str().unwrap().into())
+            .collect()
+    };
+    crate::device_unlock_tests::wait_for_a_backup(&demo);
+    let new = listed().remove(0);
+    let old = new.with_file_name(format!("{wallet}.2020-01-01-00-00.dwbackup"));
+    std::fs::rename(&new, &old).unwrap();
+    demo.ok(
+        "passphrase_to_pin",
+        json!({ "passphrase": FIRST, "newPin": PIN }),
+    );
+    demo.ok(
+        "recover_with_mnemonic",
+        json!({ "walletId": wallet, "mnemonic": created["mnemonic"], "bip39Passphrase": "", "newPassphrase": LAST }),
+    );
+    eventually(|| !old.exists());
+    eventually(|| demo.ok("lock_status", json!({}))["replacedVaultCopies"] == Value::Null);
+    let left = listed();
+    assert!(!left.is_empty());
+    for file in left {
+        assert!(restores_with(&file, LAST), "{file:?}");
+        assert!(!restores_with(&file, FIRST), "{file:?}");
     }
 }
 

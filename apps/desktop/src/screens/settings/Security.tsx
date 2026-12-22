@@ -10,7 +10,7 @@ import type { DeviceUnlockStatus, LockStatus, NetworkInfo } from "../../api/gene
 import type { Chain } from "../../format/amount";
 import { chainOf } from "../../format/display";
 import { hasCode } from "../../api/backend";
-import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
+import { keys, useAutomaticBackups, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -763,6 +763,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   const [sentence, setSentence] = useState("");
   const id = useId();
   const backupDir = useBackupDirectory();
+  const earlier = (useAutomaticBackups().data?.length ?? 0) > 0;
   const copies = useLockStatus().data?.replacedVaultCopies ?? 0;
   return (
     <Sheet title={SecurityText.wipeTitle} width="medium" testId="settings-wipe-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>
@@ -777,9 +778,9 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
           <p className="sheet-warning settings-wipe-warning" role="note">
             {phraseOnly ? t(model.anyClosed || !open || open.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          {!phraseOnly && (
+          {(!phraseOnly || earlier) && (
             <p className="field-hint" data-testid="settings-wipe-keeps">
-              {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+              {phraseOnly ? t("settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
             </p>
           )}
           {copies > 0 && (

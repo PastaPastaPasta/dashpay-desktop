@@ -71,7 +71,8 @@ automatic backups and its file (`vault.dwv.replaced-*`) are deleted, each only w
 proved to hold the same keys: a wallet not added back keeps both. What could not be done is tried
 again after the next start. The vault says that copies are to follow in the write that sets the
 passphrase (`slot_p.copies_follow`); `backup.copies_followed` in `settings_kv` holds the slot's salt once
-they have. A secret nobody types (a PIN's or the device lock's) never has the mark, so a move to one, or a
+they have. While the vault counts as opened by a device's secret (`set_device_bound`: a phone that has not yet
+forgotten its old one) no backup is written, so nothing follows until it has. A secret nobody types (a PIN's or the device lock's) never has the mark, so a move to one, or a
 move away from one that did not finish, leaves the older copies as they are.
 
 The DEK is not rotated on `encrypt` or `change_passphrase`: slot B (quick unlock) wraps it under a

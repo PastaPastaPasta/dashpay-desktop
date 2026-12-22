@@ -904,6 +904,10 @@ a backup. So:
   one nothing reads it back: starting over after a damaged database makes a new
   vault, which can't open it, and a wipe deletes the key. They start again once
   the wallet has a typed passphrase.
+- Automatic backups from before the PIN or device lock stay as they are and open
+  with what they were made under. Remove and Wipe say in one line that such files
+  stay, not as a way back. Once the wallet has a typed passphrase again and a
+  backup under it, they follow it (`dwbackup-v1.md` §2).
 - Settings, Backups shows the recovery phrase in the place of the backup files,
   Home offers no file backup, and Remove and Wipe name the phrase as the only way
   back; for a wallet a phrase doesn't restore whole, the file or keys it was added

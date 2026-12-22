@@ -143,9 +143,19 @@ fn relaunched_locked(
     keep: u32,
     sink: Arc<Notices>,
 ) -> (Engine, Arc<NetworkSession>, Vec<WalletId>) {
-    let os_store = Arc::new(MemoryOsStore::new());
+    relaunched_locked_on(root, phrases, keep, sink, &Arc::new(MemoryOsStore::new()))
+}
+
+/// [`relaunched_locked`] on a store the test launches from again.
+fn relaunched_locked_on(
+    root: &Path,
+    phrases: &[&[u8]],
+    keep: u32,
+    sink: Arc<Notices>,
+    os_store: &Arc<MemoryOsStore>,
+) -> (Engine, Arc<NetworkSession>, Vec<WalletId>) {
     let first = Arc::new(Notices::default());
-    let (engine, session) = launch(root.to_path_buf(), first.clone(), &os_store);
+    let (engine, session) = launch(root.to_path_buf(), first.clone(), os_store);
     engine
         .block_on(session.vault_op(|v| v.create(Some(VAULT_PASSPHRASE))))
         .unwrap();
@@ -163,7 +173,7 @@ fn relaunched_locked(
     engine.block_on(engine.shutdown()).unwrap();
     drop(engine);
 
-    let (engine, session) = launch(root.to_path_buf(), sink, &os_store);
+    let (engine, session) = launch(root.to_path_buf(), sink, os_store);
     assert_eq!(session.vault().lock_state(), LockState::Locked);
     (engine, session, ids)
 }
@@ -1371,18 +1381,20 @@ fn a_move_to_a_passphrase_that_did_not_happen_touches_no_copy() {
 }
 
 /// A phone's move from its own secret to a passphrase backs up twice: at
-/// once, while the secret's slot is still there and no backup is made, and
-/// again once it went. The replaced vault and its backup stay through the
-/// first and go with the second. A backup an earlier version made under the
-/// phone's secret follows the passphrase at the first.
+/// once, while the secret's slot is still there, and again once it went, in
+/// the same session or after the app starts again. The first makes no backup
+/// and touches no old copy: neither the replaced vault and its backup nor
+/// one an earlier version made under the phone's secret. The second gives up
+/// the former and makes over the latter.
 #[test]
 fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
     const SECRET: &[u8] = &[b'f'; 64];
-    for earlier_version in [false, true] {
+    for (earlier_version, restart) in [(false, false), (true, false), (false, true), (true, true)] {
         let dir = dw_testutil::private_tempdir();
         let root = dir.path().join("a");
-        let (engine, session, ids) =
-            relaunched_locked(&root, &[PHRASE], 10, Arc::new(Notices::default()));
+        let os_store = Arc::new(MemoryOsStore::new());
+        let sink = Arc::new(Notices::default());
+        let (engine, session, ids) = relaunched_locked_on(&root, &[PHRASE], 10, sink, &os_store);
         let bound = Arc::new(AtomicBool::new(!earlier_version));
         let slot = Arc::clone(&bound);
         session.set_device_bound(Arc::new(move |_| slot.load(Ordering::SeqCst)));
@@ -1399,10 +1411,9 @@ fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
         let named = |date: &str| {
             (session.backup_directory()).join(format!("{}.{date}-00-00.{EXTENSION}", ids[0]))
         };
-        let listed = || engine.block_on(session.automatic_backups(None)).unwrap();
         let (old, under_secret) = (named("2020-01-01"), named("2020-01-02"));
-        let bytes = std::fs::read(&old).unwrap();
-        let made: Vec<_> = (listed().into_iter())
+        let made: Vec<_> = (engine.block_on(session.automatic_backups(None)).unwrap())
+            .into_iter()
             .map(|b| b.path)
             .filter(|p| *p != old)
             .collect();
@@ -1410,8 +1421,8 @@ fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
         for file in made {
             std::fs::rename(file, &under_secret).unwrap();
         }
-        let copies = || session.vault().status().replaced_vault_copies;
-        assert_eq!(copies(), 1);
+        let before = [&old, &under_secret].map(|p| std::fs::read(p).ok());
+        assert_eq!(session.vault().status().replaced_vault_copies, 1);
 
         engine
             .block_on(session.change_passphrase(
@@ -1420,30 +1431,32 @@ fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
             ))
             .unwrap();
         wait_for_runs(&session, 2);
-        if earlier_version {
-            assert_eq!(copies(), 0);
-            assert!(!old.exists());
-            assert_eq!(
-                restores(dir.path(), &under_secret, b"new pw").unwrap(),
-                [ids[0]]
-            );
-            continue;
-        }
-        assert_eq!(copies(), 1);
-        assert_eq!(std::fs::read(&old).unwrap(), bytes);
+        assert_eq!(session.vault().status().replaced_vault_copies, 1);
+        assert_eq!([&old, &under_secret].map(|p| std::fs::read(p).ok()), before);
         assert!(old_copies_wait(&session));
 
-        bound.store(false, Ordering::SeqCst);
-        session.back_up_after_credential_change();
-        wait_for_runs(&session, 3);
-        assert_eq!(copies(), 0);
+        let (engine, session) = if restart {
+            engine.block_on(engine.shutdown()).unwrap();
+            drop((session, engine));
+            let (engine, session) = launch(root, Arc::new(Notices::default()), &os_store);
+            engine
+                .block_on(session.vault_op(|v| v.unlock(b"new pw", UnlockScope::Full)))
+                .unwrap();
+            wait_for_runs(&session, 1);
+            (engine, session)
+        } else {
+            bound.store(false, Ordering::SeqCst);
+            session.back_up_after_credential_change();
+            wait_for_runs(&session, 3);
+            (engine, session)
+        };
+        assert_eq!(session.vault().status().replaced_vault_copies, 0);
         assert!(!old.exists() && !old_copies_wait(&session));
-        let left = listed();
-        assert_eq!(left.len(), 1);
-        assert_eq!(
-            restores(dir.path(), &left[0].path, b"new pw").unwrap(),
-            [ids[0]]
-        );
+        let left = engine.block_on(session.automatic_backups(None)).unwrap();
+        assert_eq!(left.len(), 1 + usize::from(earlier_version));
+        for b in left {
+            assert_eq!(restores(dir.path(), &b.path, b"new pw").unwrap(), [ids[0]]);
+        }
     }
 }
 

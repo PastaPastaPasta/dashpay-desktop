@@ -1538,11 +1538,16 @@ impl NetworkSession {
     /// hold the same keys, and so is the replaced vault file. Files the user
     /// saved are never touched. What has to wait (a wallet not added back
     /// yet, a failed write) is tried again after the next start or change.
+    /// While the vault counts as device-bound no backup is written
+    /// ([`Self::set_device_bound`]), so all of it waits.
     async fn settle_old_copies(self: &Arc<Self>) {
         // Before the gate, as a passphrase change takes them: a close waits
         // for whoever is inside.
         let _copies = self.backups.old_copies.lock().await;
         let Ok(_op) = self.enter().await else { return };
+        if self.vault_is_device_bound().await {
+            return;
+        }
         let _lifecycle = self.wallet_lifecycle.hold().await;
         let _policy = self.backups.hold_policy().await;
         let this = Arc::clone(self);

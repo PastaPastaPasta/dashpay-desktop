@@ -270,7 +270,6 @@ export function RemoveSheet({ row, displayName, network, keepsBackups = false, o
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
-  // Beside "only its recovery phrase", a line on backup files would read as another way back.
   const phraseOnly = usePhraseOnly();
   useModel(model);
   useLockTimer(model.lock);
@@ -314,9 +313,9 @@ export function RemoveSheet({ row, displayName, network, keepsBackups = false, o
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
       <RemoveWarning row={row} displayName={displayName} network={network} />
-      {keepsBackups && phraseOnly === false && (
+      {keepsBackups && (
         <p className="field-hint" data-testid="settings-remove-keeps">
-          {t("settings.wallets.removeKeepsBackups")}
+          {t(phraseOnly === false ? "settings.wallets.removeKeepsBackups" : "settings.wallets.removeKeepsEarlier")}
         </p>
       )}
       <PhraseFirst row={row} onClose={onClose} />

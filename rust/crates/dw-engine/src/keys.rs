@@ -792,7 +792,7 @@ impl NetworkSession {
 
     /// [`Self::recover_vault`] to a secret nobody types (an app PIN's or the
     /// device lock's): the replaced vault and its automatic backups stay, as
-    /// the new vault's backups open with nothing the user knows.
+    /// the new vault has none that opens with anything the user knows.
     pub async fn recover_with_device_secret(
         self: &Arc<Self>,
         wallet: dw_vault::WalletId,
