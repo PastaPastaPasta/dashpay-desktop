@@ -1,5 +1,5 @@
-// What a price is worth at the market: the wallet's own DASH price (rates.ts), never the one of
-// whoever is being paid, and a line that warns once a payment is more than 5% over what it buys.
+// What a price is worth at the market, at the wallet's own DASH price (rates.ts), and a line that warns
+// once a payment is more than 5% over what it buys.
 
 import type { ReactNode } from "react";
 import { useRateCurrencies, useRates } from "./rates";
