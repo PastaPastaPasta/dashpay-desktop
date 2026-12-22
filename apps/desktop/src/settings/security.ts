@@ -380,7 +380,7 @@ export class WipeModel extends Model {
   step: "sentence" | "passphrase" | "working" | "done" | "stopped" = "sentence";
   error: string | null = null;
   encrypted = true;
-  /** A closed wallet goes too, and whether a phrase brings it back is not known. */
+  /** A closed wallet goes too, and whether a phrase brings it back is not known; nor is it for a list that can't be read. */
   anyClosed = false;
   readonly lock: LockModel;
 
@@ -397,7 +397,7 @@ export class WipeModel extends Model {
     }
     this.anyClosed = await this.api.walletLoadStates().then(
       (all) => all.some((w) => !w.loaded),
-      () => false,
+      () => true,
     );
     if (this.encrypted) await this.lock.load();
     this.changed();
