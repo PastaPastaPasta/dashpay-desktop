@@ -547,6 +547,12 @@ impl NetworkSession {
                 return Ok(());
             }
             this.erase_dispatch_rows(id).await;
+            let appdb = Arc::clone(&live.appdb);
+            match tokio::task::spawn_blocking(move || appdb.clear_deleted_rows()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!(error = %e, "a removed wallet's rows are deleted, but not yet cleared from the app database's files"),
+                Err(e) => tracing::warn!(error = %e, "the app database was not cleared after a wallet's removal"),
+            }
             Ok(())
         })
         .await

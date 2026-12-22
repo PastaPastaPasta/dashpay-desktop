@@ -768,7 +768,30 @@ impl NetworkSession {
     /// verified, and the new one validated, before anything is revoked
     /// (DEC-134): a refusal returns its error and every lease stays as it
     /// was. A correct one revokes every lease like any revoking call.
+    /// The automatic backups follow: they stop opening with `old`
+    /// ([`Self::settle_old_copies`]).
     pub async fn change_passphrase(
+        self: &Arc<Self>,
+        old: Zeroizing<Vec<u8>>,
+        new: Zeroizing<Vec<u8>>,
+    ) -> Result<VaultStatus, EngineError> {
+        self.with_old_copies_note(true, self.replace_passphrase(old, new))
+            .await
+    }
+
+    /// [`Self::change_passphrase`] to a secret nobody types (an app PIN's or
+    /// the device lock's): earlier automatic backups keep opening with
+    /// `old`, as nothing the user knows would open them otherwise.
+    pub async fn change_to_device_secret(
+        self: &Arc<Self>,
+        old: Zeroizing<Vec<u8>>,
+        new: Zeroizing<Vec<u8>>,
+    ) -> Result<VaultStatus, EngineError> {
+        self.with_old_copies_note(false, self.replace_passphrase(old, new))
+            .await
+    }
+
+    async fn replace_passphrase(
         self: &Arc<Self>,
         old: Zeroizing<Vec<u8>>,
         new: Zeroizing<Vec<u8>>,

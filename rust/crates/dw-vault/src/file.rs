@@ -188,8 +188,11 @@ pub(crate) fn file_path(dir: &Path) -> PathBuf {
 
 /// Reads and parses the vault file; `Ok(None)` when it does not exist.
 pub(crate) fn read(dir: &Path) -> Result<Option<VaultFile>, VaultError> {
-    let path = file_path(dir);
-    let meta = match std::fs::metadata(&path) {
+    read_at(&file_path(dir))
+}
+
+fn read_at(path: &Path) -> Result<Option<VaultFile>, VaultError> {
+    let meta = match std::fs::metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -200,7 +203,7 @@ pub(crate) fn read(dir: &Path) -> Result<Option<VaultFile>, VaultError> {
             meta.len()
         )));
     }
-    let bytes = std::fs::read(&path)?;
+    let bytes = std::fs::read(path)?;
     let file: VaultFile = serde_json::from_slice(&bytes)
         .map_err(|e| VaultError::Corrupt(format!("vault file does not parse: {e}")))?;
     if file.format != FORMAT {
@@ -297,6 +300,31 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
         }
     };
     Ok(copy)
+}
+
+/// The replaced copies in `dir`, each with its contents when it reads as a
+/// vault file of this build.
+pub(crate) fn replaced_files(dir: &Path) -> Vec<(PathBuf, Option<VaultFile>)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with(REPLACED_PREFIX))
+        .map(|e| {
+            let file = read_at(&e.path()).ok().flatten();
+            (e.path(), file)
+        })
+        .collect()
+}
+
+/// Makes a name added to or removed from `dir` durable.
+pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    std::fs::File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
 }
 
 /// How many replaced copies are in `dir`. A directory that can't be read

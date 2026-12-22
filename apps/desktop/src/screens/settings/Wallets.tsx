@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { keys, settledBalance, useAutomaticBackups, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { ui, useUi } from "../../app/ui";
 import { ActionOnPhone, CompactOnly, RegularOnly, SwitchRow } from "../../components/adaptive";
 import { AmountText, Chip, DashButton } from "../../components/basics";
@@ -35,6 +35,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
   const wallets = useWallets();
   useEffect(() => void model.load(), [model, wallets.dataUpdatedAt]);
   const [sheet, setSheet] = useState<WalletSheet>(null);
+  const backups = useAutomaticBackups().data;
   const restoreOnly = useRestored().data === true;
   const [notice, setNotice] = useState<string | null>(null);
   const refresh = () => void client.invalidateQueries({ queryKey: keys.wallets });
@@ -90,7 +91,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
         )}
       </SettingsCard>
       {sheet?.kind === "rename" && <RenameSheet row={sheet.row} model={model} onClose={closeSheet} />}
-      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} network={network} onClose={closeSheet} />}
+      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} network={network} keepsBackups={backups?.some((b) => b.walletId === sheet.row.walletId)} onClose={closeSheet} />}
       {sheet?.kind === "xpub" && <XpubSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} onClose={() => setSheet(null)} />}
       {sheet?.kind === "watchOnly" && !restoreOnly && <WatchOnlySheet onClose={closeSheet} />}
     </>
@@ -263,7 +264,7 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
   );
 }
 
-export function RemoveSheet({ row, displayName, network, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; onClose: (message?: string) => void }) {
+export function RemoveSheet({ row, displayName, network, keepsBackups = false, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups?: boolean; onClose: (message?: string) => void }) {
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
@@ -309,6 +310,11 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
       <RemoveWarning row={row} displayName={displayName} network={network} />
+      {keepsBackups && (
+        <p className="field-hint" data-testid="settings-remove-keeps">
+          {t("settings.wallets.removeKeepsBackups")}
+        </p>
+      )}
       {model.encrypted ? (
         <PassphrasePrompt
           testId="settings-remove-passphrase"

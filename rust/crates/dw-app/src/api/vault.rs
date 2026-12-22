@@ -388,6 +388,22 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "Vault::own_key_only",
         "internal: the engine's backup bookkeeping",
     ),
+    (
+        "Vault::reseal_backup_bundle",
+        "internal: after a passphrase change the engine makes the automatic backups over for the new passphrase",
+    ),
+    (
+        "Vault::bundle_is_current",
+        "internal: the engine proves a wallet's current backup before an older copy goes",
+    ),
+    (
+        "Vault::replaced_vault_ids",
+        "internal: the engine knows by them the automatic backups of a vault a reset replaced",
+    ),
+    (
+        "Vault::retire_replaced_copies",
+        "internal: the engine deletes a replaced vault file once this vault holds all of it; `Vault::status` counts what is left (`replacedVaultCopies`)",
+    ),
 ];
 
 /// Dash Core caps `walletpassphrase`'s timeout at this many seconds.
@@ -2313,7 +2329,7 @@ commands! {
     /// `recoverWithMnemonic` whose new vault's passphrase is a new device
     /// secret (one system prompt). The replaced vault's secret is deleted
     /// once the new vault exists.
-    #[facade("NetworkSession::recover_vault", "Vault::recover_with_mnemonic")]
+    #[facade("NetworkSession::recover_with_device_secret", "Vault::recover_with_mnemonic")]
     fn recover_with_device(
         state,
         wallet_id: String,
@@ -2354,7 +2370,7 @@ commands! {
             }
         };
         let recovered = session
-            .recover_vault(id.0, mnemonic, bip39_passphrase, secret.passphrase())
+            .recover_with_device_secret(id.0, mnemonic, bip39_passphrase, secret.passphrase())
             .await
             .map_err(AppError::from);
         drop(secret);
@@ -2694,7 +2710,7 @@ commands! {
     /// a passphrase wallet; biometric unlock (slot B) goes with the
     /// passphrase.
     #[facade(
-        "NetworkSession::change_passphrase",
+        "NetworkSession::change_to_device_secret",
         "Vault::check_passphrase_change",
         "Vault::apply_passphrase_change"
     )]
@@ -2716,7 +2732,7 @@ commands! {
         let secret = DeviceSecret::generate()?;
         let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Superseding).await?;
         drop(pin);
-        let status = match session.change_passphrase(old, secret.passphrase()).await {
+        let status = match session.change_to_device_secret(old, secret.passphrase()).await {
             Ok(status) => status,
             Err(e) => {
                 let e = AppError::from(e);
@@ -2772,7 +2788,7 @@ commands! {
     /// Forgot PIN / lost PIN, onto a new PIN wallet: `recoverWithMnemonic`
     /// whose new vault's passphrase is a new secret sealed under `pin`. The
     /// replaced vault's slots go once the new vault exists.
-    #[facade("NetworkSession::recover_vault", "Vault::recover_with_mnemonic")]
+    #[facade("NetworkSession::recover_with_device_secret", "Vault::recover_with_mnemonic")]
     fn recover_with_pin(state, wallet_id: String, mnemonic: String, bip39_passphrase: String, pin: String) -> VaultRecovery {
         let mnemonic = Zeroizing::new(mnemonic.into_bytes());
         let bip39_passphrase = Zeroizing::new(bip39_passphrase.into_bytes());
@@ -2808,7 +2824,7 @@ commands! {
         };
         drop(pin);
         let recovered = session
-            .recover_vault(id.0, mnemonic, bip39_passphrase, secret.passphrase())
+            .recover_with_device_secret(id.0, mnemonic, bip39_passphrase, secret.passphrase())
             .await
             .map_err(AppError::from);
         drop(secret);

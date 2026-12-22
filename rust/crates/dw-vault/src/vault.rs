@@ -116,6 +116,7 @@ use crate::vote::VoteSigner;
 use crate::{SignerError, VaultError};
 
 mod compat;
+mod copies;
 mod device;
 mod links;
 pub(crate) mod masternode;

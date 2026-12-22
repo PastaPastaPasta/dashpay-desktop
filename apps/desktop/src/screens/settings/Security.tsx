@@ -697,6 +697,11 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
             onChange={edit(setConfirmation)}
           />
         </div>
+        {!device && (
+          <p className="field-hint" data-testid="settings-change-keeps">
+            {t("settings.security.changeKeepsFiles")}
+          </p>
+        )}
         <Problem text={error} testId="settings-change-error" />
         <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-change-submit" disabled={model.lock.working || model.lock.blocked}>
           {device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeSubmit")}

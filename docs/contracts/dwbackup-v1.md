@@ -60,8 +60,17 @@ are version 2 (§2), and version 1 bundles are still read (§5).
 Every bundle has a **backup key** of its own: 32 random bytes drawn when the bundle is written.
 It seals the records and the payload; the slot wraps only it. Nothing in a bundle unwraps the
 source vault's data key (DEK) (review H2): a backup's passphrase opens that backup only — not
-`vault.dwv`, not the vault's other wallets, not wallets added later, and a later passphrase change
-or `encrypt` is not undone by an old backup.
+`vault.dwv`, not the vault's other wallets, not wallets added later.
+
+A file the user saved keeps the passphrase it was written under. The app's automatic backups follow
+the vault's: after `change_passphrase`, once every wallet has a backup under the new passphrase, the
+slot of each older automatic one is rewritten for it (`reseal_backup_bundle`; the records, payload
+and header line stay byte for byte, and the file is replaced whole). A version 1 bundle, which has
+no key of its own, is deleted instead. After a recovery with a recovery phrase, the replaced vault's
+automatic backups and its file (`vault.dwv.replaced-*`) are deleted, each only when this vault is
+proved to hold the same keys: a wallet not added back keeps both. What could not be done is tried
+again after the next start (`backup.old_copies` in `settings_kv`). A move to a PIN or the device
+lock leaves the older backups as they are.
 
 The DEK is not rotated on `encrypt` or `change_passphrase`: slot B (quick unlock) wraps it under a
 key only the OS biometric store holds, automatic `vault_key` bundles and version 1 bundles are

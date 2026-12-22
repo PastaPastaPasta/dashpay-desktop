@@ -72,6 +72,7 @@ describe("forgot passphrase view model", () => {
     await model.useDeviceLock();
     expect(model.step).toBe("done");
     expect(w.recoveries.map((r) => r.newPassphrase)).toEqual([DEVICE_CREDENTIAL, DEVICE_CREDENTIAL]);
+    expect(model.oldVaultStays).toBe(true);
   });
 
   it("a phone-lock recovery that needs a restart first says so, and does not send the user back to the phrase", async () => {

@@ -1056,7 +1056,8 @@ fn a_credential_change_backs_every_wallet_up_again() {
             "{folder}: the new passphrase"
         );
     };
-    assert_eq!(listed().len(), 2);
+    // The replaced vault's own backup is gone once the new one is proved.
+    wait_until("the replaced vault's backup to go", || listed().len() == 1);
     sealed_with(newest(), "b", VAULT_PASSPHRASE, b"new pw");
     let backups = session.backup_directory();
     std::fs::rename(
@@ -1071,11 +1072,360 @@ fn a_credential_change_backs_every_wallet_up_again() {
             Zeroizing::new(b"newer pw".to_vec()),
         ))
         .unwrap();
-    notices.wait_for_written(2);
-
-    assert_eq!(listed().len(), 3);
+    wait_until("the backup under the newer passphrase", || {
+        listed().len() == 2
+    });
     sealed_with(newest(), "c", b"new pw", b"newer pw");
     assert_eq!(notices.backup_failed(), 0);
+}
+
+/// Whether copies made before a passphrase change or a reset still wait.
+fn old_copies_wait(session: &NetworkSession) -> bool {
+    let noted: i64 = app_db(session)
+        .query_row(
+            "SELECT count(*) FROM settings_kv WHERE key = 'backup.old_copies'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    noted > 0
+}
+
+/// The vault's backups and replaced files settled, or `n` runs over.
+fn wait_for_runs(session: &NetworkSession, n: usize) {
+    wait_until("the backups' runs to end", || {
+        session.backups.runs_done.load(Ordering::SeqCst) >= n && session.backups.settled()
+    });
+}
+
+/// Restores `file` into an engine of its own with `pw`.
+fn restores(root: &Path, file: &Path, pw: &[u8]) -> Result<Vec<WalletId>, EngineError> {
+    let folder = tempfile::tempdir_in(root).unwrap();
+    let (engine, session) = open(folder.path().join("data"), Arc::new(Notices::default()));
+    engine.block_on(session.restore_backup(file.into(), Some(Zeroizing::new(pw.to_vec()))))
+}
+
+fn wrong_passphrase(r: Result<Vec<WalletId>, EngineError>) -> bool {
+    matches!(r, Err(EngineError::Backup(BackupFailure::WrongPassphrase)))
+}
+
+fn change(engine: &Engine, session: &Arc<NetworkSession>, new: &[u8]) {
+    engine
+        .block_on(session.change_passphrase(
+            Zeroizing::new(VAULT_PASSPHRASE.to_vec()),
+            Zeroizing::new(new.to_vec()),
+        ))
+        .unwrap();
+}
+
+/// A passphrase change makes every automatic backup over for the new
+/// passphrase, a removed wallet's included, with the content it had. A
+/// backup the user saved keeps every byte, and a file that does not open is
+/// left as it is.
+#[test]
+fn automatic_backups_follow_a_passphrase_change() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, ids) = relaunched_locked(
+        &dir.path().join("a"),
+        &[PHRASE, OTHER_PHRASE],
+        10,
+        Arc::new(Notices::default()),
+    );
+    unlock(&engine, &session);
+    wait_for_runs(&session, 1);
+    let saved = dir.path().join("saved.dwbackup");
+    engine
+        .block_on(session.backup_wallet(ids[0], saved.clone(), None))
+        .unwrap();
+    let saved_bytes = std::fs::read(&saved).unwrap();
+    let wipe = {
+        let v = session.vault();
+        (v.authorize(
+            GrantPurpose::Wipe,
+            Some(&ids[1].0),
+            Credential::Passphrase(VAULT_PASSPHRASE),
+        ))
+        .unwrap()
+        .id
+    };
+    engine
+        .block_on(session.remove_wallet(ids[1], wipe))
+        .unwrap();
+    let old = |id: WalletId| {
+        (session.backup_directory()).join(format!("{id}.2020-01-01-00-00.{EXTENSION}"))
+    };
+    let before = std::fs::read(old(ids[0])).unwrap();
+    let broken =
+        (session.backup_directory()).join(format!("{}.2019-01-01-00-00.{EXTENSION}", ids[0]));
+    let mut cut: serde_json::Value =
+        serde_json::from_slice(&before[header_end(&before)..]).unwrap();
+    let sealed = &mut cut["bundles"][0]["payload"]["ct"];
+    *sealed = serde_json::json!(sealed.as_str().unwrap().replace('0', "1"));
+    let mut bytes = before[..header_end(&before)].to_vec();
+    bytes.extend(serde_json::to_vec(&cut).unwrap());
+    std::fs::write(&broken, &bytes).unwrap();
+
+    change(&engine, &session, b"new pw");
+    wait_for_runs(&session, 2);
+
+    assert!(!old_copies_wait(&session));
+    let listed = engine.block_on(session.automatic_backups(None)).unwrap();
+    assert!(listed.len() >= 4, "none was given up: {listed:?}");
+    for b in listed.iter().filter(|b| b.path != broken) {
+        assert!(
+            wrong_passphrase(restores(dir.path(), &b.path, VAULT_PASSPHRASE)),
+            "{:?}",
+            b.path
+        );
+        let restored = restores(dir.path(), &b.path, b"new pw").unwrap();
+        assert_eq!(restored, [b.wallet_id], "{:?}", b.path);
+    }
+    let after = std::fs::read(old(ids[0])).unwrap();
+    let parts = |bytes: &[u8]| {
+        let end = header_end(bytes);
+        let mut body: serde_json::Value = serde_json::from_slice(&bytes[end..]).unwrap();
+        body["bundles"][0]["slot"].take();
+        (bytes[..end].to_vec(), body)
+    };
+    assert_ne!(before, after);
+    assert_eq!(parts(&before), parts(&after), "only the slot is new");
+    assert_eq!(std::fs::read(&broken).unwrap(), bytes);
+    assert_eq!(std::fs::read(&saved).unwrap(), saved_bytes);
+    assert_eq!(
+        restores(dir.path(), &saved, VAULT_PASSPHRASE).unwrap(),
+        [ids[0]]
+    );
+}
+
+/// A second change right after the first, whose clean-up still runs: every
+/// automatic backup ends up under the last passphrase, and one to a secret
+/// nobody types takes none along.
+#[test]
+fn a_change_during_the_clean_up_of_another_is_not_lost() {
+    for last in [Some(&b"newer pw"[..]), None] {
+        let dir = dw_testutil::private_tempdir();
+        let (engine, session, _) = relaunched_locked(
+            &dir.path().join("a"),
+            &[PHRASE, OTHER_PHRASE],
+            10,
+            Arc::new(Notices::default()),
+        );
+        unlock(&engine, &session);
+        wait_for_runs(&session, 1);
+        change(&engine, &session, b"new pw");
+        let from = Zeroizing::new(b"new pw".to_vec());
+        match last {
+            Some(pw) => {
+                engine.block_on(session.change_passphrase(from, Zeroizing::new(pw.to_vec())))
+            }
+            None => engine
+                .block_on(session.change_to_device_secret(from, Zeroizing::new(vec![b'f'; 64]))),
+        }
+        .unwrap();
+        wait_for_runs(&session, 3);
+        assert!(!old_copies_wait(&session));
+        for b in engine.block_on(session.automatic_backups(None)).unwrap() {
+            if last.is_none() && !b.path.to_string_lossy().contains(".2020-") {
+                continue;
+            }
+            let opens: Vec<_> = [VAULT_PASSPHRASE, b"new pw", b"newer pw"]
+                .into_iter()
+                .filter(|pw| restores(dir.path(), &b.path, pw).is_ok())
+                .collect();
+            match last {
+                Some(pw) => assert_eq!(opens, [pw], "{:?}", b.path),
+                None => assert_eq!(opens.len(), 1, "{:?}", b.path),
+            }
+        }
+    }
+}
+
+/// A change waits for a clean-up that runs, before it writes its note or
+/// touches the vault.
+#[test]
+fn a_change_waits_for_a_running_clean_up() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, _) = relaunched_locked(
+        &dir.path().join("a"),
+        &[PHRASE],
+        10,
+        Arc::new(Notices::default()),
+    );
+    unlock(&engine, &session);
+    wait_for_runs(&session, 1);
+    let running = engine.block_on(session.backups.old_copies.lock());
+    let changing = session.rt.spawn({
+        let session = Arc::clone(&session);
+        async move {
+            let pw = |pw: &[u8]| Zeroizing::new(pw.to_vec());
+            (session.change_passphrase(pw(VAULT_PASSPHRASE), pw(b"new pw"))).await
+        }
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!changing.is_finished());
+    assert!(!old_copies_wait(&session), "no note yet");
+    drop(running);
+    engine.block_on(changing).unwrap().unwrap();
+    wait_for_runs(&session, 2);
+    assert!(!old_copies_wait(&session), "and it was carried out");
+}
+
+/// A change to a secret nobody types leaves the earlier backups opening
+/// with the passphrase the user knows, and so does a wrong old passphrase.
+#[test]
+fn automatic_backups_do_not_follow_a_secret_nobody_types() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, ids) = relaunched_locked(
+        &dir.path().join("a"),
+        &[PHRASE],
+        10,
+        Arc::new(Notices::default()),
+    );
+    unlock(&engine, &session);
+    wait_for_runs(&session, 1);
+    let old = (session.backup_directory()).join(format!("{}.2020-01-01-00-00.{EXTENSION}", ids[0]));
+    let bytes = std::fs::read(&old).unwrap();
+    let wrong = engine.block_on(session.change_passphrase(
+        Zeroizing::new(b"not it".to_vec()),
+        Zeroizing::new(b"new pw".to_vec()),
+    ));
+    assert!(wrong.is_err());
+    assert!(!old_copies_wait(&session), "nothing changed");
+    engine
+        .block_on(session.change_to_device_secret(
+            Zeroizing::new(VAULT_PASSPHRASE.to_vec()),
+            Zeroizing::new([b'f'; 64].to_vec()),
+        ))
+        .unwrap();
+    wait_for_runs(&session, 2);
+    assert_eq!(std::fs::read(&old).unwrap(), bytes);
+}
+
+/// A reset replaces the vault. Its file and its automatic backups stay until
+/// the new vault holds every wallet they hold and has its own backup of
+/// each: with one wallet, at once; with a second that was not added back,
+/// once it is.
+#[test]
+fn what_a_reset_replaced_goes_once_the_new_vault_holds_it_all() {
+    for phrases in [&[PHRASE][..], &[PHRASE, OTHER_PHRASE][..]] {
+        let dir = dw_testutil::private_tempdir();
+        let root = dir.path().join("a");
+        let (engine, session, ids) =
+            relaunched_locked(&root, phrases, 10, Arc::new(Notices::default()));
+        let lost = engine
+            .block_on(session.recover_vault(
+                ids[0].0,
+                Zeroizing::new(PHRASE.to_vec()),
+                Zeroizing::new(Vec::new()),
+                Zeroizing::new(b"new pw".to_vec()),
+            ))
+            .unwrap();
+        assert_eq!(lost.len(), ids.len() - 1);
+        wait_for_runs(&session, 1);
+        let old: Vec<_> = (ids.iter())
+            .map(|id| {
+                (session.backup_directory()).join(format!("{id}.2020-01-01-00-00.{EXTENSION}"))
+            })
+            .collect();
+        assert!(!old[0].exists(), "the new vault has its own of this one");
+        let copies = || session.vault().status().replaced_vault_copies;
+        let Some(second) = ids.get(1) else {
+            assert_eq!(copies(), 0);
+            assert!(!old_copies_wait(&session));
+            continue;
+        };
+        assert!(old[1].exists(), "the only copy of the other's keys");
+        assert_eq!(copies(), 1);
+        assert!(old_copies_wait(&session));
+        assert_eq!(
+            restores(dir.path(), &old[1], VAULT_PASSPHRASE).unwrap(),
+            [*second]
+        );
+        assert_eq!(import(&engine, &session, OTHER_PHRASE), *second);
+        wait_until("its backup", || {
+            session.backups.settled()
+                && engine
+                    .block_on(session.automatic_backups(Some(*second)))
+                    .unwrap()
+                    .len()
+                    >= 2
+        });
+        engine.block_on(session.settle_old_copies());
+        assert!(!old[1].exists());
+        assert_eq!(copies(), 0);
+        assert!(!old_copies_wait(&session));
+    }
+}
+
+/// With automatic backups off the new vault has none of its own, so a
+/// reset's old ones stay, and the replaced file with them.
+#[test]
+fn a_reset_keeps_the_old_backups_while_there_is_no_new_one() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, ids) = relaunched_locked(
+        &dir.path().join("a"),
+        &[PHRASE],
+        0,
+        Arc::new(Notices::default()),
+    );
+    engine
+        .block_on(session.recover_vault(
+            ids[0].0,
+            Zeroizing::new(PHRASE.to_vec()),
+            Zeroizing::new(Vec::new()),
+            Zeroizing::new(b"new pw".to_vec()),
+        ))
+        .unwrap();
+    wait_for_runs(&session, 1);
+    let listed = engine.block_on(session.automatic_backups(None)).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(session.vault().status().replaced_vault_copies, 1);
+    assert!(old_copies_wait(&session));
+}
+
+/// A removed wallet's notes and labels are in none of the app database's
+/// files once the removal returned.
+#[test]
+fn a_removed_wallets_rows_leave_the_app_database() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open(dir.path().join("a"), Arc::new(Notices::default()));
+    let (id, other) = (
+        import(&engine, &session, PHRASE),
+        import(&engine, &session, OTHER_PHRASE),
+    );
+    wait_for_listed(&engine, &session, 2);
+    let appdb = Arc::clone(&session.live().unwrap().appdb);
+    for n in 0..200 {
+        let txid = format!("{n:064x}");
+        appdb
+            .set_tx_message(&id.to_string(), &txid, Some("zeppelin rental"), 1)
+            .unwrap();
+        appdb
+            .set_tx_message(&other.to_string(), &txid, Some("kept as it was"), 1)
+            .unwrap();
+    }
+    let holds = |text: &str| {
+        ["app.sqlite", "app.sqlite-wal"].iter().any(|name| {
+            let bytes = std::fs::read(session.data_dir().join(name)).unwrap_or_default();
+            bytes.windows(text.len()).any(|w| w == text.as_bytes())
+        })
+    };
+    assert!(holds("zeppelin rental"));
+    let wipe = wipe_grant(&session, id);
+    engine.block_on(session.remove_wallet(id, wipe)).unwrap();
+    assert!(!holds("zeppelin rental"));
+    assert!(!holds(&id.to_string()) || app_db_names(&session, id));
+    assert!(holds("kept as it was"));
+}
+
+/// Whether the app database still names `id` on purpose: the record that it
+/// was removed, and settings of the computer's own about it.
+fn app_db_names(session: &NetworkSession, id: WalletId) -> bool {
+    let id = id.to_string();
+    let db = app_db(session);
+    let count = |sql: &str| db.query_row(sql, [&id], |r| r.get::<_, i64>(0)).unwrap();
+    count("SELECT count(*) FROM removed_wallets WHERE wallet_id = ?1") > 0
+        || count("SELECT count(*) FROM settings_kv WHERE instr(scope || value, ?1) > 0") > 0
 }
 
 /// A wallet removed while its automatic backup waits gets nothing written,

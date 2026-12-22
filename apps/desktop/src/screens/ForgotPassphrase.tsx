@@ -129,6 +129,9 @@ function ForgotStep({
           <p className="sheet-warning" role="note" data-testid="forgot-consequences">
             {ForgotText.consequences(model.others)}
           </p>
+          <p className="field-hint" data-testid="forgot-keeps-old">
+            {t("onboarding.forgot.keepsOldVault", { count: model.others.length })}
+          </p>
           <div className="sheet-actions">
             <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
               {t("onboarding.back")}
@@ -220,6 +223,11 @@ function ForgotStep({
           {model.walletsWithoutSecrets.length > 0 && (
             <p className="sheet-warning" data-testid="forgot-watch-only">
               {ForgotText.walletsWithoutSecrets(model.walletsWithoutSecrets)}
+            </p>
+          )}
+          {model.oldVaultStays && (
+            <p className="field-hint" data-testid="forgot-old-stays">
+              {t("onboarding.forgot.oldVaultStays")}
             </p>
           )}
           <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="forgot-close" onClick={onClose}>

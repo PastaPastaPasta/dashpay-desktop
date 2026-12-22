@@ -747,8 +747,35 @@ impl NetworkSession {
     /// end: a change of the setting lands before the read, or after the
     /// write, where its grant (the old vault's) is refused. The choice is
     /// written only for a new vault id; a failed write leaves the new vault
-    /// asking every payment. Returns the wallets left without secrets.
+    /// asking every payment. Returns the wallets left without secrets. What
+    /// the replaced vault left behind goes once the new one is backed up and
+    /// holds all of it ([`Self::settle_old_copies`]).
     pub async fn recover_vault(
+        self: &Arc<Self>,
+        wallet: dw_vault::WalletId,
+        mnemonic: Zeroizing<Vec<u8>>,
+        bip39_passphrase: Zeroizing<Vec<u8>>,
+        new_passphrase: Zeroizing<Vec<u8>>,
+    ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
+        let recovery = self.replace_vault(wallet, mnemonic, bip39_passphrase, new_passphrase);
+        self.with_old_copies_note(true, recovery).await
+    }
+
+    /// [`Self::recover_vault`] to a secret nobody types (an app PIN's or the
+    /// device lock's): the replaced vault and its automatic backups stay, as
+    /// the new vault's backups open with nothing the user knows.
+    pub async fn recover_with_device_secret(
+        self: &Arc<Self>,
+        wallet: dw_vault::WalletId,
+        mnemonic: Zeroizing<Vec<u8>>,
+        bip39_passphrase: Zeroizing<Vec<u8>>,
+        new_passphrase: Zeroizing<Vec<u8>>,
+    ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
+        let recovery = self.replace_vault(wallet, mnemonic, bip39_passphrase, new_passphrase);
+        self.with_old_copies_note(false, recovery).await
+    }
+
+    async fn replace_vault(
         self: &Arc<Self>,
         wallet: dw_vault::WalletId,
         mnemonic: Zeroizing<Vec<u8>>,

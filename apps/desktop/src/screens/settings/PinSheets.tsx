@@ -134,6 +134,10 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
       {gone && step === "currentPin" ? (
         <PinGone testId="settings-pin" />
       ) : step === "currentPassphrase" ? (
+        <>
+        <p className="field-hint" data-testid="settings-pin-keeps">
+          {t("settings.security.pin.setKeepsBackups")}
+        </p>
         <PassphrasePrompt
           testId="settings-pin-current"
           error={lock.message}
@@ -149,6 +153,7 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
             return ok;
           }}
         />
+        </>
       ) : step === "newPassphrase" ? (
         <NewPassphraseForm
           testId="settings-pin-passphrase"
