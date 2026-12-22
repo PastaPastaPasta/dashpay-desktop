@@ -2712,6 +2712,7 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: true,
                 tip: true,
+                invoice: None,
             },
         )
         .await
@@ -2731,6 +2732,7 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: false,
                 tip: true,
+                invoice: None,
             },
         )
         .await
@@ -2792,6 +2794,7 @@ fn a_token_send_takes_only_a_grant_a_credential_was_given_for() {
         let options = crate::platform::ShieldedSendOptions {
             confirm_unrecorded: false,
             tip: false,
+            invoice: None,
         };
         let to = (&*payee_text(), NOTE);
         pool::send(&s, wallet, &*lib, to, None, &lease, options).await
@@ -3871,6 +3874,7 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                     crate::platform::ShieldedSendOptions {
                         confirm_unrecorded: true,
                         tip: false,
+                        invoice: None,
                     },
                 )
                 .await
@@ -3898,6 +3902,7 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                 crate::platform::ShieldedSendOptions {
                     confirm_unrecorded: true,
                     tip: false,
+                    invoice: None,
                 },
             )
             .await,
@@ -5385,7 +5390,8 @@ fn the_spends_off_refusals_wait_for_no_pass() {
                 String::new(),
                 crate::platform::ShieldedSendOptions {
                     confirm_unrecorded: true,
-                    tip: false
+                    tip: false,
+                    invoice: None,
                 }
             )),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),

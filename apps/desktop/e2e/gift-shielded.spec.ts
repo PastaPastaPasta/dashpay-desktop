@@ -5,7 +5,8 @@ import { fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 // To the buyer it is the same purchase: the same quote, the same review, one Send. Underneath, what
 // is missing moves from Shielded to the wallet's own Dash wallet, and the card is paid from there
 // as soon as that Dash is in, so the seller gets an ordinary Dash payment. No sheet of the move
-// ever shows.
+// ever shows. Where the wallet knows a price for DASH and one send from Shielded pays the whole card,
+// a CardsRelay order asks for a Shielded payment instead, and that one send pays it.
 
 const giftRow = (page: Page, key: string) => page.locator(`[data-testid="explore-merchant-row"][data-gift-key="${key}"]`);
 
@@ -96,7 +97,7 @@ async function piggy(page: Page, theme: Theme) {
 }
 
 /** Testnet with CardsRelay on and an unpaid $25 order at its checkout, the Dash wallet holding `duffs`. */
-async function cardsrelayOrder(page: Page, theme: Theme, duffs: number) {
+async function cardsrelayOrder(page: Page, theme: Theme, duffs: number, price: string | null = null) {
   await page.goto(fixtureUrl("funded", theme, "&network=testnet"));
   await expect(page.getByTestId("sidebar-home")).toBeVisible();
   await page.getByTestId("sidebar-settings").click();
@@ -104,6 +105,7 @@ async function cardsrelayOrder(page: Page, theme: Theme, duffs: number) {
   await toStores(page);
   await expect(giftRow(page, "fixture barcode")).toBeVisible();
   await dashWalletHolds(page, duffs);
+  if (price !== null) await pricesOn(page, price);
   await openGift(page, "fixture barcode");
   await page.getByTestId("gift-amount-2500").click();
   await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
@@ -175,6 +177,64 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(await changeMade(page)).toEqual([]);
   });
 }
+
+const shieldedOrder = (page: Page) => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0]);
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`a CardsRelay card Shielded can pay whole is paid by one Shielded send (${theme})`, async ({ page }) => {
+    // $25 less 0.7% at $200 is about 0.124 DASH; the Shielded balance holds 1.25.
+    await cardsrelayOrder(page, theme, 0, "200");
+    await expect(page.getByTestId("cardsrelay-refund-address")).toContainText("less the network fee");
+    await expect(page.getByTestId("gift-order-pane").locator(".form-problem")).toHaveCount(0);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+
+    // The usual review: the invoice's amount and address, the send's own fee, no fee target or coins.
+    await expect(page.getByTestId("pay-confirm-address")).toContainText("tdash1z");
+    await expect(page.getByTestId("pay-confirm-fee-mode")).toHaveCount(0);
+    await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
+    await confirm(page);
+
+    // One authorization, one send: nothing goes through the Dash wallet.
+    await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+    await noMoveSheet(page);
+    const paid = ["cardsrelay_gift_card_purchase", ...AUTH, "unshield_to_core", "cardsrelay_gift_card_draft", "cardsrelay_gift_card_broadcast", "cardsrelay_gift_card_pay_shielded"];
+    expect(await made(page, paid)).toEqual(["cardsrelay_gift_card_purchase", "authorize", "cardsrelay_gift_card_pay_shielded"]);
+    expect(await shieldedOrder(page)).toMatchObject({ kind: "sent", credits: "12345678000", memo: null });
+  });
+}
+
+test("a Shielded payment not confirmed yet is never offered a second time", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0, "200");
+  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "unknown"));
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+  await expect.poll(() => made(page, ["cardsrelay_gift_card_pay_shielded"])).toHaveLength(1);
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+});
+
+test("a Shielded payment refused before it left says so, and the card can be paid again", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0, "200");
+  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "refused"));
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  const result = page.getByTestId("pay-result");
+  await expect(result).toContainText("Payment not sent");
+  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "done"));
+  await result.getByRole("button", { name: "Back to payment" }).click();
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a card that takes both balances is still a Core order, funded from Shielded", async ({ page }) => {
+  // About 1.24 DASH at $20: more than Shielded's 1.25 pays with the price room and its fee.
+  await cardsrelayOrder(page, "light", 20_000_000, "20");
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm-address")).not.toContainText("tdash1z");
+  await expect(page.getByTestId("pay-confirm-fee-mode")).toBeVisible();
+});
 
 test("a small coin an earlier purchase left is not spent with what the move brings", async ({ page }) => {
   await cardsrelayOrder(page, "light", 1_774);

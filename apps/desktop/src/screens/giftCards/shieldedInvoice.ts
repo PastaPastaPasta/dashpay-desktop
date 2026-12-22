@@ -1,0 +1,95 @@
+// A CardsRelay card paid straight from Shielded: the seller's invoice names a Shielded address, so one
+// send pays it and nothing goes through the Dash wallet (funding.ts moves the Dash there first, for
+// sellers who take Core payments alone). To the buyer it is the same checkout, review and one Send.
+// How an order is paid is fixed when it is placed: `cardsrelayNetwork` chooses then.
+
+import { useCallback, useMemo, useRef } from "react";
+import type { Backend } from "../../api/backend";
+import type { CardsRelayNetwork, GiftInvoice, NetworkInfo, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
+import { CREDITS_PER_DUFF } from "../../api/pending";
+import { useBackend } from "../../api/queries";
+import { outsideShieldedSpend, shieldedErrorText, shieldedSettled } from "../../shielded/flow";
+import { shieldedSpendsOff } from "../../shielded/spends";
+import type { DirectPayment } from "../pay/model";
+import type { DraftApi } from "../pay/useDraft";
+import { useFormats } from "../ShieldedSheet";
+
+/** What an order placed now may cost above its estimate, in percent: the seller's price for Dash is not this
+ * wallet's, and an order Shielded then can't pay whole would have to be placed again. */
+const PRICE_ROOM_PERCENT = 5n;
+
+const creditsOf = (duffs: bigint): string => String(duffs * CREDITS_PER_DUFF);
+
+/** Whether Shielded can send right now without asking anything first (a spend whose record was lost). */
+export const shieldedSends = (status: ShieldedStatus | null): boolean => !!status?.active && status.ready && !shieldedSpendsOff(status) && status.unrecordedSpends.length === 0;
+
+/** How to place a CardsRelay order of about `needed` duffs the Dash wallet can't pay alone: `shielded` where
+ * one send from Shielded pays all of it, else `core` (which funding.ts may still fund from both). */
+export async function cardsrelayNetwork(api: Pick<Backend, "shieldedStatus" | "shieldedReceiveAddress" | "shieldedSendQuote">, walletId: string, needed: bigint): Promise<CardsRelayNetwork> {
+  try {
+    if (!shieldedSends(await api.shieldedStatus(walletId))) return "core";
+    // The seller's address comes with the order: the wallet's own is quoted, at the same fee.
+    const { address } = await api.shieldedReceiveAddress(walletId);
+    await api.shieldedSendQuote(walletId, address, creditsOf((needed * (100n + PRICE_ROOM_PERCENT)) / 100n));
+    return "shielded";
+  } catch {
+    return "core";
+  }
+}
+
+/** A Shielded send's quote as the review shows it. The quote's caps ride on it through the query cache. */
+export type DirectEstimate = TxEstimate & { directGrant?: ShieldedSpendQuote["grant"] };
+
+export function directEstimate(duffs: number, quote: ShieldedSpendQuote): DirectEstimate {
+  return {
+    fee: Number((BigInt(quote.feeCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF),
+    sizeBytes: 0,
+    inputCount: 1,
+    change: null,
+    totalSent: duffs,
+    leftOver: 0,
+    waitsForIncoming: false,
+    spendsFullyMixed: false,
+    directGrant: quote.grant,
+  };
+}
+
+const noDraft = () => Promise.reject(new Error("a Shielded payment has no transaction draft"));
+const nothing = () => Promise.resolve();
+
+/** The checkout's draft of a CardsRelay order paid from Shielded (`invoice`: its Shielded address and amount). */
+export function useShieldedInvoice(walletId: string, orderId: string, invoice: GiftInvoice, network: NetworkInfo): DraftApi {
+  const b = useBackend();
+  const formats = useFormats(network);
+  const fmt = useRef(formats);
+  fmt.current = formats;
+  const { address, duffs } = invoice;
+  const said = useCallback((e: unknown) => shieldedErrorText(e, fmt.current.credits, fmt.current.duffs, "send"), []);
+  return useMemo(
+    () => ({
+      giftOrderId: orderId,
+      giftProvider: "cardsrelay",
+      estimate: async () => {
+        try {
+          return directEstimate(duffs, await b.shieldedSendQuote(walletId, address, creditsOf(BigInt(duffs))));
+        } catch (e) {
+          throw new Error(said(e));
+        }
+      },
+      direct: (estimate: DirectEstimate): DirectPayment | null =>
+        estimate.directGrant
+          ? {
+              grant: estimate.directGrant,
+              send: (grantId) => outsideShieldedSpend(walletId, () => b.cardsrelayGiftCardPayShielded(walletId, orderId, grantId)).finally(() => shieldedSettled()),
+              said,
+            }
+          : null,
+      prepare: noDraft,
+      createUnsigned: noDraft,
+      broadcast: noDraft,
+      abandon: nothing,
+      close: nothing,
+    }),
+    [b, walletId, orderId, address, duffs, said],
+  );
+}

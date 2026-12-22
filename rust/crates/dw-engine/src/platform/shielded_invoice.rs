@@ -1,0 +1,170 @@
+//! The payment of an invoice (a gift card order) by a shielded send.
+//!
+//! A Core payment's sent record binds its invoice to a txid
+//! (`crate::send::INVOICE_SCOPE`). A shielded send has none, so the dispatch
+//! hook binds the invoice to the signed transition's hash instead, durably
+//! and before the spend's artifact, which every send needs: no shielded
+//! payment of an invoice can leave the wallet without its binding, also when
+//! the app stops right after.
+//!
+//! The binding holds until the dispatch journal reads the transition proved
+//! not executed. A transition the journal does not know (a wallet restored on
+//! another computer) or cannot be read counts as paid: an invoice is never
+//! offered for a second payment on a guess.
+
+use std::sync::PoisonError;
+
+use dw_appdb::dispatch::ArtifactStatus;
+
+use super::shielded::ShieldedInvoice;
+use crate::send::INVOICE_SCOPE;
+use crate::tx_actions::{invoice_tx_key, restored_invoice_binding};
+use crate::{NetworkSession, WalletId};
+
+/// What marks a bound payment as a transition's hash, not a txid.
+const PREFIX: &str = "shielded:";
+
+/// The invoice the wallet's shielded send about to sign pays, standing while
+/// this lives. Set under the wallet's shielded lock, so the only transfer the
+/// hook is asked about meanwhile is this one.
+pub(super) struct InvoiceSlot<'a> {
+    session: &'a NetworkSession,
+    wallet: WalletId,
+}
+
+impl<'a> InvoiceSlot<'a> {
+    pub(super) fn set(
+        session: &'a NetworkSession,
+        wallet: WalletId,
+        invoice: ShieldedInvoice,
+    ) -> Self {
+        (session.platform.invoice_intents.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(wallet, invoice);
+        Self { session, wallet }
+    }
+}
+
+impl Drop for InvoiceSlot<'_> {
+    fn drop(&mut self) {
+        (self.session.platform.invoice_intents.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.wallet);
+    }
+}
+
+fn intent(session: &NetworkSession, wallet: WalletId) -> Option<ShieldedInvoice> {
+    (session.platform.invoice_intents.lock())
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&wallet)
+        .copied()
+}
+
+/// Whether `invoice` may still be paid: its deadline ahead, and no payment of
+/// it that went out or may have.
+pub(super) async fn payable(
+    session: &NetworkSession,
+    invoice: ShieldedInvoice,
+) -> Result<(), String> {
+    if tokio::time::Instant::now() >= invoice.deadline {
+        return Err("the invoice's quote closed".into());
+    }
+    match session.invoice_payment_of(invoice.key).await {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) => Err("the invoice already has a payment".into()),
+        Err(e) => Err(format!("the invoice's payment could not be read: {e}")),
+    }
+}
+
+/// Binds the invoice the wallet's running send pays, if any, to its
+/// transition `st_hash`. An `Err` refuses the send.
+pub(super) async fn bind(
+    session: &NetworkSession,
+    wallet: WalletId,
+    st_hash: [u8; 32],
+) -> Result<(), String> {
+    let Some(invoice) = intent(session, wallet) else {
+        return Ok(());
+    };
+    payable(session, invoice).await?;
+    let (scope, key) = (wallet.to_string(), hex::encode(invoice.key));
+    let value = format!("{PREFIX}{}", hex::encode(st_hash));
+    let bound = session
+        .appdb_op(move |db| {
+            let global = db.setting(INVOICE_SCOPE, &key)?;
+            // What `payable` read as never executed gives way to this send.
+            let old = match &global {
+                Some(old) => Some(old.clone()),
+                None => restored_invoice_binding(db, &scope, &key)?,
+            }
+            .map(|old| invoice_tx_key(&old));
+            let reverse = invoice_tx_key(&value);
+            let mut writes = vec![
+                (INVOICE_SCOPE, key.as_str(), Some(value.as_str())),
+                (scope.as_str(), reverse.as_str(), Some(key.as_str())),
+            ];
+            if let Some(old) = old.as_deref().filter(|old| *old != reverse) {
+                writes.push((scope.as_str(), old, None));
+            }
+            db.set_scoped_settings_if_durable(
+                Some((INVOICE_SCOPE, &key, global.as_deref())),
+                &writes,
+            )
+        })
+        .await
+        .map_err(|e| format!("the invoice's payment was not recorded: {e}"))?;
+    if bound {
+        Ok(())
+    } else {
+        Err("the invoice's payment changed".into())
+    }
+}
+
+/// Drops the binding of a send the hook refused before its artifact stood:
+/// it never left the wallet.
+pub(super) async fn unbind(session: &NetworkSession, wallet: WalletId, st_hash: [u8; 32]) {
+    let Some(invoice) = intent(session, wallet) else {
+        return;
+    };
+    let (scope, key) = (wallet.to_string(), hex::encode(invoice.key));
+    let value = format!("{PREFIX}{}", hex::encode(st_hash));
+    let dropped = session
+        .appdb_op(move |db| {
+            db.set_scoped_settings_if_durable(
+                Some((INVOICE_SCOPE, &key, Some(&value))),
+                &[
+                    (INVOICE_SCOPE, &key, None),
+                    (&scope, &invoice_tx_key(&value), None),
+                ],
+            )
+        })
+        .await;
+    if let Err(e) = dropped {
+        tracing::warn!(wallet_id = %wallet, error = %e, "a refused shielded payment's invoice was not freed");
+    }
+}
+
+/// The payment a binding names: a Core txid as it is; a shielded transition's
+/// hash, or `None` once the journal reads it not executed.
+pub(crate) async fn payment(
+    session: &NetworkSession,
+    wallets: &[WalletId],
+    bound: String,
+) -> Option<String> {
+    let Some(hash) = bound.strip_prefix(PREFIX) else {
+        return Some(bound);
+    };
+    for wallet in wallets {
+        let artifacts = session.leases.shielded_artifacts(*wallet).await;
+        let not_executed = artifacts.is_ok_and(|artifacts| {
+            artifacts.iter().any(|a| {
+                a.status == ArtifactStatus::NotExecuted
+                    && a.st_hash.is_some_and(|h| hex::encode(h) == hash)
+            })
+        });
+        if not_executed {
+            return None;
+        }
+    }
+    Some(hash.to_owned())
+}

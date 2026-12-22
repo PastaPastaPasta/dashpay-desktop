@@ -1,7 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isAppError, type Backend } from "../../api/backend";
-import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayNetwork, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useBackend, usePlainSpendable } from "../../api/queries";
 import { useBackHandler } from "../../app/navigation";
@@ -16,6 +16,7 @@ import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { FavoriteStar } from "./FavoriteStar";
 import { comingCovers, coveredWith, useShieldedReach } from "./funding";
+import { cardsrelayNetwork } from "./shieldedInvoice";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
@@ -71,13 +72,14 @@ export async function placeGiftOrder(
   cents: number,
   merchantName: string,
   guestEmail: string,
+  network: CardsRelayNetwork = "core",
 ): Promise<CreatedOrder> {
   if (chosen.provider === "ctx") {
     const order = await b.ctxGiftCardPurchase(walletId, chosen.merchantId, cents);
     return { provider: "ctx", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCtxOrder: order };
   }
   if (chosen.provider === "cardsrelay") {
-    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents);
+    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents, network);
     return { provider: "cardsrelay", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCardsRelayOrder: order };
   }
   if (chosen.provider === "bitrefill") {
@@ -428,7 +430,8 @@ export function PurchasePane({
     setError(null);
     setQuotedShort(null);
     try {
-      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
+      const network = chosen.provider === "cardsrelay" && dashShort && !comingCovers(wallet.walletId, dashShort) ? await cardsrelayNetwork(b, wallet.walletId, dashShort.needed) : "core";
+      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail, network));
     } catch (err) {
       if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);
       const lacking = quotedShortfall(err);

@@ -48,7 +48,7 @@ describe("pinned gift card merchants", () => {
       txid: "abc", paymentUnknown: false, createdAt: 2, expiresAt: 0,
     }], [], [{
       id: "cr", merchantId: "cr-6", merchantName: "Shop 6", cents: 2500, paymentCents: 2500, discountBps: 0,
-      status: "rejected", reason: "underpaid", invoice: null, txid: "def", paymentUnknown: false,
+      status: "rejected", reason: "underpaid", network: "core", invoice: null, txid: "def", paymentUnknown: false,
       refundAddress: null, createdAt: 1, expiresAt: 0,
     }]);
     expect(orders.map((o) => o.statusHint)).toEqual(["paymentSubmitted", "paymentSubmitted"]);

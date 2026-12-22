@@ -34,6 +34,7 @@ const order = (over: Partial<CardsRelayOrder>): CardsRelayOrder => ({
   discountBps: 70,
   status: "unpaid",
   reason: null,
+  network: "core",
   invoice: null,
   txid: null,
   paymentUnknown: false,

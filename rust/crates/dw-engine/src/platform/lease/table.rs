@@ -362,6 +362,9 @@ pub struct LeaseTable {
     /// Tests: holds the next shielded artifact's write before it runs.
     #[cfg(test)]
     pub(crate) hold_artifact_write: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// A test's failing write of a shielded artifact.
+    #[cfg(test)]
+    pub(crate) fail_artifact_write: std::sync::atomic::AtomicBool,
     /// Tests: the next erase of a removed wallet's journal rows fails
     /// before it writes.
     #[cfg(test)]
@@ -419,6 +422,8 @@ impl LeaseTable {
             test_hold_rows: Default::default(),
             #[cfg(test)]
             hold_artifact_write: Default::default(),
+            #[cfg(test)]
+            fail_artifact_write: Default::default(),
             #[cfg(test)]
             fail_next_erase: Default::default(),
         })

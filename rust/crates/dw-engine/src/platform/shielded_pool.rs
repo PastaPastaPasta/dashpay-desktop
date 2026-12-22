@@ -2620,6 +2620,18 @@ pub(crate) async fn send(
     // Before the grant, so a refusal keeps it; `spend` quotes again under
     // the hold.
     send_quote(lib, to, credits).await?;
+    let _paying = match options.invoice {
+        Some(invoice) => {
+            if let Err(why) = super::shielded_invoice::payable(session, invoice).await {
+                tracing::warn!(wallet_id = %wallet, %why, "a shielded invoice payment was not started");
+                return Err(ShieldedError::SpendRefused);
+            }
+            Some(super::shielded_invoice::InvoiceSlot::set(
+                session, wallet, invoice,
+            ))
+        }
+        None => None,
+    };
     let to = To::Shielded(address, to.trim().to_owned());
     let spent = spend(session, wallet, lib, credits, grant, &to, memo).await?;
     let To::Shielded(_, to) = to else {
@@ -4993,6 +5005,7 @@ impl ShieldedDispatch for EngineDispatch {
             )
         {
             clear_dispatch_activity(&session, wallet, st_hash).await;
+            super::shielded_invoice::unbind(&session, wallet, st_hash).await;
             if let Err(e) = super::shielded_unsent::clear_started(&session, wallet, st_hash).await {
                 tracing::warn!(wallet_id = %wallet, error = %e, "a refused shielded spend's start mark was not removed");
             }
@@ -5303,6 +5316,12 @@ impl EngineDispatch {
         if let Some(activity) = activity {
             record_dispatch_activity(&session, wallet, payload.st_hash, activity)
                 .await
+                .map_err(refused)?;
+        }
+        // Before the artifact, so no payment of an invoice leaves without its
+        // binding.
+        if kind == ArtifactKind::Transfer {
+            (super::shielded_invoice::bind(&session, wallet, payload.st_hash).await)
                 .map_err(refused)?;
         }
         match (session.leases.record_shielded_artifact(wallet, artifact)).await {

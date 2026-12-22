@@ -21,11 +21,13 @@ use dw_engine::{
     DashNetwork, EngineError, NetworkSession, PreparedOutput, Recipient, SMALL_CHANGE, SendFailure, WalletId,
 };
 use dw_uri::core::handle_uri;
+use dw_uri::keyio::{self, AddressKind};
 use dw_vault::{CREDITS_PER_DUFF, KeyringOsStore, LockState, OsSecretStore};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
+use super::send::uri::{PaymentUri, UriParse, parse_plain_payment_uri};
 use super::send::{self, BroadcastOutcome};
 use crate::error::{AppError, ErrorData};
 use crate::ipc::commands;
@@ -96,9 +98,22 @@ pub(crate) struct GiftCards {
     pub(super) cardsrelay_serial: tokio::sync::Mutex<()>,
     /// Invoice keys of CardsRelay drafts, so a prepare is checked against CardsRelay.
     cardsrelay_keys: Mutex<HashSet<[u8; 32]>>,
+    /// Invoice keys of CardsRelay orders whose shielded payment is running.
+    cardsrelay_paying: Mutex<HashSet<[u8; 32]>>,
     /// Tests: the wallet's own DASH prices by currency; regtest has none.
     #[cfg(test)]
     dash_prices_test: Mutex<HashMap<&'static str, f64>>,
+}
+
+pub(super) struct CardsRelayPaying<'a> {
+    cards: &'a GiftCards,
+    key: [u8; 32],
+}
+
+impl Drop for CardsRelayPaying<'_> {
+    fn drop(&mut self) {
+        self.cards.paying().remove(&self.key);
+    }
 }
 
 type BitrefillCatalog = HashMap<(WalletScope, String), bitrefill_commands::CachedCatalog>;
@@ -149,6 +164,7 @@ impl Default for GiftCards {
             cardsrelay_logos: logo::Logos::new(logo::CARDSRELAY),
             cardsrelay_serial: tokio::sync::Mutex::new(()),
             cardsrelay_keys: Mutex::new(HashSet::new()),
+            cardsrelay_paying: Mutex::new(HashSet::new()),
             #[cfg(test)]
             dash_prices_test: Mutex::new(HashMap::new()),
         }
@@ -297,6 +313,20 @@ impl GiftCards {
 
     pub(super) fn forget_cardsrelay_key(&self, key: &[u8; 32]) {
         self.cardsrelay_keys.lock().unwrap_or_else(|p| p.into_inner()).remove(key);
+    }
+
+    fn paying(&self) -> std::sync::MutexGuard<'_, HashSet<[u8; 32]>> {
+        self.cardsrelay_paying.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(super) fn cardsrelay_paying(&self, key: &[u8; 32]) -> bool {
+        self.paying().contains(key)
+    }
+
+    /// Holds a CardsRelay order while its shielded payment runs; `None` when
+    /// one already does.
+    pub(super) fn start_cardsrelay_payment(&self, key: [u8; 32]) -> Option<CardsRelayPaying<'_>> {
+        self.paying().insert(key).then_some(CardsRelayPaying { cards: self, key })
     }
 
     pub(super) fn mark_bitrefill_key(&self, key: [u8; 32], in_use: impl Fn(&[u8; 32]) -> bool) {
@@ -616,6 +646,27 @@ impl GiftInvoice {
     }
 
     fn parse(uri: &str, network: Network) -> Result<Self, AppError> {
+        Self::parse_with(uri, |uri| {
+            let recipient = handle_uri(uri, network).ok()?;
+            Some((recipient.address, u64::try_from(recipient.amount).ok()?))
+        })
+    }
+
+    /// An invoice to a Shielded address. It names no memo: the payment
+    /// carries none.
+    fn parse_shielded(uri: &str, network: Network) -> Result<Self, AppError> {
+        Self::parse_with(uri, |uri| {
+            let UriParse::Accepted { uri: PaymentUri { address, amount, memo: None, .. } } =
+                parse_plain_payment_uri(network, uri).ok()?
+            else {
+                return None;
+            };
+            matches!(keyio::classify_address(&address, network), AddressKind::Shielded(_))
+                .then_some((address, amount?))
+        })
+    }
+
+    fn parse_with(uri: &str, read: impl FnOnce(&str) -> Option<(String, u64)>) -> Result<Self, AppError> {
         let invalid = || fail("The provider did not return a valid DASH payment invoice.");
         let uri = uri.trim();
         let after_scheme = uri
@@ -653,15 +704,10 @@ impl GiftInvoice {
                 amount_seen = true;
             }
         }
-        let recipient = handle_uri(uri, network).map_err(|_| invalid())?;
-        let duffs = u64::try_from(recipient.amount)
-            .ok()
-            .filter(|&n| amount_seen && n > 0)
+        let (address, duffs) = read(uri)
+            .filter(|&(_, duffs)| amount_seen && duffs > 0)
             .ok_or_else(invalid)?;
-        Ok(Self {
-            address: recipient.address,
-            duffs,
-        })
+        Ok(Self { address, duffs })
     }
 
     fn verify(&self, outputs: &[PreparedOutput]) -> Result<(), AppError> {
@@ -1116,6 +1162,32 @@ pub enum CardsRelayOrderReason {
     Other,
 }
 
+/// How a CardsRelay order is paid: a Core transaction, or a Shielded send.
+/// Fixed when the order is placed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CardsRelayNetwork {
+    #[default]
+    Core,
+    Shielded,
+}
+
+impl CardsRelayNetwork {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Core => "core",
+            Self::Shielded => "shielded",
+        }
+    }
+
+    fn invoice(self, uri: &str, network: Network) -> Result<GiftInvoice, AppError> {
+        match self {
+            Self::Core => GiftInvoice::parse(uri, network),
+            Self::Shielded => GiftInvoice::parse_shielded(uri, network),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CardsRelayOrder {
@@ -1129,7 +1201,10 @@ pub struct CardsRelayOrder {
     pub(crate) discount_bps: Option<i32>,
     pub(crate) status: CardsRelayOrderStatus,
     pub(crate) reason: Option<CardsRelayOrderReason>,
+    #[serde(default)]
+    pub(crate) network: CardsRelayNetwork,
     pub(crate) invoice: Option<GiftInvoice>,
+    /// The payment: a Core txid, or a Shielded send's Platform transition.
     pub(crate) txid: Option<String>,
     #[serde(default)]
     pub(crate) payment_unknown: bool,
@@ -2195,10 +2270,11 @@ commands! {
         cardsrelay_commands::cardsrelay_merchant(&state, merchant_id, name).await
     }
 
-    /// Orders one CardsRelay gift card, refunds to this wallet.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::current_receive_address", "Engine::rates", "Rates::currencies")]
-    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32) -> CardsRelayOrder {
-        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents).await
+    /// Orders one CardsRelay gift card, refunds to this wallet. `network`:
+    /// how it will be paid; the order says which one CardsRelay took.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::current_receive_address", "NetworkSession::next_receive_address", "NetworkSession::addresses", "Engine::rates", "Rates::currencies")]
+    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32, network: CardsRelayNetwork) -> CardsRelayOrder {
+        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents, network).await
     }
 
     /// The wallet's CardsRelay orders, newest first.
@@ -2235,6 +2311,13 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "TxDraft::broadcast_invoice_before", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
     fn cardsrelay_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
         cardsrelay_commands::cardsrelay_broadcast(&state, order_id, draft, prepared).await
+    }
+
+    /// Pays a CardsRelay order's Shielded invoice, once, under a
+    /// `platformOp` grant of its quote.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment", "DashPay::shielded_send", "Engine::rates", "Rates::currencies")]
+    fn cardsrelay_gift_card_pay_shielded(state, wallet_id: String, order_id: String, grant: String) -> BroadcastOutcome {
+        cardsrelay_commands::cardsrelay_pay_shielded(&state, &wallet_id, order_id, grant).await
     }
 
     // --- Bitrefill gift card commands ---

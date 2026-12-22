@@ -258,7 +258,8 @@ export function ConfirmSheet({
   const feeWarn = payFeeWarning(estimate.fee, estimate.totalSent);
   const mixed = mixedSendNotes(coins.coins, estimate, feeWarn !== null);
   const toast = useActionToast(walletId);
-  const normal = coins.coins !== "mixed";
+  const direct = useMemo(() => draft.direct?.(estimate) ?? null, [draft, estimate]);
+  const normal = coins.coins !== "mixed" && direct === null;
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
   const utxos = useUtxos(walletId, normal);
   const unmixed = normal && paysWithUnmixed(coins, utxos.data, mixing.data, estimate);
@@ -284,12 +285,13 @@ export function ConfirmSheet({
   const funding = useMemo(() => draft.funding?.(estimate, spec) ?? null, [draft, estimate, spec]);
   // The payment's own part of the total: the move's cost is the other balance's, under the move's grant.
   const payTotal = total - (funding?.cost ?? 0);
-  const coveredAmount = funding?.grant ? acceptAndPayValue(payTotal, funding.grant) : !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
+  const coveredAmount = direct ? acceptAndPayValue(0, direct.grant) : funding?.grant ? acceptAndPayValue(payTotal, funding.grant) : !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
   const cover = quick.isSuccess
     ? { open: quick.data.signingWindowOpen, limitDuffs: quick.data.signingWindowRemainingDuffs ?? 0, amount: coveredAmount }
     : null;
   const prompt = !actions.credential ? "none" : askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
   const device = useDeviceApproval(prompt !== "passphrase" || !policyKnown ? null
+    : direct ? [{ kind: "platformOp", ...direct.grant }]
     : funding?.grant ? [{ kind: "platformOp", ...funding.grant }, { kind: "spend", maxDuffs: payTotal }]
     : !contact?.acceptsToo ? [{ kind: "spend", maxDuffs: payTotal }]
     : acceptQuote.isSuccess ? [
@@ -709,7 +711,8 @@ export function ConfirmSheet({
           attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
           return;
         }
-        if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "spend", maxDuffs: payTotal }], walletId, credential);
+        if (direct) grant = await b.authorize({ kind: "platformOp", ...direct.grant }, walletId, credential);
+        else if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "spend", maxDuffs: payTotal }], walletId, credential);
         else grant = await b.authorize({ kind: "spend", maxDuffs: payTotal }, walletId, credential);
         authId = grant.id;
         authorizedAt = Date.now();
@@ -749,6 +752,21 @@ export function ConfirmSheet({
         setBusy(false);
         setError(result);
       } else attempt.outcome(result);
+      return;
+    }
+    if (direct && grant) {
+      const sent = { amount: estimate.totalSent, fee: estimate.fee };
+      setFunded(true);
+      attempt.broadcasting(sent);
+      try {
+        const { txid } = await direct.send(grant.id);
+        attempt.outcome({ kind: "sent", txid, ...sent });
+      } catch (e) {
+        const o = notSentOutcome(e, () => direct.said(e));
+        notSent(o.text, o.error);
+      } finally {
+        void b.revokeGrant(grant.id).catch(() => null);
+      }
       return;
     }
     // What the signed payment must be: the review's own figures, or, once another balance has funded it,
@@ -889,7 +907,8 @@ export function ConfirmSheet({
     navigate("tools", { toolsTab: "psbt", psbtPrefill: { psbt, copied } });
   };
 
-  const feeRows = (
+  // A payment another balance sends whole has no fee target and picks no coins.
+  const feeRows = direct ? null : (
     <>
       <DetailRow label={spec.fee.kind === "recommended" ? t("pay.confirm.feeTarget") : t("pay.confirm.feeRate")} testId="pay-confirm-fee-mode">
         {spec.fee.kind === "recommended"
@@ -1011,7 +1030,7 @@ export function ConfirmSheet({
             {t("pay.confirm.fullyMixed")}
           </p>
         )}
-        {compact && (
+        {compact && feeRows && (
           // A phone keeps the confirm to To, the fee and the total: how the fee was set and which
           // coins pay open as their own sheet, Details, moving nothing on the confirm.
           <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details">

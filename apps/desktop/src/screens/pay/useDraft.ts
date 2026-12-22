@@ -21,7 +21,7 @@ import { ui } from "../../app/ui";
 import { useBackend } from "../../api/queries";
 import { showToast } from "../../components/toast";
 import type { Recipient } from "../../api/generated/types";
-import { isContact, type PayFunding, type PayRecipient } from "./model";
+import { isContact, type DirectPayment, type PayFunding, type PayRecipient } from "./model";
 import type { RequestFacts } from "./paymentRequest";
 
 export interface DraftSpec {
@@ -57,6 +57,8 @@ export interface DraftApi {
   /** What `estimate` (this draft's, of `spec`) counted on from another balance, to be moved before the
    * payment is signed (a gift card paid with the Shielded balance); `null`: the Dash wallet pays alone. */
   funding?(estimate: TxEstimate, spec: DraftSpec): PayFunding | null;
+  /** How this draft's payment, estimated as `estimate`, is sent where no transaction is signed here. */
+  direct?(estimate: TxEstimate): DirectPayment | null;
   /** Writes `spec` into the draft and signs it with `grantId` (nothing is sent). */
   prepare(spec: DraftSpec, grantId: string): Promise<{ draft: number; prepared: PreparedTxHandle }>;
   /** Writes `spec` into the draft and returns it as an unsigned PSBT, base64 (Create Unsigned,

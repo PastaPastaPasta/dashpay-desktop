@@ -352,6 +352,17 @@ impl ShieldPayee {
 pub struct ShieldedSendOptions {
     pub confirm_unrecorded: bool,
     pub tip: bool,
+    /// The invoice the send pays, once: refused while it has a payment that
+    /// went out or may have.
+    pub invoice: Option<ShieldedInvoice>,
+}
+
+/// An invoice a shielded send pays ([`crate::NetworkSession::invoice_payment`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShieldedInvoice {
+    pub key: [u8; 32],
+    /// The latest the payment may be handed to the network.
+    pub deadline: tokio::time::Instant,
 }
 
 /// What a spend of `credits` from the pool costs: a shielded send or an

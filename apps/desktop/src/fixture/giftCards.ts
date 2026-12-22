@@ -1,5 +1,5 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
-import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, ShieldedMost } from "../api/generated/types";
+import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, ShieldedMost, ShieldedSpendOutcome } from "../api/generated/types";
 import { HUDSON_MARKET_LOGO } from "./explore";
 import type { Ctx, Handlers } from "./handlers";
 import { isProviderRequest, openProviderRequest, paymentRequestHandlers, providerOrderOfDraft } from "./paymentRequests";
@@ -7,6 +7,7 @@ import type { World } from "./scenarios";
 import { SHIELDED_HANDLERS } from "./shielded";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
+const SHIELDED_ADDRESS = "tdash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s9zx9et";
 const VALUES = [2500, 5000, 10000];
 const BRANDS = [{ id: "45", name: "Hudson Market" }, { id: "88", name: "Pagebound Books" }];
 /** Each brand's own drawn logo (plainly made up); a brand without one shows its initials. */
@@ -600,7 +601,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       world.giftClaimOpened = host;
       return null;
     },
-    cardsrelay_gift_card_purchase: ({ walletId, merchantId, merchantName, cents }, { world }) => {
+    cardsrelay_gift_card_purchase: ({ walletId, merchantId, merchantName, cents, network }, { world }) => {
       const s = cardsrelaySignedIn(world);
       const m = CARDSRELAY_MERCHANTS.find((m) => m.id === merchantId);
       if (!m || !(m.values.includes(cents) || (m.min !== null && m.max !== null && cents >= m.min && cents <= m.max))) {
@@ -617,7 +618,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         discountBps: m.discountBps,
         status: "unpaid",
         reason: null,
-        invoice: { address: mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
+        network,
+        invoice: { address: network === "shielded" ? (mainnet ? SHIELDED_ADDRESS.slice(1) : SHIELDED_ADDRESS) : mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
         txid: null,
         paymentUnknown: false,
         refundAddress: mainnet ? "XpESxaUmonkq8RaLLp46Brx2K39ggQe226" : "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV",
@@ -686,6 +688,16 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         if (!tx.handedOver) order.txid = null;
         throw e;
       }
+    },
+    cardsrelay_gift_card_pay_shielded: ({ walletId, orderId, grant }, ctx) => {
+      const order = cardsrelaySignedIn(ctx.world).orders.find((o) => o.id === orderId && o.walletId === walletId);
+      if (!order?.invoice || order.network !== "shielded") throw fail("The CardsRelay invoice is unavailable or has expired.");
+      if (order.txid) throw fail("A payment was already started for this CardsRelay order.");
+      const spend = { walletId, to: order.invoice.address, credits: `${order.invoice.duffs}000`, memo: null, grant, confirmUnrecorded: false, tip: false };
+      const { state } = SHIELDED_HANDLERS.shielded_send(spend as never, ctx) as ShieldedSpendOutcome;
+      order.txid = "5e".repeat(32);
+      if (state === "done") Object.assign(order, { paid: true, status: "fulfilled" });
+      return { txid: order.txid };
     },
     // --- Bitrefill fixture handlers ---
     bitrefill_gift_card_account: ({ walletId }, { world }) => bitrefillAccount(bitrefillState(world), walletId),

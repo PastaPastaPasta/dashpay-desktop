@@ -1418,7 +1418,7 @@ function CardsRelayOrderPane({
           <OrderMeta orderId={details.order.id} />
           {details.order.refundAddress && details.order.status !== "fulfilled" && (
             <p className="field-hint" data-testid="cardsrelay-refund-address">
-              {t("giftCards.cardsrelay.refundTo", { address: details.order.refundAddress })}
+              {t(details.order.network === "shielded" ? "giftCards.cardsrelay.refundToLessFee" : "giftCards.cardsrelay.refundTo", { address: details.order.refundAddress })}
             </p>
           )}
         </>

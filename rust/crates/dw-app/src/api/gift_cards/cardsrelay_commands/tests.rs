@@ -176,6 +176,7 @@ fn wallet_with(base: Url, order: bool, created_at: u64) -> (Demo, WalletId, [u8;
                     discount_bps: Some(500),
                     status: CardsRelayOrderStatus::Unpaid,
                     reason: None,
+                    network: CardsRelayNetwork::Core,
                     invoice: Some(GiftInvoice::parse(&uri(), network).unwrap()),
                     txid: None,
                     payment_unknown: false,
@@ -224,7 +225,7 @@ fn a_purchase_names_the_refund_address_and_keeps_the_order() {
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
     let receive = receive_address(&demo, wallet);
-    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock Number".into(), 2500))
+    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock Number".into(), 2500, CardsRelayNetwork::Core))
         .unwrap();
     assert_eq!(order.id, ORDER_ID);
     assert_eq!(order.payment_cents, Some(2375));
@@ -258,7 +259,7 @@ fn a_purchase_retries_a_lost_answer_with_the_same_key() {
     ]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
-    block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
+    block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, CardsRelayNetwork::Core)).unwrap();
     let seen = server.join().unwrap();
     let keys: Vec<_> = seen[1..].iter().map(|s| s.header("idempotency-key").unwrap().to_owned()).collect();
     assert_eq!(keys.len(), 3);
@@ -276,7 +277,7 @@ fn a_purchase_refuses_an_order_that_is_not_what_was_asked() {
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
     for case in ["another refund address", "no refund address"] {
-        let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000))
+        let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, CardsRelayNetwork::Core))
             .err()
             .unwrap();
         assert!(err.message.contains("differs"), "{case}: {}", err.message);
@@ -661,7 +662,7 @@ fn a_purchase_needs_cardsrelay_to_say_usd() {
     let (base, _server) = mock(vec![listing(500), (200, format!("{ECHO}{}", json!({ "paymentFiatCurrency": null, "paymentFiatAmount": "9.50" })))]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
-    let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000))
+    let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, CardsRelayNetwork::Core))
         .err()
         .unwrap();
     assert!(err.message.contains("differs"), "{}", err.message);
@@ -674,7 +675,7 @@ fn a_quote_already_at_its_margin_is_not_payable() {
     let (base, _server) = mock(vec![listing(500), (200, format!("{ECHO}{}", json!({ "expiresAt": at, "paymentFiatAmount": "9.50" })))]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
-    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
+    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, CardsRelayNetwork::Core)).unwrap();
     assert_eq!(order.expires_at, order.created_at, "no time left after the margin");
     let err = block(cardsrelay_draft(&state, &wallet.to_string(), order.id.clone())).err().unwrap();
     assert!(err.message.contains("expired"), "{}", err.message);
@@ -800,7 +801,7 @@ fn a_purchase_dearer_than_the_card_and_its_listing_is_refused_and_not_kept() {
         let (base, server) = mock(vec![listing(saving), (200, format!("{ECHO}{}", json!({ "paymentFiatAmount": price })))]);
         let (demo, wallet, _) = wallet(base, false);
         let state = demo.state();
-        let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500));
+        let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500, CardsRelayNetwork::Core));
         match bought {
             Ok(order) => assert!(kept && order.invoice.is_some(), "{saving} {price}"),
             Err(e) => assert!(!kept && e.message == "CardsRelay returned an order that differs from the one asked for.", "{saving} {price}: {}", e.message),
@@ -875,7 +876,7 @@ fn a_cardsrelay_order_worth_far_more_than_the_card_is_refused() {
     let state = demo.state();
     let id = wallet.to_string();
     state.gift_cards.price_dash("USD", 500.0);
-    let bought = block(cardsrelay_purchase(&state, &id, MERCHANT.into(), "Mock".into(), 2500));
+    let bought = block(cardsrelay_purchase(&state, &id, MERCHANT.into(), "Mock".into(), 2500, CardsRelayNetwork::Core));
     assert_eq!(bought.err().unwrap().message, "CardsRelay returned an order that differs from the one asked for.");
     let prepare = || {
         let draft = block(cardsrelay_draft(&state, &id, ORDER_ID.into())).unwrap();
@@ -897,5 +898,176 @@ fn a_cardsrelay_order_worth_far_more_than_the_card_is_refused() {
     let fair = details();
     assert!(!fair.price_changed && fair.invoice_verifiable);
     assert!(prepare().is_ok());
+    server.join().unwrap();
+}
+
+/// "abandon … about"'s shielded address on testnet and regtest.
+const SHIELDED: &str = "tdash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s9zx9et";
+
+fn shielded_fields() -> serde_json::Value {
+    json!({
+        "network": "shielded",
+        "paymentUrls": { "DASH.SHIELDED": format!("dash:{SHIELDED}?amount=0.12345678") },
+    })
+}
+
+fn buy(demo: &Demo, wallet: WalletId, network: CardsRelayNetwork) -> Result<CardsRelayOrder, AppError> {
+    block(cardsrelay_purchase(&demo.state(), &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500, network))
+}
+
+/// Makes the wallet's stored order a shielded one.
+fn shield_order(demo: &Demo, wallet: WalletId) {
+    let state = demo.state();
+    block(async {
+        let context = CardsRelayContext::open_wallet(&state, wallet).await.unwrap();
+        let mut stored = context.stored_order(ORDER_ID).await.unwrap();
+        stored.view.network = CardsRelayNetwork::Shielded;
+        stored.view.invoice = Some(GiftInvoice { address: SHIELDED.into(), duffs: 12_345_678 });
+        context.save_order(&stored).await.unwrap();
+    });
+}
+
+fn pay(demo: &Demo, wallet: WalletId) -> Result<super::super::BroadcastOutcome, AppError> {
+    block(cardsrelay_pay_shielded(&demo.state(), &wallet.to_string(), ORDER_ID.into(), "no-grant".into()))
+}
+
+#[test]
+fn a_shielded_purchase_names_its_network_and_a_refund_address_of_its_own() {
+    let echo = || ok(format!("{ECHO}{}", shielded_fields()));
+    let (base, server) = mock(vec![listing(500), echo(), listing(500), echo()]);
+    let (demo, wallet, _) = wallet(base, false);
+    let current = receive_address(&demo, wallet);
+    let order = buy(&demo, wallet, CardsRelayNetwork::Shielded).unwrap();
+    assert_eq!(order.network, CardsRelayNetwork::Shielded);
+    let invoice = order.invoice.unwrap();
+    assert_eq!((invoice.address(), invoice.duffs()), (SHIELDED, 12_345_678));
+    assert_ne!(order.refund_address.as_deref(), Some(current.as_str()));
+    assert_eq!(receive_address(&demo, wallet), current, "the address Receive shows stays");
+    let again = buy(&demo, wallet, CardsRelayNetwork::Shielded).unwrap();
+    assert_eq!(again.refund_address, order.refund_address, "one unused address serves every order");
+    let seen = server.join().unwrap();
+    let body = seen[1].json();
+    assert_eq!(body["network"], "shielded");
+    assert_eq!(body["cryptoCurrency"], "DASH");
+    assert_eq!(body["refundAddress"], order.refund_address.unwrap());
+}
+
+#[test]
+fn a_purchase_refused_for_its_network_is_placed_as_a_core_order() {
+    let (base, server) = mock(vec![
+        listing(500),
+        (422, json!({ "code": "VALIDATION_ERROR", "fields": { "network": "not available" } }).to_string()),
+        ok(ECHO.into()),
+    ]);
+    let (demo, wallet, _) = wallet(base, false);
+    let order = buy(&demo, wallet, CardsRelayNetwork::Shielded).unwrap();
+    assert_eq!(order.network, CardsRelayNetwork::Core);
+    assert_eq!(order.invoice.unwrap().address(), REGTEST_ADDR);
+    let seen = server.join().unwrap();
+    assert_eq!(seen[1].json()["network"], "shielded");
+    assert!(seen[2].json().get("network").is_none());
+    assert_ne!(seen[1].header("idempotency-key"), seen[2].header("idempotency-key"));
+}
+
+#[test]
+fn a_purchase_refuses_an_order_on_another_network() {
+    let shielded_to_core = json!({
+        "network": "shielded", "paymentUrls": { "DASH.SHIELDED": uri() },
+    });
+    let (base, server) = mock(vec![
+        listing(500),
+        ok(ECHO.into()),
+        listing(500),
+        ok(format!("{ECHO}{}", shielded_fields())),
+        listing(500),
+        ok(format!("{ECHO}{shielded_to_core}")),
+    ]);
+    let (demo, wallet, _) = wallet(base, false);
+    for (asked, why) in [
+        (CardsRelayNetwork::Shielded, "differs"),
+        (CardsRelayNetwork::Core, "differs"),
+        (CardsRelayNetwork::Shielded, "valid DASH payment invoice"),
+    ] {
+        let err = buy(&demo, wallet, asked).err().unwrap();
+        assert!(err.message.contains(why), "{asked:?}: {}", err.message);
+    }
+    assert!(block(cardsrelay_orders(&demo.state(), &wallet.to_string())).unwrap().is_empty());
+    server.join().unwrap();
+}
+
+#[test]
+fn a_shielded_invoice_takes_only_a_shielded_address_of_the_network() {
+    let net = dashcore::Network::Regtest;
+    let read = |uri: &str| GiftInvoice::parse_shielded(uri, net);
+    let good = read(&format!("dash:{SHIELDED}?amount=0.353898")).unwrap();
+    assert_eq!((good.address(), good.duffs()), (SHIELDED, 35_389_800));
+    for bad in [
+        uri(),
+        format!("dash:{SHIELDED}"),
+        format!("dash:{SHIELDED}?amount=0"),
+        format!("dash:{SHIELDED}?amount=0.1&amount=0.2"),
+        format!("dash:{SHIELDED}?amount=0.1&memo=order"),
+        format!("dash:{SHIELDED}?amount=0.1&req-x=1"),
+        format!("dash:{SHIELDED}?amount=0.1&r=https%3A%2F%2Fshop.example"),
+        "dash:dash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s4l67rj?amount=0.1".into(),
+        "dash:tdash1kpauhq3lu52qdjqzxtx34wr4zsxangwrg5ddkfkq?amount=0.1".into(),
+    ] {
+        assert!(read(&bad).is_err(), "{bad}");
+    }
+    assert!(GiftInvoice::parse(&format!("dash:{SHIELDED}?amount=0.1"), net).is_err());
+}
+
+#[test]
+fn a_shielded_payment_is_refused_unless_the_order_awaits_exactly_it() {
+    let changed = json!({
+        "network": "shielded",
+        "paymentUrls": { "DASH.SHIELDED": format!("dash:{SHIELDED}?amount=0.2") },
+    });
+    let (base, server) = mock(vec![
+        ok(order_json("unpaid", changed)),
+        ok(order_json("unpaid", json!({}))),
+        ok(order_json("paid", shielded_fields())),
+        ok(order_json("unpaid", shielded_fields())),
+    ]);
+    let (demo, wallet, key) = wallet(base, true);
+    let refused = |why: &str| {
+        let err = pay(&demo, wallet).err().unwrap();
+        assert!(err.message.contains(why), "{why}: {}", err.message);
+    };
+    // A Core order takes no shielded payment, and CardsRelay is not asked.
+    refused("unavailable or has expired");
+    shield_order(&demo, wallet);
+    assert!(block(cardsrelay_draft(&demo.state(), &wallet.to_string(), ORDER_ID.into())).is_err());
+    refused("invoice changed");
+    refused("not returned a payable invoice");
+    refused("no longer awaiting payment");
+    demo.state().gift_cards.forget_quote(&key);
+    refused("quote expired");
+    record_payment(&demo, key);
+    refused("already started");
+    server.join().unwrap();
+}
+
+#[test]
+fn a_shielded_payment_that_did_not_leave_keeps_the_order_payable() {
+    let (base, server) = mock(vec![
+        ok(order_json("unpaid", shielded_fields())),
+        ok(order_json("unpaid", shielded_fields())),
+    ]);
+    let (demo, wallet, key) = wallet(base, true);
+    shield_order(&demo, wallet);
+    // The demo network has no shielded pool: the engine refuses the send.
+    assert!(pay(&demo, wallet).is_err());
+    let state = demo.state();
+    assert!(!state.gift_cards.cardsrelay_paying(&key));
+    let details = block(cardsrelay_order_details(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+    assert!(details.invoice_verifiable && details.order.txid.is_none());
+
+    // While a payment runs, no second one starts and the order can't go.
+    let paying = state.gift_cards.start_cardsrelay_payment(key).unwrap();
+    assert!(state.gift_cards.start_cardsrelay_payment(key).is_none());
+    let err = block(cardsrelay_delete_order(&state, &wallet.to_string(), ORDER_ID.into())).unwrap_err();
+    assert!(err.message.contains("active payment"), "{}", err.message);
+    drop(paying);
     server.join().unwrap();
 }

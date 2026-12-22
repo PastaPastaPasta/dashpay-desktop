@@ -568,6 +568,15 @@ export interface PayFunding {
   run(grantId: string | null): Promise<{ estimate: TxEstimate; cost: number }>;
 }
 
+/** A payment another balance sends whole, with no transaction of the Dash wallet's to sign (a gift card's
+ * Shielded invoice). `grant`: its `platformOp` caps; `send` sends it under that grant and rejects only when
+ * nothing left the wallet, which `said` puts in words. */
+export interface DirectPayment {
+  grant: { maxDuffs: number; maxCredits: string };
+  send(grantId: string): Promise<{ txid: string }>;
+  said(e: unknown): string;
+}
+
 /** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is. */
 export class PayFundingRefused extends Error {
   constructor(readonly text: string) {
