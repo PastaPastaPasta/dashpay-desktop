@@ -1439,6 +1439,55 @@ fn a_sign_in_without_the_profile_key_registers_only_the_apps_keys() {
     assert_eq!(f.net.published.lock().unwrap().len(), 1);
 }
 
+/// Yappr's own request, as its published vector has it (the bytes, not a copy
+/// of its shape), signs in without the profile key, as the sheet offers it,
+/// and with it.
+#[test]
+fn yapprs_published_request_signs_in_with_and_without_the_profile_key() {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../dw-uri/testdata/app_connect/app-connect-vectors.json"
+    ))
+    .unwrap();
+    let body = hex::decode(vectors["request"]["bytes"].as_str().unwrap()).unwrap();
+    let request = AppConnectRequest::decode(&body).unwrap();
+    let now = request.created_at_ms + 1_000;
+    let Bounds::Group(group_id) = request.auth_bindings[0].bounds else {
+        panic!("Yappr's primary key is its contract group's");
+    };
+    for selection in [vec![0], vec![0, 1]] {
+        let f = Fixture::new();
+        *f.net.block_time.lock().unwrap() = now;
+        *f.net.wallet_now.lock().unwrap() = Some(now);
+        let app_id = Identifier::from(request.app_id);
+        {
+            let mut contracts = f.net.contracts.lock().unwrap();
+            let facts = contracts[&app()].clone();
+            contracts.insert(app_id, facts);
+            let mut groups = f.net.groups.lock().unwrap();
+            groups.insert(Identifier::from(group_id), yappr_group());
+        }
+        let l = devnet(request.clone());
+        let sheet = f.sheet(&l).unwrap();
+        assert_eq!(sheet.label, "Yappr");
+        assert!(sheet.bindings[0].primary && !sheet.bindings[1].primary);
+        assert_eq!(sheet.bindings[1].scope, ConnectScope::Profile);
+        assert!(sheet.encryption);
+
+        let choice = ConnectChoice {
+            identity: sheet.identities[0].identity.clone(),
+            selection: selection.clone(),
+            terms: sheet.terms,
+        };
+        let grant = f.quoted_grant(&l, &choice);
+        let done = f.approve(&l, &choice, &grant).unwrap();
+        // The selected keys and the encryption key, each with its slot.
+        assert_eq!(done.keys_added.len(), selection.len() + 1);
+        let published = f.net.published.lock().unwrap();
+        let slots = selection.len() + 1;
+        assert_eq!(published[0].1.payload.len(), 28 + 32 * slots);
+    }
+}
+
 /// The profile key is the user's to add, so a request that cannot go
 /// without it is one this wallet does not support.
 #[test]
