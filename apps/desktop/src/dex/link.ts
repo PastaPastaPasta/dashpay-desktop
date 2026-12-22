@@ -43,6 +43,17 @@ export function dexOrdersByTxid(orders: readonly DexOrder[] | null | undefined):
   return map;
 }
 
+/** `order` as it is shown: with balances hidden, `mask` in place of each amount, and of a sale's memo,
+ * which names the least to be received. */
+export const orderShown = (order: DexOrder, mask: string | null): DexOrder =>
+  mask === null ? order : {
+    ...order,
+    fromAmount: mask,
+    expectedToAmount: mask,
+    actualToAmount: mask,
+    depositMemo: order.direction === "sell" && order.depositMemo !== null ? mask : order.depositMemo,
+  };
+
 export function dexOrderRowTitle(order: DexOrder): string {
   if (order.direction === "buy") {
     return t("dex.history.buyTitle", { amount: order.fromAmount, symbol: order.symbol });

@@ -70,23 +70,21 @@ const problemsOf = (page: Page) =>
     return [...found];
   });
 
-for (const swap of SWAPS) {
+for (const swap of SWAPS) for (const scale of [1, 1.3, 1.5]) {
   const text = swap.direction === "sell"
     ? `${swap.fromAmount} DASH → ${swap.toAmount} ${swap.symbol}`
     : `${swap.fromAmount} ${swap.symbol} → ${swap.toAmount} DASH`;
-  test(`a transaction's details show its swap's amounts whole: ${text}`, async ({ page }) => {
+  test(`a transaction's details show its swap's amounts whole, text ×${scale}: ${text}`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await openSwap(page, swap);
+    await page.evaluate((s) => document.documentElement.style.setProperty("--compact-text-scale", String(s)), scale);
     await expect(page.getByTestId("tx-detail-swap")).toContainText(text);
     const wrong: string[] = [];
-    for (const scale of [1, 1.3, 1.5]) for (const language of LANGUAGES) {
-      await page.evaluate(([s, l]) => {
-        document.documentElement.style.setProperty("--compact-text-scale", String(s));
-        window.__dwFixture!.setLanguage(l as string);
-      }, [scale, language] as const);
+    for (const language of LANGUAGES) {
+      await page.evaluate((l) => window.__dwFixture!.setLanguage(l), language);
       await expect(page.locator("html")).toHaveAttribute("lang", language);
       await settle(page);
-      wrong.push(...(await problemsOf(page)).map((p) => `${language} ×${scale}: ${p}`));
+      wrong.push(...(await problemsOf(page)).map((p) => `${language}: ${p}`));
     }
     expect(wrong).toEqual([]);
   });

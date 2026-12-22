@@ -7,7 +7,7 @@ import { SelectMenu } from "../components/SelectMenu";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
-import type { DexOrder, NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
+import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
 import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useShieldedStatus, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
@@ -22,7 +22,8 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { sellUnconfirmed } from "../dex/expiry";
-import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSides, normalizeDexTxid } from "../dex/link";
+import { dexOrderRowTitle, dexOrdersByTxid, normalizeDexTxid, orderShown } from "../dex/link";
+import { SwapAmounts } from "../dex/SwapAmounts";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
 import { detailArrived, detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
 import { useShieldLocks } from "../history/shieldLocks";
@@ -632,12 +633,6 @@ function contactsFocus(): HTMLElement | null {
   return heading;
 }
 
-/** Both amounts of a swap, in reading order in every language, broken only between them. */
-function SwapAmounts({ order }: { order: DexOrder }) {
-  const [from, to] = dexOrderSides(order);
-  return <bdi dir="ltr"><span>{from}</span> → <span>{to}</span></bdi>;
-}
-
 /** The DashPay contact of the record the sheet shows (DP3-02 D24): its avatar, name and
  * `@username` (D6), and View contact, which opens its pane, when Contacts lists it (D4). */
 function ContactFact({
@@ -788,7 +783,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
-  const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
+  const display = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  const swap = dexOrders.get(normalizeDexTxid(d.txid));
+  const dexOrder = swap && orderShown(swap, discreet ? display.masked() : null);
   // The icon and sign follow the row's, one per move (A-25).
   const type = named ? figureType({ ...named, platformFund: fund }) : "other";
   const iconKind = txIcon(type, d.status, amount, named?.purpose);
@@ -806,7 +804,6 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const estimatedCredit = ownLock && fund?.state === "done" && fund.estimated;
   const shown = headingAmount(moved, type, held);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
-  const display = useDisplay(network);
   const compact = useCompact();
   const unit = display.name;
   // The DashPay contact of the record whose title and address the sheet shows (DP3-02 D24).
@@ -823,7 +820,6 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
       ? subtitle({ alias: null, displayName: row.counterparty.displayName, username: row.counterparty.username, contact: row.counterparty.identity })
       : null;
   const fiat = useFiat();
-  const discreet = useUi((s) => s.discreet);
   const now = discreet ? null : fiat.text(shown.duffs);
   // A stamp is history, shown while prices are on, today's price or not; off hides every value.
   const stamp = !discreet && fiat.view && fiat.view.state.kind !== "off" ? row?.fiatThen : undefined;
