@@ -55,6 +55,7 @@ case "$path" in
   */workflows/nightly-windows.yml/*) f=windows.json ;;
   */actions/runs/*/attempts/*/jobs*) f=${path#*/actions/runs/}; f=${f%/jobs*}; f=attempt-${f%%/*}-${f##*/}.json ;;
   */actions/runs/*/attempts/*) f=${path#*/actions/runs/}; f=longer-${f%%/*}-${f##*/}.json ;;
+  */actions/runs/*/jobs*) f=${path#*/actions/runs/}; f=jobs-${f%%/*}.json ;;
   */actions/runs/7) f=run.json ;;
   */actions/runs/*) f=nightly-run-${path##*/}.json ;;
   *labels=release-blocker*) f=blocker.json ;;
@@ -74,6 +75,12 @@ FAKE
 chmod +x "$work/bin/gh" "$work/bin/curl"
 export PATH="$work/bin:$PATH" F=$work/f GH_TOKEN=x
 
+# jobs ID CONCLUSION: a ci.yml run whose Rust, Playwright and E2E jobs all ended so.
+jobs() { jq -n --arg c "$2" '{jobs: ([{name: "Rust lint (fmt, clippy)", conclusion: "success"}] + [
+  "Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)" | {name: ., conclusion: $c}])}' > "$F/jobs-$1.json"; }
+# newer EVENT CONCLUSION: a newer ci.yml run on the commit, with id 4.
+newer() { jq --arg e "$1" --arg c "$2" '.workflow_runs += [{event: $e, status: "completed", conclusion: $c, id: 4, created_at: "2026-01-04T00:00:00Z"}]' \
+  "$F/ci.json" > "$F/r" && mv "$F/r" "$F/ci.json"; }
 release() { jq -n --argjson h "$2" --argjson pre "${3:-true}" '{prerelease: $pre, draft: false, published_at: ((now - $h * 3600) | floor | todate)}' > "$F/release-$1.json"; }
 runs() { jq -n --arg c "$2" '{workflow_runs: [
   {event: "push", status: "completed", conclusion: "failure", id: 1, created_at: "2026-01-01T00:00:00Z"},
@@ -84,6 +91,7 @@ good() {
   mkdir "$F"
   release v1.0.0-rc.1 50
   runs ci success
+  jobs 2 success
   runs nightly success
   jq -n --arg s "$sha" '{path: ".github/workflows/release.yml", event: "push", head_branch: "v1.0.0", head_sha: $s, conclusion: "success"}' > "$F/run.json"
   echo '[]' > "$F/blocker.json"
@@ -124,10 +132,26 @@ for wf in ci nightly; do
   good; runs "$wf" failure; gate v1.0.0
   check "a red $wf on the commit is refused" 'refused "$wf.yml is not green"'
   good; echo '{"workflow_runs": []}' > "$F/$wf.json"; gate v1.0.0
-  check "no $wf run on the commit is refused" 'refused "newest run: none"'
+  check "no $wf run on the commit is refused" 'refused "newest run that counts: none"'
   good; rm "$F/$wf.json"; gate v1.0.0
   check "a $wf listing that cannot be read is refused" 'refused "cannot list the $wf.yml runs"'
 done
+good; jobs 2 skipped; gate v1.0.0
+check "a small CI run on the commit is no proof, and an older red one shows" 'refused "ci.yml is not green" && grep -q "failure 1" "$work/out"'
+good; jobs 2 skipped; jq '.workflow_runs |= map(select(.id != 1))' "$F/ci.json" > "$F/r" && mv "$F/r" "$F/ci.json"; gate v1.0.0
+check "a small CI run alone is no proof" 'refused "newest run that counts: none"'
+good; runs ci failure; newer schedule success; jobs 4 skipped; gate v1.0.0
+check "a scheduled run that ran nothing does not hide a red full run" 'refused "failure 2"'
+good; newer push success; jobs 4 skipped; gate v1.0.0
+check "a small green run after a full green one passes" '[[ $rc -eq 0 ]]'
+good; newer push failure; gate v1.0.0
+check "a small red run after a full green one is refused" 'refused "failure 4"'
+for job in "Rust tests (Linux)" "UI tests (Playwright, axe)" "Tauri E2E (tauri-driver, Linux)"; do
+  good; jq --arg n "$job" '.jobs |= map(select(.name != $n))' "$F/jobs-2.json" > "$F/r" && mv "$F/r" "$F/jobs-2.json"; gate v1.0.0
+  check "a green CI run without $job is refused" 'refused "ci.yml is not green"'
+done
+good; rm "$F/jobs-2.json"; gate v1.0.0
+check "a CI run whose jobs cannot be read is refused" 'refused "cannot list the jobs of ci.yml run 2"'
 # The nightly whose Windows (engine) job ran out of time, and the run of nightly-windows.yml that makes up for it.
 tests='cargo test --workspace (without dw-app)'
 attempt() { # attempt RUN-N JOB_ID SECONDS: attempt N of a nightly run, whose Windows tests were stopped after SECONDS
@@ -258,7 +282,7 @@ good; GITHUB_STEP_SUMMARY=$work/summary4 gate v1.0.0
 check "a green nightly after a red one passes as before, and the red one is named" \
   '[[ $rc -eq 0 ]] && grep -q "| Nightly | earlier nightly runs on this commit that were not green: 1 (failure) |" "$work/summary4"'
 limit; windows 1 success; edit nightly '.workflow_runs += [{event: "workflow_dispatch", status: "in_progress", conclusion: null, id: 9, created_at: "2026-01-05T00:00:00Z"}]'; gate v1.0.0
-check "a newer nightly under way is refused" 'refused "newest run: in_progress null 9"'
+check "a newer nightly under way is refused" 'refused "newest run that counts: in_progress null 9"'
 limit; windows 1 success main "$later" "$later"; gate v1.0.0
 check "a longer run of another commit is refused" 'refused "only the time limit"'
 limit; windows 1 success side; gate v1.0.0
