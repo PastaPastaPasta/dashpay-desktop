@@ -977,6 +977,7 @@ pub(super) async fn cardsrelay_draft(state: &AppState, wallet_id: &str, order_id
     context.check()?;
     let draft = context.session.new_tx_draft(context.store.wallet())?;
     draft.keep_out_of_address_book();
+    draft.small_change_to_fee();
     let id = state.sends.insert_send_draft(context.epoch, draft, Some(key))?;
     state
         .gift_cards

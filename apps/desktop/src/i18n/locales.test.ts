@@ -61,6 +61,10 @@ describe("shipped locales", () => {
     expect(overrides["onboarding.error.walletOpening"]).toBeTruthy();
   });
 
+  it.each(SHIPPED_LOCALES)("translates About's Third-party licenses in $tag", ({ overrides }) => {
+    expect(overrides["settings.about.license.thirdPartyOpen"]).toBeTruthy();
+  });
+
   it.each(SHIPPED_LOCALES)("translates all migrated activity.tx and activity.sourceRow copy in $tag (#2074)", ({ overrides }) => {
     const required = [...flatten(en).keys()].filter((key) =>
       key.startsWith("activity.tx.") || key.startsWith("activity.sourceRow."));
