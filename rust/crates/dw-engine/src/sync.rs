@@ -506,6 +506,13 @@ impl SyncTracker {
         self.running && (self.readings.headers).is_some_and(|h| h.missing_below == 0 && h.done())
     }
 
+    /// The height the filter scan has committed, once caught up. A wallet
+    /// whose own checkpoint is lower is still to be scanned up to it.
+    pub(crate) fn scanned_to(&self) -> Option<u32> {
+        let filters = self.readings.filters.filter(|_| self.caught_up())?;
+        Some(filters.current)
+    }
+
     pub(crate) fn snapshot(&self) -> SyncSnapshot {
         let r = &self.readings;
         let row = |phase, reading: Option<PhaseReading>| SyncPhaseProgress {

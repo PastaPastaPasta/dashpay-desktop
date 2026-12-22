@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DexAsset } from "../api/generated/types";
+import { LINK_TOKENS } from "./address";
 import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, isPricedAsset, pickerRows, rankAssets, sameAssetId } from "./picker";
 
 const asset = (id: string, over: Partial<DexAsset> = {}): DexAsset => {
@@ -36,10 +37,11 @@ describe("canonical assets", () => {
     expect(isCanonicalAsset(ETH_USDC)).toBe(true);
     expect(isCanonicalAsset(ARB_USDC)).toBe(true);
     expect(isCanonicalAsset(SOL_USDC)).toBe(true);
+    for (const token of LINK_TOKENS) expect(isCanonicalAsset(asset(token.assetId)), token.assetId).toBe(true);
   });
 
   it("are a chain's own coin", () => {
-    for (const id of ["BTC.BTC", "ETH.ETH", "SOL.SOL", "ARB.ETH", "BASE.ETH", "BSC.BNB", "TRON.TRX", "THOR.RUNE", "MAYA.CACAO"]) {
+    for (const id of ["BTC.BTC", "ETH.ETH", "SOL.SOL", "ARB.ETH", "BASE.ETH", "BSC.BNB", "TRON.TRX", "TON.GRAM", "STELLAR.XLM", "THOR.RUNE", "MAYA.CACAO"]) {
       expect(isCanonicalAsset(asset(id)), id).toBe(true);
     }
   });

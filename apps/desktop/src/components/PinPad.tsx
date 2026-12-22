@@ -1,20 +1,23 @@
-// The app PIN's pad (briefs/pin-unlock.md): six dots and a numeric pad drawn as the money keypad's,
+// The app PIN's pad (briefs/pin-unlock.md): a dot a digit and a numeric pad drawn as the money keypad's,
 // the phone's own (iOS: borderless digits; Android: Material tonal keys). No text field, so no caret
 // and no system keyboard; a hardware keyboard types into it too. The digits live in a ref, never in
 // React state or the DOM, and are handed over once, when the last one is entered.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { device } from "../app/device";
-import { FEW_PIN_TRIES, PIN_LENGTH, triesLeftText, wrongPinText } from "../app/pin";
+import { FEW_PIN_TRIES, PIN_LENGTH, triesLeftText, wrongPinText, type PinLength } from "../app/pin";
 import { useT, type Translate } from "../i18n";
 import { monotonicMs } from "../app/monotonic";
+import { PinChoices } from "./PinChoices";
 import { untilGiveWay } from "./sheetExit";
 
 /** `false`: the PIN was wrong (the dots shake). */
 export type PinSubmit = (pin: string) => boolean | void | Promise<boolean | void>;
 
 export interface PinEntry {
+  /** Digits the PIN has. */
+  length: PinLength;
   /** Digits entered so far. */
   count: number;
   /** Bumped by each refusal; the dots shake when it changes. */
@@ -23,8 +26,8 @@ export interface PinEntry {
   refused: boolean;
   /** Refused and no key pressed since: the dots leave the saying to the status line. */
   quiet: boolean;
-  /** Dots drawn filled from the sixth digit while the entry is checked and, if it is refused, while it
-   * shakes; none once it is accepted. A count only, never the digits: those go at the sixth digit, and
+  /** Dots drawn filled from the last digit while the entry is checked and, if it is refused, while it
+   * shakes; none once it is accepted. A count only, never the digits: those go at the last digit, and
    * `count` goes where it always has, even while the dots stay drawn. The next key, `reset`, the shake's
    * end or leaving the app drops it; a refusal whose dots were dropped while checked shakes them empty. */
   kept: number;
@@ -109,6 +112,7 @@ export function padOnScreen(pad: HTMLElement | null): boolean {
 
 /** The entry behind a pad: `active` takes a hardware keyboard's digits (one pad at a time). */
 export function usePinEntry({
+  length,
   onComplete,
   disabled = false,
   active = true,
@@ -117,6 +121,8 @@ export function usePinEntry({
   onInput,
   beforeKey,
 }: {
+  /** The wallet's own PIN's (`pinLengthOf`), or a new one's: the last digit completes the entry. */
+  length: PinLength;
   onComplete: PinSubmit;
   disabled?: boolean;
   active?: boolean;
@@ -175,7 +181,7 @@ export function usePinEntry({
     // no shake they go at once.
     const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     setShaking(!still);
-    setKept((drawn) => (still || !drawn ? 0 : PIN_LENGTH));
+    setKept((drawn) => (still ? 0 : drawn));
     setRefused(true);
     setQuiet(true);
     device.haptic("error");
@@ -188,26 +194,26 @@ export function usePinEntry({
 
   const press = useCallback(
     (digit: string) => {
-      if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
+      if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= length) return;
       input.current?.();
       setQuiet(false);
       // A key during the shake starts the new entry: its own dot only, in this frame.
       setKept(0);
       digits.current += digit;
       device.haptic("selection");
-      if (digits.current.length < PIN_LENGTH) return setCount(digits.current.length);
+      if (digits.current.length < length) return setCount(digits.current.length);
       const pin = digits.current;
       digits.current = "";
       setRefused(false);
-      setCount(PIN_LENGTH);
+      setCount(length);
       if (hold) {
         held.current = true;
         void complete.current(pin);
         return;
       }
-      // Six dots stay drawn while it is checked, even where the check disables the pad (which empties
+      // Every dot stays drawn while it is checked, even where the check disables the pad (which empties
       // `count`): a refusal shakes them, an acceptance drops them with `count`.
-      setKept(PIN_LENGTH);
+      setKept(length);
       setBusy(true);
       void Promise.resolve(complete.current(pin))
         .catch(() => false)
@@ -219,7 +225,7 @@ export function usePinEntry({
           else setKept(0);
         });
     },
-    [blocked, hold, refuse],
+    [blocked, hold, length, refuse],
   );
 
   const remove = useCallback(() => {
@@ -277,6 +283,14 @@ export function usePinEntry({
   // The kept dots go at once when the app is left, the wallet locks or a sheet opens over the pad (`giveWay`).
   useEffect(() => (kept ? untilGiveWay(() => setKept(0)) : undefined), [kept]);
 
+  // Digits typed toward another length are no part of this PIN.
+  const typedFor = useRef(length);
+  useLayoutEffect(() => {
+    if (typedFor.current === length) return;
+    typedFor.current = length;
+    reset();
+  }, [length, reset]);
+
   // A wait or a lockout clears what was typed (a held PIN stays: the caller is about to use it).
   useEffect(() => {
     if (!disabled || held.current) return;
@@ -284,12 +298,12 @@ export function usePinEntry({
     setCount(0);
   }, [disabled]);
 
-  return { count, shake, refused, quiet, kept, shaking, busy, root, press, remove, refuse, reset, settle };
+  return { length, count, shake, refused, quiet, kept, shaking, busy, root, press, remove, refuse, reset, settle };
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. Right after a refusal
  * the status line under them says it, so they say nothing until a key is pressed. */
-export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "quiet" | "kept" | "shaking" | "settle">; testId: string }) {
+export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "length" | "count" | "shake" | "quiet" | "kept" | "shaking" | "settle">; testId: string }) {
   const t = useT();
   // A refused entry's dots shake filled, then go (`kept`); `data-count` is always what is entered.
   const drawn = entry.kept || entry.count;
@@ -306,12 +320,12 @@ export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "sh
           if (e.target === e.currentTarget) flushSync(entry.settle);
         }}
       >
-        {Array.from({ length: PIN_LENGTH }, (_, i) => (
+        {Array.from({ length: entry.length }, (_, i) => (
           <span key={i} className={`pin-dot${i < drawn ? " is-filled" : ""}`} />
         ))}
       </div>
       <span className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
-        {entry.quiet ? "" : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
+        {entry.quiet ? "" : t("components.pin.entered", { count: entry.count, total: entry.length })}
       </span>
     </div>
   );
@@ -365,33 +379,7 @@ export function PinKeys({ entry, disabled = false, biometric, testId }: { entry:
   );
 }
 
-/** Dots over keys, for a sheet or a step: `title` names what the PIN is for. */
-export function PinPad({
-  title,
-  testId,
-  onComplete,
-  disabled = false,
-  active = true,
-  biometric,
-  status,
-  waitSecs,
-}: {
-  title: ReactNode;
-  testId: string;
-  onComplete: PinSubmit;
-  disabled?: boolean;
-  active?: boolean;
-  biometric?: PinBiometricKey | null;
-  /** One line under the dots (the attempts left after a wrong PIN); its height is kept when empty. */
-  status?: string | null;
-  /** A wait's seconds left, shown in that line in place of `status`. */
-  waitSecs?: number | null;
-}) {
-  const entry = usePinEntry({ onComplete, disabled, active });
-  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} waitSecs={waitSecs} />;
-}
-
-/** `PinPad`'s drawing, for a caller that keeps the entry itself. */
+/** Dots over keys, for a sheet or a step; the caller keeps the entry. */
 export function PinPadView({
   title,
   testId,
@@ -430,12 +418,14 @@ export function PinPadView({
 /** A new PIN entered twice. A mismatch says so and asks for the confirmation again; a second one
  * starts over from the first entry, so no Back is needed. The first entry is a ref, dropped on use. */
 export function useNewPin({ disabled, onPin }: { disabled?: boolean; onPin: (pin: string) => unknown }) {
+  const [length, setLength] = useState<PinLength>(PIN_LENGTH);
   const first = useRef<string | null>(null);
   const misses = useRef(0);
   const [confirming, setConfirming] = useState(false);
   const [mismatch, setMismatch] = useState(false);
   useEffect(() => () => void (first.current = null), []);
   const entry = usePinEntry({
+    length,
     disabled,
     onComplete: async (pin) => {
       if (first.current === null) {
@@ -459,21 +449,44 @@ export function useNewPin({ disabled, onPin }: { disabled?: boolean; onPin: (pin
       return true;
     },
   });
-  return { entry, confirming, mismatch };
+  /** Another length starts over from the first entry. */
+  const choose = (next: PinLength) => {
+    first.current = null;
+    setLength(next);
+    setConfirming(false);
+    setMismatch(false);
+  };
+  return { entry, confirming, mismatch, choose };
 }
 
 /** A new PIN in a sheet: Set a PIN, then Confirm PIN; `onPin` gets the PIN once both agree. */
-export function NewPin({ testId, error, busy = false, onPin }: { testId: string; error?: string | null; busy?: boolean; onPin: (pin: string) => void | Promise<void> }) {
+export function NewPin({
+  testId,
+  error,
+  busy = false,
+  onPin,
+  onPassphrase,
+}: {
+  testId: string;
+  error?: string | null;
+  busy?: boolean;
+  onPin: (pin: string) => void | Promise<void>;
+  /** A passphrase instead, where the step can set one. */
+  onPassphrase?: () => void;
+}) {
   const t = useT();
-  const { entry, confirming, mismatch } = useNewPin({ disabled: busy, onPin });
+  const { entry, confirming, mismatch, choose } = useNewPin({ disabled: busy, onPin });
   return (
-    <PinPadView
-      title={confirming ? t("lock.pin.confirm") : t("lock.pin.set")}
-      testId={testId}
-      entry={entry}
-      disabled={busy}
-      status={mismatch ? t("lock.pin.mismatch") : error}
-    />
+    <>
+      <PinPadView
+        title={confirming ? t("lock.pin.confirm") : t("lock.pin.set")}
+        testId={testId}
+        entry={entry}
+        disabled={busy}
+        status={mismatch ? t("lock.pin.mismatch") : error}
+      />
+      <PinChoices testId={testId} length={entry.length} disabled={busy} onLength={choose} onPassphrase={onPassphrase} />
+    </>
   );
 }
 

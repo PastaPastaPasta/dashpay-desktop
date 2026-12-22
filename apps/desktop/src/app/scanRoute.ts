@@ -6,7 +6,7 @@
 
 import type { Backend } from "../api/backend";
 import { errorMessage } from "../api/backend";
-import { detectExternalCrypto } from "../dex/address";
+import { detectExternalCrypto, linkRefusal, payableAmong } from "../dex/address";
 import { t } from "../i18n";
 import { applyLink, linkProblem } from "./shellBridge";
 import { openPayForm } from "./ui";
@@ -21,6 +21,11 @@ export async function routeScanned(api: ScanRouteApi, network: string, texts: re
   for (const text of texts) {
     const code = text.trim();
     if (!code) continue;
+    const refusal = linkRefusal(code);
+    if (refusal !== null) {
+      problem ??= refusal;
+      continue;
+    }
     const link = ANY_LINK.test(code);
     try {
       if (link && !detectExternalCrypto(code)) {
@@ -37,7 +42,7 @@ export async function routeScanned(api: ScanRouteApi, network: string, texts: re
         return null;
       }
       const kind = link ? null : (await api.classifyAddress(network, code)).kind;
-      if (kind === "core" || kind === "platform" || detectExternalCrypto(code)) {
+      if (kind === "core" || kind === "platform" || payableAmong(texts, code)) {
         openPayForm({ payPrefill: { address: code, amount: null, label: null, message: null, username: null, memo: null } });
         return null;
       }

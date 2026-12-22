@@ -373,10 +373,10 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
       {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
         <PinChangeSheet
           mode={sheet === "change-pin" ? "change" : sheet}
-          onClose={(done) => {
+          onClose={(set) => {
             const was = sheet;
             setSheet(null);
-            if (done) setNotice(was === "change-pin" ? t("settings.security.pin.changed") : was === "toPassphrase" ? t("settings.security.pin.passphraseSet") : t("settings.security.pin.isSet"));
+            if (set) setNotice(set === "passphrase" ? t("settings.security.pin.passphraseSet") : was === "change-pin" ? t("settings.security.pin.changed") : t("settings.security.pin.isSet"));
           }}
         />
       )}

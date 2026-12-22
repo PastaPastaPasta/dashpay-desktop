@@ -5495,6 +5495,40 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
+/* Why Receive's code is not drawn yet (its payment link is not built): said in the code's tile once it lasts, so a
+   link built in a few frames leaves the tile blank as before. Reduced motion: the same wait, no fade. */
+.qr-placeholder-waiting .qr-placeholder-label {
+  animation: qr-waiting-in 160ms ease-out 400ms both;
+}
+
+@keyframes qr-waiting-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qr-placeholder-waiting .qr-placeholder-label {
+    animation: qr-waiting-in 0s linear 400ms both !important;
+  }
+}
+
+/* The tile says why Copy link waits, so its reason line takes no room in the row; the button keeps it as its
+   description and title. */
+.receive-card .card-actions > [data-testid="receive-copy-uri"] + .dash-button-why {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .qr-problem {
   max-width: 280px;
   margin: 0;
@@ -9543,6 +9577,35 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* About ▸ Third-party licenses: as tall as its sheet may be from the start, so nothing moves when the
+   text arrives. Its hundreds of blocks are laid out as they near the viewport. */
+.notice-text {
+  min-height: 100vh;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  user-select: text;
+}
+
+.notice-text > section {
+  content-visibility: auto;
+}
+
+.notice-text h3 {
+  margin: 0;
+  padding: var(--dw-space-l) 0 var(--dw-space-s);
+  color: var(--dw-role-text-primary);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.notice-text pre {
+  margin: 0;
+  font-family: var(--dw-font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

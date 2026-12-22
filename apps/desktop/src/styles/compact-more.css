@@ -1024,6 +1024,11 @@
   gap: var(--dw-space-m);
 }
 
+/* The page is a flex column: a group, which clips its rows, would shrink to nothing. */
+[data-layout="compact"] .licenses-page > .ph-group {
+  flex: none;
+}
+
 [data-layout="compact"] .licenses-intro {
   margin: 0;
   color: var(--dw-role-text-secondary);
