@@ -439,7 +439,8 @@ background colour too, which `shell/ios.rs` sets to `LaunchBackground` and
 it. Leaving the app pauses a live camera; a start under way runs to its answer,
 because Android's permission prompt is itself an activity over the app. A
 camera that fails or that another app takes ends as `ShellEvent::ScannerLost`,
-and a page load stops a scanner the page before it left open.
+as does an Android decoder that cannot run (its library does not load, or every
+frame fails), and a page load stops a scanner the page before it left open.
 
 Desktops, simulators without a camera, the web fixture build, and image/screen
 scans decode in Rust via `dw-desktop`: `rqrr`, then `rxing`'s port of
