@@ -31,10 +31,9 @@ use crate::shell::Shell;
 pub const DEBUG_QUIT_DELAY: &str = "DW_DEBUG_QUIT_DELAY_MS";
 
 /// How long a quit waits for the engine to close ([`AppState::shutdown_engine`]). Longer than a lease's
-/// drain (E0-04 §8.3, H = 10 s): a call admitted before the quit, one that is sending a payment too,
-/// ends as it would. What is still running then is left as a crash leaves it: whatever was signed or
-/// sent is on disk before it goes out (E0-04 §2a, H-03), and the next start goes on from there.
-pub const QUIT_LIMIT: Duration = Duration::from_secs(30);
+/// drain (H = 10 s) and a payment's wait for the network's echo (60 s) together, so a payment going out
+/// at the quit still gets its note. What runs longer ends as a crash would end it (E0-04 §8.5).
+pub const QUIT_LIMIT: Duration = Duration::from_secs(75);
 
 #[cfg(test)]
 thread_local! {
@@ -936,12 +935,10 @@ impl AppState {
     /// the slot abandoned so late completion drops the result without releasing
     /// queued commands, and returns without waiting on the build.
     ///
-    /// The open wallet locks first, before anything can wait, so no key outlives the windows; the close
-    /// then has [`QUIT_LIMIT`]. A close cut short is no error: the process ends either way.
+    /// The open wallet locks before the close, which may hang, and stays locked; the close then has
+    /// [`QUIT_LIMIT`]. A close cut short is no error: the process ends either way.
     pub(crate) async fn shutdown_engine(&self) -> Result<(), AppError> {
-        if let Some(session) = self.session_for_lock() {
-            session.lock_vault_unadmitted();
-        }
+        self.lock_for_quit();
         #[cfg(test)]
         let limit = (self.quit_for_test.lock().unwrap()).map_or(QUIT_LIMIT, |(limit, _)| limit);
         #[cfg(not(test))]
@@ -950,9 +947,15 @@ impl AppState {
             Ok(closed) => closed,
             Err(_) => {
                 tracing::warn!(?limit, "quitting before the engine closed");
-                eprintln!("dashpay-desktop: quitting before the engine closed ({limit:?})");
                 Ok(())
             }
+        }
+    }
+
+    /// Locks the open wallet for the rest of the process.
+    pub(crate) fn lock_for_quit(&self) {
+        if let Some(session) = self.session_for_lock() {
+            session.lock_for_quit();
         }
     }
 

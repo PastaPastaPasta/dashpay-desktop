@@ -11,6 +11,8 @@ use crate::ipc_tests::Demo;
 use crate::state::{AppState, QUIT_LIMIT};
 
 const LIMIT: Duration = Duration::from_millis(400);
+/// A payment's wait for the network's echo (dash-spv's `BroadcastConfig`).
+const ECHO_WAIT: Duration = Duration::from_secs(60);
 /// A close that never ends, as far as a test can wait.
 const HUNG: Duration = Duration::from_secs(3600);
 
@@ -24,12 +26,15 @@ fn unlocked(demo: &Demo, close: Duration) {
     *state.quit_for_test.lock().unwrap() = Some((LIMIT, close));
 }
 
-/// Quits on this thread as `RunEvent::Exit` does; how long it took.
+/// Quits on this thread as `RunEvent::Exit` does; how long it took. The app's own teardown closes
+/// normally again.
 fn quit(demo: &Demo) -> Duration {
     let state = demo.handle().state::<AppState>();
     let at = Instant::now();
     tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())).unwrap();
-    at.elapsed()
+    let took = at.elapsed();
+    *state.quit_for_test.lock().unwrap() = None;
+    took
 }
 
 fn vault_state(demo: &Demo) -> dw_vault::LockState {
@@ -41,22 +46,17 @@ fn vault_state(demo: &Demo) -> dw_vault::LockState {
 fn a_quit_locks_the_wallet_while_its_close_hangs_and_gives_up_at_its_limit() {
     let demo = Demo::new();
     unlocked(&demo, HUNG);
-    let handle = demo.handle().clone();
-    let locked = std::thread::spawn(move || {
-        let session = handle.state::<AppState>().session_for_lock().unwrap();
-        let at = Instant::now();
-        while session.vault().status().state != dw_vault::LockState::Locked {
-            assert!(at.elapsed() < Duration::from_secs(20), "never locked");
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        Instant::now()
-    });
-    let started = Instant::now();
     let took = quit(&demo);
     assert!(took >= LIMIT, "{took:?}");
     assert!(took < Duration::from_secs(20), "{took:?}");
-    let locked = locked.join().unwrap();
-    assert!(locked < started + took, "locked only after the wait");
+    // The hung close locked nothing: the quit did.
+    assert_eq!(vault_state(&demo), dw_vault::LockState::Locked);
+    let unlock = demo.call("unlock", json!({ "passphrase": "typed" }));
+    assert_eq!(
+        vault_state(&demo),
+        dw_vault::LockState::Locked,
+        "{unlock:?}"
+    );
 }
 
 /// A command that never lets go of the session does not hold up the lock.
@@ -86,10 +86,10 @@ fn a_quit_that_can_close_waits_for_it_and_not_for_its_limit() {
     assert!(!dir.join(".session-open").exists(), "closed cleanly");
 }
 
-/// Longer than what a call admitted before the quit may take to end (E0-04, H = 10 s).
 #[test]
-fn the_limit_leaves_a_call_in_flight_its_time() {
-    assert!(QUIT_LIMIT > dw_engine::platform::lease::LeaseConfig::default().permit_ttl * 2);
+fn the_limit_leaves_a_payment_going_out_its_time() {
+    let drain = dw_engine::platform::lease::LeaseConfig::default().permit_ttl;
+    assert!(QUIT_LIMIT > drain + ECHO_WAIT);
 }
 
 fn network_dir(demo: &Demo) -> PathBuf {
@@ -115,18 +115,34 @@ fn cut_quit_probe() {
     std::process::exit(7);
 }
 
+/// How `child` ended; `None` when it had not after `limit`, and it is killed.
+fn wait_or_kill(child: &mut std::process::Child, limit: Duration) -> Option<i32> {
+    let started = Instant::now();
+    while started.elapsed() < limit {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status.code();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    None
+}
+
 #[test]
 fn a_quit_cut_short_leaves_the_folder_free_and_the_wallet_as_it_was() {
     let dir = dw_testutil::private_tempdir();
     let root = dir.path().join("data");
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "quit_tests::cut_quit_probe", "--test-threads=1"])
         .env(PROBE, &root)
+        .env("TMPDIR", dir.path())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status()
+        .spawn()
         .unwrap();
-    assert_eq!(status.code(), Some(7));
+    let code = wait_or_kill(&mut child, Duration::from_secs(120));
+    assert_eq!(code, Some(7));
     let lock = crate::instance::InstanceLock::acquire(&root, Duration::ZERO);
     drop(lock.expect("the folder is free"));
     let demo = Demo::launched(|launch, _| launch.data_dir = Some(root));

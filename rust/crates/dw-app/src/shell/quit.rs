@@ -4,8 +4,8 @@
 //! on screen, frozen, until the process ends. [`hide_for_exit`] takes every
 //! window and the tray icon off the screen first.
 //!
-//! What is gone from the screen may not live on: the open wallet locks before
-//! the wait, the wait has a limit (`AppState::shutdown_engine`), and
+//! What is gone from the screen may not live on: the open wallet locks
+//! next, the wait has a limit (`AppState::shutdown_engine`), and
 //! [`end_if_stuck`] ends the process when even that does not come to its end
 //! (issue 426). A process left behind would hold the data folder, and every
 //! launch would say that the app is still closing.

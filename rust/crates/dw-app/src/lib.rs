@@ -566,9 +566,10 @@ fn run_desktop() {
             #[cfg(desktop)]
             shell::quit::end_if_stuck();
             shell::quit::hide_for_exit(handle);
+            state.lock_for_quit();
             #[cfg(desktop)]
             shell::device::clear_secret();
-            // Lock, then flush and release every wallet database before the process ends.
+            // Flush and release every wallet database before the process ends.
             // Boxed: this is the main thread (#2094).
             if let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())) {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");

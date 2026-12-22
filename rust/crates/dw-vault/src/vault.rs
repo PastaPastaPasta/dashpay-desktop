@@ -626,6 +626,8 @@ struct Inner {
     file: Option<VaultFile>,
     dek: Option<Key32>,
     scope: UnlockScope,
+    /// [`Vault::lock_for_good`] ran: no key is installed any more.
+    ended: bool,
     /// The data key while the vault is locked with mixing continuing
     /// ([`Vault::lock_for_mixing`]); `dek` is `None` then. Only signers
     /// carrying [`KeySource::Mixing`] read it, and only the mixing signers
@@ -739,6 +741,14 @@ impl Inner {
             self.revoke(ops);
         }
     }
+
+    /// Ends every change that installed a key: after [`Vault::lock_for_good`] the key goes again
+    /// before anyone can use it.
+    fn keep_ended(&mut self, ops: &EpochGuard<'_>) {
+        if self.ended {
+            self.forget_key(ops);
+        }
+    }
 }
 
 pub(crate) struct Shared {
@@ -831,6 +841,7 @@ impl Vault {
                     file,
                     dek: None,
                     scope: UnlockScope::Full,
+                    ended: false,
                     mixing_dek: None,
                     epoch: 0,
                     high_water: 0,
@@ -1239,6 +1250,7 @@ impl Vault {
             inner.last_passphrase_at = Some(now);
             arm_signing_window(&mut inner, self.clock());
         }
+        inner.keep_ended(&ops);
         let mut status = self.status_of(&inner);
         drop(inner);
         drop(ops);
@@ -1394,6 +1406,7 @@ impl Vault {
             } else {
                 clear_signing_window(&mut inner);
             }
+            inner.keep_ended(&ops);
             inner.file.as_ref().map(|f| f.vault_id.clone())
         };
         if let Some(vault_id) = vault_id {
@@ -1439,6 +1452,7 @@ impl Vault {
             } else {
                 clear_signing_window(&mut inner);
             }
+            inner.keep_ended(&ops);
             (link_dek, inner.file.as_ref().map(|f| f.vault_id.clone()))
         };
         if let Some(vault_id) = vault_id {
@@ -1468,6 +1482,13 @@ impl Vault {
         let mut inner = self.inner();
         inner.forget_key(&ops);
         self.status_of(&inner)
+    }
+
+    /// [`Self::lock`] when the app quits: the vault stays locked for as long as this process has it
+    /// open. An unlock that is still deriving its key then ends `Locked`, as does any later one.
+    pub fn lock_for_good(&self) -> VaultStatus {
+        self.inner().ended = true;
+        self.lock()
     }
 
     /// Auto-lock while CoinJoin mixes (dash-qt's mixing-only unlock): locks
@@ -3824,6 +3845,7 @@ impl Vault {
             inner.last_passphrase_at = Some(now);
             arm_signing_window(&mut inner, self.clock());
             inner.policy_floor = None;
+            inner.keep_ended(&ops);
         }
         drop(ops);
         let disk = file::read(&self.shared.dir)?
@@ -4104,6 +4126,39 @@ mod tests {
         });
         v.unlock(pw, UnlockScope::Full).unwrap();
         assert_eq!(*seen.borrow(), Some(Ok(())));
+    }
+
+    /// A lock for good while an unlock is under way: no key is left when it ends.
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn an_unlock_under_way_at_a_lock_for_good_ends_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let pw: &[u8] = b"correct horse";
+        let v = vault_with_wallet(dir.path(), Some(pw), 3);
+        let key = Zeroizing::new(**v.inner().dek.as_ref().unwrap());
+        let change = v
+            .authorize(
+                GrantPurpose::ChangeCredential,
+                None,
+                Credential::Passphrase(pw),
+            )
+            .unwrap();
+        // With a quick unlock enrolled the check re-seals its policy, which runs the hook.
+        v.enroll_quick_unlock(&change.id).unwrap();
+        v.lock();
+        let ran = std::rc::Rc::new(std::cell::Cell::new(false));
+        let hook = std::rc::Rc::clone(&ran);
+        PERSIST_HOOK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |v: &Vault| {
+                v.lock_for_good();
+                hook.set(true);
+            }))
+        });
+        let status = v.unlock(pw, UnlockScope::Full).unwrap();
+        assert!(ran.get(), "the lock came while the unlock ran");
+        assert_eq!(status.state, LockState::Locked);
+        assert!(!inner_holds(&v, &key), "no copy of the key stays");
+        assert!(v.inner().backup_kek.is_none());
     }
 
     /// App Connect needs the passphrase even with a valid quick unlock in

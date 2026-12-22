@@ -609,13 +609,11 @@ impl Engine {
     }
 }
 
-/// The start of every session's end: no new spend, and every vault locked before the first close, whose
-/// drains may take long or hang. As a lock at any other time: a call admitted before it ends in the
-/// close's own drain.
+/// The start of every session's end: each is locked before the first close, whose drains may take long
+/// or hang.
 fn lock_all(sessions: &[(DashNetwork, Arc<NetworkSession>)]) {
     for (_, session) in sessions {
-        session.platform.hook_fence.close();
-        session.lock_vault_unadmitted();
+        session.lock_for_quit();
     }
 }
 
