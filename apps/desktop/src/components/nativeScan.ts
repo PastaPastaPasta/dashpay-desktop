@@ -61,13 +61,13 @@ export class NativeScanModel extends Model {
     const seq = ++this.#seq;
     starts += 1;
     this.#interrupted = false;
-    this.#lostEarly = false;
     this.hasTorch = false;
     this.torchOn = false;
     const started = starts;
     this.#go({ kind: "starting" });
     await stopping;
     if (seq !== this.#seq) return;
+    this.#lostEarly = false;
     const result = await this.env.start().catch((): ScannerStart => ({ kind: "unavailable" }));
     if (seq !== this.#seq) {
       if (result.kind === "live" && starts === started) this.#stop();
@@ -79,7 +79,10 @@ export class NativeScanModel extends Model {
       if (this.#away) this.pause();
       return;
     }
-    this.#go({ kind: result.kind === "live" ? "unavailable" : result.kind });
+    if (result.kind === "live") {
+      this.#stop();
+      this.#go({ kind: "unavailable" });
+    } else this.#go({ kind: result.kind });
     if (!this.#away) await this.resume();
   }
 
