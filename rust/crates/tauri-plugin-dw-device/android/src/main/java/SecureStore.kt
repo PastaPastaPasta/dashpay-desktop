@@ -101,7 +101,7 @@ private class Refused(val code: String, message: String) : Exception(message)
  *   bound to this device, with no user authentication: what it holds is already sealed by the PIN
  *   (src/pin_unlock.rs in dw-app), or is the attempt record, which must be readable before any
  *   attempt. It needs no screen lock, and adding, changing or removing one leaves it working.
- *   Usable only while the device is unlocked on Android 11 and from [UNLOCKED_BOUND_SINCE] on; on
+ *   Usable only while the device is unlocked on Android 10 and 11 and from [UNLOCKED_BOUND_SINCE] on; on
  *   Android 12 to 14 Keystore refuses such a key without a screen lock and loses it when the lock
  *   is removed, so it is made without the condition there. The same key is kept across rewrites.
  *
@@ -287,7 +287,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     var created = false
     try {
       checkLabel(label)
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw Refused("unavailable", "osTooOld")
+      if (Build.VERSION.SDK_INT < BOUND_SINCE) throw Refused("unavailable", "osTooOld")
       val key = loadKey(alias) ?: newKey(alias, biometricOnly = false, bound = true).also { created = true }
       val cipher = Cipher.getInstance(TRANSFORMATION)
       cipher.init(Cipher.ENCRYPT_MODE, key)
@@ -527,7 +527,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
    * A new key for `alias`, replacing any. Refuses one outside secure hardware. A `bound` key needs
    * no user authentication (only an unlocked device); the others need one per use.
    */
-  @RequiresApi(Build.VERSION_CODES.R)
+  @RequiresApi(BOUND_SINCE)
   private fun newKey(alias: String, biometricOnly: Boolean, bound: Boolean = false): SecretKey {
     deleteKey(alias)
     fun generate(strongBox: Boolean): SecretKey {
@@ -535,9 +535,10 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
         .setKeySize(256)
-        .setUnlockedDeviceRequired(!bound || Build.VERSION.SDK_INT == Build.VERSION_CODES.R || Build.VERSION.SDK_INT >= UNLOCKED_BOUND_SINCE)
+        .setUnlockedDeviceRequired(!bound || Build.VERSION.SDK_INT <= Build.VERSION_CODES.R || Build.VERSION.SDK_INT >= UNLOCKED_BOUND_SINCE)
         .setIsStrongBoxBacked(strongBox)
       if (!bound) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw Refused("unavailable", "osTooOld")
         builder
           .setUserAuthenticationRequired(true)
           .setUserAuthenticationParameters(
@@ -698,6 +699,13 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     /** The PIN probe's label (dw-app's `PIN_PROBE`): an attempt record's label no PIN slot has. */
     const val PROBE_LABEL = "dw-pinstate-ffffffffffffffffffffffffffffffff"
     const val PROBE_BYTES = 32
+
+    /**
+     * A bound key needs nothing newer than Android 9; Android 10 is the oldest this was proven on.
+     * The other kinds need Android 11: before it no key can take both the biometrics and the
+     * screen lock once per use.
+     */
+    const val BOUND_SINCE = Build.VERSION_CODES.Q
 
     /**
      * From this API level a bound key may be usable only while the device is unlocked: Keystore

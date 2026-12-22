@@ -531,6 +531,11 @@ refundAddress: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**
+ * CardsRelay now asks more than the card may cost, or DASH worth far
+ * more: not payable.
+ */
+priceChanged: boolean,
+/**
  * The order may go from the wallet: its cards are issued and any refund
  * sent, or it expired or was cancelled a week ago. An underpaid order,
  * a refund due or an unknown reason keeps it.
@@ -1432,8 +1437,8 @@ haptics: boolean,
  */
 share: boolean,
 /**
- * The official barcode scanner plugin is there and the device has a
- * camera (`plugin:barcode-scanner|scan`, from `app/device.ts` only).
+ * The native live QR scanner (`device_scanner_start`) is available on this
+ * device (a phone with a camera).
  */
 nativeScan: boolean,
 /**
@@ -1589,6 +1594,13 @@ pinWaitSecs: number | null,
  */
 pinAttemptsLeft: number | null,
 /**
+ * The digits of a PIN wallet's PIN (`pin_unlock::PIN_LENGTHS`), so a pad
+ * draws as many dots and takes the last digit as the end. For a PIN that
+ * can never open the wallet again, the shortest: the attempt says why.
+ * Absent while the seal that says it can't be read.
+ */
+pinLength?: number,
+/**
  * Why this device can't keep a new app PIN (no secure hardware for its
  * items, an OS too old, not a phone), as the PIN probe already answered
  * ([`DeviceUnlock::pin_probe`]); a status never asks it. A PIN is
@@ -1621,11 +1633,15 @@ export type DexDirection = "sell" | "buy";
 
 export type DexOrder = { id: string, direction: DexDirection, provider: DexProvider, assetId: string, symbol: string, chain: string, fromAmount: string, expectedToAmount: string, actualToAmount: string | null, toAddress: string, refundAddress: string | null, depositAddress: string, depositMemo: string | null, dashTxid: string | null, outboundTxHash: string | null, explorerUrl: string | null, refundReason: string | null, status: DexOrderStatus, createdAt: number, expiresAt: number | null, updatedAt: number, };
 
-export type DexOrderStatus = "awaitingDeposit" | "pending" | "swapping" | "completed" | "refunded" | "failed" | "expired";
+export type DexOrderStatus = "awaitingDeposit" | "incomplete" | "pending" | "swapping" | "completed" | "refunded" | "failed" | "expired";
 
 export type DexProvider = "near" | "maya";
 
-export type DexQuote = { direction: DexDirection, provider: DexProvider, assetId: string, fromAmount: string, expectedToAmount: string, minToAmount: string | null, estimatedSeconds: number | null, feeSummary: string | null, requiresMemo: boolean, depositAddress: string | null, depositMemo: string | null, expiresAt: number | null,
+export type DexQuote = { direction: DexDirection, provider: DexProvider, assetId: string, fromAmount: string, expectedToAmount: string, minToAmount: string | null, estimatedSeconds: number | null, feeSummary: string | null,
+/**
+ * The catalog's price of the non-DASH asset when it was quoted; 0 when it has none.
+ */
+assetPriceUsd: number, requiresMemo: boolean, depositAddress: string | null, depositMemo: string | null, expiresAt: number | null,
 /**
  * Populated when `dry == false` for Buy orders (already persisted in the wallet).
  */
@@ -3553,7 +3569,12 @@ winnerKnown?: boolean,
  * to one of the wallet's own Platform addresses, it pays no one;
  * absent on every other row.
  */
-cancels?: string, };
+cancels?: string,
+/**
+ * The identity top-up a `fromShielded` row moved its credits for;
+ * absent on every other row.
+ */
+topUp?: TopUpIntent, };
 
 /**
  * `incoming` and `outgoing`: a balance change a sync pass saw;
@@ -4635,6 +4656,11 @@ code: ScannedCodeInfo, relation: UserRelation,
 unverified: boolean, };
 
 /**
+ * What `device_scanner_start` answers (`ScannerStart` in app/device.ts).
+ */
+export type ScannerStart = { "kind": "live", torch: boolean, } | { "kind": "denied" } | { "kind": "noCamera" } | { "kind": "unavailable" };
+
+/**
  * How this OS lets the user scan a region of the screen (DP2-08 D10).
  */
 export type ScreenScanMode = "picker" | "copyShortcut";
@@ -5005,7 +5031,7 @@ awayMs?: number, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted",
 /**
  * The `PasteBegan` this answers; absent from a shell that sends none.
  */
-id?: number, };
+id?: number, } | { "kind": "scanned", texts: Array<string>, } | { "kind": "scannerLost" };
 
 /**
  * What the native menus mirror from the renderer.
@@ -5064,7 +5090,7 @@ txid: string, state: ShieldState,
 pendingDispatch?: PendingDispatch, };
 
 /**
- * Who a payment from the Dash wallet to a Shielded address pays, as Send
+ * Who a payment to a Shielded address pays, as Send
  * names them: the identity whose published address it is, and its
  * username. Display only.
  */
@@ -5133,8 +5159,7 @@ export type ShieldedActivity = { id: string, kind: ShieldedActivityKind, directi
 pendingDispatch?: PendingDispatch, createdAt: number | null,
 /**
  * The DashPay contact a withdrawal paid, when it was a contact
- * payment; for a payment the Dash wallet made (`paidFromCore`), the
- * username Send paid.
+ * payment; for a send, the username it paid.
  */
 contact?: TxCounterparty,
 /**
@@ -5515,7 +5540,7 @@ lastPassFailureReason?: string,
  */
 spendsAvailable: boolean, };
 
-export type SignCode = "sign.network" | "sign.unsupported" | "sign.invalid" | "sign.stale" | "sign.unknown_identity" | "sign.wrong_wallet" | "sign.no_eligible_key" | "sign.answered" | "sign.credits" | "sign.broadcast_failed" | "sign.outcome_unknown" | "sign.nothing_to_retry" | "sign.rejected";
+export type SignCode = "sign.network" | "sign.unsupported" | "sign.invalid" | "sign.stale" | "sign.unknown_identity" | "sign.wrong_wallet" | "sign.no_eligible_key" | "sign.fee_too_high" | "sign.answered" | "sign.credits" | "sign.broadcast_failed" | "sign.outcome_unknown" | "sign.nothing_to_retry" | "sign.rejected";
 
 export type SignDone = { identity: string, keyId: number, transactionId: string, };
 
@@ -5884,6 +5909,12 @@ debitCredits: string,
  * Each address with its claim, the fee's address first.
  */
 inputs: Array<PlatformAddressRow>, grant: GrantRequest, };
+
+/**
+ * The top-up a move from Shielded to Platform is the first step of: the
+ * identity (base58) and what it is to gain.
+ */
+export type TopUpIntent = { identity: string, credits: string, };
 
 export type TopUpOutcome = {
 /**

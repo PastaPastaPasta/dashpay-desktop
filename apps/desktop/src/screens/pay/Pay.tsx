@@ -1428,7 +1428,6 @@ export function Pay({
           quote={balance.confirmed}
           name={payee.payee.name}
           sub={payee.payee.sub ?? shortId(contact)}
-          before={activity.data}
           note={note.trim() || null}
           shown={shown}
           retrying={balance.retrying}

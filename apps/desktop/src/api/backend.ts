@@ -7,7 +7,7 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
-import type { TrezorAccount } from "./generated/types";
+import type { TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
@@ -102,15 +102,16 @@ export interface Backend {
   /** Shielded → Shielded; `credits` is a decimal string. */
   shieldedSendQuote(walletId: string, to: string, credits: string): Promise<ShieldedSpendQuote>;
   /** `confirmUnrecorded`: the user confirmed sending from a wallet with a lost-record spend (DEC-1057);
-   * without it the engine refuses with `shielded.unrecorded_spend`. */
-  shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip?: boolean): Promise<ShieldedSpendOutcome>;
+   * without it the engine refuses with `shielded.unrecorded_spend`. `tip`: the username `to` is paid as. */
+  shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip?: ShieldPayee | null): Promise<ShieldedSpendOutcome>;
   /** Shielded → Core; `to` null: the wallet's next receive address. */
   unshieldQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
   unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
   /** Shielded → one of the wallet's own Platform addresses; `to` null: its receive address. Off on
    * mainnet (`platform.feature_off`). */
   unshieldToPlatformQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
-  unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
+  /** `topUp`: the identity top-up this move is the first step of; its Activity row then names it. */
+  unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number, topUp?: TopUpIntent): Promise<UnshieldToPlatformOutcome>;
   /** Shielded → the wallet's own Dash wallet or Platform address, in as many transitions as the notes
    * take: the amount, every transition's fee summed, what reaches the Dash wallet. */
   shieldedMoveQuote(walletId: string, to: ShieldedMoveTo, credits: string): Promise<ShieldedSpendQuote>;
@@ -682,6 +683,9 @@ export interface Backend {
   dashpayTipAddresses(walletId: string, identity: string, username: string | null): Promise<TipAddresses>;
   dashpayUpdateTipAddress(walletId: string, identity: string, change: TipChange, grant: string): Promise<null>;
   dashpayPreviewTipAddress(walletId: string, identity: string, kind: TipKindName): Promise<string>;
+  /** What the wallet's own `identity` publishes that isn't this wallet's; all `null` when every one is. */
+  dashpayUnownedTipAddresses(walletId: string, identity: string): Promise<TipAddresses>;
+  dashpayReplaceTipAddresses(walletId: string, identity: string, changes: TipChange[], grant: string): Promise<null>;
   dashpayProfileLimits(walletId: string): Promise<DashPayProfileLimits>;
   /** Publishes the whole profile under a `platformOp` grant; nothing to change uses no grant. */
   dashpayUpdateProfile(walletId: string, identity: string, edit: ProfileEditArgs, grant: string): Promise<null>;

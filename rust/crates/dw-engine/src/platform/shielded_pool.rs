@@ -128,7 +128,7 @@ use dash_sdk::query_types::{NoParamQuery, ShieldedNotesCount};
 use dashcore::{Address, Network, OutPoint, Txid};
 use dpp::address_funds::{OrchardAddress, PlatformAddress};
 use dpp::balances::credits::CREDITS_PER_DUFF;
-use dpp::shielded::{compute_minimum_shielded_fee, compute_shielded_withdrawal_fee};
+use dpp::shielded::{ShieldedMemo, compute_minimum_shielded_fee, compute_shielded_withdrawal_fee};
 use dpp::version::PlatformVersion;
 use dw_appdb::dispatch::{
     ArtifactKind, ArtifactOrigin, ArtifactSettled, ArtifactStatus, NewShieldedArtifact,
@@ -162,16 +162,18 @@ use super::errors::{PlatformError, ShieldedError, ShieldedStoreClosed, ShieldedS
 use super::flows::{BudgetPurpose, FlowKind, GrantRequest};
 use super::lease::{CallPermit, FundingKey, Lease, LeaseError};
 use super::payments::PaymentSource;
+use super::platform_addresses::TopUpIntent;
 use super::registration::{RegistrationWait, ShieldedFacts, funding_cap, grant_cap};
 use super::registration_flow::{
     FundError, LockInfo, LockStatus, PwLib, RegistrationLib as Reg, Spendable,
 };
 use super::requests::{leased, write_permit};
 use super::restore_hold::JournalHolds;
+use super::runtime::guard;
 use super::shield_drain::DrainCoin;
 use super::shielded::{
-    HeldSpend, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome, ShieldQuote, ShieldState,
-    ShieldedAccount, ShieldedActivity, ShieldedActivityKind, ShieldedActivityStatus,
+    HeldSpend, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome, ShieldPayee, ShieldQuote,
+    ShieldState, ShieldedAccount, ShieldedActivity, ShieldedActivityKind, ShieldedActivityStatus,
     ShieldedAddress, ShieldedDirection, ShieldedPendingReason, ShieldedRefusal,
     ShieldedScanProgress, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState,
     ShieldedStatus, ShieldedSyncInfo, UnrecordedSpend, UnresolvedSpend, UnshieldToPlatformOutcome,
@@ -1562,11 +1564,7 @@ pub(crate) fn activity(e: ShieldedActivityEntry, network: Network) -> ShieldedAc
         }
         _ => None,
     });
-    let memo = (e.memo.as_deref())
-        .map(|m| m.split(|b| *b == 0).next().unwrap_or_default())
-        .filter(|m| !m.is_empty())
-        .and_then(|m| std::str::from_utf8(m).ok())
-        .map(str::to_owned);
+    let memo = e.memo.as_deref().and_then(memo_text);
     ShieldedActivity {
         id: hex::encode(e.id),
         kind,
@@ -1610,7 +1608,8 @@ pub(super) enum To {
     Shielded(OrchardAddress, String),
     Token(OrchardAddress, TokenPayment),
     Core(Address),
-    Platform(PlatformAddress),
+    /// With the identity top-up the move is for, if any.
+    Platform(PlatformAddress, Option<TopUpIntent>),
 }
 
 /// `to` as a Platform address of `network`.
@@ -1681,15 +1680,31 @@ pub(super) fn core_address(network: Network, to: &str) -> Result<Address, Shield
     Ok(address)
 }
 
-/// The memo field of `memo`: at most 36 bytes of UTF-8, zero-padded.
+/// The memo field of `memo`, as every Dash wallet writes a text memo
+/// ([`ShieldedMemo`]): at most 32 bytes of UTF-8.
 fn memo_field(memo: Option<&str>) -> Result<[u8; MEMO_BYTES], ShieldedError> {
-    let bytes = memo.unwrap_or_default().as_bytes();
-    if bytes.len() > MEMO_BYTES {
-        return Err(invalid("the memo is over 36 bytes").into());
-    }
-    let mut field = [0; MEMO_BYTES];
-    field[..bytes.len()].copy_from_slice(bytes);
-    Ok(field)
+    let memo = match memo.filter(|m| !m.is_empty()) {
+        None => ShieldedMemo::Empty,
+        Some(text) => ShieldedMemo::text(text).map_err(|_| invalid("the memo is over 32 bytes"))?,
+    };
+    Ok(memo.to_bytes())
+}
+
+/// The text of a memo field, if it holds one. Builds before the memo's kind
+/// was written put the text at byte 0, so a field of no known kind reads as
+/// that when it is printable text.
+fn memo_text(memo: &[u8]) -> Option<String> {
+    let known = <&[u8; MEMO_BYTES]>::try_from(memo).map(ShieldedMemo::from_bytes);
+    let text = match &known {
+        Ok(ShieldedMemo::Empty) => return None,
+        Ok(ShieldedMemo::Text(text)) => text,
+        Ok(ShieldedMemo::PaymentRef(reference)) => ShieldedMemo::payment_ref_text(reference)?,
+        Ok(ShieldedMemo::Other { .. }) | Err(_) => {
+            let text = memo.split(|b| *b == 0).next().unwrap_or_default();
+            (std::str::from_utf8(text).ok()).filter(|t| !t.chars().any(char::is_control))?
+        }
+    };
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 /// What a spend of `credits` takes: Platform's fee for the notes the
@@ -1994,6 +2009,7 @@ pub(crate) struct UnshieldIntent {
     /// What the quote charges the grant: `credits` and the fee, the
     /// transition's whole amount.
     pub(crate) total: u64,
+    pub(crate) top_up: Option<TopUpIntent>,
     pub(crate) record: Option<String>,
 }
 
@@ -2007,13 +2023,14 @@ impl<'a> IntentSlot<'a> {
     fn set(
         session: &'a NetworkSession,
         wallet: WalletId,
-        to: PlatformAddress,
+        (to, top_up): (PlatformAddress, Option<TopUpIntent>),
         (credits, total): (u64, u64),
     ) -> Self {
         let intent = UnshieldIntent {
             to,
             credits,
             total,
+            top_up,
             record: None,
         };
         (session.platform.unshield_intents.lock())
@@ -2035,6 +2052,87 @@ impl Drop for IntentSlot<'_> {
         (self.session.platform.unshield_intents.lock())
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.wallet);
+    }
+}
+
+/// Who the wallet's next Shielded send pays, standing while this lives: the
+/// hook's accept keeps it beside the send's activity ([`keep_payee`]).
+pub(super) struct PayeeSlot<'a> {
+    session: &'a NetworkSession,
+    wallet: WalletId,
+}
+
+impl<'a> PayeeSlot<'a> {
+    pub(super) fn set(session: &'a NetworkSession, wallet: WalletId, payee: ShieldPayee) -> Self {
+        guard(&session.platform.shielded_payees).insert(wallet, payee);
+        Self { session, wallet }
+    }
+}
+
+impl Drop for PayeeSlot<'_> {
+    fn drop(&mut self) {
+        guard(&self.session.platform.shielded_payees).remove(&self.wallet);
+    }
+}
+
+const PAYEE_PREFIX: &str = "shielded_payee/";
+
+/// Keeps who the send of `activity` pays, sealed as its recipient is. Display
+/// only, so a failure never refuses the send.
+async fn keep_payee(session: &NetworkSession, wallet: WalletId, activity: [u8; 32]) {
+    let Some(payee) = guard(&session.platform.shielded_payees)
+        .get(&wallet)
+        .cloned()
+    else {
+        return;
+    };
+    let vault = session.vault().clone();
+    let id = wallet.to_string();
+    let kept = session
+        .appdb_op(move |db| {
+            let key = format!("{PAYEE_PREFIX}{}", hex::encode(activity));
+            let value = super::shielded_metadata::seal(&vault, &id, &key, &payee)?;
+            db.set_setting_durable(&dw_appdb::local_scope(&id), &key, Some(&value))
+        })
+        .await;
+    if let Err(e) = kept {
+        tracing::warn!(wallet_id = %wallet, error = %e, "who a shielded send pays was not kept");
+    }
+}
+
+/// Names the username each send of `rows` from the pool paid, where
+/// [`keep_payee`] kept one. None while the wallet may not show private details.
+pub(super) async fn name_sends(
+    session: &NetworkSession,
+    wallet: WalletId,
+    rows: &mut [ShieldedActivity],
+) {
+    let unnamed =
+        |r: &ShieldedActivity| r.kind == ShieldedActivityKind::Sent && r.contact.is_none();
+    if !super::shielded_metadata::can_show(session.vault()) || !rows.iter().any(unnamed) {
+        return;
+    }
+    let vault = session.vault().clone();
+    let id = wallet.to_string();
+    let kept = session
+        .appdb_op(move |db| {
+            let kept = db.settings_with_prefix(&dw_appdb::local_scope(&id), PAYEE_PREFIX)?;
+            Ok((kept.into_iter())
+                .filter_map(|(key, value)| {
+                    let payee: ShieldPayee =
+                        super::shielded_metadata::open(&vault, &id, &key, &value)?;
+                    let activity = key[PAYEE_PREFIX.len()..].to_owned();
+                    payee.valid().then(|| (activity, payee.counterparty()))
+                })
+                .collect::<HashMap<_, _>>())
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(wallet_id = %wallet, error = %e, "could not read who shielded sends paid");
+            HashMap::new()
+        });
+    for row in rows.iter_mut().filter(|r| unnamed(r)) {
+        row.contact = kept.get(&row.id).cloned();
     }
 }
 
@@ -2067,12 +2165,14 @@ fn unshield_record(
         return Err(refused("the unshield is not the one the engine accepted"));
     }
     let to = intent.to.to_bech32m_string(session.vault.network());
-    Ok(super::platform_moves::FromShieldedRecord::staged(
+    let mut record = super::platform_moves::FromShieldedRecord::staged(
         super::platform_moves::FromShieldedSource::Unshield,
         (payload.activity_id, payload.st_hash),
         to,
         intent.credits,
-    ))
+    );
+    record.top_up = intent.top_up;
+    Ok(record)
 }
 
 /// The spendable balance as the library holds it now; 0 when it cannot be
@@ -2163,7 +2263,7 @@ async fn spend(
         To::Shielded(_, text) => Quoting::Send(text),
         To::Token(_, payment) => Quoting::Token(payment),
         To::Core(_) => Quoting::Withdraw,
-        To::Platform(_) => Quoting::Unshield,
+        To::Platform(..) => Quoting::Unshield,
     };
     let armed = arm(
         session,
@@ -2283,7 +2383,7 @@ pub(super) async fn send_armed(
         To::Shielded(..) => "transfer",
         To::Token(..) => "token_transfer",
         To::Core(_) => "withdraw",
-        To::Platform(_) => "unshield",
+        To::Platform(..) => "unshield",
     };
     let Armed {
         account,
@@ -2307,10 +2407,10 @@ pub(super) async fn send_armed(
         .collect();
     let held_before = lib.held_spends().await?;
     let intent = match to {
-        To::Platform(address) => Some(IntentSlot::set(
+        To::Platform(address, top_up) => Some(IntentSlot::set(
             session,
             wallet,
-            *address,
+            (*address, top_up.clone()),
             (quote.credits, quote.total_credits),
         )),
         _ => None,
@@ -2324,7 +2424,9 @@ pub(super) async fn send_armed(
             }
             To::Token(address, payment) => lib.transfer_token(&permit, address, payment).await,
             To::Core(address) => lib.withdraw(&permit, account, address, quote.credits).await,
-            To::Platform(address) => lib.unshield(&permit, account, address, quote.credits).await,
+            To::Platform(address, _) => {
+                lib.unshield(&permit, account, address, quote.credits).await
+            }
         }
     })
     .await;
@@ -2512,24 +2614,24 @@ pub(super) async fn unhooked(lib: &impl ShieldedLib) -> Result<(), ShieldedError
 pub(super) async fn journal_pending(
     session: &NetworkSession,
     wallet: WalletId,
-    account: u32,
 ) -> Result<bool, PlatformError> {
     session
         .leases
-        .shielded_spend_pending(wallet, account)
+        .shielded_spend_pending(wallet)
         .await
         .map_err(store_error)
 }
 
+/// Whether an earlier Shielded spend of `wallet`, from any of its accounts,
+/// may still go through.
 async fn spend_pending(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    account: u32,
 ) -> Result<bool, ShieldedError> {
     Ok(!lib.reservations().await?.is_empty()
         || !lib.unresolved().await?.is_empty()
-        || journal_pending(session, wallet, account).await?)
+        || journal_pending(session, wallet).await?)
 }
 
 async fn token_plan(
@@ -2564,7 +2666,7 @@ async fn token_settled(
     wallet: WalletId,
     lib: &impl ShieldedLib,
 ) -> Result<(), ShieldedError> {
-    if spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
+    if spend_pending(session, wallet, lib).await? {
         return Err(ShieldedError::SpendPending);
     }
     Ok(())
@@ -2583,6 +2685,8 @@ pub(super) async fn send_token(
     let _spending = lock.lock().await;
     confirm_unrecorded(session, wallet, false).await?;
     token_settled(session, wallet, lib).await?;
+    // The signing window's limit counts DASH, not tokens.
+    session.require_asked(grant).map_err(PlatformError::from)?;
     spend(session, wallet, lib, 0, grant, &to, [0; MEMO_BYTES]).await?;
     Ok(())
 }
@@ -2604,14 +2708,16 @@ pub(crate) async fn send(
     confirm_unrecorded(session, wallet, options.confirm_unrecorded).await?;
     // Recovery deliberately stores no recipient. A previous transfer could pay
     // this identity even if it has since changed its published address.
-    if options.tip && spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
+    if options.tip.is_some() && spend_pending(session, wallet, lib).await? {
         return Err(ShieldedError::TipPending);
     }
     // Before the grant, so a refusal keeps it; `spend` quotes again under
     // the hold.
     send_quote(lib, to, credits).await?;
     let to = To::Shielded(address, to.trim().to_owned());
+    let payee = (options.tip).map(|payee| PayeeSlot::set(session, wallet, payee));
     let spent = spend(session, wallet, lib, credits, grant, &to, memo).await?;
+    drop(payee);
     let To::Shielded(_, to) = to else {
         unreachable!("a send pays a shielded address")
     };
@@ -2665,9 +2771,8 @@ pub(crate) async fn unshield_fee(
     Ok((outcome(credits, to.trim().to_owned(), spent), fee))
 }
 
-/// Shielded → Platform (C-routes D-C1, C1b): `unshield`'s gates, then the
-/// own-address rule (C1-1) before the quote and the grant, then the spend
-/// to that address.
+/// **Test only**: [`unshield_to_platform_fee`] of no top-up, its outcome.
+#[cfg(test)]
 pub(crate) async fn unshield_to_platform(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -2677,19 +2782,22 @@ pub(crate) async fn unshield_to_platform(
     grant: &str,
     confirmed: bool,
 ) -> Result<UnshieldToPlatformOutcome, ShieldedError> {
+    let to = (to, None);
     let (outcome, _) =
         unshield_to_platform_fee(session, wallet, lib, credits, to, grant, confirmed).await?;
     Ok(outcome)
 }
 
-/// [`unshield_to_platform`], with Platform's fee for the transition as it
-/// was armed.
+/// Shielded → Platform (C-routes D-C1, C1b): `unshield`'s gates, then the
+/// own-address rule (C1-1) before the quote and the grant, then the spend
+/// to that address, for the identity top-up `top_up` (its record keeps
+/// it). With Platform's fee for the transition as it was armed.
 pub(crate) async fn unshield_to_platform_fee(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
     credits: u64,
-    to: Option<&str>,
+    (to, top_up): (Option<&str>, Option<TopUpIntent>),
     grant: &str,
     confirmed: bool,
 ) -> Result<(UnshieldToPlatformOutcome, u64), ShieldedError> {
@@ -2699,7 +2807,7 @@ pub(crate) async fn unshield_to_platform_fee(
     confirm_unrecorded(session, wallet, confirmed).await?;
     let address = own_platform_address(lib, to).await?;
     unshield_to_platform_plan(lib, credits, None).await?;
-    let to = To::Platform(address);
+    let to = To::Platform(address, top_up);
     let spent = spend(session, wallet, lib, credits, grant, &to, [0; MEMO_BYTES]).await?;
     let outcome = UnshieldToPlatformOutcome {
         credits,
@@ -5293,6 +5401,9 @@ impl EngineDispatch {
                 .await
                 .map_err(refused)?;
         }
+        if matches!(payload.kind, ShieldedDispatchKind::Transfer) {
+            keep_payee(&session, wallet, payload.activity_id).await;
+        }
         match (session.leases.record_shielded_artifact(wallet, artifact)).await {
             Ok(true) => {}
             Ok(false) => return Err(refused("the activity already has an artifact")),
@@ -5692,6 +5803,47 @@ pub(crate) fn session_keyset_spends(session: &NetworkSession) -> bool {
     {
         release_keyset_spends(session.vault.network())
     }
+}
+
+/// Whether the 43 bytes `raw` are a Shielded address of the wallet: its
+/// account's or the tip account's of one of `identities` (wallet indices), at
+/// any diversifier. `None` while the vault does not give the viewing keys.
+pub(super) async fn owns_shielded_address(
+    session: &NetworkSession,
+    wallet: WalletId,
+    identities: &[u32],
+    raw: Vec<u8>,
+) -> Result<Option<bool>, PlatformError> {
+    let internal = |detail: String| PlatformError::Internal { detail };
+    let Ok(raw) = <[u8; 43]>::try_from(raw) else {
+        return Ok(Some(false));
+    };
+    let address = OrchardAddress::from_raw_bytes(&raw).map_err(|e| internal(e.to_string()))?;
+    let mut accounts = vec![SHIELDED_ACCOUNT];
+    accounts.extend(
+        (identities.iter())
+            .filter_map(|i| platform_wallet::shielded_identity_account_index(*i).ok()),
+    );
+    let vault = session.vault.clone();
+    let keys =
+        tokio::task::spawn_blocking(move || vault.shielded_viewing_keys(&wallet.0, &accounts))
+            .await
+            .map_err(|e| internal(e.to_string()))?;
+    let keys = match keys {
+        Ok(keys) => keys,
+        Err(e) => return vault_blocked(e).map(|_| None),
+    };
+    for (_, fvk) in keys {
+        let account = platform_wallet::wallet::shielded::AccountViewingKeys::from_fvk_bytes(&fvk)
+            .map_err(|e| internal(e.to_string()))?;
+        if (account.incoming_viewing_key)
+            .diversifier_index(address.inner())
+            .is_some()
+        {
+            return Ok(Some(true));
+        }
+    }
+    Ok(Some(false))
 }
 
 /// [`keyset_closed`] from the session alone: `platform.unavailable` while

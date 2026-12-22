@@ -1985,6 +1985,14 @@ fn unshield_bytes(
     st.serialize_to_bytes().unwrap()
 }
 
+/// The identity top-up these tests' unshields are made for.
+fn top_up() -> super::super::platform_addresses::TopUpIntent {
+    super::super::platform_addresses::TopUpIntent {
+        identity: "an identity".into(),
+        credits: NOTE / 4,
+    }
+}
+
 /// The fee these tests' unshields quote.
 const UNSHIELD_FEE: u64 = 20_000_000;
 
@@ -2035,6 +2043,7 @@ impl Hooked {
             to,
             credits,
             total,
+            top_up: Some(top_up()),
             record: None,
         };
         (self.f.session.platform.unshield_intents.lock().unwrap()).insert(self.f.wallet, intent);
@@ -2101,6 +2110,7 @@ fn unshield_hook_arms_its_record_after_the_artifact() {
         own_platform().to_bech32m_string(dashcore::Network::Regtest)
     );
     assert_eq!(h.intended_record(), Some(r.id()));
+    assert_eq!(r.top_up, Some(top_up()), "kept from before the send");
 
     // The same unshield handed to the hook again: refused before accepting
     // its notes a second time. The payout record is unchanged.
@@ -4275,16 +4285,23 @@ fn a_collected_tip_is_a_receipt_in_main_history() {
             .clear_pending(from, &outgoing.spent_nullifiers[0])
             .unwrap();
         drop(store);
-        assert!(
-            pool::journal_pending(session, wallet, account)
-                .await
-                .unwrap()
-        );
-        assert!(
-            !pool::journal_pending(session, wallet, SHIELDED_ACCOUNT)
-                .await
-                .unwrap()
-        );
+        assert!(pool::journal_pending(session, wallet).await.unwrap());
+        // The library let go of it: the journal alone still holds a second
+        // payment to a username.
+        let refused = pool::send(
+            session,
+            wallet,
+            &super::FakeShielded::default(),
+            (&super::payee_text(), 1),
+            None,
+            "",
+            crate::platform::ShieldedSendOptions {
+                confirm_unrecorded: true,
+                tip: Some(super::username_payee()),
+            },
+        )
+        .await;
+        assert_eq!(super::code(refused), "shielded.tip_pending");
         let holds = session
             .leases
             .shielded_dispatch_holds(wallet)
@@ -4314,13 +4331,53 @@ fn a_collected_tip_is_a_receipt_in_main_history() {
             .unwrap();
         drop(store);
         pool::settle_outcomes(session, coordinator, wallet).await;
-        assert!(
-            !pool::journal_pending(session, wallet, account)
-                .await
-                .unwrap()
-        );
+        assert!(!pool::journal_pending(session, wallet).await.unwrap());
     });
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Executed);
+}
+
+/// A send to a username keeps who it paid with its activity, sealed, and the
+/// history names them; a send to an address alone names no one.
+#[test]
+fn a_send_to_a_username_is_named_in_history() {
+    let h = Hooked::new();
+    h.lease();
+    let (session, wallet) = (&h.f.session, h.f.wallet);
+    let payee = super::username_payee();
+    let slot = pool::PayeeSlot::set(session, wallet, payee.clone());
+    assert_eq!(h.dispatch(h.staged(1, &[1])), Ok(()));
+    drop(slot);
+    assert_eq!(h.dispatch(h.staged(2, &[2])), Ok(()));
+    let stored = h
+        .setting(format!("shielded_payee/{}", hex::encode([1u8; 32])))
+        .unwrap();
+    assert!(!stored.contains("alice") && !stored.contains(&payee.identity));
+    let row = |n: u8| {
+        let entry = ShieldedActivityEntry {
+            id: [n; 32],
+            ..super::entry(
+                ShieldedActivityKind::Sent,
+                NOTE,
+                ShieldedActivityStatus::Confirmed,
+            )
+        };
+        pool::activity(entry, dashcore::Network::Regtest)
+    };
+    let mut rows = vec![row(1), row(2)];
+    h.f.engine
+        .block_on(pool::name_sends(session, wallet, &mut rows));
+    assert_eq!(rows[0].contact, Some(payee.counterparty()));
+    assert_eq!(rows[1].contact, None);
+
+    let vault = session.vault();
+    vault.lock();
+    vault
+        .unlock(PASS, dw_vault::UnlockScope::MixingOnly)
+        .unwrap();
+    let mut rows = vec![row(1)];
+    h.f.engine
+        .block_on(pool::name_sends(session, wallet, &mut rows));
+    assert_eq!(rows[0].contact, None, "private while only mixing is open");
 }
 
 #[test]

@@ -208,6 +208,8 @@ pub(crate) struct PlatformRuntime {
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
     pub(crate) app_sign: super::app_sign::PendingSignBroadcasts,
+    /// Addresses an own profile published that were judged not the wallet's.
+    pub(crate) not_own: super::tips::NotOwn,
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
@@ -327,11 +329,15 @@ pub(crate) struct PlatformRuntime {
     /// The addresses each wallet's running fund applies hold
     /// (`platform_moves::FundHold`).
     pub(crate) fund_holds: super::platform_moves::FundHolds,
-    /// Each wallet's unshield to a Platform address about to sign
-    /// (`shielded_pool::UnshieldIntent`).
     /// The activities of the Shielded spends the dispatch hook is answering
     /// now: a saved record of one has no artifact yet and is not held (#1716).
     pub(crate) shielded_dispatching: std::sync::Mutex<std::collections::HashSet<[u8; 32]>>,
+    /// Who each wallet's Shielded send about to sign pays
+    /// (`shielded_pool::PayeeSlot`).
+    pub(crate) shielded_payees:
+        std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded::ShieldPayee>>,
+    /// Each wallet's unshield to a Platform address about to sign
+    /// (`shielded_pool::UnshieldIntent`).
     pub(crate) unshield_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded_pool::UnshieldIntent>>,
     /// Each wallet's Shielded-funded registration create about to sign
@@ -689,6 +695,7 @@ impl PlatformRuntime {
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             app_sign: Default::default(),
+            not_own: Default::default(),
             auto_checks: Default::default(),
             token_adds: Default::default(),
             #[cfg(test)]
@@ -738,6 +745,7 @@ impl PlatformRuntime {
             shielded_calls: std::sync::Mutex::default(),
             shielded_moving: std::sync::Mutex::default(),
             fund_holds: Arc::default(),
+            shielded_payees: std::sync::Mutex::default(),
             unshield_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
@@ -1260,6 +1268,7 @@ impl PlatformRuntime {
         self.payments.forget(id);
         self.absence_expiries.forget(id);
         self.app_sign.clear_wallet(*id);
+        self.not_own.clear_wallet(*id);
     }
 
     /// Takes wallet `id` out of `manager` (a removal, an unload, a restore's

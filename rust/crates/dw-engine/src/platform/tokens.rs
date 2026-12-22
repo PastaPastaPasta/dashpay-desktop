@@ -926,6 +926,8 @@ impl DashPay {
             let locks = identity_locks(wallet_id, sender);
             let _write = locks.write.lock().await;
             let (index, _) = super::withdrawal::own(&wallet, sender).await?;
+            // The lease asks again; here, before Platform is read.
+            session.require_asked(&grant)?;
             check_credit_cap(
                 &session,
                 wallet_id,
@@ -960,7 +962,7 @@ impl DashPay {
                 });
             }
             let lease = session
-                .begin_lease(wallet_id, FlowKind::TokenTransfer, &[grant])
+                .begin_asked_lease(wallet_id, FlowKind::TokenTransfer, grant)
                 .await?;
             let permit = write_permit(&lease, "token_transfer", DOCUMENT_10K_CREDITS)?;
             let signer = permit.identity_signer(&[index])?;

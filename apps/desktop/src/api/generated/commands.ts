@@ -264,6 +264,7 @@ import type {
   RevealedMnemonic,
   RowKind,
   ScannedContactInfo,
+  ScannerStart,
   ScreenScanMode,
   SendRouteQuote,
   SendRouteSource,
@@ -320,6 +321,7 @@ import type {
   TokenTransferSource,
   TopUpFromPlatformOutcome,
   TopUpFromPlatformQuote,
+  TopUpIntent,
   TopUpOutcome,
   TopUpQuote,
   TrezorAccount,
@@ -1032,7 +1034,8 @@ export function removeBiometricUnlock(): Promise<DeviceUnlockStatus> {
  * Creates a PIN wallet's vault and leaves it unlocked
  * (docs/design/MOBILE-UNLOCK.md, "App PIN"): a random 256-bit secret is
  * the vault's passphrase, sealed under `pin` in a device-bound store
- * entry. No prompt. `app.pin_rejected` for a PIN that is not six digits.
+ * entry. No prompt. `app.pin_rejected` for a PIN that is not six or four
+ * digits.
  */
 export function createVaultWithPin(pin: string): Promise<LockStatus> {
   return invoke<LockStatus>("create_vault_with_pin", { pin });
@@ -3125,9 +3128,10 @@ export function shieldedSendQuote(walletId: string, to: string, credits: string)
 }
 
 /**
- * Shielded → Shielded: sends `credits` to `to` under `grant`.
+ * Shielded → Shielded: sends `credits` to `to` under `grant`. `tip`: the
+ * username whose published address `to` is.
  */
-export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: boolean): Promise<ShieldedSpendOutcome> {
+export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: ShieldPayee | null): Promise<ShieldedSpendOutcome> {
   return invoke<ShieldedSpendOutcome>("shielded_send", { walletId, to, credits, memo, grant, confirmUnrecorded, tip });
 }
 
@@ -3156,10 +3160,11 @@ export function unshieldToPlatformQuote(walletId: string, credits: string, to: s
 
 /**
  * Shielded → Platform: unshields `credits` to the wallet's own Platform
- * address `to` under `grant`.
+ * address `to` under `grant`; `top_up` when it is the first step of an
+ * identity top-up, which its `fromShielded` activity row then names.
  */
-export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<UnshieldToPlatformOutcome> {
-  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded, progressId });
+export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null, topUp: TopUpIntent | null): Promise<UnshieldToPlatformOutcome> {
+  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded, progressId, topUp });
 }
 
 /**
@@ -3440,6 +3445,21 @@ export function dashpayPreviewTipAddress(walletId: string, identity: string, kin
  */
 export function dashpayUpdateTipAddress(walletId: string, identity: string, change: TipChange, grant: string): Promise<null> {
   return invoke<null>("dashpay_update_tip_address", { walletId, identity, change, grant });
+}
+
+/**
+ * The payment addresses the wallet's own `identity` publishes that are
+ * not this wallet's; all `null` when every one is.
+ */
+export function dashpayUnownedTipAddresses(walletId: string, identity: string): Promise<TipAddresses> {
+  return invoke<TipAddresses>("dashpay_unowned_tip_addresses", { walletId, identity });
+}
+
+/**
+ * Publish several of the wallet's own addresses in one profile update.
+ */
+export function dashpayReplaceTipAddresses(walletId: string, identity: string, changes: Array<TipChange>, grant: string): Promise<null> {
+  return invoke<null>("dashpay_replace_tip_addresses", { walletId, identity, changes, grant });
 }
 
 /**
@@ -3982,6 +4002,28 @@ export function devicePageLoaded(): Promise<null> {
  */
 export function deviceSetTexts(texts: ShellTexts): Promise<null> {
   return invoke<null>("device_set_texts", { texts });
+}
+
+/**
+ * Starts the phone's native live QR scanner preview behind the transparent
+ * web view. Decoded codes arrive as `ShellEvent::Scanned`.
+ */
+export function deviceScannerStart(): Promise<ScannerStart> {
+  return invoke<ScannerStart>("device_scanner_start");
+}
+
+/**
+ * Stops the phone's native live QR scanner and removes its preview view.
+ */
+export function deviceScannerStop(): Promise<null> {
+  return invoke<null>("device_scanner_stop");
+}
+
+/**
+ * Toggles the active native scanner's torch; answers the resulting state.
+ */
+export function deviceScannerTorch(on: boolean): Promise<boolean> {
+  return invoke<boolean>("device_scanner_torch", { on });
 }
 
 /**
@@ -5907,11 +5949,11 @@ export type CommandArgs = {
   shield_mixed_coins: { walletId: string; grant: string };
   resume_shield: { walletId: string; txid: string; grant: string };
   shielded_send_quote: { walletId: string; to: string; credits: string };
-  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: boolean };
+  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: ShieldPayee | null };
   unshield_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; topUp: TopUpIntent | null };
   shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
   shielded_most: { walletId: string; kind: ShieldedSpendKind };
   shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null };
@@ -5948,6 +5990,8 @@ export type CommandArgs = {
   dashpay_tip_addresses: { walletId: string; identity: string; username: string | null };
   dashpay_preview_tip_address: { walletId: string; identity: string; kind: TipKindName };
   dashpay_update_tip_address: { walletId: string; identity: string; change: TipChange; grant: string };
+  dashpay_unowned_tip_addresses: { walletId: string; identity: string };
+  dashpay_replace_tip_addresses: { walletId: string; identity: string; changes: Array<TipChange>; grant: string };
   dashpay_profile_limits: { walletId: string };
   dashpay_update_profile: { walletId: string; identity: string; edit: ProfileEditArgs; grant: string };
   dashpay_prepare_avatar: { walletId: string; source: AvatarSourceArgs };
@@ -6010,6 +6054,9 @@ export type CommandArgs = {
   device_uncover: {  };
   device_page_loaded: {  };
   device_set_texts: { texts: ShellTexts };
+  device_scanner_start: {  };
+  device_scanner_stop: {  };
+  device_scanner_torch: { on: boolean };
   governance_sync_enabled: {  };
   governance_set_sync_enabled: { enabled: boolean };
   governance_sync_state: {  };
@@ -6581,6 +6628,8 @@ export type CommandResults = {
   dashpay_tip_addresses: TipAddresses;
   dashpay_preview_tip_address: string;
   dashpay_update_tip_address: null;
+  dashpay_unowned_tip_addresses: TipAddresses;
+  dashpay_replace_tip_addresses: null;
   dashpay_profile_limits: DashPayProfileLimits;
   dashpay_update_profile: null;
   dashpay_prepare_avatar: AvatarCandidateInfo;
@@ -6643,6 +6692,9 @@ export type CommandResults = {
   device_uncover: null;
   device_page_loaded: null;
   device_set_texts: null;
+  device_scanner_start: ScannerStart;
+  device_scanner_stop: null;
+  device_scanner_torch: boolean;
   governance_sync_enabled: boolean;
   governance_set_sync_enabled: null;
   governance_sync_state: GovernanceSyncState;
@@ -7216,6 +7268,8 @@ export const COMMANDS: Record<CommandName, string> = {
   dashpay_tip_addresses: "social",
   dashpay_preview_tip_address: "social",
   dashpay_update_tip_address: "social",
+  dashpay_unowned_tip_addresses: "social",
+  dashpay_replace_tip_addresses: "social",
   dashpay_profile_limits: "social",
   dashpay_update_profile: "social",
   dashpay_prepare_avatar: "social",
@@ -7278,6 +7332,9 @@ export const COMMANDS: Record<CommandName, string> = {
   device_uncover: "device",
   device_page_loaded: "device",
   device_set_texts: "device",
+  device_scanner_start: "device",
+  device_scanner_stop: "device",
+  device_scanner_torch: "device",
   governance_sync_enabled: "governance",
   governance_set_sync_enabled: "governance",
   governance_sync_state: "governance",
@@ -7784,6 +7841,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "sign.unknown_identity",
   "sign.wrong_wallet",
   "sign.no_eligible_key",
+  "sign.fee_too_high",
   "sign.answered",
   "sign.credits",
   "sign.broadcast_failed",
