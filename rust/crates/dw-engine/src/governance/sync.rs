@@ -28,7 +28,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use super::collateral::{self, CollateralSource, Collaterals};
-use super::kept_votes::KeptVotes;
+use super::kept_votes::{KeptVotes, Own};
 use crate::events::{EngineEvent, EventSink, unix_now};
 use crate::{DashNetwork, NetworkSession, WalletId};
 
@@ -159,9 +159,9 @@ pub(crate) struct GovernanceRuntime {
     pub(super) name_net: Mutex<Option<Arc<super::contested::tests::FakeNames>>>,
     /// A vote may be kept on disk (`kept_votes.rs`): the follower looks.
     pub(super) votes_kept: AtomicBool,
-    /// The votes this process put in the store itself: the store having one
-    /// says nothing about the network.
-    own_votes: Mutex<HashSet<[u8; 32]>>,
+    own_votes: Mutex<HashMap<[u8; 32], Own>>,
+    /// Held while the kept rows are read and written.
+    pub(super) kept_turn: tokio::sync::Mutex<()>,
     /// `resync` calls, for the tests.
     #[cfg(test)]
     pub(super) resyncs: AtomicUsize,
@@ -222,6 +222,7 @@ impl GovernanceRuntime {
             creating: Default::default(),
             votes_kept: AtomicBool::new(true),
             own_votes: Mutex::default(),
+            kept_turn: Default::default(),
             #[cfg(test)]
             fee_broadcaster: Mutex::default(),
             #[cfg(test)]
@@ -249,7 +250,7 @@ impl GovernanceRuntime {
         self.enabled.load(Ordering::SeqCst)
     }
 
-    pub(super) fn own_votes(&self) -> MutexGuard<'_, HashSet<[u8; 32]>> {
+    pub(super) fn own_votes(&self) -> MutexGuard<'_, HashMap<[u8; 32], Own>> {
         self.own_votes.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -289,7 +290,7 @@ impl GovernanceRuntime {
                 let tick = true;
                 if tick {
                     s.governance().tick().await;
-                    KeptVotes(&s.governance()).resend_votes().await;
+                    KeptVotes(&s.governance()).resend().await;
                 }
                 let resolved = Arc::clone(&s.governance.resolved_changed);
                 drop(s);

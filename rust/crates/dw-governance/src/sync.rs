@@ -126,6 +126,9 @@ struct Outbox {
     /// The peers that fetched each own item since it was last queued
     /// (MG-06 D6).
     fetched: HashMap<[u8; 32], Vec<SocketAddr>>,
+    /// Own votes waiting to be sent, queued or not: a peer that announces
+    /// one has it.
+    awaited: HashSet<[u8; 32]>,
 }
 
 #[derive(Debug)]
@@ -222,7 +225,16 @@ impl Shared {
     /// later runs once those are, and served on `getdata`.
     /// Returns how many peers are connected. The caller stored the vote.
     pub fn relay_vote(&self, vote: &GovernanceVote) -> u32 {
-        (self.outbox()).queue(INV_GOVERNANCE_VOTE, vote.hash(), vote.encode());
+        {
+            let mut o = self.outbox();
+            let hash = vote.hash();
+            let announced = o
+                .fetched
+                .remove(&hash)
+                .filter(|_| !o.items.contains_key(&hash));
+            o.queue(INV_GOVERNANCE_VOTE, hash, vote.encode());
+            o.fetched.extend(announced.map(|by| (hash, by)));
+        }
         self.relay.notify_one();
         self.progress().peers
     }
@@ -257,10 +269,29 @@ impl Shared {
 
     /// Takes a queued vote out: neither announced nor served any more.
     pub fn withdraw_vote(&self, hash: &[u8; 32]) -> bool {
-        self.outbox().withdraw(hash)
+        let mut o = self.outbox();
+        o.awaited.remove(hash);
+        o.withdraw(hash)
     }
 
-    /// Whether a peer fetched the queued vote `hash`.
+    /// Takes the vote `hash` out unless a peer has it; whether none has.
+    pub fn withdraw_unsent(&self, hash: &[u8; 32]) -> bool {
+        let mut o = self.outbox();
+        let unsent = !o.fetched.contains_key(hash);
+        if unsent {
+            o.withdraw(hash);
+        }
+        unsent
+    }
+
+    /// Notes whether a peer has the vote `hash`, queued or not yet, until
+    /// [`Self::withdraw_vote`].
+    pub fn await_vote(&self, hash: &[u8; 32]) {
+        self.outbox().awaited.insert(*hash);
+    }
+
+    /// Whether a peer has the vote `hash`: it fetched the queued one, or
+    /// announced an awaited one.
     pub fn vote_fetched(&self, hash: &[u8; 32]) -> bool {
         self.outbox().fetched.contains_key(hash)
     }
@@ -1179,6 +1210,14 @@ impl Run {
         let votes_phase = syncing && !state.votes_done();
         let mut confirmed = Vec::new();
         let mut wanted = Vec::new();
+        {
+            let mut o = self.shared.outbox();
+            for i in &items {
+                if i.kind == INV_GOVERNANCE_VOTE && o.awaited.contains(&i.hash) {
+                    o.note_fetch(i.hash, addr);
+                }
+            }
+        }
         {
             let mut store = self.shared.store();
             for i in items {

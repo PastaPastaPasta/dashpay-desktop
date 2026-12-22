@@ -8,8 +8,6 @@ import { formatLocale, messageTable, t } from "../i18n";
 import { numberFormat } from "../i18n/core";
 import { masternodes } from "../i18n/catalog/masternodes";
 
-/** Core's `GOVERNANCE_UPDATE_MIN`: one vote change per masternode per hour (D11). */
-const VOTE_CHANGE_SECS = 3600;
 /** The network accepts a proposal fully at 6 confirmations (MG-00 D16). */
 const FULL_CONFIRMATIONS = 6;
 /** The proposal form's choices (UX-SPEC §4.25.3). */
@@ -376,6 +374,9 @@ function seenVote(n: VotingMasternode): { outcome: VoteOutcomeName; time: number
   return null;
 }
 
+/** Its vote cast here still waits for a peer. */
+const waits = (n: VotingMasternode) => n.unsentVote?.missed === false;
+
 /** "You: Yes (last seen)", "You: no vote seen", "You: 1 of 3 seen voting" (MG-00 D45); `null`
  * without a valid voting masternode. */
 export function youSummary(nodes: VotingMasternode[] | undefined): string | null {
@@ -383,7 +384,7 @@ export function youSummary(nodes: VotingMasternode[] | undefined): string | null
   if (valid.length === 0) return null;
   const seen = valid.map(seenVote).filter((v) => v !== null);
   if (seen.length === 0) return t("masternodes.governance.you.none");
-  if (valid.length === 1) return t("masternodes.governance.you.one", { outcome: outcomeText(seen[0].outcome) });
+  if (valid.length === 1) return t(waits(valid[0]) ? "masternodes.governance.you.unsent" : "masternodes.governance.you.one", { outcome: outcomeText(seen[0].outcome) });
   return t("masternodes.governance.you.some", { seen: seen.length, total: valid.length });
 }
 
@@ -395,6 +396,12 @@ export function needsMyVote(row: Pick<ProposalRow, "status">, nodes: VotingMaste
 
 /** The detail pane's "Your masternodes" line for one masternode. */
 export function lastVoteLine(n: VotingMasternode, now: number, locale?: string): string {
+  if (n.unsentVote) {
+    const outcome = outcomeText(n.unsentVote.outcome);
+    if (!n.unsentVote.missed) return t("masternodes.governance.lastVote.waiting", { outcome });
+    if (!seenVote(n)) return t("masternodes.governance.lastVote.missed", { outcome });
+    return t("masternodes.governance.lastVote.missedAfter", { outcome, seen: lastVoteLine({ ...n, unsentVote: null }, now, locale) });
+  }
   const v = seenVote(n);
   if (!v) return t("masternodes.governance.lastVote.none");
   const outcome = outcomeText(v.outcome);
@@ -422,9 +429,10 @@ export function voteRows(nodes: VotingMasternode[], now: number, locale?: string
     if (!n.valid) return { ...base, sub: t("masternodes.governance.node.banned"), eligible: false, lastSeen: "—" };
     // `vote` refuses it until the collateral is found (MG-02 D80).
     if (!n.collateralResolved) return { ...base, sub: rejectedText(COLLATERAL_UNRESOLVED), eligible: false };
-    if (v && !v.shared && v.time !== null && now - v.time < VOTE_CHANGE_SECS) {
-      const after = formatDate(v.time + VOTE_CHANGE_SECS, locale, HOUR_MINUTE);
-      return { ...base, sub: t("masternodes.governance.node.recent", { outcome: outcomeText(v.outcome), ago: ago(v.time, now, locale), time: after }), eligible: false };
+    // The hour counts from when the network took the vote, which may be long after it was cast.
+    if (v && !v.shared && v.time !== null && n.changeAfter !== null && now < n.changeAfter) {
+      const after = formatDate(n.changeAfter, locale, HOUR_MINUTE);
+      return { ...base, sub: t(waits(n) ? "masternodes.governance.node.waiting" : "masternodes.governance.node.recent", { outcome: outcomeText(v.outcome), ago: ago(v.time, now, locale), time: after }), eligible: false };
     }
     const custody = n.key.kind === "keychain" ? t("masternodes.governance.node.keychain", { index: n.key.index + 1 }) : t("masternodes.governance.node.added");
     const sub = n.keyHolders > 1 ? t("masternodes.governance.node.eligibleShared", { custody, count: n.keyHolders }) : custody;
@@ -461,7 +469,7 @@ export function rejectedText(reason: string): string {
 export interface VoteResultView {
   title: string;
   line: string;
-  rows: { proTxHash: string; name: string; sub: string; sent: boolean }[];
+  rows: { proTxHash: string; name: string; sub: string; state: "sent" | "waiting" | "refused" }[];
 }
 
 /** §4.25.4's result: "1 of 2 votes sent", "Yes · weight 4 of 8", a line per masternode. */
@@ -472,14 +480,14 @@ export function voteResult(casts: VoteCast[], nodes: VotingMasternode[], outcome
   const total = casts.reduce((s, c) => s + weightOf(c.proTxHash), 0);
   const sentWeight = sent.reduce((s, c) => s + weightOf(c.proTxHash), 0);
   return {
-    title: t("masternodes.governance.result.title", { sent: sent.length, count: casts.length }),
+    title: t(sent.some((c) => c.peers === 0) ? "masternodes.governance.result.waitingTitle" : "masternodes.governance.result.title", { sent: sent.length, count: casts.length }),
     line: t("masternodes.governance.result.line", { outcome: outcomeText(outcome), sent: sentWeight, total }),
     rows: casts.map((c) => {
       const n = byHash.get(c.proTxHash);
       const name = n ? nodeName(n, names) : t("masternodes.governance.masternodeNamed", { hash: shortHash(c.proTxHash) });
-      if (c.rejected !== null) return { proTxHash: c.proTxHash, name, sub: rejectedText(c.rejected), sent: false };
+      if (c.rejected !== null) return { proTxHash: c.proTxHash, name, sub: rejectedText(c.rejected), state: "refused" };
       const peers = c.peers === 0 ? t("masternodes.governance.result.reconnects") : t("masternodes.governance.result.peers", { count: c.peers });
-      return { proTxHash: c.proTxHash, name, sub: t("masternodes.governance.result.sent", { weight: weightOf(c.proTxHash), peers }), sent: true };
+      return { proTxHash: c.proTxHash, name, sub: t("masternodes.governance.result.sent", { weight: weightOf(c.proTxHash), peers }), state: c.peers === 0 ? "waiting" : "sent" };
     }),
   };
 }

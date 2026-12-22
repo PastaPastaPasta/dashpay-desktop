@@ -142,6 +142,7 @@ export const masternodes = {
     you: {
       none: "You: no vote seen",
       one: "You: {outcome} (last seen)",
+      unsent: "You: {outcome} (not sent yet)",
       some: "You: {seen} of {total} seen voting",
     },
     /** An ask and the wallet's votes: "1,500 Ð × 3 payments · You: Yes (last seen)". */
@@ -154,11 +155,16 @@ export const masternodes = {
       },
       undated: "{outcome} · last vote seen",
       dated: "{outcome} · last vote seen {ago}",
+      /** A vote cast here that no peer has yet, and one whose deadline passed first. */
+      waiting: "{outcome} · not sent yet",
+      missed: "Your {outcome} vote wasn't sent in time",
+      missedAfter: "Your {outcome} vote wasn't sent in time · {seen}",
     },
     node: {
       none: "None",
       banned: "Banned: can't vote",
       recent: "Voted {outcome} {ago} · can change after {time}",
+      waiting: "Voted {outcome} {ago}, not sent yet · can change after {time}",
       /** The key a masternode votes with: the keychain's, or a key added to a tracked masternode. */
       keychain: "voting key {index}",
       added: "key you added",
@@ -195,15 +201,19 @@ export const masternodes = {
       too_far_ahead: "This computer's clock is ahead. Check the date and time.",
       "too_far_ahead@mobile": "This device's clock is ahead. Check the date and time.",
       key_limit: "This voting key has voted too often on this proposal.",
+      not_kept: "The wallet couldn't save this vote. Try again.",
     },
     refusedVote: "The network refused the vote.",
     result: {
       title: { one: "{sent} of {count} vote sent", other: "{sent} of {count} votes sent" },
+      /** Cast with no peer connected. */
+      waitingTitle: { one: "{sent} of {count} vote waiting to be sent", other: "{sent} of {count} votes waiting to be sent" },
       line: "{outcome} · weight {sent} of {total}",
       sent: "weight {weight} · {peers}",
-      reconnects: "sent when the wallet reconnects",
+      reconnects: "sent when the wallet reconnects, if voting is still open",
       peers: { one: "to {count} peer", other: "to {count} peers" },
       chipSent: "Sent",
+      chipWaiting: "Waiting",
       chipNotSent: "Not sent",
     },
     errors: {

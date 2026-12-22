@@ -217,6 +217,14 @@ mod tests {
     }
 
     #[test]
+    fn an_old_tip_stands_for_a_later_height() {
+        assert_eq!(estimated_height(100, 10_000, 9_000), 100, "a clock behind");
+        assert_eq!(estimated_height(100, 10_000, 10_157), 100);
+        assert_eq!(estimated_height(100, 10_000, 10_158), 101);
+        assert_eq!(estimated_height(100, 10_000, 96_400), 649);
+    }
+
+    #[test]
     fn test_qt_026_clock_voting_cutoff_and_progress() {
         let r = governance_params(Network::Regtest);
         let c = clock(&r, 1505, 1_000);

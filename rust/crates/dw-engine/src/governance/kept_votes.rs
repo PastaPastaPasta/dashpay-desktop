@@ -1,28 +1,32 @@
 //! The wallet's votes no peer has taken yet, on disk (MG-05 §5). A vote cast
 //! with no peer connected is promised for the reconnect, so each vote is kept
 //! in its wallet's local scope of `app.sqlite`, written before it is
-//! announced, until a peer fetched it. The relay queue itself is in memory
-//! and holds a kept vote only while governance is synced with a peer: at a
-//! reconnect the queue goes out before the headers have caught up, so a vote
-//! waiting there could leave after its deadline.
+//! announced: one that cannot be written is refused. The relay queue itself
+//! is in memory and holds a kept vote only while governance is synced with a
+//! peer and the voting deadline it was cast before (the next superblock's
+//! cutoff) is ahead: past it, it would vote on a payment the user did not
+//! decide on then. A peer has a vote once it fetched or announced it.
 //!
-//! A vote is dropped unsent at the voting deadline it was cast before (the
-//! next superblock's cutoff): past it, it would vote on a payment the user
-//! did not decide on then. So is one the same masternode's newer vote on the
-//! proposal replaces, and one the store refuses for good (the network has it
-//! already, or a newer one).
+//! One row per masternode and proposal ([`State`]): a newer vote takes the
+//! older one's place in the same write, so no restart finds both. A vote sent
+//! long after it was cast leaves the time a peer took it, which its next
+//! change has to wait an hour from. One dropped unsent stays as missed, and
+//! the vote it had replaced counts again, until the masternode votes again or
+//! a superblock cycle passed.
 
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
+use dashcore::OutPoint;
 use dw_governance::clock;
-use dw_governance::params::GovernanceParams;
+use dw_governance::params::{GovernanceParams, VOTE_UPDATE_MIN_SECS};
 use dw_governance::store::VoteRejection;
 use dw_governance::vote::GovernanceVote;
 use serde::{Deserialize, Serialize};
 
 use super::Governance;
 use super::reads::{is_proposal, now};
-use crate::WalletId;
+use crate::{EngineError, WalletId};
 
 /// A kept vote's key, by its hash.
 const PREFIX: &str = "governance.vote.";
@@ -31,12 +35,54 @@ const PREFIX: &str = "governance.vote.";
 /// wallet.
 const NO_WALLET: &str = "governance";
 
-#[derive(Debug, Serialize, Deserialize)]
+/// A vote taken later than this after its own time waited to be sent.
+const WAITED: i64 = 60;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
     /// The vote as it is relayed, hex.
     vote: String,
     /// The block height from which it is no longer sent.
     until: u32,
+    state: State,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum State {
+    /// No peer took it yet.
+    Waiting,
+    /// A peer took it at this time.
+    Sent { at: i64 },
+    /// Dropped unsent.
+    Missed,
+}
+
+/// A vote this process put in the store itself: the store having it says
+/// nothing about the network.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Own {
+    slot: Slot,
+    until: u32,
+    /// A peer took it.
+    taken: bool,
+}
+
+/// Whose vote on what: the masternode's collateral and the proposal.
+type Slot = (OutPoint, [u8; 32]);
+
+fn slot(vote: &GovernanceVote) -> Slot {
+    (vote.masternode_outpoint, vote.parent_hash)
+}
+
+/// What becomes of a kept row.
+enum Next {
+    /// As it is, for this run.
+    Keep,
+    /// As it is, and look again.
+    Wait,
+    Drop,
+    Now(State),
 }
 
 /// The deadline of a vote cast at `height`.
@@ -48,38 +94,11 @@ fn deadline(p: &GovernanceParams, height: u32) -> u32 {
     }
 }
 
-/// A tip younger than this is the chain's.
-const TIP_CURRENT: u64 = 60 * 60;
-
-/// The chain's height at `now` when the wallet's `tip` is of `time`: a wallet
-/// offline for long is blocks behind, past a deadline its tip does not show.
-fn height_now(tip: u32, time: u64, now: u64) -> u32 {
-    match now.saturating_sub(time) {
-        behind if behind < TIP_CURRENT => tip,
-        _ => clock::estimated_height(tip, time, now),
-    }
-}
-
-/// A `Kept` row's vote and deadline; `None` for one that does not read.
-fn read(row: &str) -> Option<(GovernanceVote, u32)> {
+/// A row's content and its vote; `None` for one that does not read.
+fn read(row: &str) -> Option<(Kept, GovernanceVote)> {
     let kept: Kept = serde_json::from_str(row).ok()?;
     let vote = GovernanceVote::decode(&hex::decode(&kept.vote).ok()?).ok()?;
-    Some((vote, kept.until))
-}
-
-/// Whether the store's refusal of a kept vote stands whatever it syncs next.
-/// Any other may pass: its masternode list or its proposal is not there yet.
-fn refused_for_good(r: &VoteRejection) -> bool {
-    matches!(
-        r,
-        VoteRejection::Duplicate
-            | VoteRejection::Obsolete
-            | VoteRejection::SameTimestamp
-            | VoteRejection::Ignored
-            | VoteRejection::Malformed
-            | VoteRejection::BadSignature
-            | VoteRejection::WrongVotingKey
-    )
+    Some((kept, vote))
 }
 
 fn key(hash: &[u8; 32]) -> String {
@@ -90,87 +109,146 @@ fn key(hash: &[u8; 32]) -> String {
 pub(super) struct KeptVotes<'a>(pub(super) &'a Governance);
 
 impl KeptVotes<'_> {
-    /// The tip and the chain's estimated height, once the tip's time is read.
+    /// The tip and the chain's estimated height now, once the tip's time is
+    /// read: a wallet offline for long is behind a deadline its tip does not
+    /// show.
     fn heights(&self) -> Option<(u32, u32)> {
         let tracker = self.0.session.hub.tracker();
         let (tip, time) = (tracker.tip_height()?, tracker.current_tip_time()?);
-        Some((tip, height_now(tip, time, crate::events::unix_now())))
+        let now = crate::events::unix_now();
+        Some((tip, clock::estimated_height(tip, time, now)))
     }
 
-    /// Keeps `vote`, which the store took, and has it announced: at once with
-    /// a peer connected, else at a reconnect. The peers connected now.
-    pub(super) async fn send_vote(&self, wallet: Option<WalletId>, vote: &GovernanceVote) -> u32 {
+    /// Keeps `votes`, which the store took, and has them announced: at once
+    /// with a peer connected, else at a reconnect. For each, the peers
+    /// connected now, or why it was refused and taken out of the store.
+    pub(super) async fn send(
+        &self,
+        wallet: Option<WalletId>,
+        votes: &[GovernanceVote],
+    ) -> Vec<Result<u32, &'static str>> {
         let rt = &self.0.session.governance;
-        rt.own_votes().insert(vote.hash());
-        // A vote that could not be kept waits in memory, while the app runs.
-        if !self.keep_vote(wallet, vote).await || rt.relaying() {
-            return rt.shared.relay_vote(vote);
-        }
-        rt.shared.progress().peers
-    }
-
-    /// Writes `vote`'s row and drops those it replaces; whether it did.
-    async fn keep_vote(&self, wallet: Option<WalletId>, vote: &GovernanceVote) -> bool {
-        let height = match (self.heights(), self.0.tip()) {
-            (Some((_, height)), _) => height,
-            (None, Ok(tip)) => tip.height,
-            (None, Err(_)) => {
-                tracing::warn!("a vote is not kept for after a restart: no tip is known");
-                return false;
-            }
-        };
-        let kept = Kept {
-            vote: hex::encode(vote.encode()),
-            until: deadline(&self.0.params(), height),
-        };
-        let owner = wallet.map_or_else(|| NO_WALLET.to_owned(), |w| w.to_string());
-        let (scope, own) = (dw_appdb::local_scope(&owner), key(&vote.hash()));
-        let slot = (vote.masternode_outpoint, vote.parent_hash);
-        let written = match serde_json::to_string(&kept) {
-            Ok(row) => {
-                (self.0.session)
-                    .appdb_op(move |db| {
-                        db.set_setting_durable(&scope, &own, Some(&row))?;
-                        let mut replaced = Vec::new();
-                        for (owner, key, row) in db.local_settings_with_prefix(PREFIX)? {
-                            let Some((old, _)) = read(&row).filter(|_| key != own) else {
-                                continue;
-                            };
-                            if (old.masternode_outpoint, old.parent_hash) == slot {
-                                db.set_setting(&dw_appdb::local_scope(&owner), &key, None)?;
-                                replaced.push(old.hash());
-                            }
-                        }
-                        Ok(replaced)
-                    })
-                    .await
-            }
-            Err(e) => Err(crate::EngineError::Internal(e.to_string())),
-        };
-        let rt = &self.0.session.governance;
-        match written {
-            Ok(replaced) => {
-                for hash in replaced {
-                    rt.shared.withdraw_vote(&hash);
+        let _turn = rt.kept_turn.lock().await;
+        let kept = self.keep(wallet, votes).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "votes could not be kept");
+            vec![Err("not_kept"); votes.len()]
+        });
+        let relaying = rt.relaying();
+        let sent = (votes.iter().zip(kept))
+            .map(|(vote, until)| {
+                let hash = vote.hash();
+                let until = until.inspect_err(|_| {
+                    rt.shared.store().drop_vote(&vote.parent_hash, &hash);
+                })?;
+                let slot = slot(vote);
+                let replaced: Vec<_> = {
+                    let mut own = rt.own_votes();
+                    let older = own.extract_if(|h, o| o.slot == slot && *h != hash);
+                    let older = older.map(|(h, _)| h).collect();
+                    let taken = false;
+                    own.insert(hash, Own { slot, until, taken });
+                    older
+                };
+                for older in replaced {
+                    rt.shared.withdraw_vote(&older);
                 }
-                rt.votes_kept.store(true, Ordering::SeqCst);
-                true
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "a vote is not kept for after a restart");
-                false
-            }
-        }
+                rt.shared.store().own_vote_kept(&hash);
+                rt.shared.await_vote(&hash);
+                if relaying {
+                    rt.shared.relay_vote(vote);
+                }
+                Ok(rt.shared.progress().peers)
+            })
+            .collect();
+        rt.votes_kept.store(true, Ordering::SeqCst);
+        (rt.shared.on_change)();
+        sent
     }
 
-    /// Drops the kept votes that are done with and has the others announced
+    /// Writes the rows of `votes` over those they replace, all or none. For
+    /// each its deadline, or why it has none.
+    async fn keep(
+        &self,
+        wallet: Option<WalletId>,
+        votes: &[GovernanceVote],
+    ) -> Result<Vec<Result<u32, &'static str>>, EngineError> {
+        let height = (self.heights().map(|(_, now)| now))
+            .or_else(|| self.0.tip().ok().map(|t| t.height))
+            .ok_or_else(|| EngineError::Internal("no tip is known".into()))?;
+        let until = deadline(&self.0.params(), height);
+        let owner = wallet.map_or_else(|| NO_WALLET.to_owned(), |w| w.to_string());
+        let scope = dw_appdb::local_scope(&owner);
+        let rows = (votes.iter())
+            .map(|vote| {
+                let kept = Kept {
+                    vote: hex::encode(vote.encode()),
+                    until,
+                    state: State::Waiting,
+                };
+                let row = serde_json::to_string(&kept);
+                Ok((slot(vote), vote.time, key(&vote.hash()), row?))
+            })
+            .collect::<Result<Vec<_>, serde_json::Error>>()
+            .map_err(|e| EngineError::Internal(e.to_string()))?;
+        (self.0.session)
+            .appdb_op(move |db| {
+                let mut before: HashMap<Slot, Vec<(String, String, i64)>> = HashMap::new();
+                for (owner, key, row) in db.local_settings_with_prefix(PREFIX)? {
+                    if let Some((_, old)) = read(&row) {
+                        let at = (dw_appdb::local_scope(&owner), key, old.time);
+                        before.entry(slot(&old)).or_default().push(at);
+                    }
+                }
+                let mut writes: Vec<(&str, &str, Option<&str>)> = Vec::new();
+                let mut kept = Vec::new();
+                for (slot, time, key, row) in &rows {
+                    let older = before.get(slot).map_or(&[][..], Vec::as_slice);
+                    if older.iter().any(|(_, k, at)| k != key && at > time) {
+                        kept.push(Err("obsolete"));
+                        continue;
+                    }
+                    writes.extend(older.iter().map(|(s, k, _)| (s.as_str(), k.as_str(), None)));
+                    writes.push((&scope, key, Some(row)));
+                    kept.push(Ok(until));
+                }
+                db.set_scoped_settings_durable(&writes)?;
+                Ok(kept)
+            })
+            .await
+    }
+
+    /// The votes on `proposal` the wallets cast that are not sent, by the
+    /// collateral of their masternode: the vote, and whether it was dropped.
+    pub(super) async fn unsent(
+        &self,
+        proposal: &[u8; 32],
+    ) -> Result<HashMap<OutPoint, (GovernanceVote, bool)>, EngineError> {
+        let rows = (self.0.session)
+            .appdb_op(|db| db.local_settings_with_prefix(PREFIX))
+            .await?;
+        let shared = &self.0.session.governance.shared;
+        Ok((rows.iter())
+            .filter_map(|(_, _, row)| read(row))
+            .filter(|(_, vote)| vote.parent_hash == *proposal)
+            .filter_map(|(kept, vote)| match kept.state {
+                State::Waiting if shared.vote_fetched(&vote.hash()) => None,
+                State::Waiting => Some((vote.masternode_outpoint, (vote, false))),
+                State::Sent { .. } => None,
+                State::Missed => Some((vote.masternode_outpoint, (vote, true))),
+            })
+            .collect())
+    }
+
+    /// Settles the kept votes that are done with and has the others announced
     /// while they can be (module doc).
-    pub(super) async fn resend_votes(&self) {
+    pub(super) async fn resend(&self) {
         let Ok(rt) = self.0.runtime() else { return };
+        self.stop_overdue();
         // Cleared before the read: a vote kept meanwhile sets it again.
         if !rt.votes_kept.swap(false, Ordering::SeqCst) {
             return;
         }
+        let _turn = rt.kept_turn.lock().await;
         let rows = match (self.0.session)
             .appdb_op(|db| db.local_settings_with_prefix(PREFIX))
             .await
@@ -182,73 +260,150 @@ impl KeptVotes<'_> {
                 return;
             }
         };
+        let mut writes: Vec<(String, String, Option<String>)> = Vec::new();
         for (owner, key, row) in rows {
-            let done = match read(&row) {
-                Some((vote, until)) => self.settled(&vote, until),
-                None => {
-                    tracing::warn!("a kept vote is unreadable and dropped");
-                    true
-                }
+            let scope = dw_appdb::local_scope(&owner);
+            let Some((kept, vote)) = read(&row) else {
+                tracing::warn!("a kept vote is unreadable and dropped");
+                writes.push((scope, key, None));
+                continue;
             };
-            if done {
-                let scope = dw_appdb::local_scope(&owner);
-                let dropped = (self.0.session)
-                    .appdb_op(move |db| db.set_setting(&scope, &key, None))
-                    .await;
-                if dropped.is_ok() {
+            let state = match self.next(&kept, &vote) {
+                Next::Keep => continue,
+                Next::Wait => {
+                    rt.votes_kept.store(true, Ordering::SeqCst);
                     continue;
                 }
-            }
+                Next::Drop => None,
+                Next::Now(state) => serde_json::to_string(&Kept { state, ..kept }).ok(),
+            };
+            writes.push((scope, key, state));
+        }
+        if writes.is_empty() {
+            return;
+        }
+        let written = (self.0.session)
+            .appdb_op(move |db| {
+                let writes: Vec<_> = (writes.iter())
+                    .map(|(scope, key, row)| (scope.as_str(), key.as_str(), row.as_deref()))
+                    .collect();
+                db.set_scoped_settings_durable(&writes)
+            })
+            .await;
+        if let Err(e) = written {
+            tracing::warn!(error = %e, "could not settle the kept votes");
             rt.votes_kept.store(true, Ordering::SeqCst);
+        }
+        (rt.shared.on_change)();
+    }
+
+    /// Stops announcing the votes a peer took once their deadline passed; one
+    /// no peer took is settled with its row.
+    fn stop_overdue(&self) {
+        let rt = &self.0.session.governance;
+        let Some((_, height)) = self.heights().filter(|_| !rt.own_votes().is_empty()) else {
+            return;
+        };
+        let overdue: Vec<_> = (rt.own_votes())
+            .extract_if(|_, own| own.taken && height >= own.until)
+            .map(|(hash, _)| hash)
+            .collect();
+        for hash in overdue {
+            rt.shared.withdraw_vote(&hash);
         }
     }
 
-    /// Whether the kept `vote` is done with: fetched, past its deadline
-    /// `until`, or refused for good. Otherwise it is queued while a peer is
-    /// there to take it and the chain is known to be before `until`.
-    fn settled(&self, vote: &GovernanceVote, until: u32) -> bool {
+    fn next(&self, kept: &Kept, vote: &GovernanceVote) -> Next {
         let rt = &self.0.session.governance;
         let hash = vote.hash();
-        if rt.shared.vote_fetched(&hash) {
-            return true;
-        }
         let heights = self.heights();
-        if heights.is_some_and(|(tip, _)| tip >= until) {
-            tracing::info!(until, "a vote no peer took is past its deadline");
-            rt.shared.withdraw_vote(&hash);
-            // Not shown as cast any more.
-            if rt.own_votes().remove(&hash) && rt.shared.store().drop_vote(&vote.parent_hash, &hash)
-            {
-                (rt.shared.on_change)();
+        match kept.state {
+            State::Waiting => self.next_of_waiting(kept.until, vote),
+            State::Sent { at } if now() - at >= VOTE_UPDATE_MIN_SECS as i64 => Next::Drop,
+            State::Sent { at } => {
+                rt.shared.store().own_vote_taken(&hash, at);
+                Next::Keep
             }
-            return true;
+            State::Missed => {
+                let gone = kept.until.saturating_add(self.0.params().superblock_cycle);
+                match heights {
+                    Some((tip, _)) if tip >= gone => Next::Drop,
+                    Some(_) => Next::Keep,
+                    None => Next::Wait,
+                }
+            }
         }
-        let in_time = heights.is_some_and(|(_, now)| now < until);
-        if !in_time || !rt.relaying() {
+    }
+
+    /// Queues the waiting `vote` while a peer is there to take it and the
+    /// chain is before `until`; settles it once a peer has it, at `until`, or
+    /// when the store refuses it for good.
+    fn next_of_waiting(&self, until: u32, vote: &GovernanceVote) -> Next {
+        let rt = &self.0.session.governance;
+        let hash = vote.hash();
+        rt.shared.await_vote(&hash);
+        let taken = || {
+            let at = now();
+            if let Some(own) = rt.own_votes().get_mut(&hash) {
+                own.taken = true;
+            }
+            rt.shared.store().own_vote_taken(&hash, at);
+            match at - vote.time > WAITED {
+                true => Next::Now(State::Sent { at }),
+                false => Next::Drop,
+            }
+        };
+        let missed = || {
             rt.shared.withdraw_vote(&hash);
-            return false;
+            rt.own_votes().remove(&hash);
+            rt.shared.store().drop_vote(&vote.parent_hash, &hash);
+            Next::Now(State::Missed)
+        };
+        let heights = self.heights();
+        let over = heights.is_some_and(|(tip, _)| tip >= until);
+        let sendable = heights.is_some_and(|(_, now)| now < until) && rt.relaying();
+        let taken_out = !sendable && rt.shared.withdraw_unsent(&hash);
+        if !taken_out && rt.shared.vote_fetched(&hash) {
+            return taken();
         }
-        if rt.shared.is_queued(&hash) || !self.0.session.hub.tracker().caught_up() {
-            return false;
+        if over {
+            tracing::info!(until, "a vote no peer took is past its deadline");
+            return missed();
+        }
+        if !sendable || rt.shared.is_queued(&hash) || !self.0.session.hub.tracker().caught_up() {
+            return Next::Wait;
         }
         let entered = {
             let mut store = rt.shared.store();
             if !is_proposal(&store, &vote.parent_hash) {
-                return false;
+                return Next::Wait;
             }
             store.add_own_vote(vote.clone(), now())
         };
         match entered {
             Ok(()) => {
-                rt.own_votes().insert(hash);
+                let slot = slot(vote);
+                let taken = false;
+                rt.own_votes().insert(hash, Own { slot, until, taken });
                 (rt.shared.on_change)();
             }
-            // The store has it from this process, not from a peer.
-            Err(VoteRejection::Duplicate) if rt.own_votes().contains(&hash) => {}
-            Err(r) => return refused_for_good(&r),
+            Err(VoteRejection::Duplicate) if rt.own_votes().contains_key(&hash) => {}
+            // The network has it, or a newer one of this masternode.
+            Err(
+                VoteRejection::Duplicate | VoteRejection::Obsolete | VoteRejection::SameTimestamp,
+            ) => return Next::Drop,
+            Err(
+                VoteRejection::Ignored
+                | VoteRejection::Malformed
+                | VoteRejection::BadSignature
+                | VoteRejection::WrongVotingKey,
+            ) => return missed(),
+            // Its masternode list is not there yet, or it may pass later.
+            Err(_) => return Next::Wait,
         }
         rt.shared.relay_vote(vote);
-        false
+        rt.shared.await_vote(&hash);
+        Next::Wait
     }
 }
 
@@ -268,12 +423,5 @@ mod tests {
         assert_eq!(deadline(&p, cutoff), cutoff + p.superblock_cycle);
         assert_eq!(deadline(&p, next - 1), cutoff + p.superblock_cycle);
         assert_eq!(deadline(&p, next), cutoff + p.superblock_cycle);
-    }
-
-    #[test]
-    fn an_old_tip_stands_for_a_later_height() {
-        assert_eq!(height_now(100, 10_000, 9_000), 100, "a clock behind");
-        assert_eq!(height_now(100, 10_000, 13_599), 100);
-        assert_eq!(height_now(100, 10_000, 10_000 + 86_400), 649);
     }
 }

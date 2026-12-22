@@ -8,7 +8,7 @@ use dashcore::hashes::hash160;
 use dashcore::{OutPoint, Txid};
 use dpp::secp256k1::{PublicKey, SecretKey};
 use dw_governance::object::{GovernanceObject, display_hex};
-use dw_governance::store::ResolvedMasternode;
+use dw_governance::store::{GovernanceStore, ResolvedMasternode};
 use dw_governance::sync::{Phase, Shared};
 use dw_governance::vote::GovernanceVote;
 use dw_vault::{Credential, GrantPurpose};
@@ -16,7 +16,7 @@ use dw_vault::{Credential, GrantPurpose};
 use super::super::collateral::tests::{snapshot, summary};
 use super::super::kept_votes::KeptVotes;
 use super::super::reads::now;
-use super::super::{Governance, GovernanceError, NameVotingKey, VoteCast, VoteOutcome};
+use super::super::{Governance, GovernanceError, NameVotingKey, UnsentVote, VoteCast, VoteOutcome};
 use crate::masternode_keys::MasternodeKeyRole;
 use crate::masternodes::AttachedKeyRole;
 use crate::masternodes::follow::set_key_id;
@@ -70,7 +70,14 @@ fn key_id(secret: [u8; 32]) -> [u8; 20] {
 /// A synced store holding one proposal and the list above, with A–D's and
 /// H's collaterals resolved.
 fn voting() -> Voting {
-    seeded(fixture(false), now())
+    let v = seeded(fixture(false), now());
+    v.tip(1_480);
+    v
+}
+
+/// Another wallet of the same phrase and proposal as `v`'s.
+fn voting_like(v: &Voting) -> Voting {
+    seeded(fixture(false), v.time)
 }
 
 /// [`voting`] on `f`, its proposal made at `t`.
@@ -397,7 +404,8 @@ fn a_vote_needs_a_governance_grant_and_a_voting_lease() {
         dw_governance::vote::VoteOutcome::Yes,
         now(),
     );
-    let r = v.f.engine.block_on(v.gov.hand_off(&lease, &v.parent, vote));
+    let stored = v.gov.store_vote(&lease, &v.parent, &vote);
+    let r = v.f.engine.block_on(stored).map(drop);
     assert_eq!(r, Err("cancelled"));
     assert!(v.stored().is_empty());
 }
@@ -420,7 +428,8 @@ fn a_lock_before_hand_off_cancels_the_vote() {
         dw_governance::vote::VoteOutcome::Yes,
         now(),
     );
-    let r = v.f.engine.block_on(v.gov.hand_off(&lease, &v.parent, vote));
+    let stored = v.gov.store_vote(&lease, &v.parent, &vote);
+    let r = v.f.engine.block_on(stored).map(drop);
     assert_eq!(r, Err("cancelled"));
     assert!(v.stored().is_empty());
 }
@@ -477,19 +486,33 @@ fn a_vote_another_wallet_is_handing_off_is_in_flight() {
         panic!("expected First, got {held:?}");
     };
     let ours = v.f.lease(FlowKind::Voting, &[v.grant()]).unwrap();
-    let r = v.f.engine.block_on(v.gov.hand_off(&ours, &v.parent, vote));
+    let r =
+        (v.f.engine
+            .block_on(v.gov.store_vote(&ours, &v.parent, &vote)))
+        .map(drop);
     assert_eq!(r, Err("in_flight"));
     assert!(v.stored().is_empty());
     permit.finish(Outcome::NotSent);
 }
 
-/// The votes kept on disk, by hash.
-fn kept(v: &Voting) -> Vec<String> {
+const KEPT: &str = "governance.vote.";
+
+/// The votes kept on disk: scope owner, hash, content.
+fn rows(v: &Voting) -> Vec<(String, String, serde_json::Value)> {
     let appdb = v.f.session.live().unwrap().appdb;
-    (appdb.local_settings_with_prefix("governance.vote."))
-        .unwrap()
-        .into_iter()
-        .map(|(_, key, _)| key.trim_start_matches("governance.vote.").to_owned())
+    (appdb.local_settings_with_prefix(KEPT).unwrap().into_iter())
+        .map(|(owner, key, row)| {
+            let hash = key.trim_start_matches(KEPT).to_owned();
+            (owner, hash, serde_json::from_str(&row).unwrap())
+        })
+        .collect()
+}
+
+/// Those that wait for a peer, by hash.
+fn kept(v: &Voting) -> Vec<String> {
+    (rows(v).into_iter())
+        .filter(|(.., row)| row["state"] == "waiting")
+        .map(|(_, hash, _)| hash)
         .collect()
 }
 
@@ -517,7 +540,7 @@ impl Voting {
             let mut p = shared.progress();
             (p.phase, p.peers) = (Phase::Synced, peers);
         }
-        self.f.engine.block_on(KeptVotes(&self.gov).resend_votes());
+        self.f.engine.block_on(KeptVotes(&self.gov).resend());
     }
 
     fn resend(&self) {
@@ -527,6 +550,42 @@ impl Voting {
     /// Whether A's current vote is in the store.
     fn cast(&self, hash: &[u8; 32]) -> bool {
         self.shared().store().has_vote(hash)
+    }
+
+    /// A peer fetches the queued vote.
+    fn fetched(&self, hash: &[u8; 32]) {
+        assert!(self.shared().is_queued(hash));
+        (self.shared()).note_object_fetch(hash, "127.0.0.1:19999".parse().unwrap());
+        self.resend();
+        assert!(kept(self).is_empty());
+    }
+
+    /// Casts A's vote stamped `time`; its hash, or why it was refused.
+    fn try_cast(&self, outcome: VoteOutcome, time: i64) -> Result<[u8; 32], String> {
+        let cast = (self.vote_at(outcome, &[A], self.grant(), time).unwrap()).remove(0);
+        match (cast.hash, cast.rejected) {
+            (Some(hash), None) => Ok(dw_governance::object::parse_display_hex(&hash).unwrap()),
+            (None, Some(reason)) => Err(reason),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A's kept vote.
+    fn kept_vote(&self) -> GovernanceVote {
+        let row = rows(self).remove(0).2;
+        GovernanceVote::decode(&hex::decode(row["vote"].as_str().unwrap()).unwrap()).unwrap()
+    }
+
+    /// What the app shows of A: its current vote, the unsent one, and when it
+    /// can change.
+    fn shown(&self) -> (Option<VoteOutcome>, Option<UnsentVote>, Option<i64>) {
+        let read = self
+            .gov
+            .voting_masternodes(self.f.wallet, self.proposal.clone());
+        let a = (self.f.engine.block_on(read).unwrap().into_iter())
+            .find(|m| m.pro_tx_hash == display_hex(&A))
+            .unwrap();
+        (a.current_vote, a.unsent_vote, a.change_after)
     }
 
     /// Casts A's vote with no peer connected; its hash.
@@ -552,6 +611,14 @@ impl Voting {
 /// The voting cutoff of regtest's first superblock.
 const CUTOFF: u32 = 1_490;
 
+const HOUR: i64 = 3_600;
+const YES: VoteOutcome = VoteOutcome::Yes;
+const NO: VoteOutcome = VoteOutcome::No;
+
+fn unsent(outcome: VoteOutcome, missed: bool) -> Option<UnsentVote> {
+    Some(UnsentVote { outcome, missed })
+}
+
 /// A vote cast offline is sent after a restart: it enters the store and the
 /// relay queue again, and stays kept until a peer fetched it.
 #[test]
@@ -560,45 +627,101 @@ fn a_vote_cast_offline_is_sent_after_a_restart() {
     v.tip(1_480);
     let hash = v.cast_offline();
     assert_eq!(kept(&v), [hex::encode(hash)]);
+    assert_eq!(v.shown().1, unsent(YES, false));
 
     let v = v.restarted();
     v.tip(1_481);
     let shared = v.shared();
-    v.f.engine.block_on(KeptVotes(&v.gov).resend_votes());
+    v.f.engine.block_on(KeptVotes(&v.gov).resend());
     assert!(!shared.is_queued(&hash), "governance has not synced yet");
+    assert_eq!(v.shown().1, unsent(YES, false), "nor is it in the store");
     v.resend();
     assert!(shared.is_queued(&hash));
     assert_eq!(v.stored(), [v.collateral[&A]]);
     v.resend();
     assert_eq!(kept(&v).len(), 1, "no peer took it yet");
 
-    shared.note_object_fetch(&hash, "127.0.0.1:19999".parse().unwrap());
-    v.resend();
-    assert!(kept(&v).is_empty());
+    v.fetched(&hash);
+    assert_eq!((v.shown().0, v.shown().1), (Some(YES), None));
     let v = v.restarted();
     v.tip(1_482);
     v.resend();
     assert!(!v.shared().is_queued(&hash));
 }
 
+/// The follower itself sends what is kept.
+#[test]
+fn the_follower_sends_the_kept_votes() {
+    let v = voting();
+    v.tip(1_480);
+    let hash = v.cast_offline();
+    {
+        let shared = v.shared();
+        let mut p = shared.progress();
+        (p.phase, p.peers) = (Phase::Synced, 2);
+    }
+    let manual = &v.f.session.governance.manual_ticks;
+    manual.store(false, std::sync::atomic::Ordering::SeqCst);
+    let start = std::time::Instant::now();
+    while !v.shared().is_queued(&hash) {
+        assert!(start.elapsed().as_secs() < 30, "never sent");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// A vote signed elsewhere is kept as the wallet's own are.
+#[test]
+fn a_relayed_vote_is_sent_after_a_restart() {
+    use base64::Engine as _;
+    let v = voting();
+    v.tip(1_480);
+    v.cast_offline();
+    let vote = v.kept_vote();
+    // Another wallet, which never cast it.
+    let v = voting_like(&v);
+    v.tip(1_480);
+    let raw = super::super::RawVote {
+        collateral: format!(
+            "{}-{}",
+            vote.masternode_outpoint.txid, vote.masternode_outpoint.vout
+        ),
+        proposal: v.proposal.clone(),
+        outcome: YES,
+        time: vote.time,
+        signature: base64::engine::general_purpose::STANDARD.encode(&vote.signature),
+    };
+    let relayed = v.f.engine.block_on(v.gov.relay_vote(raw));
+    assert!(matches!(relayed, Err(GovernanceError::NoPeers)));
+    let v = v.restarted();
+    v.tip(1_481);
+    v.resend();
+    assert!(v.shared().is_queued(&vote.hash()));
+}
+
 /// The same in the app that cast it: the vote is queued once a peer is
-/// there, taken out when the peers go, and queued again for the next.
+/// there and the headers have caught up, taken out when the peers go, and
+/// queued again for the next.
 #[test]
 fn a_vote_cast_offline_is_queued_while_a_peer_is_connected() {
     let v = voting();
     v.tip(1_480);
     let hash = v.cast_offline();
     let shared = v.shared();
+    assert!(!shared.is_queued(&hash), "the queue goes out by itself");
     for peers in [0, 1, 0, 2] {
         v.resend_to(peers);
         assert_eq!(shared.is_queued(&hash), peers > 0, "{peers}");
         assert!(v.cast(&hash) && kept(&v).len() == 1);
     }
+    v.resend_to(0);
+    (v.f.session.hub.tracker()).set_headers_syncing(1_480, 1_500);
+    v.resend();
+    assert!(!shared.is_queued(&hash), "the headers are behind");
 }
 
 /// Past the deadline it was cast before, a vote no peer took is dropped,
-/// after a restart and in the running app alike, where it is not shown as
-/// cast any more.
+/// after a restart and in the running app alike. It is not shown as cast any
+/// more but as missed, until the masternode votes again.
 #[test]
 fn a_vote_no_peer_took_is_not_sent_after_its_deadline() {
     for restart in [false, true] {
@@ -613,57 +736,240 @@ fn a_vote_no_peer_took_is_not_sent_after_its_deadline() {
         v.resend();
         assert!(!v.shared().is_queued(&hash) && !v.cast(&hash));
         assert!(kept(&v).is_empty());
+        assert_eq!(v.shown(), (None, unsent(YES, true), None));
+        let v = v.restarted();
+        v.tip(CUTOFF + 1);
+        v.resend();
+        assert_eq!(v.shown(), (None, unsent(YES, true), None));
+        v.try_cast(NO, now()).unwrap();
+        assert_eq!((v.shown().0, v.shown().1), (Some(NO), unsent(NO, false)));
+        assert_eq!(rows(&v).len(), 1);
     }
 }
 
-/// While the headers are behind, the chain may be past the deadline though
-/// the tip is not: the vote waits for them. One cast on an old tip is for
-/// the deadline the chain has ahead, not the one that has passed.
+/// What was missed is forgotten a superblock cycle later.
 #[test]
-fn an_old_tip_neither_sends_nor_drops_a_vote() {
-    const DAY: u64 = 86_400;
+fn a_missed_vote_is_forgotten_after_a_cycle() {
     let v = voting();
     v.tip(1_480);
-    let hash = v.cast_offline();
-    v.tip_of(1_481, DAY);
+    v.cast_offline();
+    v.tip(CUTOFF);
     v.resend();
-    assert!(!v.shared().is_queued(&hash));
-    assert_eq!(kept(&v).len(), 1);
-    v.tip(CUTOFF - 1);
+    let v = v.restarted();
+    v.tip(CUTOFF + 19);
     v.resend();
-    assert!(v.shared().is_queued(&hash));
-
-    let v = voting();
-    v.tip_of(1_480, 2 * 3_600);
-    let hash = v.cast_offline();
-    v.tip(1_526);
+    assert_eq!(rows(&v).len(), 1);
+    let v = v.restarted();
+    v.tip(CUTOFF + 20);
     v.resend();
-    assert!(
-        v.shared().is_queued(&hash),
-        "cast before the cutoff of 1530"
-    );
+    assert!(rows(&v).is_empty());
 }
 
-/// A masternode's newer vote on the proposal takes the older one's place,
-/// which is not sent any more.
+/// The network counts Yes; an offline No passes its deadline unsent: Yes is
+/// what counts again, whether the peers offered it meanwhile or not.
 #[test]
-fn a_newer_vote_replaces_the_kept_one() {
+fn a_missed_vote_gives_back_the_one_the_network_counts() {
     let v = voting();
     v.tip(1_480);
     let at = now();
-    let cast = |outcome, time: i64| {
-        let grant = v.grant();
-        let cast = v.vote_at(outcome, &[A], grant, time).unwrap();
-        dw_governance::object::parse_display_hex(cast[0].hash.as_ref().unwrap()).unwrap()
+    let yes = v.try_cast(YES, at - 3 * HOUR).unwrap();
+    let vote = v.kept_vote();
+    v.resend();
+    v.fetched(&yes);
+    let tally = v.shared().store().tally(&v.parent);
+    // Two votes in a row that no peer took.
+    let late = |time: i64| {
+        let shared = v.shared();
+        let mut store = shared.store();
+        store.own_vote_taken(&yes, time);
     };
-    let old = cast(VoteOutcome::Yes, at - 7_200);
+    late(at - 3 * HOUR);
+    v.resend_to(0);
+    v.try_cast(NO, at - 90 * 60).unwrap();
+    let last = v.try_cast(VoteOutcome::Abstain, at).unwrap();
+    assert_eq!(v.shown().0, Some(VoteOutcome::Abstain));
+    let offered = v.shared().store().add_vote(vote.clone(), None, now());
+    assert!(offered.is_err(), "an older vote");
+    v.tip(CUTOFF);
     v.resend();
-    assert!(v.shared().is_queued(&old));
-    let new = cast(VoteOutcome::No, at);
+    assert!(!v.cast(&last) && v.cast(&yes));
+    assert_eq!(v.shared().store().tally(&v.parent), tally);
+    let shown = v.shown();
+    assert_eq!(
+        (shown.0, shown.1),
+        (Some(YES), unsent(VoteOutcome::Abstain, true))
+    );
+}
+
+/// The deadline is reckoned from the height the chain has by now, not from
+/// an old tip: past it a vote waits for the headers, and one cast then is for
+/// the deadline ahead.
+#[test]
+fn an_old_tip_neither_sends_nor_drops_a_vote() {
+    // 55 minutes are 20 blocks and more.
+    for (height, secs) in [(1_481, 86_400), (CUTOFF - 5, 55 * 60)] {
+        let v = voting();
+        v.tip(1_480);
+        let hash = v.cast_offline();
+        v.tip_of(height, secs);
+        v.resend();
+        assert!(!v.shared().is_queued(&hash), "{height}");
+        assert_eq!(kept(&v).len(), 1);
+        v.tip(CUTOFF - 1);
+        v.resend();
+        assert!(v.shared().is_queued(&hash));
+    }
+    for (height, secs, then) in [
+        (1_480, 2 * 3_600, 1_526),
+        (CUTOFF - 1, 59 * 60, CUTOFF + 21),
+    ] {
+        let v = voting();
+        v.tip_of(height, secs);
+        let hash = v.cast_offline();
+        v.tip(then);
+        v.resend();
+        assert!(v.shared().is_queued(&hash), "its cutoff is after {then}");
+    }
+}
+
+/// A masternode's newer vote on the proposal takes the older one's place,
+/// which is not sent any more, though a peer took it already.
+#[test]
+fn a_newer_vote_replaces_the_kept_one() {
+    for taken in [false, true] {
+        let v = voting();
+        v.tip(1_480);
+        let at = now();
+        let old = v.try_cast(YES, at - 2 * HOUR).unwrap();
+        v.resend();
+        if taken {
+            v.fetched(&old);
+            (v.shared().store()).own_vote_taken(&old, at - 2 * HOUR);
+        }
+        assert!(v.shared().is_queued(&old));
+        let new = v.try_cast(NO, at).unwrap();
+        assert_eq!(kept(&v), [hex::encode(new)]);
+        assert_eq!(rows(&v).len(), 1);
+        assert!(!v.shared().is_queued(&old));
+        v.resend();
+        assert!(v.shared().is_queued(&new) && !v.shared().is_queued(&old));
+    }
+}
+
+/// Changed offline, then the power went: the row of the older vote does not
+/// come back beside the newer one's.
+#[test]
+fn a_replaced_vote_does_not_come_back_after_a_power_loss() {
+    use dw_appdb::durability_sim::{arm, power_loss};
+    let close = |v: &Voting| {
+        let closed = v.f.engine.close_network(crate::DashNetwork::Regtest);
+        v.f.engine.block_on(closed).unwrap();
+    };
+    for shift in 0..3 {
+        let v = voting();
+        let appdb = v.f.session.data_dir().join(dw_appdb::APP_DB_FILE);
+        close(&v);
+        arm(&appdb, false);
+        let v = v.restarted();
+        v.tip(1_480);
+        let at = now();
+        let old = v.try_cast(YES, at - 2 * HOUR - shift).unwrap();
+        let new = v.try_cast(NO, at).unwrap();
+        close(&v);
+        power_loss(&appdb);
+        let v = v.restarted();
+        v.tip(1_481);
+        assert_eq!(kept(&v), [hex::encode(new)]);
+        v.resend();
+        assert!(v.shared().is_queued(&new) && !v.shared().is_queued(&old));
+    }
+}
+
+/// A vote that cannot be kept is refused: the one before it stands, on disk
+/// and in the store, and is what goes out.
+#[test]
+fn a_vote_that_cannot_be_kept_is_refused() {
+    use dw_appdb::fault;
+    for no_tip in [true, false] {
+        let v = voting();
+        v.tip(1_480);
+        let at = now();
+        let yes = v.try_cast(YES, at - 2 * HOUR).unwrap();
+        let appdb = v.f.session.data_dir().join(dw_appdb::APP_DB_FILE);
+        if no_tip {
+            v.f.session.hub.tracker().reset();
+        } else {
+            let step = "local_settings.read_governance.vote.";
+            fault::arm(&appdb, step, fault::Stage::Before);
+        }
+        let refused = v.try_cast(NO, at);
+        fault::disarm(&appdb);
+        assert_eq!(refused, Err("not_kept".into()), "{no_tip}");
+        assert_eq!(kept(&v), [hex::encode(yes)]);
+        assert_eq!((v.shown().0, v.shown().1), (Some(YES), unsent(YES, false)));
+        v.tip(1_481);
+        v.resend();
+        assert!(v.shared().is_queued(&yes));
+    }
+}
+
+/// After a restart, before the kept vote is back in the store, an older one
+/// signed elsewhere does not take its place.
+#[test]
+fn an_older_vote_does_not_replace_the_kept_one() {
+    let v = voting();
+    v.tip(1_480);
+    let at = now();
+    v.try_cast(YES, at - 2 * HOUR).unwrap();
+    let old = v.kept_vote();
+    let new = v.try_cast(NO, at).unwrap();
+    let v = v.restarted();
+    v.tip(1_481);
+    v.shared().store().add_own_vote(old.clone(), at).unwrap();
+    let votes = KeptVotes(&v.gov);
+    let sent = votes.send(None, std::slice::from_ref(&old));
+    assert_eq!(v.f.engine.block_on(sent), [Err("obsolete")]);
     assert_eq!(kept(&v), [hex::encode(new)]);
-    assert!(!v.shared().is_queued(&old));
+    assert!(!v.cast(&old.hash()));
+}
+
+/// The nodes count the hour to a vote's next change from when they took it:
+/// a change right after a late send is refused, after a restart too, and the
+/// app says when it can be made.
+#[test]
+fn a_vote_sent_late_can_change_an_hour_after_it_was_sent() {
+    let v = voting();
+    v.tip(1_480);
+    let at = now();
+    let yes = v.try_cast(YES, at - 9 * HOUR).unwrap();
+    assert_eq!(v.shown().2, Some(at - 8 * HOUR));
     v.resend();
-    assert!(v.shared().is_queued(&new) && !v.shared().is_queued(&old));
+    v.fetched(&yes);
+    let after = v.shown().2.unwrap();
+    assert!((at + HOUR..at + HOUR + 60).contains(&after));
+    assert_eq!(v.try_cast(NO, at), Err("too_often".into()));
+    let vote = v.kept_vote();
+    let v = v.restarted();
+    v.tip(1_481);
+    v.shared().store().add_vote(vote, None, at).unwrap();
+    v.resend();
+    assert_eq!(v.try_cast(NO, at), Err("too_often".into()));
+    assert_eq!(v.shown().2, Some(after));
+}
+
+/// A vote a peer took is not announced past its deadline either.
+#[test]
+fn a_sent_vote_is_not_announced_after_its_deadline() {
+    let v = voting();
+    v.tip(1_480);
+    let hash = v.cast_offline();
+    v.resend();
+    v.fetched(&hash);
+    v.resend();
+    assert!(v.shared().is_queued(&hash), "later peers may take it too");
+    v.tip(CUTOFF);
+    v.resend();
+    assert!(!v.shared().is_queued(&hash) && v.cast(&hash));
 }
 
 /// A kept vote the network already has is not sent again.
@@ -672,20 +978,26 @@ fn a_kept_vote_the_network_has_is_dropped() {
     let v = voting();
     v.tip(1_480);
     v.cast_offline();
-    let row = {
-        let appdb = v.f.session.live().unwrap().appdb;
-        let rows = appdb
-            .local_settings_with_prefix("governance.vote.")
-            .unwrap();
-        serde_json::from_str::<serde_json::Value>(&rows[0].2).unwrap()
-    };
-    let vote = hex::decode(row["vote"].as_str().unwrap()).unwrap();
-    let vote = GovernanceVote::decode(&vote).unwrap();
+    let vote = v.kept_vote();
     let hash = vote.hash();
     let v = v.restarted();
     v.tip(1_481);
-    (v.shared().store()).add_own_vote(vote, now()).unwrap();
+    v.shared().store().add_vote(vote, None, now()).unwrap();
     v.resend();
     assert!(!v.shared().is_queued(&hash));
-    assert!(kept(&v).is_empty() && v.cast(&hash));
+    assert!(rows(&v).is_empty() && v.cast(&hash));
+}
+
+/// A kept vote waits while the store does not know its proposal yet.
+#[test]
+fn a_kept_vote_waits_for_its_proposal() {
+    let v = voting();
+    v.tip(1_480);
+    let hash = v.cast_offline();
+    let v = v.restarted();
+    v.tip(1_481);
+    *v.shared().store() = GovernanceStore::new(dashcore::Network::Regtest);
+    v.resend();
+    assert!(!v.shared().is_queued(&hash));
+    assert_eq!(kept(&v).len(), 1);
 }

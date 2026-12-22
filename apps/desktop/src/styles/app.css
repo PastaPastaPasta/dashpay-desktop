@@ -11721,7 +11721,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* A selected row's tint under its "Ends in" chip keeps the text at AA, as a contact row's (axe). */
-.mg-row .chip-warning {
+.mg-row .chip-warning,
+.mg-node-result-row .chip-warning {
   background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
 }
 

@@ -571,6 +571,35 @@ async fn own_votes_are_announced_and_served() {
     hx.stop.send(true).unwrap();
 }
 
+/// A peer that announces an own vote the wallet waits to send has it: it
+/// never fetches it, so the announcement is the word that it is out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_own_vote_a_peer_announces_is_taken() {
+    let obj = proposal("a");
+    let (theirs, other) = (
+        vote(obj.hash(), 1, VoteOutcome::Yes),
+        vote(obj.hash(), 2, VoteOutcome::Yes),
+    );
+    let node = Node {
+        objects: vec![obj.clone()],
+        votes: vec![theirs.clone()],
+        ..Node::default()
+    };
+    let prepare = |shared: &Shared, _: &mut SyncHistory, _: &[SocketAddr]| {
+        shared.await_vote(&theirs.hash());
+        shared.await_vote(&other.hash());
+    };
+    let hx = start_with(vec![node], |_| {}, prepare).await;
+    wait_for(&hx.shared, |p| p.phase == Phase::Synced).await;
+    assert!(hx.shared.vote_fetched(&theirs.hash()));
+    assert!(!hx.shared.vote_fetched(&other.hash()));
+    // Queued only now, it is still known to be out.
+    hx.shared.relay_vote(&theirs);
+    assert!(!hx.shared.withdraw_unsent(&theirs.hash()));
+    assert!(hx.shared.withdraw_unsent(&other.hash()));
+    hx.stop.send(true).unwrap();
+}
+
 /// The next own object a node was served, skipping everything else.
 async fn served_object(seen: &mut mpsc::UnboundedReceiver<Seen>) -> Vec<u8> {
     loop {
