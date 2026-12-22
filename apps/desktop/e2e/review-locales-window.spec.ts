@@ -7,7 +7,7 @@ import { PAYEE } from "./wallet";
 // window size: no row label, title or sentence takes more lines, no row or sheet grows, and the buttons stand no
 // lower. A window's label column widens to the locale's longest label, so a phone passing says nothing here.
 
-const LANGS = ["es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
+const LANGS = ["es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
 const SIZES = [
   [920, 600],
   [1280, 820],

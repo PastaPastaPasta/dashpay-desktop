@@ -9,10 +9,10 @@ import { fromMore, openPhone, settle, tab } from "./phone";
 // its payments' filter is an icon by the heading, which names what is shown while it is on.
 // My Profile leaves connecting an app to Settings ▸ Advanced ▸ Connected apps.
 
-const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"] as const;
+const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"] as const;
 const MORE_ACTIONS: Record<(typeof LANGS)[number], string> = {
   en: "More actions", es: "Más acciones", "pt-BR": "Mais ações", de: "Weitere Aktionen", fr: "Plus d’actions", it: "Altre azioni",
-  ru: "Другие действия", tr: "Diğer işlemler", "zh-Hans": "更多操作", ja: "その他の操作", ko: "추가 작업", ar: "إجراءات أخرى",
+  pl: "Więcej działań", uk: "Інші дії", ru: "Другие действия", tr: "Diğer işlemler", "zh-Hans": "更多操作", ja: "その他の操作", ko: "추가 작업", ar: "إجراءات أخرى",
 };
 /** A DPNS label's longest: 63 characters, hyphens allowed. */
 const LONG = "a-very-long-dashpay-username-that-runs-to-sixty-three-chars-xyz";
@@ -326,8 +326,8 @@ test("in German the filter's sheet reads in one language: its title and its choi
   await openContact(page, "Bob Builder", "dashpay-registered", "&lang=de");
   await page.getByTestId("contact-activity-filter-open").tap();
   const sheet = page.getByTestId("contact-activity-filter-sheet");
-  await expect(sheet.getByRole("heading")).toHaveText("Show payments");
-  await expect(sheet.getByRole("radio")).toHaveText(["All", "Sent", "Received"]);
+  await expect(sheet.getByRole("heading")).toHaveText("Zahlungen anzeigen");
+  await expect(sheet.getByRole("radio")).toHaveText(["Alle", "Gesendet", "Empfangen"]);
   await expect(page.getByTestId("contact-more")).toHaveAccessibleName("Weitere Aktionen");
 });
 

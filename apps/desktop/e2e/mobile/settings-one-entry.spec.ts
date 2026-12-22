@@ -138,7 +138,7 @@ test("every offered currency's code fits Local currency's reserved cell", async 
 // hub is drawn to the last, no hub row moves or changes height (Local currency's value cell keeps
 // the room of the widest value it can show), and Local currency's row is one line, its title and
 // value whole.
-const LANGS = ["en", "ar", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "tr", "zh-Hans"];
+const LANGS = ["en", "ar", "de", "es", "fr", "it", "pl", "uk", "ja", "ko", "pt-BR", "ru", "tr", "zh-Hans"];
 const STATES = [
   { name: "prices on", scenario: "fiat", extra: "" },
   { name: "prices off", scenario: "fiat-off", extra: "" },
