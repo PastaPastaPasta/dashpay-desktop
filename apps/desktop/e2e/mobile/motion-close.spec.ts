@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle, tab } from "./phone";
+import { fromMore, keyboardHeight, mixedBefore, openActivity, openPhone, raiseKeyboard, settle, tab } from "./phone";
 
 // What closes in place on a phone (components/sheetExit.ts, `useClosing`): it stays, inert, for its exit,
 // then goes; lock and leaving the app take it at once.
@@ -546,6 +546,8 @@ async function openTransfer(page: Page, info: { project: { name: string } }) {
   const ios = !info.project.name.startsWith("android");
   await page.setViewportSize({ width: 360, height: 640 });
   await openPhone(page, "funded", "light", `&textScale=1.3${ios ? "&safeTop=47&safeBottom=34" : "&safeTop=24&safeBottom=16"}`, ios ? "ios" : "android");
+  // Main's To list: Mixing is offered to a wallet that asked for CoinJoin (app/coinJoinAsked.ts).
+  await mixedBefore(page);
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("amount-keypad").waitFor();
   await settle(page);
@@ -661,6 +663,7 @@ for (const [what, trigger, option] of [
     // A loaded WebKit draws frames slowly: the frames watched take their time.
     test.setTimeout(60_000);
     await openPhone(page, "funded");
+    if (option === "transfer-picker-mixing") await mixedBefore(page);
     await page.getByTestId("shortcut-transfer").tap();
     await page.getByTestId("amount-keypad").waitFor();
     await settle(page);
@@ -855,6 +858,7 @@ test("a sheet that fits itself comes to rest where it would with a dismissed lis
 
 test("a sheet closed as its dropdown's list closes takes the list with it; a sliding copy shows none", async ({ page }) => {
   await openPhone(page, "funded");
+  await mixedBefore(page);
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("transfer-to").waitFor();
   await settle(page);
