@@ -13,7 +13,7 @@ import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import type { EngineSignSheet, FixtureSign } from "./sign";
 import type { CtxSaved } from "./giftCards";
-import { sampleConnectedApps } from "./connect";
+import { restoredConnectedApps, sampleConnectedApps } from "./connect";
 import { stashRoute, type FixtureStashedLink } from "./links";
 import { contestedRow, coreActivity, IDENTITY, noIdentity, registered, registering, type DashPayWorld } from "./dashpay";
 import { identitiesWorld } from "./identities";
@@ -2675,6 +2675,13 @@ const SCENARIOS = {
     const w = base(t);
     w.dashpay = registered();
     w.connectedApps = sampleConnectedApps(IDENTITY.alice);
+    return w;
+  },
+  /** As `dashpay-connected-apps`, but only its keys on Platform show Yappr: another device approved it. */
+  "dashpay-connected-apps-restored": (t) => {
+    const w = base(t);
+    w.dashpay = registered();
+    w.connectedApps = restoredConnectedApps(IDENTITY.alice);
     return w;
   },
   /** DashPay Connect: Alice with no connected apps yet. */

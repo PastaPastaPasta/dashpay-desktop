@@ -596,15 +596,21 @@ pub struct ConnectedAppKey {
     pub expires_at_ms: Option<u64>,
 }
 
-/// One app this wallet approved for an identity that still has enabled
-/// session keys on Platform. `label` is the app's own claim: nothing
-/// verifies it.
+/// One app that still has enabled session keys on an identity: approved in
+/// this install, or found by its keys alone (another device with the same
+/// recovery phrase approved it, or this wallet before a restore), when
+/// `app_id`, `label` and `approved_at_ms` are `None`. `label` is the app's
+/// own claim: nothing verifies it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectedApp {
-    /// `hash160(appEphPub)`, hex: identifies this approval for Disconnect.
+    /// `hash160(appEphPub)`, hex: identifies this approval for Disconnect. A
+    /// digest of the keys when no approval is recorded.
     pub request: String,
-    pub app_id: String,
-    pub label: String,
+    pub app_id: Option<String>,
+    pub label: Option<String>,
+    /// Who owns the contracts the keys are for, for an app found by its
+    /// keys; `None` when Platform didn't say, or an approval is recorded.
+    pub owner: Option<String>,
     pub returns_to: Option<String>,
     pub identity: String,
     pub keys: Vec<ConnectedAppKey>,
@@ -613,7 +619,7 @@ pub struct ConnectedApp {
     /// Latest expiry across all still-enabled keys, or `None` if any enabled
     /// key has no expiry on Platform.
     pub expires_at_ms: Option<u64>,
-    pub approved_at_ms: u64,
+    pub approved_at_ms: Option<u64>,
 }
 
 /// The connected apps of one identity, with the proved Platform block time.
@@ -875,6 +881,10 @@ pub(crate) struct ConnectRecord {
     /// possible earlier fee charge before signing anew.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) last_conflict: Option<DisconnectConflictInfo>,
+    /// Made from the keys on Platform ([`unrecorded`]), kept once its
+    /// Disconnect starts: no approval in this install named the app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) from_keys: bool,
 }
 
 impl ConnectRecord {
@@ -2264,6 +2274,7 @@ pub(crate) async fn approve(
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Unsent,
         last_conflict: None,
+        from_keys: false,
     };
     if plan.add.is_empty() && disable.is_empty() {
         update.finish(false);
@@ -2677,6 +2688,107 @@ fn is_forbidden_dashpay_bounds(bounds: &ContractBounds) -> bool {
     }
 }
 
+/// Whether `key` has the shape every app sign-in gives a session key, on any
+/// wallet: AUTHENTICATION at HIGH or CRITICAL, `ECDSA_HASH160`, bound to a
+/// contract, a document type or a group an app may ask for, with a budget or
+/// an expiry. None of a wallet's own keys has it (`keys_policy.rs`): they are
+/// `ECDSA_SECP256K1` without limits.
+fn is_app_session_key(key: &IdentityPublicKey) -> bool {
+    key.data().as_slice().len() == 20
+        && key.purpose() == Purpose::AUTHENTICATION
+        && matches!(
+            key.security_level(),
+            SecurityLevel::HIGH | SecurityLevel::CRITICAL
+        )
+        && key.key_type() == KeyType::ECDSA_HASH160
+        && key.has_limits()
+        && key
+            .contract_bounds()
+            .is_some_and(|bounds| !is_forbidden_dashpay_bounds(bounds))
+}
+
+/// Whether `record` accounts for `key`: it added it, or it disabled it, which
+/// a read behind the update may not show yet.
+fn names_key(record: &ConnectRecord, key: &IdentityPublicKey) -> bool {
+    check_disconnect_key(record, key).is_ok()
+        || (record.state == RecordState::Disconnected
+            && record.session_key_data.is_empty()
+            && record.session_keys.contains(&key.id()))
+}
+
+/// The enabled app session keys of `identity` that no record of `recorded`
+/// names, as the approvals they came from: keys next to each other with the
+/// same expiry, which one update added (a sign-in gives its keys one expiry
+/// and binds none twice). A key without an expiry stands alone.
+fn unrecorded(identity: &Identity, recorded: &[ConnectRecord]) -> Vec<ConnectRecord> {
+    let owner = b58(&identity.id());
+    let named: Vec<&ConnectRecord> = recorded.iter().filter(|r| r.identity == owner).collect();
+    let mut approvals: Vec<Vec<&IdentityPublicKey>> = Vec::new();
+    for key in identity.public_keys().values() {
+        if key.is_disabled() || !is_app_session_key(key) || named.iter().any(|r| names_key(r, key))
+        {
+            continue;
+        }
+        match approvals.last_mut() {
+            Some(keys)
+                if keys.len() < MAX_ADDED
+                    && keys.last().is_some_and(|k| k.id() + 1 == key.id())
+                    && key.expires_at().is_some()
+                    && keys.iter().all(|k| {
+                        k.expires_at() == key.expires_at()
+                            && k.contract_bounds() != key.contract_bounds()
+                    }) =>
+            {
+                keys.push(key);
+            }
+            _ => approvals.push(vec![key]),
+        }
+    }
+    approvals
+        .into_iter()
+        .map(|keys| {
+            let mut engine = sha256::Hash::engine();
+            engine.input(b"dashwallet-desktop app-connect unrecorded v1\0");
+            engine.input(&identity.id().to_buffer());
+            for key in &keys {
+                engine.input(&key.id().to_be_bytes());
+                engine.input(key.data().as_slice());
+            }
+            let digest = sha256::Hash::from_engine(engine).to_byte_array();
+            ConnectRecord {
+                request: hex::encode(&digest[..20]),
+                app_id: String::new(),
+                label: String::new(),
+                identity: owner.clone(),
+                connection_id: None,
+                session_keys: keys.iter().map(|k| k.id()).collect(),
+                encryption_keys: Vec::new(),
+                selection: Vec::new(),
+                funding_limit: (keys.iter())
+                    .filter_map(|k| k.total_budget())
+                    .fold(0, u64::saturating_add),
+                expires_at_ms: keys[0].expires_at().unwrap_or(0),
+                state: RecordState::Published,
+                created_ms: 0,
+                returns_to: None,
+                session_key_data: (keys.iter())
+                    .map(|k| (k.id(), hex::encode(k.data().as_slice())))
+                    .collect(),
+                pending_disconnect: None,
+                response_delivery: ResponseDelivery::Delivered,
+                last_conflict: None,
+                from_keys: true,
+            }
+        })
+        .collect()
+}
+
+fn unknown_connection() -> PlatformError {
+    PlatformError::InvalidArgument {
+        detail: "unknown app connection".into(),
+    }
+}
+
 /// Checks ownership and session-key restrictions before a key can be disabled.
 fn check_disconnect_key(
     record: &ConnectRecord,
@@ -2706,28 +2818,7 @@ fn check_disconnect_key(
         }
         None => false,
     };
-    if data.len() != 20 || !matches_grant {
-        return Err(unverified());
-    }
-    if key.purpose() != Purpose::AUTHENTICATION {
-        return Err(unverified());
-    }
-    if !matches!(
-        key.security_level(),
-        SecurityLevel::HIGH | SecurityLevel::CRITICAL
-    ) {
-        return Err(unverified());
-    }
-    if key.key_type() != KeyType::ECDSA_HASH160 {
-        return Err(unverified());
-    }
-    let Some(bounds) = key.contract_bounds() else {
-        return Err(unverified());
-    };
-    if !key.has_limits() {
-        return Err(unverified());
-    }
-    if is_forbidden_dashpay_bounds(bounds) {
+    if !matches_grant || !is_app_session_key(key) {
         return Err(unverified());
     }
     Ok(())
@@ -3084,6 +3175,28 @@ async fn resolve_key_scope(
     }
 }
 
+/// Who owns what a key of `scope` is for; `None` for the DashPay profile,
+/// which is no app's, and when Platform didn't say.
+async fn scope_owner(
+    net: &impl ConnectNet,
+    scope: &ConnectScope,
+    contracts: &mut BTreeMap<Identifier, Option<ContractFacts>>,
+) -> Option<String> {
+    let contract = match scope {
+        ConnectScope::Profile => return None,
+        ConnectScope::Group(group) => {
+            return (group.owner != b58(&Identifier::default())).then(|| group.owner.clone());
+        }
+        ConnectScope::Contract { contract, .. } | ConnectScope::DocumentType { contract, .. } => {
+            Identifier::from_string(contract, Encoding::Base58).ok()?
+        }
+    };
+    if let std::collections::btree_map::Entry::Vacant(e) = contracts.entry(contract) {
+        e.insert(net.contract(contract).await.ok().flatten());
+    }
+    (contracts.get(&contract)?.as_ref()).map(|facts| b58(&facts.owner))
+}
+
 pub(crate) async fn list(
     net: &impl ConnectNet,
     session: &NetworkSession,
@@ -3093,22 +3206,20 @@ pub(crate) async fn list(
     let id = parse_identity(identity)?;
     let _index = wallet_identity_index(session, wallet, id)?;
     let owner = b58(&id);
-    let mut recs: Vec<ConnectRecord> = records(session, wallet)
-        .await?
-        .into_iter()
-        .filter(|r| r.identity == owner && r.state != RecordState::Disconnected)
-        .collect();
-    recs.sort_by_key(|a| std::cmp::Reverse(a.created_ms));
-    if recs.is_empty() {
-        return Ok(ConnectedApps {
-            identity: owner,
-            apps: Vec::new(),
-            block_time_ms: 0,
-        });
-    }
+    // The identity first: an approval recorded after the records were read
+    // would show its own keys as another device's.
     let (on_chain, block_time_ms, _) = net.identity(id).await?;
     let on_chain =
         on_chain.ok_or_else(|| PlatformError::from(super::errors::IdentityError::NotFound))?;
+    let recorded = records(session, wallet).await?;
+    let mut recs = unrecorded(&on_chain, &recorded);
+    // One that has ended can do nothing, and says nothing of the app.
+    recs.retain(|r| r.expires_at_ms == 0 || r.expires_at_ms > block_time_ms);
+    recs.extend(
+        (recorded.into_iter())
+            .filter(|r| r.identity == owner && r.state != RecordState::Disconnected),
+    );
+    recs.sort_by_key(|r| (r.from_keys, std::cmp::Reverse(r.created_ms)));
     let mut contracts = BTreeMap::new();
     let mut groups = BTreeMap::new();
     let mut apps = Vec::new();
@@ -3165,16 +3276,26 @@ pub(crate) async fn list(
         } else {
             None
         };
+        let mut app_owner = None;
+        if r.from_keys {
+            for k in &keys {
+                app_owner = scope_owner(net, &k.scope, &mut contracts).await;
+                if app_owner.is_some() {
+                    break;
+                }
+            }
+        }
         apps.push(ConnectedApp {
             request: r.request,
-            app_id: r.app_id,
-            label: r.label,
+            app_id: (!r.from_keys).then_some(r.app_id),
+            label: (!r.from_keys).then_some(r.label),
+            owner: app_owner,
             returns_to: r.returns_to,
             identity: r.identity,
             keys,
             funding_limit,
             expires_at_ms,
-            approved_at_ms: r.created_ms,
+            approved_at_ms: (!r.from_keys).then_some(r.created_ms),
         });
     }
     Ok(ConnectedApps {
@@ -3195,16 +3316,15 @@ pub(crate) async fn disconnect_quote(
     let request_hash = parse_request_hash(request)?;
     let _index = wallet_identity_index(session, wallet, id)?;
     let owner = b58(&id);
-    let record = records(session, wallet)
-        .await?
-        .into_iter()
-        .find(|r| r.identity == owner && r.request == request)
-        .ok_or_else(|| PlatformError::InvalidArgument {
-            detail: "unknown app connection".into(),
-        })?;
     let (on_chain, _, _) = net.identity(id).await?;
     let on_chain =
         on_chain.ok_or_else(|| PlatformError::from(super::errors::IdentityError::NotFound))?;
+    let recorded = records(session, wallet).await?;
+    let record = (recorded.iter())
+        .find(|r| r.identity == owner && r.request == request)
+        .cloned()
+        .or_else(|| (unrecorded(&on_chain, &recorded).into_iter()).find(|r| r.request == request))
+        .ok_or_else(unknown_connection)?;
     let (keys, fee) = if record.disconnect_complete() {
         (Vec::new(), 0)
     } else {
@@ -3262,13 +3382,17 @@ pub(crate) async fn disconnect(
     let locks = identity_locks(wallet_id, id);
     let _write = locks.write.lock().await;
     let all_records = records(session, wallet_id).await?;
-    let mut record = all_records
-        .iter()
+    let recorded = (all_records.iter())
         .find(|r| r.identity == owner && r.request == request)
-        .cloned()
-        .ok_or_else(|| PlatformError::InvalidArgument {
-            detail: "unknown app connection".into(),
-        })?;
+        .cloned();
+    let mut record = match recorded {
+        Some(record) => record,
+        None => (net.identity(id).await?.0)
+            .and_then(|on_chain| {
+                (unrecorded(&on_chain, &all_records).into_iter()).find(|r| r.request == request)
+            })
+            .ok_or_else(unknown_connection)?,
+    };
     let (granted_max_credits, granted_revision, confirmed_legacy_keys, granted_conflict) =
         check_disconnect_grant(session, wallet_id, &grant, id, request_hash).await?;
     if record.disconnect_complete() {
@@ -3969,9 +4093,10 @@ impl DashPay {
         .await
     }
 
-    /// Lists each app this wallet approved for `identity` that still has
-    /// enabled session keys on Platform, combining local approval records
-    /// with Platform's proved identity keys and live contract/group scopes.
+    /// Lists each app that still has enabled session keys on `identity`:
+    /// the ones this install recorded, then those only Platform's proved
+    /// identity keys show (approved on another device, or before a restore)
+    /// that have not ended, with live contract/group scopes.
     pub async fn app_connect_list(&self, identity: String) -> Result<ConnectedApps, ConnectError> {
         let wallet_id = self.wallet_id();
         self.on_wallet(move |session, manager, _| async move {

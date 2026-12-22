@@ -931,11 +931,16 @@ export type ConnectTokenCharge = { tokenName: string, maxAmount: string, decimal
 export type ConnectTokenCost = { "kind": "none" } | { "kind": "known", charges: Array<ConnectTokenCharge>, mutable: boolean, } | { "kind": "unknown" };
 
 /**
- * One app this wallet approved for an identity that still has enabled
- * session keys on Platform. `label` is the app's own claim: nothing
- * verifies it.
+ * One app that still has enabled session keys on an identity. `label` is
+ * the app's own claim: nothing verifies it. `appId`, `label` and
+ * `approvedAtMs` are `null` when only its keys on Platform show it: another
+ * device, or this wallet before a restore, approved it.
  */
-export type ConnectedApp = { request: string, appId: string, label: string, returnsTo: string | null, identity: string, keys: Array<ConnectedAppKey>, fundingLimit: string, expiresAtMs: number | null, approvedAtMs: number, };
+export type ConnectedApp = { request: string, appId: string | null, label: string | null,
+/**
+ * Who owns the contracts the keys are for, when only the keys show it.
+ */
+owner: string | null, returnsTo: string | null, identity: string, keys: Array<ConnectedAppKey>, fundingLimit: string, expiresAtMs: number | null, approvedAtMs: number | null, };
 
 /**
  * One still-enabled AUTHENTICATION session key of a connected app.

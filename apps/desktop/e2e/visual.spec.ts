@@ -1793,6 +1793,13 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
       await page.getByTestId("connected-apps-card").scrollIntoViewIfNeeded();
     },
   },
+  "list-restored": {
+    scenario: "dashpay-connected-apps-restored",
+    reach: async (page) => {
+      await page.getByTestId("connected-app-owner").filter({ hasNotText: "Loading" }).waitFor();
+      await page.getByTestId("connected-app-row").last().scrollIntoViewIfNeeded();
+    },
+  },
   "list-mainnet": {
     scenario: "dashpay-connected-apps",
     extra: "&network=mainnet",

@@ -6,9 +6,9 @@ import { IDENTITY } from "../fixture/dashpay";
 import { installFixture } from "../fixture/index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID } from "../fixture/scenarios";
 import { needsPassphrase } from "../tools/grant";
-import { ConnectedAppsModel, connectedKeyCritical, connectedKeyText, disconnectErrorText } from "./connectedApps";
+import { connectedAppName, ConnectedAppsModel, connectedKeyCritical, connectedKeyText, disconnectErrorText } from "./connectedApps";
 
-function setup(scenario: "dashpay-connected-apps" | "dashpay-connected-apps-empty" = "dashpay-connected-apps") {
+function setup(scenario: "dashpay-connected-apps" | "dashpay-connected-apps-empty" | "dashpay-connected-apps-restored" = "dashpay-connected-apps") {
   const fixture = installFixture({ scenario });
   const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale);
   let refreshed = 0;
@@ -41,6 +41,21 @@ describe("Connected apps list and empty state", () => {
     expect(forum.label).toBe("Dash Forum");
     expect(forum.returnsTo).toBeNull();
     expect(connectedKeyText(forum.keys[0])).toBe("A key for “post” documents");
+  });
+
+  it("names an app only its keys show by where it was connected, and disconnects it", async () => {
+    const { backend, model } = setup("dashpay-connected-apps-restored");
+    const { apps } = await backend.appConnectList(FIXTURE_WALLET_ID, IDENTITY.alice);
+    expect(apps.map(connectedAppName)).toEqual(["Dash Forum", "App connected on another device"]);
+    const found = apps[1];
+    expect([found.appId, found.approvedAtMs, found.keys.length]).toEqual([null, null, 2]);
+    await model.openDisconnect(found);
+    const done = model.confirmDisconnect();
+    await vi.waitFor(() => expect(model.grants.pending).not.toBeNull());
+    expect(await model.grants.submit(FIXTURE_PASSPHRASE)).toBe(true);
+    await done;
+    expect(model.disconnectedLabel).toBe("App connected on another device");
+    expect((await backend.appConnectList(FIXTURE_WALLET_ID, IDENTITY.alice)).apps.map((a) => a.label)).toEqual(["Dash Forum"]);
   });
 
   it("returns an empty list when no apps are connected", async () => {

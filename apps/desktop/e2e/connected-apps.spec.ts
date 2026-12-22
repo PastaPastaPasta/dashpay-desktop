@@ -48,6 +48,30 @@ test("lists connected apps with unverified name, App ID, return host, scopes, li
   expect(errors).toEqual([]);
 });
 
+for (const theme of ["light", "dark"] as const)
+  test(`an app connected on another device is listed after the ones named here, and disconnects · ${theme}`, async ({ page }) => {
+    const errors = await openConnectedApps(page, "dashpay-connected-apps-restored", theme);
+    const rows = page.getByTestId("connected-app-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).getByTestId("connected-app-claim")).toContainText("Dash Forum");
+    const found = rows.nth(1);
+    await expect(found.getByTestId("connected-app-claim")).toHaveText("App connected on another device");
+    await expect(found.getByTestId("connected-app-elsewhere")).toHaveText("Or in this wallet before you restored it. Disconnect it if you no longer use it.");
+    await expect(found.getByTestId("connected-app-owner")).toBeVisible();
+    await expect(found.getByTestId("connected-app-id")).toHaveCount(0);
+    await expect(found.getByTestId("connected-app-approved")).toHaveCount(0);
+    await expect(found.getByTestId("connected-app-key")).toHaveCount(2);
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await found.getByTestId("connected-app-disconnect").click();
+    await expect(page.getByTestId("disconnect-claim")).toHaveText("App connected on another device");
+    await expect(page.getByTestId("disconnect-fee")).toContainText("Fee: about");
+    await authorize(page, page.getByTestId("disconnect-confirm"));
+    await expect(page.getByTestId("connected-apps-done")).toHaveText("Disconnected “App connected on another device”.");
+    await expect(rows).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+
 test("shows empty state when no apps are connected", async ({ page }) => {
   const errors = await openConnectedApps(page, "dashpay-connected-apps-empty");
   const empty = page.getByTestId("connected-apps-empty");

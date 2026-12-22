@@ -1,5 +1,5 @@
-// Settings ▸ Advanced ▸ Connected apps (DashPay App Connect): lists each app this wallet approved
-// for the current identity that still has enabled session keys on Dash Platform, and runs
+// Settings ▸ Advanced ▸ Connected apps (DashPay App Connect): lists each app that still has enabled
+// session keys on Dash Platform for the current identity, whichever device approved it, and runs
 // Disconnect (quote with live Platform credit fee, passphrase-required `appDisconnect` grant,
 // MASTER-signed IdentityUpdate disabling only that app's verified session keys).
 
@@ -50,6 +50,9 @@ function asBinding(key: ConnectedAppKey): Pick<ConnectBinding, "level" | "scope"
 export function connectedKeyText(key: ConnectedAppKey): string {
   return bindingText(asBinding(key));
 }
+
+/** What names an app: its own claim, or where it was connected when only its keys show it. */
+export const connectedAppName = (app: Pick<ConnectedApp, "label">): string => app.label ?? t("dashpay.connect.connected.elsewhere");
 
 /** Critical-key warning for one still-enabled app session key, when applicable. */
 export function connectedKeyCritical(key: ConnectedAppKey): string | null {
@@ -213,7 +216,7 @@ export class ConnectedAppsModel extends Model {
       this.quote = null;
       this.quoteError = null;
       this.disconnectError = null;
-      this.disconnectedLabel = app.label;
+      this.disconnectedLabel = connectedAppName(app);
       this.lastDone = done;
       this.changed();
       this.onDisconnected();

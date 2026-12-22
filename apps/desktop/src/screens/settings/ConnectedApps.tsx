@@ -1,9 +1,9 @@
-// Settings ▸ Advanced ▸ Connected apps (DashPay App Connect): lists each app approved for the
-// current identity whose session keys are still enabled on Dash Platform, and lets the user
+// Settings ▸ Advanced ▸ Connected apps (DashPay App Connect): lists each app whose session keys are
+// still enabled on Dash Platform for the current identity, and lets the user
 // disconnect an app after reviewing its Platform credit fee and entering their passphrase.
 
 import { summaryMark } from "../../components/stepSummary";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ConnectedApp, ConnectedAppKey, IdentitySummary, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
@@ -16,6 +16,7 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import {
   ConnectedAppsModel,
+  connectedAppName,
   connectedAppsKeys,
   connectedKeyCritical,
   connectedKeyText,
@@ -25,6 +26,7 @@ import {
 } from "../../dashpay/connectedApps";
 import { platformAmount } from "../../dashpay/profile";
 import { identityShortfall } from "../../dashpay/topup";
+import { shortId } from "../../contacts/model";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -69,8 +71,66 @@ function KeyItem({ item, detailed }: { item: ConnectedAppKey; detailed: boolean 
   );
 }
 
+/** Who the app is: its own claim and id, or, for one only its keys show, whose contracts they are for. */
+function AppIdentity({ app, walletId, testId, idLine = false }: { app: ConnectedApp; walletId: string; testId: "connected-app" | "disconnect"; idLine?: boolean }) {
+  const t = useT();
+  const backend = useBackend();
+  const owner = useQuery({
+    queryKey: ["app-connect-owner", walletId, app.owner] as const,
+    queryFn: () => backend.identityFind(walletId, app.owner!),
+    enabled: app.owner !== null,
+    retry: false,
+    staleTime: 300_000,
+  });
+  if (app.label === null || app.appId === null)
+    return (
+      <>
+        <p className="connect-claim" data-testid={`${testId}-claim`}>
+          {connectedAppName(app)}
+        </p>
+        <p className="field-hint" data-testid={`${testId}-elsewhere`}>
+          {t("dashpay.connect.connected.elsewhereHint")}
+        </p>
+        {app.owner !== null && (
+          <p className="connect-owner" data-testid={`${testId}-owner`}>
+            <span className="detail-label">{t("dashpay.connect.app.owner")}</span>
+            <span className="connect-owner-value">
+              {owner.isPending ? (
+                t("dashpay.connect.app.ownerLoading")
+              ) : (
+                <bdi className="verbatim" dir="ltr">{owner.data?.names[0] ? `@${owner.data.names[0]}` : shortId(app.owner)}</bdi>
+              )}
+            </span>
+          </p>
+        )}
+      </>
+    );
+  return (
+    <>
+      <p className="connect-claim" data-testid={`${testId}-claim`}>
+        {t("dashpay.connect.app.claim", { label: app.label })}
+      </p>
+      <div className="connect-app-id">
+        <span className="detail-label">{t("dashpay.connect.app.id")}</span>
+        <span className="connect-app-id-value">
+          <bdi dir="ltr" className="mono" data-testid={`${testId}-id`}>
+            {idLine ? <AddressLine address={app.appId} mono /> : app.appId}
+          </bdi>
+          {testId === "connected-app" && <CopyIconButton text={app.appId} label={t("dashpay.connect.app.copyId")} size={16} />}
+        </span>
+      </div>
+      {app.returnsTo !== null && (
+        <p className={testId === "connected-app" ? "field-hint connected-app-returns" : "field-hint"} data-testid={`${testId}-returns-to`}>
+          {t("dashpay.connect.connected.returnsTo")} <bdi dir="ltr">{app.returnsTo}</bdi>
+        </p>
+      )}
+    </>
+  );
+}
+
 function AppRow({
   app,
+  walletId,
   blockTimeMs,
   amount,
   locale,
@@ -78,6 +138,7 @@ function AppRow({
   onDisconnect,
 }: {
   app: ConnectedApp;
+  walletId: string;
   blockTimeMs: number;
   amount: (duffs: number) => string;
   locale?: string;
@@ -89,29 +150,12 @@ function AppRow({
   const compact = useCompact();
   const expiryDate = app.expiresAtMs !== null ? formatConnectDate(app.expiresAtMs, locale) : null;
   const expired = app.expiresAtMs !== null && blockTimeMs > 0 && app.expiresAtMs <= blockTimeMs;
-  const approvedDate = formatConnectDate(app.approvedAtMs, locale);
   const limitValue = platformAmount(app.fundingLimit, amount);
   return (
     <li className="connected-app-row" data-testid="connected-app-row" data-request={app.request}>
       <div className="connected-app-head">
         <div className="connected-app-title">
-          <p className="connect-claim" data-testid="connected-app-claim">
-            {t("dashpay.connect.app.claim", { label: app.label })}
-          </p>
-          <div className="connect-app-id">
-            <span className="detail-label">{t("dashpay.connect.app.id")}</span>
-            <span className="connect-app-id-value">
-              <bdi dir="ltr" className="mono" data-testid="connected-app-id">
-                {compact ? <AddressLine address={app.appId} mono /> : app.appId}
-              </bdi>
-              <CopyIconButton text={app.appId} label={t("dashpay.connect.app.copyId")} size={16} />
-            </span>
-          </div>
-          {app.returnsTo !== null && (
-            <p className="field-hint connected-app-returns" data-testid="connected-app-returns-to">
-              {t("dashpay.connect.connected.returnsTo")} <bdi dir="ltr">{app.returnsTo}</bdi>
-            </p>
-          )}
+          <AppIdentity app={app} walletId={walletId} testId="connected-app" idLine={compact} />
         </div>
         <div className="connected-app-actions">
           <DashButton variant="tintedGray" size="small" data-testid="connected-app-disconnect" disabled={busy} onClick={onDisconnect}>
@@ -128,9 +172,11 @@ function AppRow({
             {expiryDate}
           </DetailRow>
         )}
-        <DetailRow label={t("dashpay.connect.connected.approved")} testId="connected-app-approved">
-          {approvedDate}
-        </DetailRow>
+        {app.approvedAtMs !== null && (
+          <DetailRow label={t("dashpay.connect.connected.approved")} testId="connected-app-approved">
+            {formatConnectDate(app.approvedAtMs, locale)}
+          </DetailRow>
+        )}
       </dl>
       {expiryDate !== null && expired && (
         <p className="field-hint" data-testid="connected-app-expiry">
@@ -176,22 +222,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
     >
       <div className="connect-body" data-testid="disconnect-body">
         <div className="connect-app">
-          <p className="connect-claim" data-testid="disconnect-claim">
-            {t("dashpay.connect.app.claim", { label: app.label })}
-          </p>
-          <div className="connect-app-id">
-            <span className="detail-label">{t("dashpay.connect.app.id")}</span>
-            <span className="connect-app-id-value">
-              <bdi dir="ltr" className="mono" data-testid="disconnect-app-id">
-                {app.appId}
-              </bdi>
-            </span>
-          </div>
-          {app.returnsTo !== null && (
-            <p className="field-hint" data-testid="disconnect-returns-to">
-              {t("dashpay.connect.connected.returnsTo")} <bdi dir="ltr">{app.returnsTo}</bdi>
-            </p>
-          )}
+          <AppIdentity app={app} walletId={model.walletId} testId="disconnect" />
         </div>
         <p className="sheet-text" data-testid="disconnect-explanation">
           {username !== null
@@ -242,7 +273,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
         ) : (
           <>
             {/* What a PIN step for Disconnect approves: the app, and its fee where there is one. */}
-            <span hidden {...summaryMark(model.quote && !confirmationOnly ? t("components.pinStep.disconnectFee", { amount: platformAmount(model.quote.fee, amount) }) : t("components.pinStep.disconnect"), t("components.pinStep.tail.app", { who: app.label }))} />
+            <span hidden {...summaryMark(model.quote && !confirmationOnly ? t("components.pinStep.disconnectFee", { amount: platformAmount(model.quote.fee, amount) }) : t("components.pinStep.disconnect"), t("components.pinStep.tail.app", { who: connectedAppName(app) }))} />
             {error !== null && (
               <p className="form-problem" role="alert" data-testid="disconnect-error">
                 {disconnectErrorText(error, amount)}
@@ -412,6 +443,7 @@ export function ConnectedAppsCard({
             <AppRow
               key={app.request}
               app={app}
+              walletId={walletId}
               blockTimeMs={query.data.blockTimeMs}
               amount={amount}
               locale={b.locale}

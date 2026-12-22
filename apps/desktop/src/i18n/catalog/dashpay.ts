@@ -1141,6 +1141,9 @@ export const dashpay = {
       loadError: "DashPay Desktop couldn't load connected apps from Dash Platform.",
       tryAgain: "Try again",
       returnsTo: "Returns to",
+      /** In place of an app's name: only its keys show it, so this wallet can't name it. */
+      elsewhere: "App connected on another device",
+      elsewhereHint: "Or in this wallet before you restored it. Disconnect it if you no longer use it.",
       keys: "Keys",
       keyId: "Key {id}",
       fundingLimit: "Funding limit",

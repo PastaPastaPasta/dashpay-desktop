@@ -123,6 +123,12 @@ const BINDINGS: ConnectBinding[] = [
   { index: 2, primary: false, level: "critical", scope: { kind: "group", group: { group: GROUP, owner: CONNECT_APP_OWNER, admins: [ADMIN], contracts: [POSTS, LIKES], documentTypes: [], tokens: [] } }, tokenCost: { kind: "unknown" } },
 ];
 
+/** The same apps on a wallet restored from its phrase: Yappr's keys alone are left to show it. */
+export function restoredConnectedApps(identity: string): ConnectedApp[] {
+  const [yappr, forum] = sampleConnectedApps(identity);
+  return [forum, { ...yappr, request: "7c1d".repeat(10), appId: null, label: null, owner: CONNECT_APP_OWNER, returnsTo: null, approvedAtMs: null }];
+}
+
 /** Sample connected apps for fixture scenarios (fixture data only). */
 export function sampleConnectedApps(identity: string, now = FIXTURE_NOW.getTime()): ConnectedApp[] {
   return [
@@ -130,6 +136,7 @@ export function sampleConnectedApps(identity: string, now = FIXTURE_NOW.getTime(
       request: REQUEST_YAPPR,
       appId: APP_ID,
       label: "Yappr",
+      owner: null,
       returnsTo: CONNECT_HOST,
       identity,
       keys: [
@@ -156,6 +163,7 @@ export function sampleConnectedApps(identity: string, now = FIXTURE_NOW.getTime(
       request: REQUEST_FORUM,
       appId: FORUM_APP_ID,
       label: "Dash Forum",
+      owner: null,
       returnsTo: null,
       identity,
       keys: [
@@ -350,6 +358,7 @@ export function connectHandlers({ wallet, dashpay, grant, useGrant }: ConnectDep
         request: sheet.request,
         appId: sheet.appId,
         label: sheet.label,
+        owner: null,
         returnsTo: l.returnsTo,
         identity: who.identity,
         keys: addedKeys,

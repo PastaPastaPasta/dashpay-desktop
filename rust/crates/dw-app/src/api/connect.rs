@@ -195,15 +195,18 @@ pub struct ConnectedAppKey {
     pub expires_at_ms: Option<u64>,
 }
 
-/// One app this wallet approved for an identity that still has enabled
-/// session keys on Platform. `label` is the app's own claim: nothing
-/// verifies it.
+/// One app that still has enabled session keys on an identity. `label` is
+/// the app's own claim: nothing verifies it. `appId`, `label` and
+/// `approvedAtMs` are `null` when only its keys on Platform show it: another
+/// device, or this wallet before a restore, approved it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectedApp {
     pub request: String,
-    pub app_id: String,
-    pub label: String,
+    pub app_id: Option<String>,
+    pub label: Option<String>,
+    /// Who owns the contracts the keys are for, when only the keys show it.
+    pub owner: Option<String>,
     pub returns_to: Option<String>,
     pub identity: String,
     pub keys: Vec<ConnectedAppKey>,
@@ -212,8 +215,8 @@ pub struct ConnectedApp {
     pub funding_limit: u64,
     #[ts(type = "number | null")]
     pub expires_at_ms: Option<u64>,
-    #[ts(type = "number")]
-    pub approved_at_ms: u64,
+    #[ts(type = "number | null")]
+    pub approved_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -503,6 +506,7 @@ impl From<engine::ConnectedApp> for ConnectedApp {
             request: a.request,
             app_id: a.app_id,
             label: a.label,
+            owner: a.owner,
             returns_to: a.returns_to,
             identity: a.identity,
             keys: a.keys.into_iter().map(Into::into).collect(),

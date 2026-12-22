@@ -2785,7 +2785,7 @@ fn list_after_approve_shows_app_details_and_only_enabled_keys() {
     let item = &listed.apps[0];
     assert_eq!(item.request, hex::encode(l.request.request_hash()));
     assert_eq!(item.app_id, b58(&app()));
-    assert_eq!(item.label, "Yappr");
+    assert_eq!(item.label.as_deref(), Some("Yappr"));
     assert_eq!(item.returns_to.as_deref(), Some("yappr.example"));
     assert_eq!(item.funding_limit, choice.terms.funding_limit);
     assert_eq!(item.expires_at_ms, Some(choice.terms.expires_at_ms));
@@ -2914,7 +2914,7 @@ fn disconnect_yappr_disables_both_bounded_keys_and_leaves_all_other_keys_untouch
     // Yappr left the list; SecondApp stays.
     let remaining = f.list_apps(&me_b58).unwrap();
     assert_eq!(remaining.apps.len(), 1);
-    assert_eq!(remaining.apps[0].label, "SecondApp");
+    assert_eq!(remaining.apps[0].label.as_deref(), Some("SecondApp"));
 
     // Only Yappr's 2 session keys are disabled; every non-app key, DashPay key,
     // Yappr's encryption key, and SecondApp's key stay enabled.
@@ -2999,7 +2999,7 @@ fn disconnect_retry_after_unknown_result_does_not_double_spend_or_disable_other_
     assert!(f.disconnect_grant_unused(&g_try2));
     let remaining = f.list_apps(&me_b58).unwrap();
     assert_eq!(remaining.apps.len(), 1);
-    assert_eq!(remaining.apps[0].label, "SecondApp");
+    assert_eq!(remaining.apps[0].label.as_deref(), Some("SecondApp"));
 
     // Case 2: update was truly lost on try 1, then succeeds on try 2.
     let req2 = hex::encode(l2.request.request_hash());
@@ -3246,6 +3246,7 @@ fn confirmed_legacy_keys_can_be_disconnected() {
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Delivered,
         last_conflict: None,
+        from_keys: false,
     };
 
     f.put_record(record.clone());
@@ -3282,7 +3283,7 @@ fn confirmed_legacy_keys_can_be_disconnected() {
 
     let listed = f.list_apps(&me_b58).unwrap();
     assert_eq!(listed.apps.len(), 1);
-    assert_eq!(listed.apps[0].label, "LegacyApp");
+    assert_eq!(listed.apps[0].label.as_deref(), Some("LegacyApp"));
     assert_eq!(listed.apps[0].app_id, b58(&app()));
     assert_eq!(listed.apps[0].returns_to, None);
     assert_eq!(listed.apps[0].keys.len(), 1);
@@ -3343,6 +3344,7 @@ fn assert_disconnect_refused_for_key(f: &Fixture, key: IdentityPublicKey, record
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Delivered,
         last_conflict: None,
+        from_keys: false,
     });
     assert_eq!(
         f.disconnect_quote(&me_b58, &req_hex),
@@ -3418,6 +3420,7 @@ fn disconnect_refuses_master_key() {
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Delivered,
         last_conflict: None,
+        from_keys: false,
     });
     assert_eq!(
         f.disconnect_quote(&me_b58, &req_hex),
@@ -3567,6 +3570,7 @@ fn disconnect_refuses_key_outside_grant() {
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Delivered,
         last_conflict: None,
+        from_keys: false,
     };
     assert_eq!(
         check_disconnect_key(&record, &key),
@@ -3712,6 +3716,7 @@ fn put_record_never_evicts_active_records_past_max_records() {
             pending_disconnect: None,
             response_delivery: ResponseDelivery::Delivered,
             last_conflict: None,
+            from_keys: false,
         };
         f.engine.block_on(put_record(&f.s, f.wallet, rec)).unwrap();
     }
@@ -3770,6 +3775,7 @@ fn put_record_never_evicts_active_records_past_max_records() {
             pending_disconnect: None,
             response_delivery: ResponseDelivery::Delivered,
             last_conflict: None,
+            from_keys: false,
         };
         f.engine.block_on(put_record(&f.s, f.wallet, rec)).unwrap();
     }
@@ -9549,4 +9555,318 @@ fn chosen_expiry_is_bound_to_grant_stored_on_keys_and_listed() {
     f_max.approve(&l_max, &max_choice, &max_grant).unwrap();
     let max_listed = f_max.list_apps(&b58(&id(ME))).unwrap();
     assert_eq!(max_listed.apps[0].expires_at_ms, Some(max_expiry));
+}
+
+/// Apps whose approval this install has no record of.
+mod without_a_record {
+    use super::*;
+
+    impl Fixture {
+        /// The wallet as a restore from its phrase leaves it: nothing local.
+        fn forget_records(&mut self) {
+            let (s, scope) = (
+                Arc::clone(&self.s),
+                dw_appdb::local_scope(&self.wallet.to_string()),
+            );
+            self.engine
+                .block_on(async move {
+                    s.appdb_op(move |db| db.set_setting_durable(&scope, RECORDS_SETTING, None))
+                        .await
+                })
+                .unwrap();
+            self.restart();
+        }
+
+        fn sign_in(&self, request: AppConnectRequest, choice: &ConnectChoice) {
+            let link = devnet(request);
+            let grant = self.quoted_grant(&link, choice);
+            self.approve(&link, choice, &grant).unwrap();
+        }
+
+        fn insert_key(&self, key: IdentityPublicKey) {
+            let mut all = self.net.identities.lock().unwrap();
+            let me = all.get_mut(&id(ME)).unwrap();
+            me.public_keys_mut().insert(key.id(), key);
+        }
+
+        fn listed(&self) -> Vec<ConnectedApp> {
+            self.list_apps(&b58(&id(ME))).unwrap().apps
+        }
+
+        fn enabled(&self) -> Vec<KeyID> {
+            let me = self.net.me();
+            (me.public_keys().values())
+                .filter(|k| !k.is_disabled())
+                .map(|k| k.id())
+                .collect()
+        }
+    }
+
+    fn one_key(days: u64) -> ConnectChoice {
+        ConnectChoice {
+            selection: vec![0],
+            terms: ConnectTerms {
+                funding_limit: 5_000_000_000,
+                expires_at_ms: NOW + days * DAY_MS,
+            },
+            ..Fixture::choice()
+        }
+    }
+
+    fn key_ids(app: &ConnectedApp) -> Vec<KeyID> {
+        app.keys.iter().map(|k| k.key_id).collect()
+    }
+
+    fn doc(contract: Identifier, name: &str) -> Option<ContractBounds> {
+        Some(ContractBounds::SingleContractDocumentType {
+            id: contract,
+            document_type_name: name.into(),
+        })
+    }
+
+    fn app_key(key_id: KeyID, bounds: Option<ContractBounds>) -> IdentityPublicKey {
+        make_session_key_v1(
+            key_id,
+            Purpose::AUTHENTICATION,
+            SecurityLevel::HIGH,
+            KeyType::ECDSA_HASH160,
+            bounds,
+            vec![key_id as u8; 20],
+            true,
+        )
+    }
+
+    #[test]
+    fn a_restored_wallet_lists_its_apps_and_disconnects_each_alone() {
+        let mut f = Fixture::new();
+        let me = b58(&id(ME));
+        let own = f.enabled();
+        f.sign_in(request(), &Fixture::choice());
+        f.sign_in(second_app_request(), &one_key(30));
+        let recorded = f.listed();
+        let all = f.enabled();
+        f.forget_records();
+
+        let found = f.listed();
+        assert_eq!(found.len(), 2);
+        for app in &found {
+            assert_eq!((&app.label, &app.app_id), (&None, &None));
+            assert_eq!(app.approved_at_ms, None);
+            assert_eq!(app.owner, Some(b58(&app_owner())));
+            assert!(app.keys.iter().all(|k| !own.contains(&k.key_id)));
+        }
+        let keys = |apps: &[ConnectedApp]| {
+            let mut out: Vec<_> = (apps.iter())
+                .map(|a| (key_ids(a), a.funding_limit, a.expires_at_ms))
+                .collect();
+            out.sort();
+            out
+        };
+        assert_eq!(keys(&found), keys(&recorded), "as the approvals made them");
+
+        // Yappr's: its group key and its profile key, in one update.
+        let yappr = found.iter().find(|a| a.keys.len() == 2).unwrap();
+        assert_eq!(yappr.keys[1].scope, ConnectScope::Profile);
+        let quote = f.disconnect_quote(&me, &yappr.request).unwrap();
+        assert_eq!(quote.keys, key_ids(yappr));
+        assert!(!quote.needs_legacy_key_confirmation);
+        let grant = f.disconnect_grant_from_quote(&quote, false);
+        let before = f.net.me();
+        let done = f.disconnect(&me, &yappr.request, &grant).unwrap();
+        assert_eq!(done.keys_disabled, quote.keys);
+        assert!(!done.response_may_have_landed && !done.has_unresolved_keys);
+        let left: Vec<_> = (all.iter().copied())
+            .filter(|k| !quote.keys.contains(k))
+            .collect();
+        assert_eq!(f.enabled(), left, "no other key, the wallet's own included");
+        let other = f.listed();
+        assert_eq!(other.len(), 1);
+        assert_eq!(other[0].keys.len(), 1);
+
+        // A lagging read after it does not bring the app back.
+        f.restart();
+        *f.net.stale.lock().unwrap() = Some(before);
+        assert_eq!(f.listed(), other);
+    }
+
+    /// A wallet that never signed in to an app has none, and none of its own
+    /// keys, or of the keys that only resemble a session key, is one.
+    #[test]
+    fn a_wallets_own_keys_are_no_app() {
+        let f = Fixture::new();
+        let me = b58(&id(ME));
+        let own = f.enabled();
+        assert_eq!(own.len(), 6);
+        assert!(f.listed().is_empty());
+        assert!(unrecorded(&f.net.me(), &[]).is_empty());
+
+        let bounds = || doc(app(), "post");
+        let key = |key_id, purpose, level, kind, bounds, data: Vec<u8>, limits| {
+            make_session_key_v1(key_id, purpose, level, kind, bounds, data, limits)
+        };
+        use KeyType::{ECDSA_HASH160 as HASH, ECDSA_SECP256K1 as FULL};
+        use Purpose::{AUTHENTICATION as AUTH, DECRYPTION, ENCRYPTION, TRANSFER};
+        use SecurityLevel::{CRITICAL, HIGH, MASTER, MEDIUM};
+        let contract = |id| Some(ContractBounds::SingleContract { id });
+        for k in [
+            key(20, AUTH, HIGH, HASH, None, vec![1; 20], true),
+            key(21, AUTH, HIGH, HASH, bounds(), vec![2; 20], false),
+            key(22, AUTH, HIGH, FULL, bounds(), vec![3; 33], true),
+            key(23, AUTH, MASTER, HASH, bounds(), vec![4; 20], true),
+            key(24, AUTH, MEDIUM, HASH, bounds(), vec![5; 20], true),
+            key(25, TRANSFER, CRITICAL, HASH, bounds(), vec![6; 20], true),
+            key(26, ENCRYPTION, MEDIUM, HASH, bounds(), vec![7; 20], true),
+            key(27, DECRYPTION, MEDIUM, FULL, bounds(), vec![8; 33], false),
+            app_key(28, contract(dashpay_contract::ID)),
+            app_key(29, doc(dashpay_contract::ID, "contactRequest")),
+        ] {
+            f.insert_key(k);
+        }
+        let mut off = app_key(30, bounds());
+        off.set_disabled_at(NOW);
+        f.insert_key(off);
+        assert!(f.listed().is_empty());
+
+        // One real one among them: Disconnect takes that key alone.
+        f.insert_key(app_key(31, bounds()));
+        let before = f.enabled();
+        let found = f.listed();
+        assert_eq!(found.iter().map(key_ids).collect::<Vec<_>>(), [vec![31]]);
+        let quote = f.disconnect_quote(&me, &found[0].request).unwrap();
+        let grant = f.disconnect_grant_from_quote(&quote, false);
+        f.disconnect(&me, &found[0].request, &grant).unwrap();
+        let mut left = before;
+        left.retain(|k| *k != 31);
+        assert_eq!(f.enabled(), left);
+    }
+
+    #[test]
+    fn keys_of_different_sign_ins_are_different_apps() {
+        use dpp::identity::identity_public_key::v1::IdentityPublicKeyV1;
+        let f = Fixture::new();
+        let limited = |key_id, bounds, expires_at| {
+            let IdentityPublicKey::V1(k) = app_key(key_id, bounds) else {
+                unreachable!()
+            };
+            IdentityPublicKey::V1(IdentityPublicKeyV1 { expires_at, ..k })
+        };
+        let day = |n| Some(NOW + n * DAY_MS);
+        let post = || doc(app(), "post");
+        let profile = || doc(dashpay_contract::ID, "profile");
+        for k in [
+            // One sign-in, then one whose keys end another day.
+            limited(20, post(), day(30)),
+            limited(21, profile(), day(30)),
+            limited(22, post(), day(31)),
+            // The same end again, but a scope one sign-in cannot ask twice.
+            limited(23, post(), day(31)),
+            // Not next to it.
+            limited(25, profile(), day(31)),
+            // No end: nothing says they belong together.
+            limited(26, post(), None),
+            limited(27, profile(), None),
+            // Ended.
+            limited(28, post(), Some(NOW)),
+        ] {
+            f.insert_key(k);
+        }
+        let found: Vec<_> = f.listed().iter().map(key_ids).collect();
+        assert_eq!(
+            found,
+            [
+                vec![20, 21],
+                vec![22],
+                vec![23],
+                vec![25],
+                vec![26],
+                vec![27]
+            ]
+        );
+        let requests: BTreeSet<_> = f.listed().into_iter().map(|a| a.request).collect();
+        assert_eq!(requests.len(), 6);
+        // The profile is no app's: no one to name.
+        assert_eq!(f.listed()[3].owner, None);
+    }
+
+    /// Signing in again adds the new keys and leaves the ones no record
+    /// names: another browser or phone may be using them. They stay listed,
+    /// after the app this install knows.
+    #[test]
+    fn signing_in_again_leaves_the_keys_no_record_names() {
+        let mut f = Fixture::new();
+        f.sign_in(request(), &Fixture::choice());
+        f.forget_records();
+        let before = f.enabled();
+        let old = f.listed();
+        assert!(renew(&f, request(), &Fixture::choice()).is_empty());
+        assert!(before.iter().all(|k| f.enabled().contains(k)));
+        let listed = f.listed();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].label.as_deref(), Some("Yappr"));
+        assert_eq!(listed[1], old[0]);
+    }
+
+    /// A Disconnect whose outcome is unknown is kept like a recorded app's:
+    /// the retry finds it and signs nothing new for a key that went off.
+    #[test]
+    fn an_unconfirmed_disconnect_is_finished_later() {
+        let mut f = Fixture::new();
+        let me = b58(&id(ME));
+        f.sign_in(second_app_request(), &one_key(30));
+        f.forget_records();
+        let found = f.listed().remove(0);
+        let quote = f.disconnect_quote(&me, &found.request).unwrap();
+        *f.net.stale.lock().unwrap() = Some(f.net.me());
+        let grant = f.disconnect_grant_from_quote(&quote, false);
+        assert_eq!(
+            f.disconnect(&me, &found.request, &grant),
+            Err(ConnectError::Failed {
+                failure: ConnectFailure::NotConfirmed,
+            })
+        );
+        f.restart();
+        let kept = f.listed();
+        assert_eq!(kept.len(), 1, "once, not again as an unknown app");
+        assert_eq!((&kept[0].request, &kept[0].label), (&found.request, &None));
+
+        *f.net.stale.lock().unwrap() = None;
+        let signed = f.net.signed_disables.lock().unwrap().len();
+        let grant = f.disconnect_grant(quote.request, quote.max_credits);
+        f.disconnect(&me, &found.request, &grant).unwrap();
+        assert_eq!(f.net.signed_disables.lock().unwrap().len(), signed);
+        assert!(f.listed().is_empty());
+    }
+
+    /// A key set that changed since the list was read, or another
+    /// identity's, is no connection.
+    #[test]
+    fn a_connection_that_is_not_there_is_refused() {
+        let mut f = Fixture::new();
+        let me = b58(&id(ME));
+        f.sign_in(second_app_request(), &one_key(30));
+        f.forget_records();
+        let found = f.listed().remove(0);
+        let quote = f.disconnect_quote(&me, &found.request).unwrap();
+        let grant = f.disconnect_grant_from_quote(&quote, false);
+        let gone = found.keys[0].key_id;
+        (f.net.identities.lock().unwrap().get_mut(&id(ME)).unwrap())
+            .public_keys_mut()
+            .get_mut(&gone)
+            .unwrap()
+            .set_disabled_at(NOW);
+        let updates = f.net.updates.lock().unwrap().len();
+        for refused in [
+            f.disconnect_quote(&me, &found.request).map(|_| ()),
+            f.disconnect(&me, &found.request, &grant).map(|_| ()),
+        ] {
+            assert!(matches!(
+                refused,
+                Err(ConnectError::Platform(
+                    PlatformError::InvalidArgument { .. }
+                ))
+            ));
+        }
+        assert_eq!(f.net.updates.lock().unwrap().len(), updates);
+        assert!(f.disconnect_grant_unused(&grant));
+    }
 }
