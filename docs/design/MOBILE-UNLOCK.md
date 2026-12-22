@@ -629,10 +629,10 @@ still until it is over: the limit is read under it, and it is held to the end of
 deletes. Adding or importing a wallet holds it too (`adding_wallet`), as does every write of the
 backup record, so a wallet is there before the limit is read or waits until the attempt is over. A
 recovery takes it for its record only: its new vault holds just the wallet whose phrase was typed. A
-PIN or biometric unlock waits in turn for an import under way. A wallet that waited for an attempt that destroyed the PIN is refused (`app.pin_destroyed`): no
-one could open it again after the next lock. The locks are taken in one order: a vault change
-(`changes`), the prompt, the limit. No prompt is shown under the limit, so adding a wallet never waits
-for one. `pin_unlock::attempt`:
+PIN or biometric unlock waits in turn for an import under way. A wallet that waited for an attempt
+that destroyed the PIN is refused (`app.pin_destroyed`): no one could open it again after the next
+lock. The locks are taken in one order: a vault change (`changes`), the prompt, the limit. No prompt
+is shown under the limit, so adding a wallet never waits for one. `pin_unlock::attempt`:
 
 1. Read the record. Missing or undecodable while the seal exists counts as tampering: seven failures
    just now, written back at once (three attempts left, after the wait for the eighth). With the

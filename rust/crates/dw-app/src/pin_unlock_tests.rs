@@ -4135,7 +4135,7 @@ fn a_last_wrong_pin_waits_for_a_wallet_being_added() {
         let call = demo.caller();
         std::thread::scope(|s| {
             let added = s.spawn(move || call(command, args));
-            std::thread::sleep(Duration::from_secs(1));
+            eventually(|| state.device.pin_limit_held() || added.is_finished());
             let last = s.spawn(|| reveal_grant(call, &wallet, OTHER));
             std::thread::sleep(Duration::from_secs(1));
             let early = (added.is_finished(), last.is_finished());
@@ -4174,6 +4174,7 @@ fn a_biometric_approval_that_waited_goes_by_a_pin_set_meanwhile() {
             )
         });
         std::thread::sleep(Duration::from_millis(500));
+        // Under the limit only because the approval holds no prompt: the order is the other one.
         tauri::async_runtime::block_on(async {
             let (dir, id) = (session.data_dir(), session.vault().vault_id());
             let old = state.device.pin_slot(dir, id.clone()).await.unwrap();

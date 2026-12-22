@@ -2691,7 +2691,10 @@ commands! {
         let vault_id = slot.vault_id.clone();
         let label = state.device.create_pin(&dir, Some(slot), None, &secret, &pin, PinMark::Unmarked).await?;
         drop((pin, secret));
+        // The old slot goes: no biometric approval reads it as a destroyed PIN meanwhile.
+        let limit = state.device.pin_limit().await;
         state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
+        drop(limit);
         device_unlock_status_of(&state, &session).await
     }
 

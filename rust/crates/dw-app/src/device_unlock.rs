@@ -970,6 +970,12 @@ impl DeviceUnlock {
         PinLimit(self.limit.lock().await)
     }
 
+    /// Whether something holds the [`PinLimit`] now.
+    #[cfg(test)]
+    pub(crate) fn pin_limit_held(&self) -> bool {
+        self.limit.try_lock().is_err()
+    }
+
     /// The turn of one PIN attempt, once any prompt or attempt before it is over. What the attempt
     /// goes by (its slot, its limit) is read only after this: the wait may be a system prompt's.
     pub(crate) async fn pin_turn(&self) -> PinTurn<'_> {
