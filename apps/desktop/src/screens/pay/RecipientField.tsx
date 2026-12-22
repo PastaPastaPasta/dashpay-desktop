@@ -13,7 +13,7 @@ import { CameraIcon, QrSources } from "../../components/qrSources";
 import { ScanScreen } from "../../components/ScanScreen";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
-import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
+import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, publicly, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { useUsernameCheck } from "../../dashpay/queries";
 import { shortAddress } from "../../format/tx";
@@ -82,7 +82,7 @@ export function RecipientField({
   const root = useRef<HTMLDivElement>(null);
   const listbox = useRef<HTMLDivElement>(null);
   const selectedUser = contact ?? (found && {
-    payee: payeeOf({ contact: found.identity, alias: null, displayName: found.displayName, username: found.username }),
+    payee: payeeOf(publicly(found)),
   });
   const selectedRecipient = selectedUser !== null || wallet !== null;
   const close = () => {
@@ -194,7 +194,7 @@ export function RecipientField({
         return { key: payee.contact, payee, reason: payee.reason, group: o.group, pick: () => onContact({ payee }) };
       }
       const { hit } = o;
-      const payee = payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username });
+      const payee = payeeOf(publicly(hit));
       return { key: hit.identity, payee, reason: hit.relation === "stranger" ? null : relationTitle(hit.relation), group: "network", pick: () => onFound(hit) };
     }),
     ...(browsing ? [] : saved).map((e) => ({
@@ -376,8 +376,8 @@ export function RecipientField({
           {selectedUser ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-payee">
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
-              <span className="pay-payee-name" data-testid="pay-payee-name" title={phone ? selectedUser.payee.name : undefined}>{selectedUser.payee.name}</span>
-              {selectedUser.payee.sub && <span className="contact-row-username">{selectedUser.payee.sub}</span>}
+              <span className="pay-payee-name" data-testid="pay-payee-name" title={phone ? selectedUser.payee.name : undefined}><bdi>{selectedUser.payee.name}</bdi></span>
+              {selectedUser.payee.sub && <span className="contact-row-username"><bdi>{selectedUser.payee.sub}</bdi></span>}
             </span>
           ) : wallet ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-wallet-payee">
@@ -528,8 +528,8 @@ export function RecipientField({
                           </span>
                         ) : (
                           <span>
-                            <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}>{row.payee.name}</span>
-                            {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
+                            <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}><bdi>{row.payee.name}</bdi></span>
+                            {row.payee.sub && <span className="contact-row-username"> <bdi>{row.payee.sub}</bdi></span>}
                           </span>
                         )}
                         {row.reason && <span className="contact-row-note">{row.reason}</span>}

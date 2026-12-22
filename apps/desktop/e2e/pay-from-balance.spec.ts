@@ -145,8 +145,8 @@ test("PAY-FROM pays a contact from the Platform balance", async ({ page }) => {
   await page.getByTestId("sidebar-activity").click();
   const row = page.locator('[data-txid^="platform:contactPayment:"]').first();
   await expect(row.locator(".tx-row-title")).toHaveText("Paid from Platform");
-  await expect(row.locator(".tx-row-party")).toHaveText("Bob Builder");
-  await expect(row.locator(".tx-row-party")).toBeVisible();
+  await expect(row.locator(".tx-row-party")).toHaveText(["Bob Builder", "@bob"]);
+  await expect(row.locator(".tx-row-party").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 

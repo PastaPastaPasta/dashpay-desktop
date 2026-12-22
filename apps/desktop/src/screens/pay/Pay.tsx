@@ -17,7 +17,7 @@ import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
-import { shortId } from "../../contacts/model";
+import { publicly, shortId } from "../../contacts/model";
 import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
 import type { PoolReading } from "../../format/homeBalance";
 import { fieldAmount, useDisplay } from "../../format/display";
@@ -345,7 +345,7 @@ export function Pay({
     }
     if (hit.relation === "contact") {
       pickContact({
-        payee: payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username }),
+        payee: payeeOf(publicly(hit)),
       });
     } else {
       lastSearch.current = input !== undefined ? "" : entryNow.current.text;
@@ -485,7 +485,7 @@ export function Pay({
   const payee = contact === null ? null : summary
     ? { payee: payeeOf(summary) }
     : shownAs?.payee.contact === contact ? shownAs
-    : { payee: payeeOf({ contact, alias: null, displayName: null, username: null }) };
+    : { payee: payeeOf(publicly({ identity: contact, displayName: null, username: null })) };
   const banner = contact === null ? null : payBanner({
     detail: detail.data,
     readError: detail.data === undefined && detail.isError ? errorMessage(detail.error) : null,

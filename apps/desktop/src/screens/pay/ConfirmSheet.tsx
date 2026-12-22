@@ -930,8 +930,8 @@ export function ConfirmSheet({
                 <span className="pay-payee">
                   <Avatar letters={contact.payee.letters} identity={contact.payee.contact} />
                   <span className="pay-payee-names">
-                    <span className="confirm-label verbatim">{contact.payee.name}</span>
-                    {contact.payee.sub && <span className="contact-row-username">{contact.payee.sub}</span>}
+                    <span className="confirm-label verbatim"><bdi>{contact.payee.name}</bdi></span>
+                    {contact.payee.sub && <span className="contact-row-username"><bdi>{contact.payee.sub}</bdi></span>}
                   </span>
                 </span>
               )}

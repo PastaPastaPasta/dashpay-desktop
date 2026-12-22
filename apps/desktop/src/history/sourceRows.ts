@@ -12,7 +12,7 @@ import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
 import { isolated } from "../format/amount";
-import { contactName, figureType, isProblem, lockArrived, shownAmount, TxTitle } from "../format/tx";
+import { contactHandle, contactName, figureType, isProblem, lockArrived, shownAmount, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
 import { finishableFunds } from "../transfer/pendingFinish";
@@ -637,7 +637,7 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   const tag = SOURCE_TAG[source];
   return {
     title,
-    ...(party ? { party } : {}),
+    ...(party ? { party, handle: contactHandle(row.counterparty) } : {}),
     // "Received in Shielded" says it already: one statement, not the title and a chip. A move
     // between the wallet's own balances (Shield, Unshield, Top Up, Withdraw) carries no pool chip:
     // its name says where the money went.

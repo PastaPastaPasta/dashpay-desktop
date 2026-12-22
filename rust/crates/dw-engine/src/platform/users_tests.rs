@@ -295,6 +295,36 @@ fn hit(n: u8, username: &str, display_name: Option<&str>, relation: Relation) ->
     }
 }
 
+/// A display name shows as `dw_uri::text` leaves it, in a hit and in a scan.
+#[test]
+fn a_display_name_shows_only_what_can_be_seen() {
+    let named = |name: &str| ShownProfile {
+        display_name: Some(name.into()),
+        ..profile("x")
+    };
+    let f = Fixture::with(FakeNet {
+        names: vec![("dave".into(), id(DAVE)), ("davy".into(), id(EVE))],
+        profiles: HashMap::from([
+            (id(DAVE), named("@al\u{200B}ice\u{202E}")),
+            (id(EVE), named("\u{2066}")),
+        ]),
+        ..FakeNet::default()
+    });
+    let names: Vec<_> = (f.search("dav", 10).unwrap().into_iter())
+        .map(|h| (h.username, h.display_name))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("dave".to_owned(), Some("alice".to_owned())),
+            ("davy".to_owned(), None)
+        ]
+    );
+    let link = format!("dashpay://user?id={}&username=dave", b58(DAVE));
+    let scanned = f.scan(&link).unwrap();
+    assert_eq!(scanned.display_name.as_deref(), Some("alice"));
+}
+
 /// Only the normalized prefix goes out; hits come in Platform's order with
 /// their profiles and their relations to the main identity.
 #[test]

@@ -294,7 +294,7 @@ impl NetworkSession {
         Ok(Some(super::payments::Counterparty {
             identity: id.to_string(Encoding::Base58),
             username: Some(spelling),
-            display_name: profile.as_ref().and_then(|p| p.display_name.clone()),
+            display_name: profile.as_ref().and_then(shown_name),
             avatar_url: profile.and_then(|p| p.avatar_url),
         }))
     }
@@ -361,7 +361,7 @@ impl NetworkSession {
                 UserHit {
                     identity: id.to_string(Encoding::Base58),
                     username: spelling,
-                    display_name: profile.and_then(|p| p.display_name.clone()),
+                    display_name: profile.and_then(shown_name),
                     avatar_url: profile.and_then(|p| p.avatar_url.clone()),
                     relation,
                     unverified: label_unverified || profile_unverified,
@@ -461,6 +461,11 @@ impl NetworkSession {
             ScannedCode::AutoAcceptClaim { scan, expires_at },
         ))
     }
+}
+
+/// The display name `profile` shows.
+fn shown_name(profile: &ShownProfile) -> Option<String> {
+    dw_uri::text::profile_name(profile.display_name.as_deref()?)
 }
 
 fn scanned(hit: UserHit, code: ScannedCode) -> ScannedContact {

@@ -2370,6 +2370,22 @@ const SCENARIOS = {
    * requests, history counterparties, the frequent strip, the bell, the search): Carol has
    * none (her initials), and Erin's thumbnail is not a PNG (the initials after it fails). */
   "dashpay-avatars": (t) => withPictures(t, true),
+  /** `dashpay-avatars` with names that do not tell people apart: a request from another "bob" and a
+   * contact who is another "Bob Builder", neither with a username, and Carol's name in Hebrew. */
+  "dashpay-same-names": (t) => {
+    const w = withPictures(t, true);
+    const rename = (id: string, displayName: string, username: string | null) => {
+      const c = w.dashpay.contacts.find((x) => x.summary.contact === id)!;
+      c.summary = { ...c.summary, displayName, username };
+      c.usernames = username ? [username] : [];
+    };
+    rename(IDENTITY.grace, "bob", null);
+    rename(IDENTITY.erin, "Bob Builder", null);
+    rename(IDENTITY.carol, "כרמל לוי", "carol");
+    const paid = w.wallets[0].rows.find((r) => r.counterparty?.identity === IDENTITY.dave)!;
+    paid.counterparty = { identity: IDENTITY.erin, username: null, displayName: "Bob Builder", avatarUrl: null };
+    return w;
+  },
   /** DP4-03 D13: `dashpay-avatars` with "Load contact pictures" off: only Alice's own picture. */
   "dashpay-pictures-off": (t) => withPictures(t, false),
   /** DP4-03 D5: `dashpay-registered` with an upload host, so a picture from a file can be set. */

@@ -19,7 +19,7 @@ import { CompactOnly } from "../components/adaptive";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { CopyValue, DetailRow } from "../components/detail";
-import { findContact, subtitle } from "../contacts/model";
+import { findContact } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
@@ -37,7 +37,7 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWhatNode, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { contactHandle, contactLetters, contactName, detailDate, detailWhat, detailWhatNode, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
@@ -647,15 +647,15 @@ function ContactFact({
   onView: () => void;
 }) {
   const listed = useListed(walletId, c.identity);
-  const sub = subtitle({ alias: null, displayName: c.displayName, username: c.username, contact: c.identity });
+  const sub = contactHandle(c);
   const letters = contactLetters(c);
   return (
     <DetailRow label={sent ? "Sent to contact" : "Received from contact"} testId="tx-detail-contact">
       <span className="tx-detail-contact">
         {letters !== null && <Avatar letters={letters} identity={c.identity} />}
         <span className="tx-detail-contact-names">
-          <span className="tx-detail-contact-name">{name}</span>
-          {sub && <span className="contact-row-username">{sub}</span>}
+          <span className="tx-detail-contact-name"><bdi>{name}</bdi></span>
+          {sub && <span className="contact-row-username"><bdi>{sub}</bdi></span>}
         </span>
         {listed && (
           <DashButton
@@ -811,10 +811,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
     ? what
     : dexOrder ? what : named ? detailWhatNode({ ...named, amount }) : what;
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
-  const sub =
-    contact && who === contact && row?.counterparty
-      ? subtitle({ alias: null, displayName: row.counterparty.displayName, username: row.counterparty.username, contact: row.counterparty.identity })
-      : null;
+  const sub = contact && who === contact ? contactHandle(row?.counterparty) : null;
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
   const now = discreet ? null : fiat.text(shown.duffs);
@@ -837,8 +834,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           {/* A phone's Note row shows the label right below: the hero does not repeat it (A-24). */}
           {who && who !== what && !(compact && d.label && who === d.label) && (
             <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={(counterparty !== null && (who === counterparty || who === shortAddress(counterparty))) || undefined} data-testid="tx-detail-who">
-              <span className="tx-detail-who-name">{who}</span>
-              {sub && <span className="tx-detail-who-user"> {sub}</span>}
+              <bdi className="tx-detail-who-name">{who}</bdi>
+              {sub && <span className="tx-detail-who-user"> <bdi>{sub}</bdi></span>}
             </p>
           )}
         </div>

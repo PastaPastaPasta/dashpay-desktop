@@ -3054,6 +3054,20 @@ select.verbatim,
   white-space: nowrap;
 }
 
+/* The name gives way before who it is. */
+.tx-row-party {
+  flex-shrink: 100;
+}
+
+.tx-row-handle {
+  flex-shrink: 1;
+}
+
+.tx-row-sep ~ .tx-row-time {
+  flex: none;
+  white-space: nowrap;
+}
+
 .tx-row-party,
 .tx-row-note,
 .tx-row-sep,
@@ -5061,6 +5075,10 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
+:where(:root:not([data-layout="compact"])) .pay-frequent-chips {
+  align-items: center;
+}
+
 :where(:root:not([data-layout="compact"])) .pay-frequent-chip {
   gap: var(--dw-space-s);
   max-width: 180px;
@@ -5099,6 +5117,34 @@ select.verbatim,
   :where(:root[data-layout="compact"]) .pay-frequent-chip:hover {
     background: var(--dw-role-field-fill);
   }
+}
+
+.pay-frequent-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}
+
+:where(:root[data-layout="compact"]) .pay-frequent-names {
+  text-align: center;
+}
+
+/* Two lines in the avatar's height, so a chip is one height with or without the second. */
+:where(:root:not([data-layout="compact"])) .pay-frequent-names,
+:where(:root:not([data-layout="compact"])) .pay-frequent-names > .contact-row-username {
+  line-height: 1.2;
+}
+
+.pay-frequent-names > .contact-row-username {
+  font-weight: var(--dw-type-footnote-weight);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-frequent-names > .contact-row-username {
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .pay-frequent-name {

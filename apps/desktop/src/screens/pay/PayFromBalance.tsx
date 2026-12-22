@@ -358,8 +358,8 @@ export function BalancePaySheet({
           {step === "confirm" && quote && (
             <>
               <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(payeeWords(quote).head, payeeWords(quote).tail)}>
-                <span className="pay-payee-name">{name}</span>
-                <span className="contact-row-username">{sub}</span>
+                <span className="pay-payee-name"><bdi>{name}</bdi></span>
+                <span className="contact-row-username"><bdi>{sub}</bdi></span>
               </p>
               <p className="sheet-text" data-testid="pay-balance-confirm">
                 {t.rich("pay.contact.from.confirm", {
