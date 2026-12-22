@@ -60,55 +60,21 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Exclusively creates a file readable and writable by its owner only.
-/// On Windows it fails where the volume does not keep that.
 pub fn create_new_owner_only(path: &Path) -> io::Result<std::fs::File> {
     #[cfg(windows)]
     return owner_only::create(path);
 
     #[cfg(not(windows))]
-    create_new_plain(path)
-}
-
-/// Exclusively creates a file of the wallet that other accounts cannot open:
-/// 0600 on Unix. On Windows a file in a user's profile or on a network share
-/// has its folder's access; one elsewhere gets a profile's access of its own,
-/// where the volume keeps that (NTFS), and the folder's where it does not.
-pub fn create_new_private(path: &Path) -> io::Result<std::fs::File> {
-    #[cfg(windows)]
-    if owner_only::needs_own_access(path) {
-        return or_plain(path, owner_only::create_private(path));
-    }
-    create_new_plain(path)
-}
-
-/// `created`, or the file made plainly where a file with an access list of its
-/// own cannot be. Some file systems create it before they refuse the list and
-/// leave it there, empty: that one goes first.
-#[cfg(any(windows, test))]
-fn or_plain(path: &Path, created: io::Result<std::fs::File>) -> io::Result<std::fs::File> {
-    match created {
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
-            tracing::warn!(error = %e, "no file with permissions of its own here");
-            let left = std::fs::symlink_metadata(path);
-            if left.is_ok_and(|meta| meta.is_file() && meta.len() == 0) {
-                std::fs::remove_file(path)?;
-            }
-            create_new_plain(path)
-        }
-        created => created,
-    }
-}
-
-/// 0600 on Unix, the folder's permissions on Windows.
-fn create_new_plain(path: &Path) -> io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(path)
     }
-    options.open(path)
 }
 
 /// Creates `dir` and any missing parents, each 0700 whatever the umask.
@@ -1921,22 +1887,6 @@ mod tests {
         assert!(made.unwrap().success());
         let refused = open_sole_file(&fifo).unwrap_err().to_string();
         assert!(refused.contains("is not a regular file"), "{refused}");
-    }
-
-    /// A file system that refused the access list may have left the file it made.
-    #[test]
-    fn a_refused_access_list_still_gives_a_new_file_and_a_taken_name_does_not() {
-        let tmp = dw_testutil::private_tempdir();
-        let path = tmp.path().join("vault.dwv.tmp");
-        let refused = || Err(io::ErrorKind::PermissionDenied.into());
-        drop(or_plain(&path, refused()).unwrap());
-        // The first is still there, empty, as a refused one would be.
-        std::io::Write::write_all(&mut or_plain(&path, refused()).unwrap(), b"kept").unwrap();
-        let taken = or_plain(&path, refused()).unwrap_err();
-        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
-        let taken = or_plain(&path, Err(io::ErrorKind::AlreadyExists.into())).unwrap_err();
-        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(std::fs::read(&path).unwrap(), b"kept");
     }
 
     #[test]

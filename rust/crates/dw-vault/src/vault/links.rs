@@ -567,7 +567,14 @@ fn open_old(path: &Path) -> Option<(std::fs::File, u64)> {
 
 /// A new file at `path` open for writing, 0600; fails when the name is taken.
 fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
-    dw_fs::create_new_private(path)
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path)
 }
 
 /// Writes `bytes` to `tmp` (created new, 0600), syncs it and renames it to
