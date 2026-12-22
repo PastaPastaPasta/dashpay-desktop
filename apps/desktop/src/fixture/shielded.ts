@@ -5,7 +5,7 @@
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
 import type { AppError, OutPoint, TopUpIntent, UnshieldToPlatformOutcome, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
-import { SHIELDED_CODES } from "../api/pending";
+import { SHIELDED_CODES, withoutPrivateDetails } from "../api/pending";
 import { EXP, experimentalOverride } from "../settings/experimental";
 import { coinJoinAccount, DRAIN_STEP, isCoinJoinCoin, mixerBusy, SHIELD_LOCK_INPUTS, SWEEP_MAX_INPUTS } from "./coinjoin";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
@@ -1203,15 +1203,15 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     refuseSpendsOff(ctx, walletId, "shielded_send_quote");
     return sendQuote(ctx, walletId, to, credits);
   },
-  shielded_send: ({ walletId, to, credits, memo, grant, confirmUnrecorded, tip }: { tip: boolean; walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
+  shielded_send: ({ walletId, to, credits, memo, grant, confirmUnrecorded, tip }: { tip: ShieldPayee | null; walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
     refuseSpendsOff(ctx, walletId, "shielded_send");
     gateUnrecorded(ctx, walletId, "shielded_send", confirmUnrecorded);
     if (tip && ctx.world.pending.shielded?.unresolved.length) raise(SHIELDED_CODES.tipPending, "earlier payment pending");
-    if (memo !== null && new TextEncoder().encode(memo).length > 36) raise("invalid_argument", "memo too long", { kind: "reason", reason: "memo over 36 bytes" });
+    if (memo !== null && new TextEncoder().encode(memo).length > 32) raise("invalid_argument", "memo too long", { kind: "reason", reason: "memo over 32 bytes" });
     const q = sendQuote(ctx, walletId, to, credits);
     const s = ctx.world.pending.shielded!;
     spendGrant(ctx, walletId, grant, BigInt(q.totalCredits));
-    const end = endSpend(s, BigInt(q.totalCredits), { kind: "sent", direction: "out", credits, feeCredits: q.feeCredits, counterparty: to, memo });
+    const end = endSpend(s, BigInt(q.totalCredits), { kind: "sent", direction: "out", credits, feeCredits: q.feeCredits, counterparty: to, memo, ...(tip && { contact: { ...tip, displayName: null, avatarUrl: null } }) });
     return { credits, balance: s.balance, to, ...end };
   },
   unshield_quote: ({ walletId, credits }: { walletId: string; credits: string; to: string | null }, ctx: Ctx) => {
@@ -1266,6 +1266,6 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const rows = s.activity.slice(offset, offset + limit);
     const state = ctx.world.lock.state;
     if (state === "unlocked" || state === "unencrypted") return rows;
-    return rows.map((row) => ({ ...row, counterparty: row.kind === "withdrawal" ? row.counterparty : null, memo: null }));
+    return rows.map(withoutPrivateDetails);
   },
 };

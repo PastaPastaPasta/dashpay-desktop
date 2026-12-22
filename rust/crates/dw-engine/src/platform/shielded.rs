@@ -318,15 +318,24 @@ pub struct PendingShield {
     pub consumption_unknown: bool,
 }
 
-/// Who a payment from the Core balance to a Shielded address paid, as Send
-/// named them: the DashPay identity whose published address it is, and its
-/// username. Kept beside the payment's dispatch mark, display only: the
-/// address alone is what the lock pays.
+/// Who a payment to a Shielded address paid, as Send named them: the DashPay
+/// identity whose published address it is, and its username. Kept beside the
+/// payment, display only: the address alone is what is paid.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShieldPayee {
     /// Base58 identity id.
     pub identity: String,
     pub username: Option<String>,
+}
+
+/// `invalid_argument` for a payee that names no identity or username.
+fn valid_payee(payee: Option<&ShieldPayee>) -> Result<(), super::PlatformError> {
+    if payee.is_some_and(|p| !p.valid()) {
+        return Err(super::PlatformError::InvalidArgument {
+            detail: "payee is not a valid identity and username".into(),
+        });
+    }
+    Ok(())
 }
 
 impl ShieldPayee {
@@ -348,10 +357,13 @@ impl ShieldPayee {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShieldedSendOptions {
     pub confirm_unrecorded: bool,
-    pub tip: bool,
+    /// Who the payment is to, when `to` is the Shielded address a username
+    /// publishes: held while an earlier spend may still go through, and named
+    /// in the history.
+    pub tip: Option<ShieldPayee>,
     /// The invoice the send pays, once: refused while it has a payment that
     /// went out or may have.
     pub invoice: Option<ShieldedInvoice>,
@@ -661,7 +673,8 @@ pub struct ShieldedActivity {
     /// that is not incoming.
     pub created_at: Option<u64>,
     /// The DashPay contact a withdrawal paid (C-funding P10): from the
-    /// contact payout's row, else by the destination address.
+    /// contact payout's row, else by the destination address. On a send, the
+    /// username it paid ([`ShieldPayee`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact: Option<Counterparty>,
     /// A spend whose outcome the wallet holds open (#444): held while it
@@ -822,12 +835,7 @@ impl DashPay {
         coins: Option<Vec<dashcore::OutPoint>>,
         payee: Option<ShieldPayee>,
     ) -> Result<ShieldOutcome, ShieldedError> {
-        if payee.as_ref().is_some_and(|p| !p.valid()) {
-            return Err(super::PlatformError::InvalidArgument {
-                detail: "payee is not a valid identity and username".into(),
-            }
-            .into());
-        }
+        valid_payee(payee.as_ref())?;
         let wallet = self.wallet_id;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             pool::shield_from(
@@ -957,7 +965,7 @@ impl DashPay {
     }
 
     /// Shielded → Shielded: sends `credits` from the wallet's notes to the
-    /// shielded address `to`, with an optional memo of at most 36 bytes,
+    /// shielded address `to`, with an optional memo of at most 32 bytes,
     /// under a `ShieldedSpend` lease begun from `grant`. While the wallet
     /// has an [`UnrecordedSpend`] it runs only with `confirm_unrecorded`
     /// (the user confirmed that payment may still go through), else
@@ -970,7 +978,9 @@ impl DashPay {
         grant: String,
         options: ShieldedSendOptions,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
+        valid_payee(options.tip.as_ref())?;
         let wallet = self.wallet_id;
+        let invoice = options.invoice;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             let sent = pool::send(
                 &session,
@@ -982,7 +992,7 @@ impl DashPay {
                 options,
             )
             .await;
-            if let (Err(_), Some(invoice)) = (&sent, options.invoice) {
+            if let (Err(_), Some(invoice)) = (&sent, invoice) {
                 super::shielded_invoice::settle_failed(&session, wallet, invoice.key).await;
             }
             sent
@@ -1206,10 +1216,14 @@ impl DashPay {
             session.name_shielded_payouts(wallet, &mut rows).await;
             session.mark_own_withdrawals(wallet, &mut rows).await;
             session.mark_core_payments(wallet, &mut rows).await;
+            pool::name_sends(&session, wallet, &mut rows).await;
             if !super::shielded_metadata::can_show(session.vault()) {
                 for row in &mut rows {
                     if row.kind != ShieldedActivityKind::Withdrawal {
                         row.counterparty = None;
+                    }
+                    if row.kind == ShieldedActivityKind::Sent && !row.paid_from_core {
+                        row.contact = None;
                     }
                     row.memo = None;
                 }
