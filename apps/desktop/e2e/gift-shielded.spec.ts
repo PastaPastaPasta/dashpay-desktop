@@ -218,14 +218,36 @@ test("a Shielded payment refused before it left says so, and the card can be pai
   await cardsrelayOrder(page, "light", 0, "200");
   await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "refused"));
   await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  const quotes = (await made(page, ["shielded_send_quote"])).length;
   await confirm(page);
   const result = page.getByTestId("pay-result");
   await expect(result).toContainText("Payment not sent");
   await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "done"));
   await result.getByRole("button", { name: "Back to payment" }).click();
+  // Quoted again: the refusal may have been the old quote's.
+  await expect.poll(async () => (await made(page, ["shielded_send_quote"])).length).toBeGreaterThan(quotes);
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await confirm(page);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a Shielded order whose quote failed while Shielded synced can be paid once it has", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0, "200");
+  // As the engine tells it: the Shielded state changed, and nothing about the Dash wallet's coins.
+  const setReady = (ready: boolean) =>
+    page.evaluate((ready) => {
+      const f = window.__dwFixture!;
+      f.world.pending.shielded!.ready = ready;
+      f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    }, ready);
+  const go = page.getByRole("button", { name: "Continue to Pay" });
+  await expect(go).toBeEnabled();
+  await setReady(false);
+  await expect(go).toBeDisabled();
+  await expect(page.getByTestId("gift-order-pane").locator(".form-problem")).toBeVisible();
+  await setReady(true);
+  await expect(go).toBeEnabled({ timeout: 15_000 });
 });
 
 test("a Shielded payment that may have left without a record says so, with no Try again", async ({ page }) => {

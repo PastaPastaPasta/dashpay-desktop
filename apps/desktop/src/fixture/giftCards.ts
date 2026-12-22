@@ -663,7 +663,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     cardsrelay_gift_card_draft: ({ walletId, orderId }, ctx) => {
       const s = cardsrelaySignedIn(ctx.world);
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
-      if (!order || !order.invoice || order.txid) throw fail("The CardsRelay invoice is unavailable or has expired.");
+      if (!order || !order.invoice || order.txid || order.network !== "core") throw fail("The CardsRelay invoice is unavailable or has expired.");
       const handle = send.new_tx_draft!({ walletId }, ctx);
       ctx.world.send.drafts[handle].smallChangeToFee = true;
       s.drafts.set(handle, orderId);

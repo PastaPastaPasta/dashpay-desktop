@@ -3,11 +3,12 @@
 // sellers who take Core payments alone). To the buyer it is the same checkout, review and one Send.
 // How an order is paid is fixed when it is placed: `cardsrelayNetwork` chooses then.
 
-import { useCallback, useMemo, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Backend } from "../../api/backend";
 import type { CardsRelayNetwork, GiftInvoice, NetworkInfo, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
 import { CREDITS_PER_DUFF } from "../../api/pending";
-import { useBackend } from "../../api/queries";
+import { keys, useBackend, useShieldedStatus } from "../../api/queries";
 import { outsideShieldedSpend, shieldedErrorText, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
 import type { DirectPayment } from "../pay/model";
@@ -57,9 +58,22 @@ export function directEstimate(duffs: number, quote: ShieldedSpendQuote): Direct
 const noDraft = () => Promise.reject(new Error("a Shielded payment has no transaction draft"));
 const nothing = () => Promise.resolve();
 
-/** The checkout's draft of a CardsRelay order paid from Shielded (`invoice`: its Shielded address and amount). */
-export function useShieldedInvoice(walletId: string, orderId: string, invoice: GiftInvoice, network: NetworkInfo): DraftApi {
+/** The checkout's draft of a CardsRelay order paid from Shielded (`invoice`: its Shielded address and amount).
+ * `active`: this order is one; otherwise nothing is read. */
+export function useShieldedInvoice(walletId: string, orderId: string, invoice: GiftInvoice, network: NetworkInfo, active: boolean): DraftApi {
   const b = useBackend();
+  const client = useQueryClient();
+  // A quote stands on the notes it was read from: read again once Shielded has synced or its balance
+  // moved, and after a send, whose refusal may be the quote's own (its fee rose past its caps).
+  const requote = useCallback(() => void client.invalidateQueries({ queryKey: [...keys.coinsAll(walletId), "estimate"] }), [client, walletId]);
+  const status = useShieldedStatus(walletId, true, active).data;
+  const stands = active && status ? `${status.ready} ${status.balance}` : null;
+  const quotedOn = useRef(stands);
+  useEffect(() => {
+    if (stands === null || quotedOn.current === stands) return;
+    quotedOn.current = stands;
+    requote();
+  }, [stands, requote]);
   const formats = useFormats(network);
   const fmt = useRef(formats);
   fmt.current = formats;
@@ -80,7 +94,10 @@ export function useShieldedInvoice(walletId: string, orderId: string, invoice: G
         estimate.directGrant
           ? {
               grant: estimate.directGrant,
-              send: (grantId) => outsideShieldedSpend(walletId, () => b.cardsrelayGiftCardPayShielded(walletId, orderId, grantId)).finally(() => shieldedSettled()),
+              send: (grantId) => outsideShieldedSpend(walletId, () => b.cardsrelayGiftCardPayShielded(walletId, orderId, grantId)).finally(() => {
+                shieldedSettled();
+                requote();
+              }),
               said,
             }
           : null,
@@ -90,6 +107,6 @@ export function useShieldedInvoice(walletId: string, orderId: string, invoice: G
       abandon: nothing,
       close: nothing,
     }),
-    [b, walletId, orderId, address, duffs, said],
+    [b, walletId, orderId, address, duffs, said, requote],
   );
 }

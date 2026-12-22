@@ -1097,3 +1097,11 @@ fn a_shielded_payment_reads_unsent_only_when_the_order_reads_unpaid() {
         assert_eq!(code(recorded, sent), Err("platform.broadcast_unknown".into()));
     }
 }
+
+#[test]
+fn an_order_stored_before_shielded_payments_reads_as_a_core_order() {
+    let mut stored = serde_json::to_value(stored_order(1)).unwrap();
+    assert!(stored["view"].as_object_mut().unwrap().remove("network").is_some());
+    let read: StoredOrder = serde_json::from_value(stored).unwrap();
+    assert_eq!(read.view.network, CardsRelayNetwork::Core);
+}
