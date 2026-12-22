@@ -434,6 +434,8 @@ const tapsStolen = (page: Page, selector: string) =>
 
 for (const [width, height, textScale] of [[360, 740, "1.3"], [390, 844, "1"]] as const)
   test(`B-74: a control's widened tap room never takes a tap from a control or word beside it (${width} wide, text size ${textScale})`, async ({ page }) => {
+    // It hit-tests every pixel round each control, over a drawn map: near 30 s on a busy machine.
+    test.slow();
     await page.setViewportSize({ width, height });
     await phone(page, "funded", `&network=mainnet&textScale=${textScale}`);
     await tile(page, "stores");
