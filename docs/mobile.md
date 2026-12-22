@@ -702,9 +702,9 @@ To sync in the background, and after the OS kills the process:
 
 | Check | Pull request | Push to `main` | Daily |
 | --- | --- | --- | --- |
-| Android: clippy, the Kotlin, the device plugin's unit tests (`ci/github/android-compile-check.sh`) | when Rust, Kotlin, the Gradle project or its pins change | yes | — |
+| Android: clippy, the Kotlin, the device plugin's unit tests (`ci/github/android-compile-check.sh`) | when Rust, Kotlin, the Gradle project or its pins change | with the full suite | — |
 | iOS: `cargo check` for a device and the simulator, the Swift (`ci/github/ios-compile-check.sh`) | when Swift, `gen/apple`, the lockfile or Rust with iOS code changes | no | — |
-| The phone Playwright suite (`phone-ui.yml`) | no | `android-chromium`, less two long files | all three projects (`nightly.yml`) |
+| The phone Playwright suite (`phone-ui.yml`) | when how the suite runs changes, as on `main` | `android-chromium`, less two long files, with the full suite | all three projects (`nightly.yml`) |
 | The release APK and IPA (`release.yml`) | no | no | yes, and on every release candidate |
 
 [`ci.md`](ci.md), "The phone app", has the times, and what happens when one of them fails. None of these starts the
