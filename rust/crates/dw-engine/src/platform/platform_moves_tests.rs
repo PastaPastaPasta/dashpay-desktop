@@ -5705,15 +5705,18 @@ fn use_addresses(w: &World, used: u32) -> Vec<PlatformAddress> {
 /// #587: a wallet's reads cover its used addresses and the 20 past them, and
 /// Drive answers for 100 at once: from the 81st used address on, every
 /// quote and move failed. The balance is still quoted whole and moved, from
-/// whichever request each address was in.
+/// the first request's address and the last one's.
 #[test]
 fn a_wallet_with_many_platform_addresses_still_moves_its_balance() {
     for used in [80, 81, 100, 101, 250] {
         let w = World::new();
         let addresses = use_addresses(&w, used);
         assert_eq!(addresses.len(), used as usize + 20, "{used}");
-        let last = addresses[used as usize - 1];
-        w.net.fund(addresses[0], 3 * DASH);
+        // Requests go by address, so these are in the first and the last.
+        let mut funded = addresses[..used as usize].to_vec();
+        funded.sort();
+        let (first, last) = (funded[0], funded[used as usize - 1]);
+        w.net.fund(first, 3 * DASH);
         w.net.fund(last, 2 * DASH);
 
         let quote = w.quote(WithdrawAmount::All).unwrap();
@@ -5723,7 +5726,7 @@ fn a_wallet_with_many_platform_addresses_still_moves_its_balance() {
         let sent = w.net.sent();
         assert_eq!(sent.len(), 1, "{used}");
         let from: BTreeSet<_> = sent[0].keys().copied().collect();
-        assert_eq!(from, BTreeSet::from([addresses[0], last]), "{used}");
+        assert_eq!(from, BTreeSet::from([first, last]), "{used}");
 
         let reads = w.net.read_sets.lock().unwrap().clone();
         assert!(
