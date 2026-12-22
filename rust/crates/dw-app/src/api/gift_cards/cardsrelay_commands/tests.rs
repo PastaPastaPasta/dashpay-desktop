@@ -137,6 +137,31 @@ fn block<T>(future: impl std::future::Future<Output = T>) -> T {
     tauri::async_runtime::block_on(future)
 }
 
+/// An unpaid $25 Core order placed at `created_at`.
+fn stored_order(created_at: u64) -> StoredOrder {
+    StoredOrder {
+        view: CardsRelayOrder {
+            id: ORDER_ID.into(),
+            merchant_id: MERCHANT.into(),
+            merchant_name: "Mock Number".into(),
+            cents: 2500,
+            payment_cents: Some(2375),
+            discount_bps: Some(500),
+            status: CardsRelayOrderStatus::Unpaid,
+            reason: None,
+            network: CardsRelayNetwork::Core,
+            invoice: Some(GiftInvoice::parse(&uri(), dashcore::Network::Regtest).unwrap()),
+            txid: None,
+            payment_unknown: false,
+            refund_address: None,
+            created_at,
+            expires_at: created_at + 1800,
+        },
+        email: EMAIL.into(),
+        limit_cents: Some(2500),
+    }
+}
+
 /// A wallet with CardsRelay on for its network and signed in with a live
 /// access token. With `order`, it also holds one unpaid order whose quote
 /// is open.
@@ -165,28 +190,7 @@ fn wallet_with(base: Url, order: bool, created_at: u64) -> (Demo, WalletId, [u8;
         };
         context.save_tokens(EMAIL, &pair).await.unwrap();
         if order {
-            let network = session.network().core_network();
-            let stored = StoredOrder {
-                view: CardsRelayOrder {
-                    id: ORDER_ID.into(),
-                    merchant_id: MERCHANT.into(),
-                    merchant_name: "Mock Number".into(),
-                    cents: 2500,
-                    payment_cents: Some(2375),
-                    discount_bps: Some(500),
-                    status: CardsRelayOrderStatus::Unpaid,
-                    reason: None,
-                    network: CardsRelayNetwork::Core,
-                    invoice: Some(GiftInvoice::parse(&uri(), network).unwrap()),
-                    txid: None,
-                    payment_unknown: false,
-                    refund_address: None,
-                    created_at,
-                    expires_at: created_at + 1800,
-                },
-                email: EMAIL.into(),
-                limit_cents: Some(2500),
-            };
+            let stored = stored_order(created_at);
             context.save_order(&stored).await.unwrap();
         }
     });
@@ -760,9 +764,11 @@ fn a_changed_refund_address_is_not_paid() {
     let read = |refund: Option<&str>| -> OrderResponse {
         serde_json::from_str(&order_json("unpaid", json!({ "refundAddress": refund }))).unwrap()
     };
-    assert!(read(Some(REGTEST_ADDR)).verify_quote(&invoice, Some(REGTEST_ADDR), 2500, network).is_ok());
-    assert!(read(None).verify_quote(&invoice, Some(REGTEST_ADDR), 2500, network).is_ok());
-    let err = read(Some("yOther")).verify_quote(&invoice, Some(REGTEST_ADDR), 2500, network).unwrap_err();
+    let mut stored = stored_order(now());
+    stored.view.refund_address = Some(REGTEST_ADDR.into());
+    assert!(read(Some(REGTEST_ADDR)).verify_quote(&stored, &invoice, network).is_ok());
+    assert!(read(None).verify_quote(&stored, &invoice, network).is_ok());
+    let err = read(Some("yOther")).verify_quote(&stored, &invoice, network).unwrap_err();
     assert!(err.message.contains("refund address"), "{}", err.message);
 }
 
