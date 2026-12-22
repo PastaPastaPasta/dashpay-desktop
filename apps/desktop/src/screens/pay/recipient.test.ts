@@ -95,6 +95,8 @@ describe("Pay to", () => {
         error: "Swaps can't send a tag or memo. Use an address that needs none.",
       });
     }
+    const token = parseRecipientInput("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?jetton=EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c&amount=1000000");
+    expect(await resolveRecipient(backend, "wallet", "mainnet", token)).toEqual({ kind: "invalid", error: "Swaps can't send the token this link asks for." });
     expect(backend.classifyAddress).not.toHaveBeenCalled();
     expect(backend.routeLink).not.toHaveBeenCalled();
   });

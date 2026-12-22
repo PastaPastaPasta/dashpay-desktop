@@ -1,7 +1,7 @@
 import type { Backend } from "../../api/backend";
 import type { AddressBookEntry, ContactList, PaymentRequestLink, PaymentUri, UserHit } from "../../api/generated/types";
 import { linkProblem } from "../../app/shellBridge";
-import { carriesMemo, detectExternalCrypto, type ExternalCryptoMatch } from "../../dex/address";
+import { detectExternalCrypto, linkRefusal, type ExternalCryptoMatch } from "../../dex/address";
 import { t } from "../../i18n";
 import type { ContactsOwner } from "../../contacts/model";
 import { pickerGroups, pickerHits, type PickerGroup, type PickerRow } from "./contact";
@@ -36,7 +36,7 @@ export type ResolvedInput = AddressRecipient | ExternalCryptoRecipient | Request
 export function parseRecipientInput(value: string): RecipientInput {
   const text = value.trim();
   if (!text) return { kind: "empty", text };
-  if (carriesMemo(text)) return { kind: "invalidLink", text };
+  if (linkRefusal(text) !== null) return { kind: "invalidLink", text };
   if (/^dashpay:\/\/user\?/i.test(text)) return { kind: "userLink", text };
   if (/^(?:dash:|pay:|dashwallet:\/\/pay=)/i.test(text)) return { kind: "paymentLink", text };
   if (/^[a-z][a-z0-9+.-]*:/i.test(text)) {
@@ -59,7 +59,8 @@ export const bareSolanaAllowed = (owner: ContactsOwner) => owner.kind === "join"
 export async function resolveRecipient(api: RecipientApi, walletId: string, network: string, input: RecipientInput, bareSolana = false): Promise<ResolvedInput> {
   const { text, kind } = input;
   const invalid = (error = t("pay.error.invalidAddress")): ResolvedInput => ({ kind: "invalid", error });
-  if (carriesMemo(text)) return invalid(t("dex.address.noMemo"));
+  const refusal = linkRefusal(text);
+  if (refusal !== null) return invalid(refusal);
   if (kind === "invalidLink" || kind === "empty" || kind === "name") return invalid();
   if (kind === "externalLink") {
     const match = detectExternalCrypto(text);
