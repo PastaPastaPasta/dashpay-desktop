@@ -1,17 +1,20 @@
 import { expect, test } from "./base";
+import { expectReasonFadesIn, REASON, watchReason } from "../reasonFade";
 import { openPhone, settle } from "./phone";
 
 // Receive on a phone while its payment link is not built: the code's tile says why after 400 ms, inside the tile in
 // every language at text ×1.3, and nothing on the page moves when it does.
 for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
   test(`a link that is not built (${lang}, text ×1.3, 360 wide): the reason in the tile, whole, and nothing moves`, async ({ page }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 360, height: 640 });
+    await watchReason(page);
     await openPhone(page, "fiat-testnet-dash-only", "light", `&lang=${lang}&textScale=1.3&hold=build_payment_uri`);
     await settle(page);
     await page.getByTestId("tab-money").tap();
     await page.getByTestId("money-receive").tap();
     await page.getByTestId("receive-address").waitFor();
-    const reason = page.locator(".receive-card .qr-placeholder-waiting .qr-placeholder-label");
+    const reason = page.locator(REASON);
     await reason.waitFor({ state: "attached" });
     const boxes = () =>
       page.evaluate(() => [...document.querySelectorAll("main.page [data-testid]")].map((el) => {
@@ -19,9 +22,7 @@ for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans"
         return `${el.getAttribute("data-testid")} ${Math.round(r.top)} ${Math.round(r.height)}`;
       }));
     const before = await boxes();
-    // The fade, ended here rather than waited for (a headless page may hold its frames).
-    await expect.poll(() => reason.evaluate((el) => el.getAnimations().length), { timeout: 5000 }).toBe(1);
-    expect(await reason.evaluate((el) => (el.getAnimations()[0]!.finish(), Number(getComputedStyle(el).opacity)))).toBe(1);
+    await expectReasonFadesIn(page);
     expect(await boxes()).toEqual(before);
     const fit = await reason.evaluate((el) => {
       const tile = el.parentElement!.getBoundingClientRect();

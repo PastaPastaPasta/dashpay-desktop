@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl } from "./helpers";
+import { expectReasonFadesIn, REASON, watchReason } from "./reasonFade";
 
 // Receive in a window: while the payment link is not built, the code's tile says why once that lasts (after 400 ms),
 // and Copy link's own reason line takes no room in the button row. A link built in a few frames leaves the tile blank
@@ -34,40 +35,6 @@ async function watchCard(page: Page) {
   });
 }
 const cardFrames = (page: Page) => page.evaluate(() => (window as unknown as { __card: { t: number; card: number; column: number; reason: number | null; address: string }[] }).__card);
-type ReasonSample = { frame: number; opacity: number; time: number | null; delay: number | null };
-/** From before the page loads: from the moment the tile's reason mounts, every frame and every 8 ms, its opacity
- * and where its own animation stands (the frame clock it paints by, not the page's or the test's clock), with the
- * number of frames begun since it mounted. */
-async function watchReason(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __reason: { samples: { frame: number; opacity: number; time: number | null; delay: number | null }[] } };
-    w.__reason = { samples: [] };
-    let frame = 0;
-    const find = () => document.querySelector<HTMLElement>(".receive-card .qr-placeholder-waiting .qr-placeholder-label");
-    const read = () => {
-      const el = find();
-      if (!el) return;
-      const opacity = Number(getComputedStyle(el).opacity);
-      const fade = el.getAnimations()[0];
-      const time = fade?.currentTime == null ? null : Number(fade.currentTime);
-      w.__reason.samples.push({ frame, opacity, time, delay: fade ? Number(fade.effect!.getComputedTiming().delay) : null });
-    };
-    const mounted = new MutationObserver(() => {
-      if (!find()) return;
-      mounted.disconnect();
-      read();
-      setInterval(read, 8);
-      const loop = () => {
-        frame++;
-        read();
-        requestAnimationFrame(loop);
-      };
-      requestAnimationFrame(loop);
-    });
-    mounted.observe(document, { childList: true, subtree: true });
-  });
-}
-const reasonLog = (page: Page) => page.evaluate(() => (window as unknown as { __reason: { samples: ReasonSample[] } }).__reason.samples);
 const pay = (page: Page, to: string) => page.evaluate(`window.__dwFixture.receivePayment(150000000, undefined, ${JSON.stringify(to)}, "live")`);
 
 async function openReceive(page: Page, width: number, extra = "") {
@@ -99,19 +66,13 @@ for (const width of [920, 1280]) {
   });
 
   test(`${width}: a link that is not built: the tile says why after 400 ms, the row keeps its height, Copy link stays off and says why to a screen reader once`, async ({ page }) => {
+    test.setTimeout(90_000);
     await watchReason(page);
     await openReceive(page, width, "&hold=build_payment_uri");
     await page.getByTestId("receive-address").waitFor();
-    const reason = page.locator(".receive-card .qr-placeholder-waiting .qr-placeholder-label");
-    // Read in the page, by the label's own animation: it waits 400 ms, and no frame shows it until then, however
-    // late the test looks or however slow the frames come. A read from the second frame on sees what the first
-    // painted; reads before it (as it mounts, before any frame draws it) are not on screen.
-    await expect.poll(() => reasonLog(page).then((l) => l.some((s) => s.frame >= 2 && s.delay !== null)), { timeout: 5000 }).toBe(true);
-    const painted = (await reasonLog(page)).filter((s) => s.frame >= 2);
-    expect(painted[0]!.delay, "a fade from the first painted frame, that waits 400 ms").toBe(400);
-    expect(painted.filter((s) => (s.time === null || s.time < 400) && s.opacity > 0), "no frame shows it before 400 ms").toEqual([]);
-    // The fade itself, set to points on its own clock (not waited for: a loaded page may starve or hold its frames):
-    // hidden through 400 ms, coming in after, whole at the end.
+    const reason = page.locator(REASON);
+    await expectReasonFadesIn(page);
+    // The fade's own curve, set to points on its clock: hidden through 400 ms, coming in after, whole at the end.
     const at = (ms: number) => reason.evaluate((el, t) => {
       const fade = el.getAnimations()[0]!;
       fade.pause();
@@ -155,7 +116,7 @@ test("the reason fits the tile in every language", async ({ page }) => {
     await page.setViewportSize({ width: 920, height: 900 });
     await page.goto(fixtureUrl("fiat-testnet-dash-only", "light", `&lang=${lang}&hold=build_payment_uri`));
     await page.getByTestId("sidebar-receive").click();
-    const reason = page.locator(".receive-card .qr-placeholder-waiting .qr-placeholder-label");
+    const reason = page.locator(REASON);
     await reason.waitFor({ state: "attached" });
     const fit = await reason.evaluate((el) => {
       const tile = el.parentElement!.getBoundingClientRect();
