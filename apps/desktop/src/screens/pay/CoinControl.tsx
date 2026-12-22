@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { CoinSelectionSummary, FeePolicy, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useFeePolicy, useUtxos } from "../../api/queries";
+import { useCoinJoinAsked } from "../../app/coinJoinAsked";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { AddressLine } from "../../components/AddressLine";
@@ -363,12 +364,13 @@ function PhoneAdvanced(props: Props & { fee: number | null }) {
   const [open, setOpen] = useState<"coins" | "fee" | "change" | null>(null);
   const [feeSettled, setFeeSettled] = useState(true);
   const chosen = useChosenCoins(walletId, network, advanced.selected);
+  const asked = useCoinJoinAsked(walletId);
   const close = () => setOpen(null);
   return (
     <div className="coin-control coin-control-rows ph-group" data-testid="pay-advanced">
       <ChoiceOnPhone
         title={t("pay.coins.payWith")}
-        choices={COIN_CHOICES.filter((c) => !props.trezor || c.id !== "mixed").map((c) => ({ value: c.id, label: c.title, testId: `coin-choice-${c.id}` }))}
+        choices={COIN_CHOICES.filter((c) => c.id !== "mixed" || (!props.trezor && (advanced.coins === "mixed" || asked))).map((c) => ({ value: c.id, label: c.title, testId: `coin-choice-${c.id}` }))}
         current={advanced.coins}
         testId="coin-choice-row"
         onPick={(coins) => {
