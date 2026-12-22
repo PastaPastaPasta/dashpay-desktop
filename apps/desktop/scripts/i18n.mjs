@@ -117,7 +117,7 @@ const HOW = [
   "Write what a native speaker expects from a good banking app: short, plain, natural. Translate the meaning, not the words. A wrong warning about money, fees, the recovery phrase or an action that cannot be undone is a defect.",
   "`note` is the developers' comment on where the text shows. `key` says the screen. A key ending in @mobile, @ios or @android is the wording for that device; the plain key is the desktop's.",
   "Copy {placeholders} and <tags> exactly; move them where the sentence needs them. Keep numbers, web addresses and names (Dash, DashPay, CoinJoin, Platform …) as they are, in Latin script.",
-  "A text with plural forms gets exactly the forms in `plurals` for its language, each a whole text. A form that stands for several numbers needs {count}.",
+  "A text with plural forms gets exactly the forms in `plurals` for its language, each a whole text. A form that stands for several numbers needs {count}; where English shows no number, each form must still be true of every number it stands for (Russian's `one` is also 21: not \"its keys\").",
   "Stay close to the English length on buttons, tabs, labels and titles: they sit in narrow places. Never shorten by dropping what the user must know.",
   "On the payment screens (`pay.confirm.*`, `pay.contact.from.*`, `pay.request.*`, `pay.result.*`, `pay.route.*`) a text may not take more lines than English: no longer than it, one or two words for a row's label.",
   "`official` is how the official Dash apps' human translators wrote the same English: use it unless it is wrong here. `now` is this app's present translation: keep it when it is right and fits the glossary. `before` translated an older English text.",
@@ -204,6 +204,8 @@ async function importBatches() {
     if (staleKeys(state).length) fail("English changed since the export: run `node scripts/i18n.mjs export` again.");
     const lost = readLost();
     for (const file of rest) {
+      const done = file.replace(/\.done\.json$/, ".imported.json");
+      if (!existsSync(file)) fail(done !== file && existsSync(done) ? `${file} is imported already (${done}). \`node scripts/i18n.mjs check\` says what is left.` : `${file}: no such file.`);
       const before = refused;
       const { batch: answered, ...answer } = JSON.parse(readFileSync(file, "utf8"));
       const why = notOf(state, resolve(file), answered);

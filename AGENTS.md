@@ -28,12 +28,12 @@ A local screenshot run, committed visual baselines, or "N states shot" in the de
 
 The app ships in English and 13 translations, all complete, and the required renderer check fails when one is not.
 A pull request that adds or changes a string in `apps/desktop/src/i18n/catalog/` carries its translations, from
-`apps/desktop`:
+`apps/desktop`, once the English is final and `main` is merged in:
 
 1. `node scripts/i18n.mjs export` writes the missing and changed texts, with their context, to `.i18n/`.
-2. A Claude Sonnet 5.6 subagent translates each file it names ("Translate <file>. It says how.").
-3. `node scripts/i18n.mjs import <file>.done.json` checks and writes them. Commit `src/i18n/locales/` with the string.
-4. A second Sonnet, which did not translate them, reads texts about money, keys, backups, deletion or unknown outcomes.
+2. A Claude Sonnet 5.6 subagent translates each file it names ("Translate <file>. It says how.") and imports its answer.
+3. A second Sonnet, which did not translate them, reads texts about money, keys, backups, deletion or unknown outcomes.
+4. Commit `src/i18n/locales/` with the string.
 
 Never copy English into a translation, and never edit `sources.json` by hand. `node scripts/i18n.mjs keep <key>` is for
 an English typo whose meaning did not change. Longer languages (German, Russian, French) need the same room as English:

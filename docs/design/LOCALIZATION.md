@@ -118,13 +118,18 @@ once the English is final and `main` is merged in:
 1. `node scripts/i18n.mjs export` writes what is missing to `.i18n/all/01.json`: each text with its comment in the
    catalog, its plural forms, and what a changed one said before. (Only a typo fixed? First
    `node scripts/i18n.mjs keep <key>`.)
-2. **Translate:** one Claude Sonnet 5.6 subagent: "Translate .i18n/all/01.json. It says how."
-3. `node scripts/i18n.mjs import .i18n/all/01.done.json` writes the good ones and says what is wrong with the rest.
-4. **Read again:** another Sonnet 5.6 subagent, which did not translate them: "Read the translations of the keys in
-   .i18n/all/01.json in src/i18n/locales/ against the English and src/i18n/glossary/. Fix what is wrong, not what you
-   would say otherwise: write {"<language>": {"<key>": "…"}} to .i18n/fix.json and import that file." Always for money,
-   fees, keys, backups, deletion and unknown outcomes; for a label or two, your own look is enough.
-5. Commit `src/i18n/locales/` with the string, and say in the pull request which models translated and read.
+2. **Translate:** one Claude Sonnet 5.6 subagent: "In <the repository>/apps/desktop, translate .i18n/all/01.json. It
+   says how." It also imports its answer (`node scripts/i18n.mjs import .i18n/all/01.done.json`), which writes the good
+   ones and says what is wrong with the rest.
+3. **Read again:** another Sonnet 5.6 subagent, which did not translate them: "In <the repository>/apps/desktop, read
+   the translations of the keys in .i18n/all/01.json in src/i18n/locales/ against the English and src/i18n/glossary/.
+   Fix what is wrong, not what you would say otherwise: write {"<language>": {"<key>": "…"}} to .i18n/fix.json and
+   import that file." Always for money, fees, keys, backups, deletion and unknown outcomes; for a label or two, your own
+   look is enough.
+4. Where the text sits on a button, a tab, a row or a payment screen, run the fit check for its state in the longest
+   languages: `DW_LANGS=de,ru,ar` with `languages-fit.spec.ts` (Playwright, in its image).
+5. `npx vitest run src/i18n`, then commit `src/i18n/locales/` with the string. The pull request says who translated and
+   who read.
 
 A reviewer checks that:
 
@@ -132,8 +137,8 @@ A reviewer checks that:
 - both steps were done by different agents, and money texts keep their warning and their uncertainty ("may have been
   sent" is never "was sent"): read two or three languages you can;
 - buttons, screens and settings are called what the app calls them (`glossary/<language>.md`, the locale file);
-- a longer language still fits: the state is in `e2e/sweepStates.ts` or `e2e/mobile/routeCases.ts`, and
-  `DW_LANGS=de,ru,ar` with `languages-fit.spec.ts` passes. A payment's review or result: `review-locales` too.
+- a longer language still fits: the state is in `e2e/sweepStates.ts` or `e2e/mobile/routeCases.ts`, and the fit check
+  was run. A payment's review or result: `review-locales` too.
 
 ### How it works
 

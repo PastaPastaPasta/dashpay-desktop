@@ -35,6 +35,10 @@ const BATCH = ".i18n/all/01";
 const batchId = () => JSON.parse(read(`${BATCH}.json`)).id as string;
 const answer = (id: string, text = "Jetzt abbrechen") => write(`${BATCH}.done.json`, JSON.stringify({ batch: id, de: { "common.cancel": text } }));
 
+it("starts from whole translations", () => {
+  expect(i18n("check").status, "The translations are not whole yet, so every test here fails too: locales.test.ts says what to run.").toBe(0);
+});
+
 it("writes the files as they are when nothing changed", () => {
   const files = ["de.json", "sources.json", "same.json"].map((f) => [f, read(`src/i18n/locales/${f}`)] as const);
   expect(i18n("export")).toMatchObject({ status: 0, said: "Nothing to translate.\n" });
@@ -103,6 +107,9 @@ it("never deletes an answer that is not imported", () => {
   expect(i18n("export")).toMatchObject({ status: 2, said: expect.stringContaining(`${BATCH}.done.json`) });
   expect(existsSync(path(`${BATCH}.done.json`))).toBe(true);
   expect(i18n("import", `${BATCH}.done.json`).status).toBe(0);
+  // Imported already, or never there: said, not thrown.
+  expect(i18n("import", `${BATCH}.done.json`)).toMatchObject({ status: 2, said: expect.stringContaining("is imported already") });
+  expect(i18n("import", ".i18n/no.json")).toMatchObject({ status: 2, said: expect.stringContaining("no such file") });
 });
 
 it("lets go of its lock when it refuses, and takes over one a crash left", () => {
