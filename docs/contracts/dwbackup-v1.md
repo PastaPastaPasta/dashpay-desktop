@@ -184,7 +184,7 @@ the asset lock is the inviter's.
 - Written when a wallet is added (create, import, restore, keys attached), and for every wallet
   once per session: when it opens, or for an encrypted vault that is locked then, in the background
   after its first unlock. A wallet that finds the vault locked again ends that run, and the next
-  unlock starts it over. So does a phone's biometric unlock, which does not bring the key a backup
+  unlock starts it over. A phone's biometric unlock ends it too, as it does not bring the key a backup
   is sealed with: the next unlock with the passphrase makes the backups. A call that changes the vault's credential (encrypt, recover, passphrase
   change) starts it again, now or at the next unlock: the backups before it are sealed under the
   credential it replaced. Written only if the policy keeps any and the DEK is available (vault
