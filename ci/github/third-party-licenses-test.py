@@ -22,8 +22,8 @@ class Bundles(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.work = pathlib.Path(tmp.name)
 
-    def check(self, path):
-        r = subprocess.run([sys.executable, "-I", HERE / "third-party-licenses.py", path], capture_output=True, text=True)
+    def check(self, path, version="1.0.0-rc.64"):
+        r = subprocess.run([sys.executable, "-I", HERE / "third-party-licenses.py", version, path], capture_output=True, text=True)
         return r.returncode, r.stderr
 
     def file(self, path, data=b""):
@@ -70,9 +70,33 @@ class Bundles(unittest.TestCase):
             self.assertIn(f"ships no {NAME}", err)
             self.assertEqual(self.check(make({shipped: b"old"}))[0], 1)
             self.assertEqual(self.check(make({shipped: NOTICE, "usr/lib/libgtk-3.so.0": b""}))[0], 0)
-            code, err = self.check(make({shipped: NOTICE, "usr/lib/libunheard-of.so.9": b""}))
-            self.assertEqual(code, 1)
-            self.assertIn("bundles libunheard-of.so.9, which the third-party license notice does not cover", err)
+            code, err = self.check(make({shipped: NOTICE, "usr/lib/libgtk-3.so.0": b""}), "1.0.0")
+            self.assertEqual(code, 0)
+            self.assertNotIn("::warning::", err)
+
+    def test_a_library_the_notice_does_not_cover(self):
+        """An error, but a warning in a final version, whose commit a candidate has already fixed."""
+        shipped, library = f"usr/lib/dashpay-desktop/{NAME}", "usr/lib/libunheard-of.so.9"
+        says = "bundles libunheard-of.so.9, which the third-party license notice does not cover"
+        for make in (self.deb, self.appimage):
+            for version in ("1.0.0-rc.64", "1.0.0-dev.57.g1a2b3c4", "0.0.0-rel1"):
+                code, err = self.check(make({shipped: NOTICE, library: b""}), version)
+                self.assertEqual(code, 1, version)
+                self.assertRegex(err, f"::error::.*{says}")
+            code, err = self.check(make({shipped: NOTICE, library: b""}), "1.0.0")
+            self.assertEqual(code, 0)
+            self.assertRegex(err, f"::warning::.*{says}")
+            self.assertNotIn("::error::", err)
+            # The notice itself is an error in every version.
+            for files in ({library: b""}, {shipped: b"old", library: b""}):
+                code, err = self.check(make(files), "1.0.0")
+                self.assertEqual(code, 1)
+                self.assertIn("::error::", err)
+
+    def test_needs_the_version(self):
+        for args in ([], ["1.0.0"], [self.work], [self.work, self.work], ["v1.0.0", self.work], ["", self.work]):
+            r = subprocess.run([sys.executable, "-I", HERE / "third-party-licenses.py", *args], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2, args)
 
     def test_nothing_to_check(self):
         self.assertEqual(self.check(self.work / "missing.deb")[0], 1)

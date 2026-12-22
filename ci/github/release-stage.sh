@@ -30,7 +30,7 @@ case "$suffix" in
   *.deb) "$(dirname "${BASH_SOURCE[0]}")/linux-package-version.sh" deb "$version" "$dest" ;;
 esac
 case "$suffix" in
-  *.deb | *.AppImage) python3 -I "$(dirname "${BASH_SOURCE[0]}")/third-party-licenses.py" "$dest" ;;
+  *.deb | *.AppImage) python3 -I "$(dirname "${BASH_SOURCE[0]}")/third-party-licenses.py" "$version" "$dest" ;;
 esac
 echo "release-stage: ${matches[0]} -> $dest ($(wc -c <"$dest") bytes)" >&2
 echo "$dest"

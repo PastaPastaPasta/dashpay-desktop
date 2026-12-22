@@ -29,4 +29,4 @@ for p in problems:
     print("::error::" + p, file=sys.stderr)
 sys.exit(1 if problems else 0)
 ' "$facts" "$expected"
-python3 -I "$(dirname "${BASH_SOURCE[0]}")/third-party-licenses.py" "$bin"
+python3 -I "$(dirname "${BASH_SOURCE[0]}")/third-party-licenses.py" "$expected" "$bin"

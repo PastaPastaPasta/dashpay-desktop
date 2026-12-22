@@ -55,5 +55,8 @@ node scripts/licenses.mjs --packages /tmp/packages.json
 |---|---|---|
 | `pnpm licenses:check` | every `pnpm build`, so every release build and CI's renderer job | the lockfiles hold a crate or package the index does not know (or no longer hold one), a pin moved, or the notice was edited; reads only the checkout |
 | `dw-licensed-modules` (`vite.config.ts`) | every production build | the bundle holds an npm package the notice does not cover |
-| `licenses.mjs --check-cargo` | CI, Rust lint | cargo compiles another set of crates for `dw-app` |
-| `ci/github/third-party-licenses.py` | release builds: `release-stage.sh` (.deb, AppImage), `release-build-facts.sh` (the app out of the .dmg, the installed Windows app), `flatpak-bundle.sh` | a bundle ships no notice or another one, or a Linux bundle carries a library the notice does not name |
+| `licenses.mjs --check-cargo` | CI, Rust lint | cargo compiles another set of crates for `dw-app`; the answer is the same on every machine |
+| `ci/github/third-party-licenses.py` | release builds: `release-stage.sh` (.deb, AppImage), `release-build-facts.sh` (the app out of the .dmg, the installed Windows app), `flatpak-bundle.sh` | a bundle ships no notice or another one, or a Linux bundle carries a library the notice does not name (a warning in a final version, X.Y.Z) |
+
+A stable release is the exact commit of a published candidate, so a library that the runner's image gained since that
+candidate only warns: the build log names it, and the next release's notice must cover it.

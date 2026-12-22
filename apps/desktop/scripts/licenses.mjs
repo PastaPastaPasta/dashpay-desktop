@@ -110,7 +110,7 @@ function check({ cargo }) {
   for (const [name, version] of Object.entries(pins()))
     if (index.pins[name] !== version) problems.push(`the notice covers ${name} ${index.pins[name]}, the repository pins ${version}`);
   if (sha256(read(noticePath)) !== index.notice) problems.push(`${relative(repo, noticePath)} is not the file the generator wrote`);
-  if (cargo) problems.push(...compare("cargo tree -p dw-app", index.rust.shipped, builtCrates(cargoPackages())));
+  if (cargo) problems.push(...compare("cargo's crates of dw-app", index.rust.shipped, builtCrates(cargoPackages())));
   if (problems.length > 0) throw new Stale(problems.join("\n  "));
   console.log(`licenses: up to date (${index.rust.shipped.length} crates, ${index.npm.shipped.length} npm packages)`);
 }
@@ -201,15 +201,29 @@ const cargo = (args) => execFileSync("cargo", args, { cwd: rustDir, encoding: "u
 const cargoPackages = () => JSON.parse(cargo(["metadata", "--locked", "--format-version", "1"])).packages;
 const isVendored = (p) => p.source === null && p.manifest_path.replaceAll("\\", "/").includes("/rust/vendor/");
 
-/** The third-party crates `cargo build -p dw-app` compiles, on any platform; tests' own are not among them. */
+/** The third-party crates `cargo build -p dw-app` compiles, on any platform; tests' own are not among them.
+ * `cargo tree --target X` takes build dependencies for the machine it runs on, so its list differs between a Mac and
+ * CI. These two do not: the tree of all platforms (the features in use), and the graphs of our own (the platforms).
+ * The graphs are walked as one: a build for a phone runs its build dependencies on a computer. */
 function builtPackages(packages) {
-  const built = new Set();
+  const inTree = new Set();
+  for (const line of cargo(["tree", "--locked", "-p", "dw-app", "-e", "normal,build", "--target", "all", "--prefix", "none", "-f", "{p}"]).split("\n")) {
+    const [name, version] = line.split(" ");
+    if (name) inTree.add(`${name} ${version.slice(1)}`);
+  }
+  const needs = new Map();
   for (const target of TARGETS)
-    for (const line of cargo(["tree", "--locked", "-p", "dw-app", "-e", "normal,build", "--target", target, "--prefix", "none", "-f", "{p}"]).split("\n")) {
-      const [name, version] = line.split(" ");
-      if (name) built.add(`${name} ${version.slice(1)}`);
-    }
-  return packages.filter((p) => built.has(`${p.name} ${p.version}`) && (p.source || isVendored(p)));
+    for (const { id, deps } of JSON.parse(cargo(["metadata", "--locked", "--format-version", "1", "--filter-platform", target])).resolve.nodes)
+      needs.set(id, [...(needs.get(id) ?? []), ...deps.filter((d) => d.dep_kinds.some((k) => k.kind !== "dev")).map((d) => d.pkg)]);
+  const reached = new Set();
+  const todo = [packages.find((p) => p.name === "dw-app" && p.source === null).id];
+  while (todo.length > 0) {
+    const id = todo.pop();
+    if (reached.has(id)) continue;
+    reached.add(id);
+    todo.push(...needs.get(id));
+  }
+  return packages.filter((p) => reached.has(p.id) && inTree.has(`${p.name} ${p.version}`) && (p.source || isVendored(p)));
 }
 const builtCrates = (packages) => sorted(builtPackages(packages).filter((p) => p.source).map((p) => crateId(p.name, p.version, p.source)));
 
