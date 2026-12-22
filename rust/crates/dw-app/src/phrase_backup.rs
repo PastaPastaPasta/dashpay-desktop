@@ -267,7 +267,12 @@ pub(crate) fn migrate(
 /// No earlier list will be taken for `dir` (its vault is about to be made): see [`migrate`]. An
 /// error means the vault must not be made.
 pub(crate) fn mark_migrated(dir: &Path, limit: &PinLimit<'_>) -> Result<(), String> {
-    update(dir, limit, |f| f.migrated = true).map(drop)
+    update(dir, limit, |f| {
+        f.migrated = true;
+        // The new vault holds no wallet yet that this could be about.
+        f.phrase_only = false;
+    })
+    .map(drop)
 }
 
 /// Sets [`Facts::phrase_only`].

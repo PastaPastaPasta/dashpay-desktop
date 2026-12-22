@@ -945,9 +945,12 @@ pub(crate) async fn adding_wallet<'a>(
     let limit = state.device.pin_limit().await;
     match way_back_in(state, session).await? {
         WayBackIn::Open => {
-            // Until now every phrase here is backed up, and the new one won't be: it opens no way
-            // around the PIN for the others.
-            if pin_cap(session) == crate::pin_unlock::Cap::Destroys && pin_slot(state, session).await?.is_some() {
+            // Unless a phrase here is known not to be backed up already, the new wallet's says nothing
+            // of the others: it opens no way around the PIN for them.
+            if pin_slot(state, session).await?.is_some()
+                && !session.vault().status().wallets_with_secrets.is_empty()
+                && !a_phrase_is_pending(session, true)
+            {
                 crate::phrase_backup::set_phrase_only(session.data_dir(), true, &limit).map_err(EngineError::Storage)?;
             }
             Ok(limit)
@@ -1400,8 +1403,9 @@ async fn device_unlock_status_of(
             pin_cap(session),
         )
         .await?;
-    let unproven = || async { matches!(pin_slot(state, session).await, Ok(Some(pin)) if state.device.is_unproven(session, &pin)) };
-    if status.state == dw_vault::LockState::Unlocked && (device.key_lost || unproven().await) {
+    // Only a lost key or a failed save makes one due: a healthy wallet's status asks nothing more.
+    let asks = device.key_lost || state.device.settled(session).is_err();
+    if status.state == dw_vault::LockState::Unlocked && asks {
         // Whatever can't be read here leaves the rest of the status as it is.
         match way_back_in(state, session).await {
             Ok(WayBackIn::NewPin) => device.new_pin_due = Some(true),

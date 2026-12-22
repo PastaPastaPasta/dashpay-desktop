@@ -4456,6 +4456,33 @@ fn a_wallet_the_open_app_adds_makes_no_new_pin_due() {
     assert_eq!(code(&e), "app.restore_needed", "{e}");
 }
 
+/// A damaged backup record is set aside at the next save, and every wallet then reads as never backed
+/// up: that makes no new PIN due until the PIN itself was given. Nor does a wallet added while the
+/// record can't be read.
+#[test]
+fn a_damaged_backup_record_makes_no_new_pin_due() {
+    for added in [false, true] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, ..) = pin_wallet(&store, &clock);
+        unlock_pin(&demo, PIN).unwrap();
+        std::fs::write(backup_record(&demo), "{").unwrap();
+        if added {
+            demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        } else {
+            demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+        }
+        lose_pin_key(&store);
+        assert!(!new_pin_due(&demo), "added: {added}");
+        let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+        assert_eq!(code(&e), "app.restore_needed", "added: {added}: {e}");
+        store.invalidated.lock().unwrap().clear();
+        demo.ok("lock", json!({}));
+        unlock_pin(&demo, PIN).unwrap();
+        lose_pin_key(&store);
+        assert!(new_pin_due(&demo), "added: {added}");
+    }
+}
+
 /// Every write of the vault says it failed, though each landed: the new PIN is in force at once, a
 /// wrong one counted after it changes nothing of that, and it opens the wallet from disk too.
 #[test]

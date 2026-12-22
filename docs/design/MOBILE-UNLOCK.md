@@ -722,7 +722,8 @@ up: `phrase-backup.json` in the network's data directory (owner-only, written wh
 `import_wallet` saves its wallet as `pending` before it adds it, and does not add it when that save
 fails; what the phrase turns out to be is recorded once the wallet is there. An import that is refused
 puts the earlier record back. At the next save a damaged file is set aside
-(`phrase-backup.json.damaged`) and every wallet is `pending` again.
+(`phrase-backup.json.damaged`) and every wallet is `pending` again, with `phraseOnly` set
+("The phone lost the key while the wallet is open").
 
 A generated phrase imported before its check is `pending` ("Later"); generated phrases are known for
 the process's life (the latest 32), so one imported hours later is never mistaken for a restore.
@@ -760,11 +761,15 @@ recovery phrase opens it. The status read says it without a prompt (`key_state`)
 Both are read again under the PIN limit's lock right before the new PIN is written, and held until it
 is in force. Two things of the open app itself never make a new PIN due. A last attempt on the PIN is
 remembered before it is tried (`may_be_spent`; a vault that is open was opened by this process), so a
-backup record damaged since changes nothing. And a wallet added while every phrase was backed up sets
-`phraseOnly` in the backup record until the PIN is given again: its own unwritten phrase says nothing
-of the others. Whatever is not certain
-takes the phrase: a record that can't be read, a phone whose lock the store can't ask (Android 10),
-an index that can't be read.
+backup record damaged since changes nothing. And a wallet added while no phrase was known to be
+missing a backup sets `phraseOnly` in the backup record until the PIN is given again: its own
+unwritten phrase says nothing of the others. An owner who only ever uses the biometric after adding
+such a wallet, and never types the PIN or backs the phrase up, is not offered a new PIN for it.
+Whatever is not certain takes the phrase: a record that can't be read, a phone whose lock the store
+can't ask (Android 10), an index that can't be read.
+
+The offer reaches only a wallet that is still open: the user has to come back before Auto-Lock (a
+minute by default, at once with "Immediately"). The phone's own prompt does not count as leaving.
 
 The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
 it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,
