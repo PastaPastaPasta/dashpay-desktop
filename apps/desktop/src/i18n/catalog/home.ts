@@ -15,6 +15,18 @@ export const home = {
     /** A phone's syncing glyph beside a balance's name, said to screen readers. */
     syncingMark: "syncing",
   },
+  /** A DashPay profile publishes a payment address that isn't this wallet's. `name` is "@" and the username. */
+  ownAddress: {
+    title: "Payments to {name} may go to someone else",
+    titleUnnamed: "Payments to your profile may go to someone else",
+    text: "Your DashPay profile shows a payment address that isn't in this wallet. An app you connected may have changed it.",
+    fix: "Use my address",
+    keep: "Keep it",
+    done: "Your profile no longer shows that address. Disconnect apps you don't trust in Settings ▸ Advanced ▸ Connected apps.",
+    /** One of several addresses is put back; the notice stays for the other. */
+    some: "One address couldn't be changed yet. Try again in a moment.",
+    notReady: "Your address isn't ready yet. Unlock the wallet, let it finish syncing, and try again.",
+  },
   /** The hero's line above the balance. */
   sync: {
     syncing: "Syncing, balance may change",

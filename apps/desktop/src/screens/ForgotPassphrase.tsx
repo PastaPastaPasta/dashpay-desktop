@@ -1,13 +1,13 @@
 // Forgot passphrase (IOS-014, U-02 D11): a sheet over the lock screen. The recovery unlocks the
 // vault, so the sheet stays over the shell to say what happened; closing it drops the phrase.
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { walletNamesForRecovery } from "../api/lockGate";
 import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
-import { useDeviceUnlock, usePinOfferDecided } from "../app/useDeviceUnlock";
+import { credentialChanged, useDeviceUnlock, usePinOfferDecided } from "../app/useDeviceUnlock";
 import { device } from "../app/device";
-import { PinAdvanced } from "../components/PinAdvanced";
 import { NewPin } from "../components/PinPad";
 import { DashButton } from "../components/basics";
 import { NewPassphraseForm } from "../components/passphrase";
@@ -46,6 +46,11 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   const pinSupported = decided === true;
   const [usePassphrase, setUsePassphrase] = useState(false);
   const pinFlow = pinSupported && !usePassphrase;
+  const client = useQueryClient();
+  const done = model.step === "done";
+  useEffect(() => {
+    if (done) credentialChanged(client);
+  }, [client, done]);
   // The fields go once the phrase and the new credential are behind: Back from the new PIN or
   // passphrase finds the phrase as typed. The model drops its copy after the reset or a refusal.
   const entering = model.step === "phrase" || model.step === "newPassphrase";
@@ -182,8 +187,7 @@ function ForgotStep({
       if (pinSupported && !usePassphrase)
         return (
           <>
-            <NewPin testId="forgot-pin" error={model.error} onPin={(pin) => model.usePin(pin, biometrics)} />
-            <PinAdvanced testId="forgot" onPassphrase={() => setUsePassphrase(true)} />
+            <NewPin testId="forgot-pin" error={model.error} onPin={(pin) => model.usePin(pin, biometrics)} onPassphrase={() => setUsePassphrase(true)} />
             <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
               {t("onboarding.back")}
             </DashButton>

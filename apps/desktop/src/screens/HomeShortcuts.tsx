@@ -6,6 +6,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useDashPayShell, useLockStatus, useWallets } from "../api/queries";
 import { useLaunch } from "../app/App";
+import { useCoinJoinAsked } from "../app/coinJoinAsked";
 import { device } from "../app/device";
 import { layoutClass, useCompact } from "../app/layout";
 import { fileBackedUp } from "../app/backupReminder";
@@ -83,6 +84,8 @@ function useShortcutContext(walletId: string, network: NetworkInfo, shielded: bo
   const status = useDashPayShell(walletId).status;
   const lock = useLockStatus();
   const trezor = useWallets().data?.some((w) => w.walletId === walletId && w.trezor) === true;
+  const asked = useCoinJoinAsked(walletId);
+  const placed = useUi((s) => s.prefs.homeShortcuts?.[walletId]?.includes("coinJoin") === true);
   return {
     compact,
     walletConnect,
@@ -90,6 +93,7 @@ function useShortcutContext(walletId: string, network: NetworkInfo, shielded: bo
     canLock: lock.data?.encrypted === true,
     shielded,
     trezor,
+    coinJoin: !compact || asked || placed,
   };
 }
 
@@ -379,7 +383,9 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
   const whyId = useId();
   const tileWhy = tile ? t("home.shortcuts.editor.tileWhy") : null;
   const heldBack = (next: readonly ShortcutId[]) => (allowed(next) ? null : tileWhy);
-  const offered = available(ctx);
+  // CoinJoin, once offered, stays offered until the editor closes: replacing it does not take it away.
+  const [coinJoinKept] = useState(ctx.coinJoin !== false);
+  const offered = available({ ...ctx, coinJoin: coinJoinKept || ctx.coinJoin });
   const wallets = useWallets();
   const save = (next: ShortcutId[] | null) => {
     if (!allowed(next ?? shownShortcuts(undefined, ctx))) return;

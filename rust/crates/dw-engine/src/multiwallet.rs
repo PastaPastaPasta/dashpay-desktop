@@ -32,7 +32,7 @@ use platform_wallet::changeset::{
 };
 
 use crate::gate::Lifecycle;
-use crate::keys::MAX_LOOKAHEAD;
+use crate::keys::{CORE_COMPAT_LOOKAHEAD, MAX_LOOKAHEAD};
 use crate::platform::runtime::PlatformSignal;
 use crate::session::WALLET_DB_FILE;
 use crate::wallets::validate_name;
@@ -46,8 +46,6 @@ const STARTUP_LIST_KEY: &str = "load_on_startup";
 const NOTHING_ON_STARTUP: &str = "none";
 pub(crate) const TREZOR_SETTING: &str = "trezor";
 const WATCH_ONLY_XPUB_KEY: &str = "watch_only_xpub";
-/// Default gap limit of a watch-only wallet's chains.
-const WATCH_ONLY_DEFAULT_LOOKAHEAD: u32 = 30;
 
 /// Load state of one registered wallet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +67,7 @@ pub struct WalletLoadState {
 pub struct WatchOnlyOptions {
     pub name: Option<String>,
     pub birth_height: Option<u32>,
+    /// As [`crate::ImportOptions::lookahead`].
     pub lookahead: Option<u32>,
 }
 
@@ -828,7 +827,7 @@ impl NetworkSession {
     ) -> Result<WalletId, EngineError> {
         let network = self.network.core_network();
         let name = options.name.as_deref().map(validate_name).transpose()?;
-        let lookahead = options.lookahead.unwrap_or(WATCH_ONLY_DEFAULT_LOOKAHEAD);
+        let lookahead = options.lookahead.unwrap_or(CORE_COMPAT_LOOKAHEAD);
         if !(1..=MAX_LOOKAHEAD).contains(&lookahead) {
             return Err(EngineError::InvalidArgument(format!(
                 "lookahead {lookahead} outside 1..={MAX_LOOKAHEAD}"
@@ -867,15 +866,8 @@ impl NetworkSession {
                 this.appdb_op(move |db| db.set_setting_durable(&id.to_string(), TREZOR_SETTING, trezor.then_some("1"))).await?;
                 let previous = this.wide_scan(id).await?;
                 this.mark_pending(id, crate::keys::WideScan::Birth).await?;
-                // A row an earlier attempt left does not narrow this one.
                 let previous_gap = this.lookahead_row(id).await?;
-                if lookahead == WATCH_ONLY_DEFAULT_LOOKAHEAD {
-                    if !this.stored_registration(id).await? {
-                        this.set_lookahead_row(id, None).await?;
-                    }
-                } else {
-                    this.write_lookahead(id, lookahead).await?;
-                }
+                this.write_lookahead(id, lookahead).await?;
                 Ok::<_, EngineError>((previous, previous_gap))
             }
             .await;
@@ -934,9 +926,7 @@ impl NetworkSession {
             #[cfg(test)]
             this.hub.run_on_published(id);
             let mut raised = true;
-            if lookahead != WATCH_ONLY_DEFAULT_LOOKAHEAD
-                && let Err(e) = crate::keys::apply_lookahead(&wallet, lookahead, false).await
-            {
+            if let Err(e) = crate::keys::apply_lookahead(&wallet, lookahead, false).await {
                 raised = false;
                 tracing::warn!(wallet_id = %id, error = %e, "could not set the watch-only lookahead");
             }

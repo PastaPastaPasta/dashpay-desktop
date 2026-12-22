@@ -6,7 +6,7 @@ import type { Backend } from "../api/backend";
 import type { DeviceUnlockStatus, PinProbeStatus } from "../api/generated/types";
 import { BackendContext } from "../api/queries";
 import { device, installDeviceBridge, webDeviceInfo } from "./device";
-import { ONBOARDING_PIN_WAIT_MS, PIN_OFFER_WAIT_MS, useDeviceUnlock, usePinAvailable, usePinOffer, usePinOfferDecided } from "./useDeviceUnlock";
+import { ONBOARDING_PIN_WAIT_MS, PIN_LENGTH_READS, PIN_OFFER_WAIT_MS, rereadPinLength, useDeviceUnlock, usePinAvailable, usePinOffer, usePinOfferDecided } from "./useDeviceUnlock";
 
 // Whether a new PIN is offered: only once the PIN probe has answered (its own request, never a
 // status), and only where it can be kept; after a bounded wait with no answer, none. Every render is
@@ -94,6 +94,31 @@ afterEach(async () => {
   installDeviceBridge({ info: desktop });
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("a PIN's length is read again only for answers in a row that lack it, a bounded number of times", () => {
+  const pin: DeviceUnlockStatus = { ...PROMPT_STATUS, protected: true, pin: true };
+  const query = { state: { data: undefined, dataUpdateCount: 0, errorUpdateCount: 0 } } as unknown as Parameters<typeof rereadPinLength>[0];
+  const read = (data: DeviceUnlockStatus) => {
+    Object.assign(query.state, { data, dataUpdateCount: query.state.dataUpdateCount + 1 });
+    return rereadPinLength(query);
+  };
+  const failed = () => {
+    Object.assign(query.state, { errorUpdateCount: query.state.errorUpdateCount + 1 });
+    return rereadPinLength(query);
+  };
+  expect(rereadPinLength(query)).toBe(false);
+  for (let i = 0; i < 25; i++) expect(read({ ...pin, pinLength: 4 })).toBe(false);
+  expect(read(pin)).toBe(true);
+  expect(read({ ...pin, pinLength: 4 })).toBe(false);
+  // The whole number again, failed reads counted, then no more until a length was read.
+  for (let i = 1; i < PIN_LENGTH_READS; i++) expect(i % 2 ? read(pin) : failed()).toBe(true);
+  expect(failed()).toBe(false);
+  expect(read(pin)).toBe(false);
+  expect(read({ ...pin, pinLength: 4 })).toBe(false);
+  expect(read(pin)).toBe(true);
+  // A PIN that is gone has no pad to draw.
+  expect(read({ ...pin, keyLost: true })).toBe(false);
 });
 
 it("a phone whose probe has not answered offers no PIN and waits; once it answers that it can, the PIN is offered", async () => {

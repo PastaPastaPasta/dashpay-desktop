@@ -12,6 +12,7 @@ mod app_connect_plan;
 pub(crate) mod app_sign;
 mod app_sign_describe;
 mod app_sign_net;
+mod app_sign_system;
 pub(crate) mod attribution;
 mod avatar;
 mod avatar_cache;
@@ -222,7 +223,7 @@ pub use platform_addresses::{
     PlatformActivityKind, PlatformActivityState, PlatformAddressBalance, PlatformAddressRow,
     PlatformCancelQuote, PlatformFundOutcome, PlatformFundQuote, PlatformFundState,
     PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome,
-    PlatformShieldQuote, RecipientProblem,
+    PlatformShieldQuote, RecipientProblem, TopUpIntent,
 };
 pub(crate) use platform_moves::ADDRESS_SENDS_ON_MAINNET;
 pub use profile::{

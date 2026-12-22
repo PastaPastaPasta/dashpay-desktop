@@ -751,7 +751,7 @@ export function PhoneAmountRow({
   children,
 }: {
   shown: Shown;
-  amount: ReturnType<typeof usePayAmount>;
+  amount: Pick<ReturnType<typeof usePayAmount>, "fiat" | "duffs">;
   inputRef?: Ref<HTMLInputElement>;
   dock?: boolean;
   /** A refused amount, said on the row's one line: its type steps down to fit, it never wraps. */

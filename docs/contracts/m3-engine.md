@@ -241,8 +241,8 @@ test compares them with `ServiceErrorCode.m3EngineCodes`):
   transactions made from BIP44 coins are signed with `Vault::mixing_funding_signer` (scope
   `CoinJoinFunding`: CoinJoin-account and BIP44 paths, no grant), as Core lets a mixing-only unlock create them;
   the engine uses it only for transactions whose outputs all pay the wallet.
-- **Restore lookahead (R1).** Wallets imported with `core_compat` scan the DIP9 CoinJoin account and the BIP44
-  chains with gap 1000 (DESIGN.md R2), as `coinjoin_recovery_scan` does for existing wallets.
+- **Restore lookahead (R1).** Every wallet scans the DIP9 CoinJoin account and the BIP44 and BIP32 chains with gap
+  1000 (DESIGN.md R2). One an earlier build scanned with less is raised and replayed once from its birth.
 - **`NodeInfo.masternodes/evonodes`** keep their M2 meaning.
 - **Console (R1).** The commands listed under "CoinJoin" in `dw-console`'s table become available (Core result
   shapes, the redaction list unchanged). "Governance", "Masternode" and "Evo" stay unavailable: **Parked — Dash Core scope (branches `m3/r2-governance`, `m3/r3-protx`).**

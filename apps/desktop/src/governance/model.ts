@@ -58,13 +58,15 @@ const HOUR_MINUTE: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-di
 const dateFormats = new Map<Intl.DateTimeFormatOptions, Map<string | undefined, Intl.DateTimeFormat>>();
 
 /** `secs` formatted with `options` for `locale`, with one formatter per pair: a governance render
- * formats many dates, and building a formatter is slow in WebKit. */
+ * formats many dates, and building a formatter is slow in WebKit. "—" for a time `Date` cannot hold. */
 function formatDate(secs: number, locale: string | undefined, options: Intl.DateTimeFormatOptions): string {
+  const date = new Date(secs * 1000);
+  if (Number.isNaN(date.getTime())) return "—";
   let byLocale = dateFormats.get(options);
   if (!byLocale) dateFormats.set(options, (byLocale = new Map()));
   let format = byLocale.get(locale);
   if (!format) byLocale.set(locale, (format = new Intl.DateTimeFormat(locale, options)));
-  return format.format(secs * 1000);
+  return format.format(date);
 }
 
 /** "Nov 4". */

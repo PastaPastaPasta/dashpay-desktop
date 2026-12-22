@@ -70,6 +70,10 @@ export interface World {
   /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
   incoming?: import("./incoming").IncomingWorld;
   dexSellProvider?: DexProvider;
+  /** The share of the value sent that a swap pays out (0.994 when unset). */
+  dexPayoutShare?: number;
+  /** Buy Dash: less than the quoted amount arrives, and is refunded. */
+  dexShortDeposit?: boolean;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
   /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */
@@ -278,6 +282,8 @@ export interface World {
   ctxRequestValidSecs?: number;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
+  /** PiggyCards refuses the stored password (giftCards.ts), so signing in emails a new code. */
+  giftCardPasswordRefused?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
   giftCardLongCode?: boolean;
   /** A paid PiggyCards card's own extra fields (giftCards.ts), as a provider names them. */
@@ -1106,6 +1112,12 @@ function moveNames(t: ThemeName | null): World {
 const SCENARIOS = {
   /** The reference wallet: balance, a month of history, caught up, unlocked. */
   funded: (t) => base(t, "default", true),
+  /** `funded` with no CoinJoin in its history: a wallet that never asked for CoinJoin. */
+  "funded-no-coinjoin": (t) => {
+    const w = base(t, "default", true);
+    for (const wallet of w.wallets) wallet.rows = wallet.rows.filter((r) => r.category !== "coinJoin");
+    return w;
+  },
   /** The first run: the pre-release notice is up (the other scenarios start past it). */
   "pre-release-notice": (t) => {
     const w = base(t);

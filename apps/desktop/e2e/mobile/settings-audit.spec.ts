@@ -119,7 +119,8 @@ test("C-63, C-39, C-38: Settings lists every settings page once (Security is Mor
   const list = page.getByTestId("more-list-settings");
   await expect(list.getByTestId("more-settings-security")).toHaveCount(0);
   await expect(list.getByTestId("more-settings-currency")).toBeVisible();
-  await expect(list.getByTestId("more-settings-coinjoin")).toBeVisible();
+  // CoinJoin's row is there only for a wallet that asked for CoinJoin (more-hub.spec.ts).
+  await expect(list.getByTestId("more-settings-coinjoin")).toHaveCount(0);
   const glyphs = (root: Locator) => root.locator(".more-row-icon svg").evaluateAll((els) => els.map((e) => e.innerHTML));
   for (const g of [await glyphs(list)]) expect(new Set(g).size, "glyphs in Settings").toBe(g.length);
   await page.getByTestId("compact-back").tap();

@@ -14,11 +14,12 @@ import { failureText as requestFailureText } from "../pay/paymentRequest";
 import { requestSpec, useRequestDraft } from "../pay/PaymentRequestPay";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { confirmSheetVisible, paymentSent, showExpiredNotice } from "./model";
+import { CardMarketPrice } from "./CardMarketPrice";
 import { ProviderIdentity } from "./ProviderIdentity";
 import { useShieldedFunding } from "./funding";
 import { OrderNextStep } from "./RedeemCard";
 
-type Order = { id: string; expiresAt: number; status: string; txid: string | null; paymentUnknown: boolean };
+type Order = { id: string; expiresAt: number; status: string; txid: string | null; paymentUnknown: boolean; cents: number | null };
 
 /** The way out of a request that did not open: fetch it again, a new price (it expired, or its
  * total is not CTX's price), or another store (CTX's request can't be paid here). */
@@ -145,6 +146,7 @@ export function CtxRequestCheckout({
             <AmountText text={shown.exact(quoted.duffs)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.ctx.beforeFee")}</p>
+            <CardMarketPrice duffs={quoted.duffs} worth={order.cents === null ? null : BigInt(order.cents)} />
             {openFailure && <p className="form-problem" role="alert" data-testid="ctx-request-failed">{openFailure}</p>}
             {!openFailure && issue && <p className="form-problem" role="alert">{issue}</p>}
             {!openFailure && !issue && (!request || !ready) && !sheets.held && (

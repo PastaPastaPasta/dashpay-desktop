@@ -174,3 +174,28 @@ test("Choose coins searches, selects all visible spendable coins, and sorts by h
   await page.getByTestId("coin-sort-confirmations").click();
   await expect(table.locator("th", { has: page.getByTestId("coin-sort-confirmations") })).toHaveAttribute("aria-sort", "ascending");
 });
+
+test("Select all leaves mixed coins out; one ticked on its own stays, and Select none clears it too", async ({ page }) => {
+  await page.goto(fixtureUrl("tools-coinjoin", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.5");
+  await openPaySection(page, "pay-more-options");
+  await page.getByTestId("coin-choice-selected").check();
+
+  const table = page.getByTestId("coin-table");
+  const mixed = table.locator("tbody tr").filter({ hasText: "Mixing rounds" });
+  const button = page.getByTestId("coins-select-all");
+  await expect(mixed).toHaveCount(3);
+  await button.click();
+  await expect(table.locator("tbody input:checked")).toHaveCount(4);
+  await expect(mixed.locator("input:checked")).toHaveCount(0);
+  await expect(button).toHaveText("Select none");
+  await mixed.first().locator("input").check();
+  await expect(table.locator("tbody input:checked")).toHaveCount(5);
+  await expect(button).toHaveText("Select none");
+  await button.click();
+  await expect(table.locator("tbody input:checked")).toHaveCount(0);
+  await expect(button).toHaveText("Select all");
+});

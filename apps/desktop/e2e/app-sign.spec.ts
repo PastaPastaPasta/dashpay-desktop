@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, trackPageErrors, type Theme } from "./helpers";
 import { SIGN_APP_ID, SIGN_HOST, SIGN_LINKS, SIGN_TX_ID, type EngineSignSheet, type SignOutcome } from "../src/fixture/sign";
-import { SIGN_SHEETS } from "./signSheets";
+import { OWN_SHEETS, SIGN_SHEETS } from "./signSheets";
 
 // `dashpay://sign` ("Review signing request") on the fixture backend:
 // review sheet, MASTER/fee/moves-funds/partial warnings, decoded fields, passphrase approval,
@@ -111,6 +111,22 @@ for (const theme of ["light", "dark"] as const) {
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
+
+  for (const [name, own] of Object.entries(OWN_SHEETS)) {
+    test(`says what a request does to the user's own username or profile: ${name} (${theme})`, async ({ page }) => {
+      await openEngineSheet(page, own, theme);
+      await expect(page.getByTestId("sign-summary")).toHaveText(own.summary);
+      await expect(page.getByTestId("sign-warning-movesFunds")).toHaveText(
+        "This request spends, sells or gives away something of value, or changes where you get paid.",
+      );
+      await expect(page.getByTestId("sign-item-warning")).toHaveText(own.items[0].warning!);
+      const fits = await page.getByTestId("sign-sheet").evaluate((el) => el.scrollWidth <= el.clientWidth);
+      expect(fits).toBe(true);
+      await maybeShot(page, `own-${name}-${theme}`);
+      await fontsReady(page);
+      expect(await seriousAxeViolations(page)).toEqual([]);
+    });
+  }
 
   test(`wraps a 4 KB document field without widening the sheet (${theme})`, async ({ page }) => {
     await openEngineSheet(page, SIGN_SHEETS.charterProposal, theme);

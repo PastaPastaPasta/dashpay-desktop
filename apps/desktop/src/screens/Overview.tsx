@@ -59,6 +59,7 @@ import { UpgradeNoticeBanner } from "./UpgradeNoticeBanner";
 import { DroppedNoticeBanner } from "./DroppedNoticeBanner";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
 import { HistoryGapNotice } from "./HistoryGapNotice";
+import { OwnAddressNotice } from "./OwnAddressNotice";
 import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
@@ -1399,6 +1400,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <RestoredStatePanel />
         <UpgradeNoticeBanner />
         <HistoryGapNotice />
+        {!trezor && <OwnAddressNotice walletId={walletId} />}
         {!trezor && <ShieldedClosedNotice walletId={walletId} />}
         <UpgradeReplayNotice walletId={walletId} />
         <ProtocolAdvisoryBanner network={network} />

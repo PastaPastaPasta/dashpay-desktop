@@ -8,7 +8,7 @@ import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../
 import { useT } from "../i18n";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
-import { isPinWallet, pinCredential } from "../app/pin";
+import { isPinWallet, pinCredential, pinLengthOf } from "../app/pin";
 import { device as host } from "../app/device";
 import { ui } from "../app/ui";
 import { DashButton } from "./basics";
@@ -208,7 +208,7 @@ export function PinPrompt({
     // Once, when the prompt can first take it.
   }, [askAtOnce, bio, busy, disabled]);
   const countdown = useCountdown(usePinWaitUntil());
-  const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null || rechecking, active: padShown });
+  const entry = usePinEntry({ length: pinLengthOf(status), onComplete: submitPin, disabled: disabled || busy || countdown !== null || rechecking, active: padShown });
   if (status?.keyLost) return <PinGone testId={testId} />;
   if (!padShown)
     return (
