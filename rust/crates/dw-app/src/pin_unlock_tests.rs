@@ -23,6 +23,8 @@ use crate::state::AppState;
 
 const PIN: &str = "482916";
 const OTHER: &str = "000000";
+const SHORT: &str = "4829";
+const SHORT_OTHER: &str = "0000";
 const LABEL: &str = "dw-pin-00112233445566778899aabbccddeeff";
 
 /// A boot clock the test moves.
@@ -313,10 +315,69 @@ fn the_seal_holds_neither_the_pin_nor_the_secret_in_the_clear() {
     assert_ne!(sealed[1..29], again[1..29]);
 }
 
+/// What a build from before four-digit PINs reads: 77 bytes, version 1. Such a build keeps a seal
+/// it can't read and counts nothing.
 #[test]
-fn only_six_digits_are_a_pin() {
+fn a_six_digit_seal_is_as_older_builds_read_it_and_a_four_digit_one_is_not() {
+    let six = pin_unlock::seal(PIN, &secret(), LABEL).unwrap();
+    assert_eq!((six.len(), six[0]), (77, 1));
+    assert_eq!(pin_unlock::seal_digits(&six), Some(6));
+    let four = pin_unlock::seal(SHORT, &secret(), LABEL).unwrap();
+    assert_eq!((four.len(), four[0], four[1]), (78, 2, 4));
+    assert_eq!(pin_unlock::seal_digits(&four), Some(4));
+}
+
+#[test]
+fn a_four_digit_seal_opens_only_with_its_pin_label_and_length() {
+    let sealed = pin_unlock::seal(SHORT, &secret(), LABEL).unwrap();
+    assert_eq!(
+        pin_unlock::open(SHORT, &sealed, LABEL).unwrap().bytes(),
+        secret().bytes()
+    );
+    for (pin, label) in [
+        (SHORT_OTHER, LABEL),
+        (SHORT, "dw-pin-ffeeddccbbaa99887766554433221100"),
+    ] {
+        assert_eq!(
+            pin_unlock::open(pin, &sealed, label).err(),
+            Some(OpenError::Wrong)
+        );
+    }
+    // A length no PIN has, or six (which has its own version), is not a seal of this build's.
+    for digits in [0, 5, 6, 8] {
+        let mut other = sealed.to_vec();
+        other[1] = digits;
+        assert_eq!(pin_unlock::seal_digits(&other), None, "{digits}");
+        assert_eq!(
+            pin_unlock::open(SHORT, &other, LABEL).err(),
+            Some(OpenError::Malformed)
+        );
+    }
+    // Rewritten as a six-digit seal, it says six and opens with nothing.
+    let mut six = sealed.to_vec();
+    six.remove(1);
+    six[0] = 1;
+    assert_eq!(pin_unlock::seal_digits(&six), Some(6));
+    assert_eq!(
+        pin_unlock::open(SHORT, &six, LABEL).err(),
+        Some(OpenError::Wrong)
+    );
+}
+
+#[test]
+fn only_six_or_four_digits_are_a_pin() {
     assert!(pin_unlock::well_formed("012345"));
-    for bad in ["12345", "1234567", "12345a", "١٢٣٤٥٦", ""] {
+    assert!(pin_unlock::well_formed("0123"));
+    for bad in [
+        "12345",
+        "1234567",
+        "123",
+        "12345a",
+        "123a",
+        "١٢٣٤٥٦",
+        "١٢",
+        "",
+    ] {
         assert!(!pin_unlock::well_formed(bad), "{bad}");
     }
 }
@@ -477,6 +538,49 @@ fn a_right_pin_releases_the_secret_and_resets_the_count() {
 }
 
 #[test]
+fn a_pin_of_another_length_than_the_wallets_counts_nothing_under_either_cap() {
+    for cap in [Cap::Destroys, Cap::Waits] {
+        for (pin, typed, digits) in [(PIN, SHORT, 6), (SHORT, PIN, 4)] {
+            let items = MemItems::sealed(pin);
+            let clock = FakeClock::new();
+            for _ in 0..PIN_MAX_ATTEMPTS {
+                assert_eq!(
+                    pin_unlock::attempt(&items, &*clock, typed, LABEL, cap).err(),
+                    Some(PinRefusal::Length { digits })
+                );
+            }
+            assert_eq!(items.record().failures, 0);
+            assert!(pin_unlock::attempt(&items, &*clock, pin, LABEL, cap).is_ok());
+        }
+    }
+}
+
+/// Someone with the phone, trying a PIN the moment each wait ends, for ten years.
+#[test]
+fn the_waits_bound_guesses_at_a_four_digit_pin_that_is_never_destroyed() {
+    const DAY: u64 = 86_400;
+    let items = MemItems::sealed(SHORT);
+    let clock = FakeClock::new();
+    let (mut elapsed, mut tries, mut first_year) = (0, 0u32, 0);
+    while elapsed < 3_650 * DAY {
+        match attempt_waiting(&items, &clock, SHORT_OTHER) {
+            Err(PinRefusal::Wrong { .. }) => tries += 1,
+            Err(PinRefusal::Wait { secs }) => {
+                elapsed += secs;
+                clock.advance_secs(secs);
+            }
+            other => panic!("{other:?}"),
+        }
+        if elapsed < 365 * DAY {
+            first_year = tries;
+        }
+    }
+    assert!(first_year <= 20, "{first_year} tries in a year");
+    assert!(tries <= 125, "{tries} tries in ten years, of 10,000 PINs");
+    assert!(!*items.destroyed.borrow());
+}
+
+#[test]
 fn a_wait_counts_nothing_and_no_restart_or_clock_skips_it() {
     let items = MemItems::sealed(PIN);
     let clock = FakeClock::new();
@@ -575,7 +679,7 @@ fn a_seal_this_build_cannot_read_is_kept_and_counts_nothing_under_either_cap() {
     for damage in [
         |seal: &mut Vec<u8>| seal.truncate(SEALED_LEN - 1),
         // A seal a newer build wrote: a later version byte.
-        |seal: &mut Vec<u8>| seal[0] += 1,
+        |seal: &mut Vec<u8>| seal[0] = 3,
     ] {
         for cap in [Cap::Destroys, Cap::Waits] {
             let items = MemItems::sealed(PIN);
@@ -962,15 +1066,153 @@ fn a_pin_wallet_unlocks_with_its_pin_and_takes_no_typed_passphrase() {
 }
 
 #[test]
-fn a_new_pin_is_six_digits() {
+fn a_new_pin_is_six_or_four_digits() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
+    for bad in ["12345", "123", "123a", ""] {
+        demo.err(
+            "create_vault_with_pin",
+            json!({ "pin": bad }),
+            "app.pin_rejected",
+        );
+    }
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "noVault");
+}
+
+fn pin_length(demo: &Demo) -> Value {
+    demo.ok("device_unlock_status", json!({}))["pinLength"].clone()
+}
+
+#[test]
+fn a_four_digit_wallet_says_its_length_while_locked_and_counts_only_four_digit_tries() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault_with_pin", json!({ "pin": SHORT }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    demo.ok("lock", json!({}));
+    assert_eq!(pin_length(&demo), 4);
+    // Six digits can never be this PIN: refused, never counted.
+    for _ in 0..4 {
+        assert_eq!(
+            code(&unlock_pin(&demo, PIN).unwrap_err()),
+            "app.pin_rejected"
+        );
+    }
+    for _ in 0..3 {
+        assert_eq!(
+            code(&unlock_pin(&demo, SHORT_OTHER).unwrap_err()),
+            "app.pin_wrong"
+        );
+    }
+    assert_eq!(code(&unlock_pin(&demo, SHORT).unwrap_err()), "app.pin_wait");
+    clock.advance_secs(60);
+    assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
+    // A new PIN of either length after the phrase; the length follows.
+    demo.ok(
+        "recover_with_pin",
+        json!({ "walletId": created["walletId"], "mnemonic": created["mnemonic"], "bip39Passphrase": "", "pin": PIN }),
+    );
+    assert_eq!(pin_length(&demo), 6);
+}
+
+#[test]
+fn change_pin_moves_between_the_lengths_and_the_status_follows() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    assert_eq!(pin_length(&demo), 6);
     demo.err(
-        "create_vault_with_pin",
-        json!({ "pin": "12345" }),
+        "change_pin",
+        json!({ "oldPin": SHORT, "newPin": SHORT }),
         "app.pin_rejected",
     );
-    assert_eq!(demo.ok("lock_status", json!({}))["state"], "noVault");
+    for (old, new, digits) in [
+        (PIN, SHORT, 4),
+        (SHORT, SHORT_OTHER, 4),
+        (SHORT_OTHER, PIN, 6),
+    ] {
+        let status = demo.ok("change_pin", json!({ "oldPin": old, "newPin": new }));
+        assert_eq!(status["pinLength"], digits, "{status}");
+        assert_eq!(unlock_pin(&demo, new).unwrap()["state"], "unlocked");
+        demo.ok("lock", json!({}));
+        assert_eq!(pin_length(&demo), digits);
+    }
+}
+
+/// A change the store refuses leaves the old PIN, and the status its length.
+#[test]
+fn a_refused_change_keeps_the_old_length() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    assert_eq!(pin_length(&demo), 6);
+    *store.no_bound_hardware.lock().unwrap() = true;
+    demo.call("change_pin", json!({ "oldPin": PIN, "newPin": SHORT }))
+        .unwrap_err();
+    *store.no_bound_hardware.lock().unwrap() = false;
+    assert_eq!(pin_length(&demo), 6);
+    clock.advance_secs(86_400);
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+#[test]
+fn a_length_that_cannot_be_read_is_left_out_and_read_again() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    store.bound_failures.lock().unwrap().push_back((
+        "dw-pin-".into(),
+        DeviceStoreError::Failed("the store is busy".into()),
+    ));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(status.get("pinLength"), None, "{status}");
+    assert_eq!(pin_length(&demo), 6);
+}
+
+/// The path a native importer takes: the vault and its wallet, with no command and so no renderer
+/// in between, and a phrase the user never typed never counts as backed up.
+#[test]
+fn a_native_importer_makes_the_vault_with_the_old_pin_and_its_wallet_keeps_the_waits() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    let state = demo.handle().state::<AppState>();
+    let pin = |pin: &str| Zeroizing::new(pin.to_owned());
+    let wallet = tauri::async_runtime::block_on(async {
+        let session = state.session().await.unwrap();
+        let _changes = state.device.changes().await;
+        let create = |digits| crate::api::vault::create_pin_vault(&state, &session, pin(digits));
+        let refused = create("12345").await.unwrap_err();
+        assert_eq!(refused.code_str(), "app.pin_rejected");
+        create(SHORT).await.unwrap();
+        let again = create(SHORT).await.unwrap_err();
+        assert_eq!(again.code_str(), "vault.already_exists");
+        let phrase = dw_vault::mnemonic::generate(12, dw_vault::mnemonic::Language::English);
+        session
+            .import_wallet(
+                phrase.unwrap(),
+                Zeroizing::default(),
+                dw_engine::ImportOptions::default(),
+            )
+            .await
+            .unwrap()
+            .to_string()
+    });
+    assert_eq!(
+        demo.ok("phrase_backups", json!({})),
+        json!([{ "walletId": wallet, "state": "pending" }])
+    );
+    demo.ok("lock", json!({}));
+    assert_eq!(pin_length(&demo), 4);
+    for _ in 0..PIN_MAX_ATTEMPTS + 2 {
+        clock.advance_secs(dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS));
+        assert_eq!(
+            code(&unlock_pin(&demo, SHORT_OTHER).unwrap_err()),
+            "app.pin_wrong"
+        );
+    }
+    clock.advance_secs(dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS));
+    assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
 }
 
 #[test]

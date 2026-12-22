@@ -1583,6 +1583,12 @@ pinWaitSecs: number | null,
  */
 pinAttemptsLeft: number | null,
 /**
+ * The digits of a PIN wallet's PIN (`pin_unlock::PIN_LENGTHS`), so a pad
+ * draws as many dots and takes the last digit as the end. Absent while
+ * the seal that says it can't be read.
+ */
+pinLength?: number,
+/**
  * Why this device can't keep a new app PIN (no secure hardware for its
  * items, an OS too old, not a phone), as the PIN probe already answered
  * ([`DeviceUnlock::pin_probe`]); a status never asks it. A PIN is

@@ -1031,7 +1031,8 @@ export function removeBiometricUnlock(): Promise<DeviceUnlockStatus> {
  * Creates a PIN wallet's vault and leaves it unlocked
  * (docs/design/MOBILE-UNLOCK.md, "App PIN"): a random 256-bit secret is
  * the vault's passphrase, sealed under `pin` in a device-bound store
- * entry. No prompt. `app.pin_rejected` for a PIN that is not six digits.
+ * entry. No prompt. `app.pin_rejected` for a PIN that is not six or four
+ * digits.
  */
 export function createVaultWithPin(pin: string): Promise<LockStatus> {
   return invoke<LockStatus>("create_vault_with_pin", { pin });
