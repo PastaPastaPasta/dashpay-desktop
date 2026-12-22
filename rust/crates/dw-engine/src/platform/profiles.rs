@@ -264,7 +264,11 @@ fn matches(baseline: Option<&ProfileBaseline>, shown: Option<&Profile>) -> bool 
 
 /// Sets the library's cached own profile to `properties` (D10): its store
 /// signals `Platform{Identities}`. Nothing when it already says so.
-async fn remember(wallet: &PlatformWallet, identity: Identifier, properties: &ProfileProperties) {
+pub(super) async fn remember(
+    wallet: &PlatformWallet,
+    identity: Identifier,
+    properties: &ProfileProperties,
+) {
     let profile = library_profile(properties);
     let Ok(mut state) = crate::wallet_read::info_mut_of(wallet).await else {
         return;
@@ -288,7 +292,7 @@ pub(super) fn platform(e: ContactError) -> PlatformError {
 
 pub(super) enum Change {
     Profile(ProfileEdit),
-    Tip(super::TipChange),
+    Tips(Vec<super::TipChange>),
 }
 
 impl From<ProfileEdit> for Change {
@@ -299,7 +303,13 @@ impl From<ProfileEdit> for Change {
 
 impl From<super::TipChange> for Change {
     fn from(change: super::TipChange) -> Self {
-        Self::Tip(change)
+        Self::Tips(vec![change])
+    }
+}
+
+impl From<Vec<super::TipChange>> for Change {
+    fn from(changes: Vec<super::TipChange>) -> Self {
+        Self::Tips(changes)
     }
 }
 
@@ -345,7 +355,7 @@ pub(super) async fn update(
     let held = (current.as_ref())
         .map(|d| d.properties.clone())
         .unwrap_or_default();
-    let needs_proof = matches!(edit, Change::Tip(_))
+    let needs_proof = matches!(edit, Change::Tips(_))
         || super::tips::PAYMENT_FIELDS
             .iter()
             .any(|field| held.contains_key(field.property_name()));
@@ -354,19 +364,23 @@ pub(super) async fn update(
     }
     let (mut wanted, baseline) = match &edit {
         Change::Profile(edit) => (merged(Some(&held), edit), edit.baseline.as_ref()),
-        Change::Tip(change) => (
-            change
-                .apply(
-                    session,
-                    wallet,
-                    wallet_id,
-                    (index, &me),
-                    current.as_ref(),
-                    net.profile_schema().await?.as_ref(),
-                )
-                .await?,
-            None,
-        ),
+        Change::Tips(changes) => {
+            super::tips::supported(net.profile_schema().await?.as_ref())?;
+            let mut wanted = held.clone();
+            for change in changes {
+                wanted = change
+                    .apply(
+                        session,
+                        wallet,
+                        wallet_id,
+                        (index, &me),
+                        current.as_ref(),
+                        wanted,
+                    )
+                    .await?;
+            }
+            (wanted, None)
+        }
     };
     if let Some(avatar) = avatar {
         set_avatar(&mut wanted, avatar);
@@ -409,8 +423,10 @@ pub(super) async fn update(
     .await
     .map_err(platform)?;
     let key = signing_key(&me, &signer)?;
-    if let Change::Tip(change) = &edit {
-        change.reserve(session, wallet, wallet_id).await?;
+    if let Change::Tips(changes) = &edit {
+        for change in changes {
+            change.reserve(session, wallet, wallet_id).await?;
+        }
     }
     let at = current.as_ref().map(|d| (d.id, d.revision));
     let written = leased(

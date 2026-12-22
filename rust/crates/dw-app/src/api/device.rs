@@ -10,7 +10,7 @@ use crate::ipc::commands;
 use crate::shell::notices::ShellTexts;
 use crate::shell::device::{
     BarStyle, DeviceError, DeviceInfo, HapticKind, Located, NativeDevice, NotificationPermission,
-    PasteHint, PastePlace, ShareContent, ShareOutcome,
+    PasteHint, PastePlace, ScannerStart, ShareContent, ShareOutcome,
 };
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
@@ -258,5 +258,24 @@ commands! {
     #[facade()]
     fn device_set_texts(state, texts: ShellTexts) -> () {
         native(state.shell.device(), move |d| d.set_texts(texts)).await
+    }
+
+    /// Starts the phone's native live QR scanner preview behind the transparent
+    /// web view. Decoded codes arrive as `ShellEvent::Scanned`.
+    #[facade()]
+    fn device_scanner_start(state) -> ScannerStart {
+        native(state.shell.device(), |d| d.scanner_start()).await
+    }
+
+    /// Stops the phone's native live QR scanner and removes its preview view.
+    #[facade()]
+    fn device_scanner_stop(state) -> () {
+        native(state.shell.device(), |d| d.scanner_stop()).await
+    }
+
+    /// Toggles the active native scanner's torch; answers the resulting state.
+    #[facade()]
+    fn device_scanner_torch(state, on: bool) -> bool {
+        native(state.shell.device(), move |d| d.scanner_torch(on)).await
     }
 }

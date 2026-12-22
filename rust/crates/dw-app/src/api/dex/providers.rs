@@ -281,6 +281,13 @@ impl DexClients {
     }
 
     #[cfg(test)]
+    pub(super) fn with_near_base(near_base: Url) -> Self {
+        let mut clients = Self::new().expect("test DexClients");
+        clients.near_base = near_base;
+        clients
+    }
+
+    #[cfg(test)]
     pub(super) fn with_maya_base(maya_base: Url) -> Self {
         let mut clients = Self::new().expect("test DexClients");
         clients.maya_base = maya_base;
@@ -615,6 +622,8 @@ pub(super) struct NearQuoteDetail {
     pub amount_out_formatted: Option<String>,
     pub amount_out: Option<String>,
     pub min_amount_out: Option<String>,
+    /// The fee for the payout, in the destination asset; `amount_out` is already less it.
+    pub withdraw_fee: Option<String>,
     pub time_estimate: Option<u64>,
 }
 

@@ -80,6 +80,8 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var uncoverWhenActive = false
   /// Browsing.swift: the in-app browser while it is up.
   weak var browser: SFSafariViewController?
+  /// Scanner.swift: the native live QR scanner while ScanScreen is open.
+  var scanner: NativeScanner?
   #if DEBUG
     /// Presence.swift: a `front` held back by `DW_DEBUG_FRONT_DELAY_MS`.
     var heldFront: DispatchWorkItem?
@@ -89,6 +91,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     // The window's own background shows until the page paints: no white flash.
     webview.isOpaque = false
     webview.backgroundColor = .clear
+    webview.scrollView.backgroundColor = .clear
     // The web view reports env(safe-area-inset-*) itself (viewport-fit=cover): no CSS variables.
     webview.scrollView.contentInsetAdjustmentBehavior = .never
     let center = NotificationCenter.default

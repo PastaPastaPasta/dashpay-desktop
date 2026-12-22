@@ -143,7 +143,19 @@ describe("fixture spend of unconfirmed funds (QT-065, owner ruling 2026-12-12)",
     const { pending, confirmed } = onlyPending(5_000_000);
     expect(await max()).toBe(pending.amount + 5_000_000);
     expect(await inputs(2_000_000)).toEqual([confirmed.outpoint.txid]);
-    expect((await inputs(10_000_000)).toSorted()).toEqual([confirmed.outpoint.txid, pending.outpoint.txid].toSorted());
+    expect((await inputs(22_000_000)).toSorted()).toEqual([confirmed.outpoint.txid, pending.outpoint.txid].toSorted());
+    // Once it is added the largest coin goes first, as dw-engine selects: alone where it pays alone.
+    expect(await inputs(10_000_000)).toEqual([pending.outpoint.txid]);
+  });
+
+  it("gives small change to the fee on a draft that says so, and leaves a small coin beside a larger one", async () => {
+    const { confirmed } = onlyPending(1_774);
+    const amount = 20_000_000 - 2_000;
+    const d = await draftFor(pay(amount));
+    expect(await cmd.draftEstimate(d)).toMatchObject({ fee: 226, change: 1_774, inputCount: 1 });
+    fixture.world.send.drafts[d].smallChangeToFee = true;
+    expect(await cmd.draftEstimate(d)).toMatchObject({ fee: 2_000, change: null, inputCount: 1, leftOver: 2_000 - 192 });
+    expect(await inputs(amount)).not.toContain(confirmed.outpoint.txid);
   });
 
   it("never spends someone else's unconfirmed payment automatically; coin control does, and says it waits", async () => {

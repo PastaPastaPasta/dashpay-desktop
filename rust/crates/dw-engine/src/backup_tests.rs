@@ -503,6 +503,14 @@ fn a_failed_automatic_backup_is_recorded_and_announced_until_one_succeeds() {
 
     engine.block_on(session.set_backup_policy(3)).unwrap();
     fail_again();
+
+    // From here on the vault's credential is this device's alone: no file is
+    // made, and the failure no longer matters.
+    session.set_device_bound(Arc::new(|_| true));
+    engine.block_on(session.automatic_backup(id));
+    assert_eq!(failures(), []);
+    let files = engine.block_on(session.automatic_backups(Some(id)));
+    assert_eq!(files.unwrap().len(), 0);
     let wipe = session
         .vault()
         .authorize(

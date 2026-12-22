@@ -1172,6 +1172,9 @@ pub(super) async fn bitrefill_purchase(
 
     checked_id(&buy.invoice_id)?;
     let invoice = GiftInvoice::parse(&buy.payment_uri, network)?;
+    if super::costs_far_over(state, invoice.duffs(), verified_face_minor, &verified_currency).await {
+        return Err(fail("Bitrefill returned an order that differs from the one asked for."));
+    }
     let window_secs = (buy.expiration_minutes * 60)
         .clamp(60, 900)
         .saturating_sub(30)
@@ -1569,6 +1572,7 @@ pub(super) async fn bitrefill_check_before_prepare(
         )
         .await?;
     verify_bitrefill_quote(&data, invoice, network)?;
+    super::check_worth(state, "Bitrefill", invoice.duffs(), stored.view.face_minor, &stored.view.currency).await?;
     let deadline = state.gift_cards.open_quote(&key)?;
     check_bitrefill_enabled(state, &context.session)?;
     Ok((invoice.address().to_owned(), invoice.duffs(), deadline))
@@ -1613,6 +1617,7 @@ pub(super) async fn bitrefill_draft(
     check_bitrefill_enabled(state, &context.session)?;
     let draft = context.session.new_tx_draft(context.store.wallet())?;
     draft.keep_out_of_address_book();
+    draft.small_change_to_fee();
     let id = state
         .sends
         .insert_send_draft(context.epoch, draft, Some(key))?;
@@ -1886,7 +1891,7 @@ mod tests {
                             let n = calls_ref.fetch_add(1, Ordering::SeqCst);
                             let args = &rpc["params"]["arguments"];
                             assert_eq!(args["invoice_access_token"].as_str(), Some("secret-access-token"));
-                            let status = if n <= 1 { "unpaid" } else { "complete" };
+                            let status = if n <= 2 { "unpaid" } else { "complete" };
                             json!({
                                 "invoice_id": "inv-br-1",
                                 "invoice_status": status,
@@ -1983,6 +1988,33 @@ mod tests {
                 .is_err()
             );
 
+            // Asking for DASH worth over twice the card is refused and not kept.
+            // The €25 card is $27.50 here: 0.12345678 DASH is $61.73, then
+            // $53.09, which is under twice the card only in its own currency.
+            let far_over = |usd: f64| {
+                state.gift_cards.price_dash("USD", usd);
+                state.gift_cards.price_dash("EUR", usd / 1.1);
+            };
+            far_over(500.0);
+            let refused = bitrefill_purchase(
+                &state,
+                &wallet_id,
+                BitrefillPurchase {
+                    merchant_id: "amazon_de-germany".into(),
+                    merchant_name: "Amazon.de".into(),
+                    currency: "EUR".into(),
+                    package_value: "25".into(),
+                    face_minor: 2500,
+                    payment_minor: Some(2625),
+                    email: Some("buyer@example.com".into()),
+                    guest: true,
+                },
+            )
+            .await;
+            assert_eq!(refused.err().unwrap().message, "Bitrefill returned an order that differs from the one asked for.");
+            assert!(bitrefill_orders(&state, &wallet_id).await.unwrap().is_empty());
+            far_over(430.0);
+
             let order = bitrefill_purchase(
                 &state,
                 &wallet_id,
@@ -2009,6 +2041,11 @@ mod tests {
             assert!(state.gift_cards.is_bitrefill_key(&key));
             // Ordinary broadcast / PSBT paths cannot hijack a Bitrefill draft.
             assert!(state.sends.for_payment(draft_id, None).is_err());
+
+            far_over(500.0);
+            let refused = bitrefill_check_before_prepare(&state, key, wallet).await.err().unwrap();
+            assert_eq!(refused.message, "Bitrefill asks for far more DASH than this card is worth. Get a new price.");
+            far_over(430.0);
 
             // First check_before_prepare sees unpaid & matching URI -> succeeds.
             let (addr, duffs, _) =

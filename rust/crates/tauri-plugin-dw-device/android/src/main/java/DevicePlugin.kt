@@ -118,6 +118,11 @@ class InAppArgs {
 }
 
 @InvokeArg
+class TorchArgs {
+  var on: Boolean = false
+}
+
+@InvokeArg
 class ShareArgs {
   var title: String? = null
   var text: String? = null
@@ -139,6 +144,10 @@ private const val NOTIFICATION_ID = "NotificationId"
       strings = [Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION],
       alias = "location",
     ),
+    Permission(
+      strings = [Manifest.permission.CAMERA],
+      alias = "camera",
+    ),
   ],
 )
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
@@ -148,6 +157,76 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private var shareChosen = false
   /** Taps before shell::mobile listened, for launchNotification. */
   private val pendingTaps = mutableListOf<Int>()
+  private var scanner: NativeScanner? = null
+  /** UI-thread generation token so `scannerStop` during a camera permission prompt cancels start. */
+  private var scannerGeneration: Long = 0L
+  private var pendingScannerGen: Long = -1L
+
+  private fun liveScanner(): NativeScanner = scanner ?: NativeScanner(
+    activity,
+    onCodes = { texts -> trigger("scanned", JSObject().put("texts", org.json.JSONArray(texts))) },
+    onLost = { trigger("scannerLost", JSObject()) },
+  ).also { scanner = it }
+
+  @Command
+  fun scannerStart(invoke: Invoke) {
+    activity.runOnUiThread {
+      scannerGeneration += 1L
+      val mine = scannerGeneration
+      if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+        invoke.resolve(JSObject().put("kind", "noCamera"))
+        return@runOnUiThread
+      }
+      if (granted(Manifest.permission.CAMERA)) {
+        liveScanner().start(webView, invoke)
+      } else {
+        pendingScannerGen = mine
+        requestPermissionForAlias("camera", invoke, "cameraPermission")
+      }
+    }
+  }
+
+  @PermissionCallback
+  private fun cameraPermission(invoke: Invoke) {
+    activity.runOnUiThread {
+      val cancelled = pendingScannerGen != scannerGeneration
+      pendingScannerGen = -1L
+      if (cancelled) {
+        invoke.resolve(JSObject().put("kind", "unavailable"))
+      } else if (granted(Manifest.permission.CAMERA)) {
+        liveScanner().start(webView, invoke)
+      } else {
+        invoke.resolve(JSObject().put("kind", "denied"))
+      }
+    }
+  }
+
+  @Command
+  fun scannerStop(invoke: Invoke) {
+    activity.runOnUiThread {
+      scannerGeneration += 1L
+      pendingScannerGen = -1L
+      val active = scanner
+      if (active == null) {
+        invoke.resolve(JSObject())
+      } else {
+        active.stop { invoke.resolve(JSObject()) }
+      }
+    }
+  }
+
+  @Command
+  fun scannerTorch(invoke: Invoke) {
+    val on = runCatching { invoke.parseArgs(TorchArgs::class.java).on }.getOrDefault(false)
+    activity.runOnUiThread {
+      val active = scanner
+      if (active == null) {
+        invoke.resolve(JSObject().put("on", false))
+      } else {
+        active.setTorch(on) { actual -> invoke.resolve(JSObject().put("on", actual)) }
+      }
+    }
+  }
 
   override fun load(webView: WebView) {
     this.webView = webView
@@ -800,6 +879,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   /** The activity goes with the chooser still open: the call answers "cancelled" rather than never. */
   override fun onDestroy() {
+    scanner?.destroy()
+    scanner = null
     shareChosen = false
     finishShare()
     tabConnection?.let { runCatching { activity.unbindService(it) } }

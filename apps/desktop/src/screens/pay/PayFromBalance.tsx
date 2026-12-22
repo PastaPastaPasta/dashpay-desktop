@@ -6,7 +6,7 @@ import { summaryMark } from "../../components/stepSummary";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
+import type { ContactPayQuoteInfo, PaymentSourceName } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
@@ -61,6 +61,17 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>
+      {compact && rows.length === 1 && chosen ? (
+        // One balance can pay (a swap): the row says it, with no choice to open.
+        <div className="fold-row ph-item ph-row" data-testid="pay-from-only">
+          <span className="fold-row-text ph-item-title">
+            <span className="fold-row-title">{t("pay.contact.from.title")}</span>
+          </span>
+          <span className="fold-row-value ph-item-value">
+            <FromValue row={chosen} id={`${id}-${chosen.source}-detail`} />
+          </span>
+        </div>
+      ) : (
       <FoldOnPhone title={t("pay.contact.from.title")} value={chosen && <FromValue row={chosen} id={`${id}-${chosen.source}-detail`} />} testId="pay-from-fold" disabled={disabled}>
         {(close) => (
       <>
@@ -108,6 +119,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
       </>
         )}
       </FoldOnPhone>
+      )}
       {/* Beside the Dash wallet's figure that says what is in CoinJoin, the action that frees it. */}
       {compact && chosen?.source === "core" && chosen.freeable && onFreeCoinJoin && <CoinJoinFree text={chosen.freeable} onFree={onFreeCoinJoin} testId="pay-from-coinjoin-free" />}
       <div className="pay-from-said" data-testid="pay-from-said">
@@ -304,15 +316,12 @@ export function BalancePaySheet({
   sub,
   note,
   shown,
-  before,
   onClose,
   retrying,
   onRetry,
 }: {
   flow: ContactPayFlow;
   quote: ContactPayQuoteInfo | null;
-  /** The Platform activity as last read: a lost reply is settled against what is new since. */
-  before: readonly PlatformActivity[] | null | undefined;
   name: string;
   /** What tells two contacts of one name apart: the `@username`, or the identity's short id. */
   sub: string;
@@ -353,7 +362,7 @@ export function BalancePaySheet({
   });
   return (
     <>
-      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
+      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" stepKey={step === "lost" ? undefined : step} stepHolds={step === "running"} grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
@@ -377,7 +386,7 @@ export function BalancePaySheet({
                 <DashButton variant="tintedGray" size="large" data-testid="pay-balance-cancel" disabled={flow.running} onClick={() => onClose(false)}>
                   {t("common.cancel")}
                 </DashButton>
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-go" arm disabled={flow.running} onClick={() => void flow.pay(quote, note, before)}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-go" arm disabled={flow.running} onClick={() => void flow.pay(quote, note)}>
                   {t("pay.confirm.send")}
                 </DashButton>
               </div>
@@ -463,7 +472,7 @@ export function BalancePaySheet({
                   {t("pay.result.close")}
                 </DashButton>
                 {unrecorded && (
-                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true, payeeWords(unrecorded))}>
+                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, true, payeeWords(unrecorded))}>
                     {SHIELDED_COPY.unrecorded.go.send}
                   </DashButton>
                 )}

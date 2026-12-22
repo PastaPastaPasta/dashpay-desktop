@@ -48,8 +48,8 @@ pub struct DeviceCapabilities {
     pub haptics: bool,
     /// `device_share` opens the OS share sheet.
     pub share: bool,
-    /// The official barcode scanner plugin is there and the device has a
-    /// camera (`plugin:barcode-scanner|scan`, from `app/device.ts` only).
+    /// The native live QR scanner (`device_scanner_start`) is available on this
+    /// device (a phone with a camera).
     pub native_scan: bool,
     /// The OS has a back gesture or button that reaches the renderer's history.
     pub system_back: bool,
@@ -330,6 +330,25 @@ pub struct PasteHint {
     pub has_text: bool,
 }
 
+/// What `device_scanner_start` answers (`ScannerStart` in app/device.ts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ScannerStart {
+    /// Camera preview is live behind the transparent web view; `torch` is true
+    /// when the active camera has a torch flash.
+    Live { torch: bool },
+    /// Camera permission was denied or restricted.
+    Denied,
+    /// No camera is available on this device.
+    NoCamera,
+    /// The camera could not start.
+    Unavailable,
+}
+
 /// Why a native call did not run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeviceError {
@@ -420,6 +439,21 @@ pub trait NativeDevice: Send + Sync {
     /// view (notifications, launcher shortcuts).
     fn set_texts(&self, _texts: super::notices::ShellTexts) -> DeviceResult<()> {
         Ok(())
+    }
+
+    /// Starts the native live QR scanner preview behind the transparent web view.
+    fn scanner_start(&self) -> DeviceResult<ScannerStart> {
+        unsupported()
+    }
+
+    /// Stops the native live QR scanner and removes its preview view.
+    fn scanner_stop(&self) -> DeviceResult<()> {
+        unsupported()
+    }
+
+    /// Toggles the active native scanner's torch and returns the resulting state.
+    fn scanner_torch(&self, _on: bool) -> DeviceResult<bool> {
+        unsupported()
     }
 }
 
@@ -547,5 +581,21 @@ mod tests {
         // Absent flags stay absent: the desktop reports none of the new calls.
         let caps = serde_json::to_value(DeviceInfo::desktop().capabilities).unwrap();
         assert!(caps.get("locate").is_none() && caps.get("pasteButton").is_none());
+        assert_eq!(
+            serde_json::to_value(ScannerStart::Live { torch: true }).unwrap(),
+            serde_json::json!({"kind": "live", "torch": true})
+        );
+        assert_eq!(
+            serde_json::to_value(ScannerStart::Denied).unwrap(),
+            serde_json::json!({"kind": "denied"})
+        );
+        assert_eq!(
+            serde_json::to_value(ScannerStart::NoCamera).unwrap(),
+            serde_json::json!({"kind": "noCamera"})
+        );
+        assert_eq!(
+            serde_json::to_value(ScannerStart::Unavailable).unwrap(),
+            serde_json::json!({"kind": "unavailable"})
+        );
     }
 }

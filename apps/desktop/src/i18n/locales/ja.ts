@@ -267,7 +267,7 @@ export const ja: Record<string, Message> = {
   "components.pinStep.transferName": "この名前を譲渡",
   "components.pinStep.nameTo": "{name} を {who} へ",
   "components.pinStep.saveProfile": "プロフィールを保存",
-  "components.pinStep.publishTip": "この支払いアドレスを公開",
+  "components.pinStep.publishTip": "この支払いアドレスを公開", "components.pinStep.ownAddress": "自分のアドレスに戻す",
   "components.pinStep.removeTip": "この支払いアドレスを削除",
   "components.pinStep.disconnect": "接続を解除",
   "components.pinStep.disconnectFee": "接続を解除（手数料 {amount}）",
@@ -316,4 +316,5 @@ export const ja: Record<string, Message> = {
   "settings.currency.off": "オフ",
   "contacts.pane.moreActions": "その他の操作",
   "activity.list.taxCategory": "税区分", "activity.list.allCategories": "すべての区分", "activity.tax.title": "税区分", "activity.tax.automatic": "自動（{category}）", "activity.tax.income": "収入", "activity.tax.expense": "支出", "activity.tax.transferIn": "振替入金", "activity.tax.transferOut": "振替出金", "activity.tax.internal": "内部", "activity.tax.failed": "税区分を保存できませんでした。もう一度お試しください。",
+  "settings.about.license.thirdPartyOpen": "サードパーティのライセンス",
 };

@@ -20,6 +20,7 @@ use super::dashpay::DashPay;
 use super::errors::ShieldedError;
 use super::flows::{DispatchState, GrantRequest, PendingDispatch};
 use super::payments::Counterparty;
+use super::platform_addresses::TopUpIntent;
 use super::shielded_pool::{
     self as pool, on_pool, on_pool_keyset, on_pool_notes, on_pool_signing, on_pool_signing_keyset,
 };
@@ -1028,7 +1029,10 @@ impl DashPay {
     /// `to`, one of the wallet's own Platform addresses (its receive address
     /// when `None`; any other is `shielded.invalid_address` before the grant
     /// is redeemed), under a `ShieldedSpend` lease begun from `grant`;
-    /// `confirm_unrecorded` as for [`Self::shielded_send`].
+    /// `confirm_unrecorded` as for [`Self::shielded_send`]. `top_up` is the
+    /// identity top-up the move is the first step of: the move's
+    /// `FromShielded` activity row names it from before it is sent, so a
+    /// restart between the steps finds it.
     pub async fn unshield_to_platform(
         &self,
         credits: u64,
@@ -1036,11 +1040,15 @@ impl DashPay {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        top_up: Option<TopUpIntent>,
     ) -> Result<UnshieldToPlatformOutcome, ShieldedError> {
         let wallet = self.wallet_id;
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
-            pool::unshield_to_platform(&session, wallet, &lib, credits, to, &grant, confirmed).await
+            let (to, confirmed) = ((to.as_deref(), top_up), confirm_unrecorded);
+            let sent = pool::unshield_to_platform_fee(
+                &session, wallet, &lib, credits, to, &grant, confirmed,
+            );
+            Ok(sent.await?.0)
         });
         move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
             move_progress::spend_outcome(outcome.state)

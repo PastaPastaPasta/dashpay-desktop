@@ -15,7 +15,7 @@ test("More rows are titles, a line only where the title would mislead; search fi
   await openPhone(page);
   await tab(page, "more");
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
-  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  await expect(page.getByTestId("more-coinJoin")).toHaveCount(0);
   await expect(page.getByTestId("more-settings-security").locator(".more-row-hint")).toHaveCount(0);
   // Advanced would hold Tools alone here: Tools is on the hub.
   await expect(page.getByTestId("more-tools").locator(".more-row-hint")).toHaveCount(0);
@@ -26,7 +26,7 @@ test("More rows are titles, a line only where the title would mislead; search fi
   await page.getByTestId("more-search").fill("ATM");
   await expect(page.getByTestId("more-results").getByTestId("more-explore-atms")).toHaveText("ATMs");
   await page.getByTestId("more-search").fill("privacy");
-  await expect(page.getByTestId("more-results").getByTestId("more-coinJoin")).toBeVisible();
+  await expect(page.getByTestId("more-results").getByTestId("more-find-coinjoin")).toBeVisible();
   await noSideways(page);
 });
 
@@ -136,7 +136,7 @@ test("Security turns Face ID unlock off, and on again once the passphrase is che
 });
 
 test("Backups shows no folder or path on a phone", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-backups");
   await expect(page.getByTestId("settings-automatic-backups")).toBeVisible();
   await expect(page.getByTestId("settings-show-folder")).toHaveCount(0);

@@ -14,7 +14,7 @@ import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProv
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePhraseOnly, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
@@ -24,6 +24,7 @@ import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel, spendLimits } from "../../settings/security";
+import { needsItsKeys } from "../../settings/wallets";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
@@ -373,10 +374,10 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
       {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
         <PinChangeSheet
           mode={sheet === "change-pin" ? "change" : sheet}
-          onClose={(done) => {
+          onClose={(set) => {
             const was = sheet;
             setSheet(null);
-            if (done) setNotice(was === "change-pin" ? t("settings.security.pin.changed") : was === "toPassphrase" ? t("settings.security.pin.passphraseSet") : t("settings.security.pin.isSet"));
+            if (set) setNotice(set === "passphrase" ? t("settings.security.pin.passphraseSet") : was === "change-pin" ? t("settings.security.pin.changed") : t("settings.security.pin.isSet"));
           }}
         />
       )}
@@ -708,6 +709,12 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
 
 function WipeSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
+  // Once true it stays: the wipe ends the protection it is read from.
+  const now = usePhraseOnly();
+  const [known, setKnown] = useState(now);
+  if (now !== null && now !== known && known !== true) setKnown(now);
+  const phraseOnly = known !== false;
+  const open = useWallets().data;
   const backend = useBackend();
   const client = useQueryClient();
   const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend));
@@ -733,11 +740,11 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (model.step !== "done") return;
     ui.set({ wiping: false });
-    showToast(SecurityText.wiped);
+    showToast(phraseOnly ? t("settings.security.wipedPhraseOnly") : SecurityText.wiped);
     navigate("home");
     void client.invalidateQueries();
     onClose();
-  }, [model.step, client, onClose]);
+  }, [model.step, client, onClose, phraseOnly, t]);
   const [sentence, setSentence] = useState("");
   const id = useId();
   const backupDir = useBackupDirectory();
@@ -753,11 +760,13 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
           }}
         >
           <p className="sheet-warning settings-wipe-warning" role="note">
-            {SecurityText.wipeMessage}
+            {phraseOnly ? t(model.anyClosed || !open || open.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          <p className="field-hint" data-testid="settings-wipe-keeps">
-            {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
-          </p>
+          {!phraseOnly && (
+            <p className="field-hint" data-testid="settings-wipe-keeps">
+              {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+            </p>
+          )}
           {copies > 0 && (
             <p className="field-hint" data-testid="settings-wipe-keeps-copies">
               {SecurityText.wipeKeepsCopies(copies)}

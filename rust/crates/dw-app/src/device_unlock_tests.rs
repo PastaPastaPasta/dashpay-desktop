@@ -733,6 +733,51 @@ fn a_device_protected_wallet_writes_no_backup_file() {
     );
 }
 
+pub(crate) fn backups(demo: &Demo) -> usize {
+    let listed = demo.ok("automatic_backups", json!({ "walletId": null }));
+    listed.as_array().unwrap().len()
+}
+
+pub(crate) fn wait_for_a_backup(demo: &Demo) {
+    let since = std::time::Instant::now();
+    while backups(demo) == 0 {
+        assert!(since.elapsed() < std::time::Duration::from_secs(60));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// A backup sealed to a secret only this phone keeps opens nowhere else: none
+/// is made. A passphrase wallet's still are.
+#[test]
+fn only_a_passphrase_wallet_is_backed_up_automatically() {
+    let store = FakeStore::new();
+    let typed = phone(&store);
+    typed.ok("create_vault", json!({ "passphrase": "typed" }));
+    typed.ok("create_wallet", json!({ "wordCount": 12 }));
+    let since = std::time::Instant::now();
+    wait_for_a_backup(&typed);
+
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    unlock_device(&demo).unwrap();
+    std::thread::sleep((2 * since.elapsed()).max(std::time::Duration::from_secs(2)));
+    assert_eq!(backups(&demo), 0);
+}
+
+/// With a typed passphrase in the device secret's place the backups begin, in
+/// the same session.
+#[test]
+fn a_passphrase_in_the_place_of_the_phones_secret_starts_the_backups() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    unlock_device(&demo).unwrap();
+    demo.ok(
+        "add_passphrase",
+        json!({ "newPassphrase": "typed", "prompt": prompt() }),
+    );
+    wait_for_a_backup(&demo);
+}
+
 #[test]
 fn a_passphrase_wallet_ignores_the_device_credential() {
     let store = FakeStore::new();

@@ -1196,6 +1196,7 @@ function CardsRelayOrderPane({
   piggyCatalogReady,
   onClose,
   onBuyAgain,
+  onOtherStore,
 }: OrderPaneProps) {
   const t = useT();
   const b = useBackend();
@@ -1368,7 +1369,16 @@ function CardsRelayOrderPane({
             !hadRecentSend &&
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="cardsrelay-invoice-unverifiable">
-                <p className="field-hint">{t("giftCards.cardsrelay.invoicePending")}</p>
+                <p className="field-hint">{t(details.priceChanged ? "giftCards.cardsrelay.invoiceChanged" : "giftCards.cardsrelay.invoicePending")}</p>
+                {details.priceChanged && (
+                  <OrderNextStep
+                    merchantKey={matchedMerchant?.key}
+                    label={t("giftCards.newPrice")}
+                    onBuyAgain={onBuyAgain}
+                    onOtherStore={onOtherStore}
+                    testId="cardsrelay-new-price"
+                  />
+                )}
               </div>
             )}
           {details.order.status === "unpaid" && delayed && !isExpiredUnpaid && (

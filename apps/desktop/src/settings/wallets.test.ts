@@ -8,9 +8,10 @@ import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, SECOND_WALLET_ID as B, type ScenarioName } from "../fixture/scenarios";
 import { noteFunded } from "../app/backupReminder";
 import { legacyNote } from "../history/notes";
+import { t } from "../i18n";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
-import { RemoveWalletModel, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
+import { needsItsKeys, RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
 
 let fixture: FixtureHandle;
 let b: IpcBackend;
@@ -272,6 +273,26 @@ describe("remove wallet", () => {
     const watch = WalletsText.removeQuestion({ ...row, watchOnly: true });
     expect(watch).toMatch(/add it again with its extended public key/);
     expect(watch).not.toMatch(/recovery phrase/);
+  });
+
+  it("names no backup where only this phone could open one, and only what brings the wallet back", () => {
+    const row = { name: "Main", watchOnly: false, hasMnemonic: true, legacyIssued: false };
+    const said = (over: object) => {
+      const r = { ...row, ...over };
+      return [removeQuestionKey(r, true), removeFundedKey(r, true)].map((key) => t(key, { name: "Main", amount: "1 DASH" }));
+    };
+    for (const over of [{}, { hasMnemonic: false }, { legacyIssued: true }, { hasMnemonic: null, legacyIssued: null }])
+      for (const text of said(over)) expect(text).not.toMatch(/backup/i);
+    for (const text of said({})) expect(text).toMatch(/Only its recovery phrase \(and extra recovery word, if you added one\) can bring it back\./);
+    for (const over of [{ hasMnemonic: false }, { legacyIssued: true }])
+      for (const text of said(over)) expect(text).toMatch(/Only the file or keys you added it with, or an export for Dash Core, can bring all of it back\./);
+    expect(said({ hasMnemonic: null, legacyIssued: null })[0]).toMatch(/Only its recovery phrase, an export for Dash Core, or the file or keys you added it with can bring it back\./);
+    // Wipe names those keys too, and not for a wallet that holds none.
+    expect([{}, { watchOnly: true, hasMnemonic: false }, { hasMnemonic: false }, { legacyIssued: true }].map((over) => needsItsKeys({ ...row, ...over }))).toEqual([false, false, true, true]);
+    // A wallet with a typed passphrase, and one that signs elsewhere, keep their own words.
+    expect(removeQuestionKey(row)).toBe("settings.wallets.removeQuestion");
+    expect(removeQuestionKey({ ...row, watchOnly: true }, true)).toBe("settings.wallets.removeWatchOnlyQuestion");
+    expect(removeQuestionKey({ ...row, trezor: true }, true)).toBe("settings.wallets.removeTrezorQuestion");
   });
 
   it("Q-PURGE: the question no longer says a removal deletes a pending shielded record", () => {
