@@ -348,6 +348,8 @@ test("Pay to an external address counts every coin, not the ones picked for a Da
   const all = await page.getByTestId("pay-from-core-balance").innerText();
   await page.getByTestId("pay-more-options-toggle").click();
   await page.getByTestId("coin-choice-selected").check();
+  await page.getByTestId("coin-table").locator("tbody tr").nth(0).locator("input").check();
+  await page.getByTestId("coins-done").click();
   await expect(page.getByTestId("pay-from-core-balance")).not.toHaveText(all);
   await page.getByTestId("pay-address").fill(evm);
   await expect(page.getByTestId("pay-recipient-note")).toBeVisible();

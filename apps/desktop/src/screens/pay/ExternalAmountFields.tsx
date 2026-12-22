@@ -57,6 +57,8 @@ export interface ExternalPayAmount extends ExternalAmountEntry {
   duffs: number | null;
   normalizedAssetAmount: string | null;
   max: boolean;
+  /** Max filled the amount from the balance as it is now: a phone's Max shows it is on. */
+  maxOn: boolean;
   error: string | null;
   /** What a phone's amount row says of a refused amount; `null` for a refused quote, which the footer says. */
   line: AmountLine | null;
@@ -184,6 +186,7 @@ export function useExternalPayAmount({
   const [unit, setUnit] = useState<ExternalUnit>(() => (initialExternalAmount ? "asset" : "dash"));
   const [text, setText] = useState<string>(() => initialExternalAmount ?? carryDashText);
   const [pinned, setPinned] = useState<Spend | null>(null);
+  const [maxedFrom, setMaxedFrom] = useState<number | undefined>(undefined);
   const switcher = useDenominationSwitch();
   const [maxRefusal, setMaxRefusal] = useState<{ text: string; line: AmountLine } | null>(null);
 
@@ -370,6 +373,7 @@ export function useExternalPayAmount({
         const formatted = duffsToUnitInput(usable, unit, shown, pricing, "floor");
         if (unit === "asset" || formatted === "") setUnit("dash");
         setPinned({ duffs: usable, mode: "floor" });
+        setMaxedFrom(available);
       } else {
         const shortfall = pendingShortfall(1, 0, pending, shown.withUnit);
         setMaxRefusal({
@@ -392,6 +396,7 @@ export function useExternalPayAmount({
     duffs,
     normalizedAssetAmount,
     max: pinned?.mode === "floor",
+    maxOn: pinned?.mode === "floor" && maxedFrom === available,
     error,
     shownError,
     line: maxRefusal?.line ?? (shownError !== null && line !== null ? { line } : null),
@@ -616,7 +621,7 @@ export function ExternalPhoneAmount({ shown, amount, discreet, line, inputRef }:
       inputRef={inputRef}
       said={line?.line ?? null}
       describedBy={line?.hint ? "pay-amount-notice" : undefined}
-      max={{ run: () => void amount.onMax(), disabled: amount.maxDisabled, why: amount.assetDisabledReason, on: amount.max }}
+      max={{ run: () => void amount.onMax(), disabled: amount.maxDisabled, why: amount.assetDisabledReason, on: amount.maxOn }}
     />
   );
 }

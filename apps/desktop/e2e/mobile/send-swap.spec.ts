@@ -110,6 +110,12 @@ test("a refused amount is said on the row alone, as for a Dash address", async (
   await expect(page.getByTestId("pay-max")).toHaveAttribute("aria-pressed", "true");
   await expect(line(page)).toHaveCount(0);
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+
+  // More arrives: the amount is no longer the most, and Max stops saying it is.
+  const most = await page.getByTestId("pay-amount").inputValue();
+  await onePlainCoin(page, 80_000_000);
+  await expect(page.getByTestId("pay-max")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("pay-amount")).toHaveValue(most);
 });
 
 test("an amount still confirming says so on the row, and when under the card", async ({ page }, info) => {
