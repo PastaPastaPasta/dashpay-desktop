@@ -1007,6 +1007,19 @@ pub(crate) fn tx_chain_locked(info: &ManagedWalletInfo, txid: &Txid) -> bool {
     funding_accounts(accounts).any(locked) || accounts.coinjoin_accounts.values().any(locked)
 }
 
+/// The ChainLocked transaction of the funding or CoinJoin accounts that
+/// spent `coin`.
+pub(crate) fn chain_locked_spend(info: &ManagedWalletInfo, coin: &OutPoint) -> Option<Txid> {
+    funding_accounts(&info.accounts)
+        .chain(info.accounts.coinjoin_accounts.values())
+        .flat_map(|a| a.transactions().values())
+        .find(|r| {
+            r.context.is_chain_locked()
+                && (r.transaction.input.iter()).any(|i| i.previous_output == *coin)
+        })
+        .map(|r| r.txid)
+}
+
 /// A transaction of the history with no inputs (an asset unlock) that is
 /// neither mined, InstantSend-locked nor abandoned.
 pub(crate) fn unsettled_without_inputs(e: &crate::history::TxEntry) -> bool {

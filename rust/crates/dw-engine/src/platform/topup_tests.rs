@@ -420,6 +420,9 @@ enum FundScript {
     Ok,
     /// Broadcast; no InstantSend lock in the window.
     IsTimeout,
+    /// Tracked, then refused by the library for want of a peer
+    /// (`TransactionBroadcast`), its row gone.
+    Rejected,
     /// Failed before any signature (coin selection).
     NotSent,
     /// Signed, then lost untracked with an unknown outcome.
@@ -435,6 +438,7 @@ enum FundScript {
 struct World {
     locks: Vec<LockInfo>,
     identities: Vec<(u32, String)>,
+    no_peers: bool,
     /// The wallet left the manager: the identities read fails.
     identities_gone: bool,
     spendable: Spendable,
@@ -710,6 +714,10 @@ impl TopUpLib for Fake {
         self.w().unsynced.then_some(RegistrationWait::Sync)
     }
 
+    fn no_peers(&self) -> bool {
+        self.w().no_peers
+    }
+
     async fn funding_permit(
         &self,
         lease: &Lease,
@@ -846,6 +854,13 @@ impl TopUpLib for Fake {
             FundScript::IsTimeout => {
                 self.set_status(outpoint, LockStatus::Broadcast).await;
                 Err(FundError::IsTimeout)
+            }
+            FundScript::Rejected => {
+                self.w().locks.retain(|l| l.outpoint != outpoint);
+                self.sync_rows();
+                Err(fund_error(PlatformWalletError::TransactionBroadcast(
+                    "no peers".into(),
+                )))
             }
             FundScript::NotSent
             | FundScript::LostUntracked
@@ -1270,6 +1285,29 @@ fn refused_after_the_signature(script: FundScript) {
     assert!(f.signed(&first).is_empty());
     assert_eq!(unknown(f.top_up(&lib, DUFFS)), first);
     assert_eq!(lib.counts(), (1, 0));
+}
+
+/// A top-up whose signed lock the library refused to send ends as not
+/// sent: its coins are free, and the next one funds on the same step.
+#[test]
+fn a_top_up_refused_for_want_of_a_peer_frees_its_coins() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::Rejected);
+    let first = top_up_step(0, 0);
+    let refused = f.top_up(&lib, DUFFS).unwrap_err();
+    assert_eq!(refused.code(), "platform.context_unavailable");
+    assert!((f.session.leases.unresolved_lock_inputs(f.wallet)).is_empty());
+    assert_ne!(f.status(&first), Some(DispatchState::MaybeSent));
+    // No peer yet: nothing is signed.
+    lib.w().no_peers = true;
+    let refused = f.top_up(&lib, DUFFS).unwrap_err();
+    assert_eq!(refused.code(), "platform.context_unavailable");
+    assert_eq!(lib.counts(), (1, 0));
+    lib.w().no_peers = false;
+    f.top_up(&lib, DUFFS).unwrap();
+    assert_eq!(f.status(&first), Some(DispatchState::Sent));
+    assert_eq!(lib.counts(), (2, 1));
 }
 
 /// DP1-10 D3: the steps that refuse a top-up are listed with their

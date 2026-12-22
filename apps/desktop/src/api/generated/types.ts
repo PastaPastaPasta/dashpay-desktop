@@ -5648,13 +5648,14 @@ hint: StoreHint | null, };
 export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
 
 /**
- * A move into Shielded (a shield or a move of mixed coins) whose payment
- * may have been sent: it refuses every later one until it settles or
- * Tools ▸ Repair resolves it (`resolveStuckFunding` with `step`).
+ * A move into Shielded (a shield or a move of mixed coins) or an "Add
+ * from Dash wallet" whose payment may have been sent: it refuses every
+ * later one of its kind until it settles or Tools ▸ Repair resolves it
+ * (`resolveStuckFunding` with `step`).
  */
 export type StuckShieldFunding = {
 /**
- * `shield/<k>/funding`.
+ * `shield/<k>/funding` or `paddr/<k>/funding`.
  */
 step: string,
 /**

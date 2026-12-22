@@ -128,6 +128,10 @@ pub(crate) trait FundLib: Send + Sync {
     fn fee_bound(&self) -> impl Future<Output = Result<u64, PlatformError>> + Send;
     /// What holds a funding back (SPV behind, the bring-up not answered).
     fn funding_hold(&self) -> Option<RegistrationWait>;
+    /// No peer is connected (`RegistrationLib::no_peers`).
+    fn no_peers(&self) -> bool {
+        false
+    }
     fn funding_permit(
         &self,
         lease: &Lease,
@@ -456,6 +460,7 @@ pub(crate) async fn quote(
         }
         .into());
     }
+    session.settle_unsent_fundings(wallet).await;
     match amount {
         FundAmount::Duffs { duffs } => plan(session, wallet, lib, duffs).await,
         FundAmount::All | FundAmount::QuotedAll { .. } | FundAmount::AllWithMixed => {
@@ -561,6 +566,7 @@ pub(crate) async fn fund(
     }
     let lock = fund_lock(wallet);
     let _funding = lock.lock().await;
+    session.settle_unsent_fundings(wallet).await;
     // The amount's plan, or a Core Max's gate: it holds the wallet's
     // CoinJoin claim through its funding.
     let (claim, quoted) = match amount {
@@ -608,6 +614,9 @@ pub(crate) async fn fund(
     let lease = held.lease();
     let funded = lease
         .scope_step(Some(step.clone()), async {
+            if lib.no_peers() {
+                return Err(FundError::Refused(PlatformError::ContextUnavailable));
+            }
             let (permit, funded) = match max {
                 None => {
                     let permit =
@@ -635,7 +644,7 @@ pub(crate) async fn fund(
                     (permit, funded)
                 }
             };
-            permit.finish(funded.is_ok());
+            permit.finish_funded(&funded).await;
             funded
         })
         .await;
@@ -646,7 +655,13 @@ pub(crate) async fn fund(
         (lib.fund_lock_rows().await.into_iter()).find(|l| signed.contains(&l.info.outpoint.txid));
     let Some(lock) = own else {
         return Err(match funded {
-            Err(FundError::Refused(e) | FundError::NotSent(e)) => e.into(),
+            // Refused, and the step unsent: a lock of it still held by the
+            // journal may be out, whatever the call answered.
+            Err(FundError::Refused(e) | FundError::NotSent(e) | FundError::Rejected(e))
+                if signed.is_empty() =>
+            {
+                e.into()
+            }
             Err(FundError::CoinsLocked) => CreditsError::CoinsLocked,
             Err(FundError::CoinsChanged) => CreditsError::CoinsChanged,
             Err(FundError::BelowMinimum { min }) => CreditsError::BelowMinimum { min, max: None },
@@ -935,6 +950,10 @@ impl FundLib for PwFund {
 
     fn funding_hold(&self) -> Option<RegistrationWait> {
         Reg::funding_hold(&self.pw)
+    }
+
+    fn no_peers(&self) -> bool {
+        Reg::no_peers(&self.pw)
     }
 
     async fn funding_permit(

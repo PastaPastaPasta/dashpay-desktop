@@ -3092,8 +3092,9 @@ export function shieldMixedQuote(walletId: string): Promise<MixedShieldQuote> {
 }
 
 /**
- * The wallet's moves into Shielded whose payment may have been sent,
- * each with what Tools ▸ Repair would spend to settle it.
+ * The wallet's moves into Shielded and to its Platform address whose
+ * payment may have been sent, each with what Tools ▸ Repair would spend
+ * to settle it.
  */
 export function stuckShieldFundings(walletId: string): Promise<Array<StuckShieldFunding>> {
   return invoke<Array<StuckShieldFunding>>("stuck_shield_fundings", { walletId });

@@ -170,6 +170,10 @@ pub(crate) trait TopUpLib: Send + Sync {
     /// What holds a funding back (SPV behind, the identities unknown), as
     /// for a registration.
     fn funding_hold(&self) -> Option<RegistrationWait>;
+    /// No peer is connected (`RegistrationLib::no_peers`).
+    fn no_peers(&self) -> bool {
+        false
+    }
     fn funding_permit(
         &self,
         lease: &Lease,
@@ -328,6 +332,7 @@ pub(crate) async fn quote<L: TopUpLib>(
     identity: &str,
     duffs: u64,
 ) -> Result<TopUpQuote, CreditsError> {
+    session.settle_unsent_fundings(wallet).await;
     let plan = check(session, wallet, lib, identity, duffs).await?;
     Ok(TopUpQuote {
         fee_duffs: plan.fee_duffs,
@@ -442,6 +447,7 @@ pub(crate) async fn top_up<L: TopUpLib>(
     let _write = locks.write.lock().await;
     // Under the write lock, so no concurrent top-up of the identity funds
     // in between, and before the grant is redeemed, so a refusal keeps it.
+    session.settle_unsent_fundings(wallet).await;
     let plan = check(session, wallet, lib, identity, duffs).await?;
     if !session.leases.refresh_funding(wallet).await {
         return Err(PlatformError::Unavailable.into());
@@ -470,9 +476,12 @@ pub(crate) async fn top_up<L: TopUpLib>(
     };
     let funded = lease
         .scope_step(Some(step.clone()), async {
+            if lib.no_peers() {
+                return Err(FundError::Refused(PlatformError::ContextUnavailable));
+            }
             let permit = lib.funding_permit(&lease, step.clone(), key, duffs).await?;
             let funded = lib.fund(duffs, plan.index, &permit).await;
-            permit.finish(funded.is_ok());
+            permit.finish_funded(&funded).await;
             funded
         })
         .await;
@@ -482,7 +491,12 @@ pub(crate) async fn top_up<L: TopUpLib>(
     let own = (lib.top_up_locks().await.into_iter()).find(|l| signed.contains(&l.outpoint.txid));
     let Some(lock) = own else {
         return Err(match funded {
-            Err(FundError::Refused(e) | FundError::NotSent(e)) => e.into(),
+            // Refused, and the step unsent (`platform_fund.rs`).
+            Err(FundError::Refused(e) | FundError::NotSent(e) | FundError::Rejected(e))
+                if signed.is_empty() =>
+            {
+                e.into()
+            }
             Err(FundError::CoinsLocked) => CreditsError::CoinsLocked,
             // Signed and not tracked (or tracked and gone): its outcome is
             // the step's to tell.
@@ -829,6 +843,10 @@ impl TopUpLib for PwLib {
 
     fn funding_hold(&self) -> Option<RegistrationWait> {
         Reg::funding_hold(self)
+    }
+
+    fn no_peers(&self) -> bool {
+        Reg::no_peers(self)
     }
 
     async fn funding_permit(

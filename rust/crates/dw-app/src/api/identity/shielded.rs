@@ -458,13 +458,14 @@ impl From<engine::ShieldOutcome> for ShieldOutcome {
     }
 }
 
-/// A move into Shielded (a shield or a move of mixed coins) whose payment
-/// may have been sent: it refuses every later one until it settles or
-/// Tools ▸ Repair resolves it (`resolveStuckFunding` with `step`).
+/// A move into Shielded (a shield or a move of mixed coins) or an "Add
+/// from Dash wallet" whose payment may have been sent: it refuses every
+/// later one of its kind until it settles or Tools ▸ Repair resolves it
+/// (`resolveStuckFunding` with `step`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StuckShieldFunding {
-    /// `shield/<k>/funding`.
+    /// `shield/<k>/funding` or `paddr/<k>/funding`.
     pub step: String,
     /// `maybeSent` or `willBeSent`.
     pub state: DispatchStateName,

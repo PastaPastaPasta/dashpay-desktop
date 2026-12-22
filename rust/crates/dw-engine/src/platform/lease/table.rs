@@ -339,6 +339,9 @@ pub struct LeaseTable {
     pub(crate) journal: super::fence::JournalSlot,
     /// Mode B's evidence source (§2a.5); the session installs it.
     pub(crate) tracked: OnceLock<Arc<dyn super::mode_b::TrackedLocks>>,
+    /// The synced chain tip's block time, which bounds a release's own time
+    /// ([`Self::release_time`]); the session installs it.
+    pub(crate) tip_time: OnceLock<Box<dyn Fn() -> Option<u64> + Send + Sync>>,
     /// Serializes Mode B's snapshot refreshes.
     pub(crate) refresh: tokio::sync::Mutex<()>,
     /// The refreshes and resume passes running in the background, which
@@ -408,6 +411,7 @@ impl LeaseTable {
             process: rand::random(),
             journal: Default::default(),
             tracked: OnceLock::new(),
+            tip_time: OnceLock::new(),
             refresh: tokio::sync::Mutex::new(()),
             background: Arc::default(),
             resumer: OnceLock::new(),

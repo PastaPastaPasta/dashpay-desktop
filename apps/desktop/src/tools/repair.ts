@@ -72,6 +72,10 @@ export const RepairText = {
     return t("tools.repair.resolveStuckTopUpQuestion");
   },
   resolvedTopUp: (txid: string) => t("tools.repair.resolvedTopUp", { txid }),
+  /** A stuck "Add from Dash wallet"'s line. */
+  get fund() {
+    return t("tools.repair.fund");
+  },
   /** A stuck move into Shielded's line: what happened, and what Repair does about it. */
   shield: (mixed: boolean) => (mixed ? t("tools.repair.shieldMixed") : t("tools.repair.shieldMain")),
   /** What Repair's payment for it spends: a move of mixed coins sends back only those coins, to the
@@ -224,7 +228,11 @@ export type StuckTarget = RegistrationStatus | StuckTopUpFunding | StuckShieldFu
 
 export const isTopUp = (t: StuckTarget): t is StuckTopUpFunding => "identityIndex" in t;
 
+/** A move into Shielded or to Platform: Repair prices both alike. */
 export const isShield = (t: StuckTarget): t is StuckShieldFunding => "repair" in t;
+
+/** Of those, an "Add from Dash wallet", whose copy names nothing of Shielded. */
+export const isFund = (f: StuckShieldFunding): boolean => f.step.startsWith("paddr/");
 
 /** A stuck top-up and the name of the identity it tops up (`null`: none known). */
 export interface StuckTopUp {
@@ -306,7 +314,7 @@ export class RepairModel extends Model {
   stuckTopUps: StuckTopUp[] = [];
   /** `stuck_top_up_fundings` failed while `registrations` read: the screen says so. */
   stuckTopUpsUnreadable = false;
-  /** The wallet's moves into Shielded whose funding is unknown, each with Repair's price. */
+  /** The wallet's moves into Shielded and to Platform whose funding is unknown, each with Repair's price. */
   stuckShields: StuckShieldFunding[] = [];
   /** `stuck_shield_fundings` failed: the screen says so. */
   stuckShieldsUnreadable = false;
@@ -453,7 +461,7 @@ export class RepairModel extends Model {
         nothingReviewed("repair-stuck"),
       );
       if (!sent) return { kind: "idle" };
-      if (isShield(t)) return { kind: "done", text: RepairText.resolvedShield(sent.value.txid, this.spendsOff()) };
+      if (isShield(t)) return { kind: "done", text: RepairText.resolvedShield(sent.value.txid, isFund(t) || this.spendsOff()) };
       if (!isTopUp(t)) return { kind: "done", text: RepairText.resolved(sent.value.txid) };
       forgetTopUp(this.walletId);
       return { kind: "done", text: RepairText.resolvedTopUp(sent.value.txid) };

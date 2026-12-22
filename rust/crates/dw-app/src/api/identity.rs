@@ -1275,8 +1275,9 @@ commands! {
         Ok(state.dashpay(&wallet_id).await?.shield_mixed_quote().await?.into())
     }
 
-    /// The wallet's moves into Shielded whose payment may have been sent,
-    /// each with what Tools ▸ Repair would spend to settle it.
+    /// The wallet's moves into Shielded and to its Platform address whose
+    /// payment may have been sent, each with what Tools ▸ Repair would spend
+    /// to settle it.
     #[facade("DashPay::stuck_shield_fundings")]
     fn stuck_shield_fundings(state, wallet_id: String) -> Vec<StuckShieldFunding> {
         let stuck = state.dashpay(&wallet_id).await?.stuck_shield_fundings().await?;

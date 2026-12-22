@@ -10,7 +10,7 @@ import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, summary, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "./testApi";
 import { GrantModel } from "./grant";
-import { RepairModel, repairErrorText, RepairText, shieldBlockedText, stuckFundingText } from "./repair";
+import { isFund, RepairModel, repairErrorText, RepairText, shieldBlockedText, stuckFundingText } from "./repair";
 
 const reg = (draft: string, waiting: RegistrationStatus["waiting"]): RegistrationStatus => ({
   draft,
@@ -368,6 +368,21 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     expect(calls).toEqual([`resolve a1 ${step} grant-1`]);
     expect(model.state).toEqual({ kind: "done", text: RepairText.resolvedShield("ab".repeat(32)) });
     expect(model.stuckShields).toEqual([]);
+  });
+
+  it("settles a stuck move to Platform as a move into Shielded, and names nothing of Shielded", async () => {
+    const { model, api, calls, vault } = setup({ encrypted: false });
+    const step = "paddr/0/funding";
+    const stuck: StuckShieldFunding = { step, state: "maybeSent", repair: { mixed: false, inputs: 2, totalDuffs: 110_001_100, feeDuffs: 340 }, blocked: null };
+    api.stuckShieldFundings.mockResolvedValue([stuck]);
+    await model.refresh();
+    expect(model.stuckShields.map(isFund)).toEqual([true]);
+    model.ask("resolveStuck", model.stuckShields[0]);
+    api.stuckShieldFundings.mockResolvedValue([]);
+    await model.confirm();
+    expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "spend", maxDuffs: 340 }, walletId: WALLET_A });
+    expect(calls).toEqual([`resolve a1 ${step} grant-1`]);
+    expect(model.state).toEqual({ kind: "done", text: `The coins were sent back to your wallet (transaction ${"ab".repeat(32)}).` });
   });
 
   it("a stuck move Repair refuses now is listed with why, and is never asked", async () => {

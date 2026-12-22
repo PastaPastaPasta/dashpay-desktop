@@ -552,7 +552,7 @@ Mode B has no registered journal entries, so it derives every status from three 
 | Repair's self-spend of one of the lock's inputs is ChainLocked | `NotSent` (it can no longer confirm) |
 | a matching row is `InstantSendLocked`, `ChainLocked`, `Consumed` or `RecoveredFromChain` | `Sent` |
 | a matching row is `Built` or `Broadcast`, with or without a marker | `WillBeSent` (the catch-up and the deferred resume resend it) |
-| no row, and the marker records a definite resolution: the call released no signature, or the pin's `Rejected` arm untracked the row before any send (Mode B at the pin: the first only, §2a.6) | `NotSent` |
+| no row, and the marker records a definite resolution: the call released no signature, or the pin's `Rejected` arm untracked the row before any send (§2a.6) | `NotSent` |
 | no marker and no matching row: the call never started | `None`: an asset lock never registered, so a second funding is allowed (§16.6); `MaybeSent` for a registration while an unattributed row may be its lock (§2a.6) |
 | anything else: a marker, no row, no definite resolution | `MaybeSent`, possibly indefinitely |
 
@@ -939,11 +939,20 @@ unresolved set too, not only the coins: an input the wallet already reads spent 
   next signature fails and ends the call, which releases it. The first `coinjoin_status` of a wallet (no cached
   status yet) waits for a held fence. Repair's self-spend reads its coin list under one fence and prepares under another: a coin locked in
   between is refused by the prepare (`send.outpoint_unavailable`), not signed.
-- §2a.5 row 4's second resolution, "the pin's `Rejected` arm untracked the row before any send", is not implemented
-  (review M-2): the pin offers no signal for it, and "no tracked row" alone is not `NotSent` (a sweep or a wallet's
-  removal leaves the same state). A funding call rejected not-ready after signing reads `MaybeSent`; Repair's
-  self-spend resolves it, its signed lock's inputs held for it meanwhile (O-2). **Residual:** a second wallet
-  instance on the same seed can still spend them (fail closed: Repair refuses `lock_inputs_spent`).
+- §2a.5 row 4's second resolution, "the pin's `Rejected` arm untracked the row before any send", is implemented in
+  `lease/unsent.rs`. The pin's signal is `PlatformWalletError::TransactionBroadcast` (its broadcaster took nothing, the
+  row is deleted, the inputs are free), and it counts only when the wallet, read again, tracks no lock of the step in
+  memory or on disk ("no tracked row" alone is not `NotSent`: a sweep or a wallet's removal leaves the same state). The
+  call then ends `Cancelled` and its `NotSent` row supersedes the marker with its signed lock. A registration clears the
+  lock's outpoint from its row first.
+- A step an earlier process left possibly sent, its lock recorded and tracked nowhere, is settled by the chain
+  (`settle_unsent_fundings`): SPV synced and the header chain a day past the signature, the lock's transaction never
+  seen, and every coin it spends still unspent; or one of those coins spent by another ChainLocked transaction. It runs
+  before each quote and funding, and each minute after the session opens until no such step is left. A lock a peer
+  took is mined within minutes, so what is left is a peer that kept it from everyone for a day: it then moves the coins
+  to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197.
+  Until then the inputs are held for Repair's self-spend (O-2). **Residual:** a second wallet instance on the same seed
+  can still spend them.
 - A catch-up resume that returned an error stops blocking the funding gate, as any returned attempt (review L-1).
   That only strands the step's row until the next pass; it never double-pays, since the library re-reserves the
   inputs of the rows it knows for its own coin selection.

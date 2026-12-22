@@ -1,0 +1,262 @@
+//! Fundings that signed a lock and never sent it (E0-04 §2a.5 row 4).
+//!
+//! A released signature leaves a funding step `MaybeSent`: its lock's
+//! coins are held, and the wallet's next funding is refused. Two pieces of
+//! evidence settle such a step `NotSent` with no self-spend:
+//!
+//! - **The library's definite refusal, as the call ends**
+//!   ([`CallPermit::finish_funded`]). `TransactionBroadcast` means the
+//!   broadcaster took nothing (at the pin: SPV not started, or no peer
+//!   connected, both checked before any hand-off), the lock's row is
+//!   deleted and its inputs are free (platform-wallet `build.rs`, "the
+//!   definite-rejection contract"). It counts only when the wallet, read
+//!   again, tracks none of the step's locks, in memory or on disk: a row
+//!   left behind would be sent by the next catch-up.
+//! - **The chain, later** ([`NetworkSession::settle_unsent_fundings`]), for
+//!   a step an earlier process left: refused by a build that did not read
+//!   the refusal, or killed between the lock's record and its row. The
+//!   wallet tracks no such lock and never saw its transaction, every coin
+//!   it spends is still unspent, and the synced chain is a day past the
+//!   signature ([`UNTRACKED_FOR`]). A lock any peer took is mined within
+//!   minutes, and the wallet would have found it. Or another ChainLocked
+//!   transaction spent one of its coins, so it can never confirm.
+//!
+//! A registration is left to its own rules (DEC-197, DP1-02 §8.1): its row
+//! names its lock, and the user starts past it.
+//!
+//! The wait is measured in block times from the release's own, which is
+//! bounded by the tip's when it is written (`LeaseTable::release_time`). A
+//! release an older build wrote is the device clock's alone.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use dashcore::{OutPoint, Txid};
+
+use super::FlowOutcome;
+use super::call::CallPermit;
+use super::fence::{CallStepStatus, JournalState};
+use super::mode_b::funding_status;
+use super::table::{Inner, LeaseTable};
+use crate::platform::flows::DispatchState;
+use crate::platform::registration_flow::{FundError, wallet_synced};
+use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
+
+/// How long the synced chain has to be past the signature of a lock the
+/// wallet neither tracks nor saw before its coins are free.
+const UNTRACKED_FOR: u64 = 24 * 60 * 60;
+
+/// How often [`NetworkSession::watch_unsent_fundings`] looks for such a
+/// step, an in-memory read, and the longest it leaves one it could not
+/// settle before it asks the chain again.
+const LOOK: Duration = Duration::from_secs(60);
+const ASK_AGAIN: Duration = Duration::from_secs(60 * 60);
+
+/// A funding step that may read `NotSent` on the evidence of the module
+/// doc, as the journal holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UnsentStep {
+    pub(crate) step: String,
+    /// When its call was about to release its first signature (UNIX
+    /// seconds).
+    released_at: u64,
+    /// The locks it signed, with their inputs.
+    locks: Vec<(Txid, Vec<OutPoint>)>,
+    /// Its call ended definitely unsent, and the journal's `NotSent` row
+    /// failed: only the write is missing.
+    owed: bool,
+}
+
+impl CallPermit {
+    /// The locks this funding call signed, when the library refused to send
+    /// (`funded`) and nothing of them is left to send (module doc).
+    pub(crate) async fn refused_locks<T>(
+        &self,
+        funded: &Result<T, FundError>,
+    ) -> Option<Vec<Txid>> {
+        if !matches!(funded, Err(FundError::Rejected(_))) {
+            return None;
+        }
+        let (table, wallet, step) = self.funding_step()?;
+        let locks = table.signed_lock_txids(wallet, step);
+        (!locks.is_empty() && table.untracked(wallet, &locks).await).then_some(locks)
+    }
+
+    /// Ends a funding call whose library call returned `funded`: definitely
+    /// unsent, its coins free, when [`Self::refused_locks`] says so.
+    pub(crate) async fn finish_funded<T>(self, funded: &Result<T, FundError>) -> FlowOutcome {
+        if self.refused_locks(funded).await.is_some() {
+            self.abort_unsent();
+        }
+        self.finish(funded.is_ok())
+    }
+}
+
+/// `step` of `wallet` as an [`UnsentStep`] (J).
+fn unsent_step(i: &Inner, wallet: WalletId, step: &str) -> Option<UnsentStep> {
+    let key = (wallet, step.to_owned());
+    let info = i.fence.call_step_info(&wallet, step);
+    if !matches!(info.status, CallStepStatus::Marked { .. }) || i.fence.call_busy(&key) {
+        return None;
+    }
+    let locks = i.fence.signed_locks(&wallet, step);
+    let found = UnsentStep {
+        step: step.to_owned(),
+        released_at: info.released?,
+        locks: locks.iter().map(|l| (l.txid, l.inputs.clone())).collect(),
+        owed: i.fence.call_ended_unsent(&key),
+    };
+    if found.owed {
+        return Some(found);
+    }
+    // A call of this process may have outlived its permit, a self-spend is
+    // Repair's to settle, and an unflagged marker names no lock.
+    let ended = (i.fence.ended_funding.iter()).any(|f| f.wallet == wallet && f.step == step);
+    (info.durable_record
+        && !step.starts_with("registration/")
+        && !ended
+        && info.self_spends.is_empty()
+        && !locks.is_empty()
+        && locks.iter().all(|l| l.durable)
+        && funding_status(i, wallet, step) == Some(DispatchState::MaybeSent))
+    .then_some(found)
+}
+
+impl LeaseTable {
+    /// Whether the wallet tracks none of `locks`, in memory (read again)
+    /// or on disk; `false` when either cannot be read.
+    async fn untracked(self: &Arc<Self>, wallet: WalletId, locks: &[Txid]) -> bool {
+        let Some(source) = self.tracked.get().cloned() else {
+            return false;
+        };
+        if !self.refresh_funding(wallet).await || self.tracks_any(wallet, locks) {
+            return false;
+        }
+        for lock in locks {
+            if source.stored(wallet, *lock).await != Some(false) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The wallet's funding steps that may turn out unsent.
+    pub(crate) fn unsent_steps(&self, wallet: WalletId) -> Vec<UnsentStep> {
+        self.with_j(|i, _| {
+            if i.fence.journal != JournalState::Ready {
+                return Vec::new();
+            }
+            (i.fence.funding_steps_of(&wallet).iter())
+                .filter_map(|s| unsent_step(i, wallet, s))
+                .collect()
+        })
+    }
+
+    /// Resolves `found` `NotSent`, unless it changed since it was read.
+    async fn settle_unsent(self: &Arc<Self>, wallet: WalletId, found: &UnsentStep) -> bool {
+        let begun = self.with_j(|i, _| {
+            unsent_step(i, wallet, &found.step).as_ref() == Some(found)
+                && i.fence.begin_unsent(wallet, &found.step)
+        });
+        if !begun {
+            return false;
+        }
+        let (table, step) = (Arc::clone(self), found.step.clone());
+        self.rt
+            .spawn_blocking(move || table.resolve_call_not_sent(wallet, &step))
+            .await
+            .unwrap_or(false)
+    }
+}
+
+impl NetworkSession {
+    /// Settles the wallet's fundings an earlier process left possibly sent
+    /// that the synced chain shows were not (module doc), so their coins
+    /// come back and the next funding goes through.
+    pub(crate) async fn settle_unsent_fundings(&self, wallet: WalletId) {
+        if self.leases.unsent_steps(wallet).is_empty() || !self.leases.refresh_funding(wallet).await
+        {
+            return;
+        }
+        for found in self.leases.unsent_steps(wallet) {
+            let unsent = found.owed
+                || self.never_sent(wallet, &found).await.unwrap_or_else(|e| {
+                    tracing::warn!(step = found.step, error = %e, "could not check a funding of unknown outcome");
+                    false
+                });
+            if unsent && self.leases.settle_unsent(wallet, &found).await {
+                tracing::info!(wallet_id = %wallet, step = found.step, "a funding was never sent: its coins are free");
+                self.hub.pump.mark_platform(
+                    wallet,
+                    [PlatformChange::PlatformAddresses, PlatformChange::Shielded],
+                );
+            }
+        }
+    }
+
+    /// The chain's evidence that no lock of `found` was sent, or that none
+    /// can confirm (module doc).
+    async fn never_sent(&self, wallet: WalletId, found: &UnsentStep) -> Result<bool, EngineError> {
+        if !wallet_synced(self, wallet) || self.replay_guard(wallet, 0).await.is_err() {
+            return Ok(false);
+        }
+        let txids: Vec<Txid> = found.locks.iter().map(|(t, _)| *t).collect();
+        let seen = (txids.iter()).any(|t| self.hub.history.get(&wallet, t).is_some());
+        if seen || !self.leases.untracked(wallet, &txids).await {
+            return Ok(false);
+        }
+        let handle = self.wallet(&wallet).await?;
+        let fence = self.coin_fence(wallet).await?;
+        let snapshot = self.coin_snapshot(&fence, &handle).await?;
+        drop(fence);
+        let unspent = |o: &OutPoint| {
+            (snapshot.coins.iter()).any(|c| c.utxo.outpoint == *o && c.utxo.is_confirmed)
+        };
+        let due = found.released_at.saturating_add(UNTRACKED_FOR);
+        let tip = self.hub.tracker().current_tip_time();
+        let waited = crate::events::unix_now() >= due && tip.is_some_and(|t| t >= due);
+        let state = crate::wallet_read::info_of(&handle).await?;
+        Ok(found.locks.iter().all(|(lock, inputs)| {
+            (waited && inputs.iter().all(unspent))
+                || inputs.iter().any(|o| {
+                    crate::coins::chain_locked_spend(&state.core_wallet, o)
+                        .is_some_and(|spender| spender != *lock)
+                })
+        }))
+    }
+
+    /// Runs [`Self::settle_unsent_fundings`] on every loaded wallet while the
+    /// session lives, so the coins come back with nothing asked of the user.
+    pub(crate) fn watch_unsent_fundings(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            let mut wait = LOOK;
+            loop {
+                tokio::time::sleep(wait).await;
+                let Some(session) = weak.upgrade() else {
+                    return;
+                };
+                let Ok(_op) = session.enter().await else {
+                    return;
+                };
+                wait = match session.settle_every_unsent().await {
+                    true => LOOK,
+                    false => (wait * 2).min(ASK_AGAIN),
+                };
+            }
+        });
+    }
+
+    /// Settles what it can on every loaded wallet; whether none is left.
+    pub(crate) async fn settle_every_unsent(&self) -> bool {
+        let Ok(manager) = self.manager() else {
+            return true;
+        };
+        let mut none_left = self.leases.journal_ready();
+        for id in manager.wallet_ids().await.into_iter().map(WalletId) {
+            self.settle_unsent_fundings(id).await;
+            none_left &= self.leases.unsent_steps(id).is_empty();
+        }
+        none_left
+    }
+}

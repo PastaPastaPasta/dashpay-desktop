@@ -392,7 +392,7 @@ fn fund(
             .unwrap();
         let result = lib.fund_chosen(&plan.coins, duffs, &permit).await;
         let signatures = permit.signatures().released();
-        let outcome = permit.finish(result.is_ok());
+        let outcome = permit.finish_funded(&result).await;
         let after = lease.available(BudgetPurpose::Funding).unwrap();
         (result, signatures, outcome, (before, after))
     })
@@ -412,20 +412,16 @@ fn wallet_with_a_larger_coin() -> (Wallet, [OutPoint; 3]) {
 /// A lock that needs both chosen coins while a larger coin outside the
 /// choice could fund it alone: the library builds it from the two chosen
 /// coins (the signer signs no other, and one of them does not cover it),
-/// signs each once and stops at the broadcast. The charge is the lock and
-/// the fee bound of two inputs.
+/// signs each once and stops at the broadcast.
 #[test]
 fn the_library_locks_from_the_chosen_coins_alone() {
     let (w, [a, b, _]) = wallet_with_a_larger_coin();
     let duffs = COIN + COIN / 4;
     let (result, signatures, outcome, (before, after)) = fund(&w, &[a, b], duffs, true);
-    let Err(FundError::NotSent(e)) = &result else {
-        panic!("{result:?}");
-    };
-    assert!(e.to_string().contains("client not started"), "{e}");
+    assert!(matches!(result, Err(FundError::Rejected(_))), "{result:?}");
     assert_eq!(signatures, 2, "one signature per chosen coin");
-    assert_eq!(outcome, FlowOutcome::MaybeSent);
-    assert_eq!(before - after, duffs + crate::fees::asset_lock_fee_bound(2));
+    assert_eq!(outcome, FlowOutcome::Cancelled, "not sent: no peer");
+    assert_eq!(before, after, "the charge refunded");
 }
 
 /// The same lock with the other coins left in the library's sight: it
@@ -442,7 +438,7 @@ fn without_the_hold_a_build_outside_the_choice_is_refused_unsigned() {
             assert_eq!(outcome, FlowOutcome::Cancelled);
             assert_eq!(before, after, "the charge refunded");
         }
-        Err(FundError::NotSent(_)) => assert_eq!(signatures, 2),
+        Err(FundError::Rejected(_)) => assert_eq!(signatures, 2),
         other => panic!("{other:?}"),
     }
 }

@@ -800,7 +800,8 @@ impl CallPermit {
     /// its signer refused a signature before the transaction was complete
     /// (the asset-lock input bound, `lock_inputs`: the builder returns the
     /// signer's error before a complete transaction exists, key-wallet
-    /// `transaction_builder.rs:939-940`). Its end then reads `Cancelled`, the
+    /// `transaction_builder.rs:939-940`), or the library refused to send its
+    /// lock and dropped it (`unsent.rs`). Its end then reads `Cancelled`, the
     /// step resolved `NotSent`, though signatures were released; unless an
     /// earlier call of the step may be out (`prior_marker`).
     pub(crate) fn abort_unsent(&self) {
@@ -958,6 +959,12 @@ impl CallPermit {
         }
     }
 
+    /// The call's lease table, wallet and funding step.
+    pub(super) fn funding_step(&self) -> Option<(&Arc<LeaseTable>, WalletId, &str)> {
+        let step = self.step.as_ref().filter(|s| s.funding().is_some())?;
+        Some((&self.table, self.lease.wallet, step.id()))
+    }
+
     /// The call's step is a funding step: its end refreshes the wallet's
     /// tracked rows (§2a.5).
     fn funding(&self) -> bool {
@@ -997,8 +1004,11 @@ impl CallPermit {
             if let Some(f) = run.as_mut().and_then(|r| r.fence.take()) {
                 fx.drop_later(f);
             }
-            // Its signer's locks stay recognised (§2a.7).
+            // Its signer's locks stay recognised (§2a.7), unless none of
+            // them can be sent: the next call of the step may then sign the
+            // same transaction again.
             if released > 0
+                && outcome != FlowOutcome::Cancelled
                 && let Some(f) = run.as_mut().and_then(|r| r.funding.take())
             {
                 i.fence.ended_funding.push(f);
