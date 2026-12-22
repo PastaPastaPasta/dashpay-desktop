@@ -61,6 +61,10 @@ impl Context<'_> {
         {
             return Err(fail("Sign out of PiggyCards before changing accounts."));
         }
+        self.request_code(info).await
+    }
+
+    async fn request_code(&self, info: GiftSignup) -> Result<GiftAccount, AppError> {
         let created = self.piggy.signup(&info).await?;
         if created.user_id.trim().is_empty() || created.user_id.len() > 128 {
             return Err(fail("PiggyCards did not return a user ID."));
@@ -129,7 +133,8 @@ impl Context<'_> {
     }
 
     /// Signs in to the active account, or to `account` (one of this
-    /// wallet's stored accounts), which becomes the active one.
+    /// wallet's stored accounts), which becomes the active one. When
+    /// PiggyCards refuses the stored password, it emails a new code instead.
     pub async fn sign_in(&self, account: Option<String>) -> Result<GiftAccount, AppError> {
         let book = self.store.read().await?;
         let key = account
@@ -138,7 +143,12 @@ impl Context<'_> {
         let account = book
             .account(&key)
             .ok_or_else(|| fail("Set up a PiggyCards account first."))?;
-        self.finish_sign_in(account).await
+        match self.finish_sign_in(account).await {
+            Err(error) if error.message == ACCESS_REFUSED => {
+                self.request_code(account.signup.clone()).await
+            }
+            result => result,
+        }
     }
 
     async fn finish_sign_in(&self, account: &Account) -> Result<GiftAccount, AppError> {

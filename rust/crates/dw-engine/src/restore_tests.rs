@@ -730,7 +730,7 @@ fn a_stored_lookahead_restores_a_coin_only_its_gap_reaches() {
     let (_dir, engine, session, id) = engine_wallet();
     assert!(!session.wallet_info(&id).unwrap().raised_lookahead);
     engine.block_on(session.store_lookahead(id, crate::keys::MAX_LOOKAHEAD));
-    assert!(session.wallet_info(&id).unwrap().raised_lookahead);
+    assert!(!session.wallet_info(&id).unwrap().raised_lookahead);
     let to = coinjoin_addresses(&engine, &session, id, &[500]).remove(0);
     let tx = pays(1, &to);
     store_coins(&session, id, vec![confirmed_coin(&tx, &to)], Vec::new());
@@ -887,6 +887,7 @@ fn a_reloaded_wallet_with_a_stored_lookahead_restores_a_coin_only_its_gap_reache
 #[test]
 fn a_lookahead_raised_after_the_load_restores_a_coin_before_its_replay() {
     let (_dir, engine, session, id) = engine_wallet();
+    engine.block_on(session.store_lookahead(id, 30));
     let to = coinjoin_addresses(&engine, &session, id, &[1_500]).remove(0);
     let tx = pays(1, &to);
     store_coins(&session, id, vec![confirmed_coin(&tx, &to)], Vec::new());
@@ -1231,8 +1232,8 @@ fn signs(
 }
 
 /// Sol r1 M2 (the deleted `a_real_load_marks_a_sparse_bip44_coin_used`): a
-/// BIP44 coin at external index 79, written by the real persister with no
-/// pool row and no used address near it, no lookahead stored. After
+/// BIP44 coin at external index 1,049, written by the real persister with no
+/// pool row and no used address near it, past the stored lookahead. After
 /// `unload_wallet` and `load_wallet` its address is derived and used, the gap
 /// is kept past it, it counts once, and the wallet signs a spend of it once
 /// the replay the load started from the birth has caught up.
@@ -1254,7 +1255,7 @@ fn a_real_load_restores_a_sparse_bip44_coin_spendable() {
             .unwrap();
         (pool.address_at_index(index).unwrap(), index)
     });
-    assert_eq!(index, 79);
+    assert_eq!(index, 1_049);
     let tx = pays(1, &to);
     store_coins(&session, id, vec![confirmed_coin(&tx, &to)], Vec::new());
     engine.block_on(session.unload_wallet(id)).unwrap();
@@ -1581,7 +1582,7 @@ fn an_import_marks_the_wallet_before_it_is_published_and_done_once_widened() {
 
     let id = import_from_genesis(&engine, &session);
 
-    assert_eq!(seen.lock().unwrap().as_deref(), Some("2:birth"));
+    assert_eq!(seen.lock().unwrap().as_deref(), Some("3:birth"));
     assert_eq!(
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Done)
@@ -1833,16 +1834,7 @@ fn a_wallet_dat_attached_to_a_synced_watch_only_wallet_recovers_a_payment_past_i
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_engine(dir.path().join("data"));
     create_vault(&engine, &session);
-    let id = engine
-        .block_on(session.import_wallet(
-            zeroize::Zeroizing::new(PHRASE.to_vec()),
-            zeroize::Zeroizing::new(Vec::new()),
-            crate::ImportOptions {
-                birth_height: Some(HEIGHT),
-                ..Default::default()
-            },
-        ))
-        .unwrap();
+    let id = import_narrow(&engine, &session, PHRASE, HEIGHT);
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     let to = engine.block_on(async {
         let manager = session.manager().unwrap();
@@ -2161,7 +2153,7 @@ fn a_watch_only_import_whose_registration_fails_puts_the_marker_back() {
 
 /// A watch-only import with a lookahead whose registration fails puts the
 /// stored lookahead back as it was (here none): a retry with the default
-/// scans with the default gap after a restart, not the failed request's.
+/// scans with the whole window after a restart, not the failed request's.
 #[test]
 fn a_watch_only_import_whose_registration_fails_puts_the_lookahead_back() {
     use key_wallet::bip32::{DerivationPath, ExtendedPrivKey, ExtendedPubKey};
@@ -2188,7 +2180,7 @@ fn a_watch_only_import_whose_registration_fails_puts_the_lookahead_back() {
         .block_on(session.import_watch_only(xpub.to_string(), crate::WatchOnlyOptions::default()));
     assert_eq!(imported.unwrap(), id);
     let session = reopen(&engine, session);
-    assert_eq!(gap(&engine, &session, id, bip44()), 30);
+    assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
 }
 
 /// A watch-only import whose registration fails puts back a lookahead that
@@ -2547,7 +2539,7 @@ fn keys_attached_with_a_lookahead_raise_it_and_replay_from_the_birth() {
             },
         ))
     };
-    let id = import(None).unwrap();
+    let id = import(Some(30)).unwrap();
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     commit_batch(&engine, &session, id, HEIGHT + 100);
 
@@ -2642,8 +2634,8 @@ fn a_restored_backup_raises_its_lookahead_before_the_wallet_is_registered() {
         vec![id]
     );
 
-    assert_eq!(seen.lock().unwrap().as_deref(), Some("200"));
-    assert_eq!(gap(&engine, &session, id, bip44()), 200);
+    assert_eq!(seen.lock().unwrap().as_deref(), Some("1000"));
+    assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
 }
 
 /// CoinJoin Recovery stores the replay it owes from the birth and its
@@ -2657,7 +2649,7 @@ fn a_recovery_scan_whose_write_fails_stores_neither_its_replay_nor_its_lookahead
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_spv_engine(dir.path().join("data"));
     create_vault(&engine, &session);
-    let id = created(&engine, &session);
+    let id = import_narrow(&engine, &session, PHRASE, 100);
     store_checkpoint(&engine, &session, id, HEIGHT);
     start_offline_spv(&engine, &session);
     let marker = wide_scan(&engine, &session, id);
@@ -2681,7 +2673,10 @@ fn a_recovery_scan_whose_write_fails_stores_neither_its_replay_nor_its_lookahead
         matches!(&recovered, Ok(Err(e)) if e.to_string().contains("test: lookahead not stored")),
         "refused at the write: {recovered:?}"
     );
-    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+    assert_eq!(
+        engine.block_on(session.stored_lookahead(id)).unwrap(),
+        Some(30)
+    );
     assert_eq!(wide_scan(&engine, &session, id), marker);
     assert_eq!(replay_record(&engine, &session, id), None);
 
@@ -2714,7 +2709,7 @@ fn a_recovery_scan_that_quits_after_its_write_replays_with_its_lookahead() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_spv_engine(dir.path().join("data"));
     create_vault(&engine, &session);
-    let id = created(&engine, &session);
+    let id = import_narrow(&engine, &session, PHRASE, 100);
     store_checkpoint(&engine, &session, id, HEIGHT);
     start_offline_spv(&engine, &session);
     let birth = birth_height(&engine, &session, id).saturating_sub(1);
@@ -2891,7 +2886,7 @@ fn an_attach_whose_stored_lookahead_cannot_be_read_changes_no_marker() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_engine(dir.path().join("data"));
     create_vault(&engine, &session);
-    let id = import_phrase(&engine, &session, ATTACH_PHRASE, 100).unwrap();
+    let id = import_narrow(&engine, &session, ATTACH_PHRASE, 100);
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     store_checkpoint(&engine, &session, id, HEIGHT);
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
@@ -2922,7 +2917,10 @@ fn an_attach_whose_stored_lookahead_cannot_be_read_changes_no_marker() {
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Done)
     );
-    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+    assert_eq!(
+        engine.block_on(session.stored_lookahead(id)).unwrap(),
+        Some(30)
+    );
 }
 
 /// A recovery scan of a wallet that is not open is refused before anything
@@ -3401,11 +3399,10 @@ fn an_older_build_wallet_whose_only_coinjoin_payment_left_no_trace_is_replayed()
     );
 }
 
-/// A watch-only wallet an older build scanned, with no CoinJoin account
-/// and no stored lookahead, has no pool a narrow scan could have missed:
-/// it is marked done without a replay.
+/// A watch-only wallet an older build scanned 30 addresses ahead is replayed
+/// once from its birth with the whole window, as a restored one.
 #[test]
-fn an_older_build_watch_only_wallet_without_coinjoin_or_lookahead_is_not_replayed() {
+fn an_older_build_watch_only_wallet_is_replayed_with_the_whole_window() {
     use key_wallet::bip32::{DerivationPath, ExtendedPrivKey, ExtendedPubKey};
     let (_dir, engine, session, _) = engine_wallet();
     let master = ExtendedPrivKey::new_master(dashcore::Network::Regtest, &[9; 64]).unwrap();
@@ -3416,11 +3413,18 @@ fn an_older_build_watch_only_wallet_without_coinjoin_or_lookahead_is_not_replaye
         .unwrap();
     store_checkpoint(&engine, &session, id, HEIGHT + 300);
     set_wide_scan(&engine, &session, id, None);
+    engine
+        .block_on(session.set_lookahead_row(id, None))
+        .unwrap();
 
     let session = reopen(&engine, session);
 
-    assert_eq!(synced_height(&engine, &session, id), HEIGHT + 300);
-    assert_eq!(replay_record(&engine, &session, id), None);
+    assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
+    assert_eq!(synced_height(&engine, &session, id), 0);
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((0, HEIGHT + 300))
+    );
     assert_eq!(
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Done)
@@ -3587,6 +3591,26 @@ fn import_phrase(
     ))
 }
 
+/// [`import_phrase`] with key-wallet's default lookahead of 30.
+fn import_narrow(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    phrase: &[u8],
+    birth: u32,
+) -> WalletId {
+    engine
+        .block_on(session.import_wallet(
+            zeroize::Zeroizing::new(phrase.to_vec()),
+            zeroize::Zeroizing::new(Vec::new()),
+            crate::ImportOptions {
+                birth_height: Some(birth),
+                lookahead: Some(30),
+                ..Default::default()
+            },
+        ))
+        .unwrap()
+}
+
 /// The BIP44 account's receive address at `index`, derived on a copy of its
 /// pool.
 fn bip44_address(engine: &Engine, session: &NetworkSession, id: WalletId, index: u32) -> Address {
@@ -3672,7 +3696,7 @@ fn an_attach_stores_its_replay_before_its_lookahead() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_engine(dir.path().join("data"));
     create_vault(&engine, &session);
-    let id = import_phrase(&engine, &session, ATTACH_PHRASE, 100).unwrap();
+    let id = import_narrow(&engine, &session, ATTACH_PHRASE, 100);
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     let to = bip44_address(&engine, &session, id, 150);
     let tx = pays(4, &to);
@@ -3698,7 +3722,10 @@ fn an_attach_stores_its_replay_before_its_lookahead() {
     );
 
     assert!(refused.is_err());
-    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+    assert_eq!(
+        engine.block_on(session.stored_lookahead(id)).unwrap(),
+        Some(30)
+    );
     assert_eq!(
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Done)
@@ -3724,7 +3751,7 @@ fn a_recovery_scan_whose_marker_cannot_be_read_stores_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_spv_engine(dir.path().join("data"));
     create_vault(&engine, &session);
-    let id = created(&engine, &session);
+    let id = import_narrow(&engine, &session, PHRASE, 100);
     store_checkpoint(&engine, &session, id, HEIGHT);
     start_offline_spv(&engine, &session);
 
@@ -3747,7 +3774,10 @@ fn a_recovery_scan_whose_marker_cannot_be_read_stores_nothing() {
         matches!(&recovered, Ok(Err(e)) if e.to_string().contains("test: marker not read")),
         "refused at the read: {recovered:?}"
     );
-    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+    assert_eq!(
+        engine.block_on(session.stored_lookahead(id)).unwrap(),
+        Some(30)
+    );
     assert_eq!(replay_record(&engine, &session, id), None);
 }
 
@@ -3939,6 +3969,7 @@ fn a_malformed_stored_lookahead_keeps_the_marker() {
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Birth)
     );
+    assert!(session.wallet_info(&id).unwrap().raised_lookahead);
 }
 
 /// Review r2 finding 6: a malformed stored legacy range is not "none
@@ -4061,7 +4092,7 @@ fn an_attach_the_vault_refuses_leaves_nothing_behind() {
     engine
         .block_on(session.vault_op(|v| v.create(Some(b"pw"))))
         .unwrap();
-    let id = import_phrase(&engine, &session, PHRASE, HEIGHT).unwrap();
+    let id = import_narrow(&engine, &session, PHRASE, HEIGHT);
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     store_checkpoint(&engine, &session, id, HEIGHT + 100);
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
@@ -4085,7 +4116,10 @@ fn an_attach_the_vault_refuses_leaves_nothing_behind() {
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Done)
     );
-    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+    assert_eq!(
+        engine.block_on(session.stored_lookahead(id)).unwrap(),
+        Some(30)
+    );
     let session = reopen(&engine, session);
     assert_eq!(birth_height(&engine, &session, id), HEIGHT);
     assert_eq!(replay_record(&engine, &session, id), None);
@@ -4118,7 +4152,7 @@ fn an_attach_the_os_store_refuses_leaves_nothing_behind() {
     };
     let (engine, session) = engine_with(MemoryOsStore::new());
     create_vault(&engine, &session);
-    let id = import_phrase(&engine, &session, PHRASE, HEIGHT).unwrap();
+    let id = import_narrow(&engine, &session, PHRASE, HEIGHT);
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     store_checkpoint(&engine, &session, id, HEIGHT + 100);
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
@@ -4150,7 +4184,10 @@ fn an_attach_the_os_store_refuses_leaves_nothing_behind() {
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Done)
     );
-    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+    assert_eq!(
+        engine.block_on(session.stored_lookahead(id)).unwrap(),
+        Some(30)
+    );
     assert_eq!(birth_height(&engine, &session, id), HEIGHT);
     assert_eq!(stored_birth(&session, id), Some(HEIGHT));
     let session = reopen(&engine, session);
@@ -4158,10 +4195,10 @@ fn an_attach_the_os_store_refuses_leaves_nothing_behind() {
     assert_eq!(replay_record(&engine, &session, id), None);
 }
 
-/// F-A: a seed import with the default lookahead deletes a row an earlier
+/// F-A: a seed import with the default lookahead replaces a row an earlier
 /// attempt left before registration: the next load scans with the default.
 #[test]
-fn an_import_with_the_default_lookahead_drops_a_row_left_before_it() {
+fn an_import_with_the_default_lookahead_replaces_a_row_left_before_it() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_engine(dir.path().join("data"));
     create_vault(&engine, &session);
@@ -4171,13 +4208,13 @@ fn an_import_with_the_default_lookahead_drops_a_row_left_before_it() {
     assert_eq!(import_from_genesis(&engine, &session), id);
 
     let session = reopen(&engine, session);
-    assert_eq!(gap(&engine, &session, id, bip44()), 30);
+    assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
 }
 
 /// F-A: as a seed import, a watch-only import with the default lookahead
-/// deletes a row an earlier attempt left.
+/// replaces a row an earlier attempt left.
 #[test]
-fn a_watch_only_import_with_the_default_lookahead_drops_a_row_left_before_it() {
+fn a_watch_only_import_with_the_default_lookahead_replaces_a_row_left_before_it() {
     use key_wallet::bip32::{DerivationPath, ExtendedPrivKey, ExtendedPubKey};
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_engine(dir.path().join("data"));
@@ -4193,11 +4230,11 @@ fn a_watch_only_import_with_the_default_lookahead_drops_a_row_left_before_it() {
 
     assert_eq!(imported.unwrap(), id);
     let session = reopen(&engine, session);
-    assert_eq!(gap(&engine, &session, id, bip44()), 30);
+    assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
 }
 
-/// F-G: keys attached with a lookahead below the default, none stored,
-/// keep the default.
+/// F-G: keys attached with a lookahead below the default the wallet was
+/// restored with keep the default.
 #[test]
 fn keys_attached_with_a_lookahead_below_the_default_keep_the_default() {
     let dir = tempfile::tempdir().unwrap();
@@ -4218,7 +4255,7 @@ fn keys_attached_with_a_lookahead_below_the_default_keep_the_default() {
 
     assert_eq!(attached.unwrap(), id);
     let session = reopen(&engine, session);
-    assert_eq!(gap(&engine, &session, id, bip44()), 30);
+    assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
 }
 
 /// F-F: keys attached to a wallet whose stored lookahead does not parse
@@ -4245,7 +4282,7 @@ fn keys_attached_over_a_malformed_stored_lookahead_go_on() {
     assert_eq!(attached.unwrap(), id);
     assert_eq!(
         engine.block_on(session.stored_lookahead(id)).unwrap(),
-        Some(200)
+        Some(1_000)
     );
 }
 
@@ -4258,7 +4295,7 @@ fn an_undecodable_marker_is_owed_from_genesis() {
     create_vault(&engine, &session);
     let id = created(&engine, &session);
 
-    store_marker(&engine, &session, id, "2:x");
+    store_marker(&engine, &session, id, "3:x");
     assert_eq!(
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::From(0))
@@ -4308,10 +4345,9 @@ fn an_attach_the_vault_refuses_keeps_the_live_coinjoin_gap() {
 
 /// Round 4, 3: a removal that fails to delete the wallet from its store
 /// leaves its lookahead row; an import of it again with the default
-/// lookahead keeps that row up to its registration, so an exit there
-/// reopens the stored wallet with its own gap.
+/// lookahead stores the whole window before its registration.
 #[test]
-fn a_default_reimport_keeps_the_lookahead_of_a_wallet_still_stored() {
+fn a_default_reimport_widens_the_lookahead_of_a_wallet_still_stored() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_engine(dir.path().join("data"));
     create_vault(&engine, &session);
@@ -4341,7 +4377,7 @@ fn a_default_reimport_keeps_the_lookahead_of_a_wallet_still_stored() {
 
     let _ = import(None);
 
-    assert_eq!(seen.lock().unwrap().as_deref(), Some("200"));
+    assert_eq!(seen.lock().unwrap().as_deref(), Some("1000"));
 }
 
 /// Writes a `.dwbackup` of `wallets` sealed by `session`'s vault (backup
@@ -4862,7 +4898,7 @@ fn a_recovery_scan_whose_marker_write_is_refused_keeps_no_lookahead() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, session) = open_spv_engine(dir.path().join("data"));
     create_vault(&engine, &session);
-    let id = created(&engine, &session);
+    let id = import_narrow(&engine, &session, PHRASE, 100);
     store_checkpoint(&engine, &session, id, HEIGHT);
     start_offline_spv(&engine, &session);
     let marker = wide_scan(&engine, &session, id);
@@ -4896,7 +4932,10 @@ fn a_recovery_scan_whose_marker_write_is_refused_keeps_no_lookahead() {
         matches!(&recovered, Ok(Err(e)) if e.to_string().contains("test: marker refused")),
         "refused by the database: {recovered:?}"
     );
-    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+    assert_eq!(
+        engine.block_on(session.stored_lookahead(id)).unwrap(),
+        Some(30)
+    );
     assert_eq!(wide_scan(&engine, &session, id), marker);
     assert_eq!(replay_record(&engine, &session, id), None);
 }
@@ -5037,7 +5076,7 @@ fn keys_attached_with_an_earlier_birth_that_are_refused_put_the_birth_back() {
             },
         ))
     };
-    let id = import(HEIGHT, None).unwrap();
+    let id = import(HEIGHT, Some(30)).unwrap();
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     commit_batch(&engine, &session, id, HEIGHT + 100);
     let marker = wide_scan(&engine, &session, id);
@@ -5054,7 +5093,13 @@ fn keys_attached_with_an_earlier_birth_that_are_refused_put_the_birth_back() {
     assert_eq!(birth_height(&engine, &session, id), HEIGHT);
     assert_eq!(stored_birth(&session, id), Some(HEIGHT));
     assert_eq!(wide_scan(&engine, &session, id), marker);
-    assert_eq!(engine.block_on(session.lookahead_row(id)).unwrap(), None);
+    assert_eq!(
+        engine
+            .block_on(session.lookahead_row(id))
+            .unwrap()
+            .as_deref(),
+        Some("30")
+    );
     assert_eq!(synced_height(&engine, &session, id), HEIGHT + 100);
     assert_eq!(replay_record(&engine, &session, id), None);
 }
@@ -5220,7 +5265,7 @@ fn keys_attached_whose_birth_cannot_be_put_back_leave_the_replay_owed_for_a_retr
                 },
             ))
         };
-        let id = import(&session, HEIGHT, None).unwrap();
+        let id = import(&session, HEIGHT, Some(30)).unwrap();
         assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
         store_checkpoint(&engine, &session, id, HEIGHT + 100);
 
@@ -5548,4 +5593,307 @@ fn multi_wallet_rescan_publishes_earlier_rewinds_when_a_later_wallet_fails() {
     );
     assert_eq!(session.rescan_progress().unwrap(), None);
     assert_eq!(synced_height(&engine, &session, first), HEIGHT);
+}
+
+/// Wallet `id`'s address at `index` of `account`'s chain `pool` (0 receive, 1
+/// change), derived on a copy of the pool.
+fn chain_address(
+    engine: &Engine,
+    session: &NetworkSession,
+    id: WalletId,
+    account: AccountType,
+    pool: usize,
+    index: u32,
+) -> Address {
+    engine.block_on(async {
+        let manager = session.manager().unwrap();
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
+        let wallet = wm.get_wallet(&id.0).unwrap();
+        let info = &wm.get_wallet_info(&id.0).unwrap().core_wallet;
+        let mut pool = (info.accounts.funds_account(&account).unwrap())
+            .managed_account_type()
+            .address_pools()[pool]
+            .clone();
+        let have = pool.highest_generated().unwrap();
+        pool.generate_addresses(
+            index.saturating_sub(have),
+            &wallet.key_source_for_account(account),
+        )
+        .unwrap();
+        pool.address_at_index(index).unwrap()
+    })
+}
+
+/// BIP32 `m/0'`, where breadwallet and old dashj kept their coins.
+fn bip32() -> AccountType {
+    AccountType::Standard {
+        index: 0,
+        standard_account_type: key_wallet::account::StandardAccountType::BIP32Account,
+    }
+}
+
+/// The four chains the mobile apps put ordinary coins on.
+fn standard_chains() -> [(AccountType, usize); 4] {
+    [(bip44(), 0), (bip44(), 1), (bip32(), 0), (bip32(), 1)]
+}
+
+/// A coin on each of [`standard_chains`] at `index`, whose blocks SPV
+/// downloads only when wallet `id` watches that far. `n` keeps coins apart.
+fn coins_at(
+    engine: &Engine,
+    session: &NetworkSession,
+    id: WalletId,
+    index: u32,
+    n: u8,
+) -> Vec<(AccountType, Transaction, Address)> {
+    (standard_chains().into_iter().zip(n..))
+        .map(|((account, pool), n)| {
+            let to = chain_address(engine, session, id, account, pool, index);
+            (account, pays(n, &to), to)
+        })
+        .collect()
+}
+
+/// Scans the blocks of `coins` as SPV does: matched with the scripts wallet
+/// `id` watches, then replayed.
+fn scan(
+    engine: &Engine,
+    session: &NetworkSession,
+    id: WalletId,
+    coins: &[(AccountType, Transaction, Address)],
+) {
+    for (n, (account, tx, to)) in coins.iter().enumerate() {
+        assert!(
+            matches_filter(
+                &block_filter(n as u32, tx),
+                &scan_scripts(engine, session, id)
+            ),
+            "{account:?} {to} is watched"
+        );
+        replay(engine, session, id, std::slice::from_ref(tx));
+    }
+}
+
+fn assert_found(
+    engine: &Engine,
+    session: &NetworkSession,
+    id: WalletId,
+    coins: &[(AccountType, Transaction, Address)],
+) {
+    let total = coins.len() as u64 * VALUE;
+    for (account, tx, to) in coins {
+        let coin = [(OutPoint::new(tx.txid(), 0), to.clone())];
+        assert_coins(engine, session, id, &coin, *account, total);
+    }
+}
+
+/// A phrase restore finds coins past runs of 30, 100 and 800 unused
+/// addresses on the receive and change chains of BIP44 and of BIP32 `m/0'`,
+/// and can spend them; so does the wallet reopened. key-wallet's default gap
+/// of 30 leaves the first out of the balance with nothing said.
+#[test]
+fn a_restored_phrase_finds_and_spends_coins_past_long_runs_of_unused_addresses() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let mut coins = Vec::new();
+    for (index, n) in [(31, 10), (150, 20), (951, 30)] {
+        let next = coins_at(&engine, &session, id, index, n);
+        scan(&engine, &session, id, &next);
+        coins.extend(next);
+    }
+    assert_found(&engine, &session, id, &coins);
+    for (_, tx, to) in &coins {
+        assert!(signs(&engine, &session, id, tx).unwrap(), "{to} is signed");
+    }
+
+    store_coins(
+        &session,
+        id,
+        (coins.iter())
+            .map(|(_, tx, to)| confirmed_coin(tx, to))
+            .collect(),
+        Vec::new(),
+    );
+    let session = reopen(&engine, session);
+
+    assert_eq!(replay_record(&engine, &session, id), None);
+    assert_found(&engine, &session, id, &coins);
+    assert!(signs(&engine, &session, id, &coins[11].1).unwrap());
+    let later = coins_at(&engine, &session, id, 1_900, 40);
+    scan(&engine, &session, id, &later);
+}
+
+/// The app is killed in the middle of a restore's first scan: the next start
+/// scans on from the stored checkpoint with the whole window, with no address
+/// missing below the ones the first run used (the hole dash-wallet's
+/// b8ab079df had after a restart).
+#[test]
+fn a_restore_killed_mid_scan_goes_on_with_the_whole_window() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = import_from_genesis(&engine, &session);
+    let first = coins_at(&engine, &session, id, 151, 10);
+    scan(&engine, &session, id, &first);
+    store_coins(
+        &session,
+        id,
+        (first.iter())
+            .map(|(_, tx, to)| confirmed_coin(tx, to))
+            .collect(),
+        Vec::new(),
+    );
+    // What a kill leaves on disk: the store as it is, nothing closed.
+    copy_private(&dir.path().join("data"), &dir.path().join("killed"));
+
+    let (next, reopened) = open_engine(dir.path().join("killed"));
+
+    assert_eq!(synced_height(&next, &reopened, id), HEIGHT + 300);
+    assert_eq!(replay_record(&next, &reopened, id), None);
+    assert_found(&next, &reopened, id, &first);
+    let mut coins = first;
+    for (index, n) in [(40, 20), (1_151, 30)] {
+        let later = coins_at(&next, &reopened, id, index, n);
+        scan(&next, &reopened, id, &later);
+        coins.extend(later);
+    }
+    assert_found(&next, &reopened, id, &coins);
+}
+
+/// Leaves wallet `id` as builds up to 1.0.0-rc.63 stored a finished restore:
+/// marked done, with `lookahead` stored, scanned to [`HEIGHT`] + 300.
+fn scanned_by_an_older_build(
+    engine: &Engine,
+    session: &NetworkSession,
+    id: WalletId,
+    lookahead: Option<&str>,
+) {
+    store_checkpoint(engine, session, id, HEIGHT + 300);
+    store_marker(engine, session, id, "2:done");
+    let row = lookahead.map(str::to_owned);
+    engine.block_on(session.set_lookahead_row(id, row)).unwrap();
+}
+
+/// A wallet restored by a build that looked 30 addresses ahead is replayed
+/// from its birth at the first start, with the whole window, and only once.
+/// So is a Dash Core one, whose BIP32 account that build left at 30.
+#[test]
+fn a_wallet_restored_with_the_short_window_is_replayed_once_with_the_whole_one() {
+    for lookahead in [None, Some("1000")] {
+        let (_dir, engine, session, id) = engine_wallet();
+        scanned_by_an_older_build(&engine, &session, id, lookahead);
+
+        let session = reopen(&engine, session);
+
+        assert_eq!(synced_height(&engine, &session, id), 0);
+        assert_eq!(
+            replay_record(&engine, &session, id),
+            Some((0, HEIGHT + 300))
+        );
+        let progress = session.rescan_progress().unwrap().unwrap();
+        assert_eq!(progress.upgrade_wallets, [id], "Home says why");
+        let coins = coins_at(&engine, &session, id, 637, 10);
+        scan(&engine, &session, id, &coins);
+        assert_found(&engine, &session, id, &coins);
+        store_checkpoint(&engine, &session, id, HEIGHT + 301);
+
+        let session = reopen(&engine, session);
+
+        assert_eq!(synced_height(&engine, &session, id), HEIGHT + 301);
+        assert_eq!(replay_record(&engine, &session, id), None);
+        assert_eq!(gap(&engine, &session, id, bip32()), 1_000);
+    }
+}
+
+/// The replay of a wallet restored with the short window is quit before it
+/// is done: the next start resumes it, still with the whole window.
+#[test]
+fn a_replay_with_the_whole_window_quit_midway_is_resumed() {
+    let (_dir, engine, session, id) = engine_wallet();
+    scanned_by_an_older_build(&engine, &session, id, None);
+    let session = reopen(&engine, session);
+    store_checkpoint(&engine, &session, id, HEIGHT);
+
+    let session = reopen(&engine, session);
+
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((0, HEIGHT + 300))
+    );
+    let coins = coins_at(&engine, &session, id, 637, 10);
+    scan(&engine, &session, id, &coins);
+    assert_found(&engine, &session, id, &coins);
+}
+
+/// A start that cannot read or store the lookahead of a wallet restored with
+/// the short window opens all the same and leaves its replay owed, also for
+/// a wallet 0.3.0 left without a marker: the next start raises the window
+/// and replays.
+#[test]
+fn a_start_that_cannot_raise_the_window_leaves_the_whole_replay_owed() {
+    for fault in [
+        &crate::keys::FAIL_LOOKAHEAD_WRITE,
+        &crate::keys::FAIL_RESTORE_READ,
+    ] {
+        for marked in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let (engine, session) = open_engine(dir.path().join("data"));
+            create_vault(&engine, &session);
+            let id = import_from_genesis(&engine, &session);
+            scanned_by_an_older_build(&engine, &session, id, None);
+            if !marked {
+                set_wide_scan(&engine, &session, id, None);
+            }
+            let data_dir = session.data_dir().to_path_buf();
+
+            let session = failing_in(fault, &data_dir, id, || reopen(&engine, session));
+
+            assert_ne!(
+                wide_scan(&engine, &session, id),
+                Some(crate::keys::WideScan::Done)
+            );
+
+            let session = reopen(&engine, session);
+
+            assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
+            assert_eq!(gap(&engine, &session, id, bip32()), 1_000);
+            assert_eq!(
+                wide_scan(&engine, &session, id),
+                Some(crate::keys::WideScan::Done)
+            );
+            assert_eq!(
+                replay_record(&engine, &session, id),
+                Some((0, HEIGHT + 300))
+            );
+        }
+    }
+}
+
+/// Keys attached in a session that could not raise the window do not mark
+/// the wallet scanned with it: the next start raises it and replays.
+#[test]
+fn keys_attached_while_the_window_cannot_be_raised_leave_the_replay_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = import_from_genesis(&engine, &session);
+    assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+    scanned_by_an_older_build(&engine, &session, id, None);
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_LOOKAHEAD_WRITE, &data_dir, id, || {
+        reopen(&engine, session)
+    });
+
+    assert_eq!(import_from_genesis(&engine, &session), id);
+
+    assert_ne!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+    let session = reopen(&engine, session);
+    assert_eq!(gap(&engine, &session, id, bip32()), 1_000);
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((0, HEIGHT + 300))
+    );
 }

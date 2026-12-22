@@ -53,4 +53,28 @@ for (const theme of FUNCTIONAL_THEMES) {
     await card.screenshot({ path: artifactPath(info, `${theme}-settings-about-license.png`) });
     expect(errors).toEqual([]);
   });
+
+  test(`Settings ▸ About opens the third-party licenses, ${theme}`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await showSettingsView(page, "about", theme);
+    const row = page.getByTestId("settings-third-party-licenses");
+    await row.click();
+    const sheet = page.getByTestId("third-party-licenses");
+    const text = page.getByTestId("third-party-licenses-text");
+    await expect(text).toContainText("License of: Inter typeface");
+    await expect(text).toContainText("SIL OPEN FONT LICENSE Version 1.1");
+    await expect(text).toContainText("5. Linux AppImage: WebKitGTK");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await settleAnimations(page);
+    await sheet.screenshot({ path: artifactPath(info, `${theme}-third-party-licenses.png`) });
+    // The end of it is reachable, and the notice scrolls down only.
+    const last = text.locator("section").last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    expect(await sheet.locator(".sheet-body").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(row).toBeFocused();
+    expect(errors).toEqual([]);
+  });
 }
