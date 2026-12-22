@@ -2758,7 +2758,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dw-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2832,7 +2832,7 @@ dependencies = [
 
 [[package]]
 name = "dw-appdb"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dw-fs",
  "refinery",
@@ -2844,7 +2844,7 @@ dependencies = [
 
 [[package]]
 name = "dw-bip70"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dashcore",
  "prost",
@@ -2863,7 +2863,7 @@ dependencies = [
 
 [[package]]
 name = "dw-coinjoin"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dash-pkc",
  "dashcore",
@@ -2876,7 +2876,7 @@ dependencies = [
 
 [[package]]
 name = "dw-compat"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes 0.8.4",
  "cbc",
@@ -2896,7 +2896,7 @@ dependencies = [
 
 [[package]]
 name = "dw-console"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dashcore",
  "dw-engine",
@@ -2914,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "dw-desktop"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dw-fs",
  "hkdf",
@@ -2935,7 +2935,7 @@ dependencies = [
 
 [[package]]
 name = "dw-engine"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2996,7 +2996,7 @@ dependencies = [
 
 [[package]]
 name = "dw-explore"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.1",
  "dw-fs",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "dw-fs"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dw-testutil",
  "rustix 1.1.6",
@@ -3023,7 +3023,7 @@ dependencies = [
 
 [[package]]
 name = "dw-fuzz"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "dashcore",
@@ -3040,7 +3040,7 @@ dependencies = [
 
 [[package]]
 name = "dw-governance"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dashcore",
  "dw-message",
@@ -3056,7 +3056,7 @@ dependencies = [
 
 [[package]]
 name = "dw-hw"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "dashcore",
@@ -3073,7 +3073,7 @@ dependencies = [
 
 [[package]]
 name = "dw-message"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dashcore",
  "dw-uri",
@@ -3084,7 +3084,7 @@ dependencies = [
 
 [[package]]
 name = "dw-p2p"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dashcore",
  "rand 0.8.6",
@@ -3095,7 +3095,7 @@ dependencies = [
 
 [[package]]
 name = "dw-protx"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dashcore",
  "dw-uri",
@@ -3107,7 +3107,7 @@ dependencies = [
 
 [[package]]
 name = "dw-psbt"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3122,7 +3122,7 @@ dependencies = [
 
 [[package]]
 name = "dw-shielded-drain"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dw-appdb",
  "dw-store-upgrade",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "dw-store-upgrade"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dashcore",
  "dw-fs",
@@ -3157,7 +3157,7 @@ dependencies = [
 
 [[package]]
 name = "dw-testutil"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "libc",
  "tempfile",
@@ -3165,7 +3165,7 @@ dependencies = [
 
 [[package]]
 name = "dw-units"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
  "serde_json",
@@ -3173,7 +3173,7 @@ dependencies = [
 
 [[package]]
 name = "dw-update-manifest"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.1",
  "hex",
@@ -3189,7 +3189,7 @@ dependencies = [
 
 [[package]]
 name = "dw-uri"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "bech32",
  "dashcore",
@@ -3203,7 +3203,7 @@ dependencies = [
 
 [[package]]
 name = "dw-vault"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm",
@@ -3242,7 +3242,7 @@ dependencies = [
 
 [[package]]
 name = "dw-walletconnect"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "bs58",
@@ -3268,7 +3268,7 @@ dependencies = [
 
 [[package]]
 name = "dwcli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "clap",
  "dashcore",
@@ -9722,7 +9722,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-dw-device"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "jni 0.21.1",
  "serde",
