@@ -349,8 +349,12 @@ describe("the top-up from Platform (C-routes D-C3, C3-8)", () => {
 });
 
 describe("the top-up from Shielded (#735)", () => {
-  it("unshieldCreditsFor adds the Platform overhead to the duffs-to-credits conversion", () => {
-    expect(unshieldCreditsFor(5_000_000)).toBe("5004000000");
+  /** Step 1's quote for 0.05. */
+  const MOVE = { credits: "5060424880", grant: { maxDuffs: 0, maxCredits: "9004500000" } };
+
+  it("step 1 moves the amount and the engine's reserve for step 2's fee", () => {
+    expect(unshieldCreditsFor(5_000_000, { platformTopUpReserve: "60424880" })).toBe(MOVE.credits);
+    expect(unshieldCreditsFor(1_000_000, { platformTopUpReserve: "70000000" })).toBe("1070000000");
   });
 
   it("step 1 unshields to Platform, step 2 tops up from Platform, with separate grants", async () => {
@@ -360,9 +364,9 @@ describe("the top-up from Shielded (#735)", () => {
     expect([flow.source, flow.shieldedPhase]).toEqual(["shielded", null]);
     flow.next(5_000_000);
     expect(flow.step).toBe("confirm");
-    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    await flow.payFromShielded(MOVE);
     expect(calls).toEqual(["unshield grant-1"]);
-    expect(api.unshieldToPlatform).toHaveBeenCalledWith(WALLET_A, "5004000000", null, "grant-1", false);
+    expect(api.unshieldToPlatform).toHaveBeenCalledWith(WALLET_A, MOVE.credits, null, "grant-1", false);
     expect(api.platformAddressesSync).toHaveBeenCalled();
     expect([flow.shieldedPhase, flow.step]).toEqual(["platformTopUp", "confirm"]);
     await flow.payFromPlatform({ credits: "5000000000", grant: { maxDuffs: 0, maxCredits: "5003000000" }, inputs: [INPUT_0] });
@@ -375,7 +379,7 @@ describe("the top-up from Shielded (#735)", () => {
     flow.begin("A");
     flow.chooseSource("shielded");
     flow.next(5_000_000);
-    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    await flow.payFromShielded(MOVE);
     expect(flow.shieldedPhase).toBe("platformTopUp");
     flow.close();
     expect(flow.open).toBe(false);
@@ -390,10 +394,33 @@ describe("the top-up from Shielded (#735)", () => {
     flow.begin("A");
     flow.chooseSource("shielded");
     flow.next(5_000_000);
-    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    await flow.payFromShielded(MOVE);
     expect(flow.shieldedPhase).toBe("platformTopUp");
     flow.back();
     expect([flow.step, flow.shieldedPhase, flow.unshieldOutcome]).toEqual(["amount", null, null]);
+  });
+
+  it("another try after step 2 failed pays from Platform, never from Shielded again", async () => {
+    const { flow, calls, api } = setup();
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    flow.next(5_000_000);
+    await flow.payFromShielded(MOVE);
+    api.creditsTopUpFromPlatform.mockRejectedValueOnce(appError("credits.quote_changed"));
+    const top = { credits: "5000000000", grant: { maxDuffs: 0, maxCredits: "5060424880" }, inputs: [INPUT_0] };
+    await flow.payFromPlatform(top);
+    expect([flow.step, flow.shieldedPhase]).toEqual(["refused", "platformTopUp"]);
+    // Closed on the refusal, the sheet reopens at step 2's review.
+    flow.close();
+    flow.begin("A");
+    expect([flow.step, flow.shieldedPhase, flow.error]).toEqual(["confirm", "platformTopUp", null]);
+    flow.back();
+    expect([flow.step, flow.source, flow.choice]).toEqual(["amount", "platform", { kind: "preset", duffs: 5_000_000 }]);
+    flow.next(5_000_000);
+    await flow.payFromShielded(MOVE);
+    await flow.payFromPlatform(top);
+    expect(flow.step).toBe("done");
+    expect(calls.filter((c) => c.startsWith("unshield"))).toHaveLength(1);
   });
 
   it("a cancelled passphrase on the unshield stays at step 1 confirm", async () => {
@@ -401,7 +428,7 @@ describe("the top-up from Shielded (#735)", () => {
     flow.begin("A");
     flow.chooseSource("shielded");
     flow.next(5_000_000);
-    const paying = flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    const paying = flow.payFromShielded(MOVE);
     await vi.waitFor(() => expect(flow.grants.pending).not.toBeNull());
     flow.grants.cancel();
     await paying;
@@ -414,7 +441,7 @@ describe("the top-up from Shielded (#735)", () => {
     flow.begin("A");
     flow.chooseSource("shielded");
     flow.next(5_000_000);
-    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    await flow.payFromShielded(MOVE);
     expect(flow.step).toBe("refused");
   });
 
@@ -423,7 +450,7 @@ describe("the top-up from Shielded (#735)", () => {
     flow.begin("A");
     flow.chooseSource("core");
     flow.next(5_000_000);
-    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "1" });
+    await flow.payFromShielded(MOVE);
     expect(calls).toEqual([]);
   });
 
@@ -464,7 +491,7 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
     flow.begin("A");
     flow.chooseSource("shielded");
     flow.next(30_000_000);
-    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "30004500000" });
+    await flow.payFromShielded({ credits: "30060424880", grant: { maxDuffs: 0, maxCredits: "30064924880" } });
     expect(api.unshieldToPlatform).toHaveBeenCalledTimes(1);
   }
 
@@ -489,7 +516,7 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
     flow.begin("A");
     flow.chooseSource("shielded");
     flow.next(30_000_000);
-    const paying = flow.payFromShielded({ maxDuffs: 0, maxCredits: "30004500000" });
+    const paying = flow.payFromShielded({ credits: "30060424880", grant: { maxDuffs: 0, maxCredits: "30064924880" } });
     await vi.waitFor(() => expect(api.unshieldToPlatform).toHaveBeenCalledTimes(1));
     const during = heldSheetMove(api, "send");
     await vi.waitFor(() => expect(during.call).toHaveBeenCalledTimes(1));
@@ -549,7 +576,7 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
       flow.begin("A");
       flow.chooseSource("shielded");
       flow.next(30_000_000);
-      await flow.payFromShielded({ maxDuffs: 0, maxCredits: "30004500000" });
+      await flow.payFromShielded({ credits: "30060424880", grant: { maxDuffs: 0, maxCredits: "30064924880" } });
       expect(api.unshieldToPlatform).toHaveBeenCalledTimes(1);
       expect(shieldedEstimate(WALLET_A)).toBeNull();
     });
