@@ -246,6 +246,9 @@ fn an_identity_that_turns_up_while_a_registration_waits_stops_it() {
             lib.fake.w().identities = vec![(0, "earlier".into())];
         }
         lib.fake.ready.store(false, Ordering::SeqCst);
+        if beside {
+            f.starts(&lib, &f.whole_grant()).unwrap_err();
+        }
         let draft = f.starts(&lib, &f.whole_grant()).unwrap();
         eventually("it waits for sync", || {
             let shown = registration::statuses(&f.session, f.wallet, &*lib);
@@ -264,4 +267,28 @@ fn an_identity_that_turns_up_while_a_registration_waits_stops_it() {
         assert_eq!(failure, (Some("registration.identity_found"), false));
         assert_eq!(lib.fake.counts(), (0, 0));
     }
+}
+
+/// A bring-up finds the identity between two presses of the same button, once
+/// Platform answers again: the second stops at it too, with nothing paid. Only
+/// a start asked for after that pays for another.
+#[test]
+fn an_identity_found_between_two_starts_stops_the_second() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    let (_, identity) = f.paid_elsewhere(RECOVERED, false);
+    lib.fake.w().unreachable = Some(PlatformError::Unavailable);
+    let grant = f.whole_grant();
+    let unchecked = f.starts(&lib, &grant).unwrap_err();
+    assert_eq!(unchecked.code(), "registration.identity_unchecked");
+
+    lib.fake.w().unreachable = None;
+    lib.fake.w().identities = vec![(0, identity)];
+    let found = f.starts(&lib, &grant).unwrap_err();
+    assert_eq!(found.code(), "registration.identity_found");
+    assert!(f.rows().is_empty());
+    assert_eq!(lib.fake.counts(), (0, 0));
+
+    let draft = f.starts(&lib, &grant).unwrap();
+    f.finishes(&lib, draft);
 }

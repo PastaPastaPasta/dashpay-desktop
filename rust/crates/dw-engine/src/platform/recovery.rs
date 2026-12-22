@@ -855,7 +855,8 @@ impl NetworkSession {
     /// must answer without a prompt. For a wallet Platform says has an
     /// identity it does not know, so it searches further than a bring-up, and
     /// one that found nothing with a read unanswered is `Unavailable`. Run
-    /// inside a registration's call, which holds the session's admission.
+    /// in a registration's call, which holds the session's admission, or in
+    /// its task, which a close aborts.
     pub(super) async fn search_identities_of(
         self: &Arc<Self>,
         id: WalletId,
@@ -882,7 +883,7 @@ impl NetworkSession {
         Ok(info.identity_manager.identity_scan_is_incomplete(&id.0))
     }
 
-    /// The caller holds the session's admission.
+    /// The caller holds the session's admission, or a close aborts it.
     async fn discover_with(
         self: &Arc<Self>,
         id: WalletId,

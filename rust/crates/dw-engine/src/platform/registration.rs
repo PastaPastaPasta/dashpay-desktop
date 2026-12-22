@@ -1364,6 +1364,15 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
             Look::OutOfReach => return Err(RegistrationError::IdentityOutOfReach),
         }
     }
+    if !matches!(
+        plan.funding,
+        Funding::ExistingIdentity | Funding::Invitation { .. }
+    ) {
+        let ledger = ledger(session, wallet, &*lib).await?;
+        if registration_look::known_elsewhere(session, wallet, &ledger) {
+            return Err(RegistrationError::IdentityFound);
+        }
+    }
     if req.identity_only && (found || !identities.is_empty()) {
         return Err(invalid("this wallet already has an identity"));
     }

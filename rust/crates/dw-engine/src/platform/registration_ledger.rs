@@ -770,13 +770,14 @@ impl Ledger {
         &self.identities
     }
 
-    /// Whether the wallet has an identity that no row holds and no step of
-    /// this install paid for.
-    pub(crate) fn has_identity_made_elsewhere(&self) -> bool {
-        self.identities.iter().any(|(_, id)| {
+    /// The wallet's identities that no row holds and no step of this install
+    /// paid for.
+    pub(crate) fn identities_made_elsewhere(&self) -> impl Iterator<Item = &str> {
+        let ids = self.identities.iter().map(|(_, id)| id.as_str());
+        ids.filter(|id| {
             let signed = |t: &Txid| b58(&identity_for(self.lock_of(*t))) == *id;
             let held = |r: &RegistrationRow| {
-                r.identity.as_deref() == Some(id)
+                r.identity.as_deref() == Some(*id)
                     || outpoint_of(r).is_some_and(|at| b58(&identity_for(at)) == *id)
             };
             !self.rows.iter().any(held)

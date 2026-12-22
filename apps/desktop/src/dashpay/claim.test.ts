@@ -168,6 +168,7 @@ describe("C12: the claim's refusals", () => {
   it("says each invitation refusal in the claim's words; the rest as the wizard does", () => {
     expect(claimErrorText(appError("invitation.claimed"), amount)).toBe(`${CLAIM_COPY.claimed.title}. ${CLAIM_COPY.claimed.text}`);
     expect(claimErrorText(appError("invitation.expired"), amount)).toMatch(/no longer saved/);
+    expect(claimErrorText(appError("registration.identity_out_of_reach"), amount)).toMatch(/use the invitation to create a new one\.$/);
     expect(claimErrorText(appError("invitation.invalid"), amount)).toBe(CLAIM_COPY.invalid.malformed);
     expect(claimErrorText(appError("invitation.already_has_identity"), amount)).toBe(CLAIM_COPY.hasIdentity);
     expect(claimErrorText(appError("name.unavailable_for_invite"), amount)).toBe(CLAIM_COPY.name.contestedRefused);

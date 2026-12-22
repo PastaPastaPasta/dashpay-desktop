@@ -429,7 +429,9 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
 
   const f = row.failure;
   if (f) {
-    const why = failureText(f, i.amount, i.discreet, row.fromPlatform, row.fromShielded, row.identityOnly);
+    const why = row.invitation && f.code === "registration.identity_out_of_reach"
+      ? t("dashpay.registration.startError.identityOutOfReachClaim")
+      : failureText(f, i.amount, i.discreet, row.fromPlatform, row.fromShielded, row.identityOnly);
     // The identity found is the wallet's: it is shown, and no new one is offered.
     if (f.code === "registration.identity_found") return foundModel(i.mainName ?? null);
     if (row.identityOnly && f.code === "invitation.already_has_identity")

@@ -89,6 +89,8 @@ pub(crate) struct Checks {
     cleared: Mutex<HashSet<OutPoint>>,
     /// Those whose identity is out of reach and the user was told of.
     told: Mutex<HashSet<OutPoint>>,
+    /// The identities made elsewhere that a start was stopped at.
+    told_of: Mutex<HashSet<String>>,
     /// A later look is scheduled.
     waking: AtomicBool,
 }
@@ -118,6 +120,11 @@ impl IdentityChecks {
         add(&self.of(wallet).told, locks)
     }
 
+    /// Adds `identities` to those a start was stopped at; whether one is new.
+    pub(super) fn tell_of(&self, wallet: WalletId, ids: impl Iterator<Item = String>) -> bool {
+        add(&self.of(wallet).told_of, ids)
+    }
+
     pub(super) fn cleared(&self, wallet: WalletId) -> HashSet<OutPoint> {
         guard(&self.of(wallet).cleared).clone()
     }
@@ -135,11 +142,11 @@ impl IdentityChecks {
     }
 }
 
-/// Adds `locks` to `to`; whether one is new.
-fn add(to: &Mutex<HashSet<OutPoint>>, locks: impl Iterator<Item = OutPoint>) -> bool {
+/// Adds `new` to `to`; whether one is new.
+fn add<T: Eq + std::hash::Hash>(to: &Mutex<HashSet<T>>, new: impl Iterator<Item = T>) -> bool {
     let mut to = guard(to);
     let before = to.len();
-    to.extend(locks);
+    to.extend(new);
     to.len() > before
 }
 

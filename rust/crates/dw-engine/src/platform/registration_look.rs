@@ -23,7 +23,8 @@
 //!
 //! The other way an identity turns up is a bring-up that finds it while a
 //! registration waits. One started in a wallet that had none stops then too
-//! ([`overtaken`]).
+//! ([`overtaken`]). One found before the start, with the user already past the
+//! screen that would have shown it, stops the start once ([`known_elsewhere`]).
 //!
 //! When it goes on, the locks Platform used are no possible lock of a step
 //! that lost its marker, so the funding gate passes over them ([`cleared`]).
@@ -103,6 +104,14 @@ pub(super) async fn unknown_identity<L: RegistrationLib>(
     Ok(Look::Clear)
 }
 
+/// Whether the wallet holds an identity made elsewhere that no start of this
+/// session was stopped at yet: a bring-up may have found it after the user
+/// chose to register, and only a start asked for again pays for another.
+pub(super) fn known_elsewhere(session: &NetworkSession, wallet: WalletId, ledger: &Ledger) -> bool {
+    let made = ledger.identities_made_elsewhere().map(str::to_owned);
+    (session.platform.identity_checks).tell_of(wallet, made)
+}
+
 /// Remembers that registration `draft` was started in a wallet with no
 /// identity. Called in the job that inserts its row.
 pub(super) fn started_with_none(
@@ -125,7 +134,7 @@ pub(super) async fn overtaken<L: RegistrationLib>(
     draft: i64,
 ) -> Result<bool, PlatformError> {
     let ledger = Ledger::load(session, wallet, lib).await?;
-    if !ledger.has_identity_made_elsewhere() {
+    if ledger.identities_made_elsewhere().next().is_none() {
         return Ok(false);
     }
     let scope = dw_appdb::local_scope(&wallet.to_string());
