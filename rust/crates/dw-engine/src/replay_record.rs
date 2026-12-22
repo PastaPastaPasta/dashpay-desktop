@@ -215,6 +215,7 @@ pub(crate) struct ReplayRecords {
     notes: mpsc::UnboundedSender<(ReplayNote, u64)>,
     receiver: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(ReplayNote, u64)>>>,
     scans: std::sync::Mutex<HashMap<WalletId, Scan>>,
+    hub: std::sync::OnceLock<Weak<SessionHub>>,
     /// Whether SPV started this session: no commit is in flight before.
     scanning: std::sync::atomic::AtomicBool,
     /// The start of each record app.sqlite holds, or may hold after a read
@@ -303,6 +304,13 @@ fn sync_wallet_store(wallet_db: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
+/// Whether `wallet`'s stored replay was cancelled, or cannot be read: some
+/// blocks below its checkpoint wait for a rescan.
+pub(crate) fn cancelled_in(appdb: &AppDb, wallet: WalletId) -> Result<bool, dw_appdb::AppDbError> {
+    let value = appdb.setting(&wallet.to_string(), KEY)?;
+    Ok(value.is_some_and(|v| ReplayRecord::decode(&v).cancelled))
+}
+
 /// Whether `wallet` has a replay record stored, read from `appdb` alone
 /// (an open, before its session's records are read).
 pub(crate) fn stored_in(appdb: &AppDb, wallet: WalletId) -> Result<bool, dw_appdb::AppDbError> {
@@ -319,6 +327,7 @@ impl ReplayRecords {
             notes,
             receiver: std::sync::Mutex::new(Some(receiver)),
             scans: Default::default(),
+            hub: Default::default(),
             scanning: Default::default(),
             starts: Default::default(),
             commits: Default::default(),
@@ -513,6 +522,7 @@ impl ReplayRecords {
         let Some(mut receiver) = receiver else {
             return;
         };
+        let _ = self.hub.set(hub.clone());
         let records = Arc::downgrade(self);
         tokio::spawn(async move {
             while let Some((note, number)) = receiver.recv().await {
@@ -925,11 +935,7 @@ impl ReplayRecords {
             return Ok(());
         };
         let mut records = self.lock_from_a_store();
-        let scope = wallet.to_string();
-        let record = match records.get(&wallet) {
-            Some(record) => *record,
-            None => (self.appdb.setting(&scope, KEY)?).map(|value| ReplayRecord::decode(&value)),
-        };
+        let record = self.read_from_a_store(&records, wallet)?;
         let Some(record) = record.filter(|r| r.reached > below) else {
             self.cache(&mut records, wallet, record);
             return Ok(());
@@ -938,14 +944,117 @@ impl ReplayRecords {
             reached: below,
             ..record
         };
-        let stored = (self.appdb).set_setting_durable(&scope, KEY, Some(&lowered.encode()));
-        #[cfg(test)]
-        let stored = match self.fail_writes.load(std::sync::atomic::Ordering::SeqCst) {
-            true => Err(EngineError::Storage("replay record write failed".into())),
-            false => stored.map_err(EngineError::from),
+        self.write_from_a_store(&mut records, wallet, lowered, None)
+    }
+
+    /// Stores `covered`, the contacts whose blocks the scan covers
+    /// ([`crate::contact_coverage`]), and, in the same write, the replay from
+    /// `rewind`, the checkpoint the library lowered the scan to for it, if
+    /// that is below the one last stored. `loaded` is the checkpoint the
+    /// wallet was loaded with. The caller holds the manager's write lock.
+    /// `Err` when it cannot be stored, or would add to what a cancelled
+    /// replay leaves out: the library then keeps the record for the session,
+    /// and scans again at the next launch.
+    pub(crate) fn cover_contacts(
+        &self,
+        wallet: WalletId,
+        covered: &platform_wallet::changeset::DashPayBackfillRecord,
+        rewind: Option<u32>,
+        loaded: Option<u32>,
+    ) -> Result<(), EngineError> {
+        use crate::contact_coverage as coverage;
+        let mut records = self.lock_from_a_store();
+        let old = self.read_from_a_store(&records, wallet)?;
+        let rewind = rewind.map(|to| (to, self.rewound_from(wallet, old, covered, to, loaded)));
+        if old.is_some_and(|r| r.cancelled) {
+            let stored = coverage::stored(&self.appdb, wallet)?;
+            let known = (covered.covered().iter())
+                .all(|c| stored.covers(&c.owner, &c.contact, c.account_index, c.covered_from));
+            if rewind.is_some() || !known {
+                return Err(EngineError::RescanInterrupted);
+            }
+        }
+        let value = coverage::encode(covered);
+        let Some((checkpoint, target)) = rewind else {
+            let scope = dw_appdb::local_scope(&wallet.to_string());
+            return Ok((self.appdb).set_setting_durable(&scope, coverage::KEY, Some(&value))?);
         };
-        stored?;
-        self.cache(&mut records, wallet, Some(lowered));
+        let record = self.with_forks(wallet, ReplayRecord::merged(old, checkpoint, target));
+        self.write_from_a_store(&mut records, wallet, record, Some(&value))
+    }
+
+    /// Where the replay of the library's rewind of `wallet` to `checkpoint`
+    /// is done: the highest checkpoint the wallet had. The hub, which hears
+    /// of one late and of none while the wallet is opened, may know a lower
+    /// one: it learns this one, for the spends. One that a fork's old chain
+    /// can have had is not the new chain's: `forked_from` keeps it.
+    fn rewound_from(
+        &self,
+        wallet: WalletId,
+        old: Option<ReplayRecord>,
+        covered: &platform_wallet::changeset::DashPayBackfillRecord,
+        checkpoint: u32,
+        loaded: Option<u32>,
+    ) -> u32 {
+        let committed = (self.commits.lock().unwrap_or_else(|p| p.into_inner()))
+            .get(&wallet)
+            .map_or(0, |c| c.0);
+        let seen = (covered.rewound_from)
+            .max(committed)
+            .max(loaded.unwrap_or(0))
+            .max(checkpoint);
+        self.note_stale(wallet, seen);
+        let truncated = (self.truncations.lock().unwrap_or_else(|p| p.into_inner()))
+            .get(&wallet)
+            .and_then(|noted| noted.iter().map(|(_, from)| *from).max());
+        let forked = (self.forked.lock().unwrap_or_else(|p| p.into_inner()))
+            .get(&wallet)
+            .copied();
+        let old_chain = (old.map(|r| r.forked_from).max(truncated).max(forked)).unwrap_or(0);
+        (self.hub.get().and_then(Weak::upgrade))
+            .filter(|hub| hub.wallet_state(&wallet).is_some())
+            .map_or(seen, |hub| {
+                hub.update_wallet_state(wallet, |s| {
+                    if seen > old_chain {
+                        s.scan_target = s.scan_target.max(seen);
+                    }
+                    s.scan_target.max(checkpoint)
+                })
+            })
+    }
+
+    fn read_from_a_store(
+        &self,
+        records: &HashMap<WalletId, Option<ReplayRecord>>,
+        wallet: WalletId,
+    ) -> Result<Option<ReplayRecord>, EngineError> {
+        Ok(match records.get(&wallet) {
+            Some(record) => *record,
+            None => (self.appdb.setting(&wallet.to_string(), KEY)?)
+                .map(|value| ReplayRecord::decode(&value)),
+        })
+    }
+
+    /// Stores `record`, which starts no higher than the stored one, with
+    /// `coverage` when given.
+    fn write_from_a_store(
+        &self,
+        records: &mut HashMap<WalletId, Option<ReplayRecord>>,
+        wallet: WalletId,
+        record: ReplayRecord,
+        coverage: Option<&str>,
+    ) -> Result<(), EngineError> {
+        #[cfg(test)]
+        if self.fail_writes.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(EngineError::Storage("replay record write failed".into()));
+        }
+        let (scope, value) = (wallet.to_string(), record.encode());
+        let local = dw_appdb::local_scope(&scope);
+        let writes: Vec<_> = std::iter::once((scope.as_str(), KEY, Some(value.as_str())))
+            .chain(coverage.map(|c| (local.as_str(), crate::contact_coverage::KEY, Some(c))))
+            .collect();
+        self.appdb.set_scoped_settings_durable(&writes)?;
+        self.cache(records, wallet, Some(record));
         Ok(())
     }
 

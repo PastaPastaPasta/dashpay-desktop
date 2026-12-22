@@ -246,6 +246,10 @@ impl PlatformWalletPersistence for WalletStore {
         self.inner.persists_durably()
     }
 
+    fn stores_dashpay_backfill(&self) -> bool {
+        self.replay.get().is_some()
+    }
+
     fn store(
         &self,
         wallet_id: RawWalletId,
@@ -296,6 +300,7 @@ impl PlatformWalletPersistence for WalletStore {
             .collect();
         // Committed when the call returns `Ok` (SQLite's `Immediate` mode).
         let committed = (changeset.core.as_ref())
+            .filter(|c| !c.synced_height_is_rewind)
             .and_then(|c| c.synced_height)
             .filter(|_| self.inner.store_commits_inline());
         // The nullifiers a proved scan, or a spend's proved result, found
@@ -327,6 +332,23 @@ impl PlatformWalletPersistence for WalletStore {
             tracing::error!(wallet = %WalletId(wallet_id), error = %e, "a batch is not stored: the replay's start could not be lowered to it");
             replay.note_store_failed(WalletId(wallet_id));
             return Err(PersistenceError::backend(e));
+        }
+        // Stored with the rewind it vouches for, before that is told as done.
+        if let Some(covered) = &changeset.dashpay_backfill {
+            let id = WalletId(wallet_id);
+            let rewind = (changeset.core.as_ref())
+                .filter(|c| c.synced_height_is_rewind)
+                .and_then(|c| c.synced_height);
+            let stored = match replay() {
+                Some(replay) => {
+                    replay.cover_contacts(id, covered, rewind, self.loaded_checkpoint(&wallet_id))
+                }
+                None => Err(crate::EngineError::Storage("the session is closed".into())),
+            };
+            if let Err(e) = stored {
+                tracing::warn!(wallet = %id, error = %e, "the contacts scanned for are not stored: they are scanned for again at the next start");
+                return Err(PersistenceError::backend(e));
+            }
         }
         let mined = crate::fork_marks::mined_again(&changeset);
         // A claim sweep's note lands before the sweep itself (#797): a stop
@@ -400,8 +422,9 @@ impl PlatformWalletPersistence for WalletStore {
             .retain(|id, _| !unloaded.contains(id));
         let mut loaded_at = self.loaded_at.lock().unwrap_or_else(|p| p.into_inner());
         loaded_at.retain(|id, _| state.wallets.contains_key(id));
-        for (id, wallet) in &state.wallets {
+        for (id, wallet) in &mut state.wallets {
             loaded_at.insert(*id, wallet.wallet_info.metadata.synced_height);
+            wallet.dashpay_backfill = crate::contact_coverage::load(&self.appdb, WalletId(*id));
         }
         Ok(state)
     }
