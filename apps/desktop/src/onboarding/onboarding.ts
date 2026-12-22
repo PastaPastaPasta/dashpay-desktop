@@ -658,7 +658,12 @@ export class OnboardingModel extends Model {
         this.#dropVaultChoice();
       }
     }
-    if (this.flow === "file") return this.#finishFile();
+    if (this.flow === "file") {
+      await this.#finishFile();
+      // As below: the PIN's vault is made, whatever the import did.
+      if (enrollWith && !this.#stale) void this.#enroll(enrollWith);
+      return;
+    }
     const withBip39 = this.flow === "restore" && !!this.#bip39;
     try {
       const id = this.flow === "hardware"
