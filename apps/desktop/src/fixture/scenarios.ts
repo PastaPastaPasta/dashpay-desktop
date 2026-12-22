@@ -1108,6 +1108,12 @@ function moveNames(t: ThemeName | null): World {
 const SCENARIOS = {
   /** The reference wallet: balance, a month of history, caught up, unlocked. */
   funded: (t) => base(t, "default", true),
+  /** `funded` with no CoinJoin in its history: a wallet that never asked for CoinJoin. */
+  "funded-no-coinjoin": (t) => {
+    const w = base(t, "default", true);
+    for (const wallet of w.wallets) wallet.rows = wallet.rows.filter((r) => r.category !== "coinJoin");
+    return w;
+  },
   /** The first run: the pre-release notice is up (the other scenarios start past it). */
   "pre-release-notice": (t) => {
     const w = base(t);
