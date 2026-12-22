@@ -500,6 +500,22 @@ test("an open gift card confirmation closes at the wallet quote deadline", async
   expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("draft_prepare");
 });
 
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`signing in with a password PiggyCards refuses asks for a new email code (${theme})`, async ({ page }) => {
+    await signIn(page, theme);
+    await openAccounts(page);
+    const panel = page.getByTestId("piggy-account-panel");
+    await panel.getByRole("button", { name: "Sign out" }).click();
+    await page.evaluate(() => void (window.__dwFixture!.world.giftCardPasswordRefused = true));
+    await panel.getByRole("button", { name: "Sign in to PiggyCards" }).click();
+    await expect(panel.getByText("Enter the code sent to fixture@example.invalid.")).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await panel.getByLabel("Email code", { exact: true }).fill("123456");
+    await panel.getByRole("button", { name: "Verify email" }).click();
+    await expect(panel.getByText("Signed in as fixture@example.invalid")).toBeVisible();
+  });
+}
+
 test("a second account keeps the first one selectable, and each signup accepts the terms anew", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();

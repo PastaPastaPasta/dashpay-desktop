@@ -39,7 +39,7 @@ defaults:
 
 concurrency:
   group: nightly-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -652,7 +652,7 @@ jobs:
     name: Report the nightly's result
     if: ${{ always() && github.event_name == 'schedule' }}
     needs: [regtest, shielded, release-check, fuzz, kill9, ui-playwright-webkit, phone-ui, deep-links, macos, windows]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read

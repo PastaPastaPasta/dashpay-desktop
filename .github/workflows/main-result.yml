@@ -40,7 +40,7 @@ jobs:
     concurrency:
       group: main-result-${{ github.event.workflow_run.name }}
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -142,7 +142,7 @@ jobs:
     concurrency:
       group: main-result-phone-candidate
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
