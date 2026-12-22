@@ -195,9 +195,12 @@ impl Fixture {
         let s = &self.session;
         *guard(&s.platform.recovery.mock) = Some(Arc::new(Finds { index }));
         self.engine.block_on(s.start_spv()).unwrap();
+        // The identity found has no keys, so the check that it is the seed's,
+        // which follows the bring-up, turns `Ready` into this.
+        let ended = [StartupStatus::Ready, StartupStatus::SeedBindingUnverified];
         assert!(eventually("the bring-up", || {
             s.dashpay_startup(&self.wallet)
-                .is_ok_and(|s| s.startup == StartupStatus::Ready)
+                .is_ok_and(|s| ended.contains(&s.startup))
         }));
     }
 
@@ -550,5 +553,172 @@ fn a_top_up_no_identity_owns_is_the_only_identitys() {
     f.engine
         .block_on(hold_identity_as(&manager, f.wallet, [8; 32], 4));
     assert!(top_ups().is_empty());
+    f.stopped();
+}
+
+impl Fixture {
+    /// The wallet removed and imported again with 30 addresses ahead, as an
+    /// earlier build imported it.
+    fn import_as_an_older_build(&self) {
+        let wipe = (self.session.vault())
+            .authorize(
+                dw_vault::GrantPurpose::Wipe,
+                Some(&self.wallet.0),
+                dw_vault::Credential::None,
+            )
+            .unwrap()
+            .id;
+        self.engine.block_on(async {
+            let s = &self.session;
+            s.remove_wallet(self.wallet, wipe).await.unwrap();
+            let options = crate::ImportOptions {
+                birth_height: Some(0),
+                lookahead: Some(30),
+                ..Default::default()
+            };
+            let phrase = zeroize::Zeroizing::new(PHRASE.as_bytes().to_vec());
+            let again = s.import_wallet(phrase, Default::default(), options).await;
+            assert_eq!(again.unwrap(), self.wallet);
+        });
+    }
+
+    /// Whether the wallet scans for what pays `script`.
+    fn watches(&self, script: &ScriptBuf) -> bool {
+        use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+        self.engine.block_on(async {
+            let wallet = self.session.wallet(&self.wallet).await.unwrap();
+            let state = wallet.state().await;
+            let accounts = &state.core_wallet.accounts;
+            (accounts.standard_bip44_accounts[&0].all_script_pubkeys()).contains(script)
+        })
+    }
+
+    /// Makes the stored wallet one an earlier build scanned to `height` with
+    /// 30 addresses ahead, and opens it again: it replays from its birth.
+    fn reopen_as_an_older_builds(&mut self, height: u32) {
+        let (engine, s, id) = (&self.engine, Arc::clone(&self.session), self.wallet);
+        mined(engine, &s, id, height, vec![pays(ScriptBuf::new(), 99)]);
+        let scope = dw_appdb::local_scope(&id.to_string());
+        engine
+            .block_on(s.appdb_op(move |db| {
+                db.set_setting(&scope, crate::keys::WIDE_SCAN_SETTING, Some("2:done"))
+            }))
+            .unwrap();
+        engine.block_on(s.set_lookahead_row(id, None)).unwrap();
+        let _ = engine.block_on(s.stop_spv());
+        drop(s);
+        self.reopen(None);
+        assert_eq!(self.synced_height(), 0, "it replays from its birth");
+    }
+}
+
+/// The first open after the update replays a wallet scanned 30 addresses
+/// ahead: a top-up paid with a coin past them is found by that replay, with
+/// no further restart.
+#[test]
+fn the_replay_of_an_older_wallet_finds_its_cut_off_top_up() {
+    let mut f = fixture(false);
+    let bip44 = AccountType::Standard {
+        index: 0,
+        standard_account_type: key_wallet::account::StandardAccountType::BIP44Account,
+    };
+    let past = credit_address(bip44, 200).script_pubkey();
+    f.import_as_an_older_build();
+    assert!(!f.watches(&past), "the earlier build did not scan for it");
+    let coin = pays(past.clone(), 1);
+    let sent = lock(&coin, &credit_address(top_up_account(3), 0));
+    let manager = f.session.manager().unwrap();
+    f.engine.block_on(hold_identity(&manager, f.wallet, 3));
+    drop(manager);
+    f.reopen_as_an_older_builds(1_000);
+
+    assert!(f.watches(&past));
+
+    f.bring_up(3);
+    assert!(f.tracked().is_empty(), "nothing is scanned yet");
+    let (engine, s, id) = (&f.engine, &f.session, f.wallet);
+    mined(engine, s, id, COIN_AT, vec![coin]);
+    mined(engine, s, id, COIN_AT + 1, vec![sent.clone()]);
+    f.chain_lock(1_000);
+    mined(engine, s, id, 1_000, vec![pays(ScriptBuf::new(), 99)]);
+    assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
+    assert!(f.final_lock(&sent));
+    f.stopped();
+}
+
+/// The same replay over a finished registration and a finished top-up: the
+/// library tracks the registration's lock again, and neither is asked about,
+/// listed or in the way.
+#[test]
+fn the_replay_of_an_older_wallet_leaves_finished_locks_alone() {
+    let mut f = fixture(false);
+    let to = f.receive_script();
+    let coins = [pays(to.clone(), 1), pays(to, 2)];
+    let registration = lock(
+        &coins[0],
+        &credit_address(AccountType::IdentityRegistration, 0),
+    );
+    let top_up = lock(&coins[1], &credit_address(top_up_account(3), 0));
+    let scan = |f: &Fixture| {
+        let (engine, s, id) = (&f.engine, &f.session, f.wallet);
+        mined(engine, s, id, COIN_AT, coins.to_vec());
+        let locks = vec![registration.clone(), top_up.clone()];
+        mined(engine, s, id, COIN_AT + 1, locks);
+        f.chain_lock(1_000);
+    };
+    scan(&f);
+    let at = OutPoint::new(registration.txid(), 0);
+    let free = |f: &Fixture| {
+        f.engine.block_on(async {
+            let (_, lib) = PwLib::open(&f.session, f.wallet).await.unwrap();
+            super::registration::restored_free(&f.session, f.wallet, &lib).await
+        })
+    };
+    assert!(f.final_lock(&registration));
+    assert_eq!(
+        free(&f).proved,
+        [at],
+        "unfinished while its identity is not known"
+    );
+    // The identity that registration made.
+    let identity = super::registration_flow::identity_for(at).to_buffer();
+    let manager = f.session.manager().unwrap();
+    (f.engine).block_on(hold_identity_as(&manager, f.wallet, identity, 3));
+    drop(manager);
+    f.engine.block_on(async {
+        restored_locks::adopt_accounts(&f.session, f.wallet).await;
+        restored_locks::track_found(&f.session, f.wallet).await;
+    });
+    assert!(f.finds(&registration, AssetLockFundingType::IdentityRegistration, 0));
+    assert!(f.finds(&top_up, AssetLockFundingType::IdentityTopUp, 3));
+    for mut done in f.tracked() {
+        done.status = AssetLockStatus::Consumed;
+        let changes = PlatformWalletChangeSet {
+            asset_locks: Some(AssetLockChangeSet {
+                asset_locks: [(done.out_point, (&done).into())].into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        (f.session.live().unwrap().store)
+            .store(f.wallet.0, changes)
+            .unwrap();
+    }
+    f.reopen_as_an_older_builds(1_000);
+    assert!(f.tracked().is_empty());
+
+    scan(&f);
+    assert!(f.finds(&registration, AssetLockFundingType::IdentityRegistration, 0));
+    f.engine.block_on(async {
+        let (s, id) = (&f.session, f.wallet);
+        restored_locks::adopt_accounts(s, id).await;
+        let found = restored_locks::track_found(s, id).await;
+        assert_eq!(found, restored_locks::Found::default());
+        let (_, lib) = PwLib::open(s, id).await.unwrap();
+        let top_ups = super::topup::restored(s, id, &lib).await;
+        assert_eq!(top_ups, restored_locks::Restored::default());
+        assert!(super::topup::pending(s, id, &lib).await.unwrap().is_empty());
+    });
+    assert_eq!(free(&f), restored_locks::Restored::default());
     f.stopped();
 }
