@@ -2,7 +2,7 @@
 // sheet's refusal for a PIN, and onboarding's Set PIN and "Use Face ID?".
 
 import { describe, expect, it } from "vitest";
-import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential, wrongPinText } from "../app/pin";
+import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential, pinLengthOf, wrongPinText } from "../app/pin";
 import { authRefusal } from "../screens/pay/model";
 import type { DeviceInfo } from "../app/device";
 import { BIOMETRIC_CREDENTIAL, biometricIcon, devicePrompt, engineCredential } from "../app/deviceUnlock";
@@ -16,14 +16,15 @@ const PIN = "123456";
 const WORDS = PHRASE.split(" ");
 
 describe("the PIN's credential marker", () => {
-  it("is six digits, and only the marker reads as one", () => {
+  it("is six digits or four, and only the marker reads as one", () => {
     expect(PIN_LENGTH).toBe(6);
     const marker = pinCredential(PIN);
     expect(isPinCredential(marker)).toBe(true);
     expect(isPinCredential(PIN)).toBe(false);
     expect(isPinCredential(null)).toBe(false);
     expect(isWellFormedPin(PIN)).toBe(true);
-    for (const bad of ["12345", "1234567", "12a456", ""]) expect(isWellFormedPin(bad)).toBe(false);
+    expect(isWellFormedPin("1234")).toBe(true);
+    for (const bad of ["12345", "1234567", "123", "12a456", "12a4", ""]) expect(isWellFormedPin(bad)).toBe(false);
   });
 
   it("a PIN wallet is the status's `pin`", () => {
@@ -31,6 +32,10 @@ describe("the PIN's credential marker", () => {
     expect(isPinWallet(null)).toBe(false);
     expect(isPinWallet(status)).toBe(true);
     expect(isPinWallet({ ...status, pin: false })).toBe(false);
+    expect(pinLengthOf({ ...status, pinLength: 4 })).toBe(4);
+    expect(pinLengthOf({ ...status, pinLength: 6 })).toBe(6);
+    // Not known yet, or not a length this build knows: a new PIN's.
+    for (const unknown of [null, status, { ...status, pinLength: 5 }]) expect(pinLengthOf(unknown)).toBe(PIN_LENGTH);
   });
 });
 

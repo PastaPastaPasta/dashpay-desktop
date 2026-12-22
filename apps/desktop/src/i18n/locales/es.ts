@@ -267,7 +267,7 @@ export const es: Record<string, Message> = {
   "components.pinStep.transferName": "Transferir este nombre",
   "components.pinStep.nameTo": "{name} a {who}",
   "components.pinStep.saveProfile": "Guardar tu perfil",
-  "components.pinStep.publishTip": "Publicar esta dirección de pago",
+  "components.pinStep.publishTip": "Publicar esta dirección de pago", "components.pinStep.ownAddress": "Volver a poner tu propia dirección",
   "components.pinStep.removeTip": "Eliminar esta dirección de pago",
   "components.pinStep.disconnect": "Desconectar",
   "components.pinStep.disconnectFee": "Desconectar, comisión {amount}",
@@ -316,4 +316,5 @@ export const es: Record<string, Message> = {
   "settings.currency.off": "No",
   "contacts.pane.moreActions": "Más acciones",
   "activity.list.taxCategory": "Categoría fiscal", "activity.list.allCategories": "Todas las categorías", "activity.tax.title": "Categoría fiscal", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Ingreso", "activity.tax.expense": "Gasto", "activity.tax.transferIn": "Transf. entrante", "activity.tax.transferOut": "Transf. saliente", "activity.tax.internal": "Interna", "activity.tax.failed": "No se pudo guardar la categoría fiscal. Inténtalo de nuevo.",
+  "settings.about.license.thirdPartyOpen": "Licencias de terceros",
 };

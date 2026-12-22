@@ -241,6 +241,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(root: &Path, node: &Dashd) -> Self {
+        Self::with_lookahead(root, node, None)
+    }
+
+    fn with_lookahead(root: &Path, node: &Dashd, lookahead: Option<u32>) -> Self {
         let engine = Engine::new(
             EngineConfig {
                 data_root: root.join("data"),
@@ -267,6 +271,7 @@ impl Fixture {
                 ImportOptions {
                     birth_height: Some(0),
                     core_compat: false,
+                    lookahead,
                     ..Default::default()
                 },
             ))
@@ -742,13 +747,54 @@ fn one_transaction_past_the_bip44_gap_reloads_whole_against_dashd() {
     );
 }
 
+/// A phrase restored with coins past 40 and past 859 unused addresses on BIP44
+/// and on BIP32 `m/0'` (breadwallet's and old dashj's) finds and spends them,
+/// and after a restart finds one 950 further on.
+#[test]
+fn a_restore_finds_coins_past_long_runs_of_unused_addresses_against_dashd() {
+    use key_wallet::account::StandardAccountType::{BIP32Account, BIP44Account};
+    let dir = dw_testutil::private_tempdir();
+    let Some(node) = funded_node(dir.path()) else {
+        eprintln!("skipped: DASHD_PATH is not set");
+        return;
+    };
+    let addresses = |indexes: &[u32]| -> Vec<String> {
+        ([BIP44Account, BIP32Account].into_iter())
+            .flat_map(|standard_account_type| {
+                let account = AccountType::Standard {
+                    index: 0,
+                    standard_account_type,
+                };
+                receive_addresses(account, indexes)
+            })
+            .collect()
+    };
+    let paid = addresses(&[40, 900]);
+    node.pay_each(&paid, "1.0");
+    let mut f = Fixture::new(dir.path(), &node);
+    f.start_spv();
+    f.wait_scanned(node.height());
+    f.assert_counted(4 * COIN, 0, "first sync");
+    for (n, to) in (1..).zip([&paid[1], &paid[3]]) {
+        spend_by_psbt(&f, &node, f.coin_at(to));
+        f.wait_scanned(node.height());
+        f.assert_counted((4 - n) * COIN, 0, "after a spend");
+    }
+
+    f.reload(&node);
+    node.pay_each(&addresses(&[1_850]), "1.0");
+    f.start_spv();
+    f.wait_scanned(node.height());
+    f.assert_counted(4 * COIN, 0, "after a restart");
+}
+
 fn one_transaction_past_the_gap_reloads_whole(account: AccountType, count: u32, coinjoin: u64) {
     let dir = dw_testutil::private_tempdir();
     let Some(node) = funded_node(dir.path()) else {
         eprintln!("skipped: DASHD_PATH is not set");
         return;
     };
-    let mut f = Fixture::new(dir.path(), &node);
+    let mut f = Fixture::with_lookahead(dir.path(), &node, Some(30));
     let indexes: Vec<u32> = (0..count).collect();
     node.pay_each(&receive_addresses(account, &indexes), "0.1");
     f.start_spv();
@@ -836,7 +882,7 @@ fn a_rescan_pass_credits_a_chainlocked_transactions_output_a_later_payment_deriv
         eprintln!("skipped: DASHD_PATH is not set");
         return;
     };
-    let mut f = Fixture::new(dir.path(), &node);
+    let mut f = Fixture::with_lookahead(dir.path(), &node, Some(30));
     let bip44 = AccountType::Standard {
         index: 0,
         standard_account_type: key_wallet::account::StandardAccountType::BIP44Account,
@@ -907,7 +953,7 @@ fn a_quit_mid_rescan_resumes_the_replay_on_the_late_coin_shape_against_dashd() {
         eprintln!("skipped: DASHD_PATH is not set");
         return;
     };
-    let mut f = Fixture::new(dir.path(), &node);
+    let mut f = Fixture::with_lookahead(dir.path(), &node, Some(30));
     let bip44 = AccountType::Standard {
         index: 0,
         standard_account_type: key_wallet::account::StandardAccountType::BIP44Account,

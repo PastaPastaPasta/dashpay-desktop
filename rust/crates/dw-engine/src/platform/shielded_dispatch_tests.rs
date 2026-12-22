@@ -1985,6 +1985,14 @@ fn unshield_bytes(
     st.serialize_to_bytes().unwrap()
 }
 
+/// The identity top-up these tests' unshields are made for.
+fn top_up() -> super::super::platform_addresses::TopUpIntent {
+    super::super::platform_addresses::TopUpIntent {
+        identity: "an identity".into(),
+        credits: NOTE / 4,
+    }
+}
+
 /// The fee these tests' unshields quote.
 const UNSHIELD_FEE: u64 = 20_000_000;
 
@@ -2035,6 +2043,7 @@ impl Hooked {
             to,
             credits,
             total,
+            top_up: Some(top_up()),
             record: None,
         };
         (self.f.session.platform.unshield_intents.lock().unwrap()).insert(self.f.wallet, intent);
@@ -2101,6 +2110,7 @@ fn unshield_hook_arms_its_record_after_the_artifact() {
         own_platform().to_bech32m_string(dashcore::Network::Regtest)
     );
     assert_eq!(h.intended_record(), Some(r.id()));
+    assert_eq!(r.top_up, Some(top_up()), "kept from before the send");
 
     // The same unshield handed to the hook again: refused before accepting
     // its notes a second time. The payout record is unchanged.
