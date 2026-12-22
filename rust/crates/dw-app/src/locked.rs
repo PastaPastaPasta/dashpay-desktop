@@ -8,6 +8,11 @@
 //!
 //! The wallet's data on disk is not encrypted (only the vault is): this is about the window, not the files.
 
+use std::cell::Cell;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use dw_engine::NetworkSession;
 use dw_vault::LockState;
 use tauri::ipc::Invoke;
 use tauri::{Manager, Runtime};
@@ -136,8 +141,6 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
             "selftest_checkpoint",
             "selftest_unlock",
             "selftest_link_routed",
-            "ipc_bench_rows",
-            "history_page_timed",
         ],
     ),
 ];
@@ -146,10 +149,15 @@ pub(crate) fn allowed(command: &str) -> bool {
     ALLOWED.iter().any(|(_, names)| names.contains(&command))
 }
 
-fn locked<R: Runtime>(app: &impl Manager<R>) -> bool {
-    let Some(state) = app.try_state::<AppState>() else {
-        return false;
-    };
+/// How long a refusal waits. The wallet locks a moment before the page hears of it, and the page may ask
+/// in between: by the time it reads the refusal the lock screen is up, and no screen shows it as an error.
+const REFUSED_AFTER: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 2 });
+
+fn refused() -> AppError {
+    AppError::new(VaultCode::Locked, "the wallet is locked").with(ErrorData::LockGate)
+}
+
+fn locked(state: &AppState, session: &NetworkSession) -> bool {
     #[cfg(test)]
     if state
         .lock_gate_off
@@ -157,38 +165,98 @@ fn locked<R: Runtime>(app: &impl Manager<R>) -> bool {
     {
         return false;
     }
+    let _ = state;
+    session.vault().lock_state() == LockState::Locked
+}
+
+fn locked_now(state: &AppState) -> bool {
     let session = state.session_for_lock();
-    session.is_some_and(|session| session.vault().lock_state() == LockState::Locked)
+    session.is_some_and(|session| locked(state, &session))
 }
 
 /// `invoke`, or nothing when the wallet is locked and does not answer it: it is then refused, and its
 /// command never ran.
 pub(crate) fn admit<R: Runtime>(invoke: Invoke<R>) -> Option<Invoke<R>> {
-    if allowed(invoke.message.command()) || !locked(invoke.message.webview_ref()) {
+    let state = invoke.message.webview_ref().try_state::<AppState>();
+    if allowed(invoke.message.command()) || !state.is_some_and(|state| locked_now(&state)) {
         return Some(invoke);
     }
-    let refused =
-        AppError::new(VaultCode::Locked, "the wallet is locked").with(ErrorData::LockGate);
-    invoke.resolver.reject(refused);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(REFUSED_AFTER).await;
+        invoke.resolver.reject(refused());
+    });
     None
 }
 
-/// An event for the page. A locked wallet's keeps no amount and none of the news itself: the page reads
-/// both again after the unlock.
+/// The session an unlisted command was admitted under.
+struct Admitted {
+    session: Option<Weak<NetworkSession>>,
+    /// The command has had a session since.
+    reached: Cell<bool>,
+}
+
+tokio::task_local! {
+    static ADMITTED: Admitted;
+}
+
+/// Runs an admitted command. One that waits for a network being opened or switched is judged again by
+/// the session it then gets ([`check`]).
+pub(crate) async fn run<T>(
+    state: &AppState,
+    command: &str,
+    body: impl Future<Output = Result<T, AppError>>,
+) -> Result<T, AppError> {
+    if allowed(command) {
+        return body.await;
+    }
+    let admitted = Admitted {
+        session: state.session_for_lock().as_ref().map(Arc::downgrade),
+        reached: Cell::new(false),
+    };
+    ADMITTED.scope(admitted, body).await
+}
+
+/// Refuses `session` to a command admitted under another one, or under none, when its wallet is locked.
+/// A command that began under it goes on, as any command under way at a lock.
+pub(crate) async fn check(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
+    let first = ADMITTED.try_with(|admitted| {
+        let first = !admitted.reached.replace(true);
+        let own = Arc::downgrade(session);
+        let same = admitted.session.as_ref().is_some_and(|s| s.ptr_eq(&own));
+        (!same && locked(state, session)).then_some(first)
+    });
+    let Ok(Some(first)) = first else {
+        return Ok(());
+    };
+    tokio::time::sleep(REFUSED_AFTER).await;
+    Err(if first {
+        refused()
+    } else {
+        AppError::new(VaultCode::Locked, "the wallet is locked")
+    })
+}
+
+/// An event for the page. Its amounts and its news go only to the window whose wallet it is about, open
+/// and not locked: any other learns that something changed, and the page reads it after the unlock.
 pub(crate) fn event<R: Runtime>(app: &impl Manager<R>, mut event: AppEvent) -> AppEvent {
-    let content = matches!(
-        event,
-        AppEvent::Balances { .. } | AppEvent::DashPayNews { .. }
-    );
-    if content && locked(app) {
-        match &mut event {
-            AppEvent::Balances { balances, .. } => *balances = None,
-            AppEvent::DashPayNews { events, more, .. } => {
-                *more = more.saturating_add(u32::try_from(events.len()).unwrap_or(u32::MAX));
-                events.clear();
-            }
-            _ => {}
+    let (AppEvent::Balances { network, .. } | AppEvent::DashPayNews { network, .. }) = &event
+    else {
+        return event;
+    };
+    let open = app.try_state::<AppState>().is_some_and(|state| {
+        let session = state.session_for_lock();
+        session.is_some_and(|s| s.network().dir_name() == *network && !locked(&state, &s))
+    });
+    if open {
+        return event;
+    }
+    match &mut event {
+        AppEvent::Balances { balances, .. } => *balances = None,
+        AppEvent::DashPayNews { events, more, .. } => {
+            *more = more.saturating_add(u32::try_from(events.len()).unwrap_or(u32::MAX));
+            events.clear();
         }
+        _ => {}
     }
     event
 }

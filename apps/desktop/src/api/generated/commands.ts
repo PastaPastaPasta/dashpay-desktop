@@ -8011,6 +8011,4 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "selftest_checkpoint",
   "selftest_unlock",
   "selftest_link_routed",
-  "ipc_bench_rows",
-  "history_page_timed",
 ];

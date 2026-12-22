@@ -2,11 +2,8 @@
 // with "explore" and the network's folder name: another network reads another directory.
 
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { exploreAtms, exploreConsent, exploreLogo, exploreMerchant, exploreMerchants, exploreOpen, exploreOpenBuy, explorePlaces, exploreStatus, exploreSync, exploreTerritories } from "../api/generated/commands";
-import { heldAtLock } from "../api/lockGate";
+import * as cmd from "../api/generated/commands";
 import type { AtmQuery, Coord, ExploreStatus, MerchantQuery } from "../api/generated/types";
-
-export const exploreCmd = heldAtLock({ exploreAtms, exploreConsent, exploreLogo, exploreMerchant, exploreMerchants, exploreOpen, exploreOpenBuy, explorePlaces, exploreStatus, exploreSync, exploreTerritories });
 
 const exploreKeys = {
   status: (net: string) => ["explore", net, "status"] as const,
@@ -32,7 +29,7 @@ const PAGED = {
 } as const;
 
 export function useExploreStatus(net: string) {
-  return useQuery({ queryKey: exploreKeys.status(net), queryFn: () => exploreCmd.exploreStatus(), staleTime: Infinity, ...LOCAL });
+  return useQuery({ queryKey: exploreKeys.status(net), queryFn: () => cmd.exploreStatus(), staleTime: Infinity, ...LOCAL });
 }
 
 /** The directory's data changed: every list reads again. */
@@ -49,7 +46,7 @@ export function useExploreSync(net: string) {
   return useMutation({
     ...LOCAL,
     mutationKey: ["explore", net, "sync"],
-    mutationFn: (force: boolean) => exploreCmd.exploreSync(force),
+    mutationFn: (force: boolean) => cmd.exploreSync(force),
     onSuccess: (status) => directoryChanged(client, net, status),
   });
 }
@@ -58,7 +55,7 @@ export function useExploreConsent(net: string) {
   const client = useQueryClient();
   return useMutation({
     ...LOCAL,
-    mutationFn: (agreed: boolean) => exploreCmd.exploreConsent(agreed),
+    mutationFn: (agreed: boolean) => cmd.exploreConsent(agreed),
     onSuccess: (status) => directoryChanged(client, net, status),
   });
 }
@@ -68,7 +65,7 @@ export function useMerchants(net: string, q: MerchantQuery, enabled: boolean) {
   return useInfiniteQuery({
     ...PAGED,
     queryKey: exploreKeys.merchants(net, key),
-    queryFn: ({ pageParam }) => exploreCmd.exploreMerchants({ ...q, offset: pageParam }),
+    queryFn: ({ pageParam }) => cmd.exploreMerchants({ ...q, offset: pageParam }),
     enabled,
     placeholderData: (prev) => prev,
   });
@@ -79,7 +76,7 @@ export function useAtms(net: string, q: AtmQuery, enabled: boolean) {
   return useInfiniteQuery({
     ...PAGED,
     queryKey: exploreKeys.atms(net, key),
-    queryFn: ({ pageParam }) => exploreCmd.exploreAtms({ ...q, offset: pageParam }),
+    queryFn: ({ pageParam }) => cmd.exploreAtms({ ...q, offset: pageParam }),
     enabled,
     placeholderData: (prev) => prev,
   });
@@ -101,7 +98,7 @@ export function useGiftCardNames(net: string, q: MerchantQuery, enabled: boolean
     queryFn: async (): Promise<string[] | null> => {
       const names: string[] = [];
       for (let offset = 0; ; offset += GIFT_NAMES_PAGE) {
-        const page = await exploreCmd.exploreMerchants({ ...key, offset, limit: GIFT_NAMES_PAGE });
+        const page = await cmd.exploreMerchants({ ...key, offset, limit: GIFT_NAMES_PAGE });
         if (page.total > GIFT_NAMES_MAX) return null;
         names.push(...page.items.map((m) => m.name));
         if (page.items.length === 0 || offset + page.items.length >= page.total) return names;
@@ -118,7 +115,7 @@ export function useMerchant(net: string, id: string | null, at: Coord | null) {
   return useQuery({
     ...LOCAL,
     queryKey: exploreKeys.merchant(net, id ?? "", at),
-    queryFn: () => exploreCmd.exploreMerchant(id!, at),
+    queryFn: () => cmd.exploreMerchant(id!, at),
     enabled: id !== null,
     staleTime: 5 * 60_000,
   });
@@ -128,7 +125,7 @@ export function usePlaces(net: string, text: string, enabled: boolean) {
   return useQuery({
     ...LOCAL,
     queryKey: exploreKeys.places(net, text.trim().toLowerCase()),
-    queryFn: () => exploreCmd.explorePlaces(text),
+    queryFn: () => cmd.explorePlaces(text),
     enabled: enabled && text.trim().length >= 2,
     staleTime: Infinity,
     placeholderData: (prev) => prev,
@@ -136,14 +133,14 @@ export function usePlaces(net: string, text: string, enabled: boolean) {
 }
 
 export function useTerritories(net: string, enabled: boolean) {
-  return useQuery({ queryKey: exploreKeys.territories(net), queryFn: () => exploreCmd.exploreTerritories(), enabled, staleTime: Infinity, ...LOCAL });
+  return useQuery({ queryKey: exploreKeys.territories(net), queryFn: () => cmd.exploreTerritories(), enabled, staleTime: Infinity, ...LOCAL });
 }
 
 export function useMerchantLogo(net: string, id: string, hasLogo: boolean) {
   return useQuery({
     ...LOCAL,
     queryKey: exploreKeys.logo(net, id),
-    queryFn: () => exploreCmd.exploreLogo(id),
+    queryFn: () => cmd.exploreLogo(id),
     enabled: hasLogo,
     staleTime: Infinity,
     gcTime: 30 * 60_000,
@@ -155,7 +152,7 @@ export function useMerchantLogo(net: string, id: string, hasLogo: boolean) {
  * fetches one itself. */
 export function useCachedLogos(net: string, ids: readonly string[]): Map<string, string> {
   const results = useQueries({
-    queries: ids.map((id) => ({ ...LOCAL, queryKey: exploreKeys.logo(net, id), queryFn: () => exploreCmd.exploreLogo(id), enabled: false, staleTime: Infinity, gcTime: 30 * 60_000 })),
+    queries: ids.map((id) => ({ ...LOCAL, queryKey: exploreKeys.logo(net, id), queryFn: () => cmd.exploreLogo(id), enabled: false, staleTime: Infinity, gcTime: 30 * 60_000 })),
   });
   const out = new Map<string, string>();
   results.forEach((r, i) => {

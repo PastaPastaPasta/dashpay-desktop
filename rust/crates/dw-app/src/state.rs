@@ -1008,7 +1008,10 @@ impl AppState {
         let session = slot
             .clone()
             .ok_or_else(|| AppError::new(EngineCode::NetworkNotOpen, "call open_network first"))?;
-        Ok((session, self.sends.epoch()))
+        let epoch = self.sends.epoch();
+        drop(slot);
+        crate::locked::check(self, &session).await?;
+        Ok((session, epoch))
     }
 
     /// The slot `open_network` and `close_network` hold while they change

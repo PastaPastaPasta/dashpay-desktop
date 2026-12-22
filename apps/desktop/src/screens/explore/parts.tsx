@@ -2,6 +2,7 @@
 // and its place sheet, the open-in-OS actions, and the location the lists measure from.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import * as cmd from "../../api/generated/commands";
 import type { AtmKind, ExploreAction, MerchantSummary, RowKind } from "../../api/generated/types";
 import { device, type Located } from "../../app/device";
 import { useCompact } from "../../app/layout";
@@ -12,7 +13,7 @@ import { SearchField } from "../../components/SearchField";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
-import { exploreCmd, useMerchantLogo, usePlaces } from "../../explore/queries";
+import { useMerchantLogo, usePlaces } from "../../explore/queries";
 import {
   getExploreLocateFailure,
   getExploreLocating,
@@ -318,7 +319,7 @@ export function PlaceSheet({ net, onPick, onClose }: { net: string; onPick?: () 
 function useOpenRow() {
   const t = useT();
   return async (kind: RowKind, id: number, action: ExploreAction, target?: { lat: number; lon: number; label: string }) => {
-    const run = () => exploreCmd.exploreOpen(kind, id, action);
+    const run = () => cmd.exploreOpen(kind, id, action);
     try {
       if (action === "directions" && target) await device.openMaps(target, run);
       else await run();

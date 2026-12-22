@@ -223,6 +223,9 @@ const notImplemented = (call: string): AppError => ({
   data: { kind: "call", call },
 });
 
+/** As dw-app's `REFUSED_AFTER`. */
+const REFUSED_AFTER_MS = 2_000;
+
 const UPDATE_AVAILABILITIES: UpdatesWorld["availability"][] = ["available", "notInThisBuild", "flatpak", "packageManager", "notInstalled", "moveToApplications"];
 const UPDATE_PHASES: UpdatePhase["kind"][] = ["idle", "checking", "upToDate", "found", "downloaded", "downloading", "installing", "installed", "restartRequired"];
 
@@ -408,8 +411,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       // A move out of Shielded of one transition is the ordinary spend: it is booked as that command.
       const key = moveAlias(world, cmd, payload) ?? cmd;
       calls.push(key);
-      if (opts.lockGate && world.lock.state === "locked" && !LOCKED_COMMANDS.includes(cmd as CommandName) && cmd in COMMANDS)
+      if (opts.lockGate && world.lock.state === "locked" && !LOCKED_COMMANDS.includes(cmd as CommandName) && cmd in COMMANDS) {
+        await new Promise((r) => setTimeout(r, REFUSED_AFTER_MS));
         throw { code: "vault.locked", message: "the wallet is locked", data: { kind: "lockGate" } } satisfies AppError;
+      }
       // `delay` is a slow engine; the launch reads are dw-app's own, before any engine (U-04 D29).
       if (opts.delayMs && !UNDELAYED.has(cmd)) await new Promise((r) => setTimeout(r, opts.delayMs));
       const cls = failures.get(key as CommandName);

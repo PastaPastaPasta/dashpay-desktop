@@ -15,13 +15,11 @@ import {
   forgetWalletContent,
   freshLockStatus,
   guardWhileLocked,
-  heldAtLock,
   keptWhileLocked,
   lockGeneration,
   lockStateChanged,
   lockUnconfirmed,
   LOCKED_COMMANDS,
-  REFUSAL_WAIT_MS,
   refusedWhileLocked,
   resetWalletGate,
   seedLockStatus,
@@ -536,36 +534,10 @@ describe("the lock gate", () => {
     expect(await walletIdsPastLock(backend)).toEqual(["w"]);
   });
 
-  // dw-app locks before its event reaches the page: what it refuses in between is no error to show.
-  const GATED = { code: "vault.locked", message: "the wallet is locked", data: { kind: "lockGate" } };
-
-  it("passes dw-app's refusal on only once the gate has closed",
-    withTimers(async () => {
-      const client = new QueryClient();
-      const balance = vi.fn(() => Promise.reject(GATED));
-      const page = [guardWhileLocked({ balance } as unknown as Backend).balance("w"), heldAtLock({ balance }).balance()];
-      const seen: unknown[] = [];
-      for (const p of page) p.catch((e: unknown) => seen.push(e));
-      await settle();
-      expect(seen).toEqual([]);
-      closeWalletGate(client);
-      await settle();
-      expect(seen).toEqual([GATED, GATED]);
-      expect(seen.every(refusedWhileLocked)).toBe(true);
-    }));
-
-  it("passes dw-app's refusal on after a while when no lock is announced, and any other error at once",
-    withTimers(async () => {
-      const other = { code: "wallet", message: "", data: null };
-      const errors: unknown[] = [];
-      const backend = guardWhileLocked({ balance: () => Promise.reject(GATED), historyPage: () => Promise.reject(other) } as unknown as Backend);
-      (backend.historyPage as (w: string) => Promise<unknown>)("w").catch((e: unknown) => errors.push(e));
-      backend.balance("w").catch((e: unknown) => errors.push(e));
-      await settle();
-      expect(errors).toEqual([other]);
-      await vi.advanceTimersByTimeAsync(REFUSAL_WAIT_MS);
-      expect(errors).toEqual([other, GATED]);
-    }));
+  it("takes dw-app's refusal for its own: neither command ran", () => {
+    expect(refusedWhileLocked({ code: "vault.locked", message: "the wallet is locked", data: { kind: "lockGate" } })).toBe(true);
+    expect(refusedWhileLocked({ code: "vault.locked", message: "", data: null })).toBe(false);
+  });
 
   it("asks a locked wallet only for what dw-app answers", async () => {
     const sent: string[] = [];

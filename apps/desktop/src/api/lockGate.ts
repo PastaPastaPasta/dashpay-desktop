@@ -285,33 +285,6 @@ const LOCKED: AppError = { code: "vault.locked", message: "The wallet is locked.
 /** A command the lock gate refused, here or in dw-app (`locked.rs`): it never ran. */
 export const refusedWhileLocked = (e: unknown): boolean => (e as Partial<AppError> | null)?.data?.kind === "lockGate";
 
-/** How long a refusal waits for the gate to close. */
-export const REFUSAL_WAIT_MS = 2_000;
-
-/** dw-app locks before its event reaches the page, and refuses what the page asks in between. That
- * refusal is passed on once the gate has closed, when no screen is left to show it as an error. */
-async function heldRefusal(e: unknown): Promise<never> {
-  if (refusedWhileLocked(e) && !closed)
-    await new Promise<void>((done) => {
-      const end = () => {
-        clearTimeout(late);
-        unsubscribe();
-        done();
-      };
-      const late = setTimeout(end, REFUSAL_WAIT_MS);
-      const unsubscribe = subscribeWalletGate(() => closed && end());
-    });
-  throw e;
-}
-
-type Calls = Record<string, (...args: never[]) => Promise<unknown>>;
-
-/** `commands` for a page that calls them without the backend: a refusal at a lock waits for the gate. */
-export function heldAtLock<T extends Calls>(commands: T): T {
-  const held = Object.entries(commands).map(([name, run]) => [name, (...args: never[]) => run(...args).catch(heldRefusal)]);
-  return Object.fromEntries(held) as T;
-}
-
 const UNGUARDED = Symbol("unguarded");
 
 /** `backend`, refusing every command outside `LOCKED_COMMANDS` while the gate is closed, without
@@ -323,9 +296,7 @@ export function guardWhileLocked<B extends Backend>(backend: B): B {
       const value = Reflect.get(target, prop, receiver);
       if (typeof value !== "function" || typeof prop !== "string" || NOT_COMMANDS.has(prop) || LOCKED_COMMANDS.has(prop)) return value;
       return (...args: unknown[]) => {
-        if (closed) return Promise.reject(LOCKED);
-        const answer: unknown = value.apply(target, args);
-        return answer instanceof Promise ? answer.catch(heldRefusal) : answer;
+        return closed ? Promise.reject(LOCKED) : value.apply(target, args);
       };
     },
   });

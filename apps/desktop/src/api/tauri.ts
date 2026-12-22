@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend } from "./backend";
-import { heldAtLock } from "./lockGate";
 import { absentAsUnavailable, orAbsent, orUnavailable } from "./pending";
 import { runTrezorOperation, type TrezorPromptApi } from "./trezorPrompt";
 import { formatLocale, systemRegionLocale } from "../i18n";
@@ -65,7 +64,8 @@ export const liveListenerCount = () => liveListeners.size;
 
 const TREZOR_PROMPTS: TrezorPromptApi = {
   trezorCancel: (operationId) => cmd.trezorCancel(operationId),
-  ...heldAtLock({ trezorPrompt: cmd.trezorPrompt, trezorReply: cmd.trezorReply }),
+  trezorPrompt: (operationId) => cmd.trezorPrompt(operationId),
+  trezorReply: (operationId, promptId, answer, confirmation) => cmd.trezorReply(operationId, promptId, answer, confirmation),
 };
 
 /** The one `Backend`: dw-app's commands over IPC. In a fixture build outside Tauri the IPC is
