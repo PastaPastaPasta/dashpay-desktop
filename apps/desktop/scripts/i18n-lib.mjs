@@ -203,7 +203,7 @@ const MAY_LACK = { "lock.device.sendWith": ["method"] };
 
 /** A whole English sentence that stays English everywhere: the license is a legal text. */
 const STAYS_ENGLISH = new Set(["settings.about.license.text"]);
-const isSentence = (text) => ownWords(text).length >= (/[.!?]$/.test(text.trim()) ? 4 : 5);
+const isSentence = (text) => (/[.!?]$/.test(text.trim()) && (text.match(/\p{L}{2,}/gu) ?? []).length >= 4) || ownWords(text).length >= 5;
 
 /** Whether a text has words of its own: letters besides names, placeholders and tags. */
 export function hasWords(text) {
@@ -296,8 +296,9 @@ export function faults(tag, en, to, same = false, key = "") {
     // A sentence lost: no language needs a quarter of the letters (a sixth where a sign is a word).
     const signs = ["zh-Hans", "ja", "ko"].includes(tag);
     const least = signs ? 1 / 6 : 1 / 4;
-    const whole = plural ? to.other : to;
-    if (sentences(main) > 1 && sentences(whole) < 2 && whole.length < main.length * (signs ? 0.18 : tag === "ar" ? 0.35 : 0.45)) out.push("says one sentence where English says more: something is lost");
+    // A form for no thing at all says less: "all cards were issued".
+    const whole = plural ? Object.entries(to).filter(([form]) => form !== "zero").map(([, t]) => t) : [to];
+    if (sentences(main) > 1 && whole.some((t) => sentences(t) < 2 && t.length < main.length * (signs ? 0.18 : tag === "ar" ? 0.35 : 0.45))) out.push("says one sentence where English says more: something is lost");
     else if (main.length > 40 && texts(to).some((t) => t.length < main.length * least)) out.push("is far shorter than English: something is lost");
   }
   return out;

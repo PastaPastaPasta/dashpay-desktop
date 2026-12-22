@@ -21,6 +21,7 @@ describe("titles", () => {
   it("says the engine's own Unshield label in the app's language", () => {
     const row = { txType: "platformTransfer", category: "platform", amount: 1, label: "Unshield" } as const;
     expect(txTitle(row)).toBe(TxTitle.unshield);
+    expect(detailWho({ ...row, address: null })).toBe(TxTitle.unshield);
     expect(txTitle({ ...row, label: "Rent" })).toBe("Rent");
   });
 

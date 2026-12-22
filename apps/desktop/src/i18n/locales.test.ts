@@ -167,6 +167,7 @@ describe("the check", () => {
     expect(faults("ko", "Send Dash", "Dash를 보내기")).toEqual([]);
     // Only a legal text stays English as a whole.
     expect(faults("de", "Your money is lost forever.", "Your money is lost forever.", true)).toHaveLength(1);
+    expect(faults("de", "Your balance is {balance}.", "Your balance is {balance}.", true)).toHaveLength(1);
     expect(faults("de", "I understand that I need this phrase", "I understand that I need this phrase", true)).toHaveLength(1);
     // The phone's shorter name takes the desktop's place in a text: an ending written onto it would stay.
     expect(faults("tr", "Restart DashPay Desktop", "DashPay Desktop'ı yeniden başlat")).toHaveLength(1);

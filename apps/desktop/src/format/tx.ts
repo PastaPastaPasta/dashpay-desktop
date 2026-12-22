@@ -204,7 +204,7 @@ export function txNoteLine(row: Pick<TxRow, "label" | "counterparty">): string |
 /** Who a payment is with, in the activity row's words: the DashPay contact (`contactName`),
  * else the address label, else a shortened address. */
 export function detailWho(row: Pick<TxRow, "label" | "address" | "counterparty">): string | null {
-  const label = row.label?.trim() || null;
+  const label = labelTitle(row)?.trim() || null;
   return contactName(row.counterparty) ?? label ?? (row.address ? shortAddress(row.address) : null);
 }
 
@@ -282,7 +282,7 @@ export function tableTypeTitle(type: TxTypeName): string {
 /** Table mode's Address / Label column (dash-qt): the label, else the DashPay contact's name
  * (DP3-02, U-03 D14), else the address, else "(n/a)". */
 export function rowParty(row: Pick<TxRow, "address" | "label" | "counterparty">): string {
-  return row.label || contactName(row.counterparty) || row.address || t("activity.tx.notAvailable");
+  return labelTitle(row) || contactName(row.counterparty) || row.address || t("activity.tx.notAvailable");
 }
 
 // ---------------------------------------------------------------- filters
