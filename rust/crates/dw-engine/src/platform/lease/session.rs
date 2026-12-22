@@ -750,10 +750,10 @@ impl NetworkSession {
     }
 
     /// [`Self::lock_vault_unadmitted`] at a quit: no Shielded spend goes out any more, and the vault
-    /// stays locked for the rest of the session (`Vault::lock_for_good`), an unlock under way included.
+    /// stays locked for the rest of the session (`Vault::end_unlocks`), an unlock under way included.
     pub fn lock_for_quit(&self) -> VaultStatus {
         self.platform.hook_fence.close();
-        self.vault.lock_for_good();
+        self.vault.end_unlocks();
         self.lock_vault_unadmitted()
     }
 

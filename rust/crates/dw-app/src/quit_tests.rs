@@ -1,4 +1,4 @@
-//! Quitting (issue 426): the open wallet locks before anything can wait, the engine's close has a
+//! Quitting (issue 426): the open wallet locks although its close hangs, the engine's close has a
 //! limit, and a quit cut short leaves a folder the next start opens as it was.
 
 use std::path::PathBuf;
@@ -11,8 +11,8 @@ use crate::ipc_tests::Demo;
 use crate::state::{AppState, QUIT_LIMIT};
 
 const LIMIT: Duration = Duration::from_millis(400);
-/// A payment's wait for the network's echo (dash-spv's `BroadcastConfig`).
-const ECHO_WAIT: Duration = Duration::from_secs(60);
+/// A payment's wait for the network's echo (dash-spv's `BroadcastConfig` and its grace).
+const ECHO_WAIT: Duration = Duration::from_secs(65);
 /// A close that never ends, as far as a test can wait.
 const HUNG: Duration = Duration::from_secs(3600);
 
@@ -137,6 +137,8 @@ fn a_quit_cut_short_leaves_the_folder_free_and_the_wallet_as_it_was() {
         .args(["--exact", "quit_tests::cut_quit_probe", "--test-threads=1"])
         .env(PROBE, &root)
         .env("TMPDIR", dir.path())
+        .env("TMP", dir.path())
+        .env("TEMP", dir.path())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()

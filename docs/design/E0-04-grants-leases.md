@@ -2381,17 +2381,18 @@ one journal and opens the other. E0-05 owns the cancelation of the bring-up task
 steps.
 
 **Quit.** The app's exit closes every session, with a limit (issue 426):
-1. every vault locks before the first close and stays locked, also when an unlock is under way
-   (`Vault::lock_for_good`). It is `lock_vault`'s gate and freeze (§8.1): a call admitted before it keeps its permit
+1. every encrypted vault locks before the first close and stays locked, also when an unlock is under way
+   (`Vault::end_unlocks`). It is `lock_vault`'s gate and freeze (§8.1): a call admitted before it keeps its permit
    and ends in the drain, and one that needs another signature then fails `Locked`, as at any lock;
-2. the sessions close as above. The app waits 75 s for that (`QUIT_LIMIT`): longer than H and dash-spv's 60 s
+2. the sessions close as above. The app waits 80 s for that (`QUIT_LIMIT`): longer than H and dash-spv's 65 s
    acceptance wait together, so a payment going out at the quit still gets its message and address-book entry;
 3. on the desktop the process ends itself five seconds later, should the rest of the exit be stuck.
 
 What is still running at the limit ends as a crash would end it (the `kill9` tests). A payment, an asset lock or a
 Shielded spend, or the mark that it may have gone out, is on disk before the hand-off (I1, H-03), so the next start
-resends or settles it. A credit transfer, a withdrawal from an identity, a contact request and a profile change keep no
-record of their own: Platform decides whether they happened, and the next start reads it there, as after any quit.
+resends or settles it. A credit transfer, a withdrawal from an identity, a contact request, a profile change and a
+transition approved for an app keep no record of their own: Platform decides whether they happened, and the next start
+reads it there, as after any quit.
 
 ### 8.6 Other revocations and epoch changes
 

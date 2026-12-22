@@ -138,6 +138,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: superseded by `lock` (`lock_vault`, async, awaits the lease drain); dw-ffi's synchronous `Vault::lock` maps to it for the frozen Swift shells, and the console and the relock timer use it",
     ),
     (
+        "NetworkSession::lock_for_quit",
+        "internal: the app's quit (`AppState::lock_for_quit`) and the engine's shutdown lock for the rest of the process",
+    ),
+    (
         "NetworkSession::lock_vault_unadmitted",
         "internal: the phone shell's fail-closed Auto-Lock (`shell::vault_lock`) when the engine's auto-lock fails or is held up",
     ),
@@ -220,6 +224,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     (
         "Vault::lock",
         "internal: `lock` goes through NetworkSession::lock_vault, which revokes the leases around the vault's own lock",
+    ),
+    (
+        "Vault::end_unlocks",
+        "internal: the quit goes through NetworkSession::lock_for_quit, which locks right after it",
     ),
     (
         "Vault::lock_for_mixing",

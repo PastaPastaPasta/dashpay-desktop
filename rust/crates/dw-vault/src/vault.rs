@@ -626,7 +626,7 @@ struct Inner {
     file: Option<VaultFile>,
     dek: Option<Key32>,
     scope: UnlockScope,
-    /// [`Vault::lock_for_good`] ran: no key is installed any more.
+    /// [`Vault::end_unlocks`] ran: no unlock installs a key any more.
     ended: bool,
     /// The data key while the vault is locked with mixing continuing
     /// ([`Vault::lock_for_mixing`]); `dek` is `None` then. Only signers
@@ -742,7 +742,7 @@ impl Inner {
         }
     }
 
-    /// Ends every change that installed a key: after [`Vault::lock_for_good`] the key goes again
+    /// Ends every change that installed a key: after [`Vault::end_unlocks`] the key goes again
     /// before anyone can use it.
     fn keep_ended(&mut self, ops: &EpochGuard<'_>) {
         if self.ended {
@@ -1484,11 +1484,11 @@ impl Vault {
         self.status_of(&inner)
     }
 
-    /// [`Self::lock`] when the app quits: the vault stays locked for as long as this process has it
-    /// open. An unlock that is still deriving its key then ends `Locked`, as does any later one.
-    pub fn lock_for_good(&self) -> VaultStatus {
+    /// For the app's quit, right before its lock: an unlock that is still deriving its key ends
+    /// `Locked`, as does any later one, for as long as this process has the vault open. An unencrypted
+    /// vault has nothing to unlock and works on.
+    pub fn end_unlocks(&self) {
         self.inner().ended = true;
-        self.lock()
     }
 
     /// Auto-lock while CoinJoin mixes (dash-qt's mixing-only unlock): locks
@@ -4128,10 +4128,10 @@ mod tests {
         assert_eq!(*seen.borrow(), Some(Ok(())));
     }
 
-    /// A lock for good while an unlock is under way: no key is left when it ends.
+    /// The quit's lock while an unlock is under way: no key is left when it ends.
     #[test]
     #[cfg_attr(miri, ignore)]
-    fn an_unlock_under_way_at_a_lock_for_good_ends_locked() {
+    fn an_unlock_under_way_at_the_quits_lock_ends_locked() {
         let dir = tempfile::tempdir().unwrap();
         let pw: &[u8] = b"correct horse";
         let v = vault_with_wallet(dir.path(), Some(pw), 3);
@@ -4150,7 +4150,8 @@ mod tests {
         let hook = std::rc::Rc::clone(&ran);
         PERSIST_HOOK.with(|h| {
             *h.borrow_mut() = Some(Box::new(move |v: &Vault| {
-                v.lock_for_good();
+                v.end_unlocks();
+                v.lock();
                 hook.set(true);
             }))
         });

@@ -1397,14 +1397,20 @@ fn slot_b_waits_out_the_passphrase_throttle() {
     assert_eq!(v.lock_state(), LockState::Locked);
 }
 
-/// After a lock for good (the app's quit) no unlock opens this vault again; the file is as it was, so
+/// The app's quit.
+fn quit(v: &Vault) -> LockState {
+    v.end_unlocks();
+    v.lock().state
+}
+
+/// After the quit's lock no unlock opens this vault again; the file is as it was, so
 /// the next open unlocks.
 #[test]
-fn a_lock_for_good_keeps_every_unlock_out() {
+fn a_quits_lock_keeps_every_unlock_out() {
     let fx = Fixture::new();
     let (v, key) = enrolled(&fx);
     v.unlock(PASS, UnlockScope::Full).unwrap();
-    assert_eq!(v.lock_for_good().state, LockState::Locked);
+    assert_eq!(quit(&v), LockState::Locked);
     for scope in [UnlockScope::Full, UnlockScope::MixingOnly] {
         let typed = v.unlock(PASS, scope).unwrap();
         assert_eq!(typed.state, LockState::Locked);
@@ -1419,11 +1425,11 @@ fn a_lock_for_good_keeps_every_unlock_out() {
 }
 
 #[test]
-fn a_lock_for_good_keeps_the_device_unlock_out() {
+fn a_quits_lock_keeps_the_device_unlock_out() {
     let fixture = Fixture::new();
     let device = Arc::new(Device::default());
     let vault = device_vault(&fixture, &device);
-    vault.lock_for_good();
+    quit(&vault);
     let status = vault.unlock_device().unwrap();
     assert_eq!(status.state, LockState::Locked);
     assert!(!status.device_unlocked);
@@ -1431,10 +1437,10 @@ fn a_lock_for_good_keeps_the_device_unlock_out() {
 
 /// A new vault and a recovered one are written whole and stay locked.
 #[test]
-fn a_lock_for_good_leaves_a_new_and_a_recovered_vault_locked() {
+fn a_quits_lock_leaves_a_new_and_a_recovered_vault_locked() {
     let fx = Fixture::new();
     let v = fx.open();
-    v.lock_for_good();
+    quit(&v);
     assert_eq!(v.create(Some(PASS)).unwrap().state, LockState::Locked);
     drop(v);
 
@@ -1443,7 +1449,7 @@ fn a_lock_for_good_leaves_a_new_and_a_recovered_vault_locked() {
     let phrase = mnemonic::derive_secret(PHRASE, b"", false).unwrap();
     let id = mnemonic::wallet_id_for_seed(&phrase.seed, Network::Regtest).unwrap();
     v.store_wallet_secret(&id, &phrase).unwrap();
-    v.lock_for_good();
+    quit(&v);
     v.recover_with_mnemonic(&id, PHRASE, b"", OTHER).unwrap();
     assert_eq!(v.status().state, LockState::Locked);
     drop(v);
