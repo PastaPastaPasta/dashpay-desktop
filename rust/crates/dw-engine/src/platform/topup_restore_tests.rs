@@ -208,28 +208,37 @@ impl Fixture {
     }
 
     fn scan_at(&self, height: u32, credit: &Address) -> Transaction {
-        let to = (self.engine)
-            .block_on(self.session.current_receive_address(self.wallet))
-            .unwrap();
-        let to = (to.address)
-            .parse::<Address<dashcore::address::NetworkUnchecked>>()
-            .unwrap()
-            .assume_checked();
-        let coin = pays(to.script_pubkey(), height);
+        let coin = pays(self.receive_script(), height);
         let lock = lock(&coin, credit);
         let (engine, s, id) = (&self.engine, &self.session, self.wallet);
         mined(engine, s, id, height, vec![coin]);
         mined(engine, s, id, height + 1, vec![lock.clone()]);
+        self.chain_lock(height + 1);
+        lock
+    }
+
+    fn receive_script(&self) -> ScriptBuf {
+        let to = (self.engine)
+            .block_on(self.session.current_receive_address(self.wallet))
+            .unwrap();
+        (to.address)
+            .parse::<Address<dashcore::address::NetworkUnchecked>>()
+            .unwrap()
+            .assume_checked()
+            .script_pubkey()
+    }
+
+    fn chain_lock(&self, block_height: u32) {
+        let (engine, s, id) = (&self.engine, &self.session, self.wallet);
         deliver(engine, s, id, move |wm| {
             Box::pin(async move {
                 wm.apply_chain_lock(ChainLock {
-                    block_height: height + 1,
+                    block_height,
                     block_hash: BlockHash::all_zeros(),
                     signature: BLSSignature::from([0; 96]),
                 });
             })
         });
-        lock
     }
 
     /// The wallet's filter checkpoint.
@@ -392,7 +401,7 @@ fn an_applied_top_up_is_not_found_again_after_a_restart() {
     f.reopen(None);
     assert!(f.tracked().is_empty(), "the library lists it no more");
     let found = (f.engine).block_on(restored_locks::track_found(&f.session, f.wallet));
-    assert!(!found && f.tracked().is_empty());
+    assert!(!found.tracked && f.tracked().is_empty());
     f.stopped();
 }
 
@@ -402,23 +411,77 @@ fn an_applied_top_up_is_not_found_again_after_a_restart() {
 fn a_locked_wallet_finds_its_cut_off_top_up_at_the_unlock() {
     let f = fixture(true);
     let sent = f.scan(&credit_address(top_up_account(3), 0));
-    f.engine.block_on(async {
-        let manager = f.session.manager().unwrap();
-        hold_identity(&manager, f.wallet, 3).await;
-        f.session.lock_vault_sync().unwrap();
-        restored_locks::adopt_accounts(&f.session, f.wallet).await;
-        assert!(!restored_locks::track_found(&f.session, f.wallet).await);
-    });
+    f.session.lock_vault_sync().unwrap();
+    f.bring_up(3);
+    let look = || {
+        f.engine.block_on(async {
+            restored_locks::adopt_accounts(&f.session, f.wallet).await;
+            restored_locks::track_found(&f.session, f.wallet).await
+        })
+    };
+    assert_eq!(look(), restored_locks::Found::default());
     assert!(f.tracked().is_empty());
 
     (f.engine)
         .block_on((f.session).vault_op(|v| v.unlock(PASS, dw_vault::UnlockScope::Full)))
         .unwrap();
-    f.engine.block_on(async {
-        restored_locks::adopt_accounts(&f.session, f.wallet).await;
-        assert!(restored_locks::track_found(&f.session, f.wallet).await);
-        assert!(!restored_locks::track_found(&f.session, f.wallet).await);
-    });
+    assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
+    f.stopped();
+}
+
+/// A lock whose block has no ChainLock yet is waited for, then found.
+#[test]
+fn a_cut_off_top_up_is_found_once_its_block_is_final() {
+    let f = fixture(false);
+    let coin = pays(f.receive_script(), 1);
+    let sent = lock(&coin, &credit_address(top_up_account(3), 0));
+    let (engine, s, id) = (&f.engine, &f.session, f.wallet);
+    mined(engine, s, id, COIN_AT, vec![coin]);
+    mined(engine, s, id, COIN_AT + 1, vec![sent.clone()]);
+    let manager = s.manager().unwrap();
+    engine.block_on(hold_identity(&manager, id, 3));
+    let look = || {
+        engine.block_on(async {
+            restored_locks::adopt_accounts(s, id).await;
+            let found = restored_locks::track_found(s, id).await;
+            (found.tracked, found.waiting)
+        })
+    };
+    assert_eq!(look(), (false, true));
+    f.chain_lock(COIN_AT + 1);
+    assert_eq!(look(), (true, false));
+    assert_eq!(look(), (false, false));
+    assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
+    f.stopped();
+}
+
+/// The store refuses the account, then the lock: neither is half added, and
+/// the next look adds it.
+#[test]
+fn a_store_that_fails_leaves_nothing_half_added() {
+    let f = fixture(false);
+    let sent = f.scan(&credit_address(top_up_account(3), 0));
+    let (engine, s, id) = (&f.engine, &f.session, f.wallet);
+    let manager = s.manager().unwrap();
+    engine.block_on(hold_identity(&manager, id, 3));
+    let store = s.live().unwrap().store;
+    let fails = |on: fn(&PlatformWalletChangeSet) -> bool| {
+        *store.fail_store.lock().unwrap() = Some(Box::new(on));
+    };
+    let works = || *store.fail_store.lock().unwrap() = None;
+    let adopt = || engine.block_on(restored_locks::adopt_accounts(s, id));
+    let look = || engine.block_on(restored_locks::track_found(s, id)).tracked;
+
+    fails(|c| !c.account_registrations.is_empty());
+    adopt();
+    works();
+    assert!(!look(), "no account");
+    adopt();
+    fails(|c| c.asset_locks.is_some());
+    assert!(!look());
+    assert!(f.tracked().is_empty());
+    works();
+    assert!(look());
     assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
     f.stopped();
 }
@@ -442,9 +505,10 @@ fn a_top_up_no_identity_owns_is_the_only_identitys() {
             locks.iter().map(|l| l.identity_index).collect::<Vec<_>>()
         })
     };
-    assert!(top_ups().is_empty());
     let manager = f.session.manager().unwrap();
     f.engine.block_on(hold_identity(&manager, f.wallet, 3));
+    assert!(top_ups().is_empty(), "discovery has not answered");
+    f.bring_up(3);
     assert_eq!(top_ups(), [3]);
     f.engine
         .block_on(hold_identity_as(&manager, f.wallet, [8; 32], 4));

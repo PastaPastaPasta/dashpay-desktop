@@ -1477,14 +1477,18 @@ fn a_historical_recovered_lock_neither_pends_nor_blocks() {
 
 /// A top-up lock no step of this install signed, as a restore tracks one.
 fn restored_lock(lib: &Fake, n: u8) -> OutPoint {
-    let outpoint = OutPoint::new(Txid::from_byte_array([n; 32]), 0);
+    restored_as(lib, (n, 0), DUFFS, LockStatus::RecoveredFromChain)
+}
+
+fn restored_as(lib: &Fake, (n, vout): (u8, u32), amount: u64, status: LockStatus) -> OutPoint {
+    let outpoint = OutPoint::new(Txid::from_byte_array([n; 32]), vout);
     lib.w().locks.push(LockInfo {
         outpoint,
         registration: false,
         identity_index: 0,
         account: 0,
-        amount: DUFFS,
-        status: LockStatus::RecoveredFromChain,
+        amount,
+        status,
     });
     lib.sync_rows();
     outpoint
@@ -1492,15 +1496,15 @@ fn restored_lock(lib: &Fake, n: u8) -> OutPoint {
 
 impl Fixture {
     /// The background check of the restored locks, until every one is
-    /// answered: what each read showed.
-    fn check(&self, lib: &Fake) -> Vec<SpentRead> {
+    /// answered: whether each read changed what is known.
+    fn check(&self, lib: &Fake) -> Vec<bool> {
         let (s, w) = (&self.session, self.wallet);
         self.engine.block_on(async {
             let mut reads = Vec::new();
             loop {
                 let locks = topup::restored(s, w, lib).await;
                 match restored_locks::check_next(s, w, lib, &locks).await {
-                    Some(read) => reads.push(read),
+                    Some(changed) => reads.push(changed),
                     None => return reads,
                 }
             }
@@ -1519,7 +1523,7 @@ fn a_restored_top_up_platform_never_took_pends_and_is_applied_once() {
     let lock = restored_lock(&lib, 0xab);
     assert!(f.pending(&lib).is_empty(), "not known to be unused yet");
 
-    assert_eq!(f.check(&lib), [SpentRead::Unspent]);
+    assert_eq!(f.check(&lib), [true]);
     let pending = f.pending(&lib);
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].txid, lock.txid.to_string());
@@ -1550,14 +1554,14 @@ fn a_restored_top_up_platform_took_is_left_alone_for_good() {
     let lock = restored_lock(&lib, 0xab);
     lib.w().consumed.insert(lock);
 
-    assert_eq!(f.check(&lib), [SpentRead::Consumed]);
+    assert_eq!(f.check(&lib), [true]);
     assert!(f.pending(&lib).is_empty());
     assert_eq!(counted(f.finish(&lib)), (0, 0, 0));
     assert_eq!(lib.counts(), (0, 0), "not submitted");
     let world = Arc::clone(&lib.w);
     f.reopen(None);
     let lib = f.fake_over(world);
-    assert_eq!(f.check(&lib), [], "not read again");
+    assert!(f.check(&lib).is_empty(), "not read again");
     f.top_up(&lib, DUFFS).unwrap();
 }
 
@@ -1568,10 +1572,114 @@ fn a_restored_top_up_platform_does_not_answer_for_blocks_nothing() {
     let f = fixture(false);
     let lib = f.fake();
     restored_lock(&lib, 0xab);
-    assert_eq!(f.check(&lib), [SpentRead::Unread]);
+    assert_eq!(f.check(&lib), [false]);
     assert!(f.pending(&lib).is_empty());
     assert_eq!(counted(f.finish(&lib)), (1, 1, 0));
     f.top_up(&lib, DUFFS).unwrap();
+}
+
+/// A listed lock stays listed, and in the way of a second payment, while
+/// Platform does not answer again, however long that takes.
+#[test]
+fn a_restored_top_up_stays_pending_while_platform_is_out_of_reach() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().proves_spent = true;
+    let lock = restored_lock(&lib, 0xab);
+    f.check(&lib);
+    for (proves, consumed, listed) in [(false, false, 1), (true, false, 1), (true, true, 0)] {
+        let hour = Duration::from_secs(3600);
+        (f.session.platform.identity_checks).age(f.wallet, hour);
+        assert_eq!(f.pending(&lib).len(), 1, "until it is read again");
+        lib.w().proves_spent = proves;
+        if consumed {
+            lib.w().consumed.insert(lock);
+        }
+        assert_eq!(f.check(&lib), [consumed], "news only once it is used");
+        assert_eq!(f.pending(&lib).len(), listed);
+        assert_eq!(f.top_up(&lib, DUFFS).is_err(), listed == 1);
+    }
+}
+
+/// After three reads in a row with no answer the rest wait too, unread.
+#[test]
+fn an_unreachable_platform_ends_the_check_of_restored_top_ups() {
+    let f = fixture(false);
+    let lib = f.fake();
+    for n in 1..=9 {
+        restored_lock(&lib, n);
+    }
+    assert_eq!(f.check(&lib), [false; 3]);
+}
+
+/// A restore's lock whose proof the catch-up fetched is no longer
+/// `RecoveredFromChain`: it is asked about all the same, listed when unused
+/// and out of the way when used.
+#[test]
+fn a_restored_top_up_with_its_own_proof_is_asked_about() {
+    for status in [LockStatus::ChainLocked, LockStatus::InstantSendLocked] {
+        let f = fixture(false);
+        let lib = f.fake();
+        lib.w().proves_spent = true;
+        let used = restored_as(&lib, (1, 0), DUFFS, status);
+        lib.w().consumed.insert(used);
+        assert!(f.pending(&lib).is_empty(), "{status:?}");
+        f.check(&lib);
+        assert!(f.pending(&lib).is_empty(), "{status:?}");
+        f.quote(&lib, DUFFS).unwrap();
+        let unused = restored_as(&lib, (2, 0), DUFFS, status);
+        f.check(&lib);
+        let pending = f.pending(&lib);
+        assert_eq!(pending.len(), 1, "{status:?}");
+        assert_eq!(pending[0].txid, unused.txid.to_string());
+    }
+}
+
+/// A lock no apply can take, one below Platform's minimum or not its
+/// transaction's first credit output (anyone can send either to a used
+/// key), is not listed, submitted or in the way.
+#[test]
+fn a_restored_lock_no_top_up_can_use_blocks_nothing() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().proves_spent = true;
+    let least = f.session.cost_table().unwrap().top_up_min_duffs;
+    let recovered = LockStatus::RecoveredFromChain;
+    restored_as(&lib, (1, 0), least - 1, recovered);
+    let second = restored_as(&lib, (2, 1), DUFFS, recovered);
+    assert!(f.check(&lib).is_empty());
+    assert!(f.pending(&lib).is_empty());
+    assert_eq!(counted(f.finish(&lib)), (0, 0, 0));
+    assert!(f.resume(&lib, &second.txid.to_string()).is_err());
+    assert_eq!(lib.counts(), (0, 0));
+    f.top_up(&lib, DUFFS).unwrap();
+    restored_as(&lib, (3, 0), least, recovered);
+    f.check(&lib);
+    assert_eq!(f.pending(&lib).len(), 1, "the minimum itself can be used");
+}
+
+/// This install's own top-up whose answer was lost: Platform refuses the
+/// resume, its proof settles the lock, and it stays settled when the wallet
+/// is removed and restored.
+#[test]
+fn an_own_top_up_settled_by_proof_stays_settled_after_a_restore() {
+    let f = fixture(false);
+    let lib = f.stored_fake(None);
+    lib.w().false_taken = true;
+    let out = f.top_up(&lib, DUFFS).unwrap();
+    assert_eq!(out.state, consumption_unknown(START_BALANCE));
+    lib.w().proves_spent = true;
+    lib.w().consumed.insert(lib.lock(&out.txid).outpoint);
+    let again = f.resume(&lib, &out.txid).unwrap();
+    assert_eq!(again.state, already_applied(START_BALANCE));
+    assert!(f.pending(&lib).is_empty());
+    let lock = lib.tracked(&out.txid);
+
+    f.remove_and_import_again();
+    let lib = f.stored_fake(Some(&lib));
+    lib.recover(&[lock]);
+    assert_eq!(lib.rt_locks().len(), 1);
+    assert!(f.pending(&lib).is_empty());
 }
 
 /// Another device finishes a listed lock first: Platform refuses the

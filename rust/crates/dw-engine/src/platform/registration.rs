@@ -2038,8 +2038,7 @@ pub(super) async fn restored_free<L: RegistrationLib>(
     match ledger(session, wallet, lib).await {
         Ok(ledger) => (ledger.locks().iter())
             .filter(|l| {
-                l.status == flow::LockStatus::RecoveredFromChain
-                    && ledger.owner(l) == Some(Owner::Free)
+                l.status.has_proof() && l.outpoint.vout == 0 && ledger.owner(l) == Some(Owner::Free)
             })
             .map(|l| l.outpoint)
             .collect(),
@@ -2050,7 +2049,7 @@ pub(super) async fn restored_free<L: RegistrationLib>(
     }
 }
 
-/// Gives each restored registration lock among `unspent` (Platform proved it
+/// Gives each restored registration lock among `unused` (Platform proved it
 /// unused) its row, as "Finish transfers" does before it runs one, so the
 /// host shows a registration to continue. For a wallet with no identity: one
 /// that has an identity sees the lock in "Finish transfers" only. Signs
@@ -2059,15 +2058,15 @@ pub(super) async fn import_restored<L: RegistrationLib>(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &L,
-    unspent: &HashSet<OutPoint>,
+    unused: &HashSet<OutPoint>,
 ) {
     let free = restored_free(session, wallet, lib).await;
     let identities = lib.identities().await;
-    if !free.iter().any(|at| unspent.contains(at)) || !identities.is_ok_and(|i| i.is_empty()) {
+    if !free.iter().any(|at| unused.contains(at)) || !identities.is_ok_and(|i| i.is_empty()) {
         return;
     }
     let mut locks = lib.tracked_locks().await;
-    locks.retain(|l| !free.contains(&l.outpoint) || unspent.contains(&l.outpoint));
+    locks.retain(|l| !free.contains(&l.outpoint) || unused.contains(&l.outpoint));
     let now = crate::events::unix_now();
     let leases = Arc::clone(&session.leases);
     let imported = flow::ledger_op(session, wallet, move |db, flows| {
@@ -2080,13 +2079,16 @@ pub(super) async fn import_restored<L: RegistrationLib>(
                 flow::backup_again(session, wallet, draft);
                 flow::signal(session, wallet, draft);
             }
-            (session.hub.pump).mark_platform(
-                wallet,
-                [
-                    PlatformChange::Registration { draft: None },
-                    PlatformChange::Startup,
-                ],
-            );
+            // One no index is left for stays as it was: nothing to tell.
+            if restored_free(session, wallet, lib).await != free {
+                (session.hub.pump).mark_platform(
+                    wallet,
+                    [
+                        PlatformChange::Registration { draft: None },
+                        PlatformChange::Startup,
+                    ],
+                );
+            }
         }
         Err(e) => {
             tracing::warn!(wallet_id = %wallet, error = %e, "a restored registration could not be recorded");

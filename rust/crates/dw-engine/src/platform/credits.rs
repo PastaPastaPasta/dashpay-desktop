@@ -398,7 +398,8 @@ impl DashPay {
     /// The wallet's top-up locks Platform has not taken, oldest first. One
     /// an earlier install of the seed sent is listed once Platform's proved
     /// state shows it unused: this starts that check when one is due
-    /// (`restored_locks.rs`), and its end is a Platform change.
+    /// (`restored_locks.rs`), which ends in a Platform change when it learnt
+    /// something.
     pub async fn pending_top_ups(&self) -> Result<Vec<PendingTopUp>, CreditsError> {
         let wallet = self.wallet_id;
         topup::on_lib(&self.session, wallet, move |session, lib| async move {

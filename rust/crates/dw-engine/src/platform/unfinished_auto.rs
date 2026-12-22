@@ -175,6 +175,17 @@ impl KindChecks {
         (locks.iter().copied()).find(|at| !checked.fresh(at, now))
     }
 
+    /// Notes each of `locks` no recent read answered as unanswered, unread.
+    pub(super) fn hold_due(&self, locks: &[OutPoint]) {
+        let now = Instant::now();
+        let mut checked = self.lock();
+        for at in locks {
+            if !checked.fresh(at, now) {
+                checked.held.insert(*at, now);
+            }
+        }
+    }
+
     /// Whether it remembers any answer.
     pub(super) fn remembers(&self) -> bool {
         let checked = self.lock();

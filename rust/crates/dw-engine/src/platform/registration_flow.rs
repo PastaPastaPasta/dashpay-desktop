@@ -4024,7 +4024,7 @@ impl RegistrationLib for PwLib {
         let locks = self.wallet.asset_locks().list_tracked_locks().await;
         let restored = |l: &platform_wallet::TrackedAssetLock| {
             l.funding_type == AssetLockFundingType::IdentityRegistration
-                && lock_status(&l.status) == LockStatus::RecoveredFromChain
+                && lock_status(&l.status).has_proof()
         };
         let used = match locks.iter().any(restored) {
             true => super::restored_locks::used(&self.session, self.wallet_id).await,

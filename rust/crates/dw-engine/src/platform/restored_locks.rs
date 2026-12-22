@@ -9,25 +9,29 @@
 //!   wallet the account of each of its identities as soon as the vault
 //!   answers without a prompt: when a bring-up or a discovery found them, at
 //!   the unlock after it, and before a list of pending top-ups. The account
-//!   is added without key-wallet's rewind of the scan to the wallet's birth:
-//!   it holds no coins, and a lock paying it spends the wallet's own, so the
-//!   scan finds the lock with or without the account.
-//! - **Locks.** [`track_found`] therefore reads the transactions the scan
-//!   already stored: each asset lock in a ChainLocked block whose credit
-//!   output pays one of those accounts, and that the library does not track,
-//!   is tracked `RecoveredFromChain`, as the library tracks a lock of an
-//!   account the wallet had during the scan. Nothing is downloaded, and a
-//!   lock scanned later is the library's to find.
+//!   is added without key-wallet's rewind of the scan to the wallet's birth.
+//!   A second scan would find nothing: at the pinned key-wallet a top-up
+//!   account is compared with a transaction's ordinary outputs only, never
+//!   with a lock's credit outputs (`account_checker.rs`
+//!   `check_indexed_keys_accounts`). None is needed either: the account
+//!   holds no coins, and a lock paying it spends the wallet's own, so the
+//!   scan stored the lock's transaction already.
+//! - **Locks.** [`track_found`] reads those transactions: each asset lock in
+//!   a ChainLocked block whose credit output pays one of those accounts, and
+//!   that neither the library nor its store knows, is tracked
+//!   `RecoveredFromChain`, as the library tracks a restored lock of its other
+//!   funding accounts. Nothing is downloaded.
 //! - **Checks.** A restored lock was most likely applied long ago, so it is
 //!   neither listed nor in the way until Platform's proved state says it is
 //!   unused ([`check_next`], one read at a time, no signature). An unused
-//!   top-up then pends on its identity; an unused registration gets its row,
-//!   as "Finish transfers" gives it one. One proved used is recorded for
-//!   good and never read again.
+//!   top-up then pends on its identity, until a proved read says otherwise;
+//!   an unused registration gets its row, as "Finish transfers" gives it one.
+//!   One proved used is recorded for good and never read again. One partly
+//!   used is left to "Finish transfers".
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
@@ -50,15 +54,17 @@ use platform_wallet::{
 
 use super::bringup::unattended_scan_key;
 use super::errors::PlatformError;
-use super::registration;
+use super::registration::{self, RegistrationWait};
 use super::registration_flow::PwLib;
+use super::runtime::guard;
+use super::startup_status::SpvState;
 use super::topup::{self, TopUpLib};
-use super::unfinished_auto::{KindChecks, PACE, RECHECK_AFTER};
+use super::unfinished_auto::{KindChecks, PACE};
 use super::unfinished_locks::SpentRead;
 use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
 
-/// How long the check waits for the scan and the bring-up before it looks
-/// again: an in-memory read.
+/// How long the check waits for the scan, the bring-up or a lock's ChainLock
+/// before it looks again.
 const LOOK_AGAIN: Duration = if cfg!(test) {
     Duration::from_millis(200)
 } else {
@@ -72,7 +78,13 @@ const USED_PREFIX: &str = "recovery.identity.used.";
 /// One wallet's checks in this session.
 #[derive(Default)]
 pub(crate) struct Checks {
+    /// Which locks were read lately, and whether a pass runs.
     kind: Arc<KindChecks>,
+    /// The locks Platform proved unused, until it proves otherwise.
+    unused: Mutex<HashSet<OutPoint>>,
+    /// The locks of the history the library's store knows although the
+    /// library lists them no more: applied before the last start.
+    stored: Mutex<HashSet<OutPoint>>,
     /// A later look is scheduled.
     waking: AtomicBool,
 }
@@ -83,14 +95,19 @@ pub(crate) struct IdentityChecks(Mutex<HashMap<WalletId, Arc<Checks>>>);
 
 impl IdentityChecks {
     fn of(&self, wallet: WalletId) -> Arc<Checks> {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = guard(&self.0);
         Arc::clone(all.entry(wallet).or_default())
     }
 
-    /// The restored identity locks Platform proved unused in this session,
-    /// recently.
-    pub(super) fn unspent(&self, wallet: WalletId) -> HashSet<OutPoint> {
-        self.of(wallet).kind.unspent()
+    /// The restored identity locks Platform proved unused in this session.
+    pub(super) fn unused(&self, wallet: WalletId) -> HashSet<OutPoint> {
+        guard(&self.of(wallet).unused).clone()
+    }
+
+    /// Tests: every answer is `by` older.
+    #[cfg(test)]
+    pub(super) fn age(&self, wallet: WalletId, by: Duration) {
+        self.of(wallet).kind.age(by);
     }
 }
 
@@ -232,9 +249,11 @@ fn pool_entries(index: u32, account: &ManagedCoreKeysAccount) -> Vec<AccountAddr
         .collect()
 }
 
-/// An asset lock of the wallet's history in a ChainLocked block.
+/// An asset lock of the wallet's history that is in a block.
 struct FoundLock {
     height: u32,
+    /// Its transaction is stored as ChainLocked.
+    chain_locked: bool,
     tx: Transaction,
 }
 
@@ -247,15 +266,90 @@ impl FoundLock {
     }
 }
 
+/// What a look at the wallet's stored transactions came to.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Found {
+    /// A lock is tracked that was not before.
+    pub(super) tracked: bool,
+    /// A lock waits for its block's ChainLock.
+    pub(super) waiting: bool,
+}
+
 /// Tracks the locks of the wallet's stored transactions that pay an
 /// identity's top-up account and that the library never tracked (module
-/// doc); whether any was.
-pub(super) async fn track_found(session: &NetworkSession, id: WalletId) -> bool {
+/// doc). Each lock found moves its account's window of keys on, which may
+/// bring in another.
+pub(super) async fn track_found(session: &NetworkSession, id: WalletId) -> Found {
+    let mut found = Found::default();
     let (Ok(manager), Ok(live)) = (session.manager(), session.live()) else {
-        return false;
+        return found;
     };
-    // Each asset lock in a block, with whether its own block is ChainLocked.
-    let mined: Vec<(FoundLock, bool)> = session.hub.history.read(&id, |txs| {
+    let mined = mined_locks(session, id);
+    let checks = session.platform.identity_checks.of(id);
+    let wm = manager.wallet_manager_arc();
+    loop {
+        let mut due = Vec::new();
+        found.waiting = false;
+        {
+            let wm = wm.read().await;
+            let Some(info) = wm.get_wallet_info(&id.0) else {
+                return found;
+            };
+            let chain_lock = crate::history_ops::applied_chainlock(info);
+            let stored = guard(&checks.stored);
+            for (at, lock, _) in top_ups(info, &mined) {
+                if info.tracked_asset_locks.contains_key(&at) || stored.contains(&at) {
+                    continue;
+                }
+                match lock.chain_locked || chain_lock >= Some(lock.height) {
+                    true => due.push(at),
+                    false => found.waiting = true,
+                }
+            }
+        }
+        if due.is_empty() {
+            return found;
+        }
+        // One whose row does not read waits for a later look.
+        let persister = Arc::clone(&live.persister);
+        let read = tokio::task::spawn_blocking(move || {
+            let status = |at: &OutPoint| persister.asset_lock_status(&id.0, at);
+            let (mut new, mut stored) = (HashSet::new(), Vec::new());
+            for at in due {
+                match status(&at) {
+                    Ok(None) => drop(new.insert(at)),
+                    Ok(Some(_)) => stored.push(at),
+                    Err(e) => tracing::warn!(%at, error = %e, "a lock's stored status"),
+                }
+            }
+            (new, stored)
+        });
+        let Ok((new, stored)) = read.await else {
+            return found;
+        };
+        guard(&checks.stored).extend(stored);
+        let mut wm = wm.write().await;
+        let Some((wallet, info)) = wm.get_wallet_mut_and_info_mut(&id.0) else {
+            return found;
+        };
+        let store = |changes| live.store.store(id.0, changes).map_err(|e| e.to_string());
+        match track(wallet, info, &mined, &new, store) {
+            Ok(0) => return found,
+            Ok(count) => {
+                tracing::info!(wallet_id = %id, count, "restored top-up locks are tracked");
+                found.tracked = true;
+            }
+            Err(e) => {
+                tracing::warn!(wallet_id = %id, error = %e, "restored top-up locks could not be stored; the next look finds them again");
+                return found;
+            }
+        }
+    }
+}
+
+/// The asset locks of the wallet's history that are in a block, lowest first.
+fn mined_locks(session: &NetworkSession, id: WalletId) -> Vec<FoundLock> {
+    let mut mined: Vec<FoundLock> = session.hub.history.read(&id, |txs| {
         (txs.values())
             .filter(|e| {
                 matches!(
@@ -264,142 +358,108 @@ pub(super) async fn track_found(session: &NetworkSession, id: WalletId) -> bool 
                 )
             })
             .filter_map(|e| {
-                let height = e.context.block_info()?.height();
-                let locked = matches!(e.context, TransactionContext::InChainLockedBlock(_));
-                let tx = e.tx.clone();
-                Some((FoundLock { height, tx }, locked))
+                Some(FoundLock {
+                    height: e.context.block_info()?.height(),
+                    chain_locked: matches!(e.context, TransactionContext::InChainLockedBlock(_)),
+                    tx: e.tx.clone(),
+                })
             })
             .collect()
     });
-    // The store keeps a lock applied before the last start, and the library
-    // no longer lists it. One whose row does not read waits for a later look.
-    let stored = |at: &OutPoint| !matches!(live.persister.asset_lock_status(&id.0, at), Ok(None));
-    let wm = manager.wallet_manager_arc();
-    {
-        let wm = wm.read().await;
-        let untracked = |info: &PlatformWalletInfo| {
-            (mined.iter()).any(|(lock, _)| untracked_top_up(info, lock, stored))
-        };
-        if !wm.get_wallet_info(&id.0).is_some_and(untracked) {
-            return false;
+    mined.sort_by_key(|l| (l.height, l.tx.txid()));
+    mined
+}
+
+/// The credit outputs of `locks` that pay a top-up account of the wallet,
+/// each with the account's identity index.
+fn top_ups<'a>(
+    info: &PlatformWalletInfo,
+    locks: &'a [FoundLock],
+) -> Vec<(OutPoint, &'a FoundLock, u32)> {
+    let accounts = &info.core_wallet.accounts.identity_topup;
+    let owner = |script| (accounts.iter()).find(|(_, a)| a.contains_script_pub_key(script));
+    (locks.iter())
+        .flat_map(|lock| {
+            let txid = lock.tx.txid();
+            (0u32..)
+                .zip(lock.credit_outputs())
+                .filter_map(move |(vout, output)| {
+                    let (index, _) = owner(&output.script_pubkey)?;
+                    Some((OutPoint::new(txid, vout), lock, *index))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Tracks the locks of `mined` at `new`, through `store` first; how many. A
+/// key a lock pays is used: the account's window moves past it, and no later
+/// top-up pays it again.
+fn track(
+    wallet: &Wallet,
+    info: &mut PlatformWalletInfo,
+    mined: &[FoundLock],
+    new: &HashSet<OutPoint>,
+    store: impl FnOnce(PlatformWalletChangeSet) -> Result<(), String>,
+) -> Result<usize, String> {
+    let network = info.core_wallet.network;
+    let mut locks = BTreeMap::new();
+    for (at, lock, index) in top_ups(info, mined) {
+        if !new.contains(&at) || info.tracked_asset_locks.contains_key(&at) {
+            continue;
+        }
+        let output = &lock.credit_outputs()[at.vout as usize];
+        locks.insert(
+            at,
+            TrackedAssetLock {
+                operation_id: None,
+                shielded_recipient: None,
+                out_point: at,
+                transaction: lock.tx.clone(),
+                account_index: 0,
+                funding_type: AssetLockFundingType::IdentityTopUp,
+                identity_index: index,
+                amount: output.value,
+                status: AssetLockStatus::RecoveredFromChain,
+                proof: Some(AssetLockProof::Chain(ChainAssetLockProof {
+                    core_chain_locked_height: lock.height,
+                    out_point: at,
+                })),
+            },
+        );
+        let accounts = &mut info.core_wallet.accounts.identity_topup;
+        if let (Ok(address), Some(account)) = (
+            Address::from_script(&output.script_pubkey, network),
+            accounts.get_mut(&index),
+        ) {
+            account.mark_address_used(&address);
+            let source = wallet.key_source_for_account(top_up_account(index));
+            for pool in account.managed_account_type_mut().address_pools_mut() {
+                if let Err(e) = pool.maintain_gap_limit(&source) {
+                    tracing::warn!(index, error = %e, "a top-up account's keys could not be extended");
+                }
+            }
         }
     }
-    let mut wm = wm.write().await;
-    let Some((wallet, info)) = wm.get_wallet_mut_and_info_mut(&id.0) else {
-        return false;
-    };
-    let chain_lock = crate::history_ops::applied_chainlock(info);
-    let mut found: Vec<FoundLock> = (mined.into_iter())
-        .filter(|(l, locked)| *locked || chain_lock >= Some(l.height))
-        .map(|(l, _)| l)
-        .collect();
-    found.sort_by_key(|l| (l.height, l.tx.txid()));
-    let (locks, used) = track(wallet, info, &found, stored);
-    if locks.is_empty() && used.is_empty() {
-        return false;
+    if locks.is_empty() {
+        return Ok(0);
     }
     let accounts = &info.core_wallet.accounts.identity_topup;
-    let changes = PlatformWalletChangeSet {
-        account_address_pools: (used.iter())
+    let indexes: BTreeSet<u32> = locks.values().map(|l| l.identity_index).collect();
+    store(PlatformWalletChangeSet {
+        account_address_pools: (indexes.iter())
             .filter_map(|i| Some(pool_entries(*i, accounts.get(i)?)))
             .flatten()
             .collect(),
-        asset_locks: (!locks.is_empty()).then(|| AssetLockChangeSet {
+        asset_locks: Some(AssetLockChangeSet {
             asset_locks: (locks.iter()).map(|(at, l)| (*at, l.into())).collect(),
             ..Default::default()
         }),
         ..Default::default()
-    };
-    if let Err(e) = live.store.store(id.0, changes) {
-        tracing::warn!(wallet_id = %id, error = %e, "restored top-up locks could not be stored; the next look finds them again");
-        return false;
-    }
-    for (at, lock) in &locks {
-        tracing::info!(wallet_id = %id, %at, index = lock.identity_index, "a restored top-up lock is tracked");
-    }
-    let tracked = !locks.is_empty();
+    })?;
+    let count = locks.len();
     info.tracked_asset_locks.extend(locks);
-    tracked
-}
-
-/// Whether a credit output of `lock` pays a top-up account and neither the
-/// library nor the store (`stored`) has it.
-fn untracked_top_up(
-    info: &PlatformWalletInfo,
-    lock: &FoundLock,
-    stored: impl Fn(&OutPoint) -> bool,
-) -> bool {
-    let accounts = &info.core_wallet.accounts.identity_topup;
-    let txid = lock.tx.txid();
-    (0u32..).zip(lock.credit_outputs()).any(|(vout, output)| {
-        let at = OutPoint::new(txid, vout);
-        (accounts.values()).any(|a| a.contains_script_pub_key(&output.script_pubkey))
-            && !info.tracked_asset_locks.contains_key(&at)
-            && !stored(&at)
-    })
-}
-
-/// The locks among `found` that pay a top-up account and are untracked, and
-/// the accounts whose pools changed: a key a lock pays is used, so the
-/// pool's window moves past it and no later top-up pays it again.
-fn track(
-    wallet: &Wallet,
-    info: &mut PlatformWalletInfo,
-    found: &[FoundLock],
-    stored: impl Fn(&OutPoint) -> bool,
-) -> (BTreeMap<OutPoint, TrackedAssetLock>, BTreeSet<u32>) {
-    let (mut locks, mut used) = (BTreeMap::new(), BTreeSet::new());
-    let network = info.core_wallet.network;
-    loop {
-        let mut widened = false;
-        for lock in found {
-            let txid = lock.tx.txid();
-            for (vout, output) in (0u32..).zip(lock.credit_outputs()) {
-                let accounts = &mut info.core_wallet.accounts.identity_topup;
-                let Some((&index, account)) = (accounts.iter_mut())
-                    .find(|(_, a)| a.contains_script_pub_key(&output.script_pubkey))
-                else {
-                    continue;
-                };
-                if let Ok(address) = Address::from_script(&output.script_pubkey, network)
-                    && account.mark_address_used(&address)
-                {
-                    used.insert(index);
-                    let source = wallet.key_source_for_account(top_up_account(index));
-                    for pool in account.managed_account_type_mut().address_pools_mut() {
-                        match pool.maintain_gap_limit(&source) {
-                            Ok(added) => widened |= !added.is_empty(),
-                            Err(e) => {
-                                tracing::warn!(index, error = %e, "a top-up account's keys could not be extended");
-                            }
-                        }
-                    }
-                }
-                let at = OutPoint::new(txid, vout);
-                if info.tracked_asset_locks.contains_key(&at) || stored(&at) {
-                    continue;
-                }
-                locks.entry(at).or_insert_with(|| TrackedAssetLock {
-                    operation_id: None,
-                    shielded_recipient: None,
-                    out_point: at,
-                    transaction: lock.tx.clone(),
-                    account_index: 0,
-                    funding_type: AssetLockFundingType::IdentityTopUp,
-                    identity_index: index,
-                    amount: output.value,
-                    status: AssetLockStatus::RecoveredFromChain,
-                    proof: Some(AssetLockProof::Chain(ChainAssetLockProof {
-                        core_chain_locked_height: lock.height,
-                        out_point: at,
-                    })),
-                });
-            }
-        }
-        if !widened {
-            return (locks, used);
-        }
-    }
+    Ok(count)
 }
 
 /// The restored identity locks recorded used; none when they cannot be read
@@ -432,30 +492,45 @@ pub(super) async fn record_used(session: &NetworkSession, wallet: WalletId, at: 
     }
 }
 
-/// Reads Platform's proved state of the first of `locks` that no recent read
-/// answered, and keeps what it says; `None` when every one is answered.
+/// Reads Platform's proved state of the first of `locks`, every restored lock
+/// not known to be used, that no recent read answered, and keeps what it
+/// says; whether that changed what is known. `None` when every one is
+/// answered. An unanswered read changes nothing: a lock known to be unused
+/// stays so.
 pub(super) async fn check_next(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &impl TopUpLib,
     locks: &[OutPoint],
-) -> Option<SpentRead> {
-    let kind = &session.platform.identity_checks.of(wallet).kind;
-    let at = kind.first_due(locks)?;
+) -> Option<bool> {
+    let checks = session.platform.identity_checks.of(wallet);
+    guard(&checks.unused).retain(|at| locks.contains(at));
+    let at = checks.kind.first_due(locks)?;
     let read = lib.spent(at).await;
     tracing::info!(wallet_id = %wallet, %at, ?read, "a restored identity lock was checked");
-    if read == SpentRead::Consumed {
-        record_used(session, wallet, at).await;
+    let changed = match read {
+        SpentRead::Unread => false,
+        SpentRead::Unspent => guard(&checks.unused).insert(at),
+        SpentRead::Consumed => {
+            record_used(session, wallet, at).await;
+            guard(&checks.unused).remove(&at);
+            true
+        }
+        SpentRead::Remaining { .. } => guard(&checks.unused).remove(&at),
+    };
+    if checks.kind.note(at, read) {
+        // Platform is out of reach: the rest wait as this one does.
+        checks.kind.hold_due(locks);
     }
-    kind.note(at, read);
-    Some(read)
+    Some(changed)
 }
 
 /// How one step of the check ended.
 enum Step {
-    /// A lock was read: more may be due.
-    Read(SpentRead),
-    /// The scan or the bring-up has not answered.
+    /// A lock was read, and whether that changed what is known: more may be
+    /// due.
+    Read(bool),
+    /// The scan, the bring-up or a ChainLock is still to come.
     Early,
     /// Nothing is due.
     Done,
@@ -463,25 +538,44 @@ enum Step {
 
 async fn step(session: &Arc<NetworkSession>, wallet: WalletId, lib: &PwLib) -> Step {
     adopt_accounts(session, wallet).await;
-    track_found(session, wallet).await;
-    if TopUpLib::funding_hold(lib).is_some() || !session.leases.journal_ready() {
+    let found = track_found(session, wallet).await;
+    if !session.leases.journal_ready() {
         return Step::Early;
     }
     let mut locks = topup::restored(session, wallet, lib).await;
     locks.extend(registration::restored_free(session, wallet, lib).await);
-    if let Some(read) = check_next(session, wallet, lib, &locks).await {
-        return Step::Read(read);
+    match TopUpLib::funding_hold(lib) {
+        None => {}
+        // The next start, or the unlock, looks again.
+        Some(RegistrationWait::Unlock) => return Step::Done,
+        Some(_) if !matches!(session.spv_state(), Ok(s) if s != SpvState::Stopped) => {
+            return Step::Done;
+        }
+        // A bring-up skipped or unanswered runs again only for a lock that
+        // needs it; its end looks again.
+        Some(RegistrationWait::Startup) if locks.is_empty() => return Step::Done,
+        hold => {
+            session.platform.ask_on_startup_hold(wallet, hold);
+            return Step::Early;
+        }
     }
-    let unspent = session.platform.identity_checks.unspent(wallet);
-    registration::import_restored(session, wallet, lib, &unspent).await;
-    Step::Done
+    if let Some(changed) = check_next(session, wallet, lib, &locks).await {
+        return Step::Read(changed);
+    }
+    let unused = session.platform.identity_checks.unused(wallet);
+    registration::import_restored(session, wallet, lib, &unused).await;
+    match found.waiting {
+        true => Step::Early,
+        false => Step::Done,
+    }
 }
 
 /// Starts the background look at the wallet's restored identity locks,
 /// unless one runs. It takes no lease and signs nothing. It ends when
-/// nothing is due, and looks again for a scan still under way and, while it
-/// remembers an answer, after [`RECHECK_AFTER`]: another device may finish
-/// the lock.
+/// nothing is due or SPV is stopped. It looks again after [`LOOK_AGAIN`]
+/// while the scan, the bring-up or a ChainLock is to come, and after
+/// [`super::unfinished_auto::RECHECK_AFTER`] while a lock is unused or unanswered: another device
+/// may finish it.
 pub(super) fn start(session: &Arc<NetworkSession>, wallet: WalletId) {
     let checks = session.platform.identity_checks.of(wallet);
     let Some(running) = checks.kind.begin() else {
@@ -490,7 +584,7 @@ pub(super) fn start(session: &Arc<NetworkSession>, wallet: WalletId) {
     let weak = Arc::downgrade(session);
     session.rt.spawn(async move {
         let _running = running;
-        let (mut unread, mut read_any) = (0, false);
+        let mut changed = false;
         let wake = loop {
             let Some(session) = weak.upgrade() else {
                 return;
@@ -501,15 +595,11 @@ pub(super) fn start(session: &Arc<NetworkSession>, wallet: WalletId) {
             .await;
             drop(session);
             match ended {
-                Ok(Step::Read(read)) => {
-                    read_any = true;
-                    unread = if read == SpentRead::Unread { unread + 1 } else { 0 };
-                    if unread >= super::unfinished_auto::UNREAD_IN_A_ROW {
-                        break Some(RECHECK_AFTER);
-                    }
-                }
+                Ok(Step::Read(news)) => changed |= news,
                 Ok(Step::Early) => break Some(LOOK_AGAIN),
-                Ok(Step::Done) => break checks.kind.remembers().then(|| checks.kind.next_wakeup()),
+                Ok(Step::Done) => {
+                    break checks.kind.remembers().then(|| checks.kind.next_wakeup());
+                }
                 // The wallet or the session left.
                 Err(e) => {
                     tracing::debug!(wallet_id = %wallet, error = %e, "the look at restored identity locks ended");
@@ -518,7 +608,7 @@ pub(super) fn start(session: &Arc<NetworkSession>, wallet: WalletId) {
             }
             tokio::time::sleep(PACE).await;
         };
-        if read_any && let Some(session) = weak.upgrade() {
+        if changed && let Some(session) = weak.upgrade() {
             (session.hub.pump).mark_platform(
                 wallet,
                 [

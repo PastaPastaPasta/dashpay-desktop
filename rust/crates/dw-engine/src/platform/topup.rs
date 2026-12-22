@@ -40,13 +40,16 @@
 //! blocks until Platform's proved state shows it unused
 //! (`restored_locks.rs`): it is then a top-up cut off before its Platform
 //! step, which pends and blocks as this install's own does. One proved used
-//! is left alone for good. "Finish transfers" offers Platform any other.
+//! is left alone for good, and one no apply can take (too small, or not its
+//! transaction's first credit output) is never listed nor in the way.
+//! "Finish transfers" offers Platform any other.
 //! Until the journal is read nothing can be told apart, so every call but
 //! Finish answers `platform.unavailable` (review L5).
 //!
 //! A lock paying the key family no identity owns (`IdentityTopUpNotBound`,
 //! which older mobile apps used) tops up the wallet's identity when it has
-//! exactly one; with several, nothing says whose it was, and it is left.
+//! exactly one and its discovery is complete; otherwise nothing says whose
+//! it was, and it is left.
 //!
 //! The identity's write lock (`identity_writes.rs`) is held throughout,
 //! from before the grant is redeemed, so a balance read before and after
@@ -75,6 +78,7 @@ use super::registration_flow::{
     FundError, LockInfo, LockStatus, PwLib, RegistrationLib as Reg, Spendable, parse_identity,
 };
 use super::restored_locks;
+use super::startup::StartupStatus;
 use super::unfinished_locks::SpentRead;
 use crate::{EngineError, NetworkSession, WalletId};
 
@@ -117,8 +121,11 @@ struct Known {
     settled: HashSet<Txid>,
     /// The earlier installs' locks Platform proved used, for good.
     used: HashSet<OutPoint>,
-    /// Those it proved unused, recently.
-    unspent: HashSet<OutPoint>,
+    /// Those it proved unused.
+    unused: HashSet<OutPoint>,
+    /// The least a lock must hold for Platform to take it as a top-up;
+    /// `None` when it cannot be read.
+    least: Option<u64>,
 }
 
 impl Known {
@@ -135,7 +142,8 @@ impl Known {
             ours: session.leases.top_up_lock_txids(wallet),
             settled,
             used: restored_locks::used(session, wallet).await,
-            unspent: session.platform.identity_checks.unspent(wallet),
+            unused: session.platform.identity_checks.unused(wallet),
+            least: session.cost_table().ok().map(|t| t.top_up_min_duffs),
         };
         for lock in locks {
             let txid = lock.outpoint.txid;
@@ -152,10 +160,12 @@ impl Known {
     fn standing(&self, lock: &LockInfo) -> Standing {
         match lock.status {
             _ if self.done(lock) => Standing::Settled,
-            _ if self.restored(lock) => match self.unspent.contains(&lock.outpoint) {
-                true => Standing::Open,
-                false => Standing::Settled,
-            },
+            _ if self.restored(lock) => {
+                match self.finishable(lock) && self.unused.contains(&lock.outpoint) {
+                    true => Standing::Open,
+                    false => Standing::Settled,
+                }
+            }
             LockStatus::RecoveredFromChain => Standing::ConsumptionUnknown,
             _ => Standing::Open,
         }
@@ -168,14 +178,18 @@ impl Known {
             || self.used.contains(&lock.outpoint)
     }
 
-    /// Read back from the chain, and no top-up of this install sent it. The
-    /// other statuses past `Broadcast` are only given to a lock this install
-    /// follows.
+    /// No top-up of this install sent it, whatever its status: the catch-up
+    /// waits for the proof of every lock the library tracks, a restore's too.
+    /// The library tracks its own just before the journal has it (`Built`).
     fn restored(&self, lock: &LockInfo) -> bool {
-        matches!(
-            lock.status,
-            LockStatus::Broadcast | LockStatus::RecoveredFromChain
-        ) && (self.ours.as_ref()).is_some_and(|o| !o.contains(&lock.outpoint.txid))
+        lock.status != LockStatus::Built
+            && (self.ours.as_ref()).is_some_and(|o| !o.contains(&lock.outpoint.txid))
+    }
+
+    /// An apply can take it: Platform refuses one below its minimum, and the
+    /// library signs with the key of a transaction's first credit output.
+    fn finishable(&self, lock: &LockInfo) -> bool {
+        lock.outpoint.vout == 0 && self.least.is_none_or(|least| lock.amount >= least)
     }
 }
 
@@ -349,8 +363,9 @@ async fn open_locks<L: TopUpLib>(
         .collect())
 }
 
-/// The proved top-up locks an earlier install of the seed sent and
-/// Platform is not known to have taken: those `restored_locks` asks about.
+/// The proved top-up locks an earlier install of the seed sent that an apply
+/// could take and Platform is not known to have taken: those
+/// `restored_locks` asks about.
 /// None until the journal is read.
 pub(super) async fn restored<L: TopUpLib>(
     session: &NetworkSession,
@@ -363,7 +378,9 @@ pub(super) async fn restored<L: TopUpLib>(
     let locks = lib.top_up_locks().await;
     let known = Known::of(session, wallet, &locks).await;
     (locks.iter())
-        .filter(|l| l.status.has_proof() && known.restored(l) && !known.done(l))
+        .filter(|l| {
+            l.status.has_proof() && known.restored(l) && known.finishable(l) && !known.done(l)
+        })
         .map(|l| l.outpoint)
         .collect()
 }
@@ -595,6 +612,7 @@ async fn apply<L: TopUpLib>(
         }
         Ok(Applied::Taken) if lib.spent(outpoint).await == SpentRead::Consumed => {
             tracing::info!(%outpoint, "Platform proved a top-up's lock used before");
+            settle(session, wallet, outpoint.txid, TopUpSettled::Applied).await;
             restored_locks::record_used(session, wallet, outpoint).await;
             TopUpState::AlreadyApplied {
                 balance: balance_of(lib, identity).await,
@@ -699,7 +717,7 @@ pub(crate) async fn resume<L: TopUpLib>(
     let txid = parse_txid(txid)?;
     let lock_of = async || {
         (lib.top_up_locks().await.into_iter())
-            .find(|l| l.outpoint.txid == txid)
+            .find(|l| l.outpoint.txid == txid && l.outpoint.vout == 0)
             .ok_or_else(|| invalid("no top-up lock has that txid"))
     };
     let index = lock_of().await?.identity_index;
@@ -821,7 +839,10 @@ pub(crate) async fn finish<L: TopUpLib>(
     let known = Known::of(session, wallet, &all).await;
     let applied = |l: &LockInfo| l.status == LockStatus::Consumed;
     for lock in all {
-        if applied(&lock) || known.used.contains(&lock.outpoint) {
+        if applied(&lock)
+            || known.used.contains(&lock.outpoint)
+            || (known.restored(&lock) && !known.finishable(&lock))
+        {
             continue;
         }
         let settled = known.standing(&lock) == Standing::Settled;
@@ -867,7 +888,11 @@ impl TopUpLib for PwLib {
         let locks = self.wallet.asset_locks().list_tracked_locks().await;
         let unbound =
             |l: &TrackedAssetLock| l.funding_type == AssetLockFundingType::IdentityTopUpNotBound;
-        let only = match locks.iter().any(unbound) {
+        let discovered = || {
+            (self.session.dashpay_startup(&self.wallet_id))
+                .is_ok_and(|s| s.startup == StartupStatus::Ready && !s.identity_scan_incomplete)
+        };
+        let only = match locks.iter().any(unbound) && discovered() {
             true => match Reg::identities(self).await.as_deref() {
                 Ok([(index, _)]) => Some(*index),
                 _ => None,

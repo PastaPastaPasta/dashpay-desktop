@@ -3424,11 +3424,11 @@ fn finish_does_not_reuse_synthetic_recovery_index_zero() {
 impl Fixture {
     /// The locks the background check asks Platform about, and the import
     /// of those it proved unused.
-    fn import(&self, lib: &Fake, unspent: &[OutPoint]) -> Vec<OutPoint> {
-        let unspent = unspent.iter().copied().collect();
+    fn import(&self, lib: &Fake, unused: &[OutPoint]) -> Vec<OutPoint> {
+        let unused = unused.iter().copied().collect();
         self.engine.block_on(async {
             let free = registration::restored_free(&self.session, self.wallet, lib).await;
-            registration::import_restored(&self.session, self.wallet, lib, &unspent).await;
+            registration::import_restored(&self.session, self.wallet, lib, &unused).await;
             free
         })
     }
@@ -3442,7 +3442,8 @@ fn a_restored_registration_platform_never_took_is_listed_and_continued() {
     let f = fixture(false);
     let lib = f.fake();
     let unused = lib.lock_at(0, LockStatus::RecoveredFromChain);
-    let unknown = lib.lock_at(1, LockStatus::RecoveredFromChain);
+    // The catch-up fetched this one's proof.
+    let unknown = lib.lock_at(1, LockStatus::ChainLocked);
     assert_eq!(f.import(&lib, &[]), [unused, unknown]);
     assert!(f.rows().is_empty(), "not known to be unused");
 

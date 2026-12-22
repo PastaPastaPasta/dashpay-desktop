@@ -112,9 +112,9 @@ mod registration_tests;
 mod removal_gate_tests;
 mod requests;
 pub(crate) mod restore_hold;
-mod restored_locks;
 #[cfg(test)]
 mod restore_hold_tests;
+mod restored_locks;
 mod reverify;
 pub(crate) mod runtime;
 #[cfg(test)]
