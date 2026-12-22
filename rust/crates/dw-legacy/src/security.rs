@@ -2,8 +2,8 @@
 //!
 //! Both are sealed by an Android Keystore key, which only the phone can use: [`candidates`] says
 //! what to ask it to open, most recent first, and the first that opens is the answer. From 11.6
-//! the password also has copies that need no Keystore: [`PasswordCopy`], under the PIN and under
-//! the phrase.
+//! there are also copies that need no Keystore ([`SpareCopy`]): the password under the PIN, and both
+//! under the phrase.
 
 use std::collections::BTreeMap;
 
@@ -17,6 +17,8 @@ use crate::{LegacyError, Secret};
 /// Longest stored string looked at. The old app's are under 200 bytes.
 const MAX_TEXT: usize = 4096;
 const IV: &str = "encryption_iv";
+/// The password's name in the `security_backup` DataStore.
+const SPARE: &str = "wallet_password_backup";
 
 /// What is sealed; its Keystore alias and its name in the stores are the same word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,13 +35,6 @@ impl Sealed {
         }
     }
 
-    /// Its name in the `security_backup` DataStore.
-    fn spare(self) -> &'static str {
-        match self {
-            Self::WalletPassword => "wallet_password_backup",
-            Self::Pin => "ui_pin_backup",
-        }
-    }
 }
 
 /// The stores, as read: none is needed.
@@ -47,6 +42,8 @@ impl Sealed {
 pub struct Stores {
     /// SharedPreferences `security`, its strings.
     pub security: BTreeMap<String, String>,
+    /// Its `modern_encryption_migration_complete`: 11.6 has moved the values to the newer shape.
+    pub migrated: bool,
     /// DataStore `security_backup` (11.3 and later).
     pub backup: Prefs,
     /// `files/security_backup/`, by file name (11.3 and later).
@@ -79,7 +76,7 @@ impl Stores {
         ["", "primary_", "fallback_pin_", "fallback_mnemonic_"]
             .iter()
             .any(|p| self.security.contains_key(&format!("{p}{name}")))
-            || self.backup.secret(Sealed::WalletPassword.spare()).is_some()
+            || self.backup.secret(SPARE).is_some()
             || self.files.keys().any(|f| f.starts_with(name))
     }
 }
@@ -88,15 +85,25 @@ impl Stores {
 ///
 /// Before 11.6 one IV served every value and was stored apart from them, and the copies of a
 /// value and of the IV could be of different ages, so each value goes with each IV known.
+///
+/// The spare copies are asked for the password, which never changes. A spare copy of the PIN may
+/// be from before the last change, so for the PIN only the value in force counts: the newer one,
+/// or the older one while 11.6 has not moved it.
 pub fn candidates(stores: &Stores, what: Sealed) -> Vec<SealedBlob> {
     let mut out = Vec::new();
     let primary = stores.security(&format!("primary_{}", what.alias()));
     out.extend(primary.and_then(|b| SealedBlob::parse(&b).ok()));
 
     let mut values: Vec<Vec<u8>> = Vec::new();
-    values.extend(stores.security(what.alias()));
-    values.extend(decode(stores.backup.text(what.spare())));
-    values.extend(stores.files(what.alias()));
+    match what {
+        Sealed::Pin if stores.migrated => {}
+        Sealed::Pin => values.extend(stores.security(what.alias())),
+        Sealed::WalletPassword => {
+            values.extend(stores.security(what.alias()));
+            values.extend(decode(stores.backup.text(SPARE)));
+            values.extend(stores.files(what.alias()));
+        }
+    }
     let mut ivs: Vec<Vec<u8>> = Vec::new();
     ivs.extend(stores.security(IV));
     ivs.extend(decode(stores.backup.text("encryption_iv_backup")));
@@ -120,38 +127,47 @@ pub fn candidates(stores: &Stores, what: Sealed) -> Vec<SealedBlob> {
     seen
 }
 
-/// A copy of the wallet password under something the user knows (11.6 and later).
+/// A copy under something the user knows (11.6 and later).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PasswordCopy {
+pub struct SpareCopy {
     blob: SealedBlob,
-    salt: &'static str,
+    salt: String,
 }
 
-impl PasswordCopy {
-    pub fn under_pin(stores: &Stores) -> Option<Self> {
-        Self::find(
-            stores,
-            "fallback_pin_wallet_password_key",
-            "dash_wallet_pin_wallet_password_key",
-        )
+impl SpareCopy {
+    /// The wallet password under the PIN. Until 11.9.1 a new PIN left the copy under the old one,
+    /// so a PIN that does not open it is not thereby wrong.
+    pub fn password_under_pin(stores: &Stores) -> Option<Self> {
+        Self::find(stores, Sealed::WalletPassword, "fallback_pin_", "dash_wallet_pin_")
     }
 
-    pub fn under_phrase(stores: &Stores) -> Option<Self> {
-        Self::find(
-            stores,
-            "fallback_mnemonic_wallet_password_key",
-            "dash_wallet_wallet_password_key",
-        )
+    /// The wallet password or the PIN under the phrase. Opening either proves the phrase was this
+    /// app's.
+    pub fn under_phrase(stores: &Stores, what: Sealed) -> Option<Self> {
+        Self::find(stores, what, "fallback_mnemonic_", "dash_wallet_")
     }
 
-    fn find(stores: &Stores, name: &str, salt: &'static str) -> Option<Self> {
-        let blob = SealedBlob::parse(&stores.security(name)?).ok()?;
-        Some(Self { blob, salt })
+    fn find(stores: &Stores, what: Sealed, name: &str, salt: &str) -> Option<Self> {
+        let sealed = stores.security(&format!("{name}{}", what.alias()))?;
+        Some(Self {
+            blob: SealedBlob::parse(&sealed).ok()?,
+            salt: format!("{salt}{}", what.alias()),
+        })
     }
 
-    /// The wallet password. `typed` is the PIN, or the phrase in lower case with one space
-    /// between words. A wrong one is [`LegacyError::WrongKey`]. Slow: 100,000 rounds.
+    /// `typed` is the PIN, or the phrase in lower case with one space between words. One that
+    /// does not open it is [`LegacyError::WrongKey`]. Slow: 100,000 rounds.
     pub fn open(&self, typed: &str) -> Result<Secret, LegacyError> {
-        self.blob.open(typed, self.salt)
+        self.blob.open(typed, &self.salt)
     }
+}
+
+/// The PIN a sealed value held. The old app writes `test` there just before a new PIN, so
+/// anything but digits is not a PIN.
+pub fn pin(opened: Secret) -> Result<Secret, LegacyError> {
+    let digits = opened.expose();
+    if digits.is_empty() || digits.len() > 32 || !digits.iter().all(u8::is_ascii_digit) {
+        return Err(LegacyError::Malformed("PIN"));
+    }
+    Ok(opened)
 }

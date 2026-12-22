@@ -1,4 +1,4 @@
-//! The old apps' SQLite stores: Android's Room database and address book, iOS's `store.db`.
+//! The old apps' SQLite stores: Android's Room database, iOS's `store.db`.
 //!
 //! The files are never opened where they are: SQLite would write a `-shm` file beside one, or
 //! roll back its journal. [`OldDb::open`] copies a database, with the journal that holds its
@@ -357,12 +357,6 @@ pub struct VotingKey {
     pub key: Secret,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AddressLabel {
-    pub address: String,
-    pub label: String,
-}
-
 /// Android's Room database: `databases/dash-wallet-database`, versions 12 to 25.
 pub struct AndroidDb(pub OldDb);
 
@@ -471,23 +465,6 @@ impl AndroidDb {
                     _ => return Err(Bad),
                 },
             })
-        })
-    }
-}
-
-/// Android's address book: `databases/address_book`.
-pub struct AddressBook(pub OldDb);
-
-impl AddressBook {
-    pub fn labels(&self) -> Result<Rows<AddressLabel>, LegacyError> {
-        let read = self.0.read("address_book", &["address", "label"], |row| {
-            let address = row.need(0)?;
-            Ok(row.text(1)?.map(|label| AddressLabel { address, label }))
-        })?;
-        Ok(Rows {
-            rows: read.rows.into_iter().flatten().collect(),
-            unreadable: read.unreadable,
-            complete: read.complete,
         })
     }
 }

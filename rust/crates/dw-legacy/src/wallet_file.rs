@@ -1,7 +1,7 @@
 //! Android's `wallet-protobuf` and `key-backup-protobuf`: bitcoinj's `Wallet` message.
 //!
 //! The file is read once, front to back, and only its keys and scrypt parameters are kept: a
-//! wallet's transactions can make it hundreds of megabytes, which dashj reads into about eight
+//! wallet's transactions can make it tens of megabytes, which dashj reads into about eight
 //! times as much memory. [`read`] needs a window and what it returns, whatever the file's size.
 
 use std::io::{Read, Seek};
@@ -37,14 +37,30 @@ impl Item {
 struct PhraseItem {
     phrase: Item,
     seed: Option<Item>,
-    created: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
 struct LooseItem {
     secret: Item,
     public_key: Vec<u8>,
-    created: Option<u64>,
+}
+
+/// Which account an [`AccountKey`] is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Account {
+    /// `m/44'/5'/0'`, or `m/44'/1'/0'` on testnet.
+    Bip44,
+    /// `m/0'`.
+    Bip32,
+}
+
+/// An account's extended public key. The file holds it unencrypted, so it tells which wallet the
+/// file is of before anything is opened, and checks our own derivation after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountKey {
+    pub account: Account,
+    pub public_key: [u8; 33],
+    pub chain_code: [u8; 32],
 }
 
 /// A wallet file, its secrets still as the file holds them.
@@ -55,6 +71,8 @@ pub struct WalletFile {
     pub encryption: Option<ScryptParams>,
     phrases: Vec<PhraseItem>,
     loose: Vec<LooseItem>,
+    /// One for each key chain: both, in a wallet of 10.0 or later.
+    pub accounts: Vec<AccountKey>,
     /// Keys with a public half only.
     pub watch_only: u64,
     /// Key entries that could not be read, or were over a limit.
@@ -67,9 +85,6 @@ pub struct Phrase {
     pub words: Secret,
     /// Whether the phrase gives the seed stored beside it. `None`: no seed is stored.
     pub gives_stored_seed: Option<bool>,
-    /// Seconds since 1970. A phrase restored in the old app carries the date of its first
-    /// release, not of the wallet.
-    pub created: Option<u64>,
 }
 
 /// A private key that no phrase restores.
@@ -78,7 +93,6 @@ pub struct LooseKey {
     /// 32 bytes, not yet checked against `public_key`.
     pub secret: Secret,
     pub public_key: Vec<u8>,
-    pub created: Option<u64>,
 }
 
 /// A wallet file's secrets in the clear.
@@ -101,6 +115,7 @@ pub fn read(source: impl Read + Seek) -> Result<WalletFile, LegacyError> {
         encryption: None,
         phrases: Vec::new(),
         loose: Vec::new(),
+        accounts: Vec::new(),
         watch_only: 0,
         unreadable: 0,
     };
@@ -171,6 +186,7 @@ enum Entry {
     Phrase(PhraseItem),
     Loose(LooseItem),
     WatchOnly,
+    Account(Account, u32, AccountKey),
     Derived,
 }
 
@@ -185,21 +201,19 @@ fn entry(message: &[u8]) -> Result<Entry, LegacyError> {
     let (mut plain, mut encrypted) = (None, None);
     let (mut plain_seed, mut encrypted_seed) = (None, None);
     let mut public_key = Vec::new();
-    let mut created = None;
+    let mut derived = None;
     for field in Fields::new(message) {
         match field? {
             (1, v) => kind = Some(v.varint()?),
             (2, v) => plain = Some(v.bytes()?),
             (3, v) => public_key = v.bytes()?.to_vec(),
-            // Milliseconds, signed; none and zero both mean "not known".
-            (5, v) => created = i64::try_from(v.varint()?).ok().map(|ms| ms as u64 / 1000),
             (6, v) => encrypted = Some(v.bytes()?),
+            (7, v) => derived = Some(v.bytes()?),
             (8, v) => plain_seed = Some(v.bytes()?),
             (9, v) => encrypted_seed = Some(v.bytes()?),
             _ => {}
         }
     }
-    let created = created.filter(|&at| at > 0);
     let item = |plain: Option<&[u8]>, encrypted: Option<&[u8]>| match (encrypted, plain) {
         (Some(message), _) => sealed(message).map(Some),
         (None, plain) => Ok(plain.map(|p| Item::Plain(Secret::new(p.to_vec())))),
@@ -209,19 +223,54 @@ fn entry(message: &[u8]) -> Result<Entry, LegacyError> {
             phrase: item(plain, encrypted)?
                 .ok_or(LegacyError::Unsupported("seed without words"))?,
             seed: item(plain_seed, encrypted_seed)?,
-            created,
         }),
         PLAIN | ENCRYPTED => match item(plain, encrypted)? {
             Some(secret) => Entry::Loose(LooseItem {
                 secret,
                 public_key,
-                created,
             }),
             None => Entry::WatchOnly,
         },
-        DERIVED => Entry::Derived,
+        DERIVED => account(&public_key, derived.unwrap_or_default())?,
         _ => return Err(LegacyError::Malformed("key type")),
     })
+}
+
+const HARDENED: u32 = 1 << 31;
+
+/// A key of a chain: kept only when it is one of the two accounts'.
+fn account(public_key: &[u8], detail: &[u8]) -> Result<Entry, LegacyError> {
+    let mut chain_code = None;
+    let mut path = Vec::new();
+    for field in Fields::new(detail) {
+        match field? {
+            (1, v) => chain_code = Some(v.bytes()?),
+            // An account's path has three steps; a longer one is an address's.
+            (2, v) if path.len() < 4 => {
+                path.push(u32::try_from(v.varint()?).map_err(|_| LegacyError::Malformed("path"))?);
+            }
+            _ => {}
+        }
+    }
+    const PURPOSE: u32 = 44 | HARDENED;
+    let (account, coin) = match path[..] {
+        [PURPOSE, coin, HARDENED] => (Account::Bip44, coin),
+        [HARDENED] => (Account::Bip32, 0),
+        _ => return Ok(Entry::Derived),
+    };
+    let key = (public_key.try_into().ok())
+        .zip(chain_code.and_then(|c| c.try_into().ok()))
+        .ok_or(LegacyError::Malformed("account key"))?;
+    let (public_key, chain_code) = key;
+    Ok(Entry::Account(
+        account,
+        coin,
+        AccountKey {
+            account,
+            public_key,
+            chain_code,
+        },
+    ))
 }
 
 impl WalletFile {
@@ -230,7 +279,15 @@ impl WalletFile {
             Ok(Entry::Phrase(p)) if self.phrases.len() < MAX_PHRASES => self.phrases.push(p),
             Ok(Entry::Loose(k)) if self.loose.len() < MAX_LOOSE => self.loose.push(k),
             Ok(Entry::WatchOnly) => self.watch_only += 1,
-            Ok(Entry::Derived) => {}
+            // Coin types: 5 Dash, 1 every test network. Another one is no account of ours.
+            Ok(Entry::Account(kind, coin, key))
+                if kind == Account::Bip32 || matches!(coin ^ HARDENED, 1 | 5) =>
+            {
+                if self.accounts.len() < MAX_PHRASES && !self.accounts.contains(&key) {
+                    self.accounts.push(key);
+                }
+            }
+            Ok(Entry::Account(..) | Entry::Derived) => {}
             Ok(Entry::Phrase(_) | Entry::Loose(_)) | Err(_) => self.unreadable += 1,
         }
     }
@@ -267,13 +324,12 @@ impl WalletFile {
             };
             let known = out.phrases.iter_mut().find(|p| p.words == words);
             match known {
-                Some(known) => known.merge(&words, seed.as_ref(), item.created),
+                Some(known) => known.merge(&words, seed.as_ref()),
                 None => {
                     let gives = seed.as_ref().map(|s| gives_seed(&words, s));
                     out.phrases.push(Phrase {
                         words,
                         gives_stored_seed: gives,
-                        created: item.created,
                     });
                 }
             }
@@ -283,7 +339,6 @@ impl WalletFile {
                 Some(secret) => out.loose.push(LooseKey {
                     secret,
                     public_key: item.public_key.clone(),
-                    created: item.created,
                 }),
                 None => out.unreadable += 1,
             }
@@ -299,13 +354,8 @@ impl WalletFile {
 }
 
 impl Phrase {
-    /// The same phrase from another key chain: the earlier date, and a doubt stays one.
-    fn merge(&mut self, words: &Secret, seed: Option<&Secret>, created: Option<u64>) {
-        self.created = match (self.created, created) {
-            // A chain without a date leaves the wallet's age unknown.
-            (Some(a), Some(b)) => Some(a.min(b)),
-            _ => None,
-        };
+    /// The same phrase from another key chain: a doubt stays one.
+    fn merge(&mut self, words: &Secret, seed: Option<&Secret>) {
         if let Some(seed) = seed
             && self.gives_stored_seed != Some(false)
         {

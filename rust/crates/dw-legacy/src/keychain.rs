@@ -41,8 +41,6 @@ pub enum Item {
     DashSyncPhrase { id: String },
     /// The ids of a chain's wallets ([`crate::chain_list`]).
     ChainList { chain: String },
-    /// When a DashSync wallet was made ([`creation_time`]).
-    CreationTime { id: String },
 }
 
 /// Longest account name looked at.
@@ -106,8 +104,7 @@ pub fn item(service: &str, account: &str) -> Option<Item> {
         }
         DASHSYNC_SERVICE => id("WALLET_MNEMONIC_KEY_")
             .map(|id| Item::DashSyncPhrase { id })
-            .or_else(|| id("CHAIN_WALLETS_KEY_").map(|chain| Item::ChainList { chain }))
-            .or_else(|| id("WALLET_CREATION_TIME_KEY_").map(|id| Item::CreationTime { id })),
+            .or_else(|| id("CHAIN_WALLETS_KEY_").map(|chain| Item::ChainList { chain })),
         _ => None,
     }
 }
@@ -136,32 +133,6 @@ pub fn metadata(value: &[u8]) -> Result<Metadata, LegacyError> {
             .and_then(Value::as_u64)
             .and_then(|h| h.try_into().ok()),
     })
-}
-
-/// DashSync's `BIP39_CREATION_TIME`, 4 March 2015: no wallet is older, and it is what DashSync
-/// itself takes for one of unknown age.
-pub const DASHSYNC_EPOCH: u64 = 1_425_492_298;
-/// Seconds from 1970 to 2001, where Apple's reference date is.
-const REFERENCE_DATE: f64 = 978_307_200.0;
-
-/// When a DashSync wallet was made, in seconds since 1970; `None`: not known.
-///
-/// The value is a double, and its zero point depends on the version that wrote it: 2001 in the
-/// first ones, 1970 since. DashSync's own rule tells them apart: under [`DASHSYNC_EPOCH`] it can
-/// only be the first. Read the other way, a wallet of 2020 would be from 2051 and its scan would
-/// start after all its payments.
-pub fn creation_time(value: &[u8]) -> Option<u64> {
-    let stored = f64::from_le_bytes(value.try_into().ok()?);
-    if !stored.is_finite() || stored <= 0.0 {
-        return None;
-    }
-    let seconds = if stored < DASHSYNC_EPOCH as f64 {
-        stored + REFERENCE_DATE
-    } else {
-        stored
-    };
-    // A cast from a float saturates.
-    Some((seconds as u64).max(DASHSYNC_EPOCH))
 }
 
 /// One of the old app's keychain numbers: 8 bytes, little endian.
