@@ -413,6 +413,33 @@ fn searches_that_fail_do_not_queue_before_a_start() {
     assert!(f.rows().is_empty());
 }
 
+/// Before masternode sync no search can be answered: none is tried, a start is
+/// taken and waits, and it searches before it pays.
+#[test]
+fn a_start_before_sync_waits_and_then_searches() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    lib.fake.w().elsewhere = vec![(0, "by-invitation".into())];
+    lib.fake.w().claim_wait = Some(RegistrationWait::Sync);
+    lib.fake.ready.store(false, Ordering::SeqCst);
+    f.quotes(&lib);
+    let draft = f.starts(&lib, &f.whole_grant()).unwrap();
+    eventually("it waits for sync", || {
+        let shown = registration::statuses(&f.session, f.wallet, &*lib);
+        let shown = f.engine.block_on(shown).unwrap();
+        shown[0].waiting == Some(RegistrationWait::Sync)
+    });
+    assert_eq!(lib.fake.w().searches, 0);
+
+    lib.fake.w().claim_wait = None;
+    lib.fake.ready.store(true, Ordering::SeqCst);
+    f.settle(draft);
+    let error = f.row(draft).error;
+    assert_eq!(error.as_deref(), Some("registration.identity_found"));
+    assert_eq!(lib.fake.w().searches, 1);
+    assert_eq!(lib.fake.counts(), (0, 0));
+}
+
 /// What the search said serves a second try, and not a screen come back to
 /// after the app was away: an identity made meanwhile is found.
 #[test]

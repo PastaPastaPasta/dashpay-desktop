@@ -43,6 +43,7 @@ use dashcore::OutPoint;
 use dw_appdb::AppDb;
 
 use super::errors::{PlatformError, RegistrationError};
+use super::registration::RegistrationWait;
 use super::registration_flow::{LockStatus, RegistrationLib};
 use super::registration_ledger::Ledger;
 use super::restored_locks;
@@ -149,6 +150,11 @@ async fn search_once<L: RegistrationLib>(
     }
     if checks.searched_within(wallet, SEARCH_LASTS) {
         return Ok(Look::Clear);
+    }
+    // Before masternode sync no answer verifies, and the search would only run
+    // out of time. A registration waits for that sync, then looks again.
+    if lib.claim_hold() == Some(RegistrationWait::Sync) {
+        return Err(PlatformError::ContextUnavailable);
     }
     let searched = lib.search_identities(NEAR_GAP).await;
     if !lib.identities().await?.is_empty() {
