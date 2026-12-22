@@ -26,7 +26,7 @@ use platform_wallet::{AssetLockFundingType, AssetLockStatus, TrackedAssetLock};
 
 use super::errors::PlatformError;
 use super::recovery::{BoxedFuture, MockPlatform};
-use super::registration_flow::PwLib;
+use super::registration_flow::{LockStatus, PwLib, RegistrationLib};
 use super::restored_locks;
 use super::runtime::guard;
 use super::startup::StartupStatus;
@@ -484,6 +484,43 @@ fn a_store_that_fails_leaves_nothing_half_added() {
     assert!(look());
     assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
     f.stopped();
+}
+
+/// What the registration ledger reads of a restore's lock: one the scan filed
+/// InstantSend-locked with no proof has nothing to apply yet, and one
+/// Platform proved used holds nothing up.
+#[test]
+fn a_restored_registration_lock_reads_as_what_is_known_of_it() {
+    let f = fixture(false);
+    let to = credit_address(AccountType::IdentityRegistration, 0).script_pubkey();
+    let sent = super::unfinished_conformance::transaction(1, 1, DUFFS, &to);
+    let row = super::unfinished_conformance::tracked(
+        &sent,
+        0,
+        AssetLockFundingType::IdentityRegistration,
+        AssetLockStatus::InstantSendLocked,
+        false,
+    );
+    let read = |row: TrackedAssetLock| {
+        f.engine.block_on(async {
+            let (_, lib) = PwLib::open(&f.session, f.wallet).await.unwrap();
+            let at = row.out_point;
+            (lib.wallet.state_mut().await.tracked_asset_locks).insert(at, row);
+            RegistrationLib::tracked_locks(&lib).await[0].status
+        })
+    };
+    assert_eq!(read(row.clone()), LockStatus::Broadcast);
+    let done = TrackedAssetLock {
+        status: AssetLockStatus::RecoveredFromChain,
+        ..row
+    };
+    assert_eq!(read(done.clone()), LockStatus::RecoveredFromChain);
+    f.engine.block_on(restored_locks::record_used(
+        &f.session,
+        f.wallet,
+        done.out_point,
+    ));
+    assert_eq!(read(done), LockStatus::Consumed);
 }
 
 /// A lock paying the key family older mobile apps used, which names no

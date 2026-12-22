@@ -1254,6 +1254,7 @@ impl PlatformRuntime {
             drains.failed.remove(id);
         }
         self.recovery.forget(id);
+        self.identity_checks.forget(id);
         self.contacts.forget(id);
         self.users.scans.forget(id);
         self.registrations.forget_wallet(*id);

@@ -8,7 +8,7 @@
 //!   path is hardened, so it needs the seed. [`adopt_accounts`] gives the
 //!   wallet the account of each of its identities as soon as the vault
 //!   answers without a prompt: when a bring-up or a discovery found them, at
-//!   the unlock after it, and before a list of pending top-ups. The account
+//!   the unlock after it, and when pending top-ups are listed. The account
 //!   is added without key-wallet's rewind of the scan to the wallet's birth.
 //!   A second scan would find nothing: at the pinned key-wallet a top-up
 //!   account is compared with a transaction's ordinary outputs only, never
@@ -55,7 +55,7 @@ use platform_wallet::{
 use super::bringup::unattended_scan_key;
 use super::errors::PlatformError;
 use super::registration::{self, RegistrationWait};
-use super::registration_flow::PwLib;
+use super::registration_flow::{LockInfo, PwLib};
 use super::runtime::guard;
 use super::startup_status::SpvState;
 use super::topup::{self, TopUpLib};
@@ -102,6 +102,12 @@ impl IdentityChecks {
     /// The restored identity locks Platform proved unused in this session.
     pub(super) fn unused(&self, wallet: WalletId) -> HashSet<OutPoint> {
         guard(&self.of(wallet).unused).clone()
+    }
+
+    /// Forgets a removed or closed wallet: added again, its locks are found
+    /// and asked about again.
+    pub(super) fn forget(&self, wallet: &WalletId) {
+        guard(&self.0).remove(wallet);
     }
 
     /// Tests: every answer is `by` older.
@@ -525,6 +531,28 @@ pub(super) async fn check_next(
     Some(changed)
 }
 
+/// Restored locks not known to be finished.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct Restored {
+    /// Those with their proof: an apply could take them now.
+    pub(super) proved: Vec<OutPoint>,
+    /// One still waits for its ChainLock.
+    pub(super) waiting: bool,
+}
+
+impl<'a> FromIterator<&'a LockInfo> for Restored {
+    fn from_iter<I: IntoIterator<Item = &'a LockInfo>>(locks: I) -> Self {
+        let mut out = Self::default();
+        for lock in locks {
+            match lock.status.has_proof() {
+                true => out.proved.push(lock.outpoint),
+                false => out.waiting = true,
+            }
+        }
+        out
+    }
+}
+
 /// How one step of the check ended.
 enum Step {
     /// A lock was read, and whether that changed what is known: more may be
@@ -537,13 +565,22 @@ enum Step {
 }
 
 async fn step(session: &Arc<NetworkSession>, wallet: WalletId, lib: &PwLib) -> Step {
+    // A wallet with no seed finishes nothing.
+    if !session.vault.has_wallet_secret(&wallet.0) {
+        return Step::Done;
+    }
     adopt_accounts(session, wallet).await;
     let found = track_found(session, wallet).await;
     if !session.leases.journal_ready() {
-        return Step::Early;
+        return match session.leases.journal_loading() {
+            true => Step::Early,
+            false => Step::Done,
+        };
     }
-    let mut locks = topup::restored(session, wallet, lib).await;
-    locks.extend(registration::restored_free(session, wallet, lib).await);
+    let top_ups = topup::restored(session, wallet, lib).await;
+    let registrations = registration::restored_free(session, wallet, lib).await;
+    let waiting = found.waiting || top_ups.waiting || registrations.waiting;
+    let locks = [top_ups.proved, registrations.proved].concat();
     match TopUpLib::funding_hold(lib) {
         None => {}
         // The next start, or the unlock, looks again.
@@ -553,7 +590,7 @@ async fn step(session: &Arc<NetworkSession>, wallet: WalletId, lib: &PwLib) -> S
         }
         // A bring-up skipped or unanswered runs again only for a lock that
         // needs it; its end looks again.
-        Some(RegistrationWait::Startup) if locks.is_empty() => return Step::Done,
+        Some(RegistrationWait::Startup) if locks.is_empty() && !waiting => return Step::Done,
         hold => {
             session.platform.ask_on_startup_hold(wallet, hold);
             return Step::Early;
@@ -564,7 +601,7 @@ async fn step(session: &Arc<NetworkSession>, wallet: WalletId, lib: &PwLib) -> S
     }
     let unused = session.platform.identity_checks.unused(wallet);
     registration::import_restored(session, wallet, lib, &unused).await;
-    match found.waiting {
+    match waiting {
         true => Step::Early,
         false => Step::Done,
     }

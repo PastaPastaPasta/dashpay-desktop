@@ -33,6 +33,7 @@ use super::registration_ledger::{Ledger, Owner, Standing};
 use super::registration_platform;
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded;
+use super::restored_locks::Restored;
 use super::shielded::SHIELDED_ACTIVATION_VERSION;
 use super::shielded_pool::MIN_ACTIONS;
 use super::unfinished::{LockKindId, TransfersReport};
@@ -2029,22 +2030,24 @@ async fn finish_under<L: RegistrationLib>(
 }
 
 /// The registration locks a restore read back from the chain that nothing
-/// of this install claims: those `restored_locks` asks Platform about.
+/// of this install claims: those `restored_locks` asks Platform about once
+/// they have their proof.
 pub(super) async fn restored_free<L: RegistrationLib>(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &L,
-) -> Vec<OutPoint> {
+) -> Restored {
     match ledger(session, wallet, lib).await {
         Ok(ledger) => (ledger.locks().iter())
             .filter(|l| {
-                l.status.has_proof() && l.outpoint.vout == 0 && ledger.owner(l) == Some(Owner::Free)
+                l.status != flow::LockStatus::Built
+                    && l.outpoint.vout == 0
+                    && ledger.owner(l) == Some(Owner::Free)
             })
-            .map(|l| l.outpoint)
             .collect(),
         Err(e) => {
             tracing::warn!(wallet_id = %wallet, error = %e, "the restored registration locks could not be read");
-            Vec::new()
+            Restored::default()
         }
     }
 }
@@ -2060,7 +2063,7 @@ pub(super) async fn import_restored<L: RegistrationLib>(
     lib: &L,
     unused: &HashSet<OutPoint>,
 ) {
-    let free = restored_free(session, wallet, lib).await;
+    let free = restored_free(session, wallet, lib).await.proved;
     let identities = lib.identities().await;
     if !free.iter().any(|at| unused.contains(at)) || !identities.is_ok_and(|i| i.is_empty()) {
         return;
@@ -2080,7 +2083,7 @@ pub(super) async fn import_restored<L: RegistrationLib>(
                 flow::signal(session, wallet, draft);
             }
             // One no index is left for stays as it was: nothing to tell.
-            if restored_free(session, wallet, lib).await != free {
+            if restored_free(session, wallet, lib).await.proved != free {
                 (session.hub.pump).mark_platform(
                     wallet,
                     [

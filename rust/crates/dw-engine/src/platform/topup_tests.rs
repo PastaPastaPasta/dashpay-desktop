@@ -1503,7 +1503,7 @@ impl Fixture {
             let mut reads = Vec::new();
             loop {
                 let locks = topup::restored(s, w, lib).await;
-                match restored_locks::check_next(s, w, lib, &locks).await {
+                match restored_locks::check_next(s, w, lib, &locks.proved).await {
                     Some(changed) => reads.push(changed),
                     None => return reads,
                 }
@@ -1642,7 +1642,10 @@ fn a_restored_lock_no_top_up_can_use_blocks_nothing() {
     let f = fixture(false);
     let lib = f.fake();
     lib.w().proves_spent = true;
-    let least = f.session.cost_table().unwrap().top_up_min_duffs;
+    // Platform's floor, below the least this app offers for a new one.
+    let table = f.session.cost_table().unwrap();
+    let least = table.top_up_fee.div_ceil(table.credits_per_duff);
+    assert!(least < table.top_up_min_duffs);
     let recovered = LockStatus::RecoveredFromChain;
     restored_as(&lib, (1, 0), least - 1, recovered);
     let second = restored_as(&lib, (2, 1), DUFFS, recovered);
@@ -1654,7 +1657,7 @@ fn a_restored_lock_no_top_up_can_use_blocks_nothing() {
     f.top_up(&lib, DUFFS).unwrap();
     restored_as(&lib, (3, 0), least, recovered);
     f.check(&lib);
-    assert_eq!(f.pending(&lib).len(), 1, "the minimum itself can be used");
+    assert_eq!(f.pending(&lib).len(), 1, "the floor itself can be used");
 }
 
 /// This install's own top-up whose answer was lost: Platform refuses the

@@ -3427,7 +3427,9 @@ impl Fixture {
     fn import(&self, lib: &Fake, unused: &[OutPoint]) -> Vec<OutPoint> {
         let unused = unused.iter().copied().collect();
         self.engine.block_on(async {
-            let free = registration::restored_free(&self.session, self.wallet, lib).await;
+            let free = registration::restored_free(&self.session, self.wallet, lib)
+                .await
+                .proved;
             registration::import_restored(&self.session, self.wallet, lib, &unused).await;
             free
         })
@@ -3464,6 +3466,22 @@ fn a_restored_registration_platform_never_took_is_listed_and_continued() {
     f.settle(rows[0].id);
     assert_eq!(phase(&f.row(rows[0].id)), Phase::Done);
     assert_eq!(lib.counts(), (0, 1), "created from the lock it had");
+}
+
+/// A registration whose lock has no proof yet, one the scan saw before its
+/// ChainLock or another device's under way, is waited for, not listed.
+#[test]
+fn a_restored_registration_waits_for_its_proof() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let lock = lib.lock_at(0, LockStatus::Broadcast);
+    let restored = || (f.engine).block_on(registration::restored_free(&f.session, f.wallet, &*lib));
+    assert!(restored().waiting && restored().proved.is_empty());
+    f.import(&lib, &[lock]);
+    assert!(f.rows().is_empty());
+    lib.set_status(lock, LockStatus::RecoveredFromChain);
+    assert!(!restored().waiting);
+    assert_eq!(restored().proved, [lock]);
 }
 
 /// A wallet with an identity gets no registration it did not ask for: the

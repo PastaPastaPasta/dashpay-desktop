@@ -4018,7 +4018,9 @@ impl PwLib {
 impl RegistrationLib for PwLib {
     /// A restored registration lock Platform proved used
     /// (`restored_locks.rs`) reads `Consumed`: its identity may be one this
-    /// wallet never found, and it holds nothing up.
+    /// wallet never found, and it holds nothing up. One the scan saw
+    /// InstantSend-locked is filed so without the proof, as another device's
+    /// under way is: it reads `Broadcast`, with nothing to apply yet.
     async fn tracked_locks(&self) -> Vec<LockInfo> {
         use platform_wallet::AssetLockFundingType;
         let locks = self.wallet.asset_locks().list_tracked_locks().await;
@@ -4037,9 +4039,12 @@ impl RegistrationLib for PwLib {
                 identity_index: l.identity_index,
                 account: l.account_index,
                 amount: l.amount,
-                status: match restored(&l) && used.contains(&l.out_point) {
-                    true => LockStatus::Consumed,
-                    false => lock_status(&l.status),
+                status: match lock_status(&l.status) {
+                    _ if restored(&l) && used.contains(&l.out_point) => LockStatus::Consumed,
+                    LockStatus::InstantSendLocked if restored(&l) && l.proof.is_none() => {
+                        LockStatus::Broadcast
+                    }
+                    status => status,
                 },
             })
             .collect()

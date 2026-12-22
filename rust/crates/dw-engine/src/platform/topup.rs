@@ -77,7 +77,7 @@ use super::registration::{FinishReport, RegistrationWait, funding_cap};
 use super::registration_flow::{
     FundError, LockInfo, LockStatus, PwLib, RegistrationLib as Reg, Spendable, parse_identity,
 };
-use super::restored_locks;
+use super::restored_locks::{self, Restored};
 use super::startup::StartupStatus;
 use super::unfinished_locks::SpentRead;
 use crate::{EngineError, NetworkSession, WalletId};
@@ -143,7 +143,8 @@ impl Known {
             settled,
             used: restored_locks::used(session, wallet).await,
             unused: session.platform.identity_checks.unused(wallet),
-            least: session.cost_table().ok().map(|t| t.top_up_min_duffs),
+            // Platform's own floor, not the larger least this app offers.
+            least: (session.cost_table().ok()).map(|t| t.top_up_fee.div_ceil(t.credits_per_duff)),
         };
         for lock in locks {
             let txid = lock.outpoint.txid;
@@ -363,25 +364,21 @@ async fn open_locks<L: TopUpLib>(
         .collect())
 }
 
-/// The proved top-up locks an earlier install of the seed sent that an apply
-/// could take and Platform is not known to have taken: those
-/// `restored_locks` asks about.
-/// None until the journal is read.
+/// The top-up locks an earlier install of the seed sent that an apply could
+/// take and Platform is not known to have taken: those `restored_locks` asks
+/// about once they have their proof. None until the journal is read.
 pub(super) async fn restored<L: TopUpLib>(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &L,
-) -> Vec<OutPoint> {
+) -> Restored {
     if !session.leases.journal_ready() {
-        return Vec::new();
+        return Restored::default();
     }
     let locks = lib.top_up_locks().await;
     let known = Known::of(session, wallet, &locks).await;
     (locks.iter())
-        .filter(|l| {
-            l.status.has_proof() && known.restored(l) && known.finishable(l) && !known.done(l)
-        })
-        .map(|l| l.outpoint)
+        .filter(|l| known.restored(l) && known.finishable(l) && !known.done(l))
         .collect()
 }
 
