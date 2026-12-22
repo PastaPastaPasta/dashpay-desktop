@@ -72,8 +72,8 @@ export type Handlers = { [K in CommandName]?: (args: CommandArgs[K], ctx: Ctx) =
 
 /** dw-app's `ProjectLinkName::url` table, for the fixture's failed opens. */
 const PROJECT_LINKS = {
-  sourceCode: "https://github.com/PastaPastaPasta/dashwallet-desktop",
-  issues: "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
+  sourceCode: "https://github.com/dashpay/dashpay-desktop",
+  issues: "https://github.com/dashpay/dashpay-desktop/issues",
   website: "https://www.dash.org",
   webViewUpdate: "https://play.google.com/store/apps/details?id=com.google.android.webview",
 } as const;

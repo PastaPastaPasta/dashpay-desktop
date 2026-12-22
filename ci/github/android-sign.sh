@@ -33,7 +33,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 pin=$(tr 'A-F' 'a-f' <<<"${DW_ANDROID_RC_CERT_SHA256:-}" | tr -d ': ')
-pin_help="set the repository variable DW_ANDROID_RC_CERT_SHA256 to the candidate key's certificate SHA-256: keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f', then gh variable set DW_ANDROID_RC_CERT_SHA256 --repo ${GITHUB_REPOSITORY:-PastaPastaPasta/dashpay-desktop} --body <that> (docs/release/MOBILE-CANDIDATES.md)"
+pin_help="set the repository variable DW_ANDROID_RC_CERT_SHA256 to the candidate key's certificate SHA-256: keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f', then gh variable set DW_ANDROID_RC_CERT_SHA256 --repo ${GITHUB_REPOSITORY:-dashpay/dashpay-desktop} --body <that> (docs/release/MOBILE-CANDIDATES.md)"
 check_pin_format() {
   if [[ -n "$pin" && ! "$pin" =~ ^[0-9a-f]{64}$ ]]; then
     echo "::error::android-sign: DW_ANDROID_RC_CERT_SHA256 is not a SHA-256 ($DW_ANDROID_RC_CERT_SHA256): $pin_help" >&2

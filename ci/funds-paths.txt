@@ -13,6 +13,12 @@ ci/github/funds-gate.py
 ci/github/funds-gate-test.py
 .github/workflows/funds-gate.yml
 
+# What builds, signs and publishes a release, and what guards the stable key (docs/release/STABLE-SIGNING.md).
+.github/workflows/release*.yml
+ci/release/**
+ci/github/release-*
+scripts/sign-stable-release*.sh
+
 # Dependency pins: key-wallet, dash-spv, platform-wallet and the SDK sign, select coins and keep UTXOs
 # (dw-engine's own Cargo.toml is covered by the engine rule).
 rust/Cargo.toml

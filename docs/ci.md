@@ -1,7 +1,7 @@
 # Continuous integration (GitHub Actions)
 
 DEC-13 and roadmap task T-03. `main` is pushed to
-[`PastaPastaPasta/dashwallet-desktop`](https://github.com/PastaPastaPasta/dashwallet-desktop), which is
+[`dashpay/dashpay-desktop`](https://github.com/dashpay/dashpay-desktop), which is
 public, so the hosted Linux, macOS and Windows runners cost nothing. No workflow needs a secret, and every
 job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing and the jobs that open the
 failure issues (`issues: write`: the nightly's `report` and `main-result.yml`).
@@ -260,7 +260,7 @@ list may not be read.
     <!-- dwd-review kind=funds verdict=approve sha=<40-hex head> model=claude-opus-5-5 -->
     <!-- dwd-review kind=review verdict=approve sha=<40-hex head> model=claude-opus-5-5 -->
 
-Reviewer lanes post one with `ci/github/funds-gate.py record --repo PastaPastaPasta/dashwallet-desktop --pr <N>
+Reviewer lanes post one with `ci/github/funds-gate.py record --repo dashpay/dashpay-desktop --pr <N>
 --sha <head they reviewed> --kind funds|review --verdict approve|block --model <their model> [--note-file F]`.
 It refuses when the head has moved since the review, and refuses any model but Opus (`claude-opus-…`); Sonnet
 is never a reviewer. Rules:
@@ -546,7 +546,7 @@ as `release-v<version>`.
 on its schedule and on `workflow_dispatch`; all but pull requests build and upload CI artifacts with `contents: read`. Only the `publish` job
 has write permissions (`contents`, `id-token`, `attestations`; `preempt`'s `actions: write`, below, is used only to cancel runs), and its `if` admits a push to `main` or to a release
 tag only when the read-only `decide` job (`ci/github/release-decide.sh`) says `publish=true`: the trigger is a push
-to `main` or a tag `vX.Y.Z[-rc.N]`, in `PastaPastaPasta/dashwallet-desktop`, **and the commit is an ancestor of a
+to `main` or a tag `vX.Y.Z[-rc.N]`, in `dashpay/dashpay-desktop`, **and the commit is an ancestor of a
 freshly fetched `origin/main`**. A fork's pull request, a branch, a dispatch, a dry-run tag and a release tag on a
 commit outside `main` therefore never start the job that holds the write token. This check is code of the pushed
 commit, like the workflow, so it cannot stop a tag whose own workflow file was edited; that needs an environment
@@ -598,9 +598,8 @@ keeps one pending job per group and cancels the older pending one when another a
 builds ran one at a time and a newer pending build replaces an older one, so a burst of pushes skips the immutable release of a
 middle commit; `continuous` follows the newest build that published (it never moves backwards, and its notes
 name its commit). A tag's
-release cannot be displaced by a main push. Repository setting: "Immutable releases" must stay **off**, since
-`continuous` renames and deletes assets and moves its tag (the per-build releases are immutable by this workflow's
-own rule, not the setting). An interrupted `gh release create` can leave a draft or an incomplete release; the
+release cannot be displaced by a main push. Repository setting: "Immutable releases" is **on**.
+`continuous`, which renamed assets and moved its tag, no longer publishes; it would need the setting off. An interrupted `gh release create` can leave a draft or an incomplete release; the
 script then fails with a message rather than treating it as done, and the leftover is deleted by hand. The `decide` job
 (read-only) runs `release-publish.sh classify`; `publish` needs its verdict as well as a push to `main` or a `v*`
 tag. Dev tags (`v*-dev.*`) do not trigger the workflow. `gh` reads that fail with anything other than a 404 are never read as "absent". The publish script does all the
