@@ -2043,8 +2043,12 @@ pub(super) async fn restored_free<L: RegistrationLib>(
     let least = session.manager().map_err(PlatformError::from);
     let least =
         least.and_then(|m| credit_costs::registration_floor_duffs(m.sdk_arc().version(), keys));
-    let Ok(least) = least else {
-        return Restored::default();
+    let least = match least {
+        Ok(least) => least,
+        Err(e) => {
+            tracing::warn!(wallet_id = %wallet, error = %e, "the least a registration lock must hold is unknown");
+            return Restored::default();
+        }
     };
     match ledger(session, wallet, lib).await {
         Ok(ledger) => (ledger.locks().iter())
@@ -2075,16 +2079,20 @@ pub(super) async fn import_restored<L: RegistrationLib>(
 ) {
     let free = restored_free(session, wallet, lib).await.proved;
     let identities = lib.identities().await;
-    if !free.iter().any(|at| unused.contains(at)) || !identities.is_ok_and(|i| i.is_empty()) {
+    let listed = |l: &flow::LockInfo| free.contains(&l.outpoint) && unused.contains(&l.outpoint);
+    if !identities.is_ok_and(|i| i.is_empty()) {
         return;
     }
     // Any other lock nothing claims stays out, whatever its state: another
-    // device may be registering with it.
+    // device may be registering with it, or it is too small to finish.
     let Ok(ledger) = ledger(session, wallet, lib).await else {
         return;
     };
+    if !ledger.locks().iter().any(listed) {
+        return;
+    }
     let mut locks = ledger.locks().to_vec();
-    locks.retain(|l| unused.contains(&l.outpoint) || ledger.owner(l) != Some(Owner::Free));
+    locks.retain(|l| listed(l) || ledger.owner(l) != Some(Owner::Free));
     let now = crate::events::unix_now();
     let leases = Arc::clone(&session.leases);
     let imported = flow::ledger_op(session, wallet, move |db, flows| {

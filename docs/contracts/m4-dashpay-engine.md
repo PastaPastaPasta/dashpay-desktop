@@ -316,7 +316,8 @@ bodies decided where the rows leave room:
   good, and Repair refuses it. Its row stays committed (`waiting: FundingUnknown`) and can't be discarded. Nothing
   attaches the step's lock to it (DEC-198). The only exit is `start_registration_past_unknown_funding`, which starts a
   new draft past the step once SPV is synced and an hour has passed since the release. The new draft has its own index
-  and lock. If the earlier lock confirms, it goes to neither row: "Finish transfers" recovers it (DEC-198 am.1), and a
+  and lock. If the earlier lock confirms, it goes to neither row: "Finish transfers" recovers it (DEC-198 am.1) in a row
+  with an index of its own, at which the library then tracks the lock (it takes no lock tracked at another), and a
   new draft whose index it leaves unattributed meanwhile waits `NeedsFinish`. Before that call, the
   UI shows this copy and the user confirms it: "An earlier registration's payment could not be confirmed, and it may
   still appear on the network. You can start a new registration now. The earlier payment may still confirm. If it does,

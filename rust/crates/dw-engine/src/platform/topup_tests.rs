@@ -617,6 +617,26 @@ impl Fake {
             .block_on(self.set_status(outpoint, status));
     }
 
+    /// The library's check of a lock before it tops `identity` up from it:
+    /// a top-up's, of that identity's index.
+    /// `the_double_refuses_the_top_ups_the_library_refuses` holds it to that.
+    fn library_takes(&self, lock: &LockInfo, identity: Identifier) -> Result<(), PlatformError> {
+        let index = (self.w().identities.iter())
+            .find(|(_, id)| *id == b58(identity))
+            .map_or(0, |(index, _)| *index);
+        if lock.identity_index == index {
+            return Ok(());
+        }
+        Err(PlatformWalletError::AssetLockFundingMismatch {
+            out_point: lock.outpoint,
+            expected_funding_type: AssetLockFundingType::IdentityTopUp,
+            expected_identity_index: index,
+            actual_funding_type: AssetLockFundingType::IdentityTopUp,
+            actual_identity_index: lock.identity_index,
+        }
+        .into())
+    }
+
     fn balance(&self) -> u64 {
         self.w().balances[&identity()]
     }
@@ -909,6 +929,7 @@ impl TopUpLib for Fake {
         let lock = (self.locks().await.into_iter()).find(|l| l.outpoint == outpoint);
         let lock = lock.expect("a tracked lock");
         assert!(lock.status.has_proof(), "applied without a proof");
+        self.library_takes(&lock, identity)?;
         let taken = {
             let w = self.w();
             w.consumed.contains(&outpoint) || w.false_taken
@@ -1698,6 +1719,67 @@ fn a_restored_top_up_finished_elsewhere_meanwhile_is_settled_by_proof() {
     assert_eq!(out.state, already_applied(START_BALANCE));
     assert!(f.pending(&lib).is_empty());
     f.top_up(&lib, DUFFS).unwrap();
+}
+
+/// The real library takes a lock for a top-up when it is one of that
+/// identity's, or one no identity owns, and the test double answers as it
+/// does.
+#[test]
+fn the_double_refuses_the_top_ups_the_library_refuses() {
+    use super::unfinished_conformance::{on_engine_stack, tracked, transaction};
+    use AssetLockFundingType::{IdentityRegistration, IdentityTopUp, IdentityTopUpNotBound};
+    let f = fixture(false);
+    let lib = f.fake();
+    let grant = f.grant(1_000);
+    let lease = (f.engine)
+        .block_on((f.session).begin_lease(f.wallet, FlowKind::TopUp, &[grant]))
+        .unwrap();
+    let signer = lease.uncounted_funding_signer().unwrap();
+    let script = dashcore::ScriptBuf::new();
+    let mut taken = Vec::new();
+    for (n, (funding, index)) in [
+        (IdentityTopUp, 0),
+        (IdentityTopUp, 1),
+        (IdentityTopUpNotBound, 0),
+        (IdentityRegistration, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let recovered = AssetLockStatus::RecoveredFromChain;
+        let mut lock = tracked(
+            &transaction(n as u8 + 1, 1, DUFFS, &script),
+            0,
+            funding,
+            recovered,
+            true,
+        );
+        lock.identity_index = index;
+        let at = lock.out_point;
+        let apply = async {
+            let (_, library) = PwLib::open(&f.session, f.wallet).await.unwrap();
+            (library.wallet.state_mut().await.tracked_asset_locks).insert(at, lock);
+            let apply = TopUpLib::apply(&library, identity(), at, &signer);
+            // Past the check, an offline call ends otherwise or runs on.
+            (tokio::time::timeout(Duration::from_secs(3), apply).await)
+                .map_or(None, Result::err)
+                .filter(|e| format!("{e:?}").contains("is ineligible for"))
+        };
+        let error = on_engine_stack(|| f.engine.block_on(apply));
+        taken.push(error.is_none());
+        if funding == IdentityTopUp {
+            let lock = LockInfo {
+                outpoint: at,
+                registration: false,
+                identity_index: index,
+                account: 0,
+                amount: DUFFS,
+                status: LockStatus::RecoveredFromChain,
+            };
+            assert_eq!(lib.library_takes(&lock, identity()).err(), error);
+        }
+    }
+    assert_eq!(taken, [true, false, true, false]);
 }
 
 /// A crash before the funding permit wrote the step's marker: after the

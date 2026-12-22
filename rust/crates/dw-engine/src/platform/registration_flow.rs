@@ -338,6 +338,19 @@ pub(crate) trait RegistrationLib: Send + Sync {
         &self,
         outpoint: OutPoint,
     ) -> impl Future<Output = Result<Option<String>, PlatformError>> + Send;
+    /// Tracks the registration lock at `outpoint`, which a row holds, at that
+    /// row's `index`: the library refuses to register from a lock tracked at
+    /// another (`asset_lock/orchestration.rs`
+    /// `validate_existing_asset_lock_role`). The two differ for a lock the
+    /// library read back from the chain, whose index it cannot know and
+    /// reports as 0, and for one "Finish transfers" gave a row of its own.
+    /// Only the identity's keys go by the index: the lock's key is found by
+    /// its address.
+    fn take_index(
+        &self,
+        outpoint: OutPoint,
+        index: u32,
+    ) -> impl Future<Output = Result<(), PlatformError>> + Send;
     /// IdentityCreate from the tracked lock (`FromExistingAssetLock`),
     /// with keys 0–5 of `identity_index`: the transition signed by
     /// `permit`'s counting identity signer (step 2's retries re-sign inside
@@ -2688,7 +2701,10 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 let call = (lease.call_permit_step(&step, None, CallStep::Resumable(step.clone())))
                     .await
                     .map_err(PlatformError::from)?;
-                let created = self.lib.register_identity(outpoint, index, &call).await;
+                let created = match self.lib.take_index(outpoint, index).await {
+                    Ok(()) => self.lib.register_identity(outpoint, index, &call).await,
+                    Err(e) => Err(e),
+                };
                 let locked = call.signatures().locked();
                 call.finish(created.is_ok());
                 Ok::<_, PlatformError>((created, locked))
@@ -3766,24 +3782,6 @@ impl PwLib {
         }
     }
 
-    /// Gives the restored registration lock at `outpoint` the index its row
-    /// registers at. The library cannot read a registration lock's index back
-    /// from the chain, tracks it at 0 and refuses it at any other
-    /// (`asset_lock/orchestration.rs` `validate_existing_asset_lock_role`),
-    /// while a row never takes that 0 ([`known_index`]). Only the identity's
-    /// own keys go by the index: the lock's key is found by its address.
-    async fn index_restored(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
-        use platform_wallet::AssetLockFundingType;
-        let mut info = crate::wallet_read::info_mut_of(&self.wallet).await?;
-        if let Some(lock) = info.tracked_asset_locks.get_mut(&outpoint)
-            && lock.funding_type == AssetLockFundingType::IdentityRegistration
-            && known_index(lock_status(&lock.status), lock.identity_index).is_none()
-        {
-            lock.identity_index = index;
-        }
-        Ok(())
-    }
-
     /// The library of wallet `wallet_id`, with the manager holding it.
     pub(crate) async fn open(
         session: &Arc<NetworkSession>,
@@ -4350,6 +4348,18 @@ impl RegistrationLib for PwLib {
         Ok(fetched.map(|i| b58(&i.id())))
     }
 
+    async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
+        use platform_wallet::AssetLockFundingType;
+        let mut info = crate::wallet_read::info_mut_of(&self.wallet).await?;
+        if let Some(lock) = info.tracked_asset_locks.get_mut(&outpoint)
+            && lock.funding_type == AssetLockFundingType::IdentityRegistration
+            && lock_status(&lock.status).has_proof()
+        {
+            lock.identity_index = index;
+        }
+        Ok(())
+    }
+
     async fn register_identity(
         &self,
         outpoint: OutPoint,
@@ -4369,7 +4379,6 @@ impl RegistrationLib for PwLib {
             .derive_public_keys(identity_index, &super::keys_policy::registration_specs())
             .await
             .map_err(PlatformError::from)?;
-        self.index_restored(outpoint, identity_index).await?;
         let identity = self
             .wallet
             .identity()

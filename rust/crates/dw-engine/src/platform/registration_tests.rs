@@ -715,7 +715,36 @@ impl Fake {
         found
     }
 
-    /// Fundings and identity creations so far.
+    /// The library's check of a lock before it registers from it
+    /// (`asset_lock/orchestration.rs` `authorize_existing_asset_lock`):
+    /// tracked, not consumed, a registration's, and at `index`.
+    /// `the_double_refuses_what_the_library_refuses` holds it to that.
+    fn library_takes(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
+        use platform_wallet::{AssetLockFundingType as Type, PlatformWalletError as E};
+        let w = self.w();
+        let Some(lock) = w.locks.iter().find(|l| l.outpoint == outpoint) else {
+            return Err(E::AssetLockNotTracked(outpoint).into());
+        };
+        if lock.status == LockStatus::Consumed {
+            return Err(E::AssetLockAlreadyConsumed(outpoint).into());
+        }
+        if lock.registration && lock.identity_index == index {
+            return Ok(());
+        }
+        let actual = match lock.registration {
+            true => Type::IdentityRegistration,
+            false => Type::IdentityTopUp,
+        };
+        Err(E::AssetLockFundingMismatch {
+            out_point: outpoint,
+            expected_funding_type: Type::IdentityRegistration,
+            expected_identity_index: index,
+            actual_funding_type: actual,
+            actual_identity_index: lock.identity_index,
+        }
+        .into())
+    }
+
     /// Platform's IdentityCreate from the lock at `outpoint`: the identity
     /// at `index`, the lock consumed. Never twice for one lock.
     fn create_identity(&self, outpoint: OutPoint, index: u32) -> String {
@@ -733,6 +762,7 @@ impl Fake {
         id
     }
 
+    /// Fundings and identity creations so far.
     fn counts(&self) -> (u32, u32) {
         let w = self.w();
         (w.funds, w.identity_creates)
@@ -1014,12 +1044,22 @@ impl RegistrationLib for Fake {
             .then_some(id))
     }
 
+    async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
+        let mut w = self.w();
+        let lock = (w.locks.iter_mut()).find(|l| l.outpoint == outpoint && l.registration);
+        if let Some(lock) = lock.filter(|l| l.status.has_proof()) {
+            lock.identity_index = index;
+        }
+        Ok(())
+    }
+
     async fn register_identity(
         &self,
         outpoint: OutPoint,
         index: u32,
         permit: &CallPermit,
     ) -> Result<String, PlatformError> {
+        self.library_takes(outpoint, index)?;
         // The proof is signed with the lock's one-time key: the funding
         // signer, as `PwLib` asks.
         permit.identity_signer(&[index])?;
@@ -3490,62 +3530,6 @@ fn a_restored_registration_too_small_for_an_identity_is_not_listed() {
     let rows = f.rows();
     assert_eq!(rows.len(), 1);
     assert_eq!(flow::outpoint_of(&rows[0]), Some(enough));
-}
-
-/// The library tracks every restored registration lock at index 0 and
-/// refuses it at another, and its row is never at 0. Registering from one
-/// over the real library passes that check; the lock then holds its row's
-/// index. A lock whose index is known keeps it, and another index is refused.
-#[test]
-fn a_restored_registration_lock_is_taken_at_its_rows_index() {
-    use super::unfinished_conformance::{tracked, transaction};
-    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
-    use platform_wallet::{AssetLockFundingType, AssetLockStatus};
-    let f = fixture(false);
-    let wallet = f.engine.block_on(f.session.wallet(&f.wallet)).unwrap();
-    let lib = f.pw_lib(&wallet);
-    let script = f.engine.block_on(async {
-        let state = wallet.state().await;
-        let account = state.core_wallet.accounts.identity_registration.as_ref();
-        account.unwrap().all_script_pubkeys()[0].clone()
-    });
-    let lock = |n: u8, index: u32| {
-        let mut lock = tracked(
-            &transaction(n, 1, flow::LOCK_DUFFS, &script),
-            0,
-            AssetLockFundingType::IdentityRegistration,
-            AssetLockStatus::RecoveredFromChain,
-            true,
-        );
-        lock.identity_index = index;
-        let at = lock.out_point;
-        f.engine.block_on(async {
-            (wallet.state_mut().await.tracked_asset_locks).insert(at, lock);
-        });
-        at
-    };
-    let lease = f.lease();
-    // Offline: past the check, the call ends on the network or runs on.
-    let register = |at: OutPoint, index: u32| {
-        let error = f.engine.block_on(async {
-            let call = lib.register_identity(at, index, &permit(&lease));
-            match tokio::time::timeout(Duration::from_secs(3), call).await {
-                Ok(done) => format!("{:?}", done.unwrap_err()),
-                Err(_) => String::new(),
-            }
-        });
-        let stored = f
-            .engine
-            .block_on(async { wallet.state().await.tracked_asset_locks[&at].identity_index });
-        (error.contains("is ineligible for"), stored)
-    };
-    fn permit(lease: &Lease) -> CallPermit {
-        lease.call_permit("identity", None).unwrap()
-    }
-    let restored = lock(1, 0);
-    assert_eq!(register(restored, 1), (false, 1));
-    let known = lock(2, 4);
-    assert_eq!(register(known, 5), (true, 4));
 }
 
 /// A registration whose lock has no proof yet, one the scan saw before its
