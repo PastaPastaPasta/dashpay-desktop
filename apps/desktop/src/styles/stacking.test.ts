@@ -65,6 +65,7 @@ describe("the stacking scale", () => {
     expect(fixed.map((r) => [r.selector, declared(r.body, "z-index")]).sort()).toEqual([
       [".lock-screen", ["var(--z-overlay)"]],
       [".onboarding", ["var(--z-overlay)"]],
+      [".scan-screen", ["var(--z-overlay)"]],
       [".sheet-scrim", ["var(--z-overlay)"]],
       [".sidebar-tooltip", ["var(--z-popover)"]],
       [".toast-stack", ["var(--z-toast)"]],
@@ -72,7 +73,6 @@ describe("the stacking scale", () => {
       ['[data-layout="compact"] .amount-keypad', ["var(--z-overlay)"]],
       ['[data-layout="compact"] .compact-topbar .wallet-menu', ["var(--z-menu)"]],
       ['[data-layout="compact"] .pushed-pane', ["var(--z-sticky)"]],
-      ['[data-layout="compact"] .scan-screen', ["var(--z-overlay)"]],
       ['[data-layout="compact"] .wallet-menu-scrim', ["var(--z-menu)"]],
       ['[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .phrase-suggestions', ["var(--z-popover)"]],
       ['[data-layout="compact"][data-os="ios"] .tab-bar', ["var(--z-sticky)"]],

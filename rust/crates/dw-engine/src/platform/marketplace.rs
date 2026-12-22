@@ -233,7 +233,8 @@ impl DashPay {
         .await
     }
 
-    /// List a DPNS name for sale at `price` credits.
+    /// List a DPNS name for sale at `price` credits. Needs a grant the user
+    /// gave a credential for: whoever pays the price owns the name.
     pub async fn set_name_price(
         &self,
         identity: String,
@@ -249,11 +250,7 @@ impl DashPay {
                 .await
                 .map_err(NameError::from)?;
             let lease = session
-                .begin_lease(
-                    wallet_id,
-                    super::flows::FlowKind::MarketplaceTrade,
-                    &[grant],
-                )
+                .begin_asked_lease(wallet_id, super::flows::FlowKind::MarketplaceTrade, grant)
                 .await
                 .map_err(PlatformError::from)?;
             let quote = CallQuote {
@@ -368,7 +365,8 @@ impl DashPay {
         .await
     }
 
-    /// Transfer a DPNS name to another identity.
+    /// Transfer a DPNS name to another identity. Needs a grant the user gave
+    /// a credential for.
     pub async fn transfer_name(
         &self,
         identity: String,
@@ -385,11 +383,7 @@ impl DashPay {
                 .await
                 .map_err(NameError::from)?;
             let lease = session
-                .begin_lease(
-                    wallet_id,
-                    super::flows::FlowKind::MarketplaceTrade,
-                    &[grant],
-                )
+                .begin_asked_lease(wallet_id, super::flows::FlowKind::MarketplaceTrade, grant)
                 .await
                 .map_err(PlatformError::from)?;
             let quote = CallQuote {
@@ -440,6 +434,77 @@ mod tests {
         verify_username_refresh(true, async { panic!("name is already visible") })
             .await
             .unwrap();
+    }
+
+    /// Giving a username away and offering it for sale ask for a credential
+    /// although their fee is far under the signing window's limit; buying
+    /// one and taking an offer down do not. Without Platform here, a write
+    /// past its grant fails on the network.
+    #[test]
+    fn a_username_leaves_only_under_a_grant_a_credential_was_given_for() {
+        use crate::platform::lease::session_tests::{PASS, fixture};
+        use dpp::identity::Identity;
+        use dpp::identity::v0::IdentityV0;
+        use dpp::platform_value::string_encoding::Encoding;
+        use dw_vault::{Credential, GrantKind, GrantPurpose};
+
+        let f = fixture(true);
+        let (wallet, me) = (f.wallet, Identifier::new([7; 32]));
+        let manager = f.session.manager().unwrap();
+        f.engine.block_on(async move {
+            let w = manager.get_wallet(&wallet.0).await.unwrap();
+            let mut state = w.state_mut().await;
+            let identity = Identity::V0(IdentityV0 {
+                id: me,
+                public_keys: Default::default(),
+                balance: 0,
+                revision: 0,
+            });
+            (state.identity_manager)
+                .add_identity(identity, 0, wallet.0, w.persister())
+                .unwrap();
+        });
+        let dp = f.session.dashpay(wallet);
+        let id = me.to_string(Encoding::Base58);
+        let to = Identifier::new([8; 32]).to_string(Encoding::Base58);
+        let live = |g: &str| {
+            (f.session.vault())
+                .check_grant(g, GrantKind::PlatformOp, Some(&wallet.0))
+                .is_ok()
+        };
+        let give = |g: String| {
+            let r = dp.transfer_name(id.clone(), "alice".into(), to.clone(), g);
+            f.engine.block_on(r).unwrap_err()
+        };
+        let offer = |g: String| {
+            let r = dp.set_name_price(id.clone(), "alice".into(), 1, g);
+            f.engine.block_on(r).unwrap_err()
+        };
+        let asks = NameError::Platform(PlatformError::NeedsGrant {
+            purpose: BudgetPurpose::Credits,
+        });
+        let window = f.platform_op(0, DOCUMENT_10K_CREDITS);
+        assert_eq!(give(window.clone()), asks);
+        assert_eq!(offer(window.clone()), asks);
+        assert!(live(&window), "a refusal keeps the grant");
+        for hand_over in [&give as &dyn Fn(String) -> NameError, &offer] {
+            let typed = f.grant(
+                GrantPurpose::PlatformOp {
+                    max_duffs: 0,
+                    max_credits: DOCUMENT_10K_CREDITS,
+                },
+                Credential::Passphrase(PASS),
+            );
+            assert_ne!(hand_over(typed.clone()), asks);
+            assert!(!live(&typed), "used by the write");
+        }
+        let taken_down = dp.delist_name(id.clone(), "alice".into(), window.clone());
+        assert_ne!(f.engine.block_on(taken_down).unwrap_err(), asks);
+        assert!(!live(&window), "used by the write");
+        let window = f.platform_op(0, purchase_credits(1).unwrap());
+        let bought = dp.purchase_name(id, "alice".into(), 1, window.clone());
+        assert_ne!(f.engine.block_on(bought).unwrap_err(), asks);
+        assert!(!live(&window), "used by the write");
     }
 
     #[test]

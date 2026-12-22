@@ -122,6 +122,36 @@ fn a_vote_or_a_masternode_operation_is_never_in_the_window() {
     );
 }
 
+/// A grant says whether a credential was given for it: the window's says no,
+/// and an unencrypted vault's yes, having none to ask for. Asking consumes
+/// nothing, and a grant that is gone is refused.
+#[test]
+fn a_grant_says_whether_a_credential_was_given() {
+    let fx = Fixture::new();
+    let v = unlocked_with_wallet(&fx);
+    let w = wallet(1);
+    let window = v.authorize(spend(1), Some(&w), Credential::None).unwrap();
+    let typed = v
+        .authorize(spend(1), Some(&w), Credential::Passphrase(PASS))
+        .unwrap();
+    for _ in 0..2 {
+        assert_eq!(v.grant_was_asked(&window.id), Ok(false));
+        assert_eq!(v.grant_was_asked(&typed.id), Ok(true));
+    }
+    v.redeem_grant(&typed.id, GrantKind::Spend, Some(&w))
+        .unwrap();
+    assert_eq!(v.grant_was_asked(&typed.id), Err(VaultError::GrantInvalid));
+    v.end_signing_window();
+    assert_eq!(v.grant_was_asked(&window.id), Err(VaultError::GrantInvalid));
+
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(None).unwrap();
+    v.store_wallet_secret(&w, &secret(1)).unwrap();
+    let plain = v.authorize(spend(1), Some(&w), Credential::None).unwrap();
+    assert_eq!(v.grant_was_asked(&plain.id), Ok(true));
+}
+
 /// A limit of 0 makes nothing credential-free, a zero-value payment
 /// included.
 #[test]

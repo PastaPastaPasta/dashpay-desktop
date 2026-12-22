@@ -13,6 +13,7 @@ pub(crate) mod app_sign;
 mod app_sign_describe;
 mod app_sign_net;
 mod app_sign_system;
+mod app_sign_tokens;
 pub(crate) mod attribution;
 mod avatar;
 mod avatar_cache;

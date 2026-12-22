@@ -391,11 +391,18 @@ export function authorizeSet(w: World, purposes: GrantPurposeSpec[], walletId: s
   chargeWindow(w, credential, purposes);
   const expiresAt = secs(FIXTURE_NOW) + GRANT_TTL_SECS;
   const ownKey = keyless(w);
+  const unasked = credential.kind === "unencrypted" && w.lock.encrypted;
   return purposes.map((purpose) => {
     const grant: AuthGrant = { id: freshId(w, "9a7e"), purpose, walletId, expiresAt, singleUse: true };
-    w.grants.push({ grant, used: false, ownKey });
+    w.grants.push({ grant, used: false, ownKey, unasked });
     return grant;
   });
+}
+
+/** `NetworkSession::require_asked`: a username or tokens go only under a grant a credential was
+ * given for, never one of the post-unlock window. */
+export function requireAsked(w: World, id: string) {
+  if (w.grants.some((g) => g.grant.id === id && g.unasked)) throw fail("platform.needs_grant", "a credential is needed for this", { kind: "needsGrant", purpose: "credits" });
 }
 
 /** dw-vault's `revoke`: a lock, or an unlock that installs the data key, ends every grant. */
@@ -918,6 +925,7 @@ export const HANDLERS: Handlers = {
       return me;
     },
     writeLease,
+    requireAsked,
     isIdentityId,
     ownIdentity: (w, walletId, identity) => dashpay(w, walletId).identities.find((i) => i.identity === identity) ?? null,
     domainOwner: (w, walletId, label) => {

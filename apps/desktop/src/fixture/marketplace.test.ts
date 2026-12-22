@@ -80,6 +80,17 @@ describe("fixture marketplace", () => {
     expect((await cmd.marketplaceNameHistory(W, "alice-art"))[0]).toMatchObject({ kind: "transferred", from: ME, to: IDENTITY.bob });
   });
 
+  it("lists and transfers only under a grant a passphrase was given for; buys and delists without one", async () => {
+    installFixture({ scenario: "dashpay-registered" }).world.paymentAuth = false;
+    const quick = async (credits: bigint) => (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: String(credits) }, W, { kind: "unencrypted" })).id;
+    expect(await codeOf(cmd.marketplaceTransfer(W, ME, "alice-art", IDENTITY.bob, await quick(FEE)))).toBe("platform.needs_grant");
+    expect(await codeOf(cmd.marketplaceSetPrice(W, ME, "alice", String(DASH), await quick(FEE)))).toBe("platform.needs_grant");
+    expect((await cmd.marketplaceNameState(W, "alice-art"))?.ownerId).toBe(ME);
+    expect((await cmd.marketplaceDelist(W, ME, "alice-art", await quick(FEE))).price).toBeNull();
+    expect(await cmd.marketplacePurchase(W, ME, "moon", String(DASH / 4n), await quick(DASH / 4n + FEE))).toMatchObject({ ownerId: ME });
+    expect(await cmd.marketplaceTransfer(W, ME, "alice-art", IDENTITY.bob, await grant(FEE))).toMatchObject({ ownerId: IDENTITY.bob });
+  });
+
   it("a transfer takes the name off the sender's own list, and with it a main name; a recipient of the wallet's gains it", async () => {
     installFixture({ scenario: "dashpay-identities" });
     const of = async (identity: string) => {

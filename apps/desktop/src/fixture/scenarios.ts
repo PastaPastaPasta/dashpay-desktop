@@ -261,6 +261,8 @@ export interface World {
   giftCardQuoteUnconfirmed?: boolean;
   /** CTX's stored account and orders (giftCards.ts), kept across a relaunch. */
   ctxGiftCards?: CtxSaved;
+  /** CardsRelay's order read asks more than the card may cost (giftCards.ts); unset: it doesn't. */
+  cardsrelayPriceChanged?: boolean;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
   /** CTX's new orders ask to be paid through a payment request (BIP70, not signed), as live CTX
@@ -306,6 +308,8 @@ export interface FixtureGrant {
   grant: AuthGrant;
   used: boolean;
   ownKey: boolean;
+  /** Issued by the post-unlock window, no credential given. */
+  unasked?: boolean;
 }
 
 /** dw-app's `MAX_REPORT_WALLETS`: a lock report lists this many wallets and counts the rest. */

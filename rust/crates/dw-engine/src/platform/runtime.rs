@@ -329,11 +329,15 @@ pub(crate) struct PlatformRuntime {
     /// The addresses each wallet's running fund applies hold
     /// (`platform_moves::FundHold`).
     pub(crate) fund_holds: super::platform_moves::FundHolds,
-    /// Each wallet's unshield to a Platform address about to sign
-    /// (`shielded_pool::UnshieldIntent`).
     /// The activities of the Shielded spends the dispatch hook is answering
     /// now: a saved record of one has no artifact yet and is not held (#1716).
     pub(crate) shielded_dispatching: std::sync::Mutex<std::collections::HashSet<[u8; 32]>>,
+    /// Who each wallet's Shielded send about to sign pays
+    /// (`shielded_pool::PayeeSlot`).
+    pub(crate) shielded_payees:
+        std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded::ShieldPayee>>,
+    /// Each wallet's unshield to a Platform address about to sign
+    /// (`shielded_pool::UnshieldIntent`).
     pub(crate) unshield_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded_pool::UnshieldIntent>>,
     /// Each wallet's Shielded-funded registration create about to sign
@@ -741,6 +745,7 @@ impl PlatformRuntime {
             shielded_calls: std::sync::Mutex::default(),
             shielded_moving: std::sync::Mutex::default(),
             fund_holds: Arc::default(),
+            shielded_payees: std::sync::Mutex::default(),
             unshield_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),

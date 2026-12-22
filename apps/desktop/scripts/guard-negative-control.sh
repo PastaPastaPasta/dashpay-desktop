@@ -17,7 +17,7 @@
 #   Vite inlines percent-encoded, spaces as %20 and `"` as `'`) or a plain JSON import (an object in
 #   a chunk).
 #   `@ts-ignore` keeps tsc from standing in for the guard.
-# Run by ci.yml (desktop-renderer).
+# Run by ci.yml (desktop-renderer) and nightly.yml.
 #
 #   scripts/guard-negative-control.sh
 set -euo pipefail
