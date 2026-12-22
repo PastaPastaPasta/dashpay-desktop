@@ -5,7 +5,7 @@ DEC-13 and roadmap task T-03. `main` is pushed to
 public, so the hosted Linux, macOS and Windows runners cost nothing, but the whole organization shares 20 hosted jobs
 at a time (5 on macOS); the small jobs run on our own runners instead (see "Runners"). No workflow needs a secret, and every
 job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing and the jobs that open the
-failure issues (`issues: write`: the nightly's `report` and `main-result.yml`).
+failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and `phone-candidate.yml`).
 
 | Workflow | Triggers | What it runs |
 |---|---|---|
@@ -31,7 +31,7 @@ run. Every `run` step uses bash with `pipefail` (Git Bash on
 Windows) unless it names another shell. Checkouts do not keep the job token (`persist-credentials: false`).
 
 **Triggers.** A branch is checked once, through its pull request; branch pushes start no run. A pull
-request runs at most the Linux checks: `lint`, `rust-linux` (only the changed packages' tests: below),
+request runs at most the phone app's two compile checks ("The phone app") and the Linux checks: `lint`, `rust-linux` (only the changed packages' tests: below),
 `desktop-renderer` and `ui-playwright` (Chromium) in `ci.yml`, picked by its changed files (below), and `script-tests` and `decide` in `release.yml` only when it changes
 `release.yml`, `ci/`, `packaging/` or `rust/crates/dw-app/tauri.conf.json` (pull requests run `release-publish-test.sh` with `DW_TEST_FAST=1`, skipping the exhaustive retired-`continuous` fault matrix; daily/tag runs still run the full matrix). These four `ci.yml` jobs and
 `changes` are the required status checks on `main`. Pushes to `main` (not docs-only) run the Linux `ci.yml` suite: full workspace Rust checks, `desktop-renderer`, 4-shard Chromium Playwright, `windows-cross-check` (MinGW), and `e2e-tauri-linux`. The hosted macOS and Windows engine suites, 3-OS deep-link tests, Playwright WebKit, and Chromium visual baselines run daily in `nightly.yml` (05:17 UTC, staggered after `release.yml`'s 02:47 UTC run) and on manual dispatch, freeing the 5-concurrent macOS runner pool during the workday. The release bundles build on a release tag, on the 02:47 UTC daily schedule (builds, never publishes) and on a
@@ -43,7 +43,7 @@ merges: `gh workflow run ci.yml --ref <branch>`, `gh workflow run nightly.yml --
 **Runners.** The jobs that need no Docker, compiler or more than 2 GiB of memory run on `dash-x64-light`, the
 organization's pool of single-use self-hosted containers ([`dash-ci-pool`](https://github.com/dashpay/dash-ci-pool)):
 "What this pull request changes", the "Rust tests (Linux)" and "UI tests (Playwright, axe)" result jobs, the funds
-review gate, `main-result.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
+review gate, `main-result.yml`, `phone-candidate.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
 organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
 
 - To move them all back to hosted runners, for this repository only:
@@ -514,6 +514,9 @@ those nine jobs failed or was cancelled, it opens the issue "Nightly failure: Gi
 that is no longer the latest scheduled run. If a rerun cannot read which scheduled run is the latest, it
 fails and leaves the issue as it is. The job can fail on its own (the checkout, or the issue API), which also
 turns the run red: then the nine jobs' results say whether the night passed.
+
+The phone suite is one job more than those counts say, and counts like the others: a night when only it is red is red,
+opens the issue and keeps it open.
 
 ### Fuzzing (H-02)
 
