@@ -55,13 +55,14 @@ gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --owner PastaPastaPa
   --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
-That alone accepts an attestation from any workflow run of the repository, including a branch build. To require
-the release workflow **and** the ref it ran from, add both filters. For a build of `main` (every
-`dashpay-desktop-continuous-…` file and every `v<version>-dev.<run>+<sha>` release):
+With `--owner`, keep `--signer-workflow`: without it, an attestation from any repository of that owner passes.
+`--source-ref` requires the branch or tag the workflow ran on; without it, a branch build passes too. The published builds of
+`main` (every `dashpay-desktop-continuous-…` file and every `v<version>-dev.<run>+<sha>` release) are all from before the
+move:
 
 ```sh
-gh attestation verify <file> --repo dashpay/dashpay-desktop \
-  --signer-workflow dashpay/dashpay-desktop/.github/workflows/release.yml \
+gh attestation verify <file> --owner PastaPastaPasta \
+  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
   --source-ref refs/heads/main
 ```
 
