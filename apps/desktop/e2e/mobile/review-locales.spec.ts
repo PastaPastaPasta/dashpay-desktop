@@ -246,6 +246,11 @@ const STATES: State[] = [
       await sendForm(page);
       await page.getByTestId("pay-address").fill(SHIELDED);
       await page.getByTestId("compact-title").tap();
+      // Once a Shielded address is read, From moves above the amount: a tap aimed before that lands on From.
+      await page.waitForFunction(() => {
+        const top = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().top ?? NaN;
+        return top("pay-from-fold") < top("pay-amount");
+      });
       await typeAmount(page, "0.1");
       await expect(page.getByTestId("pay-continue")).toBeEnabled({ timeout: 15_000 });
       await page.getByTestId("pay-continue").tap();
