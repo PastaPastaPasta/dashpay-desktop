@@ -366,6 +366,7 @@ impl GiftCardResponse {
     fn verify_ctx_quote(
         &self,
         invoice: &GiftInvoice,
+        cents: Option<u32>,
         network: dashcore::Network,
     ) -> Result<(), AppError> {
         if !matches!(ctx_order_status(&self.status), CtxOrderStatus::Unpaid) {
@@ -373,6 +374,7 @@ impl GiftCardResponse {
                 "This CTX order is no longer awaiting payment. Refresh its status.",
             ));
         }
+        self.still_for(cents)?;
         let uri = self.dash_payment_uri().ok_or_else(|| {
             fail("CTX has not returned a payable invoice. Refresh the order before paying.")
         })?;
@@ -408,7 +410,7 @@ pub(super) async fn ctx_check_before_prepare(
         ));
     }
     let data = context.order_status(&stored.view.id).await?;
-    data.verify_ctx_quote(invoice, context.session.network().core_network())?;
+    data.verify_ctx_quote(invoice, stored.view.cents, context.session.network().core_network())?;
     let deadline = state.gift_cards.open_quote(&key)?;
     check_ctx_enabled(state, &context.session)?;
     Ok((invoice.address().to_owned(), invoice.duffs(), deadline))
@@ -712,7 +714,7 @@ pub(super) async fn ctx_order_details(
         && view.request.is_none()
         && matches!(status, CtxOrderStatus::Unpaid)
         && view.expires_at > 0
-        && view.cents.is_none_or(|cents| data.is_for(cents));
+        && data.still_for(view.cents).is_ok();
     if derived_invoice {
         view.request = request::request_quote(&data, &requests)
             .ok()
@@ -726,8 +728,8 @@ pub(super) async fn ctx_order_details(
     }
     let invoice_verifiable = matches!(status, CtxOrderStatus::Unpaid)
         && match (&view.request, &view.invoice) {
-            (Some(quoted), _) => request::current_link(&data, &requests, quoted).is_ok(),
-            (None, Some(inv)) => data.verify_ctx_quote(inv, network).is_ok(),
+            (Some(quoted), _) => request::current_link(&data, &requests, quoted, view.cents).is_ok(),
+            (None, Some(inv)) => data.verify_ctx_quote(inv, view.cents, network).is_ok(),
             (None, None) => false,
         };
     let invoice_problem = (matches!(status, CtxOrderStatus::Unpaid)
@@ -828,7 +830,7 @@ fn ctx_invoice_problem(
     let Some(uri) = data.dash_payment_uri() else {
         return Some(Problem::NoInvoice);
     };
-    if shown.cents.is_some_and(|cents| !data.is_for(cents)) {
+    if data.still_for(shown.cents).is_err() {
         return Some(Problem::Changed);
     }
     match request::request_quote(data, requests) {
@@ -1094,7 +1096,7 @@ pub(super) async fn ctx_broadcast(
     // A retry of the transaction already handed over spends nothing new.
     if previous.is_none() {
         let data = context.order_status(&order_id).await?;
-        data.verify_ctx_quote(invoice, context.session.network().core_network())?;
+        data.verify_ctx_quote(invoice, stored.view.cents, context.session.network().core_network())?;
     }
     let deadline = state
         .gift_cards
@@ -1165,14 +1167,14 @@ mod tests {
     fn verify_ctx_quote_accepts_matching_unpaid_order() {
         let resp = make_response("unpaid", Some(URI));
         let invoice = make_invoice();
-        assert!(resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).is_ok());
+        assert!(resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Mainnet).is_ok());
     }
 
     #[test]
     fn verify_ctx_quote_rejects_paid_order() {
         let resp = make_response("paid", Some(URI));
         let invoice = make_invoice();
-        let err = resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).unwrap_err();
+        let err = resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Mainnet).unwrap_err();
         assert!(
             err.message.contains("no longer awaiting"),
             "expected status rejection, got: {}", err.message
@@ -1183,14 +1185,14 @@ mod tests {
     fn verify_ctx_quote_rejects_fulfilled_order() {
         let resp = make_response("fulfilled", Some(URI));
         let invoice = make_invoice();
-        assert!(resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).is_err());
+        assert!(resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Mainnet).is_err());
     }
 
     #[test]
     fn verify_ctx_quote_rejects_missing_payment_uri() {
         let resp = make_response("unpaid", None);
         let invoice = make_invoice();
-        let err = resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).unwrap_err();
+        let err = resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Mainnet).unwrap_err();
         assert!(
             err.message.contains("not returned a payable"),
             "expected missing URI error, got: {}", err.message
@@ -1202,7 +1204,7 @@ mod tests {
         let different_uri = "dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg?amount=0.12345678";
         let resp = make_response("unpaid", Some(different_uri));
         let invoice = make_invoice();
-        let err = resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).unwrap_err();
+        let err = resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Mainnet).unwrap_err();
         assert!(
             err.message.contains("invoice changed"),
             "expected address mismatch, got: {}", err.message
@@ -1215,7 +1217,7 @@ mod tests {
             format!("dash:{ADDR}?amount=0.99999999");
         let resp = make_response("unpaid", Some(&different_amount));
         let invoice = make_invoice();
-        let err = resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).unwrap_err();
+        let err = resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Mainnet).unwrap_err();
         assert!(
             err.message.contains("invoice changed"),
             "expected amount mismatch, got: {}", err.message
@@ -1226,7 +1228,7 @@ mod tests {
     fn verify_ctx_quote_checks_the_session_network() {
         let resp = make_response("unpaid", Some(URI));
         let invoice = make_invoice();
-        assert!(resp.verify_ctx_quote(&invoice, dashcore::Network::Testnet).is_err());
+        assert!(resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Testnet).is_err());
     }
 
     #[test]
@@ -1245,7 +1247,7 @@ mod tests {
         for status in ["Unpaid", " UNPAID ", "unpaid\n"] {
             let resp = make_response(status, Some(URI));
             assert!(
-                resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet)
+                resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Mainnet)
                     .is_ok(),
                 "{status:?}"
             );
@@ -1253,7 +1255,7 @@ mod tests {
         for status in ["Paid", " paid", "unpaid-later", ""] {
             let resp = make_response(status, Some(URI));
             assert!(
-                resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet)
+                resp.verify_ctx_quote(&invoice, Some(2500), dashcore::Network::Mainnet)
                     .is_err(),
                 "{status:?}"
             );
@@ -1878,6 +1880,42 @@ mod tests {
         assert_eq!(details["invoiceVerifiable"], false);
         assert_eq!(details["order"]["invoice"]["duffs"], 12_345_678, "the shown invoice is the stored one");
         assert_eq!(details["invoiceProblem"], "changed", "{details}");
+    }
+
+    /// The same DASH price for another card: a kept price is not paid either,
+    /// from an address or a payment request.
+    #[test]
+    fn a_kept_ctx_price_is_not_paid_once_the_order_is_for_another_amount() {
+        let answer = |uri: &str, card: &str, paid: &str| -> &'static str {
+            json!({
+                "id": ORDER, "status": "unpaid", "paymentUrls": { "DASH.DASH": uri },
+                "paymentCryptoAmount": "0.0015", "paymentCryptoCurrency": "DASH",
+                "cardFiatAmount": card, "paymentFiatAmount": paid,
+            })
+            .to_string()
+            .leak()
+        };
+        let direct = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, _server) = mock_ctx(vec![answer(&direct, "2.50", "2.50"), answer(&direct, "25.00", "250.00"), answer(&direct, "25.00", "25.00")]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        reopen_stored_quote(&demo, wallet, Some(regtest_invoice("0.12345678")));
+        let state = demo.state();
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!((&details["invoiceVerifiable"], &details["invoiceProblem"]), (&json!(false), &json!("changed")), "{details}");
+        let prepare = || {
+            let draft = tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into())).unwrap();
+            tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft))
+        };
+        assert_eq!(prepare().unwrap_err().message, "CTX changed this order's price.");
+        assert!(prepare().is_ok());
+
+        let pki = TestPki::new("CTX");
+        let link = "dash:?r=http://127.0.0.1:9/pr/1";
+        let (base, _server) = mock_ctx(vec![answer(link, "2.50", "2.50"), answer(link, "25.00", "250.00")]);
+        let (demo, wallet, _) = request_wallet(base, &pki);
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!((&details["invoiceVerifiable"], &details["invoiceProblem"]), (&json!(false), &json!("changed")), "{details}");
+        assert_eq!(open_request(&demo, wallet).unwrap_err()["message"], "CTX changed this order's price.");
     }
 
     /// CTX sent a payment URL this wallet does not pay (a BIP70 `r=`).
@@ -2529,13 +2567,14 @@ mod tests {
         (demo, wallet, key, id, draft, prepared)
     }
 
-    /// Between the open and the broadcast CTX repriced the order, saw it
-    /// paid, named another request, or gave its link another address:
+    /// Between the open and the broadcast CTX repriced the order, changed its
+    /// card, saw it paid, named another request, or gave its link another address:
     /// nothing is sent.
     #[test]
     fn a_ctx_order_changed_after_its_request_was_opened_is_not_paid() {
         for (read, path, refusal) in [
             (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.002","paymentCryptoCurrency":"DASH"}"#, "/pr/1", "price"),
+            (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH","cardFiatAmount":"2.50"}"#, "/pr/1", "price"),
             (r#"{"id":"order-1","status":"paid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#, "/pr/1", "no longer awaiting payment"),
             (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#, "/pr/2", "payment request"),
             (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#, "/pr/1", "payment request"),

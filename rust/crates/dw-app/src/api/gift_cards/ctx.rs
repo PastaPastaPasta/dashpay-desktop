@@ -273,6 +273,14 @@ impl GiftCardResponse {
             && self.payment_fiat_amount.is_none_or(|paid| paid < asked + 0.005)
     }
 
+    /// The order is still for the card it was placed for, where that is known.
+    pub fn still_for(&self, cents: Option<u32>) -> Result<(), AppError> {
+        if cents.is_some_and(|cents| !self.is_for(cents)) {
+            return Err(fail("CTX changed this order's price."));
+        }
+        Ok(())
+    }
+
     /// The order's price in duffs, when CTX gives it in DASH.
     pub fn dash_duffs(&self) -> Option<u64> {
         let currency = self.payment_crypto_currency.as_deref()?.trim();

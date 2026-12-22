@@ -40,7 +40,7 @@ const CATALOG_TTL: Duration = Duration::from_secs(60);
 const SLIPPAGE_BPS: u32 = 200; // 2%
 /// Maya's memo may write its limit short (`271e4`), rounded down.
 const MAYA_LIMIT_BPS: u32 = SLIPPAGE_BPS + 100;
-/// A fixed receive amount whose DASH is worth more than this many times what arrives is refused.
+/// DASH worth more than this many times what it buys is refused.
 const MAX_DEPOSIT_MULTIPLE: f64 = 2.0;
 /// The payout's flat fee can double a very small swap; Review warns about a loss below this.
 const REFUSED_LOSS_USD: f64 = 5.0;
@@ -472,6 +472,11 @@ fn check_slippage(expected: Option<&str>, minimum: Option<&str>, slippage_bps: u
     Ok(())
 }
 
+/// Paying `paid` dollars for what is worth `worth` is refused, not warned about.
+pub(super) fn far_over(paid: f64, worth: f64) -> bool {
+    paid > worth * MAX_DEPOSIT_MULTIPLE && paid - worth > REFUSED_LOSS_USD
+}
+
 /// Refuses a fixed receive amount that asks for far more DASH than it is
 /// worth. Without the wallet's own DASH price or the asset's, there is
 /// nothing to compare with, and Review says the value could not be checked.
@@ -481,7 +486,7 @@ fn check_deposit_value(deposit_duffs: u64, receive: &str, asset_usd: f64, dash_u
         return Ok(());
     };
     let deposit_usd = deposit_duffs as f64 / 100_000_000.0 * dash_usd;
-    if deposit_usd > received_usd * MAX_DEPOSIT_MULTIPLE && deposit_usd - received_usd > REFUSED_LOSS_USD {
+    if far_over(deposit_usd, received_usd) {
         return Err(fail("This quote asks for far more DASH than the amount is worth. Refresh it, or try again later."));
     }
     Ok(())
@@ -489,7 +494,7 @@ fn check_deposit_value(deposit_duffs: u64, receive: &str, asset_usd: f64, dash_u
 
 /// The wallet's own price of a DASH in USD, from the price service rather
 /// than from who quotes the swap. `None` with prices off or out of date.
-async fn wallet_dash_usd(state: &AppState) -> Option<f64> {
+pub(super) async fn wallet_dash_usd(state: &AppState) -> Option<f64> {
     let engine = state.engine.clone().wait().await.ok()?;
     let usd = engine.rates().currencies().into_iter().find(|c| c.code == "USD")?;
     let fresh = now_secs().checked_sub(usd.rate_at).is_some_and(|age| age <= RATE_FRESH_SECS);

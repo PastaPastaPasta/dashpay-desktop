@@ -86,11 +86,20 @@ fn mock(responses: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<Seen>>) {
     (url, server)
 }
 
+/// The listing a purchase reads first, with `saving` basis points off $25.
+fn listing(saving: i64) -> (u16, String) {
+    ok(json!({
+        "id": MERCHANT, "enabled": true, "denominationsType": "fixed", "denominations": ["10", "25"],
+        "savingsByDenomination": { "10": saving, "25": saving }, "stock": { "10": 3, "25": 3 },
+    })
+    .to_string())
+}
+
 /// A mock answer: the created order, naming the refund address it was asked for.
 const ECHO: &str = "ECHO";
 
 fn mock_echo_refund() -> (Url, thread::JoinHandle<Vec<Seen>>) {
-    mock(vec![(200, ECHO.into())])
+    mock(vec![listing(500), (200, ECHO.into())])
 }
 
 fn receive_address(demo: &Demo, wallet: WalletId) -> String {
@@ -175,6 +184,7 @@ fn wallet_with(base: Url, order: bool, created_at: u64) -> (Demo, WalletId, [u8;
                     expires_at: created_at + 1800,
                 },
                 email: EMAIL.into(),
+                limit_cents: Some(2500),
             };
             context.save_order(&stored).await.unwrap();
         }
@@ -222,11 +232,12 @@ fn a_purchase_names_the_refund_address_and_keeps_the_order() {
     assert_eq!(order.refund_address.as_deref(), Some(receive.as_str()));
     assert!(order.expires_at > order.created_at + 1700, "the 30-minute window, less a minute");
     let seen = server.join().unwrap();
-    assert_eq!(seen[0].line, "POST /gift-cards HTTP/1.1");
-    assert_eq!(seen[0].header("x-client-id"), Some("dcg_desktop"));
-    assert_eq!(seen[0].header("authorization"), Some("Bearer access"));
-    assert_eq!(seen[0].header("idempotency-key").map(str::len), Some(32));
-    let body = seen[0].json();
+    assert_eq!(seen[0].line, format!("GET /merchants/{MERCHANT} HTTP/1.1"));
+    assert_eq!(seen[1].line, "POST /gift-cards HTTP/1.1");
+    assert_eq!(seen[1].header("x-client-id"), Some("dcg_desktop"));
+    assert_eq!(seen[1].header("authorization"), Some("Bearer access"));
+    assert_eq!(seen[1].header("idempotency-key").map(str::len), Some(32));
+    let body = seen[1].json();
     assert_eq!(body["merchantId"], MERCHANT);
     assert_eq!(body["fiatAmount"], "25.00");
     assert_eq!(body["fiatCurrency"], "USD");
@@ -240,15 +251,16 @@ fn a_purchase_names_the_refund_address_and_keeps_the_order() {
 #[test]
 fn a_purchase_retries_a_lost_answer_with_the_same_key() {
     let (base, server) = mock(vec![
+        listing(500),
         (503, json!({ "code": "SERVICE_UNAVAILABLE" }).to_string()),
         (409, json!({ "code": "REQUEST_IN_PROGRESS", "retryAfter": 1 }).to_string()),
-        (200, ECHO.into()),
+        (200, format!("{ECHO}{}", json!({ "paymentFiatAmount": "9.50" }))),
     ]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
     block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
     let seen = server.join().unwrap();
-    let keys: Vec<_> = seen.iter().map(|s| s.header("idempotency-key").unwrap().to_owned()).collect();
+    let keys: Vec<_> = seen[1..].iter().map(|s| s.header("idempotency-key").unwrap().to_owned()).collect();
     assert_eq!(keys.len(), 3);
     assert!(keys.iter().all(|k| *k == keys[0]), "{keys:?}");
 }
@@ -256,8 +268,10 @@ fn a_purchase_retries_a_lost_answer_with_the_same_key() {
 #[test]
 fn a_purchase_refuses_an_order_that_is_not_what_was_asked() {
     let (base, _server) = mock(vec![
-        ok(order_json("unpaid", json!({ "refundAddress": REGTEST_ADDR }))),
-        ok(order_json("unpaid", json!({}))),
+        listing(500),
+        ok(order_json("unpaid", json!({ "refundAddress": REGTEST_ADDR, "paymentFiatAmount": "9.50" }))),
+        listing(500),
+        ok(order_json("unpaid", json!({ "paymentFiatAmount": "9.50" }))),
     ]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
@@ -644,7 +658,7 @@ fn an_unreadable_catalogue_entry_is_skipped() {
 
 #[test]
 fn a_purchase_needs_cardsrelay_to_say_usd() {
-    let (base, _server) = mock(vec![(200, format!("{ECHO}{}", json!({ "paymentFiatCurrency": null })))]);
+    let (base, _server) = mock(vec![listing(500), (200, format!("{ECHO}{}", json!({ "paymentFiatCurrency": null, "paymentFiatAmount": "9.50" })))]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
     let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000))
@@ -657,7 +671,7 @@ fn a_purchase_needs_cardsrelay_to_say_usd() {
 fn a_quote_already_at_its_margin_is_not_payable() {
     let soon = time::OffsetDateTime::now_utc() + time::Duration::seconds(10);
     let at = soon.format(&time::format_description::well_known::Rfc3339).unwrap();
-    let (base, _server) = mock(vec![(200, format!("{ECHO}{}", json!({ "expiresAt": at })))]);
+    let (base, _server) = mock(vec![listing(500), (200, format!("{ECHO}{}", json!({ "expiresAt": at, "paymentFiatAmount": "9.50" })))]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
     let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
@@ -745,9 +759,9 @@ fn a_changed_refund_address_is_not_paid() {
     let read = |refund: Option<&str>| -> OrderResponse {
         serde_json::from_str(&order_json("unpaid", json!({ "refundAddress": refund }))).unwrap()
     };
-    assert!(read(Some(REGTEST_ADDR)).verify_quote(&invoice, Some(REGTEST_ADDR), network).is_ok());
-    assert!(read(None).verify_quote(&invoice, Some(REGTEST_ADDR), network).is_ok());
-    let err = read(Some("yOther")).verify_quote(&invoice, Some(REGTEST_ADDR), network).unwrap_err();
+    assert!(read(Some(REGTEST_ADDR)).verify_quote(&invoice, Some(REGTEST_ADDR), 2500, network).is_ok());
+    assert!(read(None).verify_quote(&invoice, Some(REGTEST_ADDR), 2500, network).is_ok());
+    let err = read(Some("yOther")).verify_quote(&invoice, Some(REGTEST_ADDR), 2500, network).unwrap_err();
     assert!(err.message.contains("refund address"), "{}", err.message);
 }
 
@@ -766,5 +780,86 @@ fn an_invoice_cardsrelay_adds_later_is_kept_while_the_quote_is_open() {
     assert!(details.invoice_verifiable);
     assert_eq!(details.order.invoice.as_ref().map(GiftInvoice::duffs), Some(12_345_678));
     block(cardsrelay_draft(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+    server.join().unwrap();
+}
+
+/// An order may cost the card's value, or what the listing asks where that
+/// is more; a dearer one is not kept, so nothing can pay it.
+#[test]
+fn a_purchase_dearer_than_the_card_and_its_listing_is_refused_and_not_kept() {
+    for (saving, price, kept) in [
+        (500, "23.75", true),
+        (500, "25.00", true),
+        (500, "25.01", false),
+        (500, "250.00", false),
+        (500, "1,250.00", false),
+        (500, "", true),
+        (-150, "25.38", true),
+        (-150, "25.39", false),
+    ] {
+        let (base, server) = mock(vec![listing(saving), (200, format!("{ECHO}{}", json!({ "paymentFiatAmount": price })))]);
+        let (demo, wallet, _) = wallet(base, false);
+        let state = demo.state();
+        let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500));
+        match bought {
+            Ok(order) => assert!(kept && order.invoice.is_some(), "{saving} {price}"),
+            Err(e) => assert!(!kept && e.message == "CardsRelay returned an order that differs from the one asked for.", "{saving} {price}: {}", e.message),
+        }
+        assert_eq!(block(cardsrelay_orders(&state, &wallet.to_string())).unwrap().len(), usize::from(kept));
+        server.join().unwrap();
+    }
+}
+
+/// CardsRelay sends the price only later: a dearer one is not kept, and a
+/// right one after it still is.
+#[test]
+fn a_late_cardsrelay_price_above_the_card_is_not_kept() {
+    let read = |price: &str| ok(order_json("unpaid", json!({ "paymentFiatAmount": price })));
+    let (base, server) = mock(vec![read("250.00"), read("25.00")]);
+    let (demo, wallet, _) = wallet(base, true);
+    let state = demo.state();
+    let edit = |invoice: Option<GiftInvoice>| {
+        block(async {
+            let context = CardsRelayContext::open_wallet(&state, wallet).await.unwrap();
+            let mut stored = context.stored_order(ORDER_ID).await.unwrap();
+            let before = stored.view.invoice.take();
+            stored.view.invoice = invoice;
+            context.save_order(&stored).await.unwrap();
+            before
+        })
+    };
+    edit(None);
+    let details = || block(cardsrelay_order_details(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+    let dearer = details();
+    assert!(dearer.price_changed && !dearer.invoice_verifiable && dearer.order.invoice.is_none());
+    assert!(edit(None).is_none(), "the dearer price is not kept");
+    let right = details();
+    assert!(!right.price_changed && right.invoice_verifiable);
+    assert!(edit(None).is_some());
+    server.join().unwrap();
+}
+
+/// The same DASH price for a card that now costs more: not paid. An order
+/// kept before the limit was stored is held to its card's value.
+#[test]
+fn an_order_whose_price_rose_above_the_card_is_not_paid() {
+    let dearer = || ok(order_json("unpaid", json!({ "paymentFiatAmount": "250.00" })));
+    let (base, server) = mock(vec![dearer(), dearer(), ok(order_json("unpaid", json!({})))]);
+    let (demo, wallet, _) = wallet(base, true);
+    let state = demo.state();
+    let shown = block(cardsrelay_order_details(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+    assert!(shown.price_changed && !shown.invoice_verifiable);
+    block(async {
+        let context = CardsRelayContext::open_wallet(&state, wallet).await.unwrap();
+        let mut stored = context.stored_order(ORDER_ID).await.unwrap();
+        stored.limit_cents = None;
+        context.save_order(&stored).await.unwrap();
+    });
+    let prepare = || {
+        let draft = block(cardsrelay_draft(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+        block(super::super::check_before_prepare(&state, draft))
+    };
+    assert_eq!(prepare().unwrap_err().message, PRICE_CHANGED);
+    assert!(prepare().is_ok());
     server.join().unwrap();
 }

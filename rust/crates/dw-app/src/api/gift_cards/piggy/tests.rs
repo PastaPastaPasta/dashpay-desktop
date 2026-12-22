@@ -606,7 +606,7 @@ fn an_order_whose_reads_omit_pay_to_reaches_a_payable_quote_with_the_stored_invo
         ctx.store.write(&[Change::Order(&order)]).await.unwrap();
         state.gift_cards.start_quote(order.key());
 
-        let details = ctx.details(&state, "fresh-order").await.unwrap();
+        let details = ctx.details(&state, "fresh-order", None).await.unwrap();
         assert!(details.invoice_verifiable);
         assert_eq!(details.order.expires_at, u64::MAX);
         let signed = ctx.revalidate(&order.view, &account).await.unwrap();
@@ -616,7 +616,7 @@ fn an_order_whose_reads_omit_pay_to_reaches_a_payable_quote_with_the_stored_invo
         state.gift_cards.quotes().insert(order.key(), tokio::time::Instant::now());
         let expired = state.gift_cards.open_quote(&order.key()).unwrap_err();
         assert!(expired.message.contains("quote expired"), "{}", expired.message);
-        assert_eq!(ctx.details(&state, "fresh-order").await.unwrap().order.expires_at, 0);
+        assert_eq!(ctx.details(&state, "fresh-order", None).await.unwrap().order.expires_at, 0);
     });
     server.join().unwrap();
 }
@@ -755,7 +755,7 @@ fn the_order_view_offers_pay_only_when_piggycards_confirms_the_invoice() {
     tauri::async_runtime::block_on(async {
         let ctx = context(&state.gift_cards, &piggy, &session, wallet);
         for (pay_to, status, verifiable) in cases {
-            let details = ctx.details(&state, "unpaid-order").await.unwrap();
+            let details = ctx.details(&state, "unpaid-order", Some(100.0)).await.unwrap();
             assert!(details.order.invoice.is_some(), "{pay_to:?} {status}");
             assert_eq!(details.invoice_verifiable, verifiable, "{pay_to:?} {status}");
         }
@@ -1092,4 +1092,67 @@ fn barcode_links_are_read_not_fetched() {
             .unwrap();
     assert_eq!(odd.cards[0].claim_code.as_deref(), Some("1"));
     assert!(odd.cards[0].barcode_link.is_none());
+}
+
+/// PiggyCards names only DASH: worth over twice the card at the wallet's own
+/// price, an order is refused and not kept. Without that price it passes.
+#[test]
+fn a_piggycards_order_worth_far_more_than_the_card_is_refused_and_not_kept() {
+    let listed = r#"{"code":200,"message":"OK","data":[{"id":21,"name":"Fixture Groceries","currency":"USD","price_type":"option","min_denomination":0,"max_denomination":0,"denomination":"25","quantity":5}]}"#;
+    let buy = |id: &str| {
+        [
+            get("GET /dash/v1/giftcards/US?brandId=45 HTTP/1.1", listed),
+            Mock {
+                request_line: "POST /dash/v1/orders HTTP/1.1",
+                authorization: Some("Bearer fixture-token"),
+                body: Some(json!({
+                    "orders":[{"productId":21,"quantity":1,"denomination":25.0,"currency":"USD"}],
+                    "recipientEmail":"buyer@example.invalid",
+                    "user":{"name":"Fixture Buyer","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
+                })),
+                response: json!({ "id": id, "payTo": INVOICE }).to_string().leak(),
+            },
+        ]
+    };
+    let (piggy, server) = mock_piggy(["dear", "fair", "unpriced"].into_iter().flat_map(buy).collect());
+    let (demo, session, wallet) = wallet_session();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        // 0.12345678 DASH: $61.73, $49.38, and unknown.
+        let refused = ctx.create_order(&state, "45", 21, 2500, Some(500.0)).await.err().unwrap();
+        assert_eq!(refused.message, "PiggyCards returned an order that differs from the one asked for.");
+        for dash_usd in [Some(400.0), None] {
+            assert!(ctx.create_order(&state, "45", 21, 2500, dash_usd).await.unwrap().invoice.is_some());
+        }
+        let book = ctx.store.read().await.unwrap();
+        assert!(book.order("dear").is_err());
+        assert!(book.order("fair").is_ok() && book.order("unpriced").is_ok());
+    });
+    server.join().unwrap();
+}
+
+/// The same for a price that comes only when the order is opened.
+#[test]
+fn a_late_piggycards_price_far_above_the_card_is_not_kept() {
+    let (piggy, server) = mock_piggy(vec![
+        unpaid_order_read(Some(INVOICE), "Payment pending"),
+        unpaid_order_read(Some(INVOICE), "Payment pending"),
+    ]);
+    let (demo, session, wallet) = wallet_session();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let mut order = ctx.store.read().await.unwrap().order("unpaid-order").unwrap().clone();
+        order.view.invoice = None;
+        ctx.store.write(&[Change::Order(&order)]).await.unwrap();
+        state.gift_cards.start_quote(order.key());
+        let refused = ctx.details(&state, "unpaid-order", Some(500.0)).await.err().unwrap();
+        assert_eq!(refused.message, "PiggyCards changed this order's price.");
+        assert!(ctx.store.read().await.unwrap().order("unpaid-order").unwrap().view.invoice.is_none());
+        assert!(ctx.details(&state, "unpaid-order", Some(100.0)).await.unwrap().invoice_verifiable);
+    });
+    server.join().unwrap();
 }
