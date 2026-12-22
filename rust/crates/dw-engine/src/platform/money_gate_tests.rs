@@ -191,6 +191,14 @@ pub(crate) fn shown_username(
     (session.platform.contacts.names).shown(&wallet, &contact)
 }
 
+/// Records `name` as verified for `contact`, as an earlier payment's gate
+/// does.
+pub(crate) fn verify_username(session: &NetworkSession, contact: Identifier, name: &str) {
+    let provenance = session.live().unwrap().provenance;
+    let label = Held::label(name, contact);
+    provenance.record_verified(&label.entity()).unwrap();
+}
+
 /// Shows no DPNS name for `contact`, as a fetch that found none does.
 pub(crate) fn hide_username(session: &NetworkSession, contact: Identifier) {
     session.platform.contacts.names.hide(contact);

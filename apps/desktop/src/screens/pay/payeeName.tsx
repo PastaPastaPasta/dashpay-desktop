@@ -71,9 +71,14 @@ export function useSaidPayee(now: ReviewedPayee, authorizing: boolean): Payee {
 }
 
 export function saidPayee(said: Payee, now: ReviewedPayee, authorizing: boolean): Payee {
-  const same = (p: Payee | null) => p !== null && p.name === said.name && p.sub === said.sub;
-  return same(now.payee) || (authorizing && now.named && same(now.other)) ? said : now.payee;
+  return (authorizing ? reviewStands(said, now) : samePayee(said, now.payee)) ? said : now.payee;
 }
+
+/** Whether a review that said `said` still says as much: its words are the same, or only confirm the
+ * username it was waiting for. */
+export const reviewStands = (said: Payee, now: ReviewedPayee): boolean => samePayee(said, now.payee) || (now.named && samePayee(said, now.other));
+
+const samePayee = (a: Payee, b: Payee | null): boolean => b !== null && a.name === b.name && a.sub === b.sub;
 
 /** Words that may change while they are read, in the room of the longer of them and `other`. */
 export function KeepsRoom({ other, children }: { other: string | null; children: ReactNode }) {

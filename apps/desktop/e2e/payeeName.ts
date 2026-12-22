@@ -19,6 +19,18 @@ export const moveName = (page: Page, username: string) =>
     dp.directory = [...dp.directory.filter((u) => u.username !== username), { identity, username, displayName: null, avatarUrl: null, relation: "stranger", unverified: false }];
   }, [username, IDENTITY.mallory]);
 
+/** Bob's `username` is another's now, and another screen's lookup has found that out. */
+export async function loseBob(page: Page, username = "bob") {
+  await moveName(page, username);
+  await page.evaluate((bob) => {
+    const f = window.__dwFixture!;
+    const c = f.world.dashpay!.contacts.find((x) => x.summary.contact === bob)!;
+    c.summary = { ...c.summary, username: null };
+    c.usernames = [];
+    f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "contacts", identity: f.world.dashpay!.identities[0].identity } });
+  }, IDENTITY.bob);
+}
+
 /** Bob has no display name, so his username of 63 characters heads him. */
 export const bareBob = (page: Page) =>
   page.evaluate((username) => {

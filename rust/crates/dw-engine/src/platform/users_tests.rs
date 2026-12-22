@@ -301,7 +301,11 @@ fn hit(n: u8, username: &str, display_name: Option<&str>, relation: Relation) ->
 #[test]
 fn a_resolved_name_leaves_the_contact_it_no_longer_belongs_to() {
     let f = Fixture::with(FakeNet {
-        names: vec![("Alice".into(), id(BOB)), ("carol".into(), id(EVE))],
+        names: vec![
+            ("Alice".into(), id(BOB)),
+            ("carol".into(), id(EVE)),
+            ("a--b".into(), id(BOB)),
+        ],
         ..FakeNet::default()
     });
     let key = |n: u8| format!("{}{}", super::contact_names::KEPT_PREFIX, b58(n));
@@ -346,6 +350,11 @@ fn a_resolved_name_leaves_the_contact_it_no_longer_belongs_to() {
     assert_eq!(names.label(&id(CAROL)), None);
     assert_eq!(kept(&f, CAROL), ["cara"], "the closed wallet kept no other");
     assert_eq!(names.label(&id(BOB)).as_deref(), Some("alice"));
+
+    // Hyphens in a row are allowed: such a name is asked for, and kept.
+    names.show(id(BOB), "a--b");
+    assert_eq!(resolve("a--b"), Some(b58(BOB)));
+    assert_eq!(names.label(&id(BOB)).as_deref(), Some("a--b"));
 
     // A name no one holds any more goes too.
     names.show(id(CAROL), "gone");

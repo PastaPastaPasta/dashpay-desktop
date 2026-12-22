@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { bareBob, BOB, expectStill, HEIDI, holdLookup, LONG, lookups, moveName, paid, watchPlaces } from "./payeeName";
+import { bareBob, BOB, expectStill, HEIDI, holdLookup, LONG, lookups, loseBob, moveName, paid, watchPlaces } from "./payeeName";
 
 // Review writes a contact's `@username` only while Platform says it is theirs, else their short
 // identity id in the same place (DP3-06 D26): picking the payee asks, nothing waits for the answer,
@@ -122,14 +122,7 @@ for (const from of FROM) {
         await expectStill(places);
         if (answer === "theirs") {
           // And back: Platform tells the wallet of the move by another way (a sync).
-          await moveName(page, bare ? LONG : "bob");
-          await page.evaluate(() => {
-            const f = window.__dwFixture!;
-            const c = f.world.dashpay!.contacts.find((x) => x.summary.contact.startsWith("8Gop"))!;
-            c.summary = { ...c.summary, username: null };
-            c.usernames = [];
-            f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "contacts", identity: f.world.dashpay!.identities[0].identity } });
-          });
+          await loseBob(page, bare ? LONG : "bob");
           await expect(who(page, from)).toHaveText(byId);
           await expectStill(places);
         }

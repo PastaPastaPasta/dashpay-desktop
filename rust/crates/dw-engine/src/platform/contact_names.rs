@@ -24,9 +24,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dash_sdk::platform::dpns_usernames::{
-    convert_to_homograph_safe_chars, is_contested_username, is_valid_username,
-};
+use dash_sdk::platform::dpns_usernames::{convert_to_homograph_safe_chars, is_contested_username};
 use dpp::document::DocumentV0Getters;
 use dpp::platform_value::Value;
 use dpp::platform_value::string_encoding::Encoding;
@@ -170,6 +168,9 @@ struct NameState {
     /// A name moved to another identity while the fetch was in flight: what
     /// it read may be from before, so it lands nothing.
     outdated: bool,
+    /// A name was taken from the contact since a fetch answered: names kept
+    /// from before may hold it, so none are read back.
+    lost: bool,
     /// The identities whose reads showed this contact since the fetch was
     /// queued: each gets a `Contacts` signal when it lands.
     waiters: BTreeSet<(WalletId, String)>,
@@ -205,6 +206,9 @@ pub(crate) struct ContactNames {
     states: Arc<Mutex<HashMap<Identifier, NameState>>>,
     chosen: Arc<Mutex<HashMap<WalletId, Chosen>>>,
     loads: Arc<std::sync::atomic::AtomicU64>,
+    /// Held while kept names are written, from reading what to write: a name
+    /// taken from a contact is not written back after it was removed.
+    writes: Arc<tokio::sync::Mutex<()>>,
     /// Tests: replaces the SDK.
     #[cfg(test)]
     pub(super) source: Arc<Mutex<Option<Arc<dyn NameSource>>>>,
@@ -385,7 +389,7 @@ impl ContactNames {
         for (id, labels) in kept {
             let state = states.entry(id).or_default();
             let answered = state.checked.is_some_and(|(_, failed)| !failed);
-            if !answered && state.labels.is_empty() {
+            if !answered && !state.lost && state.labels.is_empty() {
                 state.labels = labels;
                 publish(id, &state.labels);
             }
@@ -413,6 +417,7 @@ impl ContactNames {
             }
             (state.labels).retain(|l| convert_to_homograph_safe_chars(l) != label);
             state.outdated = state.in_flight;
+            state.lost = true;
             state.checked = None;
             publish(*id, &state.labels);
             lost.push(*id);
@@ -548,6 +553,7 @@ impl ContactNames {
         match answer.map(ordered) {
             Ok(labels) => {
                 state.checked = (!recheck).then(|| (Instant::now(), false));
+                state.lost = false;
                 if state.labels != labels {
                     state.labels = labels;
                     publish(id, &state.labels);
@@ -667,25 +673,28 @@ impl NetworkSession {
                     owed.names.retry_soon(&contact);
                 }
                 if answered {
+                    let _writes = owed.names.writes.lock().await;
                     keep(&db, &contact, owed.names.to_keep(readers, &contact)).await;
                 }
             }
         });
     }
 
-    /// Platform just proved that `label` (normalized) is `owner`'s (`None`:
-    /// no one's), asked for by wallet `id`. A contact still shown by it loses
-    /// it, in memory and in every wallet's kept names, and `id`'s identities
-    /// get a `Contacts` signal. In the background, once no payment to a
+    /// An exact lookup just answered that `label` (normalized) is `owner`'s
+    /// (`None`: no one's). A contact still shown by it loses
+    /// it, in memory and in every wallet's kept names, and every
+    /// wallet's identities get a `Contacts` signal. In the background, once no payment to a
     /// contact is in the money gate: a name that changes there refuses the
     /// payment (H-09), and this one says nothing of where the money goes.
-    pub(crate) fn name_belongs_to(&self, id: WalletId, label: &str, owner: Option<Identifier>) {
+    pub(crate) fn name_belongs_to(&self, label: &str, owner: Option<Identifier>) {
         let names = self.platform.contacts.names.clone();
         if !names.held_by_another(label, owner) {
             return;
         }
         let Ok(live) = self.live() else { return };
-        let identities = self.identity_summaries(id).unwrap_or_default();
+        let readers: Vec<_> = (self.wallet_infos().unwrap_or_default().into_iter())
+            .filter_map(|w| Some((w.wallet_id, self.identity_summaries(w.wallet_id).ok()?)))
+            .collect();
         let (db, hub, provenance) = (live.appdb, Arc::clone(&self.hub), live.provenance);
         let between = self.platform.money_gate.between_payees();
         let label = label.to_owned();
@@ -698,10 +707,13 @@ impl NetworkSession {
             if lost.is_empty() {
                 return;
             }
-            let changes = (identities.into_iter()).map(|s| PlatformChange::Contacts {
-                identity: s.identity,
-            });
-            (hub.pump).mark_platform(id, changes);
+            for (wallet, identities) in readers {
+                let changes = (identities.into_iter()).map(|s| PlatformChange::Contacts {
+                    identity: s.identity,
+                });
+                (hub.pump).mark_platform(wallet, changes);
+            }
+            let _writes = names.writes.lock().await;
             for contact in &lost {
                 unkeep(&db, contact, &label).await;
             }
@@ -774,7 +786,7 @@ fn kept_names(rows: Vec<(String, String)>) -> Vec<(Identifier, Vec<String>)> {
         .filter_map(|(key, value)| {
             let contact = key.strip_prefix(KEPT_PREFIX)?;
             let labels = (value.lines().map(str::to_owned))
-                .filter(|l| is_valid_username(l))
+                .filter(|l| super::users::dpns_may_hold(l))
                 .collect();
             Some((
                 Identifier::from_string(contact, Encoding::Base58).ok()?,
@@ -1010,6 +1022,14 @@ mod tests {
         assert_eq!(names.claim([id(2)], waiter("a")), [id(2)]);
         names.land(id(2), Ok(vec!["amy".into()]), &nothing);
         assert!(names.claim([id(2)], waiter("a")).is_empty());
+
+        // Neither can another wallet's load that read the kept names before.
+        assert_eq!(names.take_name("amy", None, &nothing), [id(2)]);
+        let other = WalletId([0xBB; 32]);
+        let epoch = names.claim_chosen(other, "b").unwrap();
+        let kept = vec![(id(2), vec!["Alice".into(), "amy".into()])];
+        names.land_load(other, epoch, Some(vec![]), kept, &nothing);
+        assert!(names.labels(&id(2)).is_empty());
 
         // A name no one holds any more goes as well.
         assert_eq!(names.take_name("b0b", None, &nothing), [id(3)]);

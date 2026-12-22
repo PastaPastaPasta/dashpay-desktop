@@ -41,8 +41,8 @@ import { expiryText, paymentRequestRefused, requestErrorText, requestLive, reque
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
-import { KeepsRoom } from "./payeeName";
-import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
+import { KeepsRoom, reviewStands, type ReviewedPayee } from "./payeeName";
+import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText } from "./contact";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee } from "./WalletPayeeView";
 import { identityShortfall } from "../../dashpay/topup";
@@ -85,11 +85,8 @@ import { monotonicMs } from "../../app/monotonic";
 const USING: Readonly<Record<Advanced["coins"], string>> = messageTable("pay.confirm.using", ["any", "mixed", "selected"]);
 
 /** The contact a payment pays (DP3-06): who it is, and whether Send accepts their request too. */
-export interface ConfirmContact {
+export interface ConfirmContact extends ReviewedPayee {
   identity: string;
-  payee: Payee;
-  /** The other way the payee may show while the sheet is open (`ReviewedPayee`). */
-  other: Payee | null;
   acceptsToo: boolean;
   /** The accept went through (D11): the form pays without it from now on. */
   onAccepted: () => void;
@@ -538,6 +535,15 @@ export function ConfirmSheet({
       return !pinRefused.current;
     },
   });
+  // Digits typed for a payee the review names otherwise now are typed again; a username that is only
+  // confirmed keeps them.
+  const typedFor = useRef(contact);
+  const { reset: retype, busy: checking } = pinEntry;
+  useEffect(() => {
+    const before = typedFor.current;
+    typedFor.current = contact;
+    if (before && contact && !checking && !reviewStands(before.payee, contact)) retype();
+  }, [contact, checking, retype]);
   const biometricKey = useBiometricKey(() => {
     pinSecret.current = null;
     void send();

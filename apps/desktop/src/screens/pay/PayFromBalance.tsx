@@ -363,8 +363,10 @@ export function BalancePaySheet({
   const text = state ? outcomeText(state, name) : null;
   const otherText = state === "sent" && otherName !== null ? t("pay.contact.from.sent", { name: otherName }) : null;
   // A lost reply's result holds the room of the longest words it can come to (unknown, sent, not sent) from its
-  // first frame, so settling changes only the words.
-  const kept = lost ? (["pending", "sent", "notSent"] as const).filter((s) => s !== state).map((s) => outcomeText(s, name)) : [];
+  // first frame, by either name, so settling changes only the words.
+  const kept = lost
+    ? (["pending", "sent", "notSent"] as const).flatMap((s) => [name, otherName].filter((n) => n !== null && (s !== state || n !== name)).map((n) => outcomeText(s, n!)))
+    : [];
   const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, sync?.caughtUp !== true) : null;
   // A Shielded payment refused because one from before a restart may still go through: the user
   // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).

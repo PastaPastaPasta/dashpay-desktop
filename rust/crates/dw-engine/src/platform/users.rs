@@ -104,6 +104,16 @@ impl UserNet for SdkUsers {
     }
 }
 
+/// Whether the DPNS contract lets `label` be registered: like the SDK's
+/// `is_valid_username`, but hyphens in a row are allowed, as names that
+/// have them exist.
+pub(super) fn dpns_may_hold(label: &str) -> bool {
+    (3..=63).contains(&label.len())
+        && (label.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+}
+
 /// The session's user lookups: the scans waiting for a send, and a test's
 /// network.
 #[derive(Default)]
@@ -307,14 +317,14 @@ impl NetworkSession {
         wallet: WalletId,
         label: &str,
     ) -> Result<Option<(Identifier, UserHit)>, PlatformError> {
-        if !is_valid_username(label) {
+        if !dpns_may_hold(label) {
             return Ok(None);
         }
         let net = self.user_net()?;
         let label = convert_to_homograph_safe_chars(label);
         let (found, scope) = trust::scoped(net.domain(label.clone())).await;
         let found = found?;
-        self.name_belongs_to(wallet, &label, found.as_ref().map(|(_, id)| *id));
+        self.name_belongs_to(&label, found.as_ref().map(|(_, id)| *id));
         let Some(found) = found else {
             return Ok(None);
         };

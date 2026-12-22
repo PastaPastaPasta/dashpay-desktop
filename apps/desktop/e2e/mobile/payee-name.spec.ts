@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { IDENTITY } from "../../src/fixture/dashpay";
-import { bareBob, BOB, expectStill, holdLookup, LONG, lookups, moveName, paid, watchPlaces } from "../payeeName";
+import { bareBob, BOB, expectStill, holdLookup, LONG, loseBob, lookups, moveName, paid, watchPlaces } from "../payeeName";
 import { openPhone, settle, tab, tapPin } from "./phone";
 import { armed } from "../helpers";
 
@@ -67,6 +67,24 @@ test("the Dash wallet's PIN digits stay typed under either answer, and pay the s
   }
 });
 
+test("the Dash wallet's PIN digits are cleared when the username they were typed for is lost", async ({ page }, info) => {
+  await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio", os(info.project.name));
+  await toReview(page, "core", false);
+  await expect(who(page, "core")).toHaveText(byName(false, "core"));
+  await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeEnabled();
+  await tapPin(page, "pay-confirm-pin", "12345");
+  await loseBob(page);
+  await expect(who(page, "core")).toHaveText(byId(false));
+  // The sixth digit is a first one: nothing is sent.
+  await tapPin(page, "pay-confirm-pin", "6");
+  await settle(page);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(false);
+  await page.getByTestId("pay-confirm-pin-delete").tap();
+  await tapPin(page, "pay-confirm-pin");
+  await page.getByTestId("pay-result-sent").waitFor();
+  expect(await paid(page, "core")).toBe(IDENTITY.bob);
+});
+
 const goPin = async (page: Page) => {
   await armed(page.getByTestId("pay-balance-go"));
   await page.getByTestId("pay-balance-go").tap();
@@ -75,14 +93,15 @@ const goPin = async (page: Page) => {
 };
 const stepSays = (page: Page) => page.getByTestId("pay-balance-sheet").or(page.getByTestId("grant-sheet"));
 
-test("a username confirmed while the PIN is typed leaves the PIN step as it is", async ({ page }, info) => {
+for (const bare of [false, true]) test(`a username confirmed while the PIN is typed leaves the PIN step as it is: ${bare ? "63 characters" : "a display name"}`, async ({ page }, info) => {
   await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio", os(info.project.name));
+  if (bare) await bareBob(page);
   const release = await holdLookup(page);
-  await toReview(page, "platform", false);
+  await toReview(page, "platform", bare);
   await goPin(page);
   await tapPin(page, "grant-sheet-pin", "123");
   await release();
-  await expect(who(page, "platform")).toHaveText(byName(false, "platform"));
+  await expect(who(page, "platform")).toHaveText(byName(bare, "platform"));
   await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
   await expect(stepSays(page).first()).toContainText(BOB);
   await tapPin(page, "grant-sheet-pin", "456");
@@ -97,14 +116,7 @@ test("a username lost while the PIN is typed goes back to the review, which says
   await goPin(page);
   await tapPin(page, "grant-sheet-pin", "123");
   // Another screen's lookup finds the name with someone else.
-  await moveName(page, "bob");
-  await page.evaluate(() => {
-    const f = window.__dwFixture!;
-    const c = f.world.dashpay!.contacts.find((x) => x.summary.username === "bob")!;
-    c.summary = { ...c.summary, username: null };
-    c.usernames = [];
-    f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "contacts", identity: f.world.dashpay!.identities[0].identity } });
-  });
+  await loseBob(page);
   await expect(page.getByTestId("grant-sheet-pin-keys")).toHaveCount(0);
   await expect(who(page, "platform")).toHaveText(byId(false));
   await expect(page.locator("body")).not.toContainText("@bob");

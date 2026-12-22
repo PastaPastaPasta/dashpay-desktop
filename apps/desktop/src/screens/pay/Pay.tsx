@@ -816,6 +816,8 @@ export function Pay({
   useEffect(() => {
     if (contact !== null && phase.kind === "confirm") paidTo.current = reviewed.payee.name;
   }, [contact, phase.kind, reviewed.payee.name]);
+  // A username lost since the payment went is on its result no more.
+  const paidName = contact !== null && !reviewed.named && paidTo.current === reviewed.other?.name ? reviewed.payee.name : paidTo.current;
   // Leaving a payment shown as sent: one to a username who is no contact yet offers the request first.
   const finished = (paid: FoundHit | null) => {
     if (paid && owner.kind === "identity" && paid.relation === "stranger") setContactOffer(paid);
@@ -1424,7 +1426,7 @@ export function Pay({
           onSend={sheets.begin}
           wallet={reviewedWallet?.wallet}
           contact={identity !== null && payee ? {
-            identity, payee: reviewed.payee, other: reviewed.other, acceptsToo: accepts,
+            identity, ...reviewed, acceptsToo: accepts,
             onAccepted: () => {
               setAcceptedContact(contact);
               refreshAfter(client, walletId, identity, ["contacts"]);
@@ -1462,7 +1464,7 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={payDraft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
+        <ResultSheet outcome={phase.outcome} network={network} draft={payDraft} to={paidName} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
           const sent = phase.outcome.kind === "sent";
           const paid = sent ? reviewedUser.current : null;
           reviewedUser.current = null;
