@@ -326,7 +326,9 @@ impl GiftCards {
     /// Holds a CardsRelay order while its shielded payment runs; `None` when
     /// one already does.
     pub(super) fn start_cardsrelay_payment(&self, key: [u8; 32]) -> Option<CardsRelayPaying<'_>> {
-        self.paying().insert(key).then_some(CardsRelayPaying { cards: self, key })
+        // Built only once held: dropping one lets go of the order.
+        let held = self.paying().insert(key);
+        held.then(|| CardsRelayPaying { cards: self, key })
     }
 
     pub(super) fn mark_bitrefill_key(&self, key: [u8; 32], in_use: impl Fn(&[u8; 32]) -> bool) {
