@@ -2429,5 +2429,58 @@ fn a_top_up_lock_of_51_needed_coins_is_refused_before_its_first_signature() {
     assert!(detail.contains("would use 51 coins"), "{detail}");
 }
 
+/// A confirmed coin of the wallet, scanned to height 1000.
+fn credit(f: &Fixture, coin: OutPoint) {
+    let (s, id) = (Arc::clone(&f.session), f.wallet);
+    (f.engine)
+        .block_on(f.session.on_runtime(async move {
+            let wallet = s.wallet(&id).await?;
+            let address = wallet.core().next_receive_address_for_account(0).await?;
+            let txout = dashcore::TxOut {
+                value: COIN,
+                script_pubkey: address.script_pubkey(),
+            };
+            let mut utxo = key_wallet::Utxo::new(coin, txout, address, 1, false);
+            utxo.is_confirmed = true;
+            let mut state = wallet.state_mut().await;
+            let accounts = &mut state.core_wallet.accounts.standard_bip44_accounts;
+            (accounts.get_mut(&0).expect("BIP44 account 0").utxos).insert(coin, utxo);
+            crate::events::set_checkpoint(&mut state.core_wallet, 1000);
+            Ok(())
+        }))
+        .unwrap();
+}
+
+/// A top-up left possibly sent is Repair's to settle, however long ago: its
+/// lock, confirmed after all, is listed only while the step's record names it.
+#[test]
+fn an_old_top_up_of_unknown_outcome_stays_listed_when_its_lock_confirms() {
+    let mut f = fixture(false);
+    let lib = f.fake();
+    let lib = f.crash_at(lib, (Call::Fund, When::Tracked));
+    let mut late = lib.w().locks.pop().expect("the lock");
+    lib.sync_rows();
+    let step = top_up_step(0, 0);
+    let now = crate::events::unix_now();
+    (f.session.leases).set_release_at(f.wallet, &step, now - 2 * 86_400);
+    credit(&f, input_of(late.outpoint.txid));
+    {
+        let mut tracker = f.session.hub.tracker();
+        tracker.set_tip_height(1000);
+        tracker.set_tip_time(1000, Some(now));
+    }
+    (f.session.hub).update_wallet_state(f.wallet, |s| {
+        (s.synced_height, s.scan_target) = (1000, 1000);
+    });
+    f.engine
+        .block_on(f.session.settle_unsent_fundings(f.wallet));
+    assert_eq!(f.status(&step), Some(DispatchState::MaybeSent));
+    late.status = LockStatus::RecoveredFromChain;
+    lib.w().locks.push(late);
+    lib.sync_rows();
+    assert_eq!(f.pending(&lib).len(), 1);
+    assert_eq!(f.finish(&lib).completed, 1);
+}
+
 #[cfg(unix)]
 mod kill9;

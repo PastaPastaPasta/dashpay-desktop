@@ -2436,6 +2436,32 @@ fn repair_of_a_stuck_drain_is_refused_while_mixing_or_a_move_runs() {
     );
 }
 
+/// The chain settles a shield an earlier process left possibly sent, never a
+/// registration: its row names the lock and its user starts past it.
+#[test]
+fn the_chain_settles_no_registration() {
+    for (step, candidates) in [("shield/0/funding", 1), ("registration/1/funding", 0)] {
+        let mut f = fixture(false);
+        match candidates {
+            1 => {
+                let coin = f.credit_coinjoin(1, COIN);
+                f.stuck_drain(step, 70, &[coin]);
+            }
+            _ => {
+                let coin = f.credit(1, COIN);
+                f.stuck_signing(step, 70, &[coin]);
+            }
+        }
+        assert!(f.session.leases.unsent_steps(f.wallet).is_empty(), "{step}");
+        f.reopen();
+        f.refresh();
+        let status = f.session.leases.funding_status(f.wallet, step);
+        assert_eq!(status, Some(DispatchState::MaybeSent), "{step}");
+        let found = f.session.leases.unsent_steps(f.wallet);
+        assert_eq!(found.len(), candidates, "{step}");
+    }
+}
+
 /// E0-04 §6.5 (C9), commit 7, on a real session: Repair's "Resolve stuck
 /// funding" spends every coin of the funding accounts of a wallet holding
 /// no denomination, the inputs of a tracked `Built` lock included, to a

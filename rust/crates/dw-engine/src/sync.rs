@@ -367,6 +367,12 @@ impl SyncTracker {
             .flatten()
     }
 
+    /// The time of the latest tip whose time was read, the current one's or
+    /// an earlier one's.
+    pub(crate) fn last_tip_time(&self) -> Option<u64> {
+        self.tip_time
+    }
+
     /// Moves the header tip, as a progress report would, and reads as
     /// running and caught up (tests only).
     #[cfg(test)]

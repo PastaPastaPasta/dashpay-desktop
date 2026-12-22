@@ -946,11 +946,12 @@ unresolved set too, not only the coins: an input the wallet already reads spent 
   call then ends `Cancelled` and its `NotSent` row supersedes the marker with its signed lock. A registration clears the
   lock's outpoint from its row first.
 - A step an earlier process left possibly sent, its lock recorded and tracked nowhere, is settled by the chain
-  (`settle_unsent_fundings`): SPV synced and the header chain a day past the signature, the lock's transaction never
-  seen, and every coin it spends still unspent; or one of those coins spent by another ChainLocked transaction. It runs
-  before each quote and funding, and each minute after the session opens until no such step is left. A lock a peer
-  took is mined within minutes, so what is left is a peer that kept it from everyone for a day: it then moves the coins
-  to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197.
+  (`settle_unsent_fundings`): SPV synced, the wallet scanned to the tip and the tip a day past the signature, the lock's
+  transaction never seen, and every coin it spends still unspent; or one of those coins spent by another ChainLocked
+  transaction. It runs before each quote and funding, and in the background while the session is open: each minute, and
+  up to an hour apart while a step stays. A lock a peer took is mined within minutes, so what is left is a peer that
+  kept it from everyone for a day: it then moves the coins to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197, and
+  top-ups to Repair: a top-up's lock that confirmed after all is listed only while its step's record names it.
   Until then the inputs are held for Repair's self-spend (O-2). **Residual:** a second wallet instance on the same seed
   can still spend them.
 - A catch-up resume that returned an error stops blocking the funding gate, as any returned attempt (review L-1).

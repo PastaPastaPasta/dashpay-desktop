@@ -862,8 +862,10 @@ fn guarded<T>(write: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 const SIGNED_WRITE_ATTEMPTS: u32 = 5;
 const SIGNED_WRITE_BACKOFF: Duration = Duration::from_millis(50);
 
-/// The oldest a synced chain tip is taken to be, in seconds.
-const MAX_TIP_AGE: u64 = 2 * 60 * 60;
+/// The oldest a synced chain tip is taken to be, in seconds: past it, the
+/// device clock is taken to be wrong. Longer than any wait measured from a
+/// release (`unsent.rs`), so a chain view that is behind does not shorten one.
+const MAX_TIP_AGE: u64 = 7 * 24 * 60 * 60;
 
 /// The fail-closed end of a signed lock's record (§2a.7, PA-2): the lock
 /// could otherwise reach the wire with no durable record of its step. The
@@ -1567,6 +1569,15 @@ impl FenceState {
         run.owed = false;
         run.resolving = true;
         true
+    }
+
+    /// A journal write runs (tests).
+    #[cfg(test)]
+    pub(super) fn hold_write(&mut self, on: bool) {
+        match on {
+            true => self.writes += 1,
+            false => self.writes -= 1,
+        }
     }
 
     /// Whether a `NotSent` row of the call step is being written.
@@ -3936,14 +3947,15 @@ impl LeaseTable {
             .unwrap_or_else(|_| Err("the funding release write was cancelled".to_owned()))
     }
 
-    /// Now, by the device's clock, but no earlier than the synced tip's
-    /// block and no more than [`MAX_TIP_AGE`] after it: `unsent.rs` compares
-    /// it with later blocks, so a device clock that is days off must not
-    /// make the wait shorter, or endless.
+    /// Now, by the device's clock, but no earlier than the latest block whose
+    /// time is known and no more than [`MAX_TIP_AGE`] after the tip's:
+    /// `unsent.rs` compares it with later blocks, so a device clock that is
+    /// days off must not make the wait shorter, or endless.
     pub(crate) fn release_time(&self) -> u64 {
         let now = crate::events::unix_now();
         match self.tip_time.get().and_then(|tip| tip()) {
-            Some(tip) => now.clamp(tip, tip.saturating_add(MAX_TIP_AGE)),
+            Some((tip, true)) => now.clamp(tip, tip.saturating_add(MAX_TIP_AGE)),
+            Some((earlier, false)) => now.max(earlier),
             None => now,
         }
     }
@@ -3953,6 +3965,12 @@ impl LeaseTable {
     #[cfg(test)]
     pub(crate) fn record_release_now(&self, wallet: WalletId, step: &str) -> Result<(), String> {
         self.record_release_at(wallet, step, crate::events::unix_now())
+    }
+
+    /// Holds a journal write open, or lets it end (tests).
+    #[cfg(test)]
+    pub(crate) fn hold_write(&self, on: bool) {
+        self.with_j(|i, _| i.fence.hold_write(on));
     }
 
     /// Sets J's time of `step`'s release to `at`, in memory only, as a
