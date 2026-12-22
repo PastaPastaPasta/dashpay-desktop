@@ -126,7 +126,7 @@ test("a scroller Android's keyboard inset pulls up a frame before the resize goe
 // The masternode sheets pin their footer (`.mg-sheet-footer`) to the sheet's foot: a field typed into comes above it
 // too, as above every bar stuck to the foot, whatever its class.
 
-const MN_FIELDS: { name: string; scenario: string; extra?: string; clear?: number; open: (page: Page) => Promise<void>; field: string }[] = [
+const MN_FIELDS: { name: string; scenario: string; extra?: string; clear?: number; android?: number; pair?: boolean; open: (page: Page) => Promise<void>; field: string }[] = [
   { name: "Create proposal, its URL", scenario: "governance", field: "create-url", open: async (page) => {
     await fromMore(page, "masternodes");
     await page.getByTestId("masternodes-tabs-governance").tap();
@@ -165,10 +165,14 @@ const MN_FIELDS: { name: string; scenario: string; extra?: string; clear?: numbe
     await page.getByTestId("sh-setup-step-shares").waitFor();
     await page.getByTestId("sh-setup-add").tap();
   } },
-  ...["1", "1.3"].map((scale) => ({ name: `Import keys at text size ${scale}, its box of keys`, scenario: "reg", extra: `&textScale=${scale}`, field: "mn-import-keys-input", clear: 16, open: async (page: Page) => {
+  ...["1", "1.3"].map((scale) => ({ name: `Import keys at text size ${scale}, its box of keys`, scenario: "reg", extra: `&textScale=${scale}`, field: "mn-import-keys-input", clear: 16, pair: true, open: async (page: Page) => {
     await fromMore(page, "masternodes");
     await page.getByTestId("mn-empty-import").tap();
   } })),
+  { name: "Import keys on a 640 px Android screen, its box of keys", scenario: "reg", field: "mn-import-keys-input", clear: 16, android: 640, pair: true, open: async (page) => {
+    await fromMore(page, "masternodes");
+    await page.getByTestId("mn-empty-import").tap();
+  } },
   { name: "Register ▸ Prove, the signature", scenario: "reg-prepared", field: "reg-signature", open: async (page) => {
     await fromMore(page, "masternodes");
     await page.locator('[data-testid^="mn-op-continue-"]').first().tap();
@@ -185,13 +189,13 @@ const MN_FIELDS: { name: string; scenario: string; extra?: string; clear?: numbe
     await page.getByTestId("sh-start-continue").tap();
     await page.getByTestId("sh-start-step-invitation").waitFor();
   } },
-  { name: "Add keys, the key", scenario: "mn-track", field: "mn-add-key-input", open: async (page) => {
+  { name: "Add keys, the key", scenario: "mn-track", field: "mn-add-key-input", pair: true, open: async (page) => {
     await fromMore(page, "masternodes");
     await page.getByTestId(`mn-row-${CLUB}`).tap();
     await page.getByTestId("mn-more").tap();
     await page.getByTestId("mn-more-add-keys").tap();
   } },
-  { name: "Withdraw all, another address", scenario: "mn-evonodes-keys", field: "mn-withdraw-all-address", open: async (page) => {
+  { name: "Withdraw all, another address", scenario: "mn-evonodes-keys", field: "mn-withdraw-all-address", pair: true, open: async (page) => {
     await fromMore(page, "masternodes");
     await page.getByTestId("mn-summary-withdraw-all").tap();
     await page.getByTestId("mn-withdraw-all-to-other").tap();
@@ -200,7 +204,8 @@ const MN_FIELDS: { name: string; scenario: string; extra?: string; clear?: numbe
 
 for (const c of MN_FIELDS)
   test(`${c.name}: the field typed into and its label stay between the sheet's title and its pinned footer with the keyboard up`, async ({ page }, info) => {
-    const s = size(info);
+    test.skip(!!c.android && info.project.name !== "android-chromium", "an Android screen's height");
+    const s = { ...size(info), ...(c.android ? { height: c.android } : {}) };
     const full = { width: s.width, height: s.height };
     await page.setViewportSize(full);
     await openPhone(page, c.scenario, "light", `${s.insets}${c.extra ?? ""}`, s.os);
@@ -224,10 +229,12 @@ for (const c of MN_FIELDS)
       const label = document.querySelector(`label[for="${CSS.escape(el.id)}"]`) ?? el.closest("label");
       const said = label ? label.getBoundingClientRect().top : NaN;
       const title = sheet.querySelector(".sheet-header")!.getBoundingClientRect().bottom;
-      return { focused: document.activeElement === el, title, said, field: [f.top, f.bottom], bars: bars.map((b) => [b.className, b.getBoundingClientRect().top] as const), end: innerHeight };
+      const actions = [...sheet.querySelectorAll(".mg-sheet-footer .mg-actions > button")].map((b) => Math.round(b.getBoundingClientRect().top));
+      return { focused: document.activeElement === el, actions, title, said, field: [f.top, f.bottom], bars: bars.map((b) => [b.className, b.getBoundingClientRect().top] as const), end: innerHeight };
     }, c.field);
     expect(m.focused).toBe(true);
     expect(m.bars.some(([cls]) => String(cls).includes("mg-sheet-footer")), "the sheet pins its footer").toBe(true);
+    if (c.pair) expect(m.actions, "its two actions share a row").toEqual([m.actions[0], m.actions[0]]);
     // `clear`: past the fade under the title as well.
     expect(m.said, `its label starts at ${m.said}, the title ends at ${m.title}`).toBeGreaterThanOrEqual(m.title + (c.clear ?? 0) - 0.5);
     expect(m.field[0], `${c.field} starts at ${m.field[0]}, the title ends at ${m.title}`).toBeGreaterThanOrEqual(m.title - 0.5);
