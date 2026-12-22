@@ -564,6 +564,10 @@ fn run_desktop() {
             shell::quit::hide_for_exit(handle);
             #[cfg(desktop)]
             shell::device::clear_secret();
+            // Before the wait: a launch during it would hand itself to this
+            // process and end, showing nothing. Without the claim it waits
+            // for the instance lock, or says why it can't open.
+            shell::native::release_single_instance(handle);
             shell::quit::close_engine(handle, shell::quit::ENGINE_LIMIT);
         }
         // An AppImage restarts off its old mount; elsewhere Tauri restarts.
