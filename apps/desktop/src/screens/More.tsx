@@ -359,7 +359,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...settingsRows.filter((r) => r.id !== "settings-coinjoin"),
         coinJoinAsked
           ? { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) }
-          : { id: "find-coinjoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.coinjoin, run: openAdvancedAt("settings-coinjoin-open") },
+          : { id: "find-coinjoin", title: t("routes.coinJoin"), about: `${t("shell.mobile.more.coinJoinSettings")} ${t("shell.mobile.more.hints.coinJoin")} ${t("shell.mobile.more.hints.coinjoin")}`, hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.coinjoin, run: openAdvancedAt("settings-coinjoin-open") },
         { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-network") },
         // How amounts look is Advanced's first card, found by its own name and its rows' names.
         { id: "find-amounts", title: t("settings.general.amounts"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-amounts") },
