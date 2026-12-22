@@ -192,15 +192,16 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) -> bool {
 impl Fixture {
     /// The restore's bring-up, which finds the identity at `index`.
     fn bring_up(&self, index: u32) {
+        self.bring_up_to(index, &[StartupStatus::Ready]);
+    }
+
+    fn bring_up_to(&self, index: u32, ends: &[StartupStatus]) {
         let s = &self.session;
         *guard(&s.platform.recovery.mock) = Some(Arc::new(Finds { index }));
         self.engine.block_on(s.start_spv()).unwrap();
-        // The identity found has no keys, so the check that it is the seed's,
-        // which follows the bring-up, turns `Ready` into this.
-        let ended = [StartupStatus::Ready, StartupStatus::SeedBindingUnverified];
         assert!(eventually("the bring-up", || {
             s.dashpay_startup(&self.wallet)
-                .is_ok_and(|s| ended.contains(&s.startup))
+                .is_ok_and(|s| ends.contains(&s.startup))
         }));
     }
 
@@ -634,7 +635,10 @@ fn the_replay_of_an_older_wallet_finds_its_cut_off_top_up() {
 
     assert!(f.watches(&past));
 
-    f.bring_up(3);
+    // A stored extended key reads back as Testnet's here on Regtest, so the
+    // seed check after the bring-up does not match a reopened wallet.
+    let ends = [StartupStatus::Ready, StartupStatus::SeedBindingUnverified];
+    f.bring_up_to(3, &ends);
     assert!(f.tracked().is_empty(), "nothing is scanned yet");
     let (engine, s, id) = (&f.engine, &f.session, f.wallet);
     mined(engine, s, id, COIN_AT, vec![coin]);
