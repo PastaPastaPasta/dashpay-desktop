@@ -395,6 +395,9 @@ test("PAY-FROM a lost result for a contact shown by a long username scrolls noth
     c.summary = { ...c.summary, username: n, displayName: null };
     c.profile = null;
     c.usernames = [n];
+    // The recent contacts may have been read by now, under the old name.
+    const f = window.__dwFixture!;
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "contacts", identity: f.world.dashpay!.identities[0].identity } });
   }, LONG);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
   await page.getByTestId("pay-contacts").click();
