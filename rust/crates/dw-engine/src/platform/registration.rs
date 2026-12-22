@@ -19,6 +19,7 @@ use platform_wallet::wallet::shielded::note_selection::{
 use serde::{Deserialize, Serialize};
 
 use super::contest_watch::watch_of;
+use super::credit_costs;
 use super::dashpay::DashPay;
 use super::errors::{IdentityError, InvitationError, NameError, PlatformError, RegistrationError};
 use super::flows::{
@@ -2030,18 +2031,27 @@ async fn finish_under<L: RegistrationLib>(
 }
 
 /// The registration locks a restore read back from the chain that nothing
-/// of this install claims: those `restored_locks` asks Platform about once
-/// they have their proof.
+/// of this install claims and that can pay for an identity: those
+/// `restored_locks` asks Platform about once they have their proof. A row of
+/// any other could never finish, and would hold up every registration.
 pub(super) async fn restored_free<L: RegistrationLib>(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &L,
 ) -> Restored {
+    let keys = registration_specs().len();
+    let least = session.manager().map_err(PlatformError::from);
+    let least =
+        least.and_then(|m| credit_costs::registration_floor_duffs(m.sdk_arc().version(), keys));
+    let Ok(least) = least else {
+        return Restored::default();
+    };
     match ledger(session, wallet, lib).await {
         Ok(ledger) => (ledger.locks().iter())
             .filter(|l| {
                 l.status != flow::LockStatus::Built
                     && l.outpoint.vout == 0
+                    && l.amount >= least
                     && ledger.owner(l) == Some(Owner::Free)
             })
             .collect(),
