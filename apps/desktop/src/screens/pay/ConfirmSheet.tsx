@@ -41,6 +41,7 @@ import { expiryText, paymentRequestRefused, requestErrorText, requestLive, reque
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
+import { KeepsRoom } from "./payeeName";
 import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee } from "./WalletPayeeView";
@@ -87,6 +88,8 @@ const USING: Readonly<Record<Advanced["coins"], string>> = messageTable("pay.con
 export interface ConfirmContact {
   identity: string;
   payee: Payee;
+  /** The other way the payee may show while the sheet is open (`ReviewedPayee`). */
+  other: Payee | null;
   acceptsToo: boolean;
   /** The accept went through (D11): the form pays without it from now on. */
   onAccepted: () => void;
@@ -914,7 +917,11 @@ export function ConfirmSheet({
           {watchOnlyNote === null && (
             <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
               {contact?.acceptsToo
-                ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
+                ? (
+                  <KeepsRoom other={contact.other && t("pay.confirm.acceptQuestion", { name: contact.other.name })}>
+                    {t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })}
+                  </KeepsRoom>
+                )
                 : hardware ? t("pay.confirm.trezor.review")
                 : actions.unsignedFirst
                 ? t("pay.confirm.unsignedQuestion")
@@ -930,8 +937,8 @@ export function ConfirmSheet({
                 <span className="pay-payee">
                   <Avatar letters={contact.payee.letters} identity={contact.payee.contact} />
                   <span className="pay-payee-names">
-                    <span className="confirm-label verbatim"><bdi>{contact.payee.name}</bdi></span>
-                    {contact.payee.sub && <span className="contact-row-username"><bdi>{contact.payee.sub}</bdi></span>}
+                    <span className="confirm-label verbatim"><KeepsRoom other={contact.other?.name ?? null}><bdi>{contact.payee.name}</bdi></KeepsRoom></span>
+                    {contact.payee.sub && <span className="contact-row-username"><KeepsRoom other={contact.other?.sub ?? null}><bdi>{contact.payee.sub}</bdi></KeepsRoom></span>}
                   </span>
                 </span>
               )}

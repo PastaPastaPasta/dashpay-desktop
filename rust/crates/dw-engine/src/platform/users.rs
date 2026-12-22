@@ -312,8 +312,10 @@ impl NetworkSession {
         }
         let net = self.user_net()?;
         let label = convert_to_homograph_safe_chars(label);
-        let (found, scope) = trust::scoped(net.domain(label)).await;
-        let Some(found) = found? else {
+        let (found, scope) = trust::scoped(net.domain(label.clone())).await;
+        let found = found?;
+        self.name_belongs_to(wallet, &label, found.as_ref().map(|(_, id)| *id));
+        let Some(found) = found else {
             return Ok(None);
         };
         let owner = found.1;

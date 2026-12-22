@@ -21,7 +21,7 @@ use super::provenance::Provenance;
 use super::reverify::{self, Held, Refetcher, ShownProfile};
 use super::runtime::{LockView, guard};
 use super::trust::{self, BoxFuture, Rule5, TrustMode};
-use crate::NetworkSession;
+use crate::{NetworkSession, WalletId};
 
 /// What the fake Platform's proofs are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,6 +180,15 @@ pub(crate) fn show_username(session: &NetworkSession, contact: Identifier, name:
     session.platform.contacts.names.show(contact, name);
     let provenance = session.live().unwrap().provenance;
     provenance.show_label(contact, Some(name));
+}
+
+/// The DPNS name `contact` shows to `wallet` now.
+pub(crate) fn shown_username(
+    session: &NetworkSession,
+    wallet: WalletId,
+    contact: Identifier,
+) -> Option<String> {
+    (session.platform.contacts.names).shown(&wallet, &contact)
 }
 
 /// Shows no DPNS name for `contact`, as a fetch that found none does.

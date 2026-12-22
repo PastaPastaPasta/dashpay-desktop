@@ -8,6 +8,8 @@
 //! a cold start shows them until the first fetch answers. Every name as it
 //! lands or is read back is reported to provenance
 //! (`Provenance::show_labels`), whose re-fetch verifies the names shown.
+//! An exact lookup that finds a name with someone else takes it from the
+//! contact at once (`NetworkSession::name_belongs_to`).
 //!
 //! An identity may own several names. The one a contact shows is [`pick`]ed
 //! from them: the name the wallet added the contact by (the search hit or
@@ -165,6 +167,9 @@ struct NameState {
     read_chosen: bool,
     /// A name was chosen after that read: the fetch lands due again.
     recheck: bool,
+    /// A name moved to another identity while the fetch was in flight: what
+    /// it read may be from before, so it lands nothing.
+    outdated: bool,
     /// The identities whose reads showed this contact since the fetch was
     /// queued: each gets a `Contacts` signal when it lands.
     waiters: BTreeSet<(WalletId, String)>,
@@ -387,6 +392,41 @@ impl ContactNames {
         }
     }
 
+    /// Whether anyone but `owner` shows by `label` (normalized).
+    fn held_by_another(&self, label: &str, owner: Option<Identifier>) -> bool {
+        (guard(&self.states).iter()).any(|(id, s)| Some(*id) != owner && holds(&s.labels, label))
+    }
+
+    /// Takes `label` (normalized) from everyone but `owner`, whose name it is
+    /// now (`None`: no one's); the contacts who lost it. Each one's names are
+    /// due again.
+    fn take_name(
+        &self,
+        label: &str,
+        owner: Option<Identifier>,
+        publish: Publish<'_>,
+    ) -> Vec<Identifier> {
+        let mut lost = Vec::new();
+        for (id, state) in guard(&self.states).iter_mut() {
+            if Some(*id) == owner || !holds(&state.labels, label) {
+                continue;
+            }
+            (state.labels).retain(|l| convert_to_homograph_safe_chars(l) != label);
+            state.outdated = state.in_flight;
+            state.checked = None;
+            publish(*id, &state.labels);
+            lost.push(*id);
+        }
+        for wallet in guard(&self.chosen).values_mut() {
+            for id in &lost {
+                if let Some(kept) = wallet.kept.get_mut(id) {
+                    kept.retain(|l| convert_to_homograph_safe_chars(l) != label);
+                }
+            }
+        }
+        lost
+    }
+
     /// The wallets whose reads wait for `contact`'s fetch.
     fn readers(&self, contact: &Identifier) -> BTreeSet<WalletId> {
         (guard(&self.states).get(contact))
@@ -501,6 +541,10 @@ impl ContactNames {
         state.read_chosen = false;
         let recheck = std::mem::take(&mut state.recheck);
         let waiters = std::mem::take(&mut state.waiters);
+        if std::mem::take(&mut state.outdated) {
+            state.checked = None;
+            return waiters;
+        }
         match answer.map(ordered) {
             Ok(labels) => {
                 state.checked = (!recheck).then(|| (Instant::now(), false));
@@ -526,6 +570,11 @@ impl ContactNames {
     fn fail(&self, id: Identifier) {
         self.land(id, Err(PlatformError::Unavailable), &|_, _| {});
     }
+}
+
+/// Whether `labels` holds `label` (normalized).
+fn holds(labels: &[String], label: &str) -> bool {
+    (labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == label)
 }
 
 /// Where a landing publishes changed names: `Provenance::show_labels`.
@@ -624,6 +673,41 @@ impl NetworkSession {
         });
     }
 
+    /// Platform just proved that `label` (normalized) is `owner`'s (`None`:
+    /// no one's), asked for by wallet `id`. A contact still shown by it loses
+    /// it, in memory and in every wallet's kept names, and `id`'s identities
+    /// get a `Contacts` signal. In the background, once no payment to a
+    /// contact is in the money gate: a name that changes there refuses the
+    /// payment (H-09), and this one says nothing of where the money goes.
+    pub(crate) fn name_belongs_to(&self, id: WalletId, label: &str, owner: Option<Identifier>) {
+        let names = self.platform.contacts.names.clone();
+        if !names.held_by_another(label, owner) {
+            return;
+        }
+        let Ok(live) = self.live() else { return };
+        let identities = self.identity_summaries(id).unwrap_or_default();
+        let (db, hub, provenance) = (live.appdb, Arc::clone(&self.hub), live.provenance);
+        let between = self.platform.money_gate.between_payees();
+        let label = label.to_owned();
+        (self.platform.contacts).spawn(&self.rt, async move {
+            let lost = {
+                let _between = between.await;
+                let publish = |c, labels: &[String]| provenance.show_labels(c, labels);
+                names.take_name(&label, owner, &publish)
+            };
+            if lost.is_empty() {
+                return;
+            }
+            let changes = (identities.into_iter()).map(|s| PlatformChange::Contacts {
+                identity: s.identity,
+            });
+            (hub.pump).mark_platform(id, changes);
+            for contact in &lost {
+                unkeep(&db, contact, &label).await;
+            }
+        });
+    }
+
     /// Loads wallet `id`'s chosen names from app.sqlite in the background,
     /// once; `identity` gets a `Contacts` signal when they land.
     fn load_chosen_names(&self, id: WalletId, identity: &str) {
@@ -703,7 +787,7 @@ fn kept_names(rows: Vec<(String, String)>) -> Vec<(Identifier, Vec<String>)> {
 /// Writes `contact`'s names for each wallet that keeps them. A failed write
 /// costs the next cold start only the wait for a fetch.
 async fn keep(db: &Arc<AppDb>, contact: &Identifier, wallets: Vec<(WalletId, Vec<String>)>) {
-    let key = format!("{KEPT_PREFIX}{}", contact.to_string(Encoding::Base58));
+    let key = kept_key(contact);
     for (wallet, labels) in wallets {
         let (scope, key) = (dw_appdb::local_scope(&wallet.to_string()), key.clone());
         let write = crate::coins::appdb_job(Arc::clone(db), move |db| {
@@ -714,6 +798,33 @@ async fn keep(db: &Arc<AppDb>, contact: &Identifier, wallets: Vec<(WalletId, Vec
             tracing::warn!(wallet_id = %wallet, error = %e, "contact names not kept");
         }
     }
+}
+
+/// Drops `label` (normalized) from `contact`'s names in every wallet that
+/// keeps them, open or not.
+async fn unkeep(db: &Arc<AppDb>, contact: &Identifier, label: &str) {
+    let (key, label) = (kept_key(contact), label.to_owned());
+    let write = crate::coins::appdb_job(Arc::clone(db), move |db| {
+        for (wallet, k, names) in db.local_settings_with_prefix(&key)? {
+            if k != key {
+                continue;
+            }
+            let left: Vec<&str> = (names.lines())
+                .filter(|l| convert_to_homograph_safe_chars(l) != label)
+                .collect();
+            let left = (!left.is_empty()).then(|| left.join("\n"));
+            db.set_setting(&dw_appdb::local_scope(&wallet), &key, left.as_deref())?;
+        }
+        Ok(())
+    });
+    if let Err(e) = write.await {
+        tracing::warn!(error = %e, "a contact's lost name is still kept");
+    }
+}
+
+/// The `KEPT_PREFIX` key of `contact`.
+fn kept_key(contact: &Identifier) -> String {
+    format!("{KEPT_PREFIX}{}", contact.to_string(Encoding::Base58))
 }
 
 /// The `CHOSEN_PREFIX` key of `contact`.
@@ -859,7 +970,51 @@ mod tests {
     }
 
     fn kept_key(n: u8) -> String {
-        format!("{KEPT_PREFIX}{}", id(n).to_string(Encoding::Base58))
+        super::kept_key(&id(n))
+    }
+
+    /// A name found with another identity leaves the contact who had it,
+    /// whose names are due again; its owner keeps it, and a fetch that was
+    /// already out cannot bring it back.
+    #[test]
+    fn a_name_that_moved_leaves_its_old_holder() {
+        let names = ContactNames::default();
+        let nothing = |_, _: &[String]| {};
+        let published = Mutex::new(Vec::new());
+        let publish = |c, labels: &[String]| guard(&published).push((c, labels.to_vec()));
+        let epoch = names.claim_chosen(W, "a").unwrap();
+        let kept = vec![(id(2), vec!["Alice".into(), "amy".into()])];
+        names.land_load(W, epoch, Some(vec![]), kept, &nothing);
+        names.claim([id(3)], waiter("a"));
+        names.land(id(3), Ok(vec!["bob".into()]), &nothing);
+        let alice = convert_to_homograph_safe_chars("alice");
+
+        // Its own contact's still, or no one's here: nothing changes.
+        assert!(!names.held_by_another(&alice, Some(id(2))));
+        assert!(!names.held_by_another("carol", None));
+        assert!(names.take_name(&alice, Some(id(2)), &publish).is_empty());
+        assert_eq!(names.labels(&id(2)), ["Alice", "amy"]);
+
+        assert_eq!(names.claim([id(2)], waiter("a")), [id(2)]);
+        assert!(names.held_by_another(&alice, Some(id(9))));
+        assert_eq!(names.take_name(&alice, Some(id(9)), &publish), [id(2)]);
+        assert_eq!(names.labels(&id(2)), ["amy"]);
+        assert_eq!(names.labels(&id(3)), ["bob"]);
+        assert_eq!(*guard(&published), [(id(2), vec!["amy".to_owned()])]);
+        assert_eq!(guard(&names.chosen)[&W].kept[&id(2)], ["amy"]);
+
+        // The fetch in flight read the names before: it lands nothing.
+        let before = Ok(vec!["Alice".into(), "amy".into()]);
+        assert_eq!(names.land(id(2), before, &publish), [waiter("a")].into());
+        assert_eq!(names.labels(&id(2)), ["amy"]);
+        assert_eq!(names.claim([id(2)], waiter("a")), [id(2)]);
+        names.land(id(2), Ok(vec!["amy".into()]), &nothing);
+        assert!(names.claim([id(2)], waiter("a")).is_empty());
+
+        // A name no one holds any more goes as well.
+        assert_eq!(names.take_name("b0b", None, &nothing), [id(3)]);
+        assert!(names.labels(&id(3)).is_empty());
+        assert_eq!(names.claim([id(3)], waiter("a")), [id(3)]);
     }
 
     /// A forgotten wallet's readers are not signalled; a fetch task that

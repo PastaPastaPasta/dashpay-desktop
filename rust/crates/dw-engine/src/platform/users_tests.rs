@@ -295,6 +295,64 @@ fn hit(n: u8, username: &str, display_name: Option<&str>, relation: Relation) ->
     }
 }
 
+/// Resolving a contact's name asks for that name and its owner's profile
+/// only. Still theirs, or unanswered, they keep it; with someone else, they
+/// lose it here and in every wallet's kept names, a wallet not open too.
+#[test]
+fn a_resolved_name_leaves_the_contact_it_no_longer_belongs_to() {
+    let f = Fixture::with(FakeNet {
+        names: vec![("Alice".into(), id(BOB)), ("carol".into(), id(EVE))],
+        ..FakeNet::default()
+    });
+    let key = |n: u8| format!("{}{}", super::contact_names::KEPT_PREFIX, b58(n));
+    let kept = move |f: &Fixture, n: u8| {
+        let key = key(n);
+        let read = f.s.appdb_op(move |db| db.local_settings_with_prefix(&key));
+        (f.engine.block_on(read).unwrap().into_iter())
+            .map(|(_, _, names)| names)
+            .collect::<Vec<_>>()
+    };
+    let (mine, closed) = (f.wallet.to_string(), "ab".repeat(32));
+    f.engine
+        .block_on(f.s.appdb_op(move |db| {
+            for (wallet, contact, names) in [
+                (&mine, BOB, "alice"),
+                (&mine, CAROL, "Car0l\ncara"),
+                (&closed, CAROL, "Car0l"),
+            ] {
+                let key = format!("{}{}", super::contact_names::KEPT_PREFIX, b58(contact));
+                db.set_setting(&dw_appdb::local_scope(wallet), &key, Some(names))?;
+            }
+            Ok(())
+        }))
+        .unwrap();
+    let names = &f.s.platform.contacts.names;
+    names.show(id(BOB), "alice");
+    names.show(id(CAROL), "Car0l");
+    let resolve = |name: &str| {
+        let hit = f.engine.block_on(f.dp().resolve_user(name.into()));
+        super::contacts_tests::wait_for("the lookup's end", Duration::from_secs(10), || {
+            f.s.platform.contacts.idle()
+        });
+        hit.unwrap().map(|h| h.identity)
+    };
+    f.asked();
+    assert_eq!(resolve("alice"), Some(b58(BOB)));
+    assert_eq!(f.asked(), ["domain a11ce", "profiles 1"]);
+    assert_eq!(names.label(&id(BOB)).as_deref(), Some("alice"));
+    assert_eq!(kept(&f, BOB), ["alice"]);
+
+    assert_eq!(resolve("carol"), Some(b58(EVE)));
+    assert_eq!(names.label(&id(CAROL)), None);
+    assert_eq!(kept(&f, CAROL), ["cara"], "the closed wallet kept no other");
+    assert_eq!(names.label(&id(BOB)).as_deref(), Some("alice"));
+
+    // A name no one holds any more goes too.
+    names.show(id(CAROL), "gone");
+    assert_eq!(resolve("gone"), None);
+    assert_eq!(names.label(&id(CAROL)), None);
+}
+
 /// A display name shows as `dw_uri::text` leaves it, in a hit and in a scan.
 #[test]
 fn a_display_name_shows_only_what_can_be_seen() {

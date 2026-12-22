@@ -514,6 +514,9 @@ export interface Backend {
   trustedQuorumsOnly(): Promise<boolean>;
   /** DPNS usernames starting with `prefix` (DP2-03). */
   searchUsers(walletId: string, prefix: string, limit: number): Promise<UserHit[]>;
+  /** Who has exactly this username now; `null` for no one. The engine takes the name from a contact
+   * it no longer belongs to. */
+  resolveUser(walletId: string, username: string): Promise<UserHit | null>;
   // Username marketplace (browse).
   refreshUsernames(walletId: string, identity: string): Promise<null>;
   /** DPNS names with sale state, ordered by normalized label. Empty prefix browses alphabetically. */
