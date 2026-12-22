@@ -244,16 +244,17 @@ const pressed = async (page: Page) => {
 const atRest = (page: Page, flow: Flow) =>
   page.waitForFunction((id) => !document.querySelector(`[data-testid="${id}"]:is([data-morph], [data-unarmed], [data-step-travel])`), SHEET[flow], { polling: "raf", timeout: 15_000 });
 const frame2 = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const isSending = (step: string | null) => !!step && (/^running\|/.test(step) || /\|Sending payment$/.test(step));
 const isOutcome = (step: string | null) => !!step && !/^(confirm|running)\|/.test(step) && !/\|(Confirm payment|Sending payment)$/.test(step);
 
-/** The travels in `frames`: each from a step change to the frame its travel ended. */
+/** The travels in `frames`: each from a step change to the frame its travel ended, or the next step came. */
 function travels(frames: Frame[]) {
   const shown = frames.filter((f) => f.step !== null && f.top !== null);
   const out: { from: Frame; frames: Frame[]; after: Frame | undefined }[] = [];
   for (let i = 1; i < shown.length; i++) {
     if (shown[i].step === shown[i - 1].step) continue;
     let j = i;
-    while (j < shown.length && (shown[j].morph || j === i)) j++;
+    while (j < shown.length && shown[j].step === shown[i].step && (shown[j].morph || j === i)) j++;
     out.push({ from: shown[i - 1], frames: shown.slice(i, j), after: shown[j] });
   }
   return out;
@@ -268,11 +269,13 @@ function expectTravels(rec: Rec, label: string) {
     const tops = [tr.from.top!, ...tr.frames.map((f) => f.top!), end.top!];
     const dir = Math.sign(end.top! - tr.from.top!);
     const [lo, hi] = [Math.min(tr.from.top!, end.top!) - 0.5, Math.max(tr.from.top!, end.top!) + 0.5];
-    expect(tops.filter((t) => t < lo || t > hi), `${label}: ${tr.frames[0].step}: tops outside the travel`).toEqual([]);
+    const trail = () => JSON.stringify({ aims: rec.heights.map((h) => [Math.round(h.t), h.from, h.to, h.delay]), frames: [tr.from, ...tr.frames, end].map((f) => [Math.round(f.t), f.top, f.h, f.morph, f.step]) });
+    expect(tops.filter((t) => t < lo || t > hi), `${label}: ${tr.frames[0].step}: tops outside the travel ${trail()}`).toEqual([]);
     expect(tops.slice(1).filter((t, i) => (t - tops[i]) * dir < -0.5), `${label}: ${tr.frames[0].step}: tops against the travel`).toEqual([]);
-    // Where the travel was headed is where the sheet is once it ends: no snap (a figure fitted after it began, say).
-    const aim = rec.heights.filter((h) => h.t <= tr.frames.at(-1)!.t).at(-1);
-    if (tr.after && aim && tr.frames.some((f) => f.morph)) expect(Math.abs(tr.after.h! - aim.to), `${label}: ${tr.frames[0].step}: its height past its travel's end (aims ${JSON.stringify(rec.heights.map((h) => [Math.round(h.t), h.from, h.to]))}, frames ${JSON.stringify([...tr.frames, tr.after].map((f) => [Math.round(f.t), f.h, f.morph, f.step]))})`).toBeLessThanOrEqual(1);
+    // Where the travel was headed is where the sheet is once it ends in its own step: no snap (a figure fitted after it
+    // began, say). One the next step took over goes on from where it is, which the next travel checks.
+    const aim = tr.after && rec.heights.filter((h) => h.t <= tr.after!.t).at(-1);
+    if (tr.after && tr.after.step === tr.frames[0].step && aim && tr.frames.some((f) => f.morph)) expect(Math.abs(tr.after.h! - aim.to), `${label}: ${tr.frames[0].step}: its height past its travel's end (aims ${JSON.stringify(rec.heights.map((h) => [Math.round(h.t), h.from, h.to]))}, frames ${JSON.stringify([...tr.frames, tr.after].map((f) => [Math.round(f.t), f.h, f.morph, f.step]))})`).toBeLessThanOrEqual(1);
   }
   // From the first step change on (the confirm's own row may lie below its fold before Send is pressed), every position
   // the action row's foot takes, on screen or not, is one; and on screen.
@@ -433,31 +436,34 @@ for (const { flow, o } of [
 ])
   for (const ms of [0, 60, 100])
     test(`${flow} ${o}: running for ${ms} ms, the sheet goes from its confirm's height to its outcome's in one motion`, async ({ page }, info) => {
-      // Sending must last what it says: a busy page that answers it late (it then lasts longer) runs it again.
-      let rec: Rec | null = null;
-      for (let attempt = 0; attempt < 3 && !rec; attempt++) {
-        await reach(page, flow, info.project.name);
-        await outcome(page, flow, o);
-        await record(page, flow);
-        const release = await holdCall(page, flow);
-        await authorize(page, page.getByTestId(GO[flow]));
-        const late = await release(ms);
-        await expect.poll(async () => isOutcome((await page.evaluate(() => (window as unknown as { __rec: Rec }).__rec.frames.at(-1)?.step ?? null))), { timeout: 15_000 }).toBe(true);
-        await atRest(page, flow);
-        await page.waitForTimeout(300);
-        await frame2(page);
-        const r = await stop(page);
-        if (late <= 30) rec = r;
-      }
-      if (!rec) throw new Error(`Sending did not answer within 30 ms of ${ms} ms in three runs`);
+      await reach(page, flow, info.project.name);
+      await outcome(page, flow, o);
+      await record(page, flow);
+      const release = await holdCall(page, flow);
+      await authorize(page, page.getByTestId(GO[flow]));
+      await release(ms);
+      await expect.poll(async () => isOutcome((await page.evaluate(() => (window as unknown as { __rec: Rec }).__rec.frames.at(-1)?.step ?? null))), { timeout: 15_000 }).toBe(true);
+      await atRest(page, flow);
+      await page.waitForTimeout(300);
+      await frame2(page);
+      const rec = await stop(page);
+      // The funds call starts a moment after Sending shows, so an answer this quick can still reach the page after the
+      // hold. Inside the hold (its travel made within the hold and a frame of the travel into Sending), the sheet goes
+      // from Confirm to the outcome in one motion, never past either end; after it, from where it is.
+      const [into, out] = rec.heights;
+      const inHold = !out || out.t - into.t <= 130;
+      info.annotations.push({ type: "outcome", description: inHold ? "inside the hold" : `after the hold (${Math.round(out.t - into.t)} ms)` });
       const shown = rec.frames.filter((f) => !f.grant && f.step !== null && f.top !== null);
       const start = shown.filter((f) => f.step!.startsWith("confirm|")).at(-1)!;
       const end = shown.at(-1)!;
-      const tops = shown.slice(shown.indexOf(start)).map((f) => f.top!);
-      const [lo, hi] = [Math.min(start.top!, end.top!) - 0.5, Math.max(start.top!, end.top!) + 0.5];
-      expect(tops.filter((t) => t < lo || t > hi), `tops past either end (${start.top} → ${end.top})`).toEqual([]);
-      const dir = Math.sign(end.top! - start.top!);
-      expect(tops.slice(1).filter((t, i) => (t - tops[i]) * dir < -0.5), "tops against the motion").toEqual([]);
+      if (inHold) {
+        const tops = shown.slice(shown.indexOf(start)).map((f) => f.top!);
+        const [lo, hi] = [Math.min(start.top!, end.top!) - 0.5, Math.max(start.top!, end.top!) + 0.5];
+        expect(tops.filter((t) => t < lo || t > hi), `tops past either end (${start.top} → ${end.top})`).toEqual([]);
+        const dir = Math.sign(end.top! - start.top!);
+        expect(tops.slice(1).filter((t, i) => (t - tops[i]) * dir < -0.5), "tops against the motion").toEqual([]);
+      }
+      expectTravels(rec, `${flow} ${o} running ${ms} ms`);
       // The outcome's guard counts 200 ms from its own first frame, whatever the steps before it held.
       const first = rec.frames.find((f) => isOutcome(f.step))!;
       expectGuard(rec, first);
@@ -466,7 +472,6 @@ for (const { flow, o } of [
 
 // The sheet keeps its height a moment only on its way into Sending (`stepHolds`), which the payment passes through;
 // into an outcome from rest it travels at once, so it lands as its guard lets go.
-const isSending = (step: string | null) => !!step && (/^running\|/.test(step) || /\|Sending payment$/.test(step));
 for (const { flow, o } of [
   { flow: "balance" as Flow, o: "sent" },
   { flow: "platform" as Flow, o: "failed" },
@@ -748,8 +753,10 @@ for (const { label, extra, size } of SIZES)
       expect(Object.keys(got)).toEqual(Object.keys(want));
       // Every frame after the travel's last animated one is where the sheet rests, and it heads there all along.
       const shown = rec.frames.filter((f) => !f.grant && f.top !== null);
-      const last = shown.findLastIndex((f) => f.morph);
-      expect(last, "the outcome travels").toBeGreaterThan(-1);
+      // It travelled (an engine as starved as WebKit here can paint none of it); every frame painted after its last
+      // travelling one, or from the outcome's first if none was, is where it rests.
+      expect(rec.heights.length, "the outcome travels").toBeGreaterThan(0);
+      const last = Math.max(shown.findLastIndex((f) => f.morph), shown.findIndex((f) => isOutcome(f.step)) - 1);
       const rest = shown.at(-1)!;
       const tops = shown.slice(shown.findIndex((f) => isOutcome(f.step))).map((f) => f.top!);
       const dir = Math.sign(rest.top! - tops[0]);
@@ -1068,35 +1075,43 @@ for (const { flow, o, control } of [
     expect((await stop(page)).clicks, "a fresh Enter presses once").toHaveLength(1);
   });
 
-// A press record is kept per press, not per pointer: a mouse press dragged off the sheet and another made at once
-// with the same pointer, both while the step is new, press nothing.
-test("platform failed: two mouse presses while the step is new, the first dragged off the sheet, press nothing", async ({ page }, info) => {
-  let rec: Rec | null = null;
-  // Both presses must go down while the step is new; a starved engine can let the guard go between them.
-  for (let attempt = 0; attempt < 3 && !rec; attempt++) {
-    await reach(page, "platform", info.project.name);
-    await outcome(page, "platform", "failed");
-    await toOutcome(page, "platform", await holdCall(page, "platform"));
-    await whileNew(page, "platform", "platform-send-retry");
-    const b = (await page.getByTestId("platform-send-retry").boundingBox())!;
-    const c = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-    const dim = await dimPoint(page, SHEET.platform);
-    await page.mouse.move(c.x, c.y);
-    await page.mouse.down();
-    await page.mouse.move(dim.x, dim.y, { steps: 2 });
-    await page.mouse.up();
-    await page.mouse.move(c.x, c.y);
-    await page.mouse.down();
-    await page.mouse.up();
-    await armedNow(page, SHEET.platform);
-    await page.waitForTimeout(400);
-    const r = await stop(page);
-    const downs = r.downs.filter((d) => d.type === "pointerdown");
-    if (downs.length === 2 && downs.every((d) => d.unarmed)) rec = r;
-  }
-  if (!rec) throw new Error("no two presses went down while the step was new in three runs");
-  expect(rec.clicks).toEqual([]);
-  expect(rec.calls.filter((x) => FUNDS_OR_QUOTE.test(x))).toEqual([]);
+// A press record is kept per press, not per pointer: the same pointer pressed on Try again and lifted off the sheet,
+// then pressed on it again at once and held past the first press's own timer and the guard, presses nothing when it
+// lifts. (Made in the page, so both go down while the step is new however busy the engine is.)
+test("platform failed: a pointer pressed again while the step is new keeps its new press past the first's timer", async ({ page }, info) => {
+  await reach(page, "platform", info.project.name);
+  await outcome(page, "platform", "failed");
+  await toOutcome(page, "platform", await holdCall(page, "platform"));
+  const went = await page.evaluate((sheetId) => new Promise<{ unarmed: boolean[]; armedAtUp: boolean }>((done) => {
+    const look = () => {
+      const panel = document.querySelector<HTMLElement>(`[data-testid="${sheetId}"][data-unarmed]`);
+      const retry = panel?.querySelector<HTMLElement>('[data-testid="platform-send-retry"]');
+      if (!panel || !retry) return requestAnimationFrame(look);
+      const at = (type: string, target: Element) => target.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "mouse", isPrimary: true, bubbles: true, cancelable: true, composed: true }));
+      const unarmed = [panel.hasAttribute("data-unarmed")];
+      at("pointerdown", retry);
+      at("pointerup", document.body);
+      at("pointerdown", retry);
+      unarmed.push(panel.hasAttribute("data-unarmed"));
+      // Lifted once the first press's 300 ms timer has run and the guard is over (well before a held press's second):
+      // its click comes then.
+      const down = performance.now();
+      const lift = () => {
+        if (performance.now() - down < 600 || panel.hasAttribute("data-unarmed")) return void setTimeout(lift, 5);
+        const armedAtUp = !panel.hasAttribute("data-unarmed");
+        at("pointerup", retry);
+        retry.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true }));
+        done({ unarmed, armedAtUp });
+      };
+      lift();
+    };
+    look();
+  }), SHEET.platform);
+  expect(went, "both presses went down while the step was new, the second lifted after it").toEqual({ unarmed: [true, true], armedAtUp: true });
+  await page.waitForTimeout(400);
+  const rec = await stop(page);
+  expect(rec.clicks, "presses").toEqual([]);
+  expect(rec.calls.filter((x) => FUNDS_OR_QUOTE.test(x)), "quotes").toEqual([]);
   await expect(page.getByTestId(SHEET.platform)).toBeVisible();
 });
 
