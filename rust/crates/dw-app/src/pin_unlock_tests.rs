@@ -1568,11 +1568,17 @@ fn restores_with(file: &std::path::Path, passphrase: &str) -> bool {
     let demo = Demo::new();
     demo.open();
     demo.ok("create_vault", json!({ "passphrase": null }));
-    let files = &demo.handle().state::<AppState>().chosen_files;
-    files.record_listed_backup(file.to_owned());
+    // The app takes a file from its own backups folder once it has listed it.
+    let folder = demo.ok("backup_directory", json!({}));
+    let folder = std::path::Path::new(folder.as_str().unwrap());
+    std::fs::create_dir_all(folder).unwrap();
+    let copy = folder.join(file.file_name().unwrap());
+    std::fs::copy(file, &copy).unwrap();
+    let listed = demo.ok("automatic_backups", json!({ "walletId": null }));
+    assert_eq!(listed[0]["path"].as_str(), copy.to_str(), "{listed}");
     match demo.call(
         "restore_backup",
-        json!({ "path": file, "passphrase": passphrase }),
+        json!({ "path": copy, "passphrase": passphrase }),
     ) {
         Ok(_) => true,
         Err(e) => {
