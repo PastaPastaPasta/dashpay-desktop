@@ -170,7 +170,7 @@ enum Command {
         /// Display name.
         #[arg(long)]
         name: Option<String>,
-        /// Address lookahead of the restore scan (1..=1000).
+        /// Address lookahead of the restore scan (1..=1000, default 1000).
         #[arg(long)]
         lookahead: Option<u32>,
         /// File holding the BIP39 passphrase ("25th word"), first line, as

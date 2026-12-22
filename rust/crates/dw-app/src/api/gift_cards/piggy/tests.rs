@@ -1057,12 +1057,16 @@ fn a_quote_the_wallet_cannot_pay_is_refused_with_what_it_needs() {
 /// for the payment's fee, and not a duff below.
 #[test]
 fn a_quote_the_shielded_balance_covers_is_not_refused() {
-    use crate::api::gift_cards::{SHIELDED_FEE_ROOM, shielded_covers};
+    use crate::api::gift_cards::{SHIELDED_FEE_ROOM, SMALL_CHANGE, shielded_covers};
     let needed = 12_345_678 + 226;
     assert!(shielded_covers(needed, 0, needed + SHIELDED_FEE_ROOM));
     assert!(!shielded_covers(needed, 0, needed + SHIELDED_FEE_ROOM - 1));
     assert!(shielded_covers(needed, 5_000_000, needed - 5_000_000 + SHIELDED_FEE_ROOM));
     assert!(!shielded_covers(needed, 5_000_000, needed - 5_000_000));
+    // A small coin of the Dash wallet's is not counted in.
+    assert!(!shielded_covers(needed, SMALL_CHANGE, needed + SHIELDED_FEE_ROOM - 1));
+    assert!(shielded_covers(needed, SMALL_CHANGE, needed + SHIELDED_FEE_ROOM));
+    assert!(shielded_covers(needed, SMALL_CHANGE + 1, needed - SMALL_CHANGE - 1 + SHIELDED_FEE_ROOM));
     assert!(!shielded_covers(needed, 0, 0));
     assert!(!shielded_covers(u64::MAX, 0, u64::MAX));
 }

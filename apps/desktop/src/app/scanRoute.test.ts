@@ -44,6 +44,38 @@ describe("routeScanned", () => {
     expect(applyLink).toHaveBeenCalledWith(contact);
   });
 
+  it("says a swap cannot send the tag of a scanned code, and opens nothing", async () => {
+    const a = api(null);
+    expect(await routeScanned(a, "mainnet", ["ripple:rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH?amount=100&dt=104398712"])).toBe(
+      "Swaps can't send a tag or memo. Use an address that needs none.",
+    );
+    expect(a.routeLink).not.toHaveBeenCalled();
+    const both = ["rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", "ripple:rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH?dt=104398712"];
+    expect(await routeScanned(a, "mainnet", both)).toBe("Swaps can't send a tag or memo. Use an address that needs none.");
+    const token = "tron:TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL?token=TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8";
+    expect(await routeScanned(a, "mainnet", [token])).toBe("Swaps can't send the token this link asks for.");
+    expect(ui.get().route).toBe(start.route);
+  });
+
+  it("opens the link beside a bare copy of its address, whichever was read first", async () => {
+    const address = `0x${"ab".repeat(32)}`;
+    const link = `sui:pay?receiver=${address}&amount=2500000&coinType=0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC`;
+    expect(await routeScanned(api(null), "mainnet", [address, link])).toBeNull();
+    expect(ui.get().payPrefill?.address).toBe(link);
+  });
+
+  it("opens a code for another address beside a refused one or a link, whichever was read first", async () => {
+    const [address, other] = ["rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", "r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59"];
+    for (const texts of [[address, `ripple:${other}?dt=1`], [`ripple:${other}?dt=1`, address], [address, `ripple:${other}?amount=5`]]) {
+      ui.set(start);
+      expect(await routeScanned(api(null), "mainnet", texts)).toBeNull();
+      expect(ui.get().payPrefill?.address).toBe(address);
+    }
+    ui.set(start);
+    await routeScanned(api(null), "mainnet", [`ripple:${other}?amount=5`, address]);
+    expect(ui.get().payPrefill?.address).toBe(`ripple:${other}?amount=5`);
+  });
+
   it("says why when no code can be used, and stays where it was", async () => {
     const why = await routeScanned(api(null), "testnet", ["hello there"]);
     expect(why).toBeTruthy();

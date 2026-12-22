@@ -3,15 +3,17 @@
 //! signing and verification.
 
 use dw_engine::{
-    AddressChain, BookEntryInfo, BookPurpose, HomePools as EngineHomePools, NoteImport,
-    ReceivePool as EnginePool, TaxCategory, TxNoteRow, WalletLoadState,
+    AddressChain, BookEntryInfo, BookPurpose, EngineError, HomePools as EngineHomePools,
+    NetworkSession, NoteImport, ReceivePool as EnginePool, TaxCategory, TxNoteRow, WalletLoadState,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
 use crate::dto::{Balances, WalletSummary, mirror_enum};
+use crate::error::AppError;
 use crate::ipc::commands;
+use crate::phrase_backup;
 use crate::state::parse_wallet_id;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[(
@@ -523,6 +525,25 @@ fn verify(
     }
 }
 
+/// The id of the wallet of this phrase. `None`: the phrase is refused, as the
+/// import then says.
+pub(crate) async fn wallet_id_of(
+    session: &NetworkSession,
+    mnemonic: &Zeroizing<Vec<u8>>,
+    bip39_passphrase: &Zeroizing<Vec<u8>>,
+    core_compat: bool,
+) -> Result<Option<String>, AppError> {
+    let (phrase, passphrase) = (mnemonic.clone(), bip39_passphrase.clone());
+    let network = session.network().core_network();
+    let id = tauri::async_runtime::spawn_blocking(move || {
+        let secret = dw_vault::mnemonic::derive_secret(&phrase, &passphrase, core_compat).ok()?;
+        dw_vault::mnemonic::wallet_id_for_seed(&secret.seed, network).ok()
+    })
+    .await
+    .map_err(|e| EngineError::Internal(format!("wallet id task: {e}")))?;
+    Ok(id.map(hex::encode))
+}
+
 commands! {
     #[facade("NetworkSession::wallet_infos")]
     fn list_wallets(state) -> Vec<WalletSummary> {
@@ -575,15 +596,32 @@ commands! {
         let mnemonic = Zeroizing::new(phrase.as_bytes().to_vec());
         let bip39_passphrase = Zeroizing::new(bip39_passphrase.unwrap_or_default().into_bytes());
         let session = state.session().await?;
-        let id = session
-            .import_wallet(mnemonic, bip39_passphrase, options.into())
-            .await?;
-        // Checked when generated here, "Later" when generated and not checked, a restore otherwise
-        // (src/phrase_backup.rs).
-        if let Err(e) = crate::phrase_backup::imported(session.data_dir(), &id.to_string(), &phrase) {
-            tracing::warn!(error = %e, "the new wallet's phrase backup was not recorded");
+        let dir = session.data_dir();
+        // Not backed up until the wallet is there and its record says otherwise
+        // (src/phrase_backup.rs): without this saved the wallet is not added.
+        let recorded = match wallet_id_of(&session, &mnemonic, &bip39_passphrase, options.core_compat).await? {
+            Some(id) => {
+                let earlier = phrase_backup::importing(dir, &id).map_err(EngineError::Storage)?;
+                Some((id, earlier))
+            }
+            None => None,
+        };
+        let id = match session.import_wallet(mnemonic, bip39_passphrase, options.into()).await {
+            Ok(id) => id.to_string(),
+            Err(e) => {
+                if let Some((id, earlier)) = recorded
+                    && let Err(e) = phrase_backup::not_imported(dir, &id, earlier)
+                {
+                    tracing::warn!(error = %e, "the phrase backup record of a wallet not added stays pending");
+                }
+                return Err(e.into());
+            }
+        };
+        // Checked when generated here, "Later" when generated and not checked, a restore otherwise.
+        if let Err(e) = phrase_backup::imported(dir, &id, &phrase) {
+            tracing::warn!(error = %e, "the new wallet's phrase backup was not recorded; it stays pending");
         }
-        Ok(id.to_string())
+        Ok(id)
     }
 
     #[facade("NetworkSession::trezor_account")]

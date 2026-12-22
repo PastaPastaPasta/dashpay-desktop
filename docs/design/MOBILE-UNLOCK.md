@@ -592,12 +592,12 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
   holding the unlocked phone gets the wallet. It must not become a command.
 - A PIN of another length (`app.pin_rejected`) leaves nothing behind: ask for a new one.
   `vault.already_exists` when there is a vault.
-- **Phrase backed up.** Record it for every wallet, right after its import, with
-  `phrase_backup::record`: `Pending`, or `Verified` only where the old wallet knew its phrase was
+- **Phrase backed up.** Record each wallet before it is added, as `import_wallet` does:
+  `phrase_backup::importing` with the id `api::wallets::wallet_id_of` gives, which saves it as
+  `Pending`. If that fails, don't add the wallet; if the import is refused, call `not_imported`. Once
+  it is there, `phrase_backup::record` it as `Verified` only where the old wallet knew its phrase was
   backed up. Don't call `phrase_backup::imported`: it takes a phrase this process did not make as one
-  the user typed, and would let the tenth wrong PIN destroy the key. A wallet left without a record
-  reads `pending` in a vault this function made (it marks the vault as having no earlier list before
-  it writes it), but don't rely on that alone.
+  the user typed, and would let the tenth wrong PIN destroy the key.
 - An error can leave a vault behind (a write that failed after it landed). Another call then answers
   `app.device_unlock_restart` until the app is opened again, and `vault.already_exists` after that,
   for the importer's own vault, whose PIN is the one it was given.
@@ -695,13 +695,21 @@ up: `phrase-backup.json` in the network's data directory (owner-only, written wh
 - a restore from the phrase (`import_wallet` of a phrase this app did not generate,
   `recover_with_*`).
 
+`import_wallet` saves its wallet as `pending` before it adds it, and does not add it when that save
+fails; what the phrase turns out to be is recorded once the wallet is there. An import that is refused
+puts the earlier record back. At the next save a damaged file is set aside
+(`phrase-backup.json.damaged`) and every wallet is `pending` again.
+
 A generated phrase imported before its check is `pending` ("Later"); generated phrases are known for
 the process's life (the latest 32), so one imported hours later is never mistaken for a restore.
 Wallets made before dw-app kept the fact get theirs once per network: the renderer hands over its
 earlier "Later" list (`adoptPhraseBackups`, `usePhraseBackupMigration`; the list itself stays for the
 other network), each wallet with secrets and no record becomes `pending` if listed and `verified`
-otherwise, and the file is marked migrated. A vault this build creates is marked migrated at once: it
-has no earlier wallets. From then on a wallet with no record (a failed write, a wallet from a backup
+otherwise, and the file is marked migrated. On a phone it becomes `pending` either way: the first
+published phone build (1.0.0-rc.44) already kept the file, so a record missing there was never saved,
+and `verified` is what lets the last wrong PIN destroy the key. A new vault's
+file is marked migrated before the vault is made, which fails when the mark can't be saved: it has no
+earlier wallets. From then on a wallet with no record (a wallet from a backup
 file or `create_wallet`) reads as `pending`; nothing the renderer sends can make it `verified`. A
 wallet with secrets but no phrase (a wallet.dat or key import) added since therefore keeps the waits,
 never the cap: the safe side. The renderer

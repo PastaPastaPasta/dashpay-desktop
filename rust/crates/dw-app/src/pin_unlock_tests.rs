@@ -1188,30 +1188,68 @@ fn a_length_that_cannot_be_read_is_left_out_and_read_again() {
     assert_eq!(pin_length(&demo), 6);
 }
 
-/// A vault that outlives a call that failed is marked all the same: a wallet added to it later with
-/// no record waits, and is never taken for one from before the record was kept.
+/// Runs `create_pin_vault` as a native importer does: holding the change lock, with no command.
+fn create_natively(demo: &Demo, pin: &str) -> Result<(), crate::error::AppError> {
+    let state = demo.handle().state::<AppState>();
+    tauri::async_runtime::block_on(async {
+        let session = state.session().await.unwrap();
+        let _changes = state.device.changes().await;
+        crate::api::vault::create_pin_vault(&state, &session, Zeroizing::new(pin.to_owned()))
+            .await
+            .map(drop)
+    })
+}
+
+/// The commands that make a phone's or a computer's vault.
+fn vault_makers() -> [(&'static str, Value); 3] {
+    [
+        ("create_vault_with_pin", json!({ "pin": SHORT })),
+        ("create_vault_with_device", json!({ "prompt": prompt() })),
+        ("create_vault", json!({ "passphrase": "typed" })),
+    ]
+}
+
+/// The vault's file landed and the call failed all the same, as when the process ends right after
+/// it: the backup record is already there.
 #[test]
-fn a_pin_vault_left_by_a_failed_call_never_counts_its_wallets_as_backed_up() {
+fn a_backup_record_is_saved_before_the_vault_on_every_path() {
+    let fresh = || {
+        let demo = phone(&FakeStore::new(), &FakeClock::new());
+        let record = backup_record(&demo);
+        assert!(!record.exists());
+        dw_vault::fault::arm(
+            &record.parent().unwrap().join(dw_vault::VAULT_DIR),
+            dw_vault::fault::Fault::DirSync,
+        );
+        (demo, record)
+    };
+    let marked = |record: &std::path::Path| {
+        crate::phrase_backup::read(record.parent().unwrap())
+            .unwrap()
+            .migrated
+    };
+    for (command, args) in vault_makers() {
+        let (demo, record) = fresh();
+        demo.err(command, args, "storage");
+        assert!(marked(&record), "{command}");
+    }
+    let (demo, record) = fresh();
+    assert_eq!(
+        create_natively(&demo, SHORT).unwrap_err().code_str(),
+        "storage"
+    );
+    assert!(marked(&record), "create_pin_vault");
+}
+
+#[test]
+fn a_native_importers_vault_is_not_created_when_its_backup_record_cannot_be_saved() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
-    let dir = {
-        let state = demo.handle().state::<AppState>();
-        let session = tauri::async_runtime::block_on(state.session()).unwrap();
-        session.data_dir().to_owned()
-    };
-    dw_vault::fault::arm(
-        &dir.join(dw_vault::VAULT_DIR),
-        dw_vault::fault::Fault::DirSync,
-    );
-    demo.err("create_vault_with_pin", json!({ "pin": SHORT }), "storage");
-    demo.ok("close_network", json!({}));
-    demo.open();
-    assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
-    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
-    assert_eq!(
-        demo.ok("adopt_phrase_backups", json!({ "later": [] })),
-        json!([{ "walletId": created["walletId"], "state": "pending" }])
-    );
+    let e = with_record_failing(&demo, || create_natively(&demo, SHORT)).unwrap_err();
+    assert_eq!(e.code_str(), "storage");
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "noVault");
+    assert!(store.entries.lock().unwrap().is_empty());
+    create_natively(&demo, SHORT).unwrap();
 }
 
 /// A pad must complete for either length once no PIN can open the seal, or the user never hears why
@@ -1263,16 +1301,23 @@ fn a_native_importer_makes_the_vault_with_the_old_pin_and_its_wallet_keeps_the_w
         create(SHORT).await.unwrap();
         let again = create(SHORT).await.unwrap_err();
         assert_eq!(again.code_str(), "vault.already_exists");
-        let phrase = dw_vault::mnemonic::generate(12, dw_vault::mnemonic::Language::English);
-        session
-            .import_wallet(
-                phrase.unwrap(),
-                Zeroizing::default(),
-                dw_engine::ImportOptions::default(),
-            )
+        let phrase =
+            dw_vault::mnemonic::generate(12, dw_vault::mnemonic::Language::English).unwrap();
+        // Recorded first, as `import_wallet` does: a wallet never stands without its record.
+        let id = crate::api::wallets::wallet_id_of(&session, &phrase, &Zeroizing::default(), false)
             .await
             .unwrap()
-            .to_string()
+            .unwrap();
+        crate::phrase_backup::importing(session.data_dir(), &id).unwrap();
+        let options = dw_engine::ImportOptions::default();
+        let added = session.import_wallet(phrase, Zeroizing::default(), options);
+        assert_eq!(added.await.unwrap().to_string(), id);
+        let facts = crate::phrase_backup::read(session.data_dir()).unwrap();
+        assert_eq!(
+            facts.wallets.get(&id),
+            Some(&crate::phrase_backup::PhraseBackup::Pending)
+        );
+        id
     });
     assert_eq!(
         demo.ok("phrase_backups", json!({})),
@@ -2620,6 +2665,123 @@ fn a_wallet_made_after_the_earlier_list_was_taken_is_never_adopted_as_backed_up(
         assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
         assert_eq!(e["data"]["attemptsLeft"], Value::Null, "attempt {n}");
     }
+}
+
+/// Where `demo` keeps the record of what was backed up.
+fn backup_record(demo: &Demo) -> std::path::PathBuf {
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    session.data_dir().join(crate::phrase_backup::FILE)
+}
+
+/// Runs `f` while the record can't be saved.
+fn with_record_failing<T>(demo: &Demo, f: impl FnOnce() -> T) -> T {
+    let blocker = backup_record(demo).with_extension("json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let out = f();
+    std::fs::remove_dir(&blocker).unwrap();
+    out
+}
+
+const TYPED: &str = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+
+fn import(demo: &Demo, phrase: &str) -> Result<Value, Value> {
+    demo.call(
+        "import_wallet",
+        json!({ "mnemonic": phrase, "bip39Passphrase": null, "options": { "birthHeight": 0 } }),
+    )
+}
+
+#[test]
+fn a_vault_is_not_created_when_its_backup_record_cannot_be_saved() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    for (command, args) in vault_makers() {
+        with_record_failing(&demo, || demo.err(command, args, "storage"));
+        assert_eq!(
+            demo.ok("lock_status", json!({}))["state"],
+            "noVault",
+            "{command}"
+        );
+        assert!(store.entries.lock().unwrap().is_empty(), "{command}");
+    }
+    demo.ok("create_vault_with_pin", json!({ "pin": PIN }));
+}
+
+#[test]
+fn a_wallet_is_not_imported_when_its_backup_record_cannot_be_saved() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault_with_pin", json!({ "pin": PIN }));
+    let e = with_record_failing(&demo, || import(&demo, TYPED)).unwrap_err();
+    assert_eq!(code(&e), "storage", "{e}");
+    assert_eq!(demo.ok("list_wallets", json!({})), json!([]));
+    assert_eq!(demo.ok("phrase_backups", json!({})), json!([]));
+    let wallet = import(&demo, TYPED).unwrap();
+    assert_eq!(
+        demo.ok("phrase_backups", json!({})),
+        json!([{ "walletId": wallet, "state": "verified" }])
+    );
+}
+
+#[test]
+fn an_import_that_is_refused_leaves_the_backup_record_as_it_was() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    let facts = json!([{ "walletId": wallet, "state": "pending" }]);
+    // Locked: the vault takes no secret.
+    import(&demo, TYPED).unwrap_err();
+    assert_eq!(demo.ok("phrase_backups", json!({})), facts);
+    unlock_pin(&demo, PIN).unwrap();
+    // Typing the phrase of a wallet that is there is no backup.
+    import(&demo, &mnemonic).unwrap_err();
+    import(&demo, "not a phrase").unwrap_err();
+    assert_eq!(demo.ok("phrase_backups", json!({})), facts);
+    // Nor does it undo one.
+    back_up(&demo, &wallet, &mnemonic);
+    import(&demo, &mnemonic).unwrap_err();
+    assert_eq!(
+        demo.ok("phrase_backups", json!({})),
+        json!([{ "walletId": wallet, "state": "verified" }])
+    );
+}
+
+/// A vault and a wallet whose saves both failed, as an earlier build let them: the renderer finds
+/// no record and hands over its list. Nobody backed the wallet up, so ten wrong PINs only wait.
+#[test]
+fn a_phone_wallet_without_a_backup_record_keeps_its_key_through_ten_wrong_pins() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet_backed_up(&store, &clock, false);
+    std::fs::remove_file(backup_record(&demo)).unwrap();
+    assert_eq!(demo.ok("phrase_backups", json!({})), json!([]));
+    assert_eq!(
+        demo.ok("adopt_phrase_backups", json!({ "later": [] })),
+        json!([{ "walletId": wallet, "state": "pending" }])
+    );
+    for n in 1..PIN_MAX_ATTEMPTS + 2 {
+        clock.advance_secs(10 * 86_400 * 40);
+        let e = unlock_pin(&demo, OTHER).unwrap_err();
+        assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
+    }
+    clock.advance_secs(10 * 86_400 * 40);
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+/// The desktop has no attempt limit that destroys anything: a wallet from before the record,
+/// which the earlier list does not name, stays backed up.
+#[test]
+fn a_desktop_wallet_from_before_the_record_stays_backed_up() {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    let wallet =
+        |demo: &Demo| demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let (checked, later) = (wallet(&demo), wallet(&demo));
+    std::fs::remove_file(backup_record(&demo)).unwrap();
+    let facts = demo.ok("adopt_phrase_backups", json!({ "later": [later] }));
+    let facts = facts.as_array().unwrap();
+    assert!(facts.contains(&json!({ "walletId": checked, "state": "verified" })));
+    assert!(facts.contains(&json!({ "walletId": later, "state": "pending" })));
 }
 
 #[test]

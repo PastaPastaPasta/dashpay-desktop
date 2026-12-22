@@ -1197,6 +1197,12 @@ creditsPerDuff: number,
  */
 topUpFee: string, topUpMinDuffs: number,
 /**
+ * What a Platform address must hold besides the amount to pay a
+ * top-up of it by itself, in credits: a top-up from Shielded moves it
+ * along.
+ */
+platformTopUpReserve: string,
+/**
  * At or below this balance the credits are low.
  */
 lowCredits: string,
