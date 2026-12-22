@@ -912,6 +912,11 @@ impl NetworkSession {
                     return Err(PlatformError::Cancelled);
                 }
                 let stored = self.queue_discovered(&manager, id, &before).await;
+                if stored > 0
+                    && let Err(e) = self.forget_proven_absence(id).await
+                {
+                    tracing::warn!(wallet_id = %id, error = %e, "could not forget that the wallet has no identity");
+                }
                 match ended {
                     // Over budget, perhaps in the names enrichment after it
                     // stored what it found: that counts.
@@ -931,6 +936,7 @@ impl NetworkSession {
         options: IdentityDiscoveryOptions,
     ) -> Result<u32, PlatformError> {
         let locks = self.platform.lock.borrow().locks;
+        let asked = grant.is_some();
         // A refused grant is the caller's answer, not failed key work.
         let (scan, _hold) = self
             .platform
@@ -947,7 +953,11 @@ impl NetworkSession {
             .await
             .ok_or(PlatformError::Cancelled)??;
         let scan = VaultScanKey::new(scan);
-        self.forget_proven_absence(id).await?;
+        // Kept by a registration's own search, which the user did not ask for:
+        // until it finds an identity the wallet still has none.
+        if asked {
+            self.forget_proven_absence(id).await?;
+        }
         let wallet = manager
             .get_wallet(&id.0)
             .await
