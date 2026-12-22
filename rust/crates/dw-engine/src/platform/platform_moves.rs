@@ -10,7 +10,11 @@
 //! the mode enforces, it is repeated until its proofs used only SPV-verified
 //! quorum keys (`trust::scoped`), within the gate's wait, else the move is
 //! refused before anything is redeemed. The activity takes one read and,
-//! unverified, decides nothing.
+//! unverified, decides nothing. Drive answers for at most
+//! [`MAX_READ_ADDRESSES`] at once, so a read of more is made of several
+//! requests and accepted only once all of them are proved at one height
+//! ([`read_at_one_height`]): the balances and nonces of one block, as a
+//! single request's are.
 //!
 //! **Activity.** platform-wallet keeps balances, not transfers. Each read
 //! compares the proved balances with the baseline the last read stored, at
@@ -113,6 +117,7 @@ use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::state_transition::StateTransition;
 use dpp::version::PlatformVersion;
+use futures_util::future::try_join_all;
 use key_wallet::PlatformP2PKHAddress;
 use key_wallet::bip32::DerivationPath;
 use platform_wallet::error::promote_address_nonce_error_or_sdk;
@@ -2798,7 +2803,8 @@ pub(crate) trait MoveNet: Send + Sync {
     fn sends_version(&self) -> impl Future<Output = &'static PlatformVersion> + Send {
         std::future::ready(self.version())
     }
-    /// The addresses' nonces and balances, proved, with the proof's height.
+    /// The nonces and balances of at most [`MAX_READ_ADDRESSES`] addresses,
+    /// proved, with the proof's height.
     fn read(
         &self,
         addresses: BTreeSet<PlatformAddress>,
@@ -3109,6 +3115,57 @@ async fn exits(
     out
 }
 
+/// The most addresses Drive answers for in one request (`max_returned_elements`
+/// of the platform version, rs-drive-abci `query/address_funds`).
+pub(crate) const MAX_READ_ADDRESSES: usize = 100;
+
+/// How often [`read_at_one_height`] asks again for the requests a new block
+/// left behind, and the pause before each.
+const HEIGHT_RETRIES: u32 = 8;
+const HEIGHT_PAUSE: Duration = if cfg!(test) {
+    Duration::ZERO
+} else {
+    Duration::from_millis(500)
+};
+
+/// `addresses` proved at one block height, whatever their number: the
+/// requests go out together, and those proved below the newest height are
+/// asked again until every one is at it. `platform.unavailable` when blocks
+/// keep coming in between: no partial or mixed state is ever returned.
+async fn read_at_one_height(
+    net: &impl MoveNet,
+    addresses: BTreeSet<PlatformAddress>,
+) -> Result<Proved, PlatformError> {
+    if addresses.len() <= MAX_READ_ADDRESSES {
+        return net.read(addresses).await;
+    }
+    let all: Vec<PlatformAddress> = addresses.into_iter().collect();
+    let batches: Vec<BTreeSet<PlatformAddress>> = (all.chunks(MAX_READ_ADDRESSES))
+        .map(|c| c.iter().copied().collect())
+        .collect();
+    let mut reads = try_join_all(batches.iter().map(|b| net.read(b.clone()))).await?;
+    for retry in 0.. {
+        let height = reads.iter().map(|(h, _)| *h).max().unwrap_or_default();
+        let behind: Vec<usize> = (0..reads.len()).filter(|&i| reads[i].0 < height).collect();
+        if behind.is_empty() {
+            return Ok((height, reads.into_iter().flat_map(|(_, r)| r).collect()));
+        }
+        if retry == HEIGHT_RETRIES {
+            break;
+        }
+        tokio::time::sleep(HEIGHT_PAUSE).await;
+        let again = try_join_all(behind.iter().map(|&i| net.read(batches[i].clone()))).await?;
+        for (i, read) in behind.into_iter().zip(again) {
+            reads[i] = read;
+        }
+    }
+    tracing::warn!(
+        addresses = all.len(),
+        "the Platform addresses could not be read at one height"
+    );
+    Err(PlatformError::Unavailable)
+}
+
 /// `addresses` read once (module doc, Reads), converted for `network`. With
 /// `wait`, rule 5 applies: under an enforcing mode with the fallback latch
 /// set, the read repeats until its proofs used only SPV-verified quorum
@@ -3125,7 +3182,7 @@ async fn read(
     let waits = session.platform.money_gate.waits();
     let deadline = tokio::time::Instant::now() + waits.wait;
     let (height, infos) = loop {
-        let (read, tally) = trust::scoped(net.read(addresses.clone())).await;
+        let (read, tally) = trust::scoped(read_at_one_height(net, addresses.clone())).await;
         let read = read?;
         // Sampled after the read: the read itself may set the latch.
         let gated = session.trust.rule_5() == Rule5::Enforce && provenance.fallback_used();
