@@ -85,6 +85,17 @@ const settles = (page: Page) =>
     return !!last && last.title !== null && (last.title !== "Payment status unknown" || last.line !== "");
   }), { timeout: 15_000 }).toBe(true);
 
+/** Sends, and keeps every `read` that could settle the lost reply waiting until the unknown result has been drawn: a
+ * busy engine may draw nothing for longer than a read takes. */
+async function loseReply(page: Page, read: "platform_activity" | "dashpay_contact") {
+  const release = await page.evaluateHandle((read) => window.__dwFixture!.hold(read, undefined, true), read);
+  await sampleResult(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames.at(-1)?.title), { timeout: 15_000 }).toBe(UNKNOWN.title);
+  await release.evaluate((go) => go());
+  await settles(page);
+}
+
 const UNKNOWN = { title: "Payment status unknown", text: "We couldn't confirm this payment. It may still go through. Don't pay again until it's settled." };
 const SENT = { title: "Payment sent", text: "The payment is on its way to Bob Builder’s wallet." };
 const NOT_SENT = { title: "Payment not sent", text: "The payment was not sent. You can pay this contact again." };
@@ -188,7 +199,7 @@ test("PAY-FROM a Shielded payment refused for an unrecorded spend can be sent an
 });
 
 test("PAY-FROM a lost Shielded reply settles from the contact's payments, never from Platform activity", async ({ page }) => {
-  const errors = await openBob(page, "light", "&delay=250");
+  const errors = await openBob(page);
   await page.getByTestId("pay-from-shielded").locator("input").check();
   await page.getByTestId("pay-amount").fill("0.1");
   await page.getByTestId("pay-fee-line").waitFor();
@@ -197,10 +208,8 @@ test("PAY-FROM a lost Shielded reply settles from the contact's payments, never 
   await world(page, (w) => {
     w.pending.platform!.loseReply = true;
   });
-  await sampleResult(page);
-  await authorize(page, page.getByTestId("pay-balance-go"));
   // The read after the loss finds it: the result says so in place, and the form says nothing behind it.
-  await settles(page);
+  await loseReply(page, "dashpay_contact");
   settledInPlace(await results(page), SENT, "Done");
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-lock-resolve")).toHaveText("The payment was sent. You can pay this contact again.");
@@ -209,14 +218,12 @@ test("PAY-FROM a lost Shielded reply settles from the contact's payments, never 
 });
 
 test("PAY-FROM a lost Platform reply that a read finds sent becomes Payment sent in place", async ({ page }) => {
-  const errors = await openBob(page, "light", "&delay=250");
+  const errors = await openBob(page);
   await reviewFromPlatform(page);
   await world(page, (w) => {
     w.pending.platform!.loseReply = true;
   });
-  await sampleResult(page);
-  await authorize(page, page.getByTestId("pay-balance-go"));
-  await settles(page);
+  await loseReply(page, "platform_activity");
   settledInPlace(await results(page), SENT, "Done");
   await expect(page.getByTestId("pay-balance-details")).toHaveCount(0);
   await page.getByTestId("pay-balance-done").click();
@@ -228,16 +235,14 @@ test("PAY-FROM a lost Platform reply that a read finds sent becomes Payment sent
 });
 
 test("PAY-FROM a lost Platform reply that a read finds never sent becomes Payment not sent in place; Back keeps the amount", async ({ page }) => {
-  const errors = await openBob(page, "light", "&delay=250");
+  const errors = await openBob(page);
   await reviewFromPlatform(page);
   // Nothing is recorded, then the reply is lost.
   await world(page, (w) => {
     w.pending.platform!.loseReply = true;
     w.pending.platform!.nextPayout = "notSent";
   });
-  await sampleResult(page);
-  await authorize(page, page.getByTestId("pay-balance-go"));
-  await settles(page);
+  await loseReply(page, "platform_activity");
   settledInPlace(await results(page), NOT_SENT, "Back to payment");
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-balance-sheet")).toHaveCount(0);
