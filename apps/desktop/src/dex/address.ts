@@ -172,6 +172,23 @@ const TAGGED_ADDRESS = /^(?:X[1-9A-HJ-NP-Za-km-z]{46}|M[A-Z2-7]{68})$/;
 /** An account, or a contract's address. */
 const STELLAR_ADDRESS = /^[GC][A-Z2-7]{55}$/;
 
+/** A Stellar address ends in its own CRC16 (XMODEM, low byte first). */
+function stellarChecksumOk(address: string): boolean {
+  let bits = 0, held = 0;
+  const bytes: number[] = [];
+  for (const ch of address) {
+    held = ((held << 5) | "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(ch)) & 0xfff;
+    bits += 5;
+    if (bits >= 8) bytes.push((held >> (bits -= 8)) & 0xff);
+  }
+  let crc = 0;
+  for (const byte of bytes.slice(0, 33)) {
+    crc ^= byte << 8;
+    for (let i = 0; i < 8; i++) crc = ((crc << 1) ^ (crc & 0x8000 ? 0x1021 : 0)) & 0xffff;
+  }
+  return bytes[33] === (crc & 0xff) && bytes[34] === crc >> 8;
+}
+
 /** A link or address with a tag or memo in it. The swap providers take an address alone, so paying
  * it would lose the tag: it is refused, never read as the address without it. */
 export function carriesMemo(raw: string): boolean {
@@ -339,9 +356,9 @@ function matchBareAddress(raw: string, amount: string | null = null): ExternalCr
   if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s)) {
     return makeMatch("TRON", "TRON", "TRX", "TRON.TRX", s, amount);
   }
-  // TON user-friendly (EQ... / UQ..., 48 chars base64url)
+  // TON user-friendly (EQ... / UQ..., 48 chars base64url). Its coin has been Gram (GRAM) since June 2026.
   if (/^(?:EQ|UQ)[A-Za-z0-9_-]{46}$/.test(s)) {
-    return makeMatch("TON", "TON", "TON", "TON.TON", s, amount);
+    return makeMatch("TON", "TON", "GRAM", "TON.GRAM", s, amount);
   }
   // THORChain (thor1...)
   if (/^thor1[a-z0-9]{38}$/i.test(s)) {
@@ -562,6 +579,7 @@ export function validateDexAddress(chain: string, raw: string): string | null {
   const shapeError = validateDexAddressShape(chain, raw);
   if (shapeError) return shapeError;
   const s = raw.trim();
+  if (chain.toUpperCase() === "STELLAR" && !stellarChecksumOk(s)) return t("dex.address.typo", { chain: "Stellar" });
   const check = BECH32_CHECKS[chain.toUpperCase()];
   if (check && s.toLowerCase().startsWith(check.prefix) && !check.ok(s)) {
     return t("dex.address.typo", { chain: check.name });
@@ -613,6 +631,9 @@ function validateDexAddressShape(chain: string, raw: string): string | null {
       return /^thor1[a-z0-9]{38}$/i.test(s) ? null : "Enter a valid THORChain address (thor1…).";
     case "MAYA":
       return /^maya1[a-z0-9]{38}$/i.test(s) ? null : "Enter a valid Maya address (maya1…).";
+    case "STRK":
+      // No checksum of its own, so a cut-off one must not pass; only leading zeros may be left out.
+      return /^0x[0-9a-fA-F]{60,64}$/.test(s) ? null : "Enter a valid Starknet address (0x + 64 hex chars).";
     case "STELLAR":
       return STELLAR_ADDRESS.test(s) ? null : "Enter a valid Stellar address (G…).";
     case "NEAR":

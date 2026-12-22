@@ -13,6 +13,8 @@ const NATIVE_SYMBOL: Readonly<Record<string, string>> = {
   OP: "ETH",
   BSC: "BNB",
   TRON: "TRX",
+  TON: "GRAM",
+  STELLAR: "XLM",
   THOR: "RUNE",
   MAYA: "CACAO",
   GNO: "XDAI",

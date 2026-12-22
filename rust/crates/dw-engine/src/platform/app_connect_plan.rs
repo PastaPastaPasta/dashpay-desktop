@@ -51,7 +51,8 @@ pub(crate) const MAX_GROUP_MEMBERS: usize = 200;
 /// consistency"), before anything is signed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConnectRefusal {
-    /// A binding this wallet does not grant (a group too large to list).
+    /// A binding this wallet does not grant (a group too large to list, the
+    /// DashPay profile as the primary key).
     Unsupported,
     /// A contract or document type that does not exist, a system contract
     /// as the app's, a contract that did not opt in to encryption.
@@ -212,7 +213,8 @@ pub(crate) fn named_groups(request: &AppConnectRequest) -> BTreeSet<Identifier> 
 /// DIP §"Owner consistency": the app's contract exists and is no system
 /// contract; every group and single contract is the app owner's; a
 /// document type is the app owner's or DashPay's `profile`, and exists;
-/// every encryption binding's contract opted in (0 or 2).
+/// every encryption binding's contract opted in (0 or 2). The primary
+/// binding is one of the app's own.
 pub(crate) fn check_ownership(
     request: &AppConnectRequest,
     contracts: &BTreeMap<Identifier, Option<ContractFacts>>,
@@ -221,6 +223,11 @@ pub(crate) fn check_ownership(
     let app_id = id(&request.app_id);
     if is_system_contract(&app_id) {
         return Err(ConnectRefusal::Invalid);
+    }
+    // The primary binding is what a sign-in cannot go without; the profile is
+    // the user's to add, so it is only ever a second key.
+    if (request.auth_bindings.first()).is_some_and(|b| is_profile(&b.bounds)) {
+        return Err(ConnectRefusal::Unsupported);
     }
     let fact = |c: &Identifier| {
         contracts

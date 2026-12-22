@@ -2536,13 +2536,24 @@ pub(crate) fn transfer_plan(
 /// input-0 planner (C1-4), input 0 keeping [`Limits::keep`] of the plan's
 /// inputs unclaimed, the claims totalling the amount (a short last claim
 /// borrows from the one before). The reserve grows with the inputs, so it plans
-/// again with the count a plan took until that count holds.
+/// again with the count a plan took until that count holds. An amount no
+/// such plan pays is taken from the largest address alone when that holds
+/// it and the reserve: smaller addresses ordered before it never refuse it.
 pub(crate) fn top_up_plan(
     balances: &BTreeMap<PlatformAddress, u64>,
     amount: WithdrawAmount,
     limits: &Limits,
 ) -> Result<Plan, CreditsError> {
-    top_up_plan_from(balances, amount, limits, 1)
+    top_up_plan_from(balances, amount, limits, 1).or_else(|refused| {
+        let largest = balances.iter().max_by_key(|(_, credits)| **credits);
+        let alone = largest.map(|(a, c)| BTreeMap::from([(*a, *c)]));
+        match (amount, alone) {
+            (WithdrawAmount::Credits { .. }, Some(alone)) => {
+                top_up_plan_from(&alone, amount, limits, 1).map_err(|_| refused)
+            }
+            _ => Err(refused),
+        }
+    })
 }
 
 /// The plan of `amount` that takes its fee as `quoted` does, when one
@@ -5704,7 +5715,7 @@ fn mark_index_used(
 
 /// `f` on the payment account's address pool and its public key source,
 /// under one write lock of the wallet.
-async fn with_payment_pool<T>(
+pub(super) async fn with_payment_pool<T>(
     wallet: &PlatformWallet,
     f: impl FnOnce(
         &mut key_wallet::managed_account::address_pool::AddressPool,
@@ -5730,6 +5741,26 @@ async fn with_payment_pool<T>(
         .platform_payment_managed_account_at_index_mut(ACCOUNT)
         .ok_or_else(|| internal("the wallet has no Platform payment account"))?;
     f(&mut account.addresses, &key_wallet::KeySource::Public(xpub))
+}
+
+/// Whether `address` is one of the wallet's Platform payment addresses, at an
+/// index the account holds or within [`SEARCH_WINDOW`] past it.
+///
+/// [`SEARCH_WINDOW`]: crate::restore::SEARCH_WINDOW
+pub(super) async fn owns_platform_address(
+    wallet: &PlatformWallet,
+    address: &str,
+) -> Result<bool, PlatformError> {
+    let Some(address) = parse(address) else {
+        return Ok(false);
+    };
+    let (pool, source) =
+        with_payment_pool(wallet, |pool, source| Ok((pool.clone(), source.clone()))).await?;
+    crate::receive::pool_owns(pool, source, move |a| {
+        PlatformAddress::try_from(a.clone()).is_ok_and(|a| a == address)
+    })
+    .await
+    .map_err(PlatformError::from)
 }
 
 pub(super) async fn platform_tip_address(

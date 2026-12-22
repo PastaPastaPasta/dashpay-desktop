@@ -5696,6 +5696,47 @@ pub(crate) fn session_keyset_spends(session: &NetworkSession) -> bool {
     }
 }
 
+/// Whether the 43 bytes `raw` are a Shielded address of the wallet: its
+/// account's or the tip account's of one of `identities` (wallet indices), at
+/// any diversifier. `None` while the vault does not give the viewing keys.
+pub(super) async fn owns_shielded_address(
+    session: &NetworkSession,
+    wallet: WalletId,
+    identities: &[u32],
+    raw: Vec<u8>,
+) -> Result<Option<bool>, PlatformError> {
+    let internal = |detail: String| PlatformError::Internal { detail };
+    let Ok(raw) = <[u8; 43]>::try_from(raw) else {
+        return Ok(Some(false));
+    };
+    let address = OrchardAddress::from_raw_bytes(&raw).map_err(|e| internal(e.to_string()))?;
+    let mut accounts = vec![SHIELDED_ACCOUNT];
+    accounts.extend(
+        (identities.iter())
+            .filter_map(|i| platform_wallet::shielded_identity_account_index(*i).ok()),
+    );
+    let vault = session.vault.clone();
+    let keys =
+        tokio::task::spawn_blocking(move || vault.shielded_viewing_keys(&wallet.0, &accounts))
+            .await
+            .map_err(|e| internal(e.to_string()))?;
+    let keys = match keys {
+        Ok(keys) => keys,
+        Err(e) => return vault_blocked(e).map(|_| None),
+    };
+    for (_, fvk) in keys {
+        let account = platform_wallet::wallet::shielded::AccountViewingKeys::from_fvk_bytes(&fvk)
+            .map_err(|e| internal(e.to_string()))?;
+        if (account.incoming_viewing_key)
+            .diversifier_index(address.inner())
+            .is_some()
+        {
+            return Ok(Some(true));
+        }
+    }
+    Ok(Some(false))
+}
+
 /// [`keyset_closed`] from the session alone: `platform.unavailable` while
 /// the library cannot spend from the key set.
 pub(crate) fn session_keyset_closed(session: &NetworkSession) -> Result<(), ShieldedError> {

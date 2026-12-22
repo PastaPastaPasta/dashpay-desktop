@@ -32,6 +32,7 @@ use crate::device_unlock::{
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
 use crate::ipc::commands;
+use crate::phrase_backup::PhraseBackup;
 use crate::state::{AppState, parse_wallet_id};
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[
@@ -831,14 +832,13 @@ fn pin_only(purpose: &GrantPurpose) -> bool {
     purpose.requires_credential()
 }
 
-/// A vault this build created holds no wallet from before dw-app kept the
-/// backup fact: there is no earlier list to take, so none is ever taken and
-/// every wallet it gets is recorded by the path that adds it (or reads as
-/// pending).
-fn new_vault_phrase_backups(session: &NetworkSession) {
-    if let Err(e) = crate::phrase_backup::mark_migrated(session.data_dir()) {
-        tracing::warn!(error = %e, "the new vault's phrase backups were not marked migrated");
-    }
+/// A vault about to be made holds no wallet from before dw-app kept the backup
+/// fact: there is no earlier list to take, so none is ever taken and every
+/// wallet it gets is recorded by the path that adds it (or reads as pending).
+/// Saved before the vault, which is not made without it.
+fn new_vault_phrase_backups(session: &NetworkSession) -> Result<(), AppError> {
+    crate::phrase_backup::mark_migrated(session.data_dir())
+        .map_err(|e| EngineError::Storage(e).into())
 }
 
 /// The fact in force for each wallet that has one or holds secrets.
@@ -1664,7 +1664,7 @@ fn restored_from_phrase(session: &NetworkSession, id: &dw_engine::WalletId) {
     if let Err(e) = crate::phrase_backup::record(
         session.data_dir(),
         &id.to_string(),
-        crate::phrase_backup::PhraseBackup::Verified,
+        PhraseBackup::Verified,
     ) {
         tracing::warn!(error = %e, "the restored wallet's phrase backup was not recorded");
     }
@@ -1783,6 +1783,10 @@ commands! {
         let passphrase = passphrase.map(new_passphrase).transpose()?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
+        if session.vault().vault_id().is_some() {
+            return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
+        }
+        new_vault_phrase_backups(&session)?;
         let status = session
             .vault_op(move |v| v.create(passphrase.as_ref().map(|p| &p[..])))
             .await?;
@@ -1790,7 +1794,6 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
-        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -2002,9 +2005,10 @@ commands! {
 
     /// The renderer's earlier "Later" list (`later`, wallet ids), taken once
     /// for the vault's wallets made before dw-app kept the fact: pending when
-    /// named, backed up otherwise. Taken once only: afterwards it changes
-    /// nothing, and a wallet with no fact reads as pending. The facts in
-    /// force come back, as `phraseBackups`.
+    /// named, backed up otherwise; on a phone pending either way, as no
+    /// published phone build is older than the fact. Taken once only:
+    /// afterwards it changes nothing, and a wallet with no fact reads as
+    /// pending. The facts in force come back, as `phraseBackups`.
     #[facade()]
     fn adopt_phrase_backups(state, later: Vec<String>) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
         let later = later
@@ -2013,9 +2017,18 @@ commands! {
             .collect::<Result<Vec<_>, _>>()?;
         let session = state.session().await?;
         let status: LockStatus = session.vault().status().into();
-        let facts =
-            crate::phrase_backup::migrate(session.data_dir(), &status.wallets_with_secrets, &later)
-                .map_err(|e| AppError::new(EngineCode::Internal, e))?;
+        let unlisted = if state.device.on_phone().await {
+            PhraseBackup::Pending
+        } else {
+            PhraseBackup::Verified
+        };
+        let facts = crate::phrase_backup::migrate(
+            session.data_dir(),
+            &status.wallets_with_secrets,
+            &later,
+            unlisted,
+        )
+        .map_err(|e| AppError::new(EngineCode::Internal, e))?;
         Ok(phrase_backup_entries(&session, &facts))
     }
 
@@ -2196,6 +2209,7 @@ commands! {
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
+        new_vault_phrase_backups(&session)?;
         let dir = session.data_dir().to_owned();
         let secret = DeviceSecret::generate()?;
         let label = state
@@ -2228,7 +2242,6 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
-        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -2538,6 +2551,7 @@ commands! {
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
+        new_vault_phrase_backups(&session)?;
         let dir = session.data_dir().to_owned();
         let secret = DeviceSecret::generate()?;
         let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Unmarked).await?;
@@ -2568,7 +2582,6 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
-        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
