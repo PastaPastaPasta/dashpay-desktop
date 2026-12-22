@@ -6,10 +6,12 @@ import { fixtureUrl } from "./helpers";
 test("a window's Privacy card holds no CoinJoin row", async ({ page }) => {
   await page.setViewportSize({ width: 920, height: 720 });
   await page.goto(fixtureUrl("funded-no-coinjoin", "light"));
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-tabs-general").click();
   const card = page.getByTestId("settings-privacy");
-  await card.scrollIntoViewIfNeeded();
   await expect(card).toBeVisible();
-  await expect(card.getByTestId("settings-coinjoin-open")).toHaveCount(0);
+  await expect(card.getByTestId("settings-username-in-requests").or(card.getByTestId("settings-contact-pictures")).first()).toBeVisible();
   await expect(page.getByTestId("settings-coinjoin-open")).toHaveCount(0);
 });
