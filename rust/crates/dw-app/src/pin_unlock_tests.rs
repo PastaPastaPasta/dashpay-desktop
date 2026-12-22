@@ -1637,7 +1637,7 @@ fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
     demo.ok("change_pin", json!({ "oldPin": SHORT, "newPin": PIN }));
     // Time for a backup that should not be made.
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(listed(), [old.clone()]);
+    assert_eq!(listed(), std::slice::from_ref(&old));
     assert!(restores_with(&old, FIRST));
     assert_eq!(std::fs::read(&old).unwrap(), bytes);
 
