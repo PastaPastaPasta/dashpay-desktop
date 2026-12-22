@@ -190,7 +190,7 @@ pub enum ShieldedCmd {
         to: String,
         #[arg(long)]
         credits: u64,
-        /// At most 36 bytes.
+        /// At most 32 bytes.
         #[arg(long)]
         memo: Option<String>,
         #[arg(long)]
@@ -1872,7 +1872,7 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 grant,
                 dw_engine::platform::ShieldedSendOptions {
                     confirm_unrecorded,
-                    tip: false,
+                    tip: None,
                 },
             ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))

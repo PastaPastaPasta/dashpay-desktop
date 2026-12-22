@@ -803,14 +803,15 @@ mod tests {
         );
         j.finish_shielded_drain("s").unwrap();
         assert!(j.shielded_artifacts(&W).unwrap().is_empty());
-        assert!(j.shielded_spend_pending(&W, 0).unwrap());
-        assert!(j.shielded_spend_pending(&W, 7).unwrap());
-        assert!(!j.shielded_spend_pending(&W, 1).unwrap());
-        assert!(!j.shielded_spend_pending(&[99; 32], 0).unwrap());
-        j.note_spent_nullifiers(&W, &[[12; 32]]).unwrap();
-        assert!(!j.shielded_spend_pending(&W, 7).unwrap());
+        assert!(j.shielded_spend_pending(&W).unwrap());
+        assert!(!j.shielded_spend_pending(&[99; 32]).unwrap());
         assert!(j.release_drained_spend(&W, &[2; 32], 5, 100).unwrap());
-        assert!(!j.shielded_spend_pending(&W, 0).unwrap());
+        assert!(
+            j.shielded_spend_pending(&W).unwrap(),
+            "account 7's still holds"
+        );
+        j.note_spent_nullifiers(&W, &[[12; 32]]).unwrap();
+        assert!(!j.shielded_spend_pending(&W).unwrap());
     }
 
     /// The first recorded height stands; a release frees the spend's notes,
