@@ -4546,7 +4546,7 @@ mod purchase_links {
         for set in [
             "value = ''",
             "value = '{}'",
-            "value = X'FF'",
+            "value = CAST(X'FF' AS TEXT)",
             &format!(
                 "value = '{}'",
                 whole.replace("\"script\":\"", "\"script\":\"?")
