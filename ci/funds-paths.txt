@@ -19,6 +19,12 @@ ci/release/**
 ci/github/release-*
 scripts/sign-stable-release*.sh
 
+# What decides that a commit is tested: stable signing relies on these runs, and on the Platform fee tests.
+.github/workflows/ci.yml
+.github/workflows/nightly.yml
+ci/github/fee-bounds.sh
+ci/github/main-*.sh
+
 # Dependency pins: key-wallet, dash-spv, platform-wallet and the SDK sign, select coins and keep UTXOs
 # (dw-engine's own Cargo.toml is covered by the engine rule).
 rust/Cargo.toml

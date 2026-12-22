@@ -126,7 +126,8 @@ jobs:
         run: python3 -I ci/github/workflow-lint.py
       - id: diff
         env:
-          GH_TOKEN: ${{ github.token }}
+          # For ci/github/main-suite.sh, which a pull request does not run.
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: |
           lint=true rust=true renderer=true ui=true guard=true fees=false
           if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule ]]; then
@@ -155,6 +156,8 @@ jobs:
             # Stylesheets move layout everywhere: their pull requests run the UI tests.
             layout='^apps/desktop/src/styles/'
             renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
+            # The fee bounds and the tests that meter Platform against them (#2687).
+            fee_paths='^rust/crates/dw-engine/src/platform/(credit_costs\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
             guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
             rust=false renderer=false ui=false guard=false any=false full=false crates=""
             while IFS= read -r -d '' f; do
@@ -175,6 +178,7 @@ jobs:
               fi
               if [[ $f =~ $layout || $f =~ $renderer_deps ]]; then ui=true; fi
               if [[ $f =~ $guard_paths ]]; then guard=true; fi
+              if [[ $f =~ $fee_paths ]]; then fees=true; fi
               echo "$kind $f"
             done < "$RUNNER_TEMP/changed"
             [[ $any == true ]] || rust=true renderer=true ui=true guard=true
@@ -471,7 +475,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: df -h / && du -sh target
 
-  # Only on a pull request that changes the pinned Platform revision; every night in nightly.yml (#2687).
+  # Only on a pull request that changes the pinned Platform revision or the fee bounds; every night in nightly.yml (#2687).
   fee-bounds:
     name: Rust tests (Linux), Platform fee bounds
     needs: changes

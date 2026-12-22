@@ -256,7 +256,8 @@ jobs:
         run: cargo test -p dwcli --test invite_create_gate --locked -- --ignored
 
   # Blocking: what Platform charges, metered by Drive's own storage, against the highest fee the app shows (#2687).
-  # The feature builds RocksDB, so no other build has it; ci.yml runs it when the pinned Platform revision changes.
+  # The feature builds RocksDB, so no other build has it; ci.yml runs it when the pinned Platform revision
+  # or the fee bounds change.
   fee-bounds:
     name: Platform fee bounds
     runs-on: ubuntu-24.04
