@@ -39,7 +39,7 @@ use super::recovery::{
 use super::reverify::{Held, Recorded, ShownProfile, confirmed, held_unverified, record_step};
 use super::runtime::{TestPause, guard};
 use super::runtime_tests::names_only_stuck_loops;
-use super::{DashPay, IdentitySummary, NamesCheck, SpvState, StartupStatus};
+use super::{DashPay, DashPayStatus, IdentitySummary, NamesCheck, SpvState, StartupStatus};
 use crate::session::Manager;
 use crate::{
     DashNetwork, Engine, EngineConfig, EngineError, EngineEvent, EventSink, ImportOptions,
@@ -2097,6 +2097,39 @@ fn a_search_with_an_unanswered_index_finds_or_fails() {
         let searched = engine.block_on(s.search_identities_of(id, 5));
         let expected = [Err(PlatformError::Unavailable), Ok(1)];
         assert_eq!(searched, expected[found]);
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
+/// The search before a registration pays is not the user's "find": one that
+/// found nothing, or could not be done, leaves the wallet as it was, with its
+/// proof of no identity and the offer to register. What it finds ends both.
+#[test]
+fn a_search_before_paying_keeps_the_proven_absence_until_it_finds() {
+    for (found, search_incomplete) in [(0, false), (0, true), (1, false)] {
+        let dir = dw_testutil::private_tempdir();
+        let platform = Arc::new(Platform {
+            discovered: vec![(ALICE, 3); found],
+            search_incomplete,
+            ..Platform::default()
+        });
+        let (engine, s) = session(dir.path(), Arc::clone(&platform));
+        let id = restore(&engine, &s);
+        let scope = dw_appdb::local_scope(&id.to_string());
+        let db = s.live().unwrap().appdb;
+        let now = crate::events::unix_now().to_string();
+        db.set_setting(&scope, NO_IDENTITY_KEY, Some(&now)).unwrap();
+        let before = s.dashpay_status_of(id).unwrap();
+        let none = |status: &_| matches!(status, DashPayStatus::NoIdentity { .. });
+        assert!(none(&before), "{before:?}");
+
+        let searched = engine.block_on(s.search_identities_of(id));
+        assert_eq!(searched.is_err(), search_incomplete);
+        let proof = db.setting(&scope, NO_IDENTITY_KEY).unwrap();
+        assert_eq!(proof.is_some(), found == 0);
+        if found == 0 {
+            assert_eq!(s.dashpay_status_of(id).unwrap(), before);
+        }
         engine.block_on(engine.shutdown()).unwrap();
     }
 }
