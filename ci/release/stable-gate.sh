@@ -8,9 +8,11 @@
 #   1. the tag's commit is on main, and the pinned identities on main are the ones at the tag;
 #   2. a release candidate vX.Y.Z-rc.N of that very commit is published, and has been out for 48 hours. --expedite with a
 #      reason lowers that to 2 hours, for a security fix, a broken stable release or the first release;
-#   3. ci.yml and nightly.yml each have a run on that commit, and the newest of each succeeded. A nightly whose only red
-#      job is "Windows (engine)", and that one only for its time limit, counts with a green nightly-windows.yml run of the
-#      same commit: see windows_limit_only below;
+#   3. ci.yml and nightly.yml each have a run on that commit, and the newest of each succeeded.
+#      A green ci.yml run counts only when its Rust, Playwright and Tauri E2E jobs passed: most merges run a small suite,
+#      and a scheduled run may run nothing (docs/ci.md, "Main"). One of those is passed over for an older run.
+#      A nightly whose only red job is "Windows (engine)", and that one only for its time limit, counts with a green
+#      nightly-windows.yml run of the same commit: see windows_limit_only below;
 #   4. release.yml's run --run-id built that tag and succeeded;
 #   5. no open issue is labelled release-blocker or release-hold.
 set -euo pipefail
@@ -175,20 +177,32 @@ windows_limit_only() {
 
 windows_run=
 nightly_older=
+full_ci='["Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)"]'
 for wf in ci.yml nightly.yml; do
   runs=$(gh api "repos/$repo/actions/workflows/$wf/runs?head_sha=$sha&per_page=100" \
     --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at) | reverse | .[] | "\(.status) \(.conclusion) \(.id)"') ||
     die "cannot list the $wf runs on $sha"
-  run=${runs%%$'\n'*}
-  if [[ "$wf" == nightly.yml ]]; then
+  counted=${runs%%$'\n'*}
+  if [[ "$wf" == ci.yml ]]; then
+    counted=
+    while read -r run; do
+      if [[ "$run" == "completed success "* ]]; then
+        missing=$(gh api "repos/$repo/actions/runs/${run##* }/jobs?per_page=100" \
+          --jq "$full_ci - [.jobs[] | select(.conclusion == \"success\") | .name] | length") || die "cannot list the jobs of $wf run ${run##* }"
+        [[ "$missing" == 0 ]] || continue
+      fi
+      counted=$run
+      break
+    done <<< "$runs"
+  else
     nightly_older=$(awk 'NR > 1 && $0 !~ /^completed success / { printf "%s%s (%s)", sep, $3, ($1 == "completed" ? $2 : $1); sep = ", " }' <<< "$runs")
   fi
-  [[ "$run" != "completed success "* ]] || continue
-  if [[ "$wf" == nightly.yml && "$run" == "completed failure "* ]]; then
+  [[ "$counted" != "completed success "* ]] || continue
+  if [[ "$wf" == nightly.yml && "$counted" == "completed failure "* ]]; then
     # shellcheck disable=SC2046 # one run id a word
     if [[ $(wc -l <<< "$runs") -ge 100 ]]; then why="too many nightly runs to check"; elif windows_limit_only $(awk '{ print $3 }' <<< "$runs"); then continue; fi
   fi
-  die "$wf is not green on $sha (newest run: ${run:-none}${why:+; $why}); run it with: gh workflow run $wf --ref $tag"
+  die "$wf is not green on $sha (newest run that counts: ${counted:-none}${why:+; $why}); run it with: gh workflow run $wf --ref $tag"
 done
 nightly_note=
 [[ -z "$windows_run" ]] || nightly_note="Windows (engine) hit its time limit in the nightly and passed in run $windows_run"
