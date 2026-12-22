@@ -192,7 +192,8 @@ the asset lock is the inviter's.
   carries its asset-lock outpoint. A user backup that succeeds triggers one for a wallet whose
   latest automatic backup failed, before it returns. None is written while the vault opens with a
   secret only the device keeps (a phone's PIN, biometric or lock,
-  `NetworkSession::set_device_bound`): it would open nowhere else.
+  `NetworkSession::set_device_bound`): it would open nowhere else. That is asked again once the file's
+  bytes are sealed, so a vault that gets such a secret meanwhile leaves none either.
 - Every backup, automatic or user, and every Dash Core export is written to a temporary file
   beside its name (`.<tag>.tmp-<pid>-<16 hex digits>`, mode 0600; the tag is the wallet id for an
   automatic backup, `dash-wallet-backup` for a user backup, `dash-wallet-export` for an export,

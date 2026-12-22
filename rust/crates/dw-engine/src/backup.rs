@@ -1295,6 +1295,12 @@ impl NetworkSession {
         crate::coins::pause_at(&self.backups.pause).await;
         let result = async {
             let bytes = self.backup_bytes(id, None, true).await?;
+            // The vault may have become device-bound since the check above.
+            // Its slot is written before its key changes, so a file sealed
+            // under the new key finds the slot here.
+            if self.vault_is_device_bound().await {
+                return Ok(false);
+            }
             let (data_dir, d) = (self.data_dir().to_path_buf(), dir.clone());
             tokio::task::spawn_blocking(move || -> Result<bool, EngineError> {
                 crate::fsutil::create_owned_dir(&data_dir, Path::new(BACKUP_DIR))?;

@@ -754,7 +754,10 @@ fn opens_vault(store: &dyn DeviceSecretStore, dir: &Path, vault_id: &[u8]) -> bo
     [SlotKind::Device, SlotKind::Pin].into_iter().any(|kind| {
         let index = match read_index(dir, kind) {
             Ok(index) => index,
-            Err(_) => return true,
+            Err(e) => {
+                tracing::warn!(error = %e, ?kind, "an unlock slot could not be read; no automatic backup is made");
+                return true;
+            }
         };
         index.is_some_and(|i| {
             i.slot_of(&id).is_some_and(|label| {
