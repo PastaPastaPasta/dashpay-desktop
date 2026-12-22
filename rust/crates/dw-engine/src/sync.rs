@@ -381,6 +381,18 @@ impl SyncTracker {
         self.running = true;
     }
 
+    /// The filters at `current`, still syncing (tests only).
+    #[cfg(test)]
+    pub(crate) fn set_filters_syncing(&mut self, current: u32) {
+        self.readings.filters = Some(PhaseReading {
+            state: SyncState::Syncing,
+            current,
+            target: 1_000_000,
+            missing_below: 0,
+        });
+        self.readings.overall = SyncState::Syncing;
+    }
+
     /// Headers at `current` of the peers' `target`, still syncing, as a
     /// progress report during catch-up would say (tests only).
     #[cfg(test)]
@@ -479,6 +491,13 @@ impl SyncTracker {
 
     pub(crate) fn caught_up(&self) -> bool {
         self.running && caught_up(&self.readings)
+    }
+
+    /// Whether the headers are at the peers' best, whatever the filters do.
+    pub(crate) fn headers_caught_up(&self) -> bool {
+        self.running
+            && (self.readings.headers)
+                .is_some_and(|h| h.missing_below == 0 && h.done() && h.current >= h.target)
     }
 
     pub(crate) fn snapshot(&self) -> SyncSnapshot {

@@ -763,7 +763,8 @@ fn engine_codes_pass_through() {
 }
 
 /// The `vote_rejected` reasons `voting.rs` can produce: the literals given
-/// to `rejected(…)` and the ones `rejection_reason` returns.
+/// to `rejected(…)`, the ones `rejection_reason` returns and those of
+/// `kept_votes.rs`, whose refusals it passes on.
 fn source_reasons() -> BTreeSet<String> {
     fn quoted(text: &str) -> impl Iterator<Item = String> + '_ {
         text.split('"').skip(1).step_by(2).map(String::from)
@@ -790,6 +791,10 @@ fn source_reasons() -> BTreeSet<String> {
             }
             _ => {}
         }
+    }
+    let kept = std::fs::read_to_string(governance_dir().join("kept_votes.rs"));
+    for part in kept.expect("read source").split("Err(\"").skip(1) {
+        reasons.extend(part.split('"').next().map(String::from));
     }
     reasons
 }

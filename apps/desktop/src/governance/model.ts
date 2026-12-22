@@ -385,6 +385,8 @@ export function youSummary(nodes: VotingMasternode[] | undefined): string | null
   const seen = valid.map(seenVote).filter((v) => v !== null);
   if (seen.length === 0) return t("masternodes.governance.you.none");
   if (valid.length === 1) return t(waits(valid[0]) ? "masternodes.governance.you.unsent" : "masternodes.governance.you.one", { outcome: outcomeText(seen[0].outcome) });
+  const waiting = valid.filter(waits).length;
+  if (waiting > 0) return t("masternodes.governance.you.someUnsent", { count: waiting, total: valid.length });
   return t("masternodes.governance.you.some", { seen: seen.length, total: valid.length });
 }
 
@@ -436,7 +438,7 @@ export function voteRows(nodes: VotingMasternode[], now: number, locale?: string
     }
     const custody = n.key.kind === "keychain" ? t("masternodes.governance.node.keychain", { index: n.key.index + 1 }) : t("masternodes.governance.node.added");
     const sub = n.keyHolders > 1 ? t("masternodes.governance.node.eligibleShared", { custody, count: n.keyHolders }) : custody;
-    return { ...base, sub, eligible: true };
+    return { ...base, sub: v && waits(n) ? t("masternodes.governance.node.stillWaiting", { custody: sub, outcome: outcomeText(v.outcome) }) : sub, eligible: true };
   });
 }
 

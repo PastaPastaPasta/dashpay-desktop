@@ -143,6 +143,7 @@ export const masternodes = {
       none: "You: no vote seen",
       one: "You: {outcome} (last seen)",
       unsent: "You: {outcome} (not sent yet)",
+      someUnsent: "You: {count} of {total} not sent yet",
       some: "You: {seen} of {total} seen voting",
     },
     /** An ask and the wallet's votes: "1,500 Ð × 3 payments · You: Yes (last seen)". */
@@ -165,6 +166,7 @@ export const masternodes = {
       banned: "Banned: can't vote",
       recent: "Voted {outcome} {ago} · can change after {time}",
       waiting: "Voted {outcome} {ago}, not sent yet · can change after {time}",
+      stillWaiting: "{custody} · {outcome} not sent yet",
       /** The key a masternode votes with: the keychain's, or a key added to a tracked masternode. */
       keychain: "voting key {index}",
       added: "key you added",

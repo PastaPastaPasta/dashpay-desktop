@@ -91,15 +91,25 @@ impl Governance {
                     .then(|| latest_under(&store, &key, &e.voting_key_id))
                     .flatten();
                 let collateral = store.resolved_collateral(&e.pro_tx_hash);
-                let unsent_vote = (collateral.and_then(|c| unsent.get(&c)))
-                    // A newer vote of the masternode, cast elsewhere, stands.
-                    .filter(|(own, _)| vote.is_none_or(|v| v.time <= own.time))
-                    .and_then(|(own, missed)| {
-                        Some(UnsentVote {
-                            outcome: own.vote_outcome()?.into(),
-                            missed: *missed,
-                        })
+                let own = (collateral.and_then(|c| unsent.get(&c)))
+                    // A newer vote of the masternode, cast elsewhere, stands,
+                    // and one the network has was sent.
+                    .filter(|(own, missed)| {
+                        vote.is_none_or(|v| v.time <= own.time)
+                            && !(*missed && store.has_vote(&own.hash()))
                     });
+                let unsent_vote = own.and_then(|(own, missed)| {
+                    Some(UnsentVote {
+                        outcome: own.vote_outcome()?.into(),
+                        missed: *missed,
+                    })
+                });
+                // A waiting one is the current vote also while the store does
+                // not have it yet, after a restart.
+                let waiting = (own.filter(|(_, missed)| !missed))
+                    .and_then(|(own, _)| Some((own.vote_outcome()?, own.time, own.time)));
+                let current =
+                    waiting.or_else(|| vote.map(|v| (v.outcome, v.time, store.accepted_at(v))));
                 Some(VotingMasternode {
                     pro_tx_hash,
                     kind: if e.is_evonode {
@@ -111,9 +121,9 @@ impl Governance {
                     valid: e.is_valid,
                     key: voting_key,
                     collateral_resolved: store.resolved_collateral(&e.pro_tx_hash).is_some(),
-                    current_vote: vote.map(|v| VoteOutcome::from(v.outcome)),
-                    vote_time: vote.map(|v| v.time),
-                    change_after: vote.map(|v| store.accepted_at(v) + VOTE_UPDATE_MIN_SECS),
+                    current_vote: current.map(|(outcome, ..)| VoteOutcome::from(outcome)),
+                    vote_time: current.map(|(_, time, _)| time),
+                    change_after: current.map(|(.., at)| at + VOTE_UPDATE_MIN_SECS),
                     unsent_vote,
                     key_holders,
                     key_last_vote: key_last.map(|v| VoteOutcome::from(v.outcome)),
@@ -160,6 +170,8 @@ impl Governance {
         let mut v = GovernanceVote::funding(outpoint, parent, vote.outcome.into(), vote.time);
         v.signature = signature;
         let hash = v.hash();
+        let kept = KeptVotes(self);
+        let turn = kept.turn().await;
         {
             let mut store = rt.shared.store();
             known(&store)?;
@@ -167,7 +179,7 @@ impl Governance {
                 .add_own_vote(v.clone(), now())
                 .map_err(|r| rejected(rejection_reason(r)))?;
         }
-        let peers = (KeptVotes(self).send(None, std::slice::from_ref(&v)).await)
+        let peers = (kept.send(turn, None, std::slice::from_ref(&v)).await)
             .remove(0)
             .map_err(rejected)?;
         if peers == 0 {
@@ -260,6 +272,8 @@ impl Governance {
         .await
         .map_err(|e| EngineError::Internal(format!("vote signing panicked: {e}")))?;
 
+        let kept = KeptVotes(self);
+        let turn = kept.turn().await;
         let mut votes = Vec::new();
         let mut casts = Vec::with_capacity(signed.len());
         for (pro_tx_hash, vote) in signed {
@@ -272,7 +286,7 @@ impl Governance {
             };
             casts.push((pro_tx_hash, stored));
         }
-        let sent = KeptVotes(self).send(Some(wallet), &votes).await;
+        let sent = kept.send(turn, Some(wallet), &votes).await;
         let mut sent = votes.iter().map(GovernanceVote::hash).zip(sent);
         let out = (casts.into_iter())
             .map(|(pro_tx_hash, stored)| {

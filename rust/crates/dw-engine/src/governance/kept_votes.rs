@@ -105,6 +105,9 @@ fn key(hash: &[u8; 32]) -> String {
     format!("{PREFIX}{}", hex::encode(hash))
 }
 
+/// See [`KeptVotes::turn`].
+pub(super) type Turn<'a> = tokio::sync::MutexGuard<'a, ()>;
+
 /// The kept votes of the facade's session.
 pub(super) struct KeptVotes<'a>(pub(super) &'a Governance);
 
@@ -119,16 +122,36 @@ impl KeptVotes<'_> {
         Some((tip, clock::estimated_height(tip, time, now)))
     }
 
-    /// Keeps `votes`, which the store took, and has them announced: at once
-    /// with a peer connected, else at a reconnect. For each, the peers
-    /// connected now, or why it was refused and taken out of the store.
+    /// The turn to vote, taken before the store takes a new vote: no look at
+    /// the kept ones runs until it is sent. What a peer took since the last
+    /// look counts from now, for the hour to its next change.
+    pub(super) async fn turn(&self) -> Turn<'_> {
+        let rt = &self.0.session.governance;
+        let turn = rt.kept_turn.lock().await;
+        let taken: Vec<_> = (rt.own_votes().iter_mut())
+            .filter(|(hash, own)| !own.taken && rt.shared.vote_fetched(hash))
+            .map(|(hash, own)| {
+                own.taken = true;
+                *hash
+            })
+            .collect();
+        for hash in taken {
+            rt.shared.store().own_vote_taken(&hash, now());
+        }
+        turn
+    }
+
+    /// Keeps `votes`, which the store took in this turn, and has them
+    /// announced: at once with a peer connected, else at a reconnect. For
+    /// each, the peers it was announced to, or why it was refused and taken
+    /// out of the store.
     pub(super) async fn send(
         &self,
+        _turn: Turn<'_>,
         wallet: Option<WalletId>,
         votes: &[GovernanceVote],
     ) -> Vec<Result<u32, &'static str>> {
         let rt = &self.0.session.governance;
-        let _turn = rt.kept_turn.lock().await;
         let kept = self.keep(wallet, votes).await.unwrap_or_else(|e| {
             tracing::warn!(error = %e, "votes could not be kept");
             vec![Err("not_kept"); votes.len()]
@@ -154,10 +177,11 @@ impl KeptVotes<'_> {
                 }
                 rt.shared.store().own_vote_kept(&hash);
                 rt.shared.await_vote(&hash);
-                if relaying {
-                    rt.shared.relay_vote(vote);
-                }
-                Ok(rt.shared.progress().peers)
+                Ok(if relaying {
+                    rt.shared.relay_vote(vote)
+                } else {
+                    0
+                })
             })
             .collect();
         rt.votes_kept.store(true, Ordering::SeqCst);
@@ -194,8 +218,13 @@ impl KeptVotes<'_> {
             .appdb_op(move |db| {
                 let mut before: HashMap<Slot, Vec<(String, String, i64)>> = HashMap::new();
                 for (owner, key, row) in db.local_settings_with_prefix(PREFIX)? {
-                    if let Some((_, old)) = read(&row) {
-                        let at = (dw_appdb::local_scope(&owner), key, old.time);
+                    if let Some((kept, old)) = read(&row) {
+                        // One not sent stands in the way of none.
+                        let time = match kept.state {
+                            State::Missed => i64::MIN,
+                            _ => old.time,
+                        };
+                        let at = (dw_appdb::local_scope(&owner), key, time);
                         before.entry(slot(&old)).or_default().push(at);
                     }
                 }
@@ -227,6 +256,8 @@ impl KeptVotes<'_> {
             .appdb_op(|db| db.local_settings_with_prefix(PREFIX))
             .await?;
         let shared = &self.0.session.governance.shared;
+        let tip = self.heights().map(|(tip, _)| tip);
+        let gone = |kept: &Kept| tip.is_some_and(|tip| tip >= self.forgotten_at(kept));
         Ok((rows.iter())
             .filter_map(|(_, _, row)| read(row))
             .filter(|(_, vote)| vote.parent_hash == *proposal)
@@ -234,6 +265,7 @@ impl KeptVotes<'_> {
                 State::Waiting if shared.vote_fetched(&vote.hash()) => None,
                 State::Waiting => Some((vote.masternode_outpoint, (vote, false))),
                 State::Sent { .. } => None,
+                State::Missed if gone(&kept) => None,
                 State::Missed => Some((vote.masternode_outpoint, (vote, true))),
             })
             .collect())
@@ -260,6 +292,14 @@ impl KeptVotes<'_> {
                 return;
             }
         };
+        // One whose row went with its wallet is not sent.
+        let ownerless: Vec<_> = (rt.own_votes())
+            .extract_if(|hash, own| !own.taken && !rows.iter().any(|(_, k, _)| *k == key(hash)))
+            .map(|(hash, _)| hash)
+            .collect();
+        for hash in ownerless {
+            rt.shared.withdraw_vote(&hash);
+        }
         let mut writes: Vec<(String, String, Option<String>)> = Vec::new();
         for (owner, key, row) in rows {
             let scope = dw_appdb::local_scope(&owner);
@@ -313,6 +353,11 @@ impl KeptVotes<'_> {
         }
     }
 
+    /// The height a missed vote is no longer told of.
+    fn forgotten_at(&self, kept: &Kept) -> u32 {
+        (kept.until).saturating_add(self.0.params().superblock_cycle)
+    }
+
     fn next(&self, kept: &Kept, vote: &GovernanceVote) -> Next {
         let rt = &self.0.session.governance;
         let hash = vote.hash();
@@ -324,14 +369,11 @@ impl KeptVotes<'_> {
                 rt.shared.store().own_vote_taken(&hash, at);
                 Next::Keep
             }
-            State::Missed => {
-                let gone = kept.until.saturating_add(self.0.params().superblock_cycle);
-                match heights {
-                    Some((tip, _)) if tip >= gone => Next::Drop,
-                    Some(_) => Next::Keep,
-                    None => Next::Wait,
-                }
-            }
+            State::Missed => match heights {
+                Some((tip, _)) if tip >= self.forgotten_at(kept) => Next::Drop,
+                Some(_) => Next::Keep,
+                None => Next::Wait,
+            },
         }
     }
 
@@ -367,10 +409,21 @@ impl KeptVotes<'_> {
             return taken();
         }
         if over {
+            // A peer may have taken it just before the last run ended: the
+            // network's own votes say, once they are read.
+            if rt.enabled() && rt.shared.progress().last_synced_at.is_none() {
+                return Next::Wait;
+            }
+            if !rt.own_votes().contains_key(&hash) && rt.shared.store().has_vote(&hash) {
+                return Next::Drop;
+            }
             tracing::info!(until, "a vote no peer took is past its deadline");
             return missed();
         }
-        if !sendable || rt.shared.is_queued(&hash) || !self.0.session.hub.tracker().caught_up() {
+        if !sendable
+            || rt.shared.is_queued(&hash)
+            || !self.0.session.hub.tracker().headers_caught_up()
+        {
             return Next::Wait;
         }
         let entered = {

@@ -297,6 +297,8 @@ describe("the vote sheet", () => {
     expect(lastVoteLine(waiting, NOW, L)).toBe("Yes · not sent yet");
     expect(youSummary([waiting])).toBe("You: Yes (not sent yet)");
     expect(voteRows([waiting], NOW, L)[0].sub).toMatch(/^Voted Yes 40 min ago, not sent yet · can change after /);
+    expect(voteRows([{ ...waiting, changeAfter: NOW }], NOW, L)[0].sub).toBe("voting key 1 · Yes not sent yet");
+    expect(youSummary([waiting, node()])).toBe("You: 1 of 2 not sent yet");
     const missed = { unsentVote: { outcome: "no", missed: true } } as const;
     expect(lastVoteLine(node(missed), NOW, L)).toBe("Your No vote wasn't sent in time");
     expect(lastVoteLine(node({ ...missed, currentVote: "yes", voteTime: NOW - 40 * 60 }), NOW, L)).toBe("Your No vote wasn't sent in time · Yes · last vote seen 40 min ago");

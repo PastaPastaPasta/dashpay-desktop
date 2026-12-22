@@ -634,7 +634,12 @@ fn a_vote_cast_offline_is_sent_after_a_restart() {
     let shared = v.shared();
     v.f.engine.block_on(KeptVotes(&v.gov).resend());
     assert!(!shared.is_queued(&hash), "governance has not synced yet");
-    assert_eq!(v.shown().1, unsent(YES, false), "nor is it in the store");
+    let shown = v.shown();
+    assert_eq!(
+        (shown.0, shown.1),
+        (Some(YES), unsent(YES, false)),
+        "it is the current vote before the store has it"
+    );
     v.resend();
     assert!(shared.is_queued(&hash));
     assert_eq!(v.stored(), [v.collateral[&A]]);
@@ -717,6 +722,10 @@ fn a_vote_cast_offline_is_queued_while_a_peer_is_connected() {
     (v.f.session.hub.tracker()).set_headers_syncing(1_480, 1_500);
     v.resend();
     assert!(!shared.is_queued(&hash), "the headers are behind");
+    v.tip(1_481);
+    (v.f.session.hub.tracker()).set_filters_syncing(900);
+    v.resend();
+    assert!(shared.is_queued(&hash), "the filters do not matter");
 }
 
 /// Past the deadline it was cast before, a vote no peer took is dropped,
@@ -927,8 +936,11 @@ fn an_older_vote_does_not_replace_the_kept_one() {
     v.tip(1_481);
     v.shared().store().add_own_vote(old.clone(), at).unwrap();
     let votes = KeptVotes(&v.gov);
-    let sent = votes.send(None, std::slice::from_ref(&old));
-    assert_eq!(v.f.engine.block_on(sent), [Err("obsolete")]);
+    let sent = v.f.engine.block_on(async {
+        let turn = votes.turn().await;
+        votes.send(turn, None, std::slice::from_ref(&old)).await
+    });
+    assert_eq!(sent, [Err("obsolete")]);
     assert_eq!(kept(&v), [hex::encode(new)]);
     assert!(!v.cast(&old.hash()));
 }
@@ -970,6 +982,124 @@ fn a_sent_vote_is_not_announced_after_its_deadline() {
     v.tip(CUTOFF);
     v.resend();
     assert!(!v.shared().is_queued(&hash) && v.cast(&hash));
+}
+
+/// The app closed right after a peer took the vote, before it was noted, and
+/// opened again after the deadline: what the network has was not missed.
+#[test]
+fn a_vote_taken_as_the_app_closed_is_not_missed() {
+    let v = voting();
+    let hash = v.cast_offline();
+    let vote = v.kept_vote();
+    let v = v.restarted();
+    v.tip(CUTOFF);
+    v.shared().progress().last_synced_at = None;
+    v.resend_to(0);
+    assert_eq!(kept(&v), [hex::encode(hash)], "the votes are not read yet");
+    v.shared().store().add_vote(vote, None, now()).unwrap();
+    v.shared().progress().last_synced_at = Some(1);
+    v.resend();
+    assert!(rows(&v).is_empty() && v.cast(&hash));
+    assert_eq!((v.shown().0, v.shown().1), (Some(YES), None));
+}
+
+/// A change right after a peer took a late vote, before the follower looked,
+/// is refused as the nodes would.
+#[test]
+fn a_change_right_after_a_late_send_is_refused_at_once() {
+    let v = voting();
+    let at = now();
+    let yes = v.try_cast(YES, at - 2 * HOUR).unwrap();
+    v.resend();
+    (v.shared()).note_object_fetch(&yes, "127.0.0.1:19999".parse().unwrap());
+    assert_eq!(v.try_cast(NO, at), Err("too_often".into()));
+    v.resend();
+    assert!(kept(&v).is_empty() && v.cast(&yes));
+}
+
+/// While governance syncs again, peers are connected and nothing is
+/// announced: the vote went to none.
+#[test]
+fn a_vote_cast_while_syncing_went_to_no_peer() {
+    for phase in [Phase::SyncingObjects, Phase::SyncingVotes, Phase::Synced] {
+        let v = voting();
+        {
+            let shared = v.shared();
+            let mut p = shared.progress();
+            (p.phase, p.peers) = (phase, 3);
+        }
+        let cast = v.vote(YES, &[A], v.grant()).unwrap();
+        let sent = phase == Phase::Synced;
+        assert_eq!(cast[0].peers, if sent { 3 } else { 0 }, "{phase:?}");
+        assert_eq!(kept(&v).len(), 1);
+    }
+}
+
+/// With a peer connected a vote goes out at once.
+#[test]
+fn a_vote_cast_with_a_peer_connected_is_queued_at_once() {
+    let v = voting();
+    v.resend();
+    let hash = v.try_cast(YES, now()).unwrap();
+    assert!(v.shared().is_queued(&hash));
+}
+
+/// The masternode's newer vote cast on another device stands over the one
+/// that waits here, which is given up.
+#[test]
+fn a_newer_vote_cast_elsewhere_stands() {
+    let v = voting();
+    let at = now();
+    let old = v.try_cast(YES, at - 2 * HOUR).unwrap();
+    let row = rows(&v).remove(0);
+    v.try_cast(NO, at).unwrap();
+    let newer = v.kept_vote();
+    // The other device's: only the older one is this wallet's.
+    let db = v.f.session.live().unwrap().appdb;
+    let scope = dw_appdb::local_scope(&row.0);
+    let key = |hash: &[u8; 32]| format!("{KEPT}{}", hex::encode(hash));
+    db.set_setting(&scope, &key(&newer.hash()), None).unwrap();
+    db.set_setting(&scope, &key(&old), Some(&row.2.to_string()))
+        .unwrap();
+    drop(db);
+    let v = v.restarted();
+    v.tip(1_481);
+    v.shared().store().add_vote(newer, None, at).unwrap();
+    assert_eq!((v.shown().0, v.shown().1), (Some(NO), None));
+    v.resend();
+    assert!(!v.shared().is_queued(&old) && rows(&v).is_empty());
+}
+
+/// A vote that was not sent, stamped by a clock that ran ahead, does not
+/// refuse the next one.
+#[test]
+fn a_missed_vote_does_not_stand_in_the_way() {
+    let v = voting();
+    let at = now();
+    v.try_cast(YES, at + HOUR / 2).unwrap();
+    v.tip(CUTOFF);
+    v.resend();
+    assert_eq!(v.shown().1, unsent(YES, true));
+    v.try_cast(NO, at).unwrap();
+    assert_eq!((v.shown().0, v.shown().1), (Some(NO), unsent(NO, false)));
+}
+
+/// A vote whose wallet was removed is not sent.
+#[test]
+fn a_removed_wallets_vote_is_not_sent() {
+    let v = voting();
+    let hash = v.cast_offline();
+    v.resend();
+    assert!(v.shared().is_queued(&hash));
+    let id = v.f.wallet.to_string();
+    v.f.session
+        .live()
+        .unwrap()
+        .appdb
+        .delete_wallet(&id)
+        .unwrap();
+    v.resend();
+    assert!(!v.shared().is_queued(&hash) && rows(&v).is_empty());
 }
 
 /// A kept vote the network already has is not sent again.
