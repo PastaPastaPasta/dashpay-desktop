@@ -87,6 +87,8 @@ export const it: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "L’importo minimo dello scambio è {amount}.",
   "dex.sell.maxAboveMaximum": "L’importo massimo dello scambio è {amount}.",
   "dex.sell.maxUnavailable": "Impossibile calcolare il massimo. Riprova.",
+  "dex.sent.unknownTitle": "Lo scambio potrebbe essere stato inviato",
+  "dex.sent.unknown": "Non è stato possibile confermare l’invio dei tuoi Dash. Controlla la transazione prima di avviare un altro scambio e non inviare di nuovo all’indirizzo di deposito.",
   "lock.mixingContinues": "Bloccato, il mixing continua. Il wallet si blocca del tutto quando il mixing finisce o si ferma.",
   "settings.security.lockedMixingContinues": "Bloccato automaticamente. Il mixing continua.",
   "pay.route.moveFirst.toShielded": "Il tuo {source} non può inviare direttamente a un indirizzo Shielded. Sposta i fondi nel tuo saldo Shielded, poi invia da lì.",
