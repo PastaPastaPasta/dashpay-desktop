@@ -711,7 +711,8 @@ pub(super) async fn ctx_order_details(
     let derived_invoice = view.invoice.is_none()
         && view.request.is_none()
         && matches!(status, CtxOrderStatus::Unpaid)
-        && view.expires_at > 0;
+        && view.expires_at > 0
+        && view.cents.is_none_or(|cents| data.is_for(cents));
     if derived_invoice {
         view.request = request::request_quote(&data, &requests)
             .ok()
@@ -827,6 +828,9 @@ fn ctx_invoice_problem(
     let Some(uri) = data.dash_payment_uri() else {
         return Some(Problem::NoInvoice);
     };
+    if shown.cents.is_some_and(|cents| !data.is_for(cents)) {
+        return Some(Problem::Changed);
+    }
     match request::request_quote(data, requests) {
         Err(problem) => return Some(problem),
         Ok(Some((now, _))) => {
@@ -1905,6 +1909,37 @@ mod tests {
             .unwrap()
             .expect("a CTX draft is checked");
         assert_eq!((address.as_str(), duffs), (REGTEST_ADDR, 12_345_678));
+    }
+
+    /// A price that arrives after the purchase is held to the amount asked
+    /// for too, whether CTX sends an address or a payment request.
+    #[test]
+    fn a_late_ctx_price_for_another_amount_is_not_kept_or_payable() {
+        let direct = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        for uri in [direct.as_str(), "dash:?r=https://pay.ctx.com/pr/1"] {
+            let answer = |paid: &str| -> &'static str {
+                json!({
+                    "id": ORDER, "status": "unpaid", "paymentUrls": { "DASH.DASH": uri },
+                    "paymentCryptoAmount": "0.12345678", "paymentCryptoCurrency": "DASH",
+                    "cardFiatAmount": "25.00", "paymentFiatAmount": paid,
+                })
+                .to_string()
+                .leak()
+            };
+            let (base, _server) = mock_ctx(vec![answer("250.00"), answer("250.00"), answer("25.00")]);
+            let (demo, wallet, _) = ctx_wallet(base);
+            reopen_stored_quote(&demo, wallet, None);
+            for _ in 0..2 {
+                let details = details_json(&demo, wallet).unwrap();
+                assert_eq!(details["invoiceVerifiable"], false, "{details}");
+                assert_eq!(details["invoiceProblem"], "changed", "{details}");
+                let kept = stored_order(&demo, wallet).view;
+                assert!(kept.invoice.is_none() && kept.request.is_none(), "{uri}");
+            }
+            assert_eq!(details_json(&demo, wallet).unwrap()["invoiceVerifiable"], true, "{uri}");
+            let kept = stored_order(&demo, wallet).view;
+            assert_eq!((kept.invoice.is_some(), kept.request.is_some()), (uri == direct, uri != direct));
+        }
     }
 
     /// A CTX answer that cannot be read is an error, not a waiting state.
