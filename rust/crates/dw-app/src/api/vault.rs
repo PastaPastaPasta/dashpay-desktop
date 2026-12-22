@@ -2762,6 +2762,8 @@ commands! {
                     state.device.hold_unsettled(&session);
                 } else {
                     state.device.abandon(&dir, SlotKind::Pin, label).await;
+                    // A backup that met the slot was dropped.
+                    session.back_up_after_credential_change();
                 }
                 return Err(e);
             }

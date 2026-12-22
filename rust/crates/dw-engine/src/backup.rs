@@ -1295,6 +1295,8 @@ impl NetworkSession {
         crate::coins::pause_at(&self.backups.pause).await;
         let result = async {
             let bytes = self.backup_bytes(id, None, true).await?;
+            #[cfg(test)]
+            self.backups.sealed.fetch_add(1, Ordering::SeqCst);
             // The vault may have become device-bound since the check above.
             // Its slot is written before its key changes, so a file sealed
             // under the new key finds the slot here.
@@ -1419,9 +1421,10 @@ impl NetworkSession {
         }
     }
 
-    /// Asks `bound` before each automatic backup: a file sealed under a
-    /// secret only this device keeps opens nowhere else, and goes with the
-    /// wallet, so none is made. Once per session, before a wallet opens.
+    /// Asks `bound` before each automatic backup, and again once its bytes
+    /// are sealed: a file sealed under a secret only this device keeps opens
+    /// nowhere else, and goes with the wallet, so none is made. Once per
+    /// session, before a wallet opens.
     pub fn set_device_bound(&self, bound: DeviceBound) {
         let _ = self.backups.device_bound.set(bound);
     }
@@ -1598,6 +1601,9 @@ pub(crate) struct BackupRuntime {
     scheduled: std::sync::atomic::AtomicUsize,
     #[cfg(test)]
     scheduled_done: std::sync::atomic::AtomicUsize,
+    /// Tests: how many automatic backups have had their bytes sealed.
+    #[cfg(test)]
+    pub(crate) sealed: std::sync::atomic::AtomicUsize,
     /// Tests: holds the next automatic backup after its same-minute check.
     #[cfg(test)]
     pub(crate) pause: std::sync::Mutex<Option<Arc<crate::coins::TestPause>>>,

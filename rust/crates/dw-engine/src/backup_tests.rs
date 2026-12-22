@@ -1224,7 +1224,16 @@ fn a_switch_to_a_device_secret_during_an_automatic_backup_writes_no_file() {
     assert_eq!(before.len(), 1, "{before:?}");
     let slot = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let written = Arc::clone(&slot);
-    session.set_device_bound(Arc::new(move |_| written.load(Ordering::SeqCst)));
+    // How many backups had been sealed at each time the slot was asked for.
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (times, of) = (Arc::clone(&asked), Arc::downgrade(&session));
+    session.set_device_bound(Arc::new(move |_| {
+        if let Some(session) = of.upgrade() {
+            let sealed = session.backups.sealed.load(Ordering::SeqCst);
+            times.lock().unwrap().push(sealed);
+        }
+        written.load(Ordering::SeqCst)
+    }));
     record_failure_at(&session, ids[0], "1");
     let pause = Arc::new(TestPause::default());
     *session.backups.pause.lock().unwrap() = Some(pause.clone());
@@ -1245,6 +1254,8 @@ fn a_switch_to_a_device_secret_during_an_automatic_backup_writes_no_file() {
     });
 
     assert_eq!(files(), before);
+    // Before the seal, after it, and once for the change's own run.
+    assert_eq!(*asked.lock().unwrap(), [0, 1, 1]);
     assert_eq!(notices.backup_failed(), 0);
     assert_eq!(failures(&engine, &session), []);
 }
