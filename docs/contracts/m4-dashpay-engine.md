@@ -3167,6 +3167,12 @@ pub struct ShieldPayee {
 pub struct ShieldedSendOptions {
     pub confirm_unrecorded: bool,
     pub tip: bool,
+    pub invoice: Option<ShieldedInvoice>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShieldedInvoice {
+    pub key: [u8 ; 32],
+    pub deadline: tokio::time::Instant,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShieldedSpendQuote {
