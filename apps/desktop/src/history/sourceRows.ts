@@ -231,6 +231,9 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
   };
 }
 
+/** The username a payment to a Shielded address was sent to, which names it as a contact payment is named, never the address. */
+export const paidUserOf = (a: Pick<ShieldedActivity, "kind" | "contact">) => (a.kind === "sent" ? a.contact : undefined);
+
 /** A shielded activity row as a history row. Adding to the pool is an internal move (no sign). An
  * `unshield` pays a Platform address and a `withdrawal` a Dash address (E1's contract): each is a
  * payment out unless the engine says it is a self-transfer (a withdrawal it can't name the address
@@ -250,8 +253,7 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
   const mayLand = a.status !== "confirmed" && (a.refusal ? a.refusal === "held" : (held?.has(a.id) ?? failedSpend));
   const kind = a.status === "confirmed" ? "confirmed" : a.status === "failed" && !mayLand ? "notAccepted" : "unconfirmed";
   const withFee = a.direction === "out" && !internal && kind !== "notAccepted" && a.feeCredits !== null;
-  // A payment the Dash wallet made to a username names them, as a contact payment does, never the address.
-  const paidUser = a.paidFromCore && a.contact ? a.contact : undefined;
+  const paidUser = paidUserOf(a);
   const amount = toSelf
     ? kind === "notAccepted" || a.feeCredits === null
       ? 0

@@ -22,7 +22,7 @@ import { addressSendsOff } from "../platform/mainnetOff";
 import { cancelOf, isHeldCancel, isHeldSend, MOVE_COPY, moveErrorText } from "../platform/move";
 import { moveToDashWallet } from "./dashpay/DashPayCard";
 import { GrantSheet } from "./tools/common";
-import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowFigure, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
+import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, paidUserOf, rowFigure, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
 import { useT } from "../i18n";
 
 function Address({ value }: { value: string }) {
@@ -192,7 +192,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
     row.blockHeight !== null ||
     (found.source === "shielded" ? !!found.record.memo || !!found.record.counterparty : !!found.record.address || !!found.record.to);
   const refusal = found.source === "shielded" ? found.record.refusal : undefined;
-  const paidUser = found.source === "shielded" && found.record.paidFromCore && found.record.contact ? tipName(found.record.contact) : null;
+  const paidUser = found.source === "shielded" ? paidUserOf(found.record) : undefined;
   const refusalText =
     refusal === "held"
       ? shown.duffs !== 0
@@ -256,8 +256,8 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
               )}
               {found.record.counterparty && (
                 <DetailRow label={t(found.record.direction === "in" ? "activity.sourceDetail.from" : "activity.sourceDetail.to")} testId="source-detail-counterparty">
-                  {/* A payment the Dash wallet made to a username names them, never the address. */}
-                  {paidUser ? <bdi className="verbatim" dir="ltr">{paidUser}</bdi> : <Address value={found.record.counterparty} />}
+                  {/* A payment to a username names them, never the address. */}
+                  {paidUser ? <bdi className="verbatim" dir="ltr">{tipName(paidUser)}</bdi> : <Address value={found.record.counterparty} />}
                 </DetailRow>
               )}
             </>
