@@ -1,12 +1,18 @@
 //! QR codes in image files and clipboard images (IOS-043). Pure Rust, used
-//! on every OS: `image` decodes PNG, JPEG or BMP to greyscale and `rqrr`
-//! finds and decodes every grid. The result is text; the host parses it
-//! with `parse_payment_uri` like any typed URI.
+//! on every OS: `image` decodes PNG, JPEG or BMP to greyscale, `rqrr` finds
+//! and decodes every grid, and `rxing` reads the dense codes photographed off
+//! a screen that `rqrr` misses. The result is text; the host parses it with
+//! `parse_payment_uri` like any typed URI.
 
+use std::collections::HashSet;
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use image::{ImageFormat, ImageReader};
+use image::{GrayImage, ImageFormat, ImageReader};
+use rxing::common::HybridBinarizer;
+use rxing::multi::MultipleBarcodeReader;
+use rxing::qrcode::cpp_port::QrReader;
+use rxing::{BarcodeFormat, BinaryBitmap, DecodeHints, Luma8LuminanceSource};
 
 use crate::DesktopError;
 
@@ -108,10 +114,47 @@ pub fn decode(image: &[u8]) -> Result<Vec<String>, DesktopError> {
     }))
     .map_err(|_| DesktopError::ImageUnreadable("its QR codes could not be read".into()))?;
     if found.is_empty() {
+        found = catch_unwind(AssertUnwindSafe(|| decode_with_rxing(luma)))
+            .map_err(|_| DesktopError::ImageUnreadable("its QR codes could not be read".into()))?;
+    }
+    if found.is_empty() {
         return Err(DesktopError::NoQrCode);
     }
     found.sort_by_key(|(corner, _)| *corner);
     Ok(found.into_iter().map(|(_, text)| text).collect())
+}
+
+/// Dense codes (version 16 and up) photographed off a bright screen. This is
+/// `rxing`'s port of ZXing-C++'s detector, which follows the code's shape with
+/// every alignment pattern; its classic `QRCodeReader` uses one, and fails on
+/// the slight curve a phone's lens gives the code.
+fn decode_with_rxing(luma: GrayImage) -> Vec<((i32, i32), String)> {
+    let (w, h) = (luma.width(), luma.height());
+    let raw = luma.into_raw();
+    let Ok(src) = Luma8LuminanceSource::new(raw, w, h) else {
+        return Vec::new();
+    };
+    let mut bitmap = BinaryBitmap::new(HybridBinarizer::new(src));
+    let hints = DecodeHints {
+        PossibleFormats: Some(HashSet::from([BarcodeFormat::QR_CODE])),
+        TryHarder: Some(true),
+        ..Default::default()
+    };
+    let Ok(results) = QrReader.decode_multiple_with_hints(&mut bitmap, &hints) else {
+        return Vec::new();
+    };
+    results
+        .into_iter()
+        .map(|result| {
+            let corner = result
+                .getRXingResultPoints()
+                .iter()
+                .map(|p| (p.y.round() as i32, p.x.round() as i32))
+                .min()
+                .unwrap_or((0, 0));
+            (corner, result.getText().to_owned())
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -302,6 +345,52 @@ mod tests {
         PANIC_IN_DECODE.set(false);
         assert!(matches!(decoded, Err(DesktopError::ImageUnreadable(_))));
         assert_eq!(decode(&png).unwrap(), vec!["dash:first"]);
+    }
+
+    /// A version 16 sign-in code photographed off a dark page on a bright
+    /// screen: bloom greys the black modules, the lens curves the code's edges
+    /// by about a module, and the phone is held at a slight angle.
+    #[test]
+    fn a_dense_code_photographed_off_a_screen_decodes() {
+        let uri = "dashpay://connect?v=2&n=m&r=PtYgjmUhBel31iEl2hpChYgCfrL1spNxnyVmihA_2O76UMFxFkM_R5Kjp1vRt-1fjORS_6ilI8ihN5KXSc7Tvo_hBKqFYY_kv5ZJr3J1TWDtkwtDDb-xHKas1VOqg6YYZYn9ZhyiA4uoRgnatmUdjAWtGSU8po-799NksnRH9ucAUsdMlHUvTCQCyEZDz_TddJ8HyS5SUkCnD8zRA9a9SkpXz9w3QlY7Zkuvqdt7s8Stqcbnr3yBdGBLEPH1qhT61qtc4xatws8phP9nhFyJfm5di4PzJ59FHz5r1pY4OjE2jBMptUsGr7CmY-uCu3ZR1zTOlUcR64&cb=https%3A%2F%2Fyap.pr%2Fconnect%2F%3Fr%3Db0ca923732881584d8c4fa2815d2802827283e0a";
+        let code = QrCode::with_error_correction_level(uri.as_bytes(), qrcode::EcLevel::M).unwrap();
+        let n = code.width() as i32;
+        assert_eq!(n, 81);
+        let colors = code.to_colors();
+        let dark = |mx: f32, my: f32| {
+            let (mx, my) = (mx.floor() as i32, my.floor() as i32);
+            (0..n).contains(&mx)
+                && (0..n).contains(&my)
+                && colors[(my * n + mx) as usize] == qrcode::Color::Dark
+        };
+        for (w, h, side) in [
+            (471, 1024, 220.0_f32),
+            (736, 1600, 344.0),
+            (920, 2000, 430.0),
+        ] {
+            let (left, top) = ((w as f32 - side) / 2.0, h as f32 * 0.3);
+            let frame = GrayImage::from_fn(w, h, |x, y| {
+                let (u, v) = ((x as f32 - left) / side, (y as f32 - top) / side);
+                let bow = 0.08 * ((u - 0.5).powi(2) + (v - 0.5).powi(2));
+                let across = (u - 0.03 * v - 0.5) * (1.0 + 0.06 * v) * (1.0 - bow) + 0.5;
+                let down = v * (1.0 + 0.06 * v) / 1.06 - (v - 0.5) * bow;
+                let (mx, my) = (across * n as f32, down * n as f32);
+                let tile = -5.0..n as f32 + 5.0;
+                Luma([if !(tile.contains(&mx) && tile.contains(&my)) {
+                    24
+                } else if dark(mx, my) {
+                    70
+                } else {
+                    240
+                }])
+            });
+            let photo = image::imageops::blur(&frame, side / 400.0);
+            assert_eq!(
+                decode(&encode(&photo, ImageFormat::Jpeg)).unwrap(),
+                [uri],
+                "{w}x{h}"
+            );
+        }
     }
 
     /// A panic while the decoder reads the image's dimensions is a refusal.
