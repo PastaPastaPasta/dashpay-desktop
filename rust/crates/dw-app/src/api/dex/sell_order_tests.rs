@@ -274,10 +274,20 @@ fn swaps_are_listed_when_what_is_known_of_them_cannot_be_written() {
     let session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
     let store = swap.store(&demo);
     let saved = || tauri::async_runtime::block_on(store.list()).unwrap();
-    // A second order, whose own deposit never left.
-    let mut unsent = saved().remove(0);
-    unsent.id = "ab".repeat(32);
-    tauri::async_runtime::block_on(store.save(&unsent)).unwrap();
+    let with = |id: String, status, buy: bool| {
+        let mut order = saved().into_iter().find(|o| o.id == swap.txid).unwrap();
+        (order.id, order.status) = (id, status);
+        if buy {
+            (order.direction, order.dash_txid) = (DexDirection::Buy, None);
+            order.outbound_tx_hash = Some("ef".repeat(32));
+        }
+        tauri::async_runtime::block_on(store.save(&order)).unwrap();
+        order
+    };
+    // Two orders whose own deposits never left, and a purchase whose Dash came in.
+    let unsent = with("ab".repeat(32), DexOrderStatus::AwaitingDeposit, false);
+    let ended = with("cd".repeat(32), DexOrderStatus::Expired, false);
+    let bought = with("bought".into(), DexOrderStatus::Completed, true);
     tauri::async_runtime::block_on(see_locked(&session, &raw)).unwrap();
 
     refuse_dex_writes(&session, true);
@@ -285,11 +295,18 @@ fn swaps_are_listed_when_what_is_known_of_them_cannot_be_written() {
     let listed = swap.orders(&demo);
     assert_eq!(status(&listed, &swap.txid), Some(json!("pending")), "{listed:?}");
     assert_eq!(status(&listed, &unsent.id), Some(json!("awaitingDeposit")), "{listed:?}");
-    assert!(saved().iter().all(|o| o.status == DexOrderStatus::AwaitingDeposit), "nothing was written");
+    assert_eq!(status(&listed, &ended.id), Some(json!("expired")), "{listed:?}");
+    let dash_txid = |orders: &[Value]| orders.iter().find(|o| o["id"] == json!(bought.id)).map(|o| o["dashTxid"].clone());
+    assert_eq!(dash_txid(&listed), Some(json!("ef".repeat(32))), "{listed:?}");
+    let row = |id: &str| saved().into_iter().find(|o| o.id == id);
+    assert_eq!(row(&swap.txid).unwrap().status, DexOrderStatus::AwaitingDeposit, "nothing was written");
+    assert_eq!(row(&bought.id).unwrap().dash_txid, None, "nothing was written");
 
     refuse_dex_writes(&session, false);
-    swap.assert_listed(&demo, "pending");
-    assert_eq!(saved().iter().map(|o| o.status).collect::<Vec<_>>(), [DexOrderStatus::Pending]);
+    assert_eq!(swap.orders(&demo).len(), 2);
+    assert_eq!(row(&swap.txid).unwrap().status, DexOrderStatus::Pending);
+    assert_eq!(row(&bought.id).unwrap().dash_txid, Some("ef".repeat(32)));
+    assert!(row(&unsent.id).is_none() && row(&ended.id).is_none(), "what never left goes once it can");
 }
 
 /// An earlier try that never left, whose order could not be removed: the quote

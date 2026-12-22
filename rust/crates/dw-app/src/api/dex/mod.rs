@@ -1864,7 +1864,7 @@ async fn reconcile_sells(
         // What can't be written, as on a full disk, is tried again at the next
         // read: the list still loads.
         if deposit == SellDeposit::NotSent
-            && order.status == DexOrderStatus::AwaitingDeposit
+            && order.status != DexOrderStatus::Pending
             && store.remove(&order.id).await.is_ok()
         {
             continue;
@@ -2005,7 +2005,7 @@ commands! {
         if orders.iter().any(|o| needs_buy_reconcile(o, now)) {
             let received = load_received_history(&session, wid).await;
             for idx in reconcile_buy_orders(&mut orders, &received, now) {
-                store.save(&orders[idx]).await?;
+                let _ = store.save(&orders[idx]).await;
             }
         }
         Ok(orders)
