@@ -114,11 +114,13 @@ detect ─ absent ────────────────────�
  probe the store ► `importing` ► vault ► each wallet, proved ► extras ► `done`
 ```
 
-- **`done` is checked at every start, not trusted.** It holds while the vault in use has the entry's vault id and a secret for its
-  wallet, and every line marked `moved` is there. All of it can be read while locked. An entry whose `done` no longer holds counts as
+- **`done` is checked just before it is written, after a kill too, and again at every start.** It holds while the vault in use has the entry's
+  vault id and both the seed and the phrase of its wallet (`has_wallet_secret`, `has_wallet_mnemonic`; `wallets_with_secrets` names a wallet
+  by its seed alone), and every line marked `moved` is there. All of it can be read while locked. An entry whose `done` no longer holds counts as
   `undecided` for the guard.
 - **The entries of one run leave `importing` together, at its end**, for `done` or `failed`, after the mark is settled (§6). Going on after a kill
-  there only settles the mark and writes the states: it needs no old credential.
+  there only settles the mark, checks each entry again as above and writes the states: it needs no old credential. An entry that doesn't pass is
+  `failed`, never `done` on the journal's word.
 - **It does not fall by itself.** Whatever takes a row away on purpose (a swept key, once the sweep is confirmed; a card, key or
   invitation used, dismissed or removed) first marks its line `gone`, reads that back, and only then deletes the row. If the mark can't
   be written, the row stays. Killed in between: the line is `gone`, and the next start finishes the deletion.
@@ -137,8 +139,8 @@ detect ─ absent ────────────────────�
   next start, before the network is opened. The new folder is held until its first full sync, as after any such recovery. A wallet whose secret only
   the old vault holds is named before: "Savings can't be opened any more. It stays on this phone." Then the old wallet is offered.
 - **Killed at any step.** `undecided`, or `importing` without a vault: start over. With a vault: our lock screen, then the import goes on
-  before anything else, so an empty wallet list never opens Welcome. A wallet that is there already is proved like the rest. Extras have
-  fixed keys and are written once.
+  before anything else, so an empty wallet list never opens Welcome. A wallet that is there already
+  goes through §5, "Already there", and is proved like the rest. Extras have fixed keys and are written once.
 - **Stuck in `importing`:** the password just chosen is forgotten, or the Keystore dies. The lock screen has "Start again" when the journal says this
   import made the vault and the vault holds no wallet but the old store's: the old credential is asked, the vault is set aside as above, and the
   import starts over. A vault that was there before, or holds another wallet, is not set aside for this: the lock screen has "Not now" instead, and
@@ -167,10 +169,16 @@ password after the old PIN was accepted, on going on as well. Android 10 can kee
 
 For each wallet:
 
-1. **Backup fact first.** The new vault's mark (`mark_migrated`) is saved and read back before the vault. The importer writes the wallet's fact
-   itself, `Pending` or `Unchecked`, with `phrase_backup::record`, before the session call; it never calls the `import_wallet` command or
-   `phrase_backup::imported`, which would take the phrase for one the user typed. If either can't be saved, nothing is made. These two are the only
-   authority: the importer relies on nothing the renderer sends.
+1. **Backup fact first.** The new vault's mark (`mark_migrated`) is saved and read back before the vault. Before the session call,
+   `phrase_backup::importing` saves the wallet as `Pending`, reads it back and returns the fact there was before. The id comes from
+   `api::wallets::wallet_id_of`, given the import's own BIP39 passphrase (none) and `core_compat` (false), or it names another wallet. If either can't
+   be saved, nothing is made. No id means the phrase is refused: nothing is added and the entry is `failed`. If the wallet is not added,
+   `not_imported` puts the earlier fact back.
+   **Only once the wallet is proved** is its final fact written: `Verified` if the earlier fact was that, else `Unchecked` or `Pending`, as the
+   old app says. If that can't be saved it stays `Pending`: the reminder shows, and nothing is lost. A kill in between forgets a `Verified`, which is the
+   same safe side. The importer never makes a wallet `Verified` itself, and
+   never calls the `import_wallet` command or `phrase_backup::imported`, which would take the phrase for one the user typed. It relies on nothing
+   the renderer sends.
 2. **Import** with `NetworkSession::import_wallet(phrase, "", options)`, not the command, which takes the phrase from JavaScript
    and records it as verified.
    - `lookahead: Some(1000)`. A failed raise is only logged today, so after the import and after the next opening every BIP44,
@@ -178,9 +186,32 @@ For each wallet:
    - `birth_height`, never `None` (that is "today"): the 9.x metadata, else mainnet 200,000, testnet 0. DashSync's and dashj's
      creation dates are not used.
    - `name` from the 9.x metadata.
-3. **Prove.** The vault returns the seed; the engine lists the wallet; and a value the old app stored equals ours: iOS 9.x the id in
+3. **Prove.** The vault holds the phrase and returns the seed; the engine lists the wallet, open; and a value the old app stored equals ours: iOS 9.x the id in
    the item's name; Android the account public key in the file against `account_xpub`. DashSync alone stores nothing comparable: there the
    phrase itself is the item. Android's stored seed must equal the phrase's too, or it was made with something we don't know.
+
+**Already there.** Step 2 answers `WalletAlreadyExists` when the run was killed after the wallet was added and before the journal said so, or when the
+wallet was in our app before. That alone proves nothing: a closed wallet gets the same answer before anything looks for its keys
+(`import_secret_with`, keys.rs). The error's text is not compared either; it is not always an id (error.rs). `not_imported` puts the earlier fact back,
+and the vault is asked for the keys of the id from step 1:
+
+- **Seed and phrase there:** the wallet is opened if it is closed (`load_wallet`), then proved.
+- **No seed:** `load_wallet`, then steps 1 and 2 again, which adds the keys to the wallet that is there. Then it is proved. The fact to put back stays
+  the one from before the first try.
+- **Seed without a phrase** (a wallet made from a raw seed, as a Dash Core file can give): `failed`. The vault keeps the seed it has, and importing
+  again doesn't add the phrase. The money can be spent, but the old copy is the only place with the words, so nothing deletes it (§9). Removing that wallet
+  from our app and trying again moves it whole.
+- **Opening or the second import fails:** `failed`, never `done`. The old copy stays.
+
+Before the proof, what the import was asked for is made true, because `WalletAlreadyExists` comes back before the options are used, and an import that only
+adds keys leaves the name out:
+
+- *Look-ahead and birth height.* Look-ahead under 1000, or a birth height above the one of step 2: both are put right by one engine call, **to be written**. It
+  stores the look-ahead and the replay it owes, from the lower of the two birth heights, in one durable write (`mark_pending_with_lookahead`, as
+  `coinjoin_recovery_scan` does), then raises the pools and lowers the birth. Neither public call does: `set_birth_height` leaves the look-ahead and is refused
+  while a rescan runs, and the recovery scan needs the network running. Once that write is stored the entry may be `done`: a kill or a running rescan only
+  puts the replay off. If it can't be stored, the entry is `failed`.
+- *Name.* Set only if the wallet has no name of the user's (`custom_name`). A name that can't be saved doesn't fail the entry.
 
 **Loose keys** can be all the money: a wallet made from a key file has a fresh, empty phrase beside them. They are counted from
 the file, sealed to our wallet's seed, read back and checked against their public keys. One that can't be read keeps the wallet from being
@@ -196,7 +227,7 @@ never be the reason an old wallet is offered again.
 
 A wallet with one failure does not hold back the others. The backup fact gets a value `Unchecked`: the old app says the phrase was
 written down (Android `remind_backup_seed` false, iOS `walletNeedsBackup` false), so Home does not nag. For the PIN limit it is
-the same as `Pending`. It is a new value of `PhraseBackup`. An older build can't read a file that has it: it destroys nothing, and at its next save
+the same as `Pending`. It is a new value of `PhraseBackup`; the PR that adds it also corrects `MOBILE-UNLOCK.md`, whose text for the importer still allows `Verified`. An older build can't read a file that has it: it destroys nothing, and at its next save
 sets the file aside and counts every wallet as `Pending`, so the reminder is back and nothing is lost.
 
 "Imported" and "fully scanned" are different: until the first scan ends, Home shows the balance as still being found.
@@ -343,6 +374,8 @@ and is offered again.
 - **Wipe and Remove are one operation in Rust.** It first writes its scope to the journal: our wallets, and the old wallets that are `done`
   in them, with their twins on the other network. Two things need a yes of their own, beside having the phrase: rows that can hold money
   (§5), by name; and orphans, by number: "Also delete 2 wallets you reset in the old app". Without that yes the orphans stay.
+- **A wallet of ours without its phrase** (§5) takes no old copy with it: its entry is `failed`, so Wipe and Remove leave the old one, and Delete old
+  wallet is refused while our vault holds the seed alone, because the words are nowhere else.
 - **Ours goes first, then the old items**, one by one, each read back as gone, never a whole keychain service. The copies a recovery
   keeps (`vault.dwv.replaced-*`) and folders set aside (§4) are not counted as holding anything, and stay.
 - **Killed in between:** at the next start the old half goes on only if the vault, or that wallet, really is gone. Otherwise the scope is
@@ -354,7 +387,7 @@ and is offered again.
 - **Delete old wallet**, in Settings ▸ Security ▸ Old wallet, is its own action, for a wallet that is `done`, `failed` or `left`. It names the wallet and
   needs its old credential, with the mark's rules, or our own from inside an owner's vault (§6). It is **refused while the wallet has a row that can hold money**, moved or not: it names
   them, and they are swept, used or marked first. Our copy alone is not enough: Forgot PIN keeps one wallet of the vault only.
-- **Otherwise the old secrets stay**, readable by the app without our PIN, as today. A later release may delete them for a wallet whose phrase
+- **Otherwise the old secrets stay**, readable by the app without our PIN, as today. A later release may delete them for a wallet that is `done`, whose phrase
   is `Verified` in ours and that has no row that can hold money; never because a release has passed.
 - **Rollback** is an official build with a higher version. It finds its files, keys and PIN as they were.
 
@@ -367,6 +400,7 @@ and is offered again.
 | Keystore key gone, before 11.6 | unreadable; the phrase opens it | **Yes without a phrase**: gone in the old app too |
 | Main file damaged | the backup's wallet, and that the main one couldn't be read | Only without a phrase, if the backup was another wallet's |
 | Proof fails for a wallet | 1 wallet couldn't be moved · Try again | No: old data intact, not done |
+| The wallet was in our app already, from a raw seed | 1 wallet couldn't be moved: its recovery phrase is only in the old copy | No: spendable, and the old copy can't be deleted |
 | Wrong PIN 8 times; forgot PIN | the phrase is asked | Only without a phrase, as today |
 | Killed; disk full; password forgotten in the middle | goes on, asks the PIN again, or Start again | No |
 | Our vault can't be opened any more (key lost) | the old wallet is offered again: old PIN, and the phone's lock if the PIN was changed | No |
@@ -402,8 +436,17 @@ random input; the PIN rules with a moved clock; a fuzz target.
 
 **Import** (dw-app, a fake native side): stop after every write of §4 and §9; every refusal of §10; and, each failing without its rule:
 - a wallet without a fact, and then with the renderer's list handed over: never `Verified`, and the limit only waits; every imported wallet's fact is
-  `Pending` or `Unchecked`, there before the wallet;
+  `Pending` before the wallet is there, and `Unchecked` or `Pending` once it is proved; the second save failing leaves `Pending`; a phrase that gives no
+  id adds nothing and is `failed`;
 - the fact or the vault's mark can't be written: no vault, no wallet;
+- **killed after the wallet was added, before the journal line:** going on ends with one wallet, proved, with the right fact, the old name and
+  1000 wide pools;
+- **the same wallet in our app before:** `Verified` stays `Verified`; with a later birth height and a smaller look-ahead both are put right and an older
+  payment is found, also when a rescan runs or the app is killed right after the one write; a name the user chose stays;
+- **the same wallet closed:** with its keys in the vault it is opened and proved; without them the second import adds them, and only then is it `done`; with
+  `load_wallet` or the second import failing it is `failed` and the old copy is still there;
+- **seed or phrase missing:** the secret removed between the proof and the end of the run, then a kill: `failed`, not `done`; a wallet from a raw seed is
+  never `done`, a Wipe leaves its old copy, and Delete old wallet is refused;
 - `None` never reaches the engine as a birth height; all pools are 1000 wide after reopening;
 - each guarded command is refused while an old wallet is undecided, the list taken from the declarations; on mainnet it is not refused for a
   testnet-only wallet or a twin; after `recover_in_fresh_folder` it is refused in the new folder;
@@ -426,7 +469,7 @@ random input; the PIN rules with a moved clock; a fuzz target.
 - Start again is offered only for a vault this import made that holds nothing else; with a vault from before, or a wallet added to it, "Not now"
   leaves vault, folder and items as they were and the entry `left`;
 - orphans: a Wipe without the second yes leaves them and the PIN items; an orphan's or unresolved phrase typed at Forgot PIN is no match;
-- `done` falls when the vault's id changes, a wallet's secret goes, or a `moved` row is missing; it stays through a sweep, a used card, a
+- `done` falls when the vault's id changes, a wallet's seed or phrase goes, or a `moved` row is missing; it stays through a sweep, a used card, a
   dismissed row and a removed key, killed before and after each deletion;
 - Delete old wallet is refused with an unswept key, an unused invitation, an unused card, an owner key, moved or not;
 - the store reports our key lost: the folder is set aside with every file and store item, a wallet only it had is named, and the import runs in the
@@ -466,7 +509,8 @@ uninstall, then ours, with and without a changed PIN.
 ## 13. Order of work
 
 1. `dw-legacy`: the readers. No keys written.
-2. Plugin, detection, guard, journal, PIN, wallets, loose keys, screens **and Wipe**. Needs the PIN lengths and the look-ahead lanes.
+2. Plugin, detection, guard, journal, PIN, wallets, loose keys, screens **and Wipe**. The PIN lengths and the look-ahead it needs are in
+   `main`; the engine call of §5, "Already there", is part of it.
 3. The other extras: gift cards and the list first, then masternode keys and invitations, then notes.
 
 Each can merge alone. **The app id must not change before 1 to 3 and the private key sweep are in.**
