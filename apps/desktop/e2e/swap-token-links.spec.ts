@@ -26,3 +26,30 @@ test("a TON link for a token swaps don't have is refused, and says why", async (
   await expect(page.getByTestId("pay-scan").locator(".field-error")).toHaveText("Swaps can't send the token this link asks for.");
   await expect(page.getByTestId("pay-continue-dex")).toHaveCount(0);
 });
+
+test("a token link pasted before the coin list loads, or without one, is never the chain's own coin", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").click();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_assets"));
+  await page.getByTestId("pay-address").fill(`ton://transfer/${TON}?jetton=${USDT}&amount=2500000`);
+  await expect(page.getByTestId("pay-unit-asset")).toHaveText("USDT");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("2.5");
+  await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+  await release.evaluate((go) => go());
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-summary-line")).toHaveText(/ DASH → 2\.5 USDT$/);
+
+  // No list at all: an amount in DASH can still go to Swap, which then has no coin to sell for.
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.evaluate(() => window.__dwFixture!.fail("dex_assets", "none"));
+  await page.getByTestId("pay-address").fill(`ton://transfer/${TON}?jetton=${USDT}`);
+  await expect(page.getByTestId("pay-unit-asset")).toHaveText("USDT");
+  await page.getByTestId("pay-amount").fill("0.5");
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
+  await expect(page.getByTestId("dex-sell-review")).toHaveCount(0);
+  await expect(page.getByTestId("dex-selected-asset")).toHaveCount(0);
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+});
