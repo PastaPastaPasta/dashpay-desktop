@@ -2020,7 +2020,7 @@ fn a_refused_send_keeps_no_chosen_name() {
         "{pending:?}"
     );
 
-    let me = send(ME, "me-2").unwrap_err();
+    let me = send(ME, "me--2").unwrap_err();
     assert!(
         matches!(
             me,
