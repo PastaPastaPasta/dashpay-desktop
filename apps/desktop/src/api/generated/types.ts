@@ -1675,8 +1675,6 @@ address: string | null,
  */
 dry: boolean, };
 
-export type DexRecordSellInput = { provider: DexProvider, assetId: string, symbol: string, chain: string, fromAmount: string, expectedToAmount: string, toAddress: string, depositAddress: string, depositMemo: string | null, dashTxid: string, expiresAt: number | null, };
-
 export type DisconnectDone = { identity: string, keysDisabled: Array<number>, keysRemaining: number,
 /**
  * At least one recorded key has yet to be verified on Platform.
