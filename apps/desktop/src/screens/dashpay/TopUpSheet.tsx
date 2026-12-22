@@ -3,7 +3,7 @@
 // refusal routed to Tools ▸ Repair when the funding's outcome is unknown. The flow is
 // dashpay/topup.ts; the sheet can close while the call runs and reopen to its result (D14).
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
 import type { CostTable, NetworkInfo, ShieldedSpendQuote, TopUpFromPlatformQuote } from "../../api/generated/types";
@@ -55,8 +55,9 @@ function useMoveToCore(flow: TopUpFlow, walletId: string) {
   };
 }
 
-/** The sources as the picker shows them, from the balances and the Platform hold. */
-function useSources(walletId: string, network: NetworkInfo, amount: (duffs: number) => string, discreet: boolean) {
+/** The sources as the picker shows them, from the balances and the Platform hold; with them, Activity and the
+ * Platform balance as read. */
+function useSources(flow: TopUpFlow, walletId: string, network: NetworkInfo, amount: (duffs: number) => string, discreet: boolean) {
   const coins = useUtxos(walletId, true);
   const coreHeld = heldForRescan(coins.error);
   const platform = usePlatformAddresses(walletId);
@@ -74,11 +75,12 @@ function useSources(walletId: string, network: NetworkInfo, amount: (duffs: numb
     platform: platform.isError || activity.isError ? "unread" : activity.data === undefined ? undefined : platform.data,
     hold,
     shieldedDuffs,
+    shieldedMoving: activity.isError ? "unread" : activity.data === undefined ? undefined : flow.openMove(activity.data)?.state === "pending",
     amount,
     discreet,
   });
   const rows = listed.map((r) => (r.source === "core" && coreGap ? { ...r, detail: coreGap } : r));
-  return { rows, hold, coreHeld };
+  return { rows, hold, coreHeld, activity: activity.data, platform: platform.data };
 }
 
 /** "Pay with" (C3-8): each source with its balance, or why it cannot pay. Dash wallet first. A chosen
@@ -148,7 +150,8 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const checked = useDebounced(text, 300);
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, checked], queryFn: () => b.parseAmount(checked, shown.unit), enabled: checked !== "", staleTime: Infinity });
   // A source's balance reads as a list's balance does (a phone's two decimals).
-  const sources = useSources(walletId, network, (duffs) => `${shown.brief(duffs)} ${shown.name}`, discreet);
+  const sources = useSources(flow, walletId, network, (duffs) => `${shown.brief(duffs)} ${shown.name}`, discreet);
+  useLayoutEffect(() => flow.resume(sources.activity, sources.platform));
   const platform = flow.source === "platform";
   const shielded = flow.source === "shielded";
   // Platform's own floor is the engine's (`credits.send_out_of_range`), far below Core's. Shielded's is Core's:
@@ -355,11 +358,18 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
 function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string; discreet: boolean; masked: string }) {
   const t = useT();
   const b = useBackend();
+  const activity = usePlatformActivity(walletId);
+  // After a move out of Shielded: Platform holds nothing to quote until the move is done.
+  const moveRow = flow.move === null ? undefined : activity.data?.find((a) => a.id === flow.move)?.state;
+  const moving = flow.shieldedPhase === "platformTopUp" && flow.moveState === "pending";
+  useEffect(() => {
+    if (moveRow) flow.moveRead(moveRow);
+  }, [flow, moveRow]);
   const asked = platformAmount(flow.duffs);
   const quote = useQuery<TopUpFromPlatformQuote>({
     queryKey: ["dashpay", "topUpFromPlatformQuote", walletId, flow.identity, asked],
     queryFn: () => b.creditsTopUpFromPlatformQuote(walletId, flow.identity!, asked),
-    enabled: flow.identity !== null,
+    enabled: flow.identity !== null && !moving,
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -375,7 +385,15 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
   const duffs = (v: bigint) => hidden ?? amount(Number(v));
   return (
     <>
-      {quote.isError ? (
+      {moving ? (
+        <div role="status" className="topup-running" data-testid="topup-moving">
+          <p className="topup-title">
+            {FROM_SHIELDED_COPY.running.title}
+            <span className="spinner" aria-hidden="true" />
+          </p>
+          <p className="sheet-text">{FROM_SHIELDED_COPY.running.text}</p>
+        </div>
+      ) : quote.isError ? (
         <p className="form-problem" role="alert" data-testid="topup-quote-error">
           {platformHoldText(quote.error, false) ?? fromPlatformErrorText(quote.error, amount, discreet)}
         </p>
@@ -489,7 +507,7 @@ export function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: To
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
           {TOPUP_COPY.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q)}>
+        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm busy={flow.checking} disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q)}>
           {TOPUP_COPY.confirm.pay}
         </DashButton>
       </div>

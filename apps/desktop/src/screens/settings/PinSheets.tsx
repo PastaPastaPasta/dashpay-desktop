@@ -1,17 +1,18 @@
 // Settings ▸ Security on a phone (briefs/pin-unlock.md): Change PIN (the current PIN, never the
-// biometric, then the new one twice), and under Advanced the moves between a PIN and a passphrase,
-// and from a wallet the phone's lock protects to a PIN. The current credential is checked first
-// (a `changeCredential` grant, revoked at once) under the vault's lockout, then kept in a ref until
-// the new one is set, and dropped with the sheet.
+// biometric, then the new one twice, of either length, or a passphrase), and under Advanced the moves
+// between a PIN and a passphrase, and from a wallet the phone's lock protects to a PIN. The current
+// credential is checked first (a `changeCredential` grant, revoked at once) under the vault's lockout,
+// then kept in a ref until the new one is set, and dropped with the sheet.
 
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend } from "../../api/queries";
 import { DEVICE_CREDENTIAL, pinOf } from "../../app/deviceUnlock";
-import { pinCredential } from "../../app/pin";
+import { isPinCredential, PIN_LENGTH, pinCredential, pinLengthOf, type PinLength } from "../../app/pin";
 import { device } from "../../app/device";
-import { useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
+import { credentialChanged, useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
+import { PinChoices } from "../../components/PinChoices";
 import { PinPadView, useCountdown, usePinEntry } from "../../components/PinPad";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
@@ -26,7 +27,8 @@ type Step = "currentPin" | "currentPassphrase" | "newPin" | "confirmPin" | "newP
 
 const FIRST: Record<PinChange, Step> = { change: "currentPin", toPassphrase: "currentPin", fromPassphrase: "currentPassphrase", fromDevice: "newPin" };
 
-export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (done: boolean) => void }) {
+/** `onClose` hears what the wallet opens with now, or `null` when nothing changed. */
+export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (set: "pin" | "passphrase" | null) => void }) {
   const t = useT();
   const b = useBackend();
   const queryClient = useQueryClient();
@@ -58,13 +60,14 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
     [],
   );
 
-  /** Checks the current credential under the lockout, without changing anything. */
-  const check = (credential: string) =>
+  /** Checks the current credential under the lockout, without changing anything. `forPassphrase`: a
+   * PIN, for a change to a passphrase, refused here if that change would be. */
+  const check = (credential: string, forPassphrase = mode === "toPassphrase") =>
     lock.attempt(credential, async (c) => {
       const grant = await b.authorize(
         { kind: "changeCredential" },
         null,
-        mode === "toPassphrase" ? { kind: "pin", pin: pinOf(c), forPassphrase: true } : { kind: "passphrase", passphrase: c },
+        forPassphrase ? { kind: "pin", pin: pinOf(c), forPassphrase: true } : { kind: "passphrase", passphrase: c },
       );
       b.revokeGrant(grant.id).catch(() => undefined);
     });
@@ -77,8 +80,8 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
       await b.changePassphrase(old.current, next);
       old.current = null;
       device.haptic("success");
-      void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
-      onClose(true);
+      credentialChanged(queryClient);
+      onClose(isPinCredential(next) ? "pin" : "passphrase");
       return true;
     } catch (e) {
       setProblem(failureText(e));
@@ -88,8 +91,29 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
     }
   };
 
+  // A changed PIN keeps its length unless another is chosen.
+  const currentLength = pinLengthOf(unlock);
+  const [chosen, setChosen] = useState<PinLength | null>(null);
+  const newLength = chosen ?? (mode === "change" ? currentLength : PIN_LENGTH);
+  /** Another length starts over from the new PIN's first entry. */
+  const choose = (length: PinLength) => {
+    first.current = null;
+    setProblem(null);
+    setChosen(length);
+    setStep("newPin");
+  };
+  /** A passphrase after all: nothing of the new PIN goes with it. */
+  const choosePassphrase = async () => {
+    first.current = null;
+    setProblem(null);
+    const refused = mode === "change" && old.current !== null && !(await check(old.current, true));
+    // Said as this step's own line: it goes once a new PIN is typed.
+    if (refused) setProblem(lock.message);
+    setStep(refused ? "newPin" : "newPassphrase");
+  };
   const padStep = step === "currentPin" || step === "newPin" || step === "confirmPin";
   const entry = usePinEntry({
+    length: step === "currentPin" ? currentLength : newLength,
     active: padStep,
     disabled: working || lock.working || lock.blocked || waiting || rechecking,
     onComplete: async (pin) => {
@@ -127,10 +151,10 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
     },
   });
 
-  const title = mode === "change" ? t("settings.security.pin.change") : mode === "toPassphrase" ? t("settings.security.pin.usePassphrase") : t("settings.security.pin.set");
+  const title = mode === "toPassphrase" || step === "newPassphrase" ? t("settings.security.pin.usePassphrase") : mode === "change" ? t("settings.security.pin.change") : t("settings.security.pin.set");
   const padTitle = step === "currentPin" ? t("lock.pin.current") : step === "newPin" ? (mode === "change" ? t("lock.pin.new") : t("lock.pin.set")) : t("lock.pin.confirm");
   return (
-    <Sheet title={title} width="small" testId="settings-pin-sheet" focusKey={step} closable={!working && !lock.working} onClose={() => onClose(false)}>
+    <Sheet title={title} width="small" testId="settings-pin-sheet" focusKey={step} closable={!working && !lock.working} onClose={() => onClose(null)}>
       {gone && step === "currentPin" ? (
         <PinGone testId="settings-pin" />
       ) : step === "currentPassphrase" ? (
@@ -162,18 +186,30 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
           }}
         />
       ) : (
-        <PinPadView
-          key={step}
-          // The sheet's title already says "Set a PIN": the pad does not say it again.
-          title={padTitle === title ? undefined : padTitle}
-          testId="settings-pin"
-          entry={entry}
-          disabled={working || lock.working || lock.blocked || waiting || rechecking}
-          status={problem ?? lock.message}
-          attemptsLeft={step === "currentPin" ? unlock?.pinAttemptsLeft : null}
-          waitSecs={step === "currentPin" ? wait : null}
-          verifying={step === "currentPin"}
-        />
+        <>
+          <PinPadView
+            key={step}
+            // The sheet's title already says "Set a PIN": the pad does not say it again.
+            title={padTitle === title ? undefined : padTitle}
+            testId="settings-pin"
+            entry={entry}
+            disabled={working || lock.working || lock.blocked || waiting || rechecking}
+            status={problem ?? (step === "currentPin" ? lock.message : null)}
+            attemptsLeft={step === "currentPin" ? unlock?.pinAttemptsLeft : null}
+            waitSecs={step === "currentPin" ? wait : null}
+            verifying={step === "currentPin"}
+          />
+          {mode !== "toPassphrase" && (
+            <PinChoices
+              testId="settings-pin"
+              length={newLength}
+              hidden={step === "currentPin"}
+              disabled={working || lock.working}
+              onLength={choose}
+              onPassphrase={mode === "fromPassphrase" ? undefined : () => void choosePassphrase()}
+            />
+          )}
+        </>
       )}
     </Sheet>
   );

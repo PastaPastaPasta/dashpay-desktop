@@ -181,6 +181,20 @@ pub struct PlatformActivity {
     /// pays no one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancels: Option<String>,
+    /// The identity top-up a `FromShielded` row moved its credits for: its
+    /// first step, which the top-up from Platform follows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_up: Option<TopUpIntent>,
+}
+
+/// The top-up a move from Shielded to the Platform addresses is made for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TopUpIntent {
+    /// The identity (base58).
+    pub identity: String,
+    /// What the identity is to gain; the move takes the fee's reserve
+    /// along.
+    pub credits: u64,
 }
 
 /// What "Move to Dash wallet" takes and pays out, at the network's

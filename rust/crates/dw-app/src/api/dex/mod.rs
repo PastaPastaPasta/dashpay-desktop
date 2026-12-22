@@ -40,7 +40,7 @@ const CATALOG_TTL: Duration = Duration::from_secs(60);
 const SLIPPAGE_BPS: u32 = 200; // 2%
 /// Maya's memo may write its limit short (`271e4`), rounded down.
 const MAYA_LIMIT_BPS: u32 = SLIPPAGE_BPS + 100;
-/// A fixed receive amount whose DASH is worth more than this many times what arrives is refused.
+/// DASH worth more than this many times what it buys is refused.
 const MAX_DEPOSIT_MULTIPLE: f64 = 2.0;
 /// The payout's flat fee can double a very small swap; Review warns about a loss below this.
 const REFUSED_LOSS_USD: f64 = 5.0;
@@ -472,6 +472,11 @@ fn check_slippage(expected: Option<&str>, minimum: Option<&str>, slippage_bps: u
     Ok(())
 }
 
+/// Paying `paid` dollars for what is worth `worth` is refused, not warned about.
+pub(super) fn far_over(paid: f64, worth: f64) -> bool {
+    paid > worth * MAX_DEPOSIT_MULTIPLE && paid - worth > REFUSED_LOSS_USD
+}
+
 /// Refuses a fixed receive amount that asks for far more DASH than it is
 /// worth. Without the wallet's own DASH price or the asset's, there is
 /// nothing to compare with, and Review says the value could not be checked.
@@ -481,19 +486,23 @@ fn check_deposit_value(deposit_duffs: u64, receive: &str, asset_usd: f64, dash_u
         return Ok(());
     };
     let deposit_usd = deposit_duffs as f64 / 100_000_000.0 * dash_usd;
-    if deposit_usd > received_usd * MAX_DEPOSIT_MULTIPLE && deposit_usd - received_usd > REFUSED_LOSS_USD {
+    if far_over(deposit_usd, received_usd) {
         return Err(fail("This quote asks for far more DASH than the amount is worth. Refresh it, or try again later."));
     }
     Ok(())
 }
 
-/// The wallet's own price of a DASH in USD, from the price service rather
-/// than from who quotes the swap. `None` with prices off or out of date.
-async fn wallet_dash_usd(state: &AppState) -> Option<f64> {
+/// The wallet's own price of a DASH in `currency`, from the price service
+/// rather than from who asks to be paid. `None` with prices off or out of date.
+pub(super) async fn wallet_dash_price(state: &AppState, currency: &str) -> Option<f64> {
     let engine = state.engine.clone().wait().await.ok()?;
-    let usd = engine.rates().currencies().into_iter().find(|c| c.code == "USD")?;
-    let fresh = now_secs().checked_sub(usd.rate_at).is_some_and(|age| age <= RATE_FRESH_SECS);
-    usd.price.parse::<f64>().ok().filter(|price| fresh && *price > 0.0)
+    let rate = engine.rates().currencies().into_iter().find(|c| c.code == currency)?;
+    let fresh = now_secs().checked_sub(rate.rate_at).is_some_and(|age| age <= RATE_FRESH_SECS);
+    rate.price.parse::<f64>().ok().filter(|price| fresh && *price > 0.0)
+}
+
+async fn wallet_dash_usd(state: &AppState) -> Option<f64> {
+    wallet_dash_price(state, "USD").await
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -989,6 +998,11 @@ fn fold_near_tokens(tokens: &[providers::NearToken]) -> NearFold {
                     dash_price_usd = tok.price;
                 }
             }
+            continue;
+        }
+        // USDC sent to HyperCore lands in a trading balance, so its addresses
+        // are not taken; no address on Abstract is quoted, either way.
+        if matches!(chain.as_str(), "HYPERCORE" | "ABS") {
             continue;
         }
         let contract = tok.contract_address.as_deref();
@@ -2977,6 +2991,17 @@ mod tests {
     }
 
     #[test]
+    fn coins_no_swap_can_use_are_not_listed() {
+        let folded = fold_near_tokens(&[
+            near_token("1cs_v1:hypercore:hip1:0x6d1e7cde53ba9467b783cb7c530ce054", "hypercore", "USDC", Some("0x6d1e7cde53ba9467b783cb7c530ce054")),
+            near_token("nep141:abs.omdep.near", "abs", "ETH", None),
+            near_token("nep141:plasma.omft.near", "plasma", "XPL", None),
+        ]);
+        let chains: Vec<&str> = folded.assets.values().map(|a| a.chain.as_str()).collect();
+        assert_eq!(chains, ["PLASMA"]);
+    }
+
+    #[test]
     fn a_destination_near_does_not_pay_is_explained() {
         let explain = |raw: &str, chain: &str| explain_unpayable_destination(fail(raw), chain, "USDC").message;
         assert_eq!(explain("Internal server error", "XRP"), "No quote for this XRP address. It may need a destination tag, which swaps can't send.");
@@ -3162,6 +3187,8 @@ mod tests {
         ));
         assert!(known("XLAYER", "OKB", None));
         assert!(known("MONAD", "MON", None));
+        assert!(known("SCROLL", "ETH", None) && known("HOOD", "ETH", None) && known("PLASMA", "XPL", None));
+        assert!(!known("PLASMA", "XPL_(DEPRECATED)", None));
         assert!(known("TON", "GRAM", None));
         assert!(known("STELLAR", "XLM", None));
         assert!(!known("STELLAR", "STELLAR", None));

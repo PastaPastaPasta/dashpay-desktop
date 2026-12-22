@@ -4,13 +4,13 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { AppError, OutPoint, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
+import type { AppError, OutPoint, TopUpIntent, UnshieldToPlatformOutcome, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { EXP, experimentalOverride } from "../settings/experimental";
 import { coinJoinAccount, DRAIN_STEP, isCoinJoinCoin, mixerBusy, SHIELD_LOCK_INPUTS, SWEEP_MAX_INPUTS } from "./coinjoin";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import { shieldedSeam } from "./shieldedSeam";
-import type { PlatformWorld } from "./pending";
+import { nextRowAt, type PlatformWorld } from "./pending";
 import type { FixtureWallet, World } from "./scenarios";
 import { isAssetLockSpendable, moveCoreBalance } from "./send";
 import { arriveLater } from "./incoming";
@@ -767,14 +767,19 @@ function toPlatformQuote(ctx: Ctx, walletId: string, credits: string, to: string
   return { quote: spendQuote(ctx, walletId, credits, false, call, UNSHIELD_ADDRESS_FEE_CREDITS), platform: p, address };
 }
 
-function creditPlatform(world: World, walletId: string, p: PlatformWorld, address: string, credits: bigint) {
+/** Records an unshield to `address`, `topUp` the identity top-up it is made for, and credits it once done. Its row's id. */
+function creditPlatform(world: World, walletId: string, p: PlatformWorld, address: string, credits: bigint, state: "done" | "pending" = "done", topUp?: TopUpIntent): string {
   const id = `unshield-${p.activity.length + 1}`;
-  if (!arriveLater(world, walletId, id, "shielded", "platform", credits, address)) {
+  if (state === "done" && !arriveLater(world, walletId, id, "shielded", "platform", credits, address)) {
     const held = p.addresses.find((a) => a.address === address);
     if (held) held.credits = String(BigInt(held.credits) + credits);
     else p.addresses = [...p.addresses, { address, credits: String(credits) }];
   }
-  p.activity = [{ id, kind: "fromShielded", state: "done", credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
+  p.activity = [
+    { id, kind: "fromShielded", state, credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: nextRowAt(p), mayLand: state === "pending", estimated: false, ...(topUp && { topUp }) },
+    ...p.activity,
+  ];
+  return id;
 }
 
 /** `contact_pay_quote` from the Shielded balance (shielded_payout.rs): an unshield's refusals and fee. */
@@ -1237,7 +1242,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     refuseSpendsOff(ctx, walletId, "unshield_to_platform_quote");
     return toPlatformQuote(ctx, walletId, credits, to, "unshield_to_platform_quote").quote;
   },
-  unshield_to_platform: ({ walletId, credits, to, grant, confirmUnrecorded }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
+  unshield_to_platform: ({ walletId, credits, to, grant, confirmUnrecorded, topUp }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; topUp?: TopUpIntent | null }, ctx: Ctx): UnshieldToPlatformOutcome => {
     refuseSpendsOff(ctx, walletId, "unshield_to_platform");
     gateUnrecorded(ctx, walletId, "unshield_to_platform", confirmUnrecorded);
     const { quote: q, platform: p, address } = toPlatformQuote(ctx, walletId, credits, to, "unshield_to_platform");
@@ -1249,9 +1254,9 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     if (s.poolTooSmall && !s.poolTooSmallHeld) raise(SHIELDED_CODES.poolTooSmall, "pool below the spend floor", { kind: "poolNotes", notes: 120, required: 250 });
     const reason: ShieldedPendingReason | null = s.poolTooSmallHeld ? { kind: "poolTooSmall", notes: 120, required: 250 } : null;
     const end = endSpend(s, BigInt(q.totalCredits), { kind: "unshield", direction: "out", credits, feeCredits: q.feeCredits, counterparty: address, memo: null }, reason);
-    if (end.state === "done") creditPlatform(ctx.world, walletId, p, address, BigInt(credits));
+    const record = creditPlatform(ctx.world, walletId, p, address, BigInt(credits), end.state, topUp ?? undefined);
     if (end.state === "done") refreshLater(s, BigInt(s.balance));
-    return { credits, balance: ledgerBalance(s), to: address, ...end };
+    return { credits, balance: ledgerBalance(s), to: address, record, ...end };
   },
   shielded_history: ({ walletId, offset, limit }: { walletId: string; offset: number; limit: number }, ctx: Ctx) => {
     const s = shieldedOf(ctx, walletId, "shielded_history");

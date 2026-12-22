@@ -23,6 +23,8 @@ const MAX_ERROR_LEN: usize = 160;
 const MAX_MERCHANT_PAGES: usize = 5;
 
 const CLIENT_ID: &str = "dcg_ios";
+/// The currency of every CTX card the app lists and orders.
+pub(super) const CARD_CURRENCY: &str = "USD";
 pub(super) const ACCESS_REFUSED: &str = "CTX refused access. Sign in again.";
 /// A CTX request that got no answer (no connection, no response).
 pub(super) const UNREACHABLE: &str = "Could not reach CTX. Try again.";
@@ -31,6 +33,9 @@ fn default_true() -> bool {
     true
 }
 
+/// An amount CTX wrote as text or a number, with any decimals and spaces:
+/// `None` when it is left out or blank, and not a number when it is none, so
+/// it equals no amount.
 fn opt_f64_or_string<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -38,12 +43,15 @@ where
     let val: Option<Value> = Option::deserialize(deserializer)?;
     Ok(val.and_then(|v| match v {
         Value::Number(n) => n.as_f64(),
-        Value::String(s) => s.trim().parse::<f64>().ok(),
-        _ => None,
+        Value::String(s) => {
+            let digits: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+            (!digits.is_empty()).then(|| digits.parse::<f64>().unwrap_or(f64::NAN))
+        }
+        _ => Some(f64::NAN),
     }))
 }
 
-/// A decimal amount as CTX wrote it, a string or a number, kept as text.
+/// What CTX wrote as a string or a number, kept as text.
 fn opt_decimal_text<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -253,6 +261,10 @@ pub(in crate::api) struct GiftCardResponse {
     /// What the card is paid with: its value less CTX's discount.
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
+    #[serde(default, deserialize_with = "opt_decimal_text")]
+    pub card_fiat_currency: Option<String>,
+    #[serde(default, deserialize_with = "opt_decimal_text")]
+    pub payment_fiat_currency: Option<String>,
     /// The order's price in `payment_crypto_currency`.
     #[serde(default, deserialize_with = "opt_decimal_text")]
     pub payment_crypto_amount: Option<String>,
@@ -265,12 +277,25 @@ impl GiftCardResponse {
         self.payment_urls.get("DASH.DASH").map(|s| s.as_str())
     }
 
-    /// The order is for the `cents` asked for: a card of that value, for no
-    /// more than it. An amount CTX leaves out is not held against it.
+    /// The order is for the `cents` asked for: a card of that value, in the
+    /// currency it was ordered in, for no more than it. What CTX leaves out is
+    /// not held against it; an amount that cannot be read is.
     pub fn is_for(&self, cents: u32) -> bool {
         let asked = f64::from(cents) / 100.0;
         self.card_fiat_amount.is_none_or(|card| (card - asked).abs() < 0.005)
             && self.payment_fiat_amount.is_none_or(|paid| paid < asked + 0.005)
+            && [&self.card_fiat_currency, &self.payment_fiat_currency]
+                .into_iter()
+                .flatten()
+                .all(|currency| currency.is_empty() || currency.eq_ignore_ascii_case(CARD_CURRENCY))
+    }
+
+    /// The order is still for the card it was placed for, where that is known.
+    pub fn still_for(&self, cents: Option<u32>) -> Result<(), AppError> {
+        if cents.is_some_and(|cents| !self.is_for(cents)) {
+            return Err(fail("CTX changed this order's price."));
+        }
+        Ok(())
     }
 
     /// The order's price in duffs, when CTX gives it in DASH.
@@ -370,7 +395,7 @@ impl Ctx {
             all.extend(resp.result.into_iter().filter(|m| {
                 m.enabled
                     && !m.name.trim().is_empty()
-                    && (m.currency.is_empty() || m.currency.eq_ignore_ascii_case("USD"))
+                    && (m.currency.is_empty() || m.currency.eq_ignore_ascii_case(CARD_CURRENCY))
             }));
             if page >= total_pages {
                 break;
@@ -597,6 +622,8 @@ mod tests {
             payment_fiat_amount: Some(25.0),
             payment_crypto_amount: None,
             payment_crypto_currency: None,
+            card_fiat_currency: None,
+            payment_fiat_currency: None,
         };
         assert_eq!(
             resp.dash_payment_uri(),
@@ -684,6 +711,15 @@ mod tests {
             r#","cardFiatAmount":"25.00","paymentFiatAmount":"25.00""#,
             r#","cardFiatAmount":"25","paymentFiatAmount":"23.75""#,
             r#","cardFiatAmount":"","paymentFiatAmount":24.5"#,
+            r#","cardFiatAmount":25,"paymentFiatAmount":null"#,
+            r#","cardFiatAmount":25.0,"paymentFiatAmount":23"#,
+            r#","cardFiatAmount":"25.00000000","paymentFiatAmount":"23.756789""#,
+            r#","cardFiatAmount":" 25.00 ","paymentFiatAmount":"\t23.75\n""#,
+            r#","cardFiatAmount":"   ","paymentFiatAmount":"25""#,
+            r#","paymentFiatAmount":"25.00""#,
+            r#","cardFiatAmount":"25.00""#,
+            r#","cardFiatAmount":"25.00","cardFiatCurrency":" usd ","paymentFiatCurrency":" ""#,
+            r#","cardFiatAmount":"25.00","cardFiatCurrency":null"#,
         ] {
             assert!(order(amounts).is_for(2_500), "{amounts}");
         }
@@ -692,9 +728,31 @@ mod tests {
             r#","paymentFiatAmount":"250.00""#,
             r#","cardFiatAmount":"20.00","paymentFiatAmount":"19.00""#,
             r#","cardFiatAmount":"250.00","paymentFiatAmount":"25.00""#,
+            r#","cardFiatAmount":"25.00","paymentFiatAmount":"1,250.00""#,
+            r#","cardFiatAmount":"$25","paymentFiatAmount":"25.00""#,
+            r#","cardFiatAmount":"25.00","paymentFiatAmount":250"#,
+            r#","cardFiatAmount":20.0,"paymentFiatAmount":"19.00""#,
+            r#","cardFiatAmount":"25.00","cardFiatCurrency":"CAD","paymentFiatCurrency":"USD""#,
+            r#","cardFiatAmount":"25.00","cardFiatCurrency":"USD","paymentFiatCurrency":"EUR""#,
+            r#","cardFiatAmount":{"value":25},"paymentFiatAmount":"25.00""#,
         ] {
             assert!(!order(amounts).is_for(2_500), "{amounts}");
         }
+        assert!(order(r#","cardFiatAmount":"1 250.00","paymentFiatAmount":"1\u00a0225.00""#).is_for(125_000));
+    }
+
+    /// The money fields of an unpaid order from CTX's staging service
+    /// (2026-12-22), the same on creating it and on reading it.
+    #[test]
+    fn a_real_ctx_order_is_for_the_card_it_was_placed_for() {
+        let order: GiftCardResponse = serde_json::from_str(
+            r#"{"id":"o","status":"unpaid","cardFiatAmount":"1.00","cardFiatCurrency":"USD","paymentFiatAmount":"0.97",
+            "paymentFiatCurrency":"USD","paymentCryptoAmount":"0.03466390","paymentCryptoCurrency":"DASH","percentDiscount":"3.00"}"#,
+        )
+        .unwrap();
+        assert!(order.is_for(100));
+        assert!(!order.is_for(1_000));
+        assert_eq!(order.dash_duffs(), Some(3_466_390));
     }
 
     #[test]

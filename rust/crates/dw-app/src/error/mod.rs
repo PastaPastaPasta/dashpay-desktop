@@ -281,7 +281,8 @@ codes! {
         PinRequired = "app.pin_required",
         /// A PIN was given for a wallet that has none.
         PinNotProtected = "app.pin_not_protected",
-        /// A new PIN that is not `PIN_LENGTH` digits. Nothing changed.
+        /// A PIN that is not one of `PIN_LENGTHS` digits, or not as many as
+        /// this wallet's PIN has. Nothing changed, nothing counted.
         PinRejected = "app.pin_rejected",
         /// This build or device has no app PIN (no hardware key store).
         PinUnavailable = "app.pin_unavailable",

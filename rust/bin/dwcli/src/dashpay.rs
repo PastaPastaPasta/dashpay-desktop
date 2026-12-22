@@ -1909,6 +1909,7 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 grant,
                 confirm_unrecorded,
                 None,
+                None,
             ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
         }

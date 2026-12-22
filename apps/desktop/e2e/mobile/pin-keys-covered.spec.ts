@@ -77,7 +77,7 @@ test("with the PIN gone, digits on a hardware keyboard are not a PIN", async ({ 
 
 test("at the new-PIN step, a hardware keyboard types the new PIN and makes no unlock attempt", async ({ page }) => {
   await lockToPad(page, "&pinInvalidated=1&prompt=ok");
-  await enterPin(page, "lock-pin", PIN);
+  await enterPin(page, "lock-pin", PIN.slice(0, 4));
   await page.getByTestId("lock-set-new-pin").tap();
   await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
   const before = await page.evaluate(() => window.__dwFixture!.calls.length);

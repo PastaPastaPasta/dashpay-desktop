@@ -302,6 +302,7 @@ const NOT_FACADE: &[&str] = &[
     "app_sign_net.rs",
     "app_sign_system.rs",
     "app_sign_tests.rs",
+    "app_sign_tokens.rs",
     "attribution.rs",
     "avatar.rs",
     "avatar_cache.rs",
@@ -1914,7 +1915,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .await
                 .map(drop),
             dp.unshield_to_platform_quote(1, None).await.map(drop),
-            dp.unshield_to_platform(1, None, s(), false, None)
+            dp.unshield_to_platform(1, None, s(), false, None, None)
                 .await
                 .map(drop),
             dp.shielded_move_quote(ShieldedMoveTo::Core, 1)
