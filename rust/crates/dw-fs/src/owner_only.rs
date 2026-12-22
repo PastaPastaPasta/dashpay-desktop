@@ -4,7 +4,7 @@ use std::io;
 use std::mem::{MaybeUninit, size_of, size_of_val};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{BOOL, GENERIC_WRITE, INVALID_HANDLE_VALUE, LocalFree};
@@ -85,12 +85,29 @@ impl Sid {
     }
 }
 
-/// Whether `path` lies in the user's profile, whose folder other accounts cannot read.
-pub(super) fn in_profile(path: &Path) -> bool {
+/// Whether a file at `path` gets an access list of its own ([`create_private`]). Not in a user's profile,
+/// the running user's or another's: its folder keeps other accounts out already, and a list naming the
+/// running account would keep out the one it belongs to. Not on a network share: the server knows other
+/// accounts than this computer, and the share has its own permissions.
+pub(super) fn needs_own_access(path: &Path) -> bool {
     let real = |p: &Path| std::fs::canonicalize(p).ok();
-    let profile = std::env::var_os("USERPROFILE").and_then(|p| real(Path::new(&p)));
-    let parent = path.parent().and_then(real);
-    matches!((parent, profile), (Some(parent), Some(profile)) if parent.starts_with(&profile))
+    let known = |name| std::env::var_os(name).and_then(|p| real(Path::new(&p)));
+    let Some(parent) = path.parent().and_then(real) else {
+        return true;
+    };
+    if let Some(Component::Prefix(prefix)) = parent.components().next()
+        && matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..))
+    {
+        return false;
+    }
+    let profiles = known("USERPROFILE").and_then(|p| p.parent().map(Path::to_owned));
+    let in_a_profile = profiles.is_some_and(|profiles| {
+        parent
+            .strip_prefix(&profiles)
+            .is_ok_and(|below| below.components().next().is_some())
+    });
+    let public = known("PUBLIC").is_some_and(|public| parent.starts_with(public));
+    !in_a_profile || public
 }
 
 /// A new file the user alone may open; none is left where the volume does not keep that.
@@ -288,11 +305,15 @@ mod tests {
     }
 
     #[test]
-    fn the_profile_is_told_from_other_folders() {
-        let profile = std::env::var_os("USERPROFILE").expect("a profile");
-        assert!(in_profile(&Path::new(&profile).join("file")));
-        let above = Path::new(&profile).parent().expect("a folder above");
-        assert!(!in_profile(&above.join("file")));
+    fn profiles_and_shares_keep_their_own_access() {
+        let profile = PathBuf::from(std::env::var_os("USERPROFILE").expect("a profile"));
+        assert!(!needs_own_access(&profile.join("file")));
+        let profiles = profile.parent().expect("the folder of the profiles");
+        assert!(needs_own_access(&profiles.join("file")));
+        let public = PathBuf::from(std::env::var_os("PUBLIC").expect("the public folder"));
+        assert!(needs_own_access(&public.join("file")));
+        let windows = PathBuf::from(std::env::var_os("SystemRoot").expect("a system folder"));
+        assert!(needs_own_access(&windows.join("file")));
     }
 
     #[test]
