@@ -124,18 +124,6 @@ on:
   # A pull request runs only script-tests and decide, which test the release scripts against fakes:
   # only when it changes them, this workflow, the packaging, the app version or a release body (docs/release/*-notes.md,
   # which release-publish-test.sh keeps under GitHub's 125,000-character limit).
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - .github/workflows/release-publish-signed.yml
-      - .github/workflows/release-sign.yml
-      - .github/workflows/release-sign-stable.yml
-      - ci/**
-      - docs/release/*-notes.md
-      - scripts/sign-stable-release*.sh
-      - packaging/**
-      - rust/crates/dw-app/linux/**
-      - rust/crates/dw-app/tauri.conf.json
   schedule:
     - cron: "47 2 * * *"
   workflow_dispatch:

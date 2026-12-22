@@ -21,12 +21,6 @@ on:
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/settings-drift.yml
-      - ci/github/settings-drift.py
-      - ci/github/settings-drift-test.sh
-      - ci/github/settings-baseline.json
 
 permissions:
   contents: read

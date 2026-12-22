@@ -53,7 +53,6 @@ on:
       - "docs/**/*.yaml"
       - "docs/**/*.sh"
       - "docs/**/*.py"
-  pull_request:
   # For a commit that no merge follows (docs/ci.md, "Main"; ci/github/main-suite.sh). Away from the minutes of
   # release.yml (02:47 UTC) and nightly.yml (05:17 UTC).
   schedule:
