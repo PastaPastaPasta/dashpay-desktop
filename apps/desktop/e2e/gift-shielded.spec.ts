@@ -200,9 +200,10 @@ test("a PiggyCards card is quoted and paid from a Shielded-only wallet, with no 
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await confirm(page);
   await expect.poll(() => made(page, ["unshield_to_core"])).toEqual(["unshield_to_core"]);
-  await reaches(page, 12_347_904);
+  await reaches(page, 12_347_678);
   await expect.poll(async () => (await made(page, ["gift_card_broadcast"])).length, { timeout: 15_000 }).toBe(1);
   expect(await made(page, ["gift_card_create_order", "unshield_to_core", "gift_card_broadcast"])).toEqual(["gift_card_create_order", "unshield_to_core", "gift_card_broadcast"]);
+  expect(await changeMade(page)).toEqual([]);
   await noMoveSheet(page);
 });
 

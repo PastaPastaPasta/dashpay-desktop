@@ -473,7 +473,9 @@ fn small_change_is_fee_where_the_draft_says_so() {
     const AMOUNT: u64 = 18_549_900;
     let f = fixture(false);
     f.credit(1, 1_774);
-    let moved = f.credit(2, AMOUNT + 2_000);
+    let prev = f.credit_with_prev(2, AMOUNT + 2_000);
+    f.remember_previous(prev.clone());
+    let moved = OutPoint::new(prev.txid(), 0);
     // As any payment: what the fee leaves of the coin comes back.
     let draft = f.draft(vec![pay(FOREIGN, AMOUNT)]);
     let plain = f.engine.block_on(draft.estimate()).unwrap();
