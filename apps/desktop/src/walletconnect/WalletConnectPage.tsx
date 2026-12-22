@@ -5,6 +5,7 @@ import { useBackend } from "../api/queries";
 import { device } from "../app/device";
 import { DashButton } from "../components/basics";
 import { CameraScanSheet } from "../components/CameraScanSheet";
+import { ScanScreen } from "../components/ScanScreen";
 import { LoadingState } from "../components/history";
 import { useT } from "../i18n";
 import { Page } from "../screens/Routes";
@@ -115,21 +116,20 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
   }
 
   /** A scanned code pairs at once when it is a WalletConnect link. */
-  function pairScanned(codes: string[]) {
+  function pairScanned(codes: string[]): string | null {
     const link = codes.map((c) => c.trim()).find(isPlausiblePairingUri);
     if (!link) {
-      setPairError(t("walletconnect.scanNoLink"));
-      device.haptic("error");
-      return;
+      const why = t("walletconnect.scanNoLink");
+      setPairError(why);
+      return why;
     }
     setUri(link);
     void pair(link);
+    return null;
   }
 
-  async function scan() {
-    if (!device.info.capabilities.nativeScan) return setScanning(true);
-    const codes = await device.scan();
-    if (codes) pairScanned(codes);
+  function scan() {
+    setScanning(true);
   }
 
   async function pair(trimmed: string) {
@@ -358,10 +358,21 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
         {/* A phone pairs by its camera first; pasting the link stays below. */}
         {device.info.mobile && (
           <>
-            <DashButton variant="filledBlue" size="large" fill data-testid="walletconnect-scan" disabled={pairing} onClick={() => void scan()}>
+            <DashButton variant="filledBlue" size="large" fill data-testid="walletconnect-scan" disabled={pairing} onClick={scan}>
               {t("walletconnect.scan")}
             </DashButton>
-            {scanning && <CameraScanSheet testId="walletconnect-scan-sheet" onClose={() => setScanning(false)} onCodes={pairScanned} />}
+            {scanning &&
+              (device.info.capabilities.nativeScan ? (
+                <ScanScreen testId="walletconnect-scan-screen" onClose={() => setScanning(false)} onCodes={pairScanned} />
+              ) : (
+                <CameraScanSheet
+                  testId="walletconnect-scan-sheet"
+                  onClose={() => setScanning(false)}
+                  onCodes={(codes) => {
+                    if (pairScanned(codes) !== null) device.haptic("error");
+                  }}
+                />
+              ))}
           </>
         )}
         <form className="wc-pair-form" onSubmit={(e) => void handlePair(e)}>
