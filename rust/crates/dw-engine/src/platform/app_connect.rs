@@ -2707,6 +2707,23 @@ fn is_app_session_key(key: &IdentityPublicKey) -> bool {
             .is_some_and(|bounds| !is_forbidden_dashpay_bounds(bounds))
 }
 
+fn is_profile_key(key: &IdentityPublicKey) -> bool {
+    matches!(
+        key.contract_bounds(),
+        Some(ContractBounds::SingleContractDocumentType { id, document_type_name })
+            if *id == dashpay_contract::ID && document_type_name == PROFILE_TYPE
+    )
+}
+
+/// Whether `profile` is the DashPay profile key of the sign-in that added `app`.
+fn added_with(app: &IdentityPublicKey, profile: &IdentityPublicKey) -> bool {
+    is_profile_key(profile)
+        && !is_profile_key(app)
+        && app.id() + 1 == profile.id()
+        && profile.expires_at().is_some()
+        && app.expires_at() == profile.expires_at()
+}
+
 /// Whether `record` accounts for `key`: it added it, or it disabled it, which
 /// a read behind the update may not show yet.
 fn names_key(record: &ConnectRecord, key: &IdentityPublicKey) -> bool {
@@ -2717,9 +2734,10 @@ fn names_key(record: &ConnectRecord, key: &IdentityPublicKey) -> bool {
 }
 
 /// The enabled app session keys of `identity` that no record of `recorded`
-/// names, as the approvals they came from: keys next to each other with the
-/// same expiry, which one update added (a sign-in gives its keys one expiry
-/// and binds none twice). A key without an expiry stands alone.
+/// names, each an app of its own: Platform does not say which came from one
+/// sign-in, and Disconnect must never end more than the app it is for. A
+/// DashPay profile key, which is no app's by itself, goes with the key right
+/// before it when both end at the same time, as one sign-in adds them.
 fn unrecorded(identity: &Identity, recorded: &[ConnectRecord]) -> Vec<ConnectRecord> {
     let owner = b58(&identity.id());
     let named: Vec<&ConnectRecord> = recorded.iter().filter(|r| r.identity == owner).collect();
@@ -2730,17 +2748,7 @@ fn unrecorded(identity: &Identity, recorded: &[ConnectRecord]) -> Vec<ConnectRec
             continue;
         }
         match approvals.last_mut() {
-            Some(keys)
-                if keys.len() < MAX_ADDED
-                    && keys.last().is_some_and(|k| k.id() + 1 == key.id())
-                    && key.expires_at().is_some()
-                    && keys.iter().all(|k| {
-                        k.expires_at() == key.expires_at()
-                            && k.contract_bounds() != key.contract_bounds()
-                    }) =>
-            {
-                keys.push(key);
-            }
+            Some(keys) if keys.len() == 1 && added_with(keys[0], key) => keys.push(key),
             _ => approvals.push(vec![key]),
         }
     }
@@ -3276,15 +3284,10 @@ pub(crate) async fn list(
         } else {
             None
         };
-        let mut app_owner = None;
-        if r.from_keys {
-            for k in &keys {
-                app_owner = scope_owner(net, &k.scope, &mut contracts).await;
-                if app_owner.is_some() {
-                    break;
-                }
-            }
-        }
+        let app_owner = match keys.first() {
+            Some(k) if r.from_keys => scope_owner(net, &k.scope, &mut contracts).await,
+            _ => None,
+        };
         apps.push(ConnectedApp {
             request: r.request,
             app_id: (!r.from_keys).then_some(r.app_id),

@@ -2784,12 +2784,12 @@ fn list_after_approve_shows_app_details_and_only_enabled_keys() {
     assert_eq!(listed.apps.len(), 1);
     let item = &listed.apps[0];
     assert_eq!(item.request, hex::encode(l.request.request_hash()));
-    assert_eq!(item.app_id, b58(&app()));
+    assert_eq!(item.app_id, Some(b58(&app())));
     assert_eq!(item.label.as_deref(), Some("Yappr"));
     assert_eq!(item.returns_to.as_deref(), Some("yappr.example"));
     assert_eq!(item.funding_limit, choice.terms.funding_limit);
     assert_eq!(item.expires_at_ms, Some(choice.terms.expires_at_ms));
-    assert!(item.approved_at_ms > 0);
+    assert!(item.approved_at_ms.is_some_and(|t| t > 0));
     assert_eq!(
         item.keys.len(),
         2,
@@ -3249,8 +3249,17 @@ fn confirmed_legacy_keys_can_be_disconnected() {
         from_keys: false,
     };
 
+    // Its record cannot vouch for the key, so only the key itself shows it.
+    let only_by_its_keys = |ids: &[KeyID]| {
+        let apps = f.list_apps(&me_b58).unwrap().apps;
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].label, None);
+        assert_ne!(apps[0].request, req_hex);
+        let listed: Vec<_> = apps[0].keys.iter().map(|k| k.key_id).collect();
+        assert_eq!(listed, ids);
+    };
     f.put_record(record.clone());
-    assert!(f.list_apps(&me_b58).unwrap().apps.is_empty());
+    only_by_its_keys(&[key_id]);
     assert_eq!(
         f.disconnect_quote(&me_b58, &req_hex),
         Err(ConnectError::Failed {
@@ -3261,7 +3270,7 @@ fn confirmed_legacy_keys_can_be_disconnected() {
     record.state = RecordState::Published;
     record.expires_at_ms += 1;
     f.put_record(record.clone());
-    assert!(f.list_apps(&me_b58).unwrap().apps.is_empty());
+    only_by_its_keys(&[key_id]);
     assert_eq!(
         f.disconnect_quote(&me_b58, &req_hex),
         Err(ConnectError::Failed {
@@ -3284,7 +3293,7 @@ fn confirmed_legacy_keys_can_be_disconnected() {
     let listed = f.list_apps(&me_b58).unwrap();
     assert_eq!(listed.apps.len(), 1);
     assert_eq!(listed.apps[0].label.as_deref(), Some("LegacyApp"));
-    assert_eq!(listed.apps[0].app_id, b58(&app()));
+    assert_eq!(listed.apps[0].app_id, Some(b58(&app())));
     assert_eq!(listed.apps[0].returns_to, None);
     assert_eq!(listed.apps[0].keys.len(), 1);
     assert_eq!(listed.apps[0].keys[0].key_id, key_id);
@@ -5439,7 +5448,9 @@ fn disconnect_disables_present_verified_keys_when_predicted_reapproval_key_never
         RecordState::Disconnected,
         "must not mark Disconnected until every recorded key id is present and disabled"
     );
-    assert!(f.list_apps(&me_b58).unwrap().apps.is_empty());
+    let left = f.list_apps(&me_b58).unwrap().apps;
+    assert_eq!(left.len(), 1, "the foreign key's app alone");
+    assert_eq!((&left[0].label, left[0].keys[0].key_id), (&None, 99));
 }
 
 /// #1068: an approval that ends `NotConfirmed` leaves its nonce unreserved, so
@@ -9753,39 +9764,43 @@ mod without_a_record {
         let day = |n| Some(NOW + n * DAY_MS);
         let post = || doc(app(), "post");
         let profile = || doc(dashpay_contract::ID, "profile");
+        let group = || Some(ContractBounds::ContractGroup { id: group() });
         for k in [
-            // One sign-in, then one whose keys end another day.
+            // One sign-in: its app's key, then the profile's.
             limited(20, post(), day(30)),
             limited(21, profile(), day(30)),
-            limited(22, post(), day(31)),
-            // The same end again, but a scope one sign-in cannot ask twice.
+            // Two sign-ins that end the same day may be next to each other.
+            limited(22, group(), day(31)),
             limited(23, post(), day(31)),
-            // Not next to it.
-            limited(25, profile(), day(31)),
-            // No end: nothing says they belong together.
-            limited(26, post(), None),
-            limited(27, profile(), None),
+            // A profile key that ends another day, or is not next to one, or
+            // has no end, stands alone.
+            limited(24, profile(), day(30)),
+            limited(26, profile(), day(30)),
+            limited(27, post(), None),
+            limited(28, profile(), None),
             // Ended.
-            limited(28, post(), Some(NOW)),
+            limited(29, post(), Some(NOW)),
         ] {
             f.insert_key(k);
         }
-        let found: Vec<_> = f.listed().iter().map(key_ids).collect();
+        let found = f.listed();
         assert_eq!(
-            found,
+            found.iter().map(key_ids).collect::<Vec<_>>(),
             [
                 vec![20, 21],
                 vec![22],
                 vec![23],
-                vec![25],
+                vec![24],
                 vec![26],
-                vec![27]
+                vec![27],
+                vec![28]
             ]
         );
-        let requests: BTreeSet<_> = f.listed().into_iter().map(|a| a.request).collect();
-        assert_eq!(requests.len(), 6);
+        let requests: BTreeSet<_> = found.iter().map(|a| &a.request).collect();
+        assert_eq!(requests.len(), found.len());
+        assert_eq!(found[2].owner, Some(b58(&app_owner())));
         // The profile is no app's: no one to name.
-        assert_eq!(f.listed()[3].owner, None);
+        assert_eq!(found[3].owner, None);
     }
 
     /// Signing in again adds the new keys and leaves the ones no record
@@ -9816,7 +9831,10 @@ mod without_a_record {
         f.forget_records();
         let found = f.listed().remove(0);
         let quote = f.disconnect_quote(&me, &found.request).unwrap();
-        *f.net.stale.lock().unwrap() = Some(f.net.me());
+        let before = f.net.me();
+        *f.net.after_update.lock().unwrap() = Some(Box::new(move |net| {
+            *net.stale.lock().unwrap() = Some(before);
+        }));
         let grant = f.disconnect_grant_from_quote(&quote, false);
         assert_eq!(
             f.disconnect(&me, &found.request, &grant),

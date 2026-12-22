@@ -12739,6 +12739,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-m);
 }
 
+.connected-app-title .connect-owner-value {
+  overflow-wrap: anywhere;
+}
+
 .connected-app-title {
   display: flex;
   flex-direction: column;

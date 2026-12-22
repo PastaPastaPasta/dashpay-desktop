@@ -58,6 +58,15 @@ describe("Connected apps list and empty state", () => {
     expect((await backend.appConnectList(FIXTURE_WALLET_ID, IDENTITY.alice)).apps.map((a) => a.label)).toEqual(["Dash Forum"]);
   });
 
+  it("reads the list again when the app is no longer there as listed", async () => {
+    const { fixture, backend, model, refreshed } = setup("dashpay-connected-apps-restored");
+    const found = (await backend.appConnectList(FIXTURE_WALLET_ID, IDENTITY.alice)).apps[1];
+    fixture.world.connectedApps = fixture.world.connectedApps!.slice(0, 1);
+    await model.openDisconnect(found);
+    expect(refreshed()).toBe(1);
+    expect(disconnectErrorText(model.quoteError)).toContain("Nothing was changed");
+  });
+
   it("returns an empty list when no apps are connected", async () => {
     const { backend } = setup("dashpay-connected-apps-empty");
     const res = await backend.appConnectList(FIXTURE_WALLET_ID, IDENTITY.alice);

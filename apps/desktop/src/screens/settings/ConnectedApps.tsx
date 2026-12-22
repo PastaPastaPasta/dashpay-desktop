@@ -88,9 +88,11 @@ function AppIdentity({ app, walletId, testId, idLine = false }: { app: Connected
         <p className="connect-claim" data-testid={`${testId}-claim`}>
           {connectedAppName(app)}
         </p>
-        <p className="field-hint" data-testid={`${testId}-elsewhere`}>
-          {t("dashpay.connect.connected.elsewhereHint")}
-        </p>
+        {testId === "connected-app" && (
+          <p className="field-hint" data-testid="connected-app-elsewhere">
+            {t("dashpay.connect.connected.elsewhereHint")}
+          </p>
+        )}
         {app.owner !== null && (
           <p className="connect-owner" data-testid={`${testId}-owner`}>
             <span className="detail-label">{t("dashpay.connect.app.owner")}</span>
@@ -113,7 +115,7 @@ function AppIdentity({ app, walletId, testId, idLine = false }: { app: Connected
       <div className="connect-app-id">
         <span className="detail-label">{t("dashpay.connect.app.id")}</span>
         <span className="connect-app-id-value">
-          <bdi dir="ltr" className="mono" data-testid={`${testId}-id`}>
+          <bdi dir="ltr" className="mono" data-testid={testId === "disconnect" ? "disconnect-app-id" : "connected-app-id"}>
             {idLine ? <AddressLine address={app.appId} mono /> : app.appId}
           </bdi>
           {testId === "connected-app" && <CopyIconButton text={app.appId} label={t("dashpay.connect.app.copyId")} size={16} />}

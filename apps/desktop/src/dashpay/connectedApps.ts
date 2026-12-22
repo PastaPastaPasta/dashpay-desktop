@@ -166,6 +166,8 @@ export class ConnectedAppsModel extends Model {
       this.quoting = false;
       this.quoteError = e;
       this.changed();
+      // The app is no longer there as listed (another device changed its keys): read the list again.
+      if (isAppError(e) && e.code === "invalid_argument") this.onDisconnected();
     }
   }
 
@@ -225,7 +227,8 @@ export class ConnectedAppsModel extends Model {
       this.disconnecting = false;
       this.disconnectError = e;
       const failure = isAppError(e) && e.code === "connect.failed" ? connectFailureName(e.data) : null;
-      const shouldRefresh = failure === "notConfirmed" || failure === "pendingFeeTooHigh" || failure === "disconnectConflict";
+      const gone = isAppError(e) && e.code === "invalid_argument";
+      const shouldRefresh = gone || failure === "notConfirmed" || failure === "pendingFeeTooHigh" || failure === "disconnectConflict";
       const shouldRequote =
         (isAppError(e) && (e.code === "platform.grant_exceeded" || e.code === "platform.grant_invalid")) ||
         failure === "feeTooHigh" ||

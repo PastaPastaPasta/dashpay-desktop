@@ -136,6 +136,19 @@ export const CASES: Record<string, (w: Where) => Promise<void>> = {
     await lineFits(w.page, "returns to", '[data-testid="connected-app-returns-to"]', HOSTS[71]);
   },
 
+  "Connected apps: an app of another device whose owner has a 63-character username": async (w) => {
+    await open(w, "dashpay-connected-apps-restored");
+    if (w.phone) await fromMore(w.page, "settings-advanced");
+    else {
+      await navigate(w, "settings");
+      await w.page.getByTestId("settings-tabs-advanced").click();
+    }
+    const owner = '[data-testid="connected-app-owner"] .connect-owner-value';
+    await w.page.locator(owner).filter({ hasText: "5Ypprw" }).waitFor();
+    await drawAs(w.page, owner, (await w.page.locator(owner).innerText()).trim(), `@${LONG_NAME}`);
+    await lineFits(w.page, "app owner", owner, LONG_NAME);
+  },
+
   "App Connect: an app's 63-character document type, its 25-character token, its own long name when connected": async (w) => {
     await open(w, "dashpay-registered");
     await w.page.evaluate((l) => window.__dwFixture!.deliverLinks([{ kind: "appConnect", linkId: l, returnsTo: "gov.dashhq.example" }]), CONNECT_LINKS.tokenCost);
