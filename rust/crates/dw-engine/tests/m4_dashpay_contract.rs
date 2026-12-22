@@ -302,6 +302,7 @@ const NOT_FACADE: &[&str] = &[
     "app_sign_net.rs",
     "app_sign_system.rs",
     "app_sign_tests.rs",
+    "app_sign_tokens.rs",
     "attribution.rs",
     "avatar.rs",
     "avatar_cache.rs",

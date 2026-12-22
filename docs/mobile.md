@@ -303,7 +303,7 @@ mobile OSes is under `cfg(mobile)`; only what differs between them uses
 | Cargo: `tauri-plugin-window-state`, `open` | Linux, macOS, Windows | — |
 | Cargo: `rfd` | macOS, Windows | — |
 | Cargo: `tauri-plugin-single-instance` | Linux, Windows | — |
-| Cargo: `tauri-plugin-opener`, `-haptics`, `-barcode-scanner`, `-deep-link`, `-notification`, `tauri-plugin-dw-device` | — | Android, iOS |
+| Cargo: `tauri-plugin-opener`, `-haptics`, `-deep-link`, `-notification`, `tauri-plugin-dw-device` | — | Android, iOS |
 
 Outside dw-app:
 
@@ -369,7 +369,7 @@ in `ios/`, the same methods on both).
 | `haptic(kind)` | `device_haptic` | `tauri-plugin-haptics` | `tauri-plugin-haptics` |
 | `copied()` | `device_haptic("light")` | Android 13+ also shows its clipboard notice | |
 | `share({title,text,url,file})` | `device_share` | `DevicePlugin.share`: `ACTION_SEND` chooser, a file through the `${applicationId}.dwshare` FileProvider (cache `share/` only) | `UIActivityViewController` |
-| `scan()` | `plugin:barcode-scanner\|scan` (its Rust handle is private; `capabilities/mobile.json`, Android and iOS only); off by default (`nativeScan: false`, see Scanning) | ML Kit, full screen | AVFoundation |
+| `scannerStart()` / `scannerStop()` / `scannerTorch(on)` | `device_scanner_start`, `device_scanner_stop`, `device_scanner_torch` (and shell event `scanned`) | CameraX (`PreviewView` behind WebView) + open-source ZXing-C++ (`io.github.zxing-cpp:android`, Apache-2.0, zero Play Services) | `AVFoundation` (`AVCaptureSession` + `AVCaptureMetadataOutput` behind WebView, multi-camera macro support) |
 | `statusBar(style)` (`app/statusBar.ts`) | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | `setStatusBarStyle` (`UIViewControllerBasedStatusBarAppearance` = false) |
 | `openMaps(query)` | `device_open_maps` | `geo:0,0?q=` through the opener | `maps.apple.com/?q=` |
 | `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
@@ -422,22 +422,31 @@ send reads `false`.
 
 ### Scanning
 
-Phones scan with the renderer's camera sheet (`getUserMedia` in the web view),
-the same one the desktop uses: the web view's camera request goes through
-`shell::camera` (granted to the app's page; Android then asks for `CAMERA` at
-first use) and the sheet decodes the frames. It was proved on the emulator's
-virtual camera. `device_info` reports `nativeScan: false` on purpose:
+Phones with a camera scan through `tauri-plugin-dw-device`'s native live QR
+scanner (`nativeScan: true`, backed by `AVFoundation` on iOS and `CameraX` +
+open-source Apache-2.0 `zxing-cpp` on Android). The native camera preview
+mounts directly behind the web view while `ScanScreen`'s chrome (close, title,
+torch, viewfinder cutout, inline error alert, Paste and Choose image) sits on
+top, and decoded codes arrive continuously as `ShellEvent::Scanned` so a
+rejected QR shows its error inline without restarting the camera.
 
-- the official scanner's full-screen mode draws the preview over the web view
-  with no close control, and back does not cancel it (the user is stuck until
-  a code is read);
-- on Android it decodes with Play services' unbundled ML Kit module, which is
-  downloaded on first use: on the test image it never arrived, and phones
-  without Google Play have none.
+While the preview is live, everything between it and the scanner is clear: the
+page through `html[data-native-scan]` (app.css), and on iOS the web view's own
+background colour too, which `shell/ios.rs` sets to `LaunchBackground` and
+`Scanner.swift` puts back. The preview goes only once the page has painted over
+it. Leaving the app pauses a live camera; a start under way runs to its answer,
+because Android's permission prompt is itself an activity over the app. A
+camera that fails or that another app takes ends as `ShellEvent::ScannerLost`,
+and a page load stops a scanner the page before it left open.
 
-`device.scan()` stays wired (and `capabilities/mobile.json` grants it) for a
-screen that brings its own overlay in `windowed: true` mode, or for iOS
-(AVFoundation, no download) once the iOS lane has tried it.
+Desktops, simulators without a camera, the web fixture build, and image/screen
+scans decode in Rust via `dw-desktop`: `rqrr`, then `rxing`'s port of
+ZXing-C++'s detector for dense codes photographed off a screen.
+
+To try it on the emulator, start it with `-camera-back virtualscene`, put a QR
+code on the wall with `adb emu virtualscene-image wall <png>` and walk there
+with `adb emu automation play
+$ANDROID_HOME/emulator/resources/macros/Walk_to_image_room`.
 
 The web view's permission request reaches `shell::camera` on Android's UI
 thread, where `Webview::url()` would wait for that same thread (and wry then
@@ -518,7 +527,8 @@ size by itself. It is read at start.
 
 - The signing window (payments up to the limit, in total, with no second
   prompt after an unlock; a phone's has no deadline, a computer's lasts 5
-  minutes) ends when the user leaves the app: the plugin's
+  minutes; giving a username away, listing one or sending tokens always asks)
+  ends when the user leaves the app: the plugin's
   `away` (`shell/vault_lock.rs` `window_after_presence`). The app's own
   prompts and the system surfaces opened from inside it (the biometric
   prompt, a permission alert, the share sheet, Paste, the photo picker, the
@@ -737,9 +747,9 @@ Built and run on an iOS 27 simulator (Mac Studio, 2026-12-11), release build:
 
 Still to check on a device: a real notification tap (warm and cold), the
 quick actions' labels after a change of language, the cover in the app
-switcher, the web camera sheet in WKWebView (`getUserMedia` needs the usage
-description), and whether the official scanner's iOS full-screen mode can be
-closed (then `nativeScan` could be true on iOS only).
+switcher, and `tauri-plugin-dw-device`'s native AVFoundation live QR scanner
+(`Scanner.swift`, including macro lens switching and `UIPasteControl` over the
+transparent web view in light and dark mode).
 
 ### iOS on a device
 
