@@ -216,6 +216,9 @@ describe("the list", () => {
     expect(paneNote(row("dashcon-2027-venue"), INFO, L)).toBe("needs about 692 more net yes");
     expect(paneNote(row("alt-wallet-hardening"), INFO, L)).toBe("within the margin");
     expect(askSpan({ paymentsRequested: 1, startEpoch: NOW, endEpoch: NOW + 86_400 }, L)).toBe("once, Oct 6 to Oct 7");
+    // Dates outside JavaScript's range read as unknown.
+    expect(askSpan({ paymentsRequested: 1, startEpoch: NOW, endEpoch: 8_640_000_000_001 }, L)).toBe("once, Oct 6 to —");
+    expect(askSpan({ paymentsRequested: 1, startEpoch: -8_640_000_000_001, endEpoch: NOW }, L)).toBe("once, — to Oct 6");
     const v = votesView(row("dash-incubator-nov").tally, 357);
     expect(v.head).toBe("about 771 net yes · needs 357");
     expect(shortAddress("yQ1111Gov8vK2pMxRt5nW9cJ3hL6dF4sA1")).toBe("yQ11…4sA1");

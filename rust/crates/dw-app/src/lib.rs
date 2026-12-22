@@ -25,6 +25,7 @@ mod ipc;
 #[cfg(test)]
 mod ipc_tests;
 pub mod launch;
+mod log_line;
 pub mod logfile;
 #[cfg(test)]
 mod masternodes_tests;
@@ -246,8 +247,11 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
 /// What the log file keeps; `DW_LOG`'s filter is added to it. dash-spv's
 /// InstantSend lines are left out: it logs every lock on the network, a
 /// few megabytes a day of other people's transactions, which would push
-/// the days a report needs out of the files kept.
-pub const FILE_LOG_FILTER: &str = "info,dash_spv::sync::instantsend=warn";
+/// the days a report needs out of the files kept. So is its event mirror,
+/// half of a first sync's log, which repeats what the sync's parts say
+/// themselves and adds the balance after every payment.
+pub const FILE_LOG_FILTER: &str =
+    "info,dash_spv::sync::instantsend=warn,dash_spv::client::event_handler=warn";
 
 /// The log file's filter: [`FILE_LOG_FILTER`], then `DW_LOG`'s directives,
 /// which win where both name a target.
@@ -265,7 +269,8 @@ static LOGS_TO_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 /// syntax): `stderr`, and `file` for the log file, which keeps the events
 /// until [`open_log_file`] names it. Every line goes through
 /// [`dw_uri::redact::RedactingWriter`], so no link or part of one reaches
-/// a log (DASHPAY §3.8, DP5-01 D14).
+/// a log (DASHPAY §3.8, DP5-01 D14). The file, which people send on, also
+/// holds nothing of a payment or of who made it ([`log_line`]).
 pub fn install_logging(stderr: Option<&str>, file: Option<&str>) -> Result<(), String> {
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
@@ -281,6 +286,8 @@ pub fn install_logging(stderr: Option<&str>, file: Option<&str>) -> Result<(), S
     let to_file = file.map(|filter| {
         tracing_subscriber::fmt::layer()
             .with_ansi(false)
+            .event_format(log_line::LogLine)
+            .fmt_fields(log_line::NoFields)
             .with_writer(|| dw_uri::redact::RedactingWriter::new(logfile::LogFile))
             .with_filter(EnvFilter::new(filter))
     });
@@ -309,6 +316,25 @@ pub fn open_log_file(root: &Path) {
         ),
         Err(e) => eprintln!("dashpay-desktop: no log file: {e}"),
     }
+}
+
+/// Also logs every panic, so the log file a phone shares after a crash says
+/// what ended the last run. The logger's writers redact it.
+#[cfg_attr(desktop, allow(dead_code))]
+pub fn log_panics() {
+    let printed = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        printed(info);
+        let thread = std::thread::current();
+        let at = info.location();
+        tracing::error!(
+            thread = thread.name().unwrap_or("<unnamed>"),
+            file = at.map_or("", |at| at.file()),
+            line = at.map_or(0, |at| at.line()),
+            "panicked: {}",
+            info.payload_as_str().unwrap_or_default()
+        );
+    }));
 }
 
 /// One startup phase, milliseconds from `run`. The same line the cold-start
@@ -734,6 +760,10 @@ mod tests {
         };
         let own = filter(None);
         assert!(own.contains("dash_spv::sync::instantsend=warn"), "{own}");
+        assert!(
+            own.contains("dash_spv::client::event_handler=warn"),
+            "{own}"
+        );
         assert!(own.contains("info"), "{own}");
         let more = filter(Some("dw_engine=debug"));
         assert!(more.contains("dw_engine=debug"), "{more}");

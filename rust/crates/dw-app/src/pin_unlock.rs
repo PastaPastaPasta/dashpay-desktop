@@ -29,27 +29,38 @@ use zeroize::Zeroizing;
 
 use crate::device_unlock::{DeviceKeyState, DeviceSecret, DeviceStoreError, SECRET_LEN};
 
-/// Digits in a PIN.
+/// Digits in a new PIN unless the user chooses another of [`PIN_LENGTHS`].
 pub const PIN_LENGTH: usize = 6;
+/// The lengths a PIN may have.
+pub const PIN_LENGTHS: [usize; 2] = [PIN_LENGTH, SHORTEST_PIN];
+/// What a status says of a PIN no digits can open again, whose length may no longer be readable:
+/// a pad takes this many from anyone, and the attempt then says why.
+pub const SHORTEST_PIN: usize = 4;
 /// Failed PINs before the PIN and biometric items are destroyed, on a wallet
 /// whose recovery phrase was backed up ([`Cap`]).
 pub const PIN_MAX_ATTEMPTS: u32 = 10;
 /// Argon2id cost of one PIN try: 64 MiB, 3 passes, one lane.
 const KDF_M_KIB: u32 = 64 * 1024;
 const KDF_T: u32 = 3;
+/// A [`PIN_LENGTH`]-digit PIN's seal, as every build reads it.
 const SEAL_VERSION: u8 = 1;
+/// A seal that says its PIN's length: written only for a PIN of another length, which a build that
+/// reads version 1 alone could not take anyway (it keeps the seal and counts nothing).
+const SEAL_VERSION_LENGTH: u8 = 2;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
-/// version ‖ salt ‖ nonce ‖ AES-GCM(S) with its tag.
-pub const SEALED_LEN: usize = 1 + SALT_LEN + NONCE_LEN + SECRET_LEN + TAG_LEN;
+/// salt ‖ nonce ‖ AES-GCM(S) with its tag.
+const SEAL_BODY_LEN: usize = SALT_LEN + NONCE_LEN + SECRET_LEN + TAG_LEN;
+/// version ‖ body. A [`SEAL_VERSION_LENGTH`] seal has its PIN's digits (one byte) after the version.
+pub const SEALED_LEN: usize = 1 + SEAL_BODY_LEN;
 const RECORD_VERSION: u8 = 2;
 /// version ‖ failures (u32 BE) ‖ has-last ‖ clock tag (16; a boot id in version 1) ‖ ms on that clock (u64 BE).
 pub const RECORD_LEN: usize = 1 + 4 + 1 + 16 + 8;
 
-/// A PIN as typed: exactly [`PIN_LENGTH`] ASCII digits.
+/// A PIN as typed: ASCII digits, as many as one of [`PIN_LENGTHS`].
 pub fn well_formed(pin: &str) -> bool {
-    pin.len() == PIN_LENGTH && pin.bytes().all(|b| b.is_ascii_digit())
+    PIN_LENGTHS.contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn key_of(pin: &[u8], salt: &[u8]) -> Result<Zeroizing<[u8; 32]>, DeviceStoreError> {
@@ -69,6 +80,24 @@ fn random<const N: usize>() -> Result<[u8; N], DeviceStoreError> {
     Ok(out)
 }
 
+/// What a seal of a `digits`-digit PIN starts with.
+fn header(digits: usize) -> Vec<u8> {
+    match u8::try_from(digits) {
+        Ok(n) if digits != PIN_LENGTH => vec![SEAL_VERSION_LENGTH, n],
+        _ => vec![SEAL_VERSION],
+    }
+}
+
+/// A seal's associated data: the slot's label, and the length a [`SEAL_VERSION_LENGTH`] header
+/// says, so neither can be changed without breaking the seal.
+fn associated(label: &str, digits: usize) -> Vec<u8> {
+    let mut aad = label.as_bytes().to_vec();
+    if digits != PIN_LENGTH {
+        aad.extend(header(digits));
+    }
+    aad
+}
+
 /// S sealed under `pin` for the slot `label`.
 pub fn seal(
     pin: &str,
@@ -85,12 +114,12 @@ pub fn seal(
             Nonce::from_slice(&nonce),
             Payload {
                 msg: secret.bytes(),
-                aad: label.as_bytes(),
+                aad: &associated(label, pin.len()),
             },
         )
         .map_err(|_| DeviceStoreError::Failed("pin seal".into()))?;
-    let mut out = Zeroizing::new(Vec::with_capacity(SEALED_LEN));
-    out.push(SEAL_VERSION);
+    let mut out = Zeroizing::new(header(pin.len()));
+    out.reserve_exact(SEAL_BODY_LEN);
     out.extend_from_slice(&salt);
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&sealed);
@@ -108,9 +137,13 @@ pub enum OpenError {
     Failed(String),
 }
 
-/// Whether this build can read `sealed` (its length and version).
-pub fn readable_seal(sealed: &[u8]) -> bool {
-    sealed.len() == SEALED_LEN && sealed[0] == SEAL_VERSION
+/// The digits of the PIN that opens `sealed`, without the PIN; `None` for a seal this build can't
+/// read (another size or version).
+pub fn seal_digits(sealed: &[u8]) -> Option<usize> {
+    PIN_LENGTHS.into_iter().find(|&digits| {
+        let header = header(digits);
+        sealed.len() == header.len() + SEAL_BODY_LEN && sealed.starts_with(&header)
+    })
 }
 
 fn unreadable_seal(sealed: &[u8]) -> PinRefusal {
@@ -123,12 +156,9 @@ fn unreadable_seal(sealed: &[u8]) -> PinRefusal {
 
 /// S from a seal made by [`seal`] for `label`.
 pub fn open(pin: &str, sealed: &[u8], label: &str) -> Result<DeviceSecret, OpenError> {
-    if !readable_seal(sealed) {
-        return Err(OpenError::Malformed);
-    }
-    let salt = &sealed[1..1 + SALT_LEN];
-    let nonce = &sealed[1 + SALT_LEN..1 + SALT_LEN + NONCE_LEN];
-    let body = &sealed[1 + SALT_LEN + NONCE_LEN..];
+    let digits = seal_digits(sealed).ok_or(OpenError::Malformed)?;
+    let (salt, rest) = sealed[header(digits).len()..].split_at(SALT_LEN);
+    let (nonce, body) = rest.split_at(NONCE_LEN);
     let key = key_of(pin.as_bytes(), salt).map_err(|e| OpenError::Failed(e.to_string()))?;
     let cipher =
         Aes256Gcm::new_from_slice(key.as_ref()).map_err(|e| OpenError::Failed(e.to_string()))?;
@@ -137,7 +167,7 @@ pub fn open(pin: &str, sealed: &[u8], label: &str) -> Result<DeviceSecret, OpenE
             Nonce::from_slice(nonce),
             Payload {
                 msg: body,
-                aad: label.as_bytes(),
+                aad: &associated(label, digits),
             },
         )
         .map_err(|_| OpenError::Wrong)?;
@@ -419,6 +449,8 @@ pub enum PinRefusal {
     Wrong { attempts_left: u32 },
     /// Not counted: the wait after earlier failures runs.
     Wait { secs: u64 },
+    /// Not counted: the wallet's PIN has another length, so this one is not it.
+    Length { digits: usize },
     /// The PIN can no longer open the wallet: the last attempt failed under
     /// [`Cap::Destroys`] (now or before; the seal and record were deleted),
     /// or the store says the seal's entry is gone (`Missing`). Only under
@@ -573,7 +605,8 @@ fn current_record(
 ///    open again: refuse ([`PinRefusal::Invalidated`]). During a wait:
 ///    refuse. None of these counts.
 /// 2. Read the seal; one this build can't read is a store failure, counted
-///    and deleted never.
+///    and deleted never. A PIN of another length than the seal's: refuse
+///    ([`PinRefusal::Length`]), uncounted.
 /// 3. Write the record with one more failure (durably).
 /// 4. Open the seal. Right: reset the record (retried; owed to the next
 ///    read when every try fails, [`reset_record`]) and return S. Wrong: refuse,
@@ -615,8 +648,9 @@ pub fn attempt(
         Err(DeviceStoreError::KeyLost(why)) => return Err(lost_seal(items, why, cap)),
         Err(e) => return Err(PinRefusal::Store(e)),
     };
-    if !readable_seal(&sealed) {
-        return Err(unreadable_seal(&sealed));
+    let digits = seal_digits(&sealed).ok_or_else(|| unreadable_seal(&sealed))?;
+    if pin.len() != digits {
+        return Err(PinRefusal::Length { digits });
     }
     let counted = AttemptRecord {
         failures: match cap {

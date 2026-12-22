@@ -9,6 +9,7 @@ import { sharedSendsOn, setupOff } from "../masternodes/shared";
 import { liveSources } from "../screens/pay/fromBalance";
 import {
   EXPERIMENTAL_FEATURES,
+  anyExperimentTurnedOn,
   experimentalOverride,
   featureDefault,
   isExperimentalEnabled,
@@ -154,6 +155,14 @@ describe("experimental feature overrides", () => {
     expect(registrarUpdateSends(TESTNET, disabledOnTestnet)).toBe(false);
     expect(sharedSendsOn(TESTNET, disabledOnTestnet)).toBe(false);
     expect(liveSources(TESTNET, disabledOnTestnet).has("platform")).toBe(false);
+  });
+
+  it("knows whether a flag was turned on by hand, on this network", () => {
+    const prefs = { experimentalOverrides: { mainnet: { protxSending: true }, testnet: { shieldedSpends: false } } };
+    expect(anyExperimentTurnedOn(prefs, "mainnet")).toBe(true);
+    expect(anyExperimentTurnedOn(prefs, "testnet")).toBe(false);
+    expect(anyExperimentTurnedOn({ experimentalOverrides: {} }, "mainnet")).toBe(false);
+    expect(anyExperimentTurnedOn(null, "mainnet")).toBe(false);
   });
 
   it("persists overrides through setUiSettings and drives fixture shielded & platform status", async () => {

@@ -1,6 +1,8 @@
 //! The app's log file, for support: `<data root>/logs/dashpay.log`, which
 //! Settings ▸ About ▸ Open logs folder shows. `dw_desktop::logs::export`
-//! collects the same folder.
+//! collects the same folder. A phone has no folder to show: Help & support
+//! shares the files as one ([`report`]). What an event may write there is
+//! `log_line`'s to say.
 //!
 //! A file that cannot be written ends the logging; opening the folder
 //! from the app begins it again.
@@ -19,8 +21,9 @@ use std::sync::Mutex;
 /// The folder under the data root.
 pub const DIR: &str = "logs";
 const NAME: &str = "dashpay.log";
-/// The size at which the file is set aside and a new one begun.
-pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// The size at which the file is set aside and a new one begun. A phone's
+/// files go out in one message.
+pub const MAX_BYTES: u64 = if cfg!(mobile) { 1 } else { 8 } * 1024 * 1024;
 /// Files set aside that are kept: `dashpay.1.log` (newest) to `dashpay.3.log`.
 pub const KEPT: u32 = 3;
 /// Events kept in memory before [`open`]; later ones are dropped.
@@ -204,9 +207,47 @@ impl Write for LogFile {
     }
 }
 
+/// `head`, then the log files of `root`, oldest first: what a phone hands
+/// the share sheet. A file that is missing or unreadable is left out. None is
+/// set aside meanwhile.
+pub(crate) fn report(root: &Path, head: &str) -> Vec<u8> {
+    let dir = dir(root);
+    let mut out = format!("{head}\n").into_bytes();
+    let files = (1..=KEPT).rev().map(|n| set_aside(&dir, n));
+    with_sink(|_| {
+        for file in files.chain([dir.join(NAME)]) {
+            if let Ok(log) = std::fs::read(file) {
+                out.push(b'\n');
+                out.extend(log);
+            }
+        }
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_holds_every_file_oldest_first() {
+        let root = dw_testutil::private_tempdir();
+        let root = root.path();
+        assert_eq!(report(root, "App: DashPay"), b"App: DashPay\n");
+        std::fs::create_dir(dir(root)).unwrap();
+        for (name, text) in [
+            (NAME, "now\n"),
+            ("dashpay.1.log", "before\n"),
+            ("dashpay.3.log", "first\n"),
+            ("other.txt", "not ours\n"),
+        ] {
+            std::fs::write(dir(root).join(name), text).unwrap();
+        }
+        assert_eq!(
+            String::from_utf8(report(root, "App: DashPay")).unwrap(),
+            "App: DashPay\n\nfirst\n\nbefore\n\nnow\n"
+        );
+    }
 
     fn read(root: &Path, name: &str) -> String {
         std::fs::read_to_string(dir(root).join(name)).unwrap_or_default()

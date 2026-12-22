@@ -1,11 +1,6 @@
 {
   "productName": "DashPay",
   "identifier": "org.dash.wallet.mobile",
-  "bundle": {
-    "android": {
-      "minSdkVersion": 29
-    }
-  },
   "app": {
     "windows": [
       {
@@ -14,6 +9,12 @@
         "dragDropEnabled": false
       }
     ]
+  },
+  "bundle": {
+    "resources": [],
+    "android": {
+      "minSdkVersion": 29
+    }
   },
   "plugins": {
     "deep-link": {

@@ -174,12 +174,18 @@ pub(super) fn request_quote(
     Ok(Some((CtxPaymentRequest { duffs, host }, link)))
 }
 
-/// CTX's answer still asks for the request `quoted`: unpaid, at the same
-/// price.
-pub(super) fn current_link(data: &GiftCardResponse, r: &Requests, quoted: &CtxPaymentRequest) -> Result<RequestLink, AppError> {
+/// CTX's answer still asks for the request `quoted`: unpaid, for a card of
+/// `cents`, at the same price.
+pub(super) fn current_link(
+    data: &GiftCardResponse,
+    r: &Requests,
+    quoted: &CtxPaymentRequest,
+    cents: Option<u32>,
+) -> Result<RequestLink, AppError> {
     if !matches!(ctx_order_status(&data.status), CtxOrderStatus::Unpaid) {
         return Err(fail("This CTX order is no longer awaiting payment. Refresh its status."));
     }
+    data.still_for(cents)?;
     match request_quote(data, r) {
         Ok(Some((now, link))) if now.duffs == quoted.duffs => Ok(link),
         Ok(Some(_)) => Err(fail("CTX changed this order's price.")),
@@ -247,7 +253,8 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
         let r = requests(state, context.session.network());
         let data = context.order_status(&order_id).await?;
         let answered_at = tokio::time::Instant::now();
-        let link = current_link(&data, &r, &quoted)?;
+        let link = current_link(&data, &r, &quoted, stored.view.cents)?;
+        super::super::check_worth(state, "CTX", quoted.duffs, stored.view.cents.unwrap_or(0), "USD").await?;
         ReadOrder {
             session: Arc::clone(&context.session),
             key,
@@ -319,7 +326,8 @@ pub(in super::super) async fn check_fresh(state: &AppState, wallet: WalletId, op
         if e.message == super::super::ctx::UNREACHABLE { unreachable() } else { e }
     })?;
     let answered_at = tokio::time::Instant::now();
-    let link = current_link(&data, &r, &quoted)?;
+    let link = current_link(&data, &r, &quoted, stored.view.cents)?;
+    super::super::check_worth(state, "CTX", quoted.duffs, stored.view.cents.unwrap_or(0), "USD").await?;
     if open.provider_link() != Some(link.url.as_str()) || !pays_the_order(open.request(), &quoted, &link) {
         return Err(changed_request());
     }
@@ -372,7 +380,7 @@ pub(in super::super) async fn ctx_request_broadcast(
         let previous = context.session.invoice_payment(key).await?;
         if previous.is_none() {
             let data = context.order_status(&order_id).await?;
-            let link = current_link(&data, &requests(state, context.session.network()), &quoted)?;
+            let link = current_link(&data, &requests(state, context.session.network()), &quoted, stored.view.cents)?;
             if open.provider_link() != Some(link.url.as_str()) || !pays_the_order(open.request(), &quoted, &link) {
                 return Err(changed_request());
             }

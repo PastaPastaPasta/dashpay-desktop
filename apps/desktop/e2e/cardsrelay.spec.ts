@@ -126,6 +126,25 @@ test("a refund CardsRelay sent shows its transaction even without an amount", as
   await expect(page.getByTestId("cardsrelay-refund-sent")).toContainText("3f2a3f2a");
 });
 
+test("an order CardsRelay now asks more for offers no Pay, a new price, and Delete", async ({ page }) => {
+  await openCardsRelay(page, "light");
+  await openGift(page, "fixture barcode");
+  await page.getByTestId("gift-amount-2500").click();
+  await page.getByTestId("gift-quote-submit").click();
+  await signInInline(page);
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+  await page.evaluate(() => {
+    window.__dwFixture!.world.cardsrelayPriceChanged = true;
+  });
+  await page.getByRole("button", { name: "Refresh order" }).click();
+  await expect(page.getByTestId("cardsrelay-invoice-unverifiable")).toContainText("CardsRelay changed this order's price.");
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+  await expect(page.getByTestId("gift-order-delete")).toBeEnabled();
+  await page.getByTestId("cardsrelay-new-price").click();
+  await expect(page.getByTestId("gift-purchase-pane")).toBeVisible();
+});
+
 test("on mainnet CardsRelay turns on with the others the first time Stores opens, and stays off once turned off", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();

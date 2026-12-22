@@ -121,7 +121,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, stale = f
       // Its review is not the grant's host: the request carries what Review showed, for its PIN step.
       const said = { head: t("components.pinStep.action.send", { amount: `${transfer.amount} ${tokenName(token)}` }), tail: t("components.pinStep.tail.send", { who: transfer.recipient }) };
       const result = await grants.withGrant(
-        { kind: "platformOp", maxDuffs: 0, maxCredits },
+        { kind: "platformOp", maxDuffs: 0, maxCredits, handsOver: true },
         walletId,
         (g) => b.tokenTransfer(walletId, transfer.identity, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
         grants.epoch,

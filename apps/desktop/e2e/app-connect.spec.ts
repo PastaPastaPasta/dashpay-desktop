@@ -36,6 +36,14 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await expect(rows.nth(0).getByTestId("connect-critical")).toHaveCount(0);
   await expect(rows.nth(1).getByTestId("connect-critical")).toHaveText("This key has critical access: within what it covers, it can do anything your identity can.");
   await expect(rows.nth(2).getByTestId("connect-critical")).toContainText("The funding limit doesn't cap tokens.");
+  // The profile key is the user's to add, and its row says what it lets the app change.
+  await expect(rows.nth(1).getByTestId("connect-profile-note")).toHaveText("With this key, the app can change the addresses people pay you at.");
+  await expect(rows.nth(1).getByTestId("connect-binding-check")).not.toBeChecked();
+  await expect(rows.nth(2).getByTestId("connect-binding-check")).toBeChecked();
+  await expect(page.getByTestId("connect-profile-note")).toHaveCount(1);
+  await expect(page.getByTestId("connect-cannot")).toHaveText(
+    "It can't spend Dash that's already in this wallet or change your other keys. It can spend your DashPay balance up to the funding limit.",
+  );
   await expect(rows.nth(0).getByTestId("connect-token-cost")).toHaveCount(0);
   await expect(rows.nth(1).getByTestId("connect-token-cost")).toHaveCount(0);
   await expect(rows.nth(2).getByTestId("connect-token-cost")).toHaveCount(0);
@@ -53,7 +61,7 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await primary.click({ force: true });
   await expect(primary).toBeChecked();
 
-  await rows.nth(1).getByTestId("connect-binding-check").uncheck();
+  await rows.nth(1).getByTestId("connect-binding-check").check();
   await expect(page.getByTestId("connect-fee")).not.toHaveText(fee!);
   await quoted(page);
   await page.getByTestId("connect-limit").fill("0");

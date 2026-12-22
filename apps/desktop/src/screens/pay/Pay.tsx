@@ -37,7 +37,7 @@ import { useCompact } from "../../app/layout";
 import { WalletTokensSheet } from "../dashpay/TokensCard";
 import { CoinControl, RouteCoins } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
-import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
+import { ExternalAmountFields, ExternalPayRows, ExternalPhoneAmount, useExternalPayAmount } from "./ExternalAmountFields";
 import { ContactOffer, FoundUser } from "./FoundUser";
 import { MoreRecipient, type MoreRow } from "./MoreRecipients";
 import { PayBanner } from "./PayBanner";
@@ -51,11 +51,11 @@ import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type 
 import { useResolveLock } from "./contactQueries";
 import { AmountFields, amountLineOf, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
-import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type PaySource } from "./fromBalance";
+import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type FromRow, type PaySource } from "./fromBalance";
 import { pendingShortfall } from "../../format/spendable";
 import { useCoreGap } from "../../payments/coreGap";
 import { useCoinJoinFree } from "../../components/CoinJoinFree";
-import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, outpointOf, recipientOf, reviewBlockedReason, type Advanced } from "./model";
+import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, outpointOf, pendingLine, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit, type AddressRecipient } from "./recipient";
 import { otherWalletPayees, type ReviewedWallet, type WalletPayee } from "./wallet";
 import { PayScanModel, type Scanned } from "./scan";
@@ -914,17 +914,32 @@ export function Pay({
     address: external?.address ?? null,
     pending: pendingCore,
   });
-  const externalBlocked = !external ? null
+  const externalHold = !external ? null
     : network.kind !== "mainnet" ? t("pay.external.mainnetOnly")
     : trezor ? t("pay.confirm.trezor.swap")
     : watchOnly ? t("pay.external.watchOnly")
     : externalAmount.waitingForPrice ? externalAmount.unit === "asset" ? t("dex.sell.quoting") : t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
-    : externalAmount.shownError ?? externalAmount.maxError
+    : null;
+  const externalOver = externalAmount.duffs !== null && externalAvailable != null && externalAmount.duffs > externalAvailable;
+  const externalPending = externalOver ? pendingShortfall(externalAmount.duffs!, externalAvailable!, pendingCore, shown.withUnit) : null;
+  const externalBlocked = !external ? null
+    : externalHold ?? externalAmount.shownError ?? externalAmount.maxError
     ?? (externalAmount.duffs === null || externalAmount.duffs <= 0
       ? t("pay.external.enterAmount", { unit: externalAmount.activeUnitLabel })
-      : externalAvailable != null && externalAmount.duffs > externalAvailable
-        ? pendingShortfall(externalAmount.duffs, externalAvailable, pendingCore, shown.withUnit) ?? t("pay.external.exceedsBalance")
-        : null);
+      : externalOver ? externalPending ?? t("pay.external.exceedsBalance") : null);
+  // A phone's amount row says a refusal of the amount, and an empty one needs no words, as for any other payment:
+  // its footer says only the rest (a wallet that cannot swap, a price or a quote not there).
+  const externalLine = externalAmount.line
+    ?? (externalPending !== null ? pendingLine(pendingCore, shown.withUnit) : externalOver ? { line: t("pay.amountLine.moreThanCanSend") } : null);
+  const phoneForm = compact && shown.phone;
+  const externalQuiet = phoneForm && externalHold === null && (externalLine !== null || externalAmount.shownError === null);
+  const externalRow: FromRow = {
+    ...rows[0],
+    ...(advanced.coins !== DEFAULT_ADVANCED.coins && {
+      balance: externalAvailable === undefined || discreet ? null : shown.phone ? `${shown.brief(externalAvailable)} ${shown.name}` : shown.withUnit(externalAvailable),
+      detail: undefined,
+    }),
+  };
   const continueInDex = () => {
     if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;
     navigate("swap", {
@@ -966,13 +981,21 @@ export function Pay({
     ready,
     incomplete: !spec,
   };
+  // A phone's cards say the network and what arrives; a window says them here. A request's own amount is said in both.
+  const externalAsks = external?.externalAmount && (
+    <span data-testid="pay-external-uri-amount">{t("pay.external.uriAmountHint", { amount: external.externalAmount, symbol: external.symbol })}</span>
+  );
+  const externalNote = !externalChoice ? undefined : phoneForm ? externalAsks : <>{t("pay.recipient.kind.external", { chain: externalChoice.chainName })} · {t("pay.external.subtitle", { symbol: externalChoice.symbol })} {externalAsks}</>;
+  const phoneLine = external ? (phoneForm ? externalLine : null) : amountLine;
   // To a username From comes first whatever it pays: picking a balance never moves the balances.
   const amountUnderFrom = address?.route === "shielded" || !!tip;
   const amountFields = (
     <>
       {moveFirst || platformPay ? null : external ? (
-        <section className="pay-section">
-          <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />
+        <section className="pay-section pay-amount-main">
+          {phoneForm
+            ? <ExternalPhoneAmount shown={shown} amount={externalAmount} discreet={discreet} line={externalLine} inputRef={bindAmountField} />
+            : <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />}
           {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
         </section>
       ) : (
@@ -1030,7 +1053,7 @@ export function Pay({
             disabled={phase.kind !== "editing" || balanceOpen || platformSubmitting}
             addressError={walletError ?? addrError ?? fieldError("address")}
             shieldedHint={!trezor && shieldedTo && !spendsOff && !tip}
-            note={tip ? t.rich(`dashpay.tips.receives.${tip.kind}`, { name: <span className="verbatim">{tipName(tip)}</span> }) : undefined}
+            note={tip ? t.rich(`dashpay.tips.receives.${tip.kind}`, { name: <span className="verbatim">{tipName(tip)}</span> }) : externalNote}
             scanner={scanner}
             onText={changeRecipient}
             onValidation={validate}
@@ -1062,34 +1085,6 @@ export function Pay({
               focusRecipient();
             }}
           />
-          {external && externalChoice && (
-            <div className="pay-external-banner" data-testid="pay-external-banner">
-              <div className="pay-external-head">
-                <Chip tone="info">{t("pay.external.detected", { chain: externalChoice.chainName, symbol: externalChoice.symbol })}</Chip>
-              </div>
-              <p className="field-hint">{t("pay.external.subtitle", { symbol: externalChoice.symbol })}</p>
-              {external.isEvm && (
-                <FormField label={t("pay.external.networkAsset")}>
-                  {(p) => (
-                    <SelectMenu
-                      label={t("pay.external.networkAsset")}
-                      describedBy={p["aria-describedby"]}
-                      invalid={p["aria-invalid"]}
-                      testId="pay-external-evm-select"
-                      value={externalAssetId}
-                      options={EVM_CHOICES.map((c) => ({ value: c.assetId, label: c.label }))}
-                      onChange={setExternalAssetId}
-                    />
-                  )}
-                </FormField>
-              )}
-              {external.externalAmount && (
-                <p className="field-hint" data-testid="pay-external-uri-amount">
-                  {t("pay.external.uriAmountHint", { amount: external.externalAmount, symbol: external.symbol })}
-                </p>
-              )}
-            </div>
-          )}
           {linkUsername !== null && <p className="placeholder-note verbatim" data-testid="pay-username">{t("pay.toAddress.linkUsername", { username: `@${linkUsername}` })}</p>}
         </section>
         {contact && shownBanner && <PayBanner banner={shownBanner} contact={contact} checking={lostHeld ? !!flow?.checking : resolve.isPending} onCheck={lostHeld ? recheck : check} retry={() => void detail.refetch()} />}
@@ -1119,6 +1114,31 @@ export function Pay({
                 />
               </div>
             ))}
+            {external && (
+              <>
+                <section className="pay-section">
+                  <FromStep rows={[externalRow]} source="core" onChange={() => undefined} onFreeCoinJoin={freeCoinJoin.run} />
+                </section>
+                {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} assetLabel={externalChoice?.label} onAsset={setExternalAssetId} /> : external.isEvm && (
+                  <section className="pay-section">
+                    <FormField label={t("pay.external.networkAsset")}>
+                      {(p) => (
+                        <SelectMenu
+                          label={t("pay.external.networkAsset")}
+                          describedBy={p["aria-describedby"]}
+                          invalid={p["aria-invalid"]}
+                          testId="pay-external-evm-select"
+                          value={externalAssetId}
+                          placeholder={externalChoice?.label}
+                          options={EVM_CHOICES.map((c) => ({ value: c.assetId, label: c.label }))}
+                          onChange={setExternalAssetId}
+                        />
+                      )}
+                    </FormField>
+                  </section>
+                )}
+              </>
+            )}
             {!external && (
               <section className="pay-section">
                 {trezor ? (
@@ -1287,15 +1307,15 @@ export function Pay({
             )}
             {/* A phone's refused amount: the row says it in one line; what else there is to say, here. */}
             {compact && (
-              <p className="pay-amount-notice" id="pay-amount-notice" data-testid="pay-amount-notice" hidden={!amountLine?.hint}>
-                {amountLine?.hint}
+              <p className="pay-amount-notice" id="pay-amount-notice" data-testid="pay-amount-notice" hidden={!phoneLine?.hint}>
+                {phoneLine?.hint}
               </p>
             )}
             {external ? (
               <div className="pay-footer" data-testid="pay-external-footer">
                 <div className="pay-footer-text" aria-live="polite">
                   {externalBlocked && (
-                    <span className="field-hint" id="pay-external-reason" role="status">
+                    <span className={externalQuiet ? "sr-only" : "field-hint"} id="pay-external-reason" role="status">
                       {externalBlocked}
                     </span>
                   )}
@@ -1408,7 +1428,6 @@ export function Pay({
           quote={balance.confirmed}
           name={payee.payee.name}
           sub={payee.payee.sub ?? shortId(contact)}
-          before={activity.data}
           note={note.trim() || null}
           shown={shown}
           retrying={balance.retrying}

@@ -33,6 +33,13 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     // Buy Dash providers open in a Custom Tab over the app (openInApp).
     implementation("androidx.browser:browser:1.8.0")
+    // Native live QR scanner (Scanner.kt): CameraX + open-source ZXing-C++ (Apache-2.0, no Play Services).
+    val cameraxVersion = "1.5.1"
+    implementation("androidx.camera:camera-core:$cameraxVersion")
+    implementation("androidx.camera:camera-camera2:$cameraxVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
+    implementation("androidx.camera:camera-view:$cameraxVersion")
+    implementation("io.github.zxing-cpp:android:2.3.0")
     implementation(project(":tauri-android"))
     testImplementation("junit:junit:4.13.2")
 }

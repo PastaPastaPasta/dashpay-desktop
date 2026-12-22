@@ -1,6 +1,6 @@
 // The device-unlock facts for screens (app/deviceUnlock.ts, docs/design/MOBILE-UNLOCK.md).
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
@@ -10,6 +10,28 @@ import { monotonicMs } from "./monotonic";
 
 export const deviceUnlockKey = (lock: LockStatus | undefined) =>
   [...keys.deviceUnlock, lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0] as const;
+
+/** What opens the wallet changed (a new PIN or passphrase): no screen draws from what an earlier read
+ * said of the old one, so the next lock screen never shows the old PIN's dots and then the new one's. */
+export function credentialChanged(client: QueryClient) {
+  client.removeQueries({ queryKey: keys.deviceUnlock, type: "inactive" });
+  void client.invalidateQueries({ queryKey: keys.deviceUnlock });
+}
+
+/** A PIN wallet's status without its PIN's length (the phone could not read it) is read again each
+ * second, this many times in a row: until it is known a pad may draw the wrong number of dots. */
+export const PIN_LENGTH_READS = 20;
+/** How many reads, failed ones too, a status query had made at its last answer that needed no other. */
+const readsWithLength = new WeakMap<object, number>();
+
+/** Whether `query` is read again for the PIN's length its last answers lacked. */
+export function rereadPinLength(query: Pick<Query<DeviceUnlockStatus | null>, "state">): boolean {
+  const { data, dataUpdateCount, errorUpdateCount } = query.state;
+  const reads = dataUpdateCount + errorUpdateCount;
+  if (data?.pin && !data.keyLost && data.pinLength === undefined) return reads - (readsWithLength.get(query) ?? 0) < PIN_LENGTH_READS;
+  readsWithLength.set(query, reads);
+  return false;
+}
 
 /** The device-unlock status query. Read again whenever the vault's state changes; nothing is read
  * while `enabled` is false (a held sheet). */
@@ -22,6 +44,7 @@ export function useDeviceUnlockQuery(enabled = true) {
     staleTime: 0,
     // Back in the app the PIN's wait is read again: the time away counted there, not here.
     refetchOnWindowFocus: "always",
+    refetchInterval: (query) => (rereadPinLength(query) ? 1_000 : false),
     enabled,
   });
 }
@@ -144,6 +167,15 @@ export function useDeviceUnlockPending(): boolean {
 export function useDeviceProtection(enabled = true): { isProtected: boolean; pending: boolean } {
   const query = useDeviceUnlockQuery(enabled);
   return { isProtected: query.data?.protected === true, pending: enabled && device.info.mobile && query.isPending };
+}
+
+/** The wallets of this network open with a secret only this phone keeps (its PIN, biometric or lock):
+ * a backup file would open nowhere else, so the recovery phrase is their only way back. `null` while
+ * a phone has not said: nothing may then name a backup file as a way back. */
+export function usePhraseOnly(): boolean | null {
+  const status = useDeviceUnlockQuery().data;
+  if (status === undefined && device.info.mobile) return null;
+  return status?.protected === true || status?.pin === true;
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

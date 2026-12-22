@@ -58,6 +58,12 @@ export function experimentalOverride(
   return typeof value === "boolean" ? value : undefined;
 }
 
+/** Whether any flag was turned on by hand for this network: the card that turns it off again shows
+ * then, also on a build that otherwise leaves it out (`capabilities.experiments`). */
+export function anyExperimentTurnedOn(prefs: Pick<UiSettings, "experimentalOverrides"> | null | undefined, networkDir: string): boolean {
+  return EXPERIMENTAL_FEATURES.some((f) => experimentalOverride(prefs, networkDir, f.id) === true);
+}
+
 export function isExperimentalEnabled(
   prefs: Pick<UiSettings, "experimentalOverrides"> | null | undefined,
   network: { kind: NetworkKind; dirName?: string } | null | undefined,

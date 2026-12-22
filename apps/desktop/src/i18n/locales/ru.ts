@@ -267,7 +267,7 @@ export const ru: Record<string, Message> = {
   "components.pinStep.transferName": "Передать это имя",
   "components.pinStep.nameTo": "{name} для {who}",
   "components.pinStep.saveProfile": "Сохранить профиль",
-  "components.pinStep.publishTip": "Опубликовать этот платёжный адрес",
+  "components.pinStep.publishTip": "Опубликовать этот платёжный адрес", "components.pinStep.ownAddress": "Вернуть свой адрес",
   "components.pinStep.removeTip": "Удалить этот платёжный адрес",
   "components.pinStep.disconnect": "Отключить",
   "components.pinStep.disconnectFee": "Отключить, комиссия {amount}",
@@ -316,4 +316,5 @@ export const ru: Record<string, Message> = {
   "settings.currency.off": "Выкл.",
   "contacts.pane.moreActions": "Другие действия",
   "activity.list.taxCategory": "Налоговая категория", "activity.list.allCategories": "Все категории", "activity.tax.title": "Налоговая категория", "activity.tax.automatic": "Авто ({category})", "activity.tax.income": "Доход", "activity.tax.expense": "Расход", "activity.tax.transferIn": "Вх. перевод", "activity.tax.transferOut": "Исх. перевод", "activity.tax.internal": "Внутренняя", "activity.tax.failed": "Не удалось сохранить налоговую категорию. Попробуйте ещё раз.",
+  "settings.about.license.thirdPartyOpen": "Лицензии сторонних компонентов",
 };

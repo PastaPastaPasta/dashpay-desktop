@@ -1029,7 +1029,7 @@ export function ctxPlaceholder(order: CtxOrder): CtxOrderDetails {
 
 /** A listed CardsRelay order shown until its first read returns; Pay and Delete wait for that read. */
 export function cardsrelayPlaceholder(order: CardsRelayOrder): CardsRelayOrderDetails {
-  return { order, invoiceVerifiable: false, finished: false, cards: [], refund: null, partialRefund: null };
+  return { order, invoiceVerifiable: false, priceChanged: false, finished: false, cards: [], refund: null, partialRefund: null };
 }
 
 /** A listed Bitrefill order shown until its first read returns; Pay and Delete wait for that read. */

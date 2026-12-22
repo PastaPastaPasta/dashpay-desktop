@@ -7,7 +7,9 @@ import { keys, useAutomaticBackupFailures, useAutomaticBackups, useBackend, useB
 import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
-import { useSecretScreen } from "../../app/ui";
+import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
+import { ui, useSecretScreen } from "../../app/ui";
+import { usePhraseOnly } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, RowIcon } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
@@ -124,10 +126,12 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
   const [sheet, setSheet] = useState<BackupsSheet>(() => keptAcrossLock<Kept<unknown>>(SLOT)?.sheet ?? null);
   const restoreOnly = useRestored().data === true;
   const own = (wallets.data ?? []).filter((w) => !w.watchOnly);
+  const phraseOnly = usePhraseOnly();
   return (
     <>
-      <WalletFileCard kind="backup" own={own} activeWalletId={activeWalletId} onOpen={(wallet) => setSheet({ kind: "backup", wallet })} />
-      <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />
+      {phraseOnly && <PhraseCard wallet={own.find((w) => w.walletId === activeWalletId) ?? own[0]} />}
+      {phraseOnly === false && <WalletFileCard kind="backup" own={own} activeWalletId={activeWalletId} onOpen={(wallet) => setSheet({ kind: "backup", wallet })} />}
+      {phraseOnly === false && <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />}
       {!restoreOnly && (
         <SettingsCard title={t("settings.backups.cardImportTitle")} testId="settings-import-card">
           <div className="card-actions">
@@ -146,6 +150,23 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
       {sheet?.kind === "importFile" && !restoreOnly && <ImportFileSheet onClose={() => setSheet(null)} />}
       {sheet?.kind === "importKeys" && !restoreOnly && <ImportKeysSheet onClose={() => setSheet(null)} />}
     </>
+  );
+}
+
+/** In the place of a wallet's backup files where only its phrase brings it back. */
+function PhraseCard({ wallet }: { wallet: WalletSummary | undefined }) {
+  const t = useT();
+  const unchecked = phraseNotBackedUp(usePhraseBackups(), wallet);
+  if (!wallet) return null;
+  return (
+    <SettingsCard title={t("settings.backups.cardBackupTitle")} testId="settings-phrase-card">
+      <Hint>{t(wallet.hasMnemonic && !wallet.legacyIssued ? "settings.backups.phraseOnly" : "settings.backups.keysOnly")}</Hint>
+      {wallet.hasMnemonic && <div className="card-actions">
+        <ActionOnPhone icon="key" variant="filledBlue" data-testid="settings-backups-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: wallet.walletId, recoveryBackup: unchecked })}>
+          {t(unchecked ? "settings.security.backUpPhrase" : "settings.security.showPhrase")}
+        </ActionOnPhone>
+      </div>}
+    </SettingsCard>
   );
 }
 

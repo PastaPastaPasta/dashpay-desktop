@@ -500,6 +500,22 @@ test("an open gift card confirmation closes at the wallet quote deadline", async
   expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("draft_prepare");
 });
 
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`signing in with a password PiggyCards refuses asks for a new email code (${theme})`, async ({ page }) => {
+    await signIn(page, theme);
+    await openAccounts(page);
+    const panel = page.getByTestId("piggy-account-panel");
+    await panel.getByRole("button", { name: "Sign out" }).click();
+    await page.evaluate(() => void (window.__dwFixture!.world.giftCardPasswordRefused = true));
+    await panel.getByRole("button", { name: "Sign in to PiggyCards" }).click();
+    await expect(panel.getByText("Enter the code sent to fixture@example.invalid.")).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await panel.getByLabel("Email code", { exact: true }).fill("123456");
+    await panel.getByRole("button", { name: "Verify email" }).click();
+    await expect(panel.getByText("Signed in as fixture@example.invalid")).toBeVisible();
+  });
+}
+
 test("a second account keeps the first one selectable, and each signup accepts the terms anew", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();
@@ -685,6 +701,18 @@ test("a CTX order paid through its payment request: the request's outputs are pa
   await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
   const order = await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0]);
   expect([order.status, order.txid !== null]).toEqual(["paid", true]);
+});
+
+test("a CTX payment request over the card's value warns before paying", async ({ page }) => {
+  await ctxRequestOrder(page, "acknowledged");
+  // 0.12345678 DASH for a $25 card.
+  const note = page.getByTestId("ctx-request-checkout").getByTestId("gift-market-price");
+  await pricesOn(page, "200");
+  await expect(note).toHaveText("Estimated value at the wallet’s USD rate: $24.69");
+  await expect(note).not.toHaveAttribute("role", "alert");
+  await pricesOn(page, "250");
+  await expect(note).toHaveText("About $30.86: more than 5% over the card value.");
+  await expect(note).toHaveAttribute("role", "alert");
 });
 
 test("a CTX request payment CTX never acknowledges stays sent and names what to send support", async ({ page }) => {

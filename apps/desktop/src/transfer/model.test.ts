@@ -266,6 +266,12 @@ describe("Dash wallet → Mixing", () => {
     expect(mix.text).toBe("");
   });
 
+  it("on a phone offers Mixing only to a wallet that asked for CoinJoin; a window always", () => {
+    expect(listedPools(POOLS, "to", "core", true, false)).not.toContain("mixing");
+    expect(listedPools(POOLS, "to", "core", true, true)).toContain("mixing");
+    expect(listedPools(POOLS, "to", "core", false)).toContain("mixing");
+  });
+
   it("offers Mixing as a destination of the Dash wallet only", () => {
     const pools: Pools = { ...POOLS, mixed: { duffs: 1, movable: 1, held: 0, mixing: false } };
     expect(listedPools(pools, "to")).toContain("mixing");

@@ -49,7 +49,7 @@ function setup(overrides: Partial<TradeApi> = {}) {
     await until(() => grants.pending !== null);
     expect(await grants.submit("pw")).toBe(true);
   };
-  return { api, calls, grants, trade, done, authorize };
+  return { vault, api, calls, grants, trade, done, authorize };
 }
 
 describe("MarketplaceTrade", () => {
@@ -88,6 +88,30 @@ describe("MarketplaceTrade", () => {
     expect(api.marketplaceTransfer).toHaveBeenCalledWith(WALLET_A, ME, "Coffee", BOB, "grant-3");
     expect(vi.mocked(api.grantRequest).mock.calls.map((c) => c[2])).toEqual([{ kind: "marketplaceWrite" }, { kind: "marketplaceWrite" }, { kind: "marketplaceWrite" }]);
     expect(done.map((n) => n?.ownerId)).toEqual([ME, ME, BOB]);
+  });
+
+  it("asks to give a username away or offer it, and not to buy one or take an offer down, while payments under the limit don't ask", async () => {
+    const { vault, api, calls, grants, trade, authorize } = setup();
+    vault.paymentAuthentication.mockResolvedValue(false);
+    const mine = name({ ownerId: ME });
+    expect((await trade.buy(name()))?.ok).toBe(true);
+    expect((await trade.delist(mine))?.ok).toBe(true);
+    expect(calls.authorize.map((c) => c.credential.kind)).toEqual(["unencrypted", "unencrypted"]);
+    for (const [start, write] of [
+      [() => trade.list(mine, "1"), api.marketplaceSetPrice],
+      [() => trade.transfer(mine, BOB), api.marketplaceTransfer],
+    ] as const) {
+      let r = start();
+      await until(() => grants.pending !== null);
+      expect(write).not.toHaveBeenCalled();
+      trade.cancel();
+      expect(await r).toBeNull();
+      expect(write).not.toHaveBeenCalled();
+      r = start();
+      await authorize();
+      expect((await r)?.ok).toBe(true);
+      expect(calls.authorize.at(-1)?.credential.kind).toBe("passphrase");
+    }
   });
 
   it("IOS-084 one action at a time; a cancelled passphrase writes nothing", async () => {

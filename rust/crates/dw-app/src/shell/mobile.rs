@@ -7,8 +7,8 @@
 //! The data root is the app's private data directory (Tauri's
 //! `app_data_dir`), created owner-only by [`crate::app_builder`]'s setup.
 //!
-//! The native side: the official plugins (haptics, barcode scanner, deep
-//! links, notifications, opener) and our own `tauri-plugin-dw-device`,
+//! The native side: the official plugins (haptics, deep links,
+//! notifications, opener) and our own `tauri-plugin-dw-device`,
 //! behind [`super::device::NativeDevice`] ([`Phone`]).
 
 use std::ffi::OsStr;
@@ -42,22 +42,21 @@ pub fn run() {
     super::ios::forward_stdio();
     // A panic message may quote a link: printed redacted (DP5-01 D14).
     dw_uri::redact::redact_panics();
-    // No environment to set on a phone: debug builds log at info.
+    // No environment to set on a phone: debug builds print at info.
     let filter = std::env::var("DW_LOG")
         .ok()
         .or_else(|| cfg!(debug_assertions).then(|| "info".to_owned()));
-    // A phone has no folder to show: no log file is kept there.
-    if let Some(filter) = filter
-        && let Err(e) = crate::install_logging(Some(&filter), None)
-    {
-        eprintln!("DW_LOG ignored: {e}");
+    // The log file is what Help & support shares ([`crate::logfile::report`]).
+    let file = crate::file_log_filter(filter.as_deref());
+    if let Err(e) = crate::install_logging(filter.as_deref(), Some(&file)) {
+        eprintln!("logging is off: {e}");
     }
+    crate::log_panics();
     let base = tauri::Builder::<Wry>::new()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dw_device::init())
         .plugin(tauri_plugin_haptics::init())
-        .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dw_device::secure_store::init());
@@ -88,6 +87,12 @@ pub fn run() {
         super::notices::follow_discreet(&shell);
         let loaded = handle.clone();
         shell.on_page_loaded(Box::new(move || page_loaded(&loaded)));
+    }
+    if let Err(e) = handle
+        .dw_device()
+        .on_exit_report(|text| tracing::warn!(exit = %text, "an earlier run ended"))
+    {
+        eprintln!("dw-device: exit reports not followed: {e}");
     }
     links(&handle);
     notification_taps(&handle);
@@ -419,7 +424,16 @@ fn returned(app: &AppHandle<Wry>) {
 /// since ([`away::Absence::settled`]), after a lock in flight, and never while
 /// a return is under way or a lock is owed: that return's own `front` reaches
 /// the new page, after the lock.
+///
+/// A scanner the page before this one left open goes: the web content process
+/// may have died without a word.
 pub(crate) fn page_loaded(app: &AppHandle<Wry>) {
+    let scanner = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = scanner.dw_device().scanner_stop() {
+            eprintln!("dw-device: scanner not stopped: {e}");
+        }
+    });
     let Some(event) = returns().loaded() else {
         return;
     };
@@ -498,6 +512,24 @@ fn presence(app: &AppHandle<Wry>) {
     });
     if let Err(e) = heard {
         eprintln!("dw-device: paste button taps not followed: {e}");
+    }
+    let handle = app.clone();
+    let heard = app.dw_device().on_scanned(move |texts| {
+        if let Some(shell) = super::shell(&handle) {
+            shell.send(super::ShellEvent::Scanned { texts });
+        }
+    });
+    if let Err(e) = heard {
+        eprintln!("dw-device: scanner codes not followed: {e}");
+    }
+    let handle = app.clone();
+    let heard = app.dw_device().on_scanner_lost(move || {
+        if let Some(shell) = super::shell(&handle) {
+            shell.send(super::ShellEvent::ScannerLost);
+        }
+    });
+    if let Err(e) = heard {
+        eprintln!("dw-device: the scanner's camera not followed: {e}");
     }
 }
 
@@ -794,11 +826,10 @@ impl NativeDevice for Phone {
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,
-                // Off on purpose: the renderer's camera sheet is the default on
-                // phones (docs/mobile.md, "Scanning"). The official scanner's
-                // full-screen mode has no close control and ignores back, and
-                // on Android it waits for Play services' ML Kit module.
-                native_scan: false,
+                // Native live QR scanner in tauri-plugin-dw-device (AVFoundation on
+                // iOS, CameraX + zxing-cpp on Android), rendered behind the
+                // transparent web view so ScanScreen's chrome sits on top.
+                native_scan: self.native.camera,
                 // Android's back; on iOS the edge swipe (shell/ios.rs).
                 system_back: true,
                 // iOS covers the app switcher and recordings, not screenshots.
@@ -813,6 +844,8 @@ impl NativeDevice for Phone {
                 app_settings: Some(true),
                 // iOS has no public way to its Location Services page.
                 location_settings: cfg!(target_os = "android").then_some(true),
+                support_log: Some(true),
+                experiments: cfg!(debug_assertions).then_some(true),
                 screen_bright: Some(true),
                 locate: Some(true),
                 ..DeviceCapabilities::default()
@@ -985,6 +1018,26 @@ impl NativeDevice for Phone {
 
     fn open_in_app(&self, url: &str) -> DeviceResult<()> {
         self.app.dw_device().open_in_app(url).map_err(failed)
+    }
+
+    fn scanner_start(&self) -> DeviceResult<super::device::ScannerStart> {
+        use tauri_plugin_dw_device::ScannerStart as Native;
+        Ok(
+            match self.app.dw_device().scanner_start().map_err(failed)? {
+                Native::Live { torch } => super::device::ScannerStart::Live { torch },
+                Native::Denied => super::device::ScannerStart::Denied,
+                Native::NoCamera => super::device::ScannerStart::NoCamera,
+                Native::Unavailable => super::device::ScannerStart::Unavailable,
+            },
+        )
+    }
+
+    fn scanner_stop(&self) -> DeviceResult<()> {
+        self.app.dw_device().scanner_stop().map_err(failed)
+    }
+
+    fn scanner_torch(&self, on: bool) -> DeviceResult<bool> {
+        self.app.dw_device().scanner_torch(on).map_err(failed)
     }
 
     fn launch_done(&self) {

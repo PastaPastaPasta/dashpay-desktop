@@ -39,6 +39,10 @@ struct OpenInAppArgs: Decodable {
   var url: String
 }
 
+struct ExitReport: Encodable {
+  let text: String
+}
+
 struct ShareArgs: Decodable {
   var title: String?
   var text: String?
@@ -76,6 +80,8 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var uncoverWhenActive = false
   /// Browsing.swift: the in-app browser while it is up.
   weak var browser: SFSafariViewController?
+  /// Scanner.swift: the native live QR scanner while ScanScreen is open.
+  var scanner: NativeScanner?
   #if DEBUG
     /// Presence.swift: a `front` held back by `DW_DEBUG_FRONT_DELAY_MS`.
     var heldFront: DispatchWorkItem?
@@ -85,6 +91,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     // The window's own background shows until the page paints: no white flash.
     webview.isOpaque = false
     webview.backgroundColor = .clear
+    webview.scrollView.backgroundColor = .clear
     // The web view reports env(safe-area-inset-*) itself (viewport-fit=cover): no CSS variables.
     webview.scrollView.contentInsetAdjustmentBehavior = .never
     let center = NotificationCenter.default
@@ -539,6 +546,17 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     }
     invoke.resolve(["ids": []])
   }
+  /// Starts listening for the crashes iOS kept; each goes to `exitReport`, some time after the start.
+  @objc public func exitReports(_ invoke: Invoke) {
+    if crashReports == nil {
+      crashReports = CrashReports { [weak self] text in
+        try? self?.trigger("exitReport", data: ExitReport(text: text))
+      }
+    }
+    invoke.resolve(["reports": [String]()])
+  }
+  private var crashReports: CrashReports?
+
   /// The notification center's delegate (it holds it weakly).
   private var notificationTaps: NotificationTaps?
 
