@@ -6,7 +6,7 @@
 
 import type { Backend } from "../api/backend";
 import { errorMessage } from "../api/backend";
-import { carriesMemo, detectExternalCrypto } from "../dex/address";
+import { detectExternalCrypto, linkRefusal, payableAmong } from "../dex/address";
 import { t } from "../i18n";
 import { applyLink, linkProblem } from "./shellBridge";
 import { openPayForm } from "./ui";
@@ -18,13 +18,12 @@ export type ScanRouteApi = Pick<Backend, "routeLink" | "classifyAddress">;
 /** Opens what the first usable code leads to: `null`, or why none could be used. */
 export async function routeScanned(api: ScanRouteApi, network: string, texts: readonly string[]): Promise<string | null> {
   let problem: string | null = null;
-  // Beside a code with a tag, a bare address is the same payment without it.
-  const external = (code: string) => !texts.some(carriesMemo) && detectExternalCrypto(code) !== null;
   for (const text of texts) {
     const code = text.trim();
     if (!code) continue;
-    if (carriesMemo(code)) {
-      problem ??= t("dex.address.noMemo");
+    const refusal = linkRefusal(code);
+    if (refusal !== null) {
+      problem ??= refusal;
       continue;
     }
     const link = ANY_LINK.test(code);
@@ -43,7 +42,7 @@ export async function routeScanned(api: ScanRouteApi, network: string, texts: re
         return null;
       }
       const kind = link ? null : (await api.classifyAddress(network, code)).kind;
-      if (kind === "core" || kind === "platform" || external(code)) {
+      if (kind === "core" || kind === "platform" || payableAmong(texts, code)) {
         openPayForm({ payPrefill: { address: code, amount: null, label: null, message: null, username: null, memo: null } });
         return null;
       }

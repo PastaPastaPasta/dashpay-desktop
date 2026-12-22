@@ -1,6 +1,6 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 import type { AppError, DexAsset, DexCatalog, DexOrder, DexQuote, DexQuoteRequest } from "../api/generated/types";
-import { EVM_CHOICES, validateDexAddress } from "../dex/address";
+import { EVM_CHOICES, LINK_TOKENS, validateDexAddress } from "../dex/address";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 
@@ -208,6 +208,21 @@ const FIXTURE_ASSETS: DexAsset[] = [
     supportsSell: true,
     halted: false,
     exampleAddress: "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh",
+  },
+  {
+    id: LINK_TOKENS.find((t) => t.chain === "TON")!.assetId,
+    symbol: "USDT",
+    name: "USDT (TON)",
+    chain: "TON",
+    chainName: "TON",
+    decimals: 6,
+    priceUsd: 1,
+    nearAssetId: "nep245:ton-fixture-usdt",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
   },
 ];
 

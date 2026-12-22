@@ -62,6 +62,14 @@ export const SPL_TOKENS: Record<string, { symbol: string; assetId: string }> = {
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", assetId: "SOL.USDT-Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" },
 };
 
+type LinkToken = { chain: string; symbol: string; assetId: string; contract: string; decimals: number };
+/** Tokens a TON, Sui or TRON link can name by contract, as the catalog lists them. */
+export const LINK_TOKENS: readonly LinkToken[] = [
+  { chain: "TON", symbol: "USDT", contract: "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs", decimals: 6 },
+  { chain: "SUI", symbol: "USDC", contract: "0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC", decimals: 6 },
+  { chain: "TRON", symbol: "USDT", contract: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", decimals: 6 },
+].map((token) => ({ ...token, assetId: `${token.chain}.${token.symbol}-${token.contract}` }));
+
 /** USDC and USDT on these chains use 6 decimals. */
 function evmToken(chain: string, contract: string): ExternalCryptoOption | null {
   const suffix = `-${contract.toUpperCase()}`;
@@ -136,6 +144,13 @@ function stripQuery(raw: string): string {
   return (q >= 0 ? raw.slice(0, q) : raw).trim();
 }
 
+/** A link's scheme, address and parameters, whatever separates them; a bare address has no scheme. */
+function splitLink(raw: string): { scheme?: string; address: string; params: [string, string][] } {
+  const [, scheme, rest] = /^(?:([a-z][a-z0-9+.-]*):(?:\/\/)?)?(.*)$/is.exec(raw.trim())!;
+  const [address, ...params] = rest.split(/[?&;#]/);
+  return { scheme: scheme?.toLowerCase(), address, params: [...new URLSearchParams(params.join("&"))].map(([key, value]) => [key, value.trim()]) };
+}
+
 /** Chains whose exchanges give customers one shared address and tell them apart by a tag, memo or comment. */
 const MEMO_CHAINS = new Set(["XRP", "STELLAR", "TON", "THOR", "MAYA"]);
 
@@ -160,13 +175,69 @@ const STELLAR_ADDRESS = /^[GC][A-Z2-7]{55}$/;
 /** A link or address with a tag or memo in it. The swap providers take an address alone, so paying
  * it would lose the tag: it is refused, never read as the address without it. */
 export function carriesMemo(raw: string): boolean {
-  const input = raw.trim();
-  if (isDashLike(input)) return false;
-  const [, scheme, rest] = /^(?:([a-z][a-z0-9+.-]*):(?:\/\/)?)?(.*)$/is.exec(input)!;
-  const [address, ...params] = rest.split(/[?&;#]/);
-  if (scheme ? !MEMO_SCHEMES.has(scheme.toLowerCase()) : !TAGGED_ADDRESS.test(address) && !STELLAR_ADDRESS.test(address) && matchBareAddress(address) === null) return false;
+  if (isDashLike(raw.trim())) return false;
+  const { scheme, address, params } = splitLink(raw);
+  if (scheme ? !MEMO_SCHEMES.has(scheme) : !TAGGED_ADDRESS.test(address) && !STELLAR_ADDRESS.test(address) && matchBareAddress(address) === null) return false;
   if (TAGGED_ADDRESS.test(address)) return true;
-  return [...new URLSearchParams(params.join("&"))].some(([key, value]) => MEMO_PARAMS.has(memoKey(key)) && value.trim() !== "");
+  // An Ethereum link's nonce only counts the payer's transactions, and `0x` is no data.
+  const empty = (key: string, value: string) => value === "" || (scheme === "ethereum" && (key === "nonce" || (key === "data" && value === "0x")));
+  return params.some(([key, value]) => MEMO_PARAMS.has(memoKey(key)) && !empty(memoKey(key), value));
+}
+
+/** What names a coin in a link, by `memoKey`. Solana's `spl-token` is read with its link (`splMint`). */
+const TOKEN_PARAMS = new Set([
+  "jetton", "jettonaddress", "jettonmaster", "trc20", "erc20", "bep20", "token", "tokenid", "tokenaddress", "tokencontract", "tokensymbol", "contract", "contractaddress", "contractid", "mint", "cointype", "coin",
+  "asset", "assetid", "assetcode", "assetissuer", "reqasset", "issuer", "symbol", "policyid", "propertyid", "mptissuanceid", "category", "c", "nft",
+]);
+
+const splMint = (params: [string, string][]) => params.find(([key]) => memoKey(key) === "spltoken")?.[1] ?? null;
+
+/** A token contract in one spelling: a TON address by its hash, whichever of its forms; Sui's own coin at `0x2`. */
+function contractKey(chain: string, contract: string): string {
+  if (chain === "SUI") return contract.replace(/^0x0*/i, "0x").toLowerCase();
+  if (chain !== "TON") return contract;
+  const raw = /^0:([0-9a-f]{64})$/i.exec(contract);
+  if (raw) return raw[1].toLowerCase();
+  if (!/^[A-Za-z0-9+/_-]{48}$/.test(contract)) return contract;
+  const bytes = atob(contract.replace(/-/g, "+").replace(/_/g, "/"));
+  return [...bytes.slice(2, 34)].map((ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+}
+
+/** `match`, a chain's own coin as a link was read, as the coin that link names: itself, a token above, or
+ * `null` for any other. Paying the chain's own coin to a link that asks for a token would send the wrong one. */
+function asCoinNamed(match: ExternalCryptoMatch, raw: string): ExternalCryptoMatch | null {
+  const { chain } = match;
+  const { params } = splitLink(raw);
+  const amount = params.find(([key]) => key.toLowerCase() === "amount")?.[1] ?? "";
+  // An XRP link can name an issued token inside its amount: `100/USD/r…`.
+  if (amount.includes("/")) return null;
+  // Bitcoin's kind of link has no tokens: its `currency` is what a price is shown in.
+  const names = (key: string) => TOKEN_PARAMS.has(key) || (key === "currency" && !["BTC", "LTC", "DOGE", "BCH"].includes(chain));
+  const named = params.filter(([key, value]) => names(memoKey(key)) && value !== "").map(([, value]) => value);
+  const own = [match.symbol, match.chainName, match.assetId.split("-")[1]].map((name) => name?.toUpperCase());
+  const isOwn = (name: string) => own.includes(name.toUpperCase()) || (chain === "SUI" && contractKey(chain, name) === "0x2::sui::sui");
+  if (named.every(isOwn)) return match;
+  const token = LINK_TOKENS.find((t) => t.chain === chain && named.some((name) => contractKey(chain, name) === contractKey(chain, t.contract)));
+  if (!token || !named.every((name) => name.toUpperCase() === token.symbol || contractKey(chain, name) === contractKey(chain, token.contract))) return null;
+  // TON and Sui count a token in its smallest unit. TRON has no rule, so its amount is left to the user.
+  const units = chain === "TRON" ? null : weiToDecimal(/^\d+$/.test(amount) ? amount : null, token.decimals);
+  return { ...match, symbol: token.symbol, assetId: token.assetId, externalAmount: units };
+}
+
+/** An Ethereum or TRON link to a token's contract, which names the payee as `transfer`'s argument. */
+const isTokenCall = (scheme: string | undefined, address: string, params: [string, string][]) =>
+  (scheme === "ethereum" || scheme === "tron") && (/\/transfer$/i.test(address) || params.some(([key]) => key === "uint256" || key === "address"));
+
+/** Why a payment link or address to another chain is refused, or `null`: a tag or memo, or a coin swaps can't send. */
+export function linkRefusal(raw: string): string | null {
+  if (carriesMemo(raw)) return t("dex.address.noMemo");
+  const input = raw.trim();
+  if (isDashLike(input)) return null;
+  const own = readExternal(input);
+  const { scheme, address, params } = splitLink(input);
+  const asksToken = own ? !asCoinNamed(own, input)
+    : (scheme === "solana" && splMint(params) !== null) || isTokenCall(scheme, address, params);
+  return asksToken ? t("dex.address.unknownToken") : null;
 }
 
 function parsePositiveAmount(raw: string | null): string | null {
@@ -290,13 +361,18 @@ function matchBareAddress(raw: string, amount: string | null = null): ExternalCr
 
 /**
  * Recognizes an external (non-Dash) cryptocurrency address or payment URI.
- * Returns `null` for Dash addresses, Dash URIs, plain usernames, unrecognized text, or a link with a
- * tag or memo (`carriesMemo`).
+ * Returns `null` for Dash addresses, Dash URIs, plain usernames, unrecognized text, or a link it
+ * can't pay as asked (`linkRefusal`).
  */
 export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
   const input = raw.trim();
   if (!input || isDashLike(input) || carriesMemo(input)) return null;
+  const match = readExternal(input);
+  return match && asCoinNamed(match, input);
+}
 
+/** `input` as its chain's address and amount, before the coin a link names is read. */
+function readExternal(input: string): ExternalCryptoMatch | null {
   const schemeMatch = /^([a-z][a-z0-9+.-]*):(.*)$/i.exec(input);
   if (schemeMatch) {
     const scheme = schemeMatch[1].toLowerCase();
@@ -323,6 +399,7 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
           return makeMatch(token.chain, evm.chainName, token.symbol, token.assetId, to, amount ?? weiToDecimal(params.get("uint256"), 6));
         }
         const recipient = addr;
+        if (params.has("uint256") || params.has("address")) return null;
         if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) return null;
         const val = amount ?? weiToDecimal(params.get("value"));
         if (chainId !== undefined) {
@@ -334,9 +411,9 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
       }
       case "solana": {
         if (!(body.length >= 32 && body.length <= 44 && BASE58.test(body))) return null;
-        const mint = params.get("spl-token");
+        const mint = splMint(splitLink(input).params);
         if (mint === null) return makeMatch("SOL", "Solana", "SOL", "SOL.SOL", body, amount);
-        const token = Object.hasOwn(SPL_TOKENS, mint.trim()) ? SPL_TOKENS[mint.trim()] : null;
+        const token = Object.hasOwn(SPL_TOKENS, mint) ? SPL_TOKENS[mint] : null;
         return token ? makeMatch("SOL", "Solana", token.symbol, token.assetId, body, amount) : null;
       }
       case "litecoin": {
@@ -370,6 +447,7 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
         return m && m.chain === "ADA" ? m : null;
       }
       case "tron": {
+        if (params.has("uint256") || params.has("address")) return null;
         const m = matchBareAddress(body, amount);
         return m && m.chain === "TRON" ? m : null;
       }
@@ -397,6 +475,14 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
   }
 
   return matchBareAddress(input);
+}
+
+/** Of several codes read at once, one that can be paid as it stands: not an address alone beside a code that is
+ * refused, or beside a link, which says which coin and how much. */
+export function payableAmong(texts: readonly string[], code: string): boolean {
+  if (!detectExternalCrypto(code) || texts.some((text) => linkRefusal(text) !== null)) return false;
+  const saysMore = (text: string) => splitLink(text).params.length > 0;
+  return saysMore(code) || !texts.some((text) => saysMore(text) && detectExternalCrypto(text) !== null);
 }
 
 /** Validates an address for a specific DEX chain (client-side helper mirroring dw-app). */

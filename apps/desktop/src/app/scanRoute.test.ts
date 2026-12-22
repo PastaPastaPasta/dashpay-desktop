@@ -52,7 +52,16 @@ describe("routeScanned", () => {
     expect(a.routeLink).not.toHaveBeenCalled();
     const both = ["rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", "ripple:rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH?dt=104398712"];
     expect(await routeScanned(a, "mainnet", both)).toBe("Swaps can't send a tag or memo. Use an address that needs none.");
+    const token = "tron:TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL?token=TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8";
+    expect(await routeScanned(a, "mainnet", [token])).toBe("Swaps can't send the token this link asks for.");
     expect(ui.get().route).toBe(start.route);
+  });
+
+  it("opens the link beside a bare copy of its address, whichever was read first", async () => {
+    const address = `0x${"ab".repeat(32)}`;
+    const link = `sui:pay?receiver=${address}&amount=2500000&coinType=0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC`;
+    expect(await routeScanned(api(null), "mainnet", [address, link])).toBeNull();
+    expect(ui.get().payPrefill?.address).toBe(link);
   });
 
   it("says why when no code can be used, and stays where it was", async () => {

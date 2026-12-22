@@ -1,0 +1,28 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fixtureUrl } from "./helpers";
+
+// A link that asks for a token is paid in that token, or not at all: never in the chain's own coin.
+const TON = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c";
+const USDT = "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs";
+
+async function pasteOnSend(page: Page, link: string) {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(link);
+}
+
+test("a TON link for USDT is swapped to USDT, for the amount it asks", async ({ page }) => {
+  await pasteOnSend(page, `ton://transfer/${TON}?jetton=${USDT}&amount=2500000`);
+  await expect(page.getByTestId("pay-amount")).toHaveValue("2.5");
+  await expect(page.getByTestId("pay-unit-asset")).toHaveText("USDT");
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-summary-line")).toHaveText(/ DASH → 2\.5 USDT$/);
+  await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText(TON);
+  await expect(page.getByTestId("dex-asset-unverified")).toHaveCount(0);
+});
+
+test("a TON link for a token swaps don't have is refused, and says why", async ({ page }) => {
+  await pasteOnSend(page, `ton://transfer/${TON}?jetton=${TON}&amount=1000000`);
+  await expect(page.getByTestId("pay-scan").locator(".field-error")).toHaveText("Swaps can't send the token this link asks for.");
+  await expect(page.getByTestId("pay-continue-dex")).toHaveCount(0);
+});
