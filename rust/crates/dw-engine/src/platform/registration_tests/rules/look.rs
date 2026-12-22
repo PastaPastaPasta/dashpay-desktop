@@ -360,8 +360,8 @@ fn a_start_waits_for_the_search_its_screen_began() {
         lib.fake.search_hold.store(true, Ordering::SeqCst);
         registration_look::begin_search(&f.session, f.wallet, Arc::clone(&lib));
         eventually("the search runs", || lib.fake.hung.load(Ordering::SeqCst));
+        let grant = f.whole_grant();
         std::thread::scope(|s| {
-            let grant = f.whole_grant();
             let start = s.spawn(|| f.starts(&lib, &grant));
             std::thread::sleep(Duration::from_millis(300));
             assert!(!start.is_finished(), "it did not wait");

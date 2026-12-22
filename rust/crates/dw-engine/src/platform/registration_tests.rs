@@ -3691,6 +3691,8 @@ fn real_spendable_excludes_a_manually_locked_coin() {
     let spendable = f.engine.block_on(lib.spendable()).unwrap();
     assert_eq!((spendable.duffs, spendable.protected), (0, 1));
 
+    // No Platform here: the search before a first identity was just done.
+    f.session.platform.identity_checks.note_search(f.wallet);
     let started = f.engine.block_on(registration::start(
         &f.session,
         f.wallet,
@@ -4257,6 +4259,8 @@ fn an_untracked_locks_reservation_does_not_block_the_next_start() {
     // The library drops the lock, as a later definite rejection does.
     untrack(&f, &wallet, lock);
     assert!(!reads_reserved(&f, coin));
+    // No Platform here: the search before a first identity was just done.
+    f.session.platform.identity_checks.note_search(f.wallet);
     let grant = f.grant(COIN, 10 * COIN * 1000, Credential::None);
     let started = f.engine.block_on(registration::start(
         &f.session,
