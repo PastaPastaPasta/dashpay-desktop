@@ -5116,6 +5116,7 @@
   "pay.contact.nothingPaid": "未支付任何款项。",
   "pay.contact.openInContacts": "在“联系人”中打开",
   "pay.contact.pay": "发送给 {name}",
+  "pay.contact.payTitle": "发送给 {name}",
   "pay.contact.peopleFound": {"other":"在 DashPay 上找到 {count} 位用户"},
   "pay.contact.pickerError": "无法读取您的联系人：{error}",
   "pay.contact.reading": "正在读取联系人…",

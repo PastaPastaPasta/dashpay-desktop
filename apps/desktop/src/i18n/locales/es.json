@@ -5116,6 +5116,7 @@
   "pay.contact.nothingPaid": "No se pagó nada.",
   "pay.contact.openInContacts": "Abrir en Contactos",
   "pay.contact.pay": "Enviar a {name}",
+  "pay.contact.payTitle": "Enviar a {name}",
   "pay.contact.peopleFound": {"one":"{count} persona encontrada en DashPay","other":"{count} personas encontradas en DashPay"},
   "pay.contact.pickerError": "No se pudieron leer tus contactos: {error}",
   "pay.contact.reading": "Leyendo el contacto…",

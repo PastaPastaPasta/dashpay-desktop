@@ -912,7 +912,6 @@ select.verbatim,
   font-size: var(--dw-type-caption1-size);
   font-weight: var(--dw-type-caption1-weight);
   line-height: var(--dw-type-caption1-line);
-  white-space: nowrap;
 }
 
 :where(:root:not([data-layout="compact"])) .status-bar {
@@ -10582,8 +10581,8 @@ details[open]:not(.row-menu) > summary::before,
 /* A masternode or proposal row: Activity's .tx-row with a two-line trailing column. */
 .mg-row {
   display: grid;
-  /* What trails a row wraps past 40%, so a longer language leaves its name room. */
-  grid-template-columns: 30px minmax(0, 1fr) fit-content(40%);
+  /* What trails a row wraps past 38%, so a longer language leaves its name room. */
+  grid-template-columns: 30px minmax(0, 1fr) fit-content(38%);
   align-items: center;
   gap: var(--dw-space-m);
   width: 100%;
@@ -10597,7 +10596,7 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-row-wide {
-  grid-template-columns: minmax(0, 1fr) fit-content(40%);
+  grid-template-columns: minmax(0, 1fr) fit-content(38%);
 }
 
 .mg-row[aria-current="true"] {

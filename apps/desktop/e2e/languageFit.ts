@@ -89,6 +89,8 @@ function textFaults(page: Page): Promise<Fault[]> {
         range.setStart(t, m.index);
         range.setEnd(t, m.index + m[0].length);
         const lines = [...range.getClientRects()].filter((r) => r.width > 0.5);
+        // After a soft hyphen a line broke at, the hyphen drawn there is a box of this word's first letter.
+        if (text[m.index - 1] === "\u00ad" && lines.length > 1) lines.shift();
         if (lines.length > 1 && Math.max(...lines.map((r) => r.top)) - Math.min(...lines.map((r) => r.top)) > 6) out.push({ at: `word ${m[0]}`, says: `broken word: ${name(el)} “${m[0]}” in “${text.trim().slice(0, 90)}”` });
       }
       // Only what is in sight can lie over another text: what a scrolled pane or a bar stuck to its edge covers can't.

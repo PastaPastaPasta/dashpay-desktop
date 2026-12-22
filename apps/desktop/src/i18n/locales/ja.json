@@ -5116,6 +5116,7 @@
   "pay.contact.nothingPaid": "何も支払われていません。",
   "pay.contact.openInContacts": "「連絡先」で開く",
   "pay.contact.pay": "{name}さんへ送金",
+  "pay.contact.payTitle": "{name}さんへ",
   "pay.contact.peopleFound": {"other":"DashPayで{count}人見つかりました"},
   "pay.contact.pickerError": "連絡先を読み取れませんでした：{error}",
   "pay.contact.reading": "連絡先を読み取り中…",
