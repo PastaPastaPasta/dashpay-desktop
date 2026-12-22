@@ -685,6 +685,9 @@ export interface Backend {
   dashpayTipAddresses(walletId: string, identity: string, username: string | null): Promise<TipAddresses>;
   dashpayUpdateTipAddress(walletId: string, identity: string, change: TipChange, grant: string): Promise<null>;
   dashpayPreviewTipAddress(walletId: string, identity: string, kind: TipKindName): Promise<string>;
+  /** What the wallet's own `identity` publishes that isn't this wallet's; all `null` when every one is. */
+  dashpayUnownedTipAddresses(walletId: string, identity: string): Promise<TipAddresses>;
+  dashpayReplaceTipAddresses(walletId: string, identity: string, changes: TipChange[], grant: string): Promise<null>;
   dashpayProfileLimits(walletId: string): Promise<DashPayProfileLimits>;
   /** Publishes the whole profile under a `platformOp` grant; nothing to change uses no grant. */
   dashpayUpdateProfile(walletId: string, identity: string, edit: ProfileEditArgs, grant: string): Promise<null>;

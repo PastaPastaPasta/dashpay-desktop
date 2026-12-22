@@ -3,7 +3,7 @@
 // registered identity with contacts in every relation and channel state, pending requests in
 // both directions, and a notification journal.
 
-import type { TipAddresses, ActivityFilterName, ChannelStateName, ContactActivityItem, ContactActivityPage, ContactDetailInfo, ContactList, ContactQueryArgs, ContactSectionName, ContactSortName, ContactSummaryInfo, AvatarSourceArgs, DashPayProfile, DashPayStartupInfo, DashPayEventInfo, DashPayStatus, EventKindName, IdentitySummary, RegistrationStatus, SyncLoopStatus, SyncPassReport, AddressSync, UserHit, UserRelation } from "../api/generated/types";
+import type { TipAddresses, TipKindName, ActivityFilterName, ChannelStateName, ContactActivityItem, ContactActivityPage, ContactDetailInfo, ContactList, ContactQueryArgs, ContactSectionName, ContactSortName, ContactSummaryInfo, AvatarSourceArgs, DashPayProfile, DashPayStartupInfo, DashPayEventInfo, DashPayStatus, EventKindName, IdentitySummary, RegistrationStatus, SyncLoopStatus, SyncPassReport, AddressSync, UserHit, UserRelation } from "../api/generated/types";
 import type { IdentitiesWorld } from "./identities";
 import type { PlatformCreateOutcome, PlatformRegisterPlan, ShieldedCreateOutcome } from "./registration";
 import type { CreditsWorld } from "./topup";
@@ -11,6 +11,8 @@ import { FIXTURE_NOW, secs } from "./wallet";
 
 export interface DashPayWorld {
   tips?: Record<string, TipAddresses>;
+  /** The kinds whose address in an own profile is not the wallet's, by identity. */
+  unowned?: Record<string, TipKindName[]>;
   platformTipIndex?: number;
   status: DashPayStatus;
   startup: DashPayStartupInfo;

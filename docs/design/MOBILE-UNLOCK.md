@@ -619,13 +619,21 @@ up: `phrase-backup.json` in the network's data directory (owner-only, written wh
 - a restore from the phrase (`import_wallet` of a phrase this app did not generate,
   `recover_with_*`).
 
+`import_wallet` saves its wallet as `pending` before it adds it, and does not add it when that save
+fails; what the phrase turns out to be is recorded once the wallet is there. An import that is refused
+puts the earlier record back. At the next save a damaged file is set aside
+(`phrase-backup.json.damaged`) and every wallet is `pending` again.
+
 A generated phrase imported before its check is `pending` ("Later"); generated phrases are known for
 the process's life (the latest 32), so one imported hours later is never mistaken for a restore.
 Wallets made before dw-app kept the fact get theirs once per network: the renderer hands over its
 earlier "Later" list (`adoptPhraseBackups`, `usePhraseBackupMigration`; the list itself stays for the
 other network), each wallet with secrets and no record becomes `pending` if listed and `verified`
-otherwise, and the file is marked migrated. A vault this build creates is marked migrated at once: it
-has no earlier wallets. From then on a wallet with no record (a failed write, a wallet from a backup
+otherwise, and the file is marked migrated. On a phone it becomes `pending` either way: the first
+published phone build (1.0.0-rc.44) already kept the file, so a record missing there was never saved,
+and `verified` is what lets the last wrong PIN destroy the key. A new vault's
+file is marked migrated before the vault is made, which fails when the mark can't be saved: it has no
+earlier wallets. From then on a wallet with no record (a wallet from a backup
 file or `create_wallet`) reads as `pending`; nothing the renderer sends can make it `verified`. A
 wallet with secrets but no phrase (a wallet.dat or key import) added since therefore keeps the waits,
 never the cap: the safe side. The renderer

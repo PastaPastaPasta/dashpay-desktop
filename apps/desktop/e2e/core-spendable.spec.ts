@@ -73,7 +73,7 @@ async function openExternalPayWithMixing(page: Page) {
     fixture.emit({ kind: "coinJoin", walletId, network: fixture.world.launch.network.dirName });
   });
   await page.getByTestId("pay-address").fill(evm);
-  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+  await expect(page.getByTestId("pay-recipient-note")).toBeVisible();
 }
 
 test("Review round: external Pay blocks typed amounts above its mixing budget", async ({ page }) => {
@@ -81,6 +81,7 @@ test("Review round: external Pay blocks typed amounts above its mixing budget", 
   await page.getByTestId("pay-amount").fill("2");
   await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
   await expect(page.getByTestId("pay-external-available")).toContainText("1.00000000 DASH");
+  await expect(page.getByTestId("pay-from")).toContainText("1.00000000 DASH");
   await page.getByTestId("pay-amount").fill("0.5");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
 });
@@ -329,7 +330,7 @@ test("Pay to an external address uses the same exact Max as Swap", async ({ page
   await page.getByTestId("sidebar-pay").click();
   await setFunds(page, 150_000_000, 49_999_810);
   await page.getByTestId("pay-address").fill(evm);
-  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+  await expect(page.getByTestId("pay-recipient-note")).toBeVisible();
   await page.getByRole("button", { name: "Max", exact: true }).click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("1.49999808");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
@@ -338,6 +339,21 @@ test("Pay to an external address uses the same exact Max as Swap", async ({ page
   await page.getByTestId("pay-external-evm-select-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
   await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+});
+
+test("Pay to an external address counts every coin, not the ones picked for a Dash address", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill("XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  const all = await page.getByTestId("pay-from-core-balance").innerText();
+  await page.getByTestId("pay-more-options-toggle").click();
+  await page.getByTestId("coin-choice-selected").check();
+  await page.getByTestId("coin-table").locator("tbody tr").nth(0).locator("input").check();
+  await page.getByTestId("coins-done").click();
+  await expect(page.getByTestId("pay-from-core-balance")).not.toHaveText(all);
+  await page.getByTestId("pay-address").fill(evm);
+  await expect(page.getByTestId("pay-recipient-note")).toBeVisible();
+  await expect(page.getByTestId("pay-from-core-balance")).toHaveText(all);
 });
 
 for (const route of ["coreToPlatform", "coreToShielded"] as const) {

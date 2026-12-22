@@ -71,6 +71,7 @@ export const components = {
     saveProfile: "Save your profile",
     publishTip: "Publish this payment address",
     removeTip: "Remove this payment address",
+    ownAddress: "Put your own address back",
     disconnect: "Disconnect",
     disconnectFee: "Disconnect, fee {amount}",
     startRegistration: "Start a new registration",

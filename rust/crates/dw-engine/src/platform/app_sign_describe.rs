@@ -14,6 +14,7 @@ use dpp::data_contract::accessors::v0::DataContractV0Getters;
 use dpp::data_contract::document_type::accessors::DocumentTypeV0Getters;
 use dpp::data_contract::document_type::array::ArrayItemType;
 use dpp::data_contract::document_type::DocumentPropertyType;
+use dpp::document::Document;
 use dpp::data_contract::accessors::v1::DataContractV1Getters;
 use dpp::data_contract::associated_token::token_configuration::accessors::v0::TokenConfigurationV0Getters;
 use dpp::data_contract::associated_token::token_configuration_convention::accessors::v0::TokenConfigurationConventionV0Getters;
@@ -63,8 +64,10 @@ use dpp::state_transition::public_key_in_creation::accessors::{
     IdentityPublicKeyInCreationV0Getters, IdentityPublicKeyInCreationV1Getters,
 };
 use dpp::state_transition::shield_from_identity_transition::accessors::ShieldFromIdentityTransitionAccessorsV0;
+use dpp::system_data_contracts::{dashpay_contract, dpns_contract};
 use serde::{Deserialize, Serialize};
 
+use super::app_sign_system;
 use crate::DashNetwork;
 
 /// High-visibility warning flags rendered on the approval sheet.
@@ -76,7 +79,8 @@ pub enum SignWarning {
     MasterKey,
     /// Non-zero `userFeeIncrease` multiplier on processing fees.
     FeeIncrease,
-    /// Moves credits or tokens out of the identity.
+    /// Moves, sells or redirects something of value: credits, tokens, a
+    /// username, or where payments to it go.
     MovesFunds,
     /// Some fields or transition semantics are shown via the full decoded
     /// fields view rather than plain-language rows alone.
@@ -114,7 +118,7 @@ pub(crate) struct TransitionDescription {
     pub user_fee_increase: u16,
 }
 
-fn b58(id: &Identifier) -> String {
+pub(crate) fn b58(id: &Identifier) -> String {
     id.to_string(Encoding::Base58)
 }
 
@@ -126,7 +130,7 @@ fn field(label: impl Into<String>, value: impl Into<String>, mono: bool) -> Sign
     }
 }
 
-fn format_credits_dash(credits: u64) -> String {
+pub(crate) fn format_credits_dash(credits: u64) -> String {
     const CREDITS_PER_DASH: u64 = 100_000_000_000;
     let whole = credits / CREDITS_PER_DASH;
     let frac = credits % CREDITS_PER_DASH;
@@ -246,6 +250,33 @@ fn format_bounds(bounds: Option<&ContractBounds>) -> String {
     }
 }
 
+/// What a key with these bounds can do to the user's usernames, DashPay
+/// profile or contacts, after "a key that can "; `None` for a key bound to
+/// anything else.
+fn system_key(purpose: Purpose, bounds: &ContractBounds) -> Option<&'static str> {
+    let (id, doc_type) = match bounds {
+        ContractBounds::SingleContract { id } => (id, None),
+        ContractBounds::SingleContractDocumentType {
+            id,
+            document_type_name,
+        } => (id, Some(document_type_name.as_str())),
+        ContractBounds::ContractGroup { .. } => return None,
+    };
+    if *id == dashpay_contract::ID {
+        Some(match (purpose, doc_type) {
+            (Purpose::AUTHENTICATION, None | Some("profile")) => {
+                "change your DashPay profile and the addresses people pay you at"
+            }
+            (Purpose::AUTHENTICATION, Some(_)) => "act on your DashPay contacts as you",
+            _ => "read what your DashPay contacts share with you",
+        })
+    } else if *id == dpns_contract::ID {
+        Some("register usernames, or sell or give away yours")
+    } else {
+        None
+    }
+}
+
 fn describe_key_in_creation(k: &IdentityPublicKeyInCreation) -> SignItem {
     let mut fields = vec![
         field("Key ID", k.id().to_string(), true),
@@ -274,6 +305,10 @@ fn describe_key_in_creation(k: &IdentityPublicKeyInCreation) -> SignItem {
     }
     let warning = if k.security_level() == SecurityLevel::MASTER {
         Some("Adds a MASTER key with full control over this identity.".into())
+    } else if let Some(does) =
+        (k.contract_bounds()).and_then(|bounds| system_key(k.purpose(), bounds))
+    {
+        Some(format!("Adds a key that can {does}."))
     } else if k.contract_bounds().is_none()
         && k.purpose() == Purpose::AUTHENTICATION
         && matches!(
@@ -294,7 +329,14 @@ fn describe_key_in_creation(k: &IdentityPublicKeyInCreation) -> SignItem {
     }
 }
 
-fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
+/// One of the identity's own keys as it is now; the warning is what
+/// changing it means, by its level and bounds.
+fn describe_held_key(
+    heading: String,
+    key_id: KeyID,
+    identity: &Identity,
+    warn: impl Fn(&IdentityPublicKey) -> Option<String>,
+) -> SignItem {
     let existing = identity.public_keys().get(&key_id);
     let mut fields = vec![field("Key ID", key_id.to_string(), true)];
     let mut warning = None;
@@ -313,9 +355,7 @@ fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
         if let Some(exp) = k.expires_at() {
             fields.push(field("Expires at (ms)", exp.to_string(), true));
         }
-        if k.security_level() == SecurityLevel::MASTER {
-            warning = Some("Disables a MASTER key on this identity.".into());
-        }
+        warning = warn(k);
     } else {
         fields.push(field(
             "Status",
@@ -324,10 +364,17 @@ fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
         ));
     }
     SignItem {
-        heading: format!("Disable key #{key_id}"),
+        heading,
         fields,
         warning,
     }
+}
+
+fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
+    describe_held_key(format!("Disable key #{key_id}"), key_id, identity, |k| {
+        (k.security_level() == SecurityLevel::MASTER)
+            .then(|| "Disables a MASTER key on this identity.".into())
+    })
 }
 
 fn is_identifier_type(t: &DocumentPropertyType) -> bool {
@@ -384,7 +431,9 @@ fn document_data_fields(
     contracts: &BTreeMap<Identifier, DataContract>,
     base: &DocumentBaseTransition,
     data: &BTreeMap<String, Value>,
+    network: DashNetwork,
 ) -> Vec<SignField> {
+    let core = network.core_network();
     let properties = contracts
         .get(&base.data_contract_id())
         .and_then(|c| c.document_type_for_name(base.document_type_name()).ok())
@@ -392,6 +441,15 @@ fn document_data_fields(
         .unwrap_or_default();
     data.iter()
         .map(|(name, value)| {
+            if let Some(address) = app_sign_system::profile_address(
+                &base.data_contract_id(),
+                base.document_type_name(),
+                name,
+                value,
+                core,
+            ) {
+                return field(clean_doc_type(name), address, true);
+            }
             let as_id = properties
                 .get(name)
                 .is_some_and(|p| is_identifier_type(&p.property_type));
@@ -434,6 +492,7 @@ pub(crate) fn describe_transition(
     identity: &Identity,
     signing_key: &IdentityPublicKey,
     contracts: &BTreeMap<Identifier, DataContract>,
+    documents: &BTreeMap<Identifier, Document>,
     network: DashNetwork,
 ) -> TransitionDescription {
     let mut warnings = Vec::new();
@@ -569,6 +628,16 @@ pub(crate) fn describe_transition(
                 true,
             ));
             fields.push(field("Nonce", t.nonce().to_string(), true));
+            // New limits can bring back a key that expired or spent its budget.
+            items.push(describe_held_key(
+                format!("Key #{} now", t.key_id()),
+                t.key_id(),
+                identity,
+                |k| {
+                    let does = system_key(k.purpose(), k.contract_bounds()?)?;
+                    Some(format!("This key can {does}."))
+                },
+            ));
             (
                 "identity_key_limits_update".to_owned(),
                 format!("Update limits for key #{}", t.key_id()),
@@ -643,35 +712,36 @@ pub(crate) fn describe_transition(
                             mfields.push(field("Action fee agreement", format!("{fee:?}"), true));
                         }
                         let mut item_warning = None;
+                        let mut deposit = String::new();
                         let action = match doc {
                             DocumentTransition::Create(create) => {
                                 description_complete = false;
-                                let mut action = format!("Create {doc_type} document");
                                 if let Some((index_name, credits)) =
                                     create.prefunded_voting_balance()
                                 {
                                     warnings.push(SignWarning::MovesFunds);
-                                    let deposit = format_credits(*credits);
+                                    let paid = format_credits(*credits);
                                     if count == 1 {
                                         single_summary_amount = Some(format_credits_dash(*credits));
                                     }
-                                    mfields.push(field("Contest deposit", &deposit, false));
+                                    mfields.push(field("Contest deposit", &paid, false));
                                     mfields.push(field(
                                         "Contested index",
                                         clean_doc_type(index_name),
                                         true,
                                     ));
                                     item_warning = Some(format!(
-                                        "Pays a {deposit} contest deposit from this identity's credits. It is not refunded."
+                                        "Pays a {paid} contest deposit from this identity's credits. It is not refunded."
                                     ));
-                                    action.push_str(&format!(" with a {deposit} contest deposit"));
+                                    deposit = format!(" with a {paid} contest deposit");
                                 }
                                 mfields.extend(document_data_fields(
                                     contracts,
                                     base,
                                     create.data(),
+                                    network.clone(),
                                 ));
-                                action
+                                format!("Create {doc_type} document")
                             }
                             DocumentTransition::Replace(replace) => {
                                 description_complete = false;
@@ -679,6 +749,7 @@ pub(crate) fn describe_transition(
                                     contracts,
                                     base,
                                     replace.data(),
+                                    network.clone(),
                                 ));
                                 format!("Replace {doc_type} document")
                             }
@@ -689,17 +760,25 @@ pub(crate) fn describe_transition(
                                 format!("Delete {doc_type} index-only document")
                             }
                             DocumentTransition::Transfer(tr) => {
-                                warnings.push(SignWarning::MovesFunds);
-                                mfields.push(field(
-                                    "Recipient identity",
-                                    b58(&tr.recipient_owner_id()),
-                                    true,
-                                ));
-                                format!("Transfer {doc_type} document")
+                                let recipient = tr.recipient_owner_id();
+                                mfields.push(field("Recipient identity", b58(&recipient), true));
+                                if recipient == identity.id() {
+                                    format!("Take {doc_type} document off sale")
+                                } else {
+                                    warnings.push(SignWarning::MovesFunds);
+                                    format!("Transfer {doc_type} document")
+                                }
                             }
                             DocumentTransition::UpdatePrice(up) => {
-                                mfields.push(field("Price", format_credits(up.price()), false));
-                                format!("Set price on {doc_type} document")
+                                warnings.push(SignWarning::MovesFunds);
+                                if count == 1 {
+                                    single_summary_amount = Some(format_credits_dash(up.price()));
+                                }
+                                let price = format_credits(up.price());
+                                item_warning =
+                                    Some("Anyone can buy it from you at this price.".to_owned());
+                                mfields.push(field("Price", &price, false));
+                                format!("List {doc_type} document for sale for {price}")
                             }
                             DocumentTransition::Purchase(p) => {
                                 warnings.push(SignWarning::MovesFunds);
@@ -707,8 +786,27 @@ pub(crate) fn describe_transition(
                                 format!("Purchase {doc_type} document")
                             }
                         };
+                        let action = match app_sign_system::describe(
+                            doc,
+                            identity.id(),
+                            documents.get(&base.id()),
+                            network.core_network(),
+                        ) {
+                            None => action,
+                            Some(system) => {
+                                if system.moves_value {
+                                    warnings.push(SignWarning::MovesFunds);
+                                }
+                                description_complete &= system.described;
+                                item_warning = system.warning.or(item_warning);
+                                if count == 1 && system.amount.is_some() {
+                                    single_summary_amount = system.amount;
+                                }
+                                system.heading
+                            }
+                        };
                         items.push(SignItem {
-                            heading: format!("#{}: {action}", idx + 1),
+                            heading: format!("#{}: {action}{deposit}", idx + 1),
                             fields: mfields,
                             warning: item_warning,
                         });

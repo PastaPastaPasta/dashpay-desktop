@@ -363,6 +363,20 @@ commands! {
         Ok(state.dashpay(&wallet_id).await?.update_tip_address(identity, change.into(), grant).await?)
     }
 
+    /// The payment addresses the wallet's own `identity` publishes that are
+    /// not this wallet's; all `null` when every one is.
+    #[facade("DashPay::unowned_tip_addresses")]
+    fn dashpay_unowned_tip_addresses(state, wallet_id: String, identity: String) -> TipAddresses {
+        Ok(state.dashpay(&wallet_id).await?.unowned_tip_addresses(identity).await?.into())
+    }
+
+    /// Publish several of the wallet's own addresses in one profile update.
+    #[facade("DashPay::replace_tip_addresses")]
+    fn dashpay_replace_tip_addresses(state, wallet_id: String, identity: String, changes: Vec<TipChange>, grant: String) -> () {
+        let changes = changes.into_iter().map(Into::into).collect();
+        Ok(state.dashpay(&wallet_id).await?.replace_tip_addresses(identity, changes, grant).await?)
+    }
+
     /// The contract's character limits for a profile.
     #[facade("DashPay::profile_limits")]
     fn dashpay_profile_limits(state, wallet_id: String) -> DashPayProfileLimits {
