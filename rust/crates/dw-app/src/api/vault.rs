@@ -913,7 +913,8 @@ fn phrase_backup_entries(
 
 /// What a PIN wallet's last attempt may do (src/phrase_backup.rs): destroy
 /// only while every wallet with secrets has its recovery phrase backed up.
-/// An answer to act on is read under the [`PinLimit`].
+/// What deletes a key or adds a wallet goes by an answer read under the
+/// [`PinLimit`].
 fn pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
     let status: LockStatus = session.vault().status().into();
     crate::phrase_backup::cap(
@@ -1016,11 +1017,12 @@ async fn pin_biometric_secret(
     session: &NetworkSession,
     prompt: DevicePrompt,
 ) -> Result<(DeviceSecret, Slot), AppError> {
+    // The slot is read after the wait: another may have replaced it meanwhile.
+    let limit = state.device.pin_limit().await;
     let pin = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
     // A seal that is gone takes the biometric item with it on a backed-up
     // wallet; while a phrase was never backed up, or the store invalidated
     // the seal's key, the item still opens the wallet.
-    let limit = state.device.pin_limit().await;
     if pin_is_destroyed(state, session, &pin, &limit).await? {
         if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
             tracing::warn!(error = %f, "the PIN's biometric item was not removed");

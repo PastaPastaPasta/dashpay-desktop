@@ -626,9 +626,10 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
 One mutex (the store's prompt lock) serialises every PIN attempt, so two never read the same count.
 A second one (`PinLimit`), taken once the attempt's turn comes, keeps what the last attempt may do
 still until it is over: the limit is read under it, and it is held to the end of what a destroyed PIN
-deletes. Whatever gives the vault a wallet's keys holds it too (`adding_wallet`), as does every write
-of the backup record, so a wallet is there before the limit is read or waits until the attempt is
-over. A wallet that waited for an attempt that destroyed the PIN is refused (`app.pin_destroyed`): no
+deletes. Adding or importing a wallet holds it too (`adding_wallet`), as does every write of the
+backup record, so a wallet is there before the limit is read or waits until the attempt is over. A
+recovery takes it for its record only: its new vault holds just the wallet whose phrase was typed. A
+PIN or biometric unlock waits in turn for an import under way. A wallet that waited for an attempt that destroyed the PIN is refused (`app.pin_destroyed`): no
 one could open it again after the next lock. The locks are taken in one order: a vault change
 (`changes`), the prompt, the limit. No prompt is shown under the limit, so adding a wallet never waits
 for one. `pin_unlock::attempt`:

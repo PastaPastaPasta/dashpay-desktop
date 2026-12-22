@@ -4106,6 +4106,91 @@ fn a_last_wrong_pin_that_waited_keeps_the_key_of_a_wallet_added_meanwhile() {
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
 }
 
+/// A wallet is being added when the last wrong PIN comes: the attempt waits until its keys are in
+/// the vault, not only until the add began, and so keeps the key.
+#[test]
+fn a_last_wrong_pin_waits_for_a_wallet_being_added() {
+    let options = json!({ "birthHeight": 0 });
+    for command in ["create_wallet", "import_wallet", "import_key_material"] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, _) = pin_wallet(&store, &clock);
+        unlock_pin(&demo, PIN).unwrap();
+        nine_wrong(&demo, &clock, &wallet);
+        let args = match command {
+            "create_wallet" => json!({ "wordCount": 12 }),
+            "import_wallet" => {
+                let phrase = demo.ok(
+                    "generate_mnemonic",
+                    json!({ "wordCount": 12, "language": "english" }),
+                );
+                json!({ "mnemonic": phrase, "bip39Passphrase": null, "options": options })
+            }
+            _ => {
+                json!({ "material": { "kind": "hdSeed", "seedHex": "11".repeat(64) }, "options": options })
+            }
+        };
+        let state = demo.handle().state::<AppState>();
+        let session = tauri::async_runtime::block_on(state.session()).unwrap();
+        let held = tauri::async_runtime::block_on(session.hold_wallet_adds_for_test());
+        let call = demo.caller();
+        std::thread::scope(|s| {
+            let added = s.spawn(move || call(command, args));
+            std::thread::sleep(Duration::from_secs(1));
+            let last = s.spawn(|| reveal_grant(call, &wallet, OTHER));
+            std::thread::sleep(Duration::from_secs(1));
+            let early = (added.is_finished(), last.is_finished());
+            drop(held);
+            assert_eq!(early, (false, false), "{command}: (added, attempted)");
+            added.join().unwrap().unwrap();
+            let e = last.join().unwrap().unwrap_err();
+            assert_eq!(code(&e), "app.pin_wrong", "{command}: {e}");
+        });
+        demo.ok("lock", json!({}));
+        clock.advance_secs(10 * 86_400 * 40);
+        assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    }
+}
+
+/// A biometric approval that waited goes by the PIN in force when the wait ends: one set meanwhile
+/// is not mistaken for a destroyed one, which would take the biometric item with it.
+#[test]
+fn a_biometric_approval_that_waited_goes_by_a_pin_set_meanwhile() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let limit = tauri::async_runtime::block_on(state.device.pin_limit());
+    let call = demo.caller();
+    std::thread::scope(|s| {
+        let approval = s.spawn(|| {
+            call(
+                "authorize",
+                json!({ "purpose": { "kind": "spend", "maxDuffs": 1 }, "walletId": wallet, "credential": { "kind": "biometric", "prompt": prompt() } }),
+            )
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        tauri::async_runtime::block_on(async {
+            let (dir, id) = (session.data_dir(), session.vault().vault_id());
+            let old = state.device.pin_slot(dir, id.clone()).await.unwrap();
+            let label = state
+                .device
+                .create_pin(dir, old, None, &secret(), NEW_PIN, PinMark::Unmarked)
+                .await
+                .unwrap();
+            let kind = crate::device_unlock::SlotKind::Pin;
+            assert!(state.device.commit(dir, kind, label, id.unwrap()).await);
+        });
+        drop(limit);
+        approval.join().unwrap().unwrap();
+    });
+    assert!(has_biometric_item(&store));
+}
+
 /// The commands that give the vault a wallet's keys, beside `create_wallet`: the files are not there,
 /// so only the lock and the refusals before it are reached.
 fn other_ways_in(demo: &Demo) -> [(&'static str, Value); 5] {
@@ -4134,7 +4219,7 @@ fn other_ways_in(demo: &Demo) -> [(&'static str, Value); 5] {
         ),
         (
             "import_key_material",
-            json!({ "material": { "kind": "hdSeed", "seedHex": "11".repeat(32) }, "options": options }),
+            json!({ "material": { "kind": "hdSeed", "seedHex": "11".repeat(64) }, "options": options }),
         ),
     ]
 }

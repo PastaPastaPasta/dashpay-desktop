@@ -17,10 +17,16 @@ use crate::ipc::commands;
 use crate::phrase_backup;
 use crate::state::parse_wallet_id;
 
-pub(crate) const EXCLUDED: &[(&str, &str)] = &[(
-    "NetworkSession::clear_home_pools",
-    "internal: a PIN destroyed at its last attempt clears Home's last figures with it (api/vault.rs)",
-)];
+pub(crate) const EXCLUDED: &[(&str, &str)] = &[
+    (
+        "NetworkSession::clear_home_pools",
+        "internal: a PIN destroyed at its last attempt clears Home's last figures with it (api/vault.rs)",
+    ),
+    (
+        "NetworkSession::hold_wallet_adds_for_test",
+        "test-only (`test-support`): stops a wallet being added before its seed is stored",
+    ),
+];
 
 /// A wallet made by `createWallet`. The phrase is secret: the UI shows it
 /// once and checks the user wrote it down (QT-103, IOS-004).
