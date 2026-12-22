@@ -72,17 +72,15 @@ jobs:
           have=$(pnpm exec playwright --version)
           [[ "$have" == "Version $want" ]] || { echo "::error::image has $have, package.json pins $want"; exit 1; }
       - run: pnpm build:fixture
-      # One retry: a test that passes on it is listed as flaky, and the run stays green. Local runs have none.
       - name: playwright test
         env:
           CI: "1"
-          PROJECTS: ${{ inputs.projects }}
           SKIP: ${{ inputs.skip }}
+          PROJECTS: ${{ inputs.projects }}
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           read -ra projects <<< "$PROJECTS"
-          pnpm exec playwright test -c playwright.mobile.config.ts "${projects[@]/#/--project=}" --shard="$SHARD" --retries=1 \
-            ${SKIP:+--grep-invert "$SKIP"}
+          scripts/phone-suite.sh "${projects[@]/#/--project=}" --shard="$SHARD" ${SKIP:+--grep-invert "$SKIP"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # A shard that runs out of time counts as cancelled.
         if: ${{ failure() || cancelled() }}
