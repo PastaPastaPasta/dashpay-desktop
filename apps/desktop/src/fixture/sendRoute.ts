@@ -14,8 +14,8 @@ import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import { pendingHandlers } from "./pending";
 import { FIXTURE_NOW } from "./wallet";
 
-/** dw-engine `route_step2_fee`: the minimum relay fee for a 1,000-byte payment. */
-export const ROUTE_STEP2_FEE = 1_000;
+/** dw-engine `route_step2_fee`: the recommended fee for a 400-byte payment. */
+export const ROUTE_STEP2_FEE = 40_000;
 const NOW = Math.floor(FIXTURE_NOW.getTime() / 1000);
 
 /** How long a started payment stays on its way unless the scenario says (`World.sendRoutePaysAfterMs`). */

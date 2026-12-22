@@ -36,7 +36,7 @@ const PHRASE: &str =
 const COIN: u64 = 100_000_000;
 const AMOUNT: u64 = 10_000_000;
 /// Room for the fee of a one-input payment.
-const FEE_ROOM: u64 = 10_000;
+const FEE_ROOM: u64 = 1_000_000;
 const PASS: &[u8] = b"pass phrase";
 /// Our identity, an established contact, one whose request waits, and a
 /// stranger.
@@ -668,6 +668,10 @@ fn the_estimate_is_the_payment() {
     // The planned size, so the fee; the signed size varies with the
     // signatures' encodings.
     assert_eq!(s.fee, estimate.fee);
+    assert_eq!(
+        s.fee, 22_600,
+        "one coin in, change out, at the recommended rate"
+    );
     assert_eq!(paid(&p), f.contact_address(BOB, 0).to_string());
     let out = s.outputs.iter().find(|o| !o.is_change).unwrap();
     assert!(!out.is_mine, "a contact payment leaves the wallet");
@@ -772,7 +776,7 @@ fn a_grown_fee_is_grant_exceeded() {
     let d = f.draft(BOB);
     let estimate = f.engine.block_on(d.estimate()).unwrap();
     let cap = AMOUNT + estimate.fee;
-    d.set_fee(FeeMode::PerKb(5_000)).unwrap();
+    d.set_fee(FeeMode::PerKb(500_000)).unwrap();
     assert!(matches!(
         send_failure(f.engine.block_on(d.prepare(f.spend(cap)))),
         SendFailure::GrantExceeded { max_duffs, .. } if max_duffs == cap

@@ -67,6 +67,12 @@ pub(crate) use self::contact::check_payee;
 pub const MAX_TX_FEE: u64 = 10_000_000;
 /// Minimum relay fee rate and the floor of a custom rate, duffs per kB.
 pub const MIN_FEE_PER_KB: u64 = 1_000;
+/// The recommended rate, duffs per kB: 100 duffs a byte, as the official
+/// mobile apps pay. A node whose mempool is full raises its own minimum above
+/// [`MIN_FEE_PER_KB`] and drops a payment below it without a word, so the
+/// payment stayed unconfirmed with its coins held (mainnet, 2026-12-03;
+/// dash-wallet f9d693fc7).
+pub const RECOMMENDED_FEE_PER_KB: u64 = 100_000;
 /// Highest custom fee rate accepted, duffs per kB (0.1 DASH/kB, Dash Core's
 /// maximum broadcast fee rate).
 pub const MAX_FEE_PER_KB: u64 = 10_000_000;
@@ -74,7 +80,7 @@ pub const MAX_FEE_PER_KB: u64 = 10_000_000;
 pub const MAX_CONF_TARGET: u32 = 1008;
 /// The most change, in duffs, [`TxDraft::small_change_to_fee`] gives to the
 /// fee: a coin worth less than what spending it later would reveal.
-pub const SMALL_CHANGE: u64 = 10_000;
+pub const SMALL_CHANGE: u64 = 200_000;
 
 /// Which coins a draft may spend.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,7 +104,7 @@ pub enum CoinSource {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeeMode {
-    /// On SPV every target uses the minimum relay fee (DESIGN-opus §1.14).
+    /// On SPV every target pays [`RECOMMENDED_FEE_PER_KB`].
     Recommended { target_blocks: u32 },
     /// Custom rate, duffs per 1000 bytes.
     PerKb(u64),
@@ -114,7 +120,7 @@ impl FeeMode {
                         "confirmation target {target_blocks} is outside 1..={MAX_CONF_TARGET}"
                     )));
                 }
-                Ok(FeeRate::new(MIN_FEE_PER_KB))
+                Ok(FeeRate::new(RECOMMENDED_FEE_PER_KB))
             }
             FeeMode::PerKb(rate) => {
                 if !(MIN_FEE_PER_KB..=MAX_FEE_PER_KB).contains(&rate) {
@@ -1010,12 +1016,15 @@ impl Resolved {
     /// key-wallet's builder for exactly this plan: the planned inputs, the
     /// recipient outputs and the change as an explicit output paying
     /// `change`. The builder always budgets a change output; without change
-    /// any P2PKH address keeps its estimate equal to the plan's.
+    /// any P2PKH address keeps its estimate equal to the plan's. Its selector
+    /// stops once the inputs pay for themselves: smallest first, it reaches
+    /// that only with the last one, so it keeps a coin worth less than its
+    /// own input fee (Max, coin control). The inputs are sorted afterwards.
     fn builder(&self, change: &Address) -> TransactionBuilder {
         let mut builder = TransactionBuilder::new()
             .set_fee_rate(self.fee_rate)
             .set_current_height(self.height)
-            .set_selection_strategy(SelectionStrategy::LargestFirst)
+            .set_selection_strategy(SelectionStrategy::SmallestFirst)
             .set_change_address(change.clone())
             .add_inputs(self.plan.inputs.clone());
         for (rc, amount) in self.recipients.iter().zip(&self.plan.amounts) {
@@ -1028,10 +1037,9 @@ impl Resolved {
     }
 
     /// Builds the plan unsigned with no reservation set attached (nothing is
-    /// reserved) and checks that key-wallet keeps it: its selector leaves
-    /// out a planned input worth no more than its own input fee, which coin
-    /// control must not do. Runs before a grant is redeemed, so such a plan
-    /// fails without consuming the grant. The change script is the custom
+    /// reserved) and checks that key-wallet keeps it. Runs before a grant is
+    /// redeemed, so a plan it does not keep fails without consuming the
+    /// grant. The change script is the custom
     /// change address, or for `Auto` the first input's P2PKH address, which
     /// has the length of the fresh change address `prepare` derives.
     fn dry_run(&self) -> Result<(), EngineError> {
@@ -1179,7 +1187,7 @@ impl NetworkSession {
             state: Mutex::new(DraftState {
                 recipients: Vec::new(),
                 source: CoinSource::Any,
-                fee: FeeRate::new(MIN_FEE_PER_KB),
+                fee: FeeRate::new(RECOMMENDED_FEE_PER_KB),
                 change: ChangeTarget::Auto,
                 contact: None,
                 data: None,
@@ -3856,7 +3864,7 @@ mod tests {
     fn fee_modes_are_bounded() {
         assert_eq!(
             FeeMode::Recommended { target_blocks: 6 }.rate().unwrap(),
-            FeeRate::new(1000)
+            FeeRate::new(100_000)
         );
         assert!(FeeMode::Recommended { target_blocks: 0 }.rate().is_err());
         assert!(

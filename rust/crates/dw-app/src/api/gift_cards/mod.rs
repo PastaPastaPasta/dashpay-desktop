@@ -1460,9 +1460,11 @@ where
 }
 
 /// What a move from Shielded brings to the Dash wallet on top of what a
-/// payment lacks: the payment's fee grows with the coin the move adds. The
-/// renderer moves it with what is missing (funding.ts `FEE_ROOM`).
-const SHIELDED_FEE_ROOM: u64 = 2_000;
+/// payment lacks: the payment's fee grows with the coin the move adds, and a
+/// refusal that names no fee leaves all of it out; this covers 12 inputs at the
+/// recommended rate. The renderer moves it with what is missing (funding.ts
+/// `FEE_ROOM`).
+const SHIELDED_FEE_ROOM: u64 = 200_000;
 
 /// Whether what the Shielded balance brings to the Dash wallet (`reach`,
 /// duffs) pays what a payment of `needed` lacks over `available`. A small coin

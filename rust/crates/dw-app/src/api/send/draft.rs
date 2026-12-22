@@ -125,8 +125,8 @@ impl CoinSource {
     rename_all_fields = "camelCase"
 )]
 pub enum FeeMode {
-    /// The engine's rate for a confirmation target, 1..=1008 (on SPV the
-    /// minimum relay fee for every target).
+    /// The engine's rate for a confirmation target, 1..=1008 (on SPV one
+    /// fixed rate for every target).
     Recommended { target_blocks: u32 },
     /// A custom rate in duffs per 1000 bytes, 1000..=10,000,000.
     PerKb { duffs_per_kb: u64 },

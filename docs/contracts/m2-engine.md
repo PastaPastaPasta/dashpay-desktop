@@ -368,7 +368,7 @@ them adds a code. Parameters that the UI shows (review M-5 rule): `limit_duffs`,
 
 | Feature | M2 answer |
 |---|---|
-| Fee estimation | `fee_policy().source = MinimumRelay`: every target is 1000 duff/kB. The host keeps dash-qt's target list and says all targets use the minimum relay fee. `NodeEstimate` waits for the dashd RPC data source (post-M2). |
+| Fee estimation | `fee_policy().source = MinimumRelay`: every target is 100,000 duff/kB (100 duffs a byte, as the official mobile apps pay: nodes with a full mempool drop a payment at the relay minimum without a word). The host keeps dash-qt's target list. `NodeEstimate` waits for the dashd RPC data source (post-M2). |
 | Mempool size, InstantSend counters, credit pool, quorum health (Information tab) | `None` in `NodeInfo`. The host shows "—" with "Requires full-node data source". |
 | "Not in memory pool" (abandon) | `in_mempool` is `None`; abandon is allowed without proof and the host warns that the transaction may still confirm. |
 | Rebuild index | `reset_chain_data`. |

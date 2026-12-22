@@ -27,10 +27,10 @@ import { shortfall, type Shortfall } from "./model";
 
 /** What the move brings on top of what the payment lacks, in duffs: the payment's fee grows with the
  * coin the move adds, and a refusal that names no fee leaves it out. All of it goes to the fee. */
-export const FEE_ROOM = 2_000;
+export const FEE_ROOM = 200_000;
 
 /** The most change, in duffs, a gift card payment gives to its fee (dw-engine `SMALL_CHANGE`). */
-export const SMALL_CHANGE = 10_000;
+export const SMALL_CHANGE = 200_000;
 
 /** How many quotes size the move: a flat fee on the way is covered by the second. */
 const QUOTE_ROUNDS = 4;

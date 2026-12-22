@@ -161,7 +161,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
 };
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
 /** The network fee the fixture's Pay step would add to a gift card payment, in duffs. */
-const PAY_FEE = 226;
+const PAY_FEE = 22_600;
 
 /** What a move from Shielded brings to the Dash wallet at most, in duffs (dw-app reads the engine's `shielded_most`). */
 function shieldedReach(ctx: Ctx, walletId: string): number {
@@ -174,11 +174,11 @@ function shieldedReach(ctx: Ctx, walletId: string): number {
 }
 
 /** dw-app's refusal of a quote the wallet can't pay with its fee, from the Dash wallet or with what the
- * Shielded balance brings on top (the payment's fee room, 2,000 duffs, with it): the order is not kept. */
+ * Shielded balance brings on top (the payment's fee room, 200,000 duffs, with it): the order is not kept. */
 function checkAffordable(ctx: Ctx, walletId: string, duffs: number): void {
   const coins = ctx.world.wallets.find((w) => w.summary.walletId === walletId)?.coins ?? [];
   const available = coins.filter((c) => c.spendable && !c.reserved && !c.userLocked).reduce((n, c) => n + c.amount, 0);
-  if (available >= duffs + PAY_FEE || shieldedReach(ctx, walletId) >= duffs + PAY_FEE - available + 2_000) return;
+  if (available >= duffs + PAY_FEE || shieldedReach(ctx, walletId) >= duffs + PAY_FEE - available + 200_000) return;
   throw { code: "send.amount_exceeds_balance", message: "fixture: amount exceeds balance", data: { kind: "duffs", needed: duffs + PAY_FEE, available } } satisfies AppError;
 }
 const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";

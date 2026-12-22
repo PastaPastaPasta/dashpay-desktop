@@ -46,13 +46,12 @@ const WALLET_MATCH_HISTORY_LIMIT: u32 = 200;
 /// How long an issued Sell quote stays known after it expires, so a draft
 /// made from it can still be broadcast or recorded once.
 const SELL_QUOTE_GRACE_SECS: u64 = 86_400;
-/// The fee a Sell deposit may pay beyond twice the minimum relay fee for
+/// The fee a Sell deposit may pay beyond twice the recommended fee for
 /// its size: change below Dash Core's dust threshold for a P2PKH output
 /// (546 duffs) goes to the fee.
 const SELL_FEE_DUST_ALLOWANCE: u64 = 546;
-/// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
-/// minimum relay fee on SPV.
-const SELL_FEE_PER_KB: u64 = 1_000;
+/// The fee rate the pre-signing reset sets.
+const SELL_FEE_PER_KB: u64 = dw_engine::RECOMMENDED_FEE_PER_KB;
 const SELL_FEE_MODE: FeeMode = FeeMode::Recommended { target_blocks: 6 };
 
 pub(crate) struct Dex {
@@ -2427,11 +2426,12 @@ mod tests {
 
     #[test]
     fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_dust_change() {
-        check_sell_fee(&summary(226, 226)).unwrap();
-        check_sell_fee(&summary(226 + 545, 226)).unwrap();
-        check_sell_fee(&summary(2 * 226 + SELL_FEE_DUST_ALLOWANCE, 226)).unwrap();
+        const NORMAL: u64 = 22_600;
+        check_sell_fee(&summary(NORMAL, 226)).unwrap();
+        check_sell_fee(&summary(NORMAL + 545, 226)).unwrap();
+        check_sell_fee(&summary(2 * NORMAL + SELL_FEE_DUST_ALLOWANCE, 226)).unwrap();
         // A CoinJoin-only source pays everything above the deposit as fee.
-        for fee in [2 * 226 + SELL_FEE_DUST_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
+        for fee in [2 * NORMAL + SELL_FEE_DUST_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
             let err = check_sell_fee(&summary(fee, 226)).unwrap_err();
             assert!(err.message.contains("more fee than expected"), "{fee}: {}", err.message);
         }

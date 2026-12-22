@@ -115,7 +115,7 @@ for (const u of UNITS)
     });
     const { amount, cap } = (await paid.jsonValue())!;
     expect(amount, `${u.amount} ${u.name}`).toBe(u.duffs);
-    expect(cap! - amount, "the cap is the amount and its fee").toBeLessThan(10_000);
+    expect(cap! - amount, "the cap is the amount and its fee").toBeLessThan(100_000);
   });
 
 // Every valid amount is whole in every unit: the largest (21 million DASH less a duff) takes the smallest

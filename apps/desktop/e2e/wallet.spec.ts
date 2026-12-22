@@ -197,7 +197,7 @@ test.describe("Pay", () => {
   test("estimates the fee and refuses as the engine does, on the field", async ({ page }) => {
     const errors = await open(page);
     await fillPayment(page, PAYEE, "0.5");
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.00000226");
+    await expect(page.getByTestId("pay-fee-line")).toContainText("0.000226");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
 
     await page.getByTestId("pay-amount").fill("0.000001");
@@ -225,13 +225,13 @@ test.describe("Pay", () => {
     await fillPayment(page, PAYEE, "");
     await page.getByTestId("pay-max").click();
     // dash-qt's "Use available balance": the four confirmed coins, the fee taken from them
-    // (10 + 4 × 148 + 34 = 636 bytes at 1 000 duffs/kB, no change). The payment still confirming is
+    // (10 + 4 × 148 + 34 = 636 bytes at 100 duffs a byte, no change). The payment still confirming is
     // someone else's: only coin control spends it, as in Dash Core.
     await expect(page.getByTestId("pay-amount")).toHaveValue("30.19698287");
     await expect(page.getByTestId("pay-subtract-fee")).toBeChecked();
     await review(page);
-    await expect(page.getByTestId("pay-confirm-amount")).toContainText("30.19697651");
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000636");
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("30.19634687");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00063600");
     await expect(page.getByTestId("pay-confirm-total")).toContainText("30.19698287");
   });
 
@@ -264,8 +264,8 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-confirm-address")).toContainText("Alice");
     await expect(page.getByTestId("pay-confirm-address")).toContainText(PAYEE);
     await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.50000000");
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226");
-    await expect(page.getByTestId("pay-confirm-total")).toContainText("0.50000226");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00022600");
+    await expect(page.getByTestId("pay-confirm-total")).toContainText("0.50022600");
     await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
     // The shell behind the sheet takes no focus (U-03 D22).
     await expect(page.locator(".app-chrome")).toHaveAttribute("inert", "");
@@ -283,7 +283,7 @@ test.describe("Pay", () => {
     const txid = await world(page, (w) => w.wallets[0].rows[0].txid);
     await expect(page.getByTestId("pay-result-txid").locator("bdi[title]")).toHaveAttribute("title", txid);
     // The spend grant was capped at the confirmed total.
-    expect(await world(page, (w) => w.grants.map((g) => [g.grant.purpose, g.used]))).toEqual([[{ kind: "spend", maxDuffs: 50_000_226 }, true]]);
+    expect(await world(page, (w) => w.grants.map((g) => [g.grant.purpose, g.used]))).toEqual([[{ kind: "spend", maxDuffs: 50_022_600 }, true]]);
 
     await page.getByTestId("pay-result-details-toggle").click();
     await page.getByTestId("pay-result-show").click();
@@ -295,7 +295,7 @@ test.describe("Pay", () => {
     // The form starts over for the next payment, and the balance moved.
     await page.getByTestId("sidebar-pay").click();
     await expect(page.getByTestId("pay-address")).toHaveValue("");
-    await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.69698061");
+    await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.69675687");
     expect(errors).toEqual([]);
   });
 
@@ -441,8 +441,8 @@ test.describe("Pay", () => {
     await world(page, (w) => (w.send.broadcast = "ok"));
     await page.getByTestId("pay-result-retry").click();
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    // Recorded once, when it was handed over (the fixture history already had one such row).
-    expect(await world(page, (w) => w.wallets[0].rows.filter((r) => r.amount === -50_000_226).length)).toBe(2);
+    // Recorded once, when it was handed over.
+    expect(await world(page, (w) => w.wallets[0].rows.filter((r) => r.amount === -50_022_600).length)).toBe(1);
   });
 
   test("a signed transaction that differs from the sheet is abandoned, never sent (D23)", async ({ page }) => {
@@ -511,7 +511,7 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("coin-insufficient")).toBeVisible();
     await rows.filter({ hasText: "2.50" }).locator("input").check();
     await expect(page.getByTestId("coin-summary")).toContainText("2.69698287");
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.00000374");
+    await expect(page.getByTestId("pay-fee-line")).toContainText("0.000374");
     await page.getByTestId("coins-done").click();
 
     await page.getByTestId("fee-custom").check();
@@ -548,7 +548,7 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-problem")).toHaveText(
       "Mixed coins are spent whole, so the 0.10000200 tDASH left over goes to fees.",
     );
-    await expect(page.getByTestId("pay-offer")).toHaveText(/^\s*With Subtract fee it would send 0\.09999908 tDASH\./);
+    await expect(page.getByTestId("pay-offer")).toHaveText(/^\s*With Subtract fee it would send 0\.09980900 tDASH\./);
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     // Review's description is the reason alone, not the offer (r1 Opus nit 2), and the state passes axe.
     await expect(page.getByTestId("pay-continue")).toHaveAccessibleDescription(/^Mixed coins are spent whole, so .* goes to fees\.$/);
@@ -559,7 +559,7 @@ test.describe("Pay", () => {
     await page.getByTestId("pay-amount").fill("0.1");
     await page.getByTestId("pay-subtract-offer").click();
     await expect(page.getByTestId("pay-subtract-fee")).toBeChecked();
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.00000192");
+    await expect(page.getByTestId("pay-fee-line")).toContainText("0.000192");
     await review(page);
 
     // When Subtract fee is refused too (one 1.00001 coin paying 0.5 burns the rest either way), only the reason.
@@ -770,8 +770,8 @@ test.describe("Pay", () => {
     await review(page);
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    await expect(page.getByTestId("pay-result")).toContainText("215.74478273");
-    await expect(page.getByTestId("pay-result-facts")).toContainText("0.00000192");
+    await expect(page.getByTestId("pay-result")).toContainText("215.74459265");
+    await expect(page.getByTestId("pay-result-facts")).toContainText("0.00019200");
     // The payment's events reach the form behind the result: wait until the app is quiet again.
     await settledAfter(page, "draft_broadcast");
     const form = page.getByTestId("pay-address-form");
