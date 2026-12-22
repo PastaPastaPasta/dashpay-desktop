@@ -1275,7 +1275,7 @@
   "dashpay.credits.low.text": "Поповніть баланс DashPay вашого імені користувача, щоб і далі редагувати профіль і додавати контакти.",
   "dashpay.credits.low.title": "Ваш баланс DashPay низький",
   "dashpay.credits.only": "{amount}",
-  "dashpay.credits.pendingFirst": "Спершу завершіть незавершене поповнення.",
+  "dashpay.credits.pendingFirst": "Спершу завершіть поповнення, що очікує.",
   "dashpay.credits.profileUpdates": {"one":"{count} оновлення профілю","few":"{count} оновлення профілю","many":"{count} оновлень профілю","other":"{count} оновлення профілю"},
   "dashpay.credits.profileUpdatesHidden": "Оновлень профілю: {n}",
   "dashpay.credits.showResult": "Показати",

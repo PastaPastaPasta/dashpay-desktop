@@ -7256,7 +7256,7 @@
   "transfer.running": "In corso: {what}.",
   "transfer.shielded.card.checkAgain": "Controlla di nuovo",
   "transfer.shielded.card.finish": "Completa",
-  "transfer.shielded.card.inactive": "Schermato non è ancora attivo su questa rete.",
+  "transfer.shielded.card.inactive": "Il saldo schermato non è ancora attivo su questa rete.",
   "transfer.shielded.card.why.busy": "È in corso un altro spostamento schermato.",
   "transfer.shielded.card.why.empty": "Nel saldo schermato non c’è ancora nulla da inviare.",
   "transfer.shielded.card.why.refreshing": "In attesa che il saldo schermato si aggiorni dopo l’ultimo spostamento.",
