@@ -1000,6 +1000,11 @@ fn fold_near_tokens(tokens: &[providers::NearToken]) -> NearFold {
             }
             continue;
         }
+        // USDC sent to HyperCore lands in a trading balance, so its addresses
+        // are not taken; no address on Abstract is quoted, either way.
+        if matches!(chain.as_str(), "HYPERCORE" | "ABS") {
+            continue;
+        }
         let contract = tok.contract_address.as_deref();
         let canonical = known::is_canonical_row(&chain, &symbol, contract);
         let id = catalog_asset_id(&chain, &symbol, contract, &tok.asset_id);
@@ -2983,6 +2988,17 @@ mod tests {
         assert_eq!((find("XLM").supports_buy, find("XLM").example_address.is_some()), (false, true));
         assert_eq!((find("USDC").supports_buy, find("USDC").example_address.is_some()), (false, false));
         assert!(find("BTC").supports_buy);
+    }
+
+    #[test]
+    fn coins_no_swap_can_use_are_not_listed() {
+        let folded = fold_near_tokens(&[
+            near_token("1cs_v1:hypercore:hip1:0x6d1e7cde53ba9467b783cb7c530ce054", "hypercore", "USDC", Some("0x6d1e7cde53ba9467b783cb7c530ce054")),
+            near_token("nep141:abs.omdep.near", "abs", "ETH", None),
+            near_token("nep141:plasma.omft.near", "plasma", "XPL", None),
+        ]);
+        let chains: Vec<&str> = folded.assets.values().map(|a| a.chain.as_str()).collect();
+        assert_eq!(chains, ["PLASMA"]);
     }
 
     #[test]
