@@ -78,19 +78,23 @@ export function keep(walletId: string, u: UnownedAddresses): void {
   }
 }
 
-/** Publishes the wallet's own address in place of each one in `u`, in one profile update; `false` when the PIN
+/** A failure that passes: the address may be ready on the next try. */
+const passes = (e: unknown) => hasCode(e, "platform.timeout") || hasCode(e, "platform.unavailable");
+
+/** Publishes the wallet's own address in place of each one in `u`, in one profile update; `cancelled` when the PIN
  * or passphrase was not given. Where the wallet has no address of a kind ready yet, that one is only taken off,
- * so it receives nothing more; with none ready, or while Platform doesn't answer, why. */
-export async function putOwnBack(b: WriteApi, grants: GrantModel, walletId: string, u: UnownedAddresses): Promise<boolean> {
+ * so it receives nothing more; one Platform didn't answer for stays as it is, for the next try (`some`). With
+ * nothing to publish, why. */
+export async function putOwnBack(b: WriteApi, grants: GrantModel, walletId: string, u: UnownedAddresses): Promise<"cancelled" | "some" | "all"> {
   const { identity, addresses } = u;
   const kinds = unownedKinds(addresses);
   const own = await Promise.allSettled(kinds.map((kind) => b.dashpayPreviewTipAddress(walletId, identity, kind)));
-  const failed = own.filter((o) => o.status === "rejected").map((o): unknown => o.reason);
-  const passing = failed.find((e) => hasCode(e, "platform.timeout") || hasCode(e, "platform.unavailable"));
-  if (failed.length === kinds.length || passing) throw passing ?? failed[0];
-  const changes: TipChange[] = kinds.map((kind, i) => {
+  const first = own.find((o) => o.status === "rejected");
+  if (first && own.every((o) => o.status === "rejected")) throw first.reason;
+  const changes: TipChange[] = kinds.flatMap((kind, i) => {
     const o = own[i];
-    return { revision: addresses.revision, kind, address: o.status === "fulfilled" ? o.value : null };
+    if (o.status === "rejected" && passes(o.reason)) return [];
+    return [{ revision: addresses.revision, kind, address: o.status === "fulfilled" ? o.value : null }];
   });
   const ask = await b.grantRequest(walletId, identity, { kind: "updateProfile" });
   const named = namedElsewhere({ head: t("components.pinStep.ownAddress"), tail: u.username ? `@${u.username}` : "" });
@@ -105,5 +109,6 @@ export async function putOwnBack(b: WriteApi, grants: GrantModel, walletId: stri
     undefined,
     named,
   );
-  return done !== null;
+  if (done === null) return "cancelled";
+  return changes.length < kinds.length ? "some" : "all";
 }

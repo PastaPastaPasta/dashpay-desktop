@@ -23,6 +23,8 @@ export const home = {
     fix: "Use my address",
     keep: "Keep it",
     done: "Your profile no longer shows that address. Disconnect apps you don't trust in Settings ▸ Advanced ▸ Connected apps.",
+    /** One of several addresses is put back; the notice stays for the other. */
+    some: "One address couldn't be changed yet. Try again in a moment.",
     notReady: "Your address isn't ready yet. Unlock the wallet, let it finish syncing, and try again.",
   },
   /** The hero's line above the balance. */

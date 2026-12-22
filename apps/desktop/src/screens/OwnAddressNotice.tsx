@@ -46,7 +46,13 @@ export function OwnAddressNotice({ walletId }: { walletId: string }) {
     setActing(u);
     setProblem(null);
     try {
-      if (!(await putOwnBack(b, grants, walletId, u))) return;
+      const put = await putOwnBack(b, grants, walletId, u);
+      if (put === "cancelled") return;
+      if (put === "some") {
+        await read.refetch();
+        showToast(tr("home.ownAddress.some"));
+        return;
+      }
       if (compact) markRemoved(REMOVED_ADDRESS, keyOf(u));
       await read.refetch();
       showToast(tr("home.ownAddress.done"));

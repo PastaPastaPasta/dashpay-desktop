@@ -53,7 +53,7 @@ describe("addresses in an own profile that aren't the wallet's", () => {
     void done.catch(() => null);
     await vi.waitFor(() => expect(grants.pending !== null || replace.mock.calls.length > 0).toBe(true));
     if (grants.pending) expect(await grants.submit("demo")).toBe(true);
-    expect(await done).toBe(true);
+    expect(await done).toBe("all");
     expect(replace).toHaveBeenCalledOnce();
     const now = fixture.world.dashpay!.tips![IDENTITY.alice];
     expect(now.revision).toBe("4");
@@ -62,14 +62,14 @@ describe("addresses in an own profile that aren't the wallet's", () => {
     expect(await read()).toEqual({ found: [], unread: false });
   });
 
-  async function putBack(found: UnownedAddresses) {
+  async function putBack(found: UnownedAddresses, how: "some" | "all" = "all") {
     const grants = new GrantModel(backend);
     const replace = vi.spyOn(backend, "dashpayReplaceTipAddresses");
     const done = putOwnBack(backend, grants, FIXTURE_WALLET_ID, found);
     void done.catch(() => null);
     await vi.waitFor(() => expect(grants.pending !== null || replace.mock.calls.length > 0).toBe(true));
     if (grants.pending) await grants.submit("demo");
-    expect(await done).toBe(true);
+    expect(await done).toBe(how);
     return replace.mock.calls[0][2];
   }
 
@@ -81,13 +81,19 @@ describe("addresses in an own profile that aren't the wallet's", () => {
     const changes = await putBack(found);
     expect(changes.map((c) => [c.kind, c.address === null])).toEqual([["core", false], ["platform", true]]);
 
-    // A time-out passes: nothing is taken off for it.
+  });
+
+  it("stay for the next try where Platform didn't answer, and hold back no other", async () => {
+    publish(["core", "platform"]);
+    const [found] = (await read()).found;
+    const preview = backend.dashpayPreviewTipAddress;
     const timeout = { code: "platform.timeout", message: "", data: null };
     vi.spyOn(backend, "dashpayPreviewTipAddress").mockImplementation((w, i, kind) => (kind === "platform" ? Promise.reject(timeout) : preview(w, i, kind)));
-    await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toBe(timeout);
+    expect((await putBack(found, "some")).map((c) => c.kind)).toEqual(["core"]);
+    expect(fixture.world.dashpay!.tips![IDENTITY.alice].platform).toBe(OTHER.platform);
 
-    vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(new Error("not ready"));
-    await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toThrow("not ready");
+    vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(timeout);
+    await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toBe(timeout);
   });
 
   it("are found for one identity when another can't be read, which keeps what was found before", async () => {
