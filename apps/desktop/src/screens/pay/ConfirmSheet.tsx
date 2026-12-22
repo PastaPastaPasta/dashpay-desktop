@@ -539,7 +539,7 @@ export function ConfirmSheet({
   // confirmed keeps them.
   const typedFor = useRef(contact);
   const { reset: retype, busy: checking } = pinEntry;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const before = typedFor.current;
     typedFor.current = contact;
     if (before && contact && !checking && !reviewStands(before.payee, contact)) retype();

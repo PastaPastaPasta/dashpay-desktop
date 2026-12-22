@@ -27,7 +27,6 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use dash_sdk::drive::config::DEFAULT_QUERY_LIMIT;
-use dash_sdk::platform::dpns_usernames::is_valid_username;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::util::strings::convert_to_homograph_safe_chars;
@@ -246,7 +245,7 @@ impl NetworkSession {
         expected: Identifier,
     ) -> Result<(), PlatformError> {
         let label = dpns_label(username.trim());
-        if !is_valid_username(label) {
+        if !dpns_may_hold(label) {
             return Err(PlatformError::InvalidArgument {
                 detail: "invalid username".into(),
             });
@@ -289,7 +288,7 @@ impl NetworkSession {
         username: &str,
     ) -> Result<Option<super::payments::Counterparty>, PlatformError> {
         let label = dpns_label(username.trim());
-        if !is_valid_username(label) {
+        if !dpns_may_hold(label) {
             return Ok(None);
         }
         let net = self.user_net()?;
