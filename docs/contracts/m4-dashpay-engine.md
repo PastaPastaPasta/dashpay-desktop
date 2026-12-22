@@ -2278,13 +2278,6 @@ impl DashPay {
     pub async fn discover_identities(&self, grant: String) -> Result<u32, PlatformError>;
 }
 // src/platform/incoming.rs
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Pool {
-    Core,
-    Shielded,
-    Platform,
-}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PurchaseIntent {
     pub provider: String,
@@ -2296,6 +2289,14 @@ pub struct PurchaseMove {
     pub duffs: u64,
     pub brings: u64,
     pub arriving: bool,
+}
+impl From<PurchaseIntent> for MovePurchase;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pool {
+    Core,
+    Shielded,
+    Platform,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IncomingTransfer {
@@ -2310,6 +2311,7 @@ impl DashPay {
     pub async fn incoming_transfers(&self) -> Result<Vec<IncomingTransfer>, CreditsError>;
     pub async fn purchase_moves(&self, provider: String, order: String) -> Result<Vec<PurchaseMove>, CreditsError>;
 }
+impl Drop for PurchaseSlot<'_>;
 // src/platform/invitations.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
