@@ -94,6 +94,11 @@ describe("addresses in an own profile that aren't the wallet's", () => {
 
     vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(timeout);
     await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toBe(timeout);
+    // Nor is every address taken off when none of the wallet's own is ready, for whatever reason.
+    const locked = new Error("not ready");
+    vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(locked);
+    await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toBe(locked);
+    expect(fixture.world.dashpay!.tips![IDENTITY.alice].platform).toBe(OTHER.platform);
   });
 
   it("are found for one identity when another can't be read, which keeps what was found before", async () => {
