@@ -592,7 +592,9 @@ function validateDexAddressShape(chain: string, raw: string): string | null {
   if (!s) return "Enter an address.";
   if (isDashLike(s)) return "This looks like a Dash address. Enter an address for the selected external asset.";
   const c = chain.toUpperCase();
-  const evm = new Set(["ETH", "ARB", "BASE", "OP", "POL", "BSC", "AVAX", "GNO"]);
+  const evm = new Set([
+    "ETH", "ARB", "BASE", "OP", "POL", "BSC", "AVAX", "GNO", "BERA", "MONAD", "XLAYER", "SCROLL", "PLASMA", "HOOD", "ADI",
+  ]);
   if (evm.has(c)) {
     return /^0x[0-9a-fA-F]{40}$/.test(s) ? null : "Enter a valid 0x EVM address (42 characters).";
   }

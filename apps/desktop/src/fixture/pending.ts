@@ -112,6 +112,9 @@ function sendPlan(p: PlatformWorld, credits: bigint): SendSource | null {
   return left > 0n || source === null ? null : { ...source, inputs: Math.max(inputs, 1) };
 }
 
+/** The time of `p`'s next activity row: rows made in one session keep their order, as the engine's do. */
+export const nextRowAt = (p: PlatformWorld) => p.activity.reduce((at, a) => Math.max(at, a.at + 1), Math.floor(FIXTURE_NOW.getTime() / 1000));
+
 export interface PlatformWorld {
   addresses: { address: string; credits: string }[];
   activity: PlatformActivity[];

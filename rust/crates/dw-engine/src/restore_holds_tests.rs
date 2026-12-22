@@ -1370,6 +1370,27 @@ fn a_mark_gone_outside_the_clear_ends_the_watcher_once() {
     );
 }
 
+/// A mark that goes after the watcher's try read it, and before the try ends:
+/// what waited still runs at the next look, not a minute later.
+#[test]
+fn a_mark_gone_during_a_try_does_not_wait_for_the_slow_recheck() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (_dir, _engine, session, _id, _paid, _p) = held_payment();
+    let restore = &session.hub.restore;
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *restore.pause_try.lock().unwrap() = Some(Arc::clone(&pause));
+    restore.wake.notify_one();
+    assert!(
+        pause.wait_reached(std::time::Duration::from_secs(20)),
+        "the watcher tried"
+    );
+    std::fs::remove_file(mark_dir(&session).join("RESTORED")).unwrap();
+    pause.release.notify_one();
+    eventually("the watcher lets what waited run", || {
+        restore.cleared_runs.load(SeqCst) == 1
+    });
+}
+
 /// [`held_payment`] on an engine whose events are kept.
 fn recorded_held_payment() -> (
     tempfile::TempDir,
@@ -1797,6 +1818,7 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
         None,
         g.clone(),
         false,
+        None,
         None
     ));
     call!("shield_from_core", |g| dp.shield_from_core(

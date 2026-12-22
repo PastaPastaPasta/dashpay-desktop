@@ -42,6 +42,29 @@ async function askedCoinJoin(page: Page): Promise<boolean> {
   return hasMixed(status as CoinJoinStatus);
 }
 
+/** The shown wallet mixed before and holds nothing from it now: its CoinJoin status says it asked for CoinJoin
+ * (app/coinJoinAsked.ts), so a phone offers Transfer's Mixing as main did; no balance changes. Returns once the app
+ * has read the status again. */
+export async function mixedBefore(page: Page) {
+  if (await askedCoinJoin(page)) return;
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "coinjoin_status").length);
+  const before = await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const walletId = f.world.wallets[0].summary.walletId;
+    f.world.coinjoin.mixers[walletId] = {
+      state: "idle", stopReason: null, status: { kind: "idle" },
+      progress: { overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 2 },
+      sessions: [], queueSize: 0,
+    } as never;
+    const n = f.calls.filter((c) => c === "coinjoin_status").length;
+    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId });
+    return n;
+  });
+  await expect.poll(reads).toBeGreaterThan(before);
+  expect(await askedCoinJoin(page)).toBe(true);
+  await settle(page);
+}
+
 export async function fromMore(page: Page, row: string) {
   await tab(page, "more");
   await page.getByTestId("page-more").waitFor();

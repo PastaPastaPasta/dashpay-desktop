@@ -153,6 +153,9 @@ pub(crate) struct RestoreGate {
     /// Tests: what all-Synced reads, in place of the services.
     #[cfg(test)]
     pub(crate) all_synced: Mutex<Option<bool>>,
+    /// Tests: holds the watcher's next try once it has read the mark.
+    #[cfg(test)]
+    pub(crate) pause_try: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// Tests: holds the next drop-dead pass once it started.
     #[cfg(test)]
     pub(crate) pause_pass: Mutex<Option<Arc<crate::coins::TestPause>>>,
@@ -949,7 +952,9 @@ impl NetworkSession {
                             }
                         }
                         gate.clear_failed.store(failures > 0, Ordering::SeqCst);
-                        let delay = if failures == 0 && !session.any_platform_held() {
+                        // A mark gone since this try read it holds nothing, but what waited for it has yet to run.
+                        let opened = gate.opened.load(Ordering::SeqCst);
+                        let delay = if failures == 0 && opened && !session.any_platform_held() {
                             CLOSED_WALLET_RECHECK
                         } else {
                             gate.backoff(failures)
@@ -1152,6 +1157,8 @@ impl NetworkSession {
     pub(crate) async fn try_clear_restored(self: &Arc<Self>) -> Result<bool, EngineError> {
         let gate = &self.hub.restore;
         let mark = gate.is_restored();
+        #[cfg(test)]
+        crate::coins::pause_at(&gate.pause_try).await;
         if !mark && (!gate.platform_pending() || !self.platform.enabled()) {
             if !gate.opened.load(Ordering::SeqCst) {
                 self.restore_cleared()?;

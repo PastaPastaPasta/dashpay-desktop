@@ -264,6 +264,7 @@ import type {
   RevealedMnemonic,
   RowKind,
   ScannedContactInfo,
+  ScannerStart,
   ScreenScanMode,
   SendRouteQuote,
   SendRouteSource,
@@ -320,6 +321,7 @@ import type {
   TokenTransferSource,
   TopUpFromPlatformOutcome,
   TopUpFromPlatformQuote,
+  TopUpIntent,
   TopUpOutcome,
   TopUpQuote,
   TrezorAccount,
@@ -1032,7 +1034,8 @@ export function removeBiometricUnlock(): Promise<DeviceUnlockStatus> {
  * Creates a PIN wallet's vault and leaves it unlocked
  * (docs/design/MOBILE-UNLOCK.md, "App PIN"): a random 256-bit secret is
  * the vault's passphrase, sealed under `pin` in a device-bound store
- * entry. No prompt. `app.pin_rejected` for a PIN that is not six digits.
+ * entry. No prompt. `app.pin_rejected` for a PIN that is not six or four
+ * digits.
  */
 export function createVaultWithPin(pin: string): Promise<LockStatus> {
   return invoke<LockStatus>("create_vault_with_pin", { pin });
@@ -3156,10 +3159,11 @@ export function unshieldToPlatformQuote(walletId: string, credits: string, to: s
 
 /**
  * Shielded → Platform: unshields `credits` to the wallet's own Platform
- * address `to` under `grant`.
+ * address `to` under `grant`; `top_up` when it is the first step of an
+ * identity top-up, which its `fromShielded` activity row then names.
  */
-export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<UnshieldToPlatformOutcome> {
-  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded, progressId });
+export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null, topUp: TopUpIntent | null): Promise<UnshieldToPlatformOutcome> {
+  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded, progressId, topUp });
 }
 
 /**
@@ -3997,6 +4001,28 @@ export function devicePageLoaded(): Promise<null> {
  */
 export function deviceSetTexts(texts: ShellTexts): Promise<null> {
   return invoke<null>("device_set_texts", { texts });
+}
+
+/**
+ * Starts the phone's native live QR scanner preview behind the transparent
+ * web view. Decoded codes arrive as `ShellEvent::Scanned`.
+ */
+export function deviceScannerStart(): Promise<ScannerStart> {
+  return invoke<ScannerStart>("device_scanner_start");
+}
+
+/**
+ * Stops the phone's native live QR scanner and removes its preview view.
+ */
+export function deviceScannerStop(): Promise<null> {
+  return invoke<null>("device_scanner_stop");
+}
+
+/**
+ * Toggles the active native scanner's torch; answers the resulting state.
+ */
+export function deviceScannerTorch(on: boolean): Promise<boolean> {
+  return invoke<boolean>("device_scanner_torch", { on });
 }
 
 /**
@@ -5926,7 +5952,7 @@ export type CommandArgs = {
   unshield_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; topUp: TopUpIntent | null };
   shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
   shielded_most: { walletId: string; kind: ShieldedSpendKind };
   shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null };
@@ -6027,6 +6053,9 @@ export type CommandArgs = {
   device_uncover: {  };
   device_page_loaded: {  };
   device_set_texts: { texts: ShellTexts };
+  device_scanner_start: {  };
+  device_scanner_stop: {  };
+  device_scanner_torch: { on: boolean };
   governance_sync_enabled: {  };
   governance_set_sync_enabled: { enabled: boolean };
   governance_sync_state: {  };
@@ -6662,6 +6691,9 @@ export type CommandResults = {
   device_uncover: null;
   device_page_loaded: null;
   device_set_texts: null;
+  device_scanner_start: ScannerStart;
+  device_scanner_stop: null;
+  device_scanner_torch: boolean;
   governance_sync_enabled: boolean;
   governance_set_sync_enabled: null;
   governance_sync_state: GovernanceSyncState;
@@ -7299,6 +7331,9 @@ export const COMMANDS: Record<CommandName, string> = {
   device_uncover: "device",
   device_page_loaded: "device",
   device_set_texts: "device",
+  device_scanner_start: "device",
+  device_scanner_stop: "device",
+  device_scanner_torch: "device",
   governance_sync_enabled: "governance",
   governance_set_sync_enabled: "governance",
   governance_sync_state: "governance",

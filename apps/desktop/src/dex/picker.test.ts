@@ -96,12 +96,13 @@ describe("canonical assets", () => {
     expect(sameAssetId(ETH_USDC.id, ETH_USDC.id.toLowerCase())).toBe(true);
   });
 
-  it("treats USDT on TRON and BSC, OKB on X Layer, and MON on Monad as canonical", () => {
+  it("treats USDT on TRON and BSC, and the own coins of newer chains as canonical", () => {
     expect(isCanonicalAsset(asset("TRON.USDT-TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"))).toBe(true);
     expect(isCanonicalAsset(asset("BSC.USDT-0x55d398326f99059ff775485246999027b3197955"))).toBe(true);
     expect(isCanonicalAsset(asset("BSC.USDT-0x55D398326F99059FF775485246999027B3197955"))).toBe(true);
     expect(isCanonicalAsset(asset("XLAYER.OKB"))).toBe(true);
     expect(isCanonicalAsset(asset("MONAD.MON"))).toBe(true);
+    for (const own of ["SCROLL.ETH", "HOOD.ETH", "PLASMA.XPL"]) expect(isCanonicalAsset(asset(own)), own).toBe(true);
     expect(isCanonicalAsset(asset("TRON.USDT-TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u"))).toBe(false);
     expect(isCanonicalAsset(asset("TRON.USDT"))).toBe(false);
     expect(isCanonicalAsset(asset("XLAYER.XLAYER"))).toBe(false);

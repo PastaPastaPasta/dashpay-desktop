@@ -527,7 +527,7 @@ fn verify(
 
 /// The id of the wallet of this phrase. `None`: the phrase is refused, as the
 /// import then says.
-async fn wallet_id_of(
+pub(crate) async fn wallet_id_of(
     session: &NetworkSession,
     mnemonic: &Zeroizing<Vec<u8>>,
     bip39_passphrase: &Zeroizing<Vec<u8>>,
