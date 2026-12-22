@@ -1437,8 +1437,8 @@ haptics: boolean,
  */
 share: boolean,
 /**
- * The official barcode scanner plugin is there and the device has a
- * camera (`plugin:barcode-scanner|scan`, from `app/device.ts` only).
+ * The native live QR scanner (`device_scanner_start`) is available on this
+ * device (a phone with a camera).
  */
 nativeScan: boolean,
 /**
@@ -4680,6 +4680,11 @@ code: ScannedCodeInfo, relation: UserRelation,
 unverified: boolean, };
 
 /**
+ * What `device_scanner_start` answers (`ScannerStart` in app/device.ts).
+ */
+export type ScannerStart = { "kind": "live", torch: boolean, } | { "kind": "denied" } | { "kind": "noCamera" } | { "kind": "unavailable" };
+
+/**
  * How this OS lets the user scan a region of the screen (DP2-08 D10).
  */
 export type ScreenScanMode = "picker" | "copyShortcut";
@@ -5050,7 +5055,7 @@ awayMs?: number, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted",
 /**
  * The `PasteBegan` this answers; absent from a shell that sends none.
  */
-id?: number, };
+id?: number, } | { "kind": "scanned", texts: Array<string>, } | { "kind": "scannerLost" };
 
 /**
  * What the native menus mirror from the renderer.
