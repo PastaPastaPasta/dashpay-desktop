@@ -61,6 +61,7 @@ use super::unfinished_locks::SpentRead;
 use super::withdrawal::{Rules, expected_duffs};
 use crate::{DashNetwork, ImportOptions, NetworkSession};
 
+mod kill9;
 mod moves;
 mod to_platform;
 mod too_many_notes;
@@ -730,6 +731,8 @@ pub(crate) struct FakeShielded {
     pub(super) own_core: Mutex<HashSet<String>>,
     /// The notes stop reading once a spend returns.
     pub(super) unreadable_after_spend: AtomicBool,
+    /// The next apply holds here once Platform took its lock.
+    apply_hold: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// A spend that succeeds adds no activity row of its own.
     pub(super) no_row_on_spend: AtomicBool,
     /// Once a spend went, a move's read of a fee fails.
@@ -929,6 +932,7 @@ impl Default for FakeShielded {
             fail_at: Mutex::new(None),
             own_core: Mutex::default(),
             unreadable_after_spend: AtomicBool::new(false),
+            apply_hold: Mutex::default(),
             no_row_on_spend: AtomicBool::new(false),
             fee_fails_after_a_spend: AtomicBool::new(false),
         }
@@ -1943,6 +1947,7 @@ impl ShieldedLib for FakeShielded {
             let signed = key_wallet::Signer::sign_ecdsa(&witnessed, path, [7; 32]).await;
             self.signed.lock().unwrap().push(signed.is_ok());
         }
+        crate::coins::pause_at(&self.apply_hold).await;
         if self.consumed.swap(false, Ordering::SeqCst) {
             // As platform-wallet answers it, mapped by the real function.
             let consumed = PlatformWalletError::AssetLockAlreadyConsumed(outpoint);
