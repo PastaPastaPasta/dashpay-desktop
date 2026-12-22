@@ -3446,6 +3446,8 @@ fn a_restored_registration_platform_never_took_is_listed_and_continued() {
     let unused = lib.lock_at(0, LockStatus::RecoveredFromChain);
     // The catch-up fetched this one's proof.
     let unknown = lib.lock_at(1, LockStatus::ChainLocked);
+    // Another device is registering with this one.
+    lib.lock_at(2, LockStatus::Broadcast);
     assert_eq!(f.import(&lib, &[]), [unused, unknown]);
     assert!(f.rows().is_empty(), "not known to be unused");
 

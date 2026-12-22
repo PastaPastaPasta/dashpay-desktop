@@ -2068,8 +2068,13 @@ pub(super) async fn import_restored<L: RegistrationLib>(
     if !free.iter().any(|at| unused.contains(at)) || !identities.is_ok_and(|i| i.is_empty()) {
         return;
     }
-    let mut locks = lib.tracked_locks().await;
-    locks.retain(|l| !free.contains(&l.outpoint) || unused.contains(&l.outpoint));
+    // Any other lock nothing claims stays out, whatever its state: another
+    // device may be registering with it.
+    let Ok(ledger) = ledger(session, wallet, lib).await else {
+        return;
+    };
+    let mut locks = ledger.locks().to_vec();
+    locks.retain(|l| unused.contains(&l.outpoint) || ledger.owner(l) != Some(Owner::Free));
     let now = crate::events::unix_now();
     let leases = Arc::clone(&session.leases);
     let imported = flow::ledger_op(session, wallet, move |db, flows| {
