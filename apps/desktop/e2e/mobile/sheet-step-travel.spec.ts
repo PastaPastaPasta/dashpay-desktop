@@ -18,10 +18,12 @@ const DASH_PAYEE = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 
 type Frame = { t: number; r: number; step: string | null; top: number | null; h: number | null; foot: number | null; vh: number; vw: number; behind: number | null; morph: boolean; unarmed: boolean; grant: boolean; leaving: number; fading: boolean; toast: boolean };
-type Rec = { frames: Frame[]; clicks: { t: number; target: string }[]; downs: { t: number; type: string; unarmed: boolean }[]; unarmedOff: number[]; calls: string[]; heights: { t: number; from: number; to: number; delay: number }[] };
+type Rec = { frames: Frame[]; clicks: { t: number; target: string }[]; downs: { t: number; type: string; unarmed: boolean }[]; unarmedOff: number[]; lags: [number, number][]; calls: string[]; heights: { t: number; from: number; to: number; delay: number }[] };
 
 // Every height a sheet travels to, as its animation is made; no page error.
 test.beforeEach(async ({ page }) => {
+  // A loaded engine takes seconds per step; the checks are on the page's own clock, not on how long the run takes.
+  test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`${e.message}\n${e.stack ?? ""}`));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -93,7 +95,7 @@ async function record(page: Page, flow: Flow) {
   await page.evaluate((sheetId) => {
     const W = window as unknown as { __rec: Rec & { run: boolean; calls0: number; t0: number } };
     const t0 = performance.now();
-    const rec = { frames: [] as Frame[], clicks: [] as Rec["clicks"], downs: [] as Rec["downs"], unarmedOff: [] as number[], calls: [] as string[], heights: [] as Rec["heights"], run: true, calls0: window.__dwFixture!.calls.length, t0 };
+    const rec = { frames: [] as Frame[], clicks: [] as Rec["clicks"], downs: [] as Rec["downs"], unarmedOff: [] as number[], lags: [] as [number, number][], calls: [] as string[], heights: [] as Rec["heights"], run: true, calls0: window.__dwFixture!.calls.length, t0 };
     W.__rec = rec;
     const live = () => [...document.querySelectorAll<HTMLElement>(`[data-testid="${sheetId}"]`)].find((e) => !e.closest(".sheet-leaving")) ?? null;
     const marker = document.createElement("div");
@@ -139,6 +141,16 @@ async function record(page: Page, flow: Flow) {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    // How late the page runs a timer, every 10 ms: a busy page runs the guard's own timer as late.
+    const lag = () => {
+      const due = performance.now() + 10;
+      setTimeout(() => {
+        if (!rec.run) return;
+        rec.lags.push([due - t0, performance.now() - due]);
+        lag();
+      }, 10);
+    };
+    lag();
     // Each press as it goes down (before anything handles it), and whether the step was new then.
     for (const type of ["pointerdown", "keydown"])
       window.addEventListener(type, () => rec.run && rec.downs.push({ t: performance.now() - t0, type, unarmed: !!live()?.hasAttribute("data-unarmed") }), true);
@@ -160,7 +172,7 @@ async function stop(page: Page): Promise<Rec> {
     const rec = (window as unknown as { __rec: Rec & { run: boolean; calls0: number; t0: number } }).__rec;
     rec.run = false;
     const heights = (window as unknown as { __heights: { t: number; from: number; to: number; delay: number }[] }).__heights.filter((h) => h.t >= rec.t0).map((h) => ({ ...h, t: h.t - rec.t0 }));
-    return { frames: rec.frames, clicks: rec.clicks, downs: rec.downs, unarmedOff: rec.unarmedOff, calls: window.__dwFixture!.calls.slice(rec.calls0), heights };
+    return { frames: rec.frames, clicks: rec.clicks, downs: rec.downs, unarmedOff: rec.unarmedOff, lags: rec.lags, calls: window.__dwFixture!.calls.slice(rec.calls0), heights };
   });
 }
 
@@ -170,17 +182,22 @@ async function holdCall(page: Page, flow: Flow) {
     (window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold(c as never);
   }, CALL[flow]);
   // Timed in the page, from the moment the call is made: a busy test runner adds nothing to how long it took.
-  return async (ms: number) => {
-    await page.evaluate(
+  // Resolves how late, past `ms`, the answer went.
+  return async (ms: number) =>
+    page.evaluate(
       ({ c, ms }) =>
-        new Promise<void>((done, fail) => {
+        new Promise<number>((done, fail) => {
           const until = performance.now() + 15_000;
+          let due = 0;
           const answer = () => {
             (window as unknown as { __release: () => void }).__release();
-            done();
+            done(performance.now() - due);
           };
           const made = () => {
-            if (window.__dwFixture!.calls.includes(c as never)) return ms > 0 ? void setTimeout(answer, ms) : answer();
+            if (window.__dwFixture!.calls.includes(c as never)) {
+              due = performance.now() + ms;
+              return ms > 0 ? void setTimeout(answer, ms) : answer();
+            }
             if (performance.now() > until) return fail(new Error(`no ${c} call`));
             setTimeout(made, 2);
           };
@@ -188,7 +205,6 @@ async function holdCall(page: Page, flow: Flow) {
         }),
       { c: CALL[flow], ms },
     );
-  };
 }
 
 test.afterEach(async ({ page }) => {
@@ -204,7 +220,7 @@ const shownAt = (rec: Rec, first: Frame) => rec.frames[rec.frames.indexOf(first)
 const GUARD_MIN = 180;
 /** The guard took no press for 200 ms from the frame after the step's first (`shownAt`), and took them from then: it
  * let go no sooner than GUARD_MIN, and no later than a frame's slack past 200 ms, or the longest frame the engine took
- * meanwhile (a starved engine runs no timer inside a frame it is stuck in). */
+ * meanwhile, or the latest the page ran a timer meanwhile (a busy page runs the guard's own timer as late). */
 function expectGuard(rec: Rec, first: Frame) {
   const off = rec.unarmedOff.find((t) => t > first.t);
   expect(off, "the guard lets go").toBeDefined();
@@ -212,9 +228,10 @@ function expectGuard(rec: Rec, first: Frame) {
   const raf = [...new Set(rec.frames.map((f) => f.r))].filter((r) => r >= from - 0.5);
   const upTo = raf.findIndex((r) => r > off!);
   const seen = raf.slice(0, upTo < 0 ? undefined : upTo + 1);
-  const slack = Math.max(20, ...seen.slice(1).map((r, i) => r - seen[i]));
+  const late = rec.lags.filter(([t]) => t >= from - 10 && t <= off! + 10).map(([, l]) => l);
+  const slack = Math.max(20, ...seen.slice(1).map((r, i) => r - seen[i]), ...late.map((l) => l + 10));
   const frames = seen.map((r) => Math.round(r - from));
-  expect(off! - from, `from the step's first painted frame to the guard letting go (frames at ${frames})`).toBeLessThanOrEqual(200 + slack);
+  expect(off! - from, `from the step's first painted frame to the guard letting go (frames at ${frames}; timers up to ${Math.round(Math.max(0, ...late))} ms late)`).toBeLessThanOrEqual(200 + slack);
   expect(off! - from, "the guard holds its 200 ms").toBeGreaterThanOrEqual(GUARD_MIN);
 }
 
@@ -332,7 +349,7 @@ async function holdTravel(page: Page, flow: Flow, at = 80) {
 }
 
 /** The flow at its running step, its travel there over; then the call answers. */
-async function toOutcome(page: Page, flow: Flow, release: (ms: number) => Promise<void>) {
+async function toOutcome(page: Page, flow: Flow, release: (ms: number) => Promise<unknown>) {
   await authorize(page, page.getByTestId(GO[flow]));
   await expect.poll(() => page.evaluate((c) => window.__dwFixture!.calls.includes(c as never), CALL[flow]), { timeout: 15_000 }).toBe(true);
   await atRest(page, flow);
@@ -416,17 +433,23 @@ for (const { flow, o } of [
 ])
   for (const ms of [0, 60, 100])
     test(`${flow} ${o}: running for ${ms} ms, the sheet goes from its confirm's height to its outcome's in one motion`, async ({ page }, info) => {
-      await reach(page, flow, info.project.name);
-      await outcome(page, flow, o);
-      await record(page, flow);
-      const release = await holdCall(page, flow);
-      await authorize(page, page.getByTestId(GO[flow]));
-      await release(ms);
-      await expect.poll(async () => isOutcome((await page.evaluate(() => (window as unknown as { __rec: Rec }).__rec.frames.at(-1)?.step ?? null))), { timeout: 15_000 }).toBe(true);
-      await atRest(page, flow);
-      await page.waitForTimeout(300);
-      await frame2(page);
-      const rec = await stop(page);
+      // Sending must last what it says: a busy page that answers it late (it then lasts longer) runs it again.
+      let rec: Rec | null = null;
+      for (let attempt = 0; attempt < 3 && !rec; attempt++) {
+        await reach(page, flow, info.project.name);
+        await outcome(page, flow, o);
+        await record(page, flow);
+        const release = await holdCall(page, flow);
+        await authorize(page, page.getByTestId(GO[flow]));
+        const late = await release(ms);
+        await expect.poll(async () => isOutcome((await page.evaluate(() => (window as unknown as { __rec: Rec }).__rec.frames.at(-1)?.step ?? null))), { timeout: 15_000 }).toBe(true);
+        await atRest(page, flow);
+        await page.waitForTimeout(300);
+        await frame2(page);
+        const r = await stop(page);
+        if (late <= 30) rec = r;
+      }
+      if (!rec) throw new Error(`Sending did not answer within 30 ms of ${ms} ms in three runs`);
       const shown = rec.frames.filter((f) => !f.grant && f.step !== null && f.top !== null);
       const start = shown.filter((f) => f.step!.startsWith("confirm|")).at(-1)!;
       const end = shown.at(-1)!;
