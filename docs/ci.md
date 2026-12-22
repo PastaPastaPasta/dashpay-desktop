@@ -2,7 +2,8 @@
 
 DEC-13 and roadmap task T-03. `main` is pushed to
 [`dashpay/dashpay-desktop`](https://github.com/dashpay/dashpay-desktop), which is
-public, so the hosted Linux, macOS and Windows runners cost nothing. No workflow needs a secret, and every
+public, so the hosted Linux, macOS and Windows runners cost nothing, but the whole organization shares 20 hosted jobs
+at a time (5 on macOS); the small jobs run on our own runners instead (see "Runners"). No workflow needs a secret, and every
 job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing and the jobs that open the
 failure issues (`issues: write`: the nightly's `report` and `main-result.yml`).
 
@@ -15,7 +16,8 @@ failure issues (`issues: write`: the nightly's `report` and `main-result.yml`).
 
 Every action a workflow uses directly is pinned to a commit SHA (the tag is in a comment).
 
-A new push to a branch or a pull request cancels that ref's running CI. On `main` the running run always
+A new push to a branch or a pull request cancels that ref's running CI, and a new nightly dispatch on a branch cancels
+that branch's running nightly. On `main` the running run always
 finishes: GitHub keeps one pending run per group, so a burst of merges queues a single run for the newest
 commit, which covers the merges before it. The scheduled and dispatched runs have their own groups (the event
 is part of the group), so a merge never waits on them, and a re-run of an older run gets its own group. `main-result.yml` counts a cancelled `main` run that had
@@ -34,6 +36,31 @@ dispatch, not on each merge. A release tag's run never waits for the macOS runne
 it cancels any unfinished scheduled `release.yml` run and dispatch on `main`, and a scheduled run (or dispatch on
 `main`) that starts while a tag's run is unfinished skips its build jobs and ends green. To run everything for a branch before it
 merges: `gh workflow run ci.yml --ref <branch>`, `gh workflow run nightly.yml --ref <branch>`, and `gh workflow run release.yml --ref <branch>`.
+
+**Runners.** The jobs that need no Docker, compiler or more than 2 GiB of memory run on `dash-x64-light`, the
+organization's pool of single-use self-hosted containers ([`dash-ci-pool`](https://github.com/dashpay/dash-ci-pool)):
+"What this pull request changes", the "Rust tests (Linux)" and "UI tests (Playwright, axe)" result jobs, the funds
+review gate, `main-result.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
+organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
+
+- To move them all back to hosted runners, for this repository only:
+  `gh variable set DASH_LIGHT_RUNNER --repo dashpay/dashpay-desktop --body ubuntu-24.04` (a repository variable
+  overrides the organization's; delete it to return to the pool). Jobs already queued for the pool must be cancelled
+  and run again.
+- A fork's pull request always takes the hosted runner: the expression checks the head repository.
+- Every job of the release, signing and publishing workflows, and every job in an environment, with a secret (the admin
+  half of `settings-drift.yml`) or with a release write permission, names its GitHub-hosted runner literally.
+- `ci/github/workflow-lint.py` (rule 6) accepts only a known hosted label, a literal matrix map of them, or a variable
+  with a hosted default (with the fork check in a workflow that runs on `pull_request` or `workflow_call`), and refuses
+  any other `runs-on` and any reusable workflow from another repository. It reads the workflow files only: which
+  runners carry a label, and what a variable holds, are settings it cannot see. Nor does it bind a fork, whose pull
+  request can edit the workflow files and the check itself; what stops that is the repository's rule that every outside
+  contributor's workflow run needs approval.
+- The two result jobs run even in a cancelled run (`if: always()`), so a cancelled run cannot leave a required check
+  green. While they needed a hosted runner, a superseded run stayed queued for one and kept its replacement from
+  starting (2026-12-22). Rule 6 therefore refuses a hosted label on any job whose `if` lets it run in a cancelled run,
+  except the jobs that must be hosted. A fork's pull request can still wait this way. If a run is stuck,
+  `gh api -X POST repos/dashpay/dashpay-desktop/actions/runs/<id>/force-cancel` ends it; a plain cancel does not.
 
 **Pull request checks.** Pull requests run the fast checks selected by their changed files, plus
 Playwright in the cases listed below. The tauri-driver E2E, Windows engine tests and the rest of the
@@ -114,9 +141,9 @@ nothing.
 |---|---|---|
 | Rust lint | `ubuntu-24.04` | `ci/github/windows-paths.py` and `windows-paths-test.py`; `funds-gate-test.py`; `tools/drive-disconnect-fee-probe/check-pin.py`; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then `-p dw-app --features selftest` and `-p dwcli --features "mix-shield-test,platform-addr-fund"`; `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151, `rust/deny.toml`) |
 | Windows cross-check (mingw) | `ubuntu-24.04` | `linux-host-deps.sh mingw` (the MinGW-w64 C and C++ compilers), `rustup target add x86_64-pc-windows-gnu`, then `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` and the same for `-p dw-app --features selftest`: runs on `main` pushes and dispatches, catching Windows compile/lint issues on Linux before nightly's Windows job runs |
-| Rust tests (Linux) | `ubuntu-24.04` | Four nextest library shards (`--lib`, two build jobs to avoid the OOM in #1312; `ci/github/rustc-one-large.sh` compiles dw-engine and dw-app one at a time; shard 1 saves the clean default-feature `ci-Linux` cache on `main`) and two binary and integration shards (`--bins --test '*'`) run in parallel with Cargo doc tests, the dw-app selftest feature suite, the dwcli and dw-engine debug-feature checks, and Tauri binding validation. The required `Rust tests (Linux)` check aggregates the shard and extra job results. |
+| Rust tests (Linux) | `ubuntu-24.04` | Four nextest library shards (`--lib`, two build jobs to avoid the OOM in #1312; `ci/github/rustc-one-large.sh` compiles dw-engine and dw-app one at a time; shard 1 saves the clean default-feature `ci-Linux` cache on `main`) and two binary and integration shards (`--bins --test '*'`) run in parallel with Cargo doc tests, the dw-app selftest feature suite, the dwcli and dw-engine debug-feature checks, and Tauri binding validation. The required `Rust tests (Linux)` check aggregates the shard and extra job results on a light runner. |
 | Tauri renderer | `ubuntu-24.04`, Node 24, pnpm | `apps/desktop`: `pnpm install --frozen-lockfile`, `pnpm tokens:check`, `pnpm typecheck`, `pnpm test` (vitest), `pnpm e2e:load-order`, `pnpm build` and `pnpm build:fixture` (checked by `scripts/check-bundle.mjs`), `scripts/guard-negative-control.sh` (on `main`/dispatch, or on PRs touching the guard/Vite config/`src/fixture/`), `selftest-judge-test.sh`, and `dw-protx` `no_operator_signing` on renderer-only PRs |
-| UI tests (Playwright, axe) | `ubuntu-24.04` in `mcr.microsoft.com/playwright:v1.65.2-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test --project=chromium` on the fixture backend in four shards (`ui-playwright-shard`); `ui-playwright` merges the HTML report. WebKit and visual baselines run in `nightly.yml` |
+| UI tests (Playwright, axe) | `ubuntu-24.04` in `mcr.microsoft.com/playwright:v1.65.2-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test --project=chromium` on the fixture backend in four shards (`ui-playwright-shard`); `ui-playwright` merges the HTML report on a light runner, without the image. WebKit and visual baselines run in `nightly.yml` |
 | Tauri E2E (tauri-driver, Linux) | `ubuntu-24.04` | `linux-host-deps.sh tauri` (WebKitGTK, `webkit2gtk-driver`, Xvfb), `cargo install tauri-driver --version 2.1.0 --locked`, then `xvfb-run -a pnpm e2e:tauri`: the debug app with the production renderer and the real engine, driven through one smoke flow; screenshots and logs uploaded as `e2e-tauri-linux` |
 
 The Linux Rust jobs install the WebKitGTK development packages first (the `rust` set of
