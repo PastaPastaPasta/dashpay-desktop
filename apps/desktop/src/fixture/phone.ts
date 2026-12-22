@@ -11,6 +11,7 @@
 //                                       alone, protected by the phone's lock (wallets made before
 //                                       the PIN), a passphrase, or a passphrase with biometric
 //                                       unlock on (`biometrics=1` is kept as the last one)
+//   pinDigits=4                         its PIN has four digits (`FIXTURE_SHORT_PIN`), not six
 //   pinFailed=<n>                       wrong PINs so far: from 3 each attempt waits, at 10 the PIN and
 //                                       biometric items are gone and only the recovery phrase opens
 //                                       the wallet (the PIN's own counter, as the native lane keeps);
@@ -22,7 +23,8 @@
 //                                       `answerPrompt`. `promptMs=<ms>` is how long a prompt shows.
 
 import type { AppError, DevicePrompt, DeviceUnlockStatus, PinProbeStatus } from "../api/generated/types";
-import { pinCredential } from "../app/pin";
+import { pinOf } from "../app/deviceUnlock";
+import { isPinCredential, pinCredential } from "../app/pin";
 import type { World } from "./scenarios";
 import { DEFAULT_UI_SETTINGS } from "./settings";
 import { defaultAutoLockSecs } from "../settings/autoLock";
@@ -40,6 +42,8 @@ export interface PhoneOptions {
   wallet: PhoneWallet;
   answers: PromptAnswer[];
   promptMs?: number;
+  /** The wallet's PIN has four digits (`pinDigits=4`). */
+  shortPin?: boolean;
   /** Wrong PINs so far (`pinFailed`). */
   pinFailed?: number;
   /** The phone invalidated the PIN's store key for good (`pinInvalidated=1`). */
@@ -87,6 +91,8 @@ export interface PhoneWorld {
 export const DEVICE_SECRET = "fixture: the phone's device secret";
 /** The fixture PIN wallet's PIN. */
 export const FIXTURE_PIN = "123456";
+/** The same wallet's with `pinDigits=4`. */
+export const FIXTURE_SHORT_PIN = "1234";
 const PROMPT_MS = 450;
 
 /** Turns a fresh world into the phone's: its lock, and the scenario's vault as `options.wallet`. */
@@ -115,7 +121,7 @@ export function applyPhone(world: World, options: PhoneOptions) {
     promptMs: options.promptMs ?? PROMPT_MS,
   };
   if (world.phone.protected) world.passphrase = DEVICE_SECRET;
-  if (pin) world.passphrase = pinCredential(FIXTURE_PIN);
+  if (pin) world.passphrase = pinCredential(options.shortPin ? FIXTURE_SHORT_PIN : FIXTURE_PIN);
   if (pin && options.pinFailed) countPinFailures(world, options.pinFailed);
   // A phone's settings file starts with its own Auto-Lock default (settings/autoLock.ts).
   if (world.settings.ui.autoLockSecs === DEFAULT_UI_SETTINGS.autoLockSecs) world.settings.ui = { ...world.settings.ui, autoLockSecs: defaultAutoLockSecs(true) };
@@ -149,6 +155,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
     pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
+    ...(pin && isPinCredential(world.passphrase) ? { pinLength: pinOf(world.passphrase).length } : {}),
     // Only what the probe already answered: a status never starts it.
     pinUnknown: phone.pinProbed !== true,
     ...(phone.pinProbed && phone.noHardware ? { pinReason: "noHardware" as const } : {}),
@@ -213,6 +220,8 @@ export function checkPin(world: World, pin: string) {
   if (phone.pinInvalidated) throw fail("app.pin_invalidated", "fixture: the PIN's store key was invalidated");
   const wait = pinWait(world);
   if (wait !== null) throw { code: "app.pin_wait", message: "fixture: wait", data: { kind: "retryAfter", secs: wait } } satisfies AppError;
+  // Not one digit fewer or more: it can't be this PIN, and it is not counted.
+  if (isPinCredential(world.passphrase) && pin.length !== pinOf(world.passphrase).length) throw fail("app.pin_rejected", "fixture: this wallet's PIN has another length");
   if (pinCredential(pin) === world.passphrase) {
     phone.pinFailed = 0;
     phone.pinWaitUntil = null;

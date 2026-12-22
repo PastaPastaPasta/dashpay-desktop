@@ -1,6 +1,6 @@
 // The device-unlock facts for screens (app/deviceUnlock.ts, docs/design/MOBILE-UNLOCK.md).
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
@@ -10,6 +10,13 @@ import { monotonicMs } from "./monotonic";
 
 export const deviceUnlockKey = (lock: LockStatus | undefined) =>
   [...keys.deviceUnlock, lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0] as const;
+
+/** What opens the wallet changed (a new PIN or passphrase): no screen draws from what an earlier read
+ * said of the old one, so the next lock screen never shows the old PIN's dots and then the new one's. */
+export function credentialChanged(client: QueryClient) {
+  client.removeQueries({ queryKey: keys.deviceUnlock, type: "inactive" });
+  void client.invalidateQueries({ queryKey: keys.deviceUnlock });
+}
 
 /** The device-unlock status query. Read again whenever the vault's state changes; nothing is read
  * while `enabled` is false (a held sheet). */
