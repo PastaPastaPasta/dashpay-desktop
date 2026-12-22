@@ -87,6 +87,8 @@ export const tr: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "Takas için asgari tutar {amount}.",
   "dex.sell.maxAboveMaximum": "Takas için azami tutar {amount}.",
   "dex.sell.maxUnavailable": "Azami tutar hesaplanamadı. Tekrar deneyin.",
+  "dex.sent.unknownTitle": "Takas gönderilmiş olabilir",
+  "dex.sent.unknown": "Dash’inizin gönderildiği doğrulanamadı. Yeni bir takas başlatmadan önce işlemi kontrol edin ve yatırma adresine yeniden göndermeyin.",
   "lock.mixingContinues": "Kilitli, karıştırma devam ediyor. Karıştırma bittiğinde veya durduğunda cüzdan tamamen kilitlenir.",
   "settings.security.lockedMixingContinues": "Otomatik olarak kilitlendi. Karıştırma devam ediyor.",
   "pay.route.moveFirst.toShielded": "{source} kaynağı bir Shielded adresine doğrudan gönderim yapamaz. Fonları Shielded bakiyenize taşıyın, ardından oradan gönderin.",
