@@ -1,6 +1,6 @@
 // The device-unlock facts for screens (app/deviceUnlock.ts, docs/design/MOBILE-UNLOCK.md).
 
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
@@ -19,8 +19,19 @@ export function credentialChanged(client: QueryClient) {
 }
 
 /** A PIN wallet's status without its PIN's length (the phone could not read it) is read again each
- * second, this many times: until it is known a pad may draw the wrong number of dots. */
-const PIN_LENGTH_READS = 20;
+ * second, this many times in a row: until it is known a pad may draw the wrong number of dots. */
+export const PIN_LENGTH_READS = 20;
+/** How many reads, failed ones too, a status query had made at its last answer that needed no other. */
+const readsWithLength = new WeakMap<object, number>();
+
+/** Whether `query` is read again for the PIN's length its last answers lacked. */
+export function rereadPinLength(query: Pick<Query<DeviceUnlockStatus | null>, "state">): boolean {
+  const { data, dataUpdateCount, errorUpdateCount } = query.state;
+  const reads = dataUpdateCount + errorUpdateCount;
+  if (data?.pin && !data.keyLost && data.pinLength === undefined) return reads - (readsWithLength.get(query) ?? 0) < PIN_LENGTH_READS;
+  readsWithLength.set(query, reads);
+  return false;
+}
 
 /** The device-unlock status query. Read again whenever the vault's state changes; nothing is read
  * while `enabled` is false (a held sheet). */
@@ -33,8 +44,7 @@ export function useDeviceUnlockQuery(enabled = true) {
     staleTime: 0,
     // Back in the app the PIN's wait is read again: the time away counted there, not here.
     refetchOnWindowFocus: "always",
-    refetchInterval: ({ state: { data, dataUpdateCount, errorUpdateCount } }) =>
-      data?.pin && !data.keyLost && data.pinLength === undefined && dataUpdateCount + errorUpdateCount < PIN_LENGTH_READS ? 1_000 : false,
+    refetchInterval: (query) => (rereadPinLength(query) ? 1_000 : false),
     enabled,
   });
 }

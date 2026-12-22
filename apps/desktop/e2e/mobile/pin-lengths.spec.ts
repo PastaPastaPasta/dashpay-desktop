@@ -147,6 +147,34 @@ test("a length the phone could not read at first: the pad has its four dots once
   await home(page);
 });
 
+test("a length the phone could not read once, after many reads that said it: the pad has its four dots again", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinDigits=4");
+  await lock(page);
+  await expect(dots(page, "lock-pin")).toHaveCount(4);
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "device_unlock_status").length);
+  /** Back in the app: the status is read again. */
+  const readAgain = async () => {
+    const before = await reads();
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(reads).toBeGreaterThan(before);
+  };
+  for (let i = 0; i < 25; i++) await readAgain();
+  await page.evaluate(() => {
+    const w = window as unknown as { __dots: number[] };
+    w.__dots = [];
+    const read = () => {
+      const n = document.querySelectorAll('[data-testid="lock-pin-dots"] .pin-dot').length;
+      if (n && w.__dots.at(-1) !== n) w.__dots.push(n);
+    };
+    new MutationObserver(read).observe(document.body, { childList: true, subtree: true });
+    window.__dwFixture!.world.phone!.pinLengthUnread = 1;
+  });
+  await readAgain();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __dots: number[] }).__dots)).toEqual([6, 4]);
+  await enterPin(page, "lock-pin", FOUR);
+  await home(page);
+});
+
 for (const digits of [6, 4])
   test(`a ${digits}-digit PIN the phone dropped: the pad takes four digits and says so, and offers a new PIN`, async ({ page }) => {
     await openPhone(page, "funded", "light", `&pinInvalidated=1&pinDigits=${digits}&prompt=cancel`);
