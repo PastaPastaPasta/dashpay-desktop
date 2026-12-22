@@ -42,7 +42,7 @@ merges: `gh workflow run ci.yml --ref <branch>`, `gh workflow run nightly.yml --
 **Runners.** The jobs that need no Docker, compiler or more than 2 GiB of memory run on `dash-x64-light`, the
 organization's pool of single-use self-hosted containers ([`dash-ci-pool`](https://github.com/dashpay/dash-ci-pool)):
 "What this pull request changes", the "Rust tests (Linux)" and "UI tests (Playwright, axe)" result jobs, the funds
-review gate, `main-result.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
+review gate, `main-result.yml`'s two jobs, the public settings check and the nightly's report. Their `runs-on` reads the
 organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
 
 - To move them all back to hosted runners, for this repository only:
@@ -443,9 +443,9 @@ it is worth the runner, and the filter keeps that to three or four merges a day.
 **No cache of their own.** Both restore the desktop jobs' Rust cache for the crates' sources and the build scripts. An
 Android cache (621 MB unpacked) would save two of about eleven minutes and push another out of GitHub's 10 GB.
 
-**The suite.** `phone-ui.yml` runs each test once more when it fails, since a loaded runner can skip the frames a motion test
-counts; one that passes the second time is listed as flaky. A test that finds a known defect is skipped with its issue's
-number. Measured in the Playwright image on four CPUs with four workers (12-22): WebKit 180 minutes, each Chromium project
+**The suite.** `apps/desktop/scripts/phone-suite.sh` runs a shard, then what failed in it once more, one test at a time:
+many tests count painted frames, which a runner busy with four browsers skips. One that passes alone is named in a
+warning and the shard stays green. A check that finds a known defect is skipped with its issue's number. Measured in the Playwright image on four CPUs with four workers (12-22): WebKit 180 minutes, each Chromium project
 about 100. The nightly's 18 shards take 6 to 50 minutes each, six at a time. `main` leaves out `review-locales` (every
 sheet in twelve languages) and `transfer-settle` (every width, pixel by pixel), a fifth of the project's time; the
 rest is about 20 minutes for each of its four shards.
