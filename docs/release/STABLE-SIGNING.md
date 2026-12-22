@@ -42,11 +42,18 @@ should work with accounts that cannot administer this repository.
 **When only the Windows time limit is red.** A tag cannot raise the limits its own nightly runs under. If the nightly's
 only red job is "Windows (engine)", stopped by its 100-minute limit with no test failed, run the same commands on the same
 commit with a longer one: `gh workflow run nightly-windows.yml --ref main -f sha=<the tag's full commit>`. The gate then
-accepts the pair, warns, and names the longer run in the summary the approver reads. It refuses a failed test, a crash or
-another red step in any attempt of that nightly, any other job that did not pass, a cancelled job (so let a rerun finish),
-and a longer run that is not the newest for the commit, not green, or not dispatched on `main` with `main`'s present copy
-of the workflow. As with a nightly, a green rerun replaces a red one, but the summary names the attempt and every earlier
-longer run that did not pass: the approver opens those before approving. `windows_limit_only` in `stable-gate.sh` has the reasoning. The workflow refuses a commit that
+accepts the pair, warns, and names the longer run in the summary the approver reads. It refuses:
+
+- a failed test, a crash or any other red job in any attempt of any nightly run on the commit, so that a rerun or a new
+  nightly cannot hide one;
+- a newest nightly in which another job did not pass or the Windows job was cancelled (so let a rerun finish). An older
+  nightly that was cancelled is fine if no step had failed by then and the Windows log shows no failed test. The gate
+  does not read the other cancelled jobs' logs;
+- a longer run that is not the newest for the commit, not green, or not dispatched on `main` with `main`'s present copy of
+  the workflow.
+
+A longer run that was red and then rerun or replaced by a green one is accepted. The summary names those runs and
+attempts, and the approver opens them before approving. `windows_limit_only` in `stable-gate.sh` has the reasoning. The workflow refuses a commit that
 is not on `main`, and one whose nightly runs other Windows commands.
 
 ## What the approver checks
@@ -62,6 +69,8 @@ only when all of these hold, and otherwise rejects the run and says why:
    checkout.
 4. The tag is annotated and signed by a known key: `git verify-tag vX.Y.Z`.
 5. An expedite reason, if there is one, is true.
+6. The summary's Nightly row, if there is one, is accounted for: open the longer Windows run and every run or attempt
+   the row says was not green, and know why each one was red.
 
 ## Cut a stable release
 

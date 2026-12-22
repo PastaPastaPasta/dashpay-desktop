@@ -53,9 +53,10 @@ case "$path" in
   */workflows/ci.yml/*) f=ci.json ;;
   */workflows/nightly.yml/*) f=nightly.json ;;
   */workflows/nightly-windows.yml/*) f=windows.json ;;
-  */actions/runs/*/attempts/*) f=${path#*/attempts/}; f=attempt-${f%%/*}.json ;;
-  */actions/runs/2) f=nightly-run.json ;;
-  */actions/runs/*) f=run.json ;;
+  */actions/runs/*/attempts/*/jobs*) f=${path#*/actions/runs/}; f=${f%/jobs*}; f=attempt-${f%%/*}-${f##*/}.json ;;
+  */actions/runs/*/attempts/*) f=${path#*/actions/runs/}; f=longer-${f%%/*}-${f##*/}.json ;;
+  */actions/runs/7) f=run.json ;;
+  */actions/runs/*) f=nightly-run-${path##*/}.json ;;
   *labels=release-blocker*) f=blocker.json ;;
   *labels=release-hold*) f=hold.json ;;
 esac
@@ -67,7 +68,7 @@ cat > "$work/bin/curl" <<'FAKE'
 # curl ... https://api.github.com/repos/o/r/actions/jobs/ID/logs
 f=${!#}
 f=${f%/logs}
-[[ -f "$F/log-${f##*/}" ]] || exit 22
+[[ -f "$F/log-${f##*/}" ]] || exit "${CURL_MISSING:-22}"
 cat "$F/log-${f##*/}"
 FAKE
 chmod +x "$work/bin/gh" "$work/bin/curl"
@@ -129,7 +130,7 @@ for wf in ci nightly; do
 done
 # The nightly whose Windows (engine) job ran out of time, and the run of nightly-windows.yml that makes up for it.
 tests='cargo test --workspace (without dw-app)'
-attempt() { # attempt N JOB_ID SECONDS: the nightly's attempt N, whose Windows tests were stopped after SECONDS
+attempt() { # attempt RUN-N JOB_ID SECONDS: attempt N of a nightly run, whose Windows tests were stopped after SECONDS
   jq -n --argjson id "$2" --argjson secs "$3" --arg tests "$tests" '
     def step($n; $c; $s): {name: $n, conclusion: $c, started_at: "2026-01-02T01:00:00Z", completed_at: (("2026-01-02T01:00:00Z" | fromdate) + $s | todate)};
     [{id: 1, name: "macOS (engine)", conclusion: "success", steps: []}, {id: 5, name: "Report the nightly\u0027s result", conclusion: "skipped", steps: []},
@@ -148,12 +149,19 @@ windows() { # windows ID CONCLUSION [HEAD_BRANCH [HEAD_SHA [TESTED_SHA [EVENT [S
       display_title: "Windows engine tests at \($t)", created_at: "2026-01-03T00:00:0\($id)Z"}] + .workflow_runs' "$F/windows.json" > "$F/r"
   mv "$F/r" "$F/windows.json"
 }
+finished() { echo "{\"status\": \"completed\", \"run_attempt\": $2}" > "$F/nightly-run-$1.json"; } # finished RUN ATTEMPTS
+earlier() { # earlier CONCLUSION: an earlier nightly run, 6, on the commit, whose Windows tests hit the limit too
+  edit nightly '.workflow_runs += [{event: "schedule", status: "completed", conclusion: "'"$1"'", id: 6, created_at: "2026-01-01T12:00:00Z"}]'
+  finished 6 1
+  attempt 6-1 61 6007
+}
 limit() {
   good
   runs nightly failure
-  echo '{"status": "completed", "run_attempt": 1}' > "$F/nightly-run.json"
+  edit nightly '.workflow_runs |= map(select(.id != 1))'
+  finished 2 1
   echo '{"workflow_runs": []}' > "$F/windows.json"
-  attempt 1 31 6007
+  attempt 2-1 31 6007
 }
 edit() { jq "$2" "$F/$1.json" > "$F/r" && mv "$F/r" "$F/$1.json"; }
 say() { printf '2026-01-02T01:30:00.1234567Z %b\r\n' "$2" >> "$F/log-$1"; }
@@ -161,22 +169,22 @@ say() { printf '2026-01-02T01:30:00.1234567Z %b\r\n' "$2" >> "$F/log-$1"; }
 limit; windows 1 success; GITHUB_STEP_SUMMARY=$work/summary gate v1.0.0
 check "a nightly red only for the Windows time limit passes with a green longer run, and the approver sees it" \
   '[[ $rc -eq 0 ]] && grep -q "passed in run 1, attempt 1$" "$work/out" && grep -q "| Nightly | Windows (engine) hit its time limit" "$work/summary"'
-good; GITHUB_STEP_SUMMARY=$work/summary2 gate v1.0.0
-check "a green nightly says nothing about it" '[[ $rc -eq 0 ]] && ! grep -q "time limit" "$work/out" "$work/summary2"'
+good; edit nightly '.workflow_runs |= map(select(.id != 1))'; GITHUB_STEP_SUMMARY=$work/summary2 gate v1.0.0
+check "a green nightly alone says nothing about it" '[[ $rc -eq 0 ]] && ! grep -qi "time limit\|not green" "$work/out" "$work/summary2" && ! grep -q "| Nightly" "$work/summary2"'
 limit; gate v1.0.0
 check "the time limit alone is refused, with the command to run" 'refused "nightly-windows.yml --ref main -f sha=$sha"'
 limit; windows 1 success; say 31 'test send::a_payment ... \x1b[31mFAILED\x1b[0m'; gate v1.0.0
-check "a failed test before the limit is refused" 'refused "attempt 1, shows a failure"'
+check "a failed test before the limit is refused" 'refused "attempt 1 shows a failure"'
 limit; windows 1 success; say 31 "error: test failed, to rerun pass \`-p dw-engine --lib\`"; gate v1.0.0
-check "a test binary that failed or crashed is refused" 'refused "attempt 1, shows a failure"'
+check "a test binary that failed or crashed is refused" 'refused "attempt 1 shows a failure"'
 for line in "error: 2 targets failed:" "  process didn't exit successfully: (exit code: 0xc0000409, STATUS_STACK_BUFFER_OVERRUN)" \
   '\x1b[1m\x1b[91merror\x1b[0m: test failed, to rerun pass'; do
   limit; windows 1 success; say 31 "$line"; gate v1.0.0
-  check "the log line '$line' is refused" 'refused "attempt 1, shows a failure"'
+  check "the log line '$line' is refused" 'refused "attempt 1 shows a failure"'
 done
 limit; windows 1 success; say 31 '\xff test send::a_payment ... FAILED'; LC_ALL=en_US.UTF-8 gate v1.0.0
-check "a failed test on a line that is not UTF-8 is refused" 'refused "attempt 1, shows a failure"'
-limit; windows 1 success; attempt 1 31 5400; gate v1.0.0
+check "a failed test on a line that is not UTF-8 is refused" 'refused "attempt 1 shows a failure"'
+limit; windows 1 success; attempt 2-1 31 5400; gate v1.0.0
 check "tests that ended before the limit are refused, whatever the log says" 'refused "its tests ended before the limit"'
 limit; windows 1 success; grep -v timed "$F/log-31" > "$F/r"; mv "$F/r" "$F/log-31"; say 31 "##[error]Process completed with exit code 101."; gate v1.0.0
 check "a log without the time limit is refused" 'refused "does not show the time limit alone"'
@@ -185,29 +193,70 @@ check "a second error in the log is refused" 'refused "does not show the time li
 limit; windows 1 success; { printf '2026-01-02T01:00:00.1234567Z ##[error]Process completed with exit code 1.\r\n'; cat "$F/log-31"; } > "$F/r"; mv "$F/r" "$F/log-31"; gate v1.0.0
 check "an error before the time limit is refused" 'refused "does not show the time limit alone"'
 limit; windows 1 success; rm "$F/log-31"; gate v1.0.0
-check "a log that cannot be read is refused" 'refused "attempt 1, cannot be read"'
-limit; windows 1 success; edit attempt-1 '(.jobs[2].steps[1].conclusion) = "failure"'; gate v1.0.0
+check "a log that cannot be read is refused" 'refused "the log of Windows (engine) of run 2, attempt 1 cannot be read"'
+limit; windows 1 success; edit attempt-2-1 '(.jobs[2].steps[1].conclusion) = "failure"'; gate v1.0.0
 check "a red clippy beside the time limit is refused" 'refused "another step than its tests"'
 for i in 0 1; do
-  limit; windows 1 success; edit attempt-1 "(.jobs[2].steps[$i].conclusion) = \"skipped\""; gate v1.0.0
+  limit; windows 1 success; edit attempt-2-1 "(.jobs[2].steps[$i].conclusion) = \"skipped\""; gate v1.0.0
   check "a job that skipped its $( ((i)) && echo clippy || echo build) step is refused" 'refused "its build or clippy did not pass"'
 done
-limit; windows 1 success; edit attempt-1 '.jobs += [.jobs[2]] | .total_count = 4'; gate v1.0.0
+limit; windows 1 success; edit attempt-2-1 '.jobs += [.jobs[2]] | .total_count = 4'; gate v1.0.0
 check "two Windows (engine) jobs are refused" 'refused "has no single Windows (engine) job"'
-limit; windows 1 success; echo '{"status": "in_progress", "run_attempt": 1}' > "$F/nightly-run.json"; gate v1.0.0
-check "a nightly that is being rerun is refused" 'refused "its attempts cannot be read"'
-limit; windows 1 success; edit attempt-1 '(.jobs[2].conclusion) = "cancelled" | (.jobs[2].steps[2].conclusion) = "cancelled" | (.jobs[2].steps[2].completed_at) = "2026-01-02T01:20:00Z"'; gate v1.0.0
+limit; windows 1 success; echo '{"status": "in_progress", "run_attempt": 1}' > "$F/nightly-run-2.json"; gate v1.0.0
+check "a nightly that is being rerun is refused" 'refused "run 2 has not finished"'
+limit; windows 1 success; edit attempt-2-1 '(.jobs[2].conclusion) = "cancelled" | (.jobs[2].steps[2].conclusion) = "cancelled" | (.jobs[2].steps[2].completed_at) = "2026-01-02T01:20:00Z"'; gate v1.0.0
 check "a cancelled Windows job is refused" 'refused "its tests ended before the limit"'
 for c in failure cancelled skipped timed_out; do
-  limit; windows 1 success; edit attempt-1 "(.jobs[0].conclusion) = \"$c\""; gate v1.0.0
+  limit; windows 1 success; edit attempt-2-1 "(.jobs[0].conclusion) = \"$c\""; gate v1.0.0
   check "another job that ended $c is refused" 'refused "did not pass: macOS (engine), Windows (engine)"'
 done
-limit; windows 1 success; edit attempt-1 '.total_count = 101'; gate v1.0.0
-check "a job list that is cut short is refused" 'refused "the jobs of attempt 1 cannot be read"'
-limit; windows 1 success; echo '{"status": "completed", "run_attempt": 2}' > "$F/nightly-run.json"; attempt 2 32 6007; gate v1.0.0
+limit; windows 1 success; edit attempt-2-1 '.total_count = 101'; gate v1.0.0
+check "a job list that is cut short is refused" 'refused "the jobs of run 2, attempt 1 cannot be read"'
+limit; windows 1 success; finished 2 2; attempt 2-2 32 6007; gate v1.0.0
 check "two attempts that both hit the limit pass" '[[ $rc -eq 0 ]]'
 say 31 "test send::a_payment ... FAILED"; gate v1.0.0
-check "a test that failed in an earlier attempt is refused" 'refused "attempt 1, shows a failure"'
+check "a test that failed in an earlier attempt is refused" 'refused "attempt 1 shows a failure"'
+limit; windows 1 success; edit attempt-2-1 '(.jobs[2].conclusion) = "skipped" | (.jobs[2].steps) = []'; gate v1.0.0
+check "a skipped Windows job is refused" 'refused "another step than its tests"'
+limit; windows 1 success; finished 2 2; cp "$F/attempt-2-1.json" "$F/attempt-2-2.json"; edit attempt-2-1 '(.jobs[0].conclusion) = "failure"'; gate v1.0.0
+check "another job that failed in an earlier attempt is refused" 'refused "run 2, attempt 1 failed: macOS (engine)"'
+
+limit; windows 1 success; earlier failure; GITHUB_STEP_SUMMARY=$work/summary3 gate v1.0.0
+check "an earlier nightly run that hit only the limit passes, and is named" \
+  '[[ $rc -eq 0 ]] && grep -q "not green: 6 (failure)$" "$work/out" && grep -q "not green: 6 (failure) |" "$work/summary3"'
+say 61 "test send::a_payment ... FAILED"; gate v1.0.0
+check "a test that failed in an earlier nightly run is refused" 'refused "run 6, attempt 1 shows a failure"'
+limit; windows 1 success; earlier failure; edit attempt-6-1 '(.jobs[0].conclusion) = "failure"'; gate v1.0.0
+check "another job that failed in an earlier nightly run is refused" 'refused "run 6, attempt 1 failed: macOS (engine)"'
+limit; windows 1 success; earlier failure; finished 6 2; cp "$F/attempt-6-1.json" "$F/attempt-6-2.json"; edit attempt-6-1 '(.jobs[0].conclusion) = "failure"'; gate v1.0.0
+check "so is one in an earlier attempt of it" 'refused "run 6, attempt 1 failed: macOS (engine)"'
+limit; windows 1 success; earlier success; edit attempt-6-1 '(.jobs[2].conclusion) = "success"'; finished 6 2; cp "$F/attempt-6-1.json" "$F/attempt-6-2.json"; edit attempt-6-1 '(.jobs[0].conclusion) = "failure"'; gate v1.0.0
+check "so is one that a rerun of the earlier run turned green" 'refused "run 6, attempt 1 failed: macOS (engine)"'
+limit; windows 1 success; earlier cancelled; edit attempt-6-1 '.jobs |= map(.conclusion = "cancelled" | .steps = [])'; rm "$F/log-61"; gate v1.0.0
+check "an earlier nightly run cancelled before it started passes, and is named" '[[ $rc -eq 0 ]] && grep -q "not green: 6 (cancelled)$" "$work/out"'
+limit; windows 1 success; earlier cancelled; edit attempt-6-1 '(.jobs[0]) |= (.conclusion = "cancelled" | .steps = [{name: "l1-send", conclusion: "failure"}])'; gate v1.0.0
+check "a cancelled job of an earlier run with a failed step is refused" 'refused "run 6, attempt 1 failed: macOS (engine)"'
+limit; windows 1 success; earlier cancelled; edit attempt-6-1 '(.jobs[2].conclusion) = "cancelled" | (.jobs[2].steps[2].conclusion) = "cancelled"'; gate v1.0.0
+check "an earlier run cancelled during its Windows tests, none failed, passes" '[[ $rc -eq 0 ]]'
+say 61 "test send::a_payment ... FAILED"; gate v1.0.0
+check "one cancelled after a Windows test failed is refused" 'refused "run 6, attempt 1 shows a failure"'
+rm "$F/log-61"; gate v1.0.0
+check "one whose log cannot be read is refused" 'refused "the log of Windows (engine) of run 6, attempt 1 cannot be read"'
+CURL_MISSING=0 gate v1.0.0
+check "so is one whose log comes back empty from a curl that reports no error" 'refused "of run 6, attempt 1 cannot be read, or lacks its tests"'
+limit; windows 1 success; earlier cancelled; edit attempt-6-1 '(.jobs[2].conclusion) = "cancelled" | (.jobs[2].steps[1].conclusion) = "failure" | (.jobs[2].steps[2].conclusion) = "skipped"'; gate v1.0.0
+check "an earlier Windows job cancelled after its clippy failed is refused" 'refused "run 6, attempt 1: another step than its tests"'
+limit; windows 1 success; edit nightly '.workflow_runs += [range(99) | {event: "schedule", status: "completed", conclusion: "cancelled", id: (. + 100), created_at: "2026-01-01T00:00:00Z"}]'; gate v1.0.0
+check "more nightly runs than one listing shows are refused" 'refused "too many nightly runs to check"'
+good; earlier failure; edit nightly '(.workflow_runs[] | select(.id == 6)) |= (.status = "in_progress" | .conclusion = null)'; gate v1.0.0
+check "a green nightly passes beside an earlier one under way, which is named" '[[ $rc -eq 0 ]] && grep -q "not green: 6 (in_progress), 1 (failure)$" "$work/out"'
+limit; windows 1 success; earlier failure; echo '{"status": "in_progress", "run_attempt": 2}' > "$F/nightly-run-6.json"; gate v1.0.0
+check "an earlier nightly run that is being rerun is refused" 'refused "run 6 has not finished"'
+limit; windows 1 success; earlier failure; rm "$F/attempt-6-1.json"; gate v1.0.0
+check "an earlier nightly run whose jobs cannot be read is refused" 'refused "the jobs of run 6, attempt 1 cannot be read"'
+good; GITHUB_STEP_SUMMARY=$work/summary4 gate v1.0.0
+check "a green nightly after a red one passes as before, and the red one is named" \
+  '[[ $rc -eq 0 ]] && grep -q "| Nightly | earlier nightly runs on this commit that were not green: 1 (failure) |" "$work/summary4"'
 limit; windows 1 success; edit nightly '.workflow_runs += [{event: "workflow_dispatch", status: "in_progress", conclusion: null, id: 9, created_at: "2026-01-05T00:00:00Z"}]'; gate v1.0.0
 check "a newer nightly under way is refused" 'refused "newest run: in_progress null 9"'
 limit; windows 1 success main "$later" "$later"; gate v1.0.0
@@ -222,8 +271,13 @@ limit; windows 1 success main "$later" "$sha" push; gate v1.0.0
 check "a run that was not dispatched is refused" 'refused "is not a green one on main"'
 limit; windows 1 success; edit windows '.workflow_runs[0].path = ".github/workflows/other.yml"'; gate v1.0.0
 check "a run of another workflow file is refused" 'refused "is not a green one on main"'
-limit; windows 1 failure; windows 2 success; edit windows '.workflow_runs[0].run_attempt = 3'; gate v1.0.0
-check "a red longer run before a green one is shown to the approver" '[[ $rc -eq 0 ]] && grep -q "passed in run 2, attempt 3; earlier runs of it that did not pass: 1$" "$work/out"'
+limit; windows 1 failure; windows 2 success; edit windows '.workflow_runs[0].run_attempt = 4'
+echo '{"conclusion": "failure"}' > "$F/longer-2-1.json"; echo '{"conclusion": "success"}' > "$F/longer-2-2.json"; echo '{"conclusion": "cancelled"}' > "$F/longer-2-3.json"
+gate v1.0.0
+check "red attempts and an earlier red longer run are shown to the approver" \
+  '[[ $rc -eq 0 ]] && grep -q "passed in run 2, attempt 4; earlier attempts that did not pass: 1 (failure), 3 (cancelled); earlier runs of it that did not pass: 1$" "$work/out"'
+rm "$F/longer-2-1.json"; gate v1.0.0
+check "an earlier attempt of the longer run that cannot be read is refused" 'refused "attempt 1 of nightly-windows.yml run 2 cannot be read"'
 limit; windows 1 success; windows 2 failure; gate v1.0.0
 check "an older green run followed by a red one is refused" 'refused "is not a green one on main: 2 "'
 limit; windows 1 success; windows 2 "" main "$later" "$sha" workflow_dispatch in_progress; gate v1.0.0
