@@ -286,7 +286,7 @@ pub struct MoveRecord {
     /// of its transitions is linked to. Not covered by the tag: it moves
     /// nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub purchase: Option<MovePurchase>,
+    pub(super) purchase: Option<MovePurchase>,
 }
 
 impl MoveRecord {

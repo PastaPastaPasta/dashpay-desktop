@@ -60,7 +60,10 @@ struct Hooked {
 
 impl Hooked {
     fn new() -> Self {
-        let f = topup_tests::fixture(true);
+        Self::over(topup_tests::fixture(true))
+    }
+
+    fn over(f: topup_tests::Fixture) -> Self {
         assert!(bound_address(&f.engine, &f.session, f.wallet).0.is_bound());
         let manager = f.session.manager().unwrap();
         let coordinator = (f.engine.block_on(manager.shielded_coordinator())).unwrap();
@@ -4425,6 +4428,7 @@ mod purchase_links {
         PurchaseIntent, PurchaseMove, PurchaseSlot, note_purchase,
     };
     use super::*;
+    use crate::kill9;
 
     const PAYMENT: u64 = 12_345_678;
 
@@ -4450,39 +4454,63 @@ mod purchase_links {
     }
 
     fn moves(f: &topup_tests::Fixture, provider: &str, order: &str) -> Vec<PurchaseMove> {
-        let dashpay = f.session.dashpay(f.wallet);
-        (f.engine)
-            .block_on(dashpay.purchase_moves(provider.into(), order.into()))
-            .unwrap()
+        moves_of(&f.engine, &f.session, f.wallet, provider, order)
     }
 
-    /// The move is found by its order alone, before and after a restart that
-    /// cut it off once it may have been sent. The library's row was never
-    /// kept here, as for a tip account's withdrawal: the link is enough.
+    fn moves_of(
+        engine: &crate::Engine,
+        session: &Arc<NetworkSession>,
+        wallet: crate::WalletId,
+        provider: &str,
+        order: &str,
+    ) -> Vec<PurchaseMove> {
+        let dashpay = session.dashpay(wallet);
+        (engine.block_on(dashpay.purchase_moves(provider.into(), order.into()))).unwrap()
+    }
+
+    const ROW: &str = "purchase_move";
+    const CHILD: &str =
+        "platform::shielded_tests::dispatch_tests::purchase_links::purchase_move_child";
+
+    /// Run by [`a_killed_app_finds_the_move_of_an_order_and_of_no_other`] in
+    /// a child process: a move for an order and a plain withdrawal may each
+    /// have been sent, and their results are not known.
     #[test]
-    fn a_restart_finds_the_move_of_an_order_and_of_no_other() {
-        let h = Hooked::new();
+    #[ignore = "a child process of the H-03 kill -9 harness"]
+    fn purchase_move_child() {
+        let Some(child) = kill9::child(ROW) else {
+            return;
+        };
+        let f = topup_tests::fixture_in(kill9::scratch(&child), true, options());
+        let h = Hooked::over(f);
         assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
         assert_eq!(h.withdraw_for(2, None), Ok(()));
+        assert_eq!(moves(&h.f, "piggy", "7").len(), 1);
+        let folder = h.f.dir.path().file_name().unwrap().to_str().unwrap();
+        kill9::reached(&child, folder);
+    }
+
+    /// The app is killed once the move may have been sent: the relaunch finds
+    /// it by its order alone. The library's row was never kept here, as for a
+    /// tip account's withdrawal: the link is enough.
+    #[test]
+    fn a_killed_app_finds_the_move_of_an_order_and_of_no_other() {
+        let (dir, folder) = kill9::killed_at(CHILD, ROW, "sent");
+        let (engine, session) = kill9::engine_at(&dir.path().join(folder), PASS, false);
+        let wallet = session.wallet_infos().unwrap()[0].wallet_id;
+        let read = |provider, order| moves_of(&engine, &session, wallet, provider, order);
         let made = PurchaseMove {
             duffs: PAYMENT,
             brings: NOTE / 1000 - 190,
             arriving: true,
         };
-        let Hooked { mut f, .. } = h;
-        for restarted in [false, true] {
-            if restarted {
-                f = f.relaunch();
-            }
-            assert_eq!(moves(&f, "piggy", "7"), std::slice::from_ref(&made));
-            assert!(moves(&f, "ctx", "7").is_empty(), "another seller's");
-            assert!(moves(&f, "piggy", "8").is_empty(), "of the same amount");
-        }
-        let scope = dw_appdb::local_scope(&f.wallet.to_string());
-        let links = (f.engine)
+        assert_eq!(read("piggy", "7"), [made]);
+        assert!(read("ctx", "7").is_empty(), "another seller's");
+        assert!(read("piggy", "8").is_empty(), "of the same amount");
+        let scope = dw_appdb::local_scope(&wallet.to_string());
+        let links = engine
             .block_on(
-                (f.session)
-                    .appdb_op(move |db| db.settings_with_prefix(&scope, "shielded-purchase:")),
+                session.appdb_op(move |db| db.settings_with_prefix(&scope, "shielded-purchase:")),
             )
             .unwrap();
         assert_eq!(links.len(), 1, "a plain withdrawal has no link");

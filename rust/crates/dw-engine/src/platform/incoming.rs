@@ -138,7 +138,7 @@ pub struct PurchaseMove {
 /// [`PurchaseIntent`] as stored: the order by its hash, as the order's own
 /// row is kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MovePurchase {
+pub(super) struct MovePurchase {
     order: String,
     duffs: u64,
 }
