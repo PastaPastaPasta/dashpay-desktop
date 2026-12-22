@@ -95,6 +95,19 @@ open_issue
 report
 check "a run cancelled before it published neither opens nor closes it" '[[ ! -s "$FAKE/calls" ]]'
 
+reset broke-then-cancelled
+run 1 v1.0.0-rc.1 2026-12-01T00:00:00Z cancelled | runs
+jobs 1 failure skipped success cancelled
+report
+check "a phone job that failed before its run was cancelled counts" 'grep -q "https://x/a" "$FAKE/calls"'
+
+reset half
+run 1 v1.0.0-rc.1 2026-12-01T00:00:00Z | runs
+jobs 1 success success skipped
+open_issue
+report
+check "one phone app without the other closes nothing" '[[ ! -s "$FAKE/calls" ]]'
+
 reset names
 for name in 'Android APK (unsigned, arm64)' 'Android APK signing (' 'iOS IPA (unsigned, arm64)' 'Publish ('; do
   check "release.yml has the job \"$name\"" "grep -qF '    name: $name' '$here/../../.github/workflows/release.yml'"

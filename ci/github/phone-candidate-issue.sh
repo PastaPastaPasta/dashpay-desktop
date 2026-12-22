@@ -5,8 +5,8 @@
 #
 #   phone-candidate-issue.sh WORKFLOW_ID      release.yml's id
 #
-# Reports the newest candidate that built the phone apps, whichever run started this one. Needs gh (GH_TOKEN with actions: read and issues: write) and
-# GH_REPO.
+# Reports the newest candidate that built the phone apps, whichever run started this one. Needs gh (GH_TOKEN with
+# actions: read and issues: write) and GH_REPO.
 set -euo pipefail
 workflow=${1:?release.yml workflow id}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -24,9 +24,13 @@ while read -r run tag url ended; do
   published=$(jq 'any(.name[:7] == "Publish" and .conclusion == "success")' <<<"$jobs")
   # GitHub reports a job that ran out of time as cancelled.
   failed=$(jq -r '.[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "- [\(.name)](\(.html_url))"' <<<"$phone")
-  if [[ -z "$failed" ]]; then
+  built=$(jq '[.[] | select(.conclusion == "success") | .name] | any(startswith("Android APK (")) and any(startswith("iOS IPA"))' <<<"$phone")
+  broke=$(jq 'any(.conclusion == "failure" or .conclusion == "timed_out")' <<<"$phone")
+  if [[ -z "$failed" && "$built" == true ]]; then
     "$here/nightly-issue.sh" green "$source" "$tag built both phone apps: $url"
-  elif [[ "$ended" == cancelled && "$published" == false ]]; then
+  elif [[ -z "$failed" ]]; then
+    echo "phone-candidate-issue: $tag has no result for both phone apps; nothing to report"
+  elif [[ "$ended" == cancelled && "$published" == false && "$broke" == false ]]; then
     echo "phone-candidate-issue: $tag was cancelled before it published; nothing to report"
   else
     outcome="was published without a phone app"
