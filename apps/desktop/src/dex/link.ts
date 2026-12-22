@@ -57,9 +57,10 @@ export function dexOrderRowTitle(order: DexOrder): string {
   return t("dex.history.sellOtherTitle", { amount, symbol: order.symbol });
 }
 
-export function dexOrderSummary(order: DexOrder): string {
+/** What a swap gives and what it gets. */
+export function dexOrderSides(order: DexOrder): [string, string] {
   const toAmount = order.actualToAmount ?? order.expectedToAmount;
   return order.direction === "buy"
-    ? `${order.fromAmount} ${order.symbol} → ${toAmount} DASH`
-    : `${order.fromAmount} DASH → ${toAmount} ${order.symbol}`;
+    ? [`${order.fromAmount} ${order.symbol}`, `${toAmount} DASH`]
+    : [`${order.fromAmount} DASH`, `${toAmount} ${order.symbol}`];
 }

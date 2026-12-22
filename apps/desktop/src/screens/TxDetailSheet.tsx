@@ -7,7 +7,7 @@ import { SelectMenu } from "../components/SelectMenu";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
-import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
+import type { DexOrder, NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
 import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useShieldedStatus, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
@@ -22,7 +22,7 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { sellUnconfirmed } from "../dex/expiry";
-import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
+import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSides, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
 import { detailArrived, detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
 import { useShieldLocks } from "../history/shieldLocks";
@@ -632,6 +632,12 @@ function contactsFocus(): HTMLElement | null {
   return heading;
 }
 
+/** Both amounts of a swap, in reading order in every language, broken only between them. */
+function SwapAmounts({ order }: { order: DexOrder }) {
+  const [from, to] = dexOrderSides(order);
+  return <bdi dir="ltr"><span>{from}</span> → <span>{to}</span></bdi>;
+}
+
 /** The DashPay contact of the record the sheet shows (DP3-02 D24): its avatar, name and
  * `@username` (D6), and View contact, which opens its pane, when Contacts lists it (D4). */
 function ContactFact({
@@ -891,7 +897,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             <span className="tx-detail-contact">
               <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={24} />
               <span className="tx-detail-contact-names">
-                <span className="tx-detail-contact-name">{dexOrderSummary(dexOrder)}</span>
+                <span className="tx-detail-contact-name"><SwapAmounts order={dexOrder} /></span>
                 <span className="contact-row-username">
                   {sellUnconfirmed(dexOrder) ? t("dex.sent.unknownTitle") : `${dexOrder.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · ${t(`dex.order.status.${dexOrder.status}`)}`}
                 </span>

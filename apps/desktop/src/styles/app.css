@@ -5128,6 +5128,17 @@ select.verbatim,
   white-space: nowrap;
 }
 
+/* A swap's amounts are never cut: they wrap, each with its unit. */
+[data-testid="tx-detail-swap"] .tx-detail-contact-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="tx-detail-swap"] .tx-detail-contact-name span {
+  display: inline-block;
+}
+
 /* Home's frequent strip (DP3-07 D7): DP3-06's strip in a card above History. */
 .home-frequent {
   border-radius: var(--dw-radius-card);
