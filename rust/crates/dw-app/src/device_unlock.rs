@@ -807,8 +807,9 @@ pub struct DeviceUnlockStatus {
     /// attempt destroys nothing (its phrase is not backed up).
     pub pin_attempts_left: Option<u32>,
     /// The digits of a PIN wallet's PIN (`pin_unlock::PIN_LENGTHS`), so a pad
-    /// draws as many dots and takes the last digit as the end. Absent while
-    /// the seal that says it can't be read.
+    /// draws as many dots and takes the last digit as the end. For a PIN that
+    /// can never open the wallet again, the shortest: the attempt says why.
+    /// Absent while the seal that says it can't be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pin_length: Option<u32>,
@@ -2073,9 +2074,13 @@ impl DeviceUnlock {
                 // (`pin_unlock::lost_seal`).
                 seal => {
                     let gone = seal == DeviceKeyState::Missing;
+                    let invalidated = !gone || cap == Cap::Waits;
                     return Ok(PinState {
                         destroyed: gone && cap == Cap::Destroys,
-                        invalidated: !gone || cap == Cap::Waits,
+                        invalidated,
+                        length: invalidated
+                            .then(|| u32::try_from(pin_unlock::SHORTEST_PIN).ok())
+                            .flatten(),
                         ..PinState::default()
                     });
                 }

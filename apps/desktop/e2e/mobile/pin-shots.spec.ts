@@ -448,7 +448,7 @@ const SHOTS: Shot[] = [
     extra: "&pinInvalidated=1&prompt=cancel",
     go: async (p) => {
       await toLock(p);
-      await enterPin(p, "lock-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "lock-pin", await p.getByTestId("lock-pin-dots").locator(".pin-dot").count() === 4 ? "1234" : FIXTURE_PIN_DIGITS);
       await p.getByTestId("lock-set-new-pin").tap();
     },
   },

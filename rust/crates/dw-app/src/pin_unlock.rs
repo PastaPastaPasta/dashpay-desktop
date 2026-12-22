@@ -32,7 +32,10 @@ use crate::device_unlock::{DeviceKeyState, DeviceSecret, DeviceStoreError, SECRE
 /// Digits in a new PIN unless the user chooses another of [`PIN_LENGTHS`].
 pub const PIN_LENGTH: usize = 6;
 /// The lengths a PIN may have.
-pub const PIN_LENGTHS: [usize; 2] = [PIN_LENGTH, 4];
+pub const PIN_LENGTHS: [usize; 2] = [PIN_LENGTH, SHORTEST_PIN];
+/// What a status says of a PIN no digits can open again, whose length may no longer be readable:
+/// a pad takes this many from anyone, and the attempt then says why.
+pub const SHORTEST_PIN: usize = 4;
 /// Failed PINs before the PIN and biometric items are destroyed, on a wallet
 /// whose recovery phrase was backed up ([`Cap`]).
 pub const PIN_MAX_ATTEMPTS: u32 = 10;

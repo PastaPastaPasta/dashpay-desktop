@@ -1214,6 +1214,38 @@ fn a_pin_vault_left_by_a_failed_call_never_counts_its_wallets_as_backed_up() {
     );
 }
 
+/// A pad must complete for either length once no PIN can open the seal, or the user never hears why
+/// nor is offered a new one.
+#[test]
+fn a_pin_the_store_invalidated_still_takes_an_entry_that_says_so_whatever_its_length() {
+    for pin in [PIN, SHORT] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let demo = phone(&store, &clock);
+        demo.ok("create_vault_with_pin", json!({ "pin": pin }));
+        demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        demo.ok(
+            "set_pin_biometric",
+            json!({ "pin": pin, "on": true, "prompt": prompt() }),
+        );
+        demo.ok("lock", json!({}));
+        let seal = pin_entries(&store)
+            .into_iter()
+            .find(|l| l.starts_with("dw-pin-"))
+            .unwrap();
+        store.invalidated.lock().unwrap().push(seal);
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(
+            (&status["pinLength"], &status["keyLost"]),
+            (&json!(4), &json!(false)),
+            "{status}"
+        );
+        assert_eq!(
+            code(&unlock_pin(&demo, SHORT_OTHER).unwrap_err()),
+            "app.pin_invalidated"
+        );
+    }
+}
+
 /// The path a native importer takes: the vault and its wallet, with no command and so no renderer
 /// in between, and a phrase the user never typed never counts as backed up.
 #[test]

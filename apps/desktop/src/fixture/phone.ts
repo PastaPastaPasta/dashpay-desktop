@@ -148,6 +148,8 @@ function pinLengthRead(world: World): { pinLength?: number } {
     world.phone!.pinLengthUnread -= 1;
     return {};
   }
+  // dw-app: a PIN the phone dropped takes the shortest entry, which says so.
+  if (world.phone!.pinInvalidated) return { pinLength: 4 };
   return isPinCredential(world.passphrase) ? { pinLength: pinOf(world.passphrase).length } : {};
 }
 

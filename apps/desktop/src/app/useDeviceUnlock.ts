@@ -33,8 +33,8 @@ export function useDeviceUnlockQuery(enabled = true) {
     staleTime: 0,
     // Back in the app the PIN's wait is read again: the time away counted there, not here.
     refetchOnWindowFocus: "always",
-    refetchInterval: ({ state: { data, dataUpdateCount } }) =>
-      data?.pin && !data.keyLost && data.pinLength === undefined && dataUpdateCount < PIN_LENGTH_READS ? 1_000 : false,
+    refetchInterval: ({ state: { data, dataUpdateCount, errorUpdateCount } }) =>
+      data?.pin && !data.keyLost && data.pinLength === undefined && dataUpdateCount + errorUpdateCount < PIN_LENGTH_READS ? 1_000 : false,
     enabled,
   });
 }

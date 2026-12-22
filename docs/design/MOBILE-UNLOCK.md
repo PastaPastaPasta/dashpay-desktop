@@ -561,6 +561,10 @@ The length is not in the index file: older builds refuse an index with a field t
 would read the PIN as lost. A status reads the seal once per process for it (one Keystore operation,
 as the attempt record's) and keeps the number until it writes a seal.
 
+A PIN that can never open the wallet again (its key invalidated, or its seal gone while a phrase was
+never backed up) reports the shortest length, whatever it had: the pad then completes for anyone, and
+the attempt answers `app.pin_invalidated` before anything is counted.
+
 **It is not a secret, by decision.** The lock screen shows it to anyone holding the phone, as an
 iPhone's own does. Knowing it saves a guesser of a six-digit PIN nothing
 they did not have, and tells the guesser of a four-digit one which 10,000 to try; the waits below are
@@ -594,8 +598,9 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
   the user typed, and would let the tenth wrong PIN destroy the key. A wallet left without a record
   reads `pending` in a vault this function made (it marks the vault as having no earlier list before
   it writes it), but don't rely on that alone.
-- An error can leave a vault behind (a write that failed after it landed). Then a later call answers
-  `vault.already_exists` for the importer's own vault, whose PIN is the one it was given.
+- An error can leave a vault behind (a write that failed after it landed). Another call then answers
+  `app.device_unlock_restart` until the app is opened again, and `vault.already_exists` after that,
+  for the importer's own vault, whose PIN is the one it was given.
 - If the app stops between the vault and the last import, the vault holds fewer wallets than the old
   one. The importer keeps its own record of what is left and goes on after the next unlock; it deletes
   nothing of the old wallet before then.

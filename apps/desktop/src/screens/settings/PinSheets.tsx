@@ -106,8 +106,8 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
   const choosePassphrase = async () => {
     first.current = null;
     setProblem(null);
-    if (mode === "change" && old.current !== null && !(await check(old.current, true))) return;
-    setStep("newPassphrase");
+    const refused = mode === "change" && old.current !== null && !(await check(old.current, true));
+    setStep(refused ? "newPin" : "newPassphrase");
   };
   const padStep = step === "currentPin" || step === "newPin" || step === "confirmPin";
   const entry = usePinEntry({

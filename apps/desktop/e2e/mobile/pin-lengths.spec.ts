@@ -140,17 +140,27 @@ test("a four-digit wallet's wrong PINs wait as a six-digit one's do", async ({ p
 
 test("a length the phone could not read at first: the pad has its four dots once it can", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinDigits=4");
-  await page.evaluate(() => Object.assign(window.__dwFixture!.world.phone!, { pinLengthUnread: 3 }));
+  await page.evaluate(() => Object.assign(window.__dwFixture!.world.phone!, { pinLengthUnread: 6 }));
   await lock(page);
   await expect(dots(page, "lock-pin")).toHaveCount(4, { timeout: 10_000 });
   await enterPin(page, "lock-pin", FOUR);
   await home(page);
 });
 
+for (const digits of [6, 4])
+  test(`a ${digits}-digit PIN the phone dropped: the pad takes four digits and says so, and offers a new PIN`, async ({ page }) => {
+    await openPhone(page, "funded", "light", `&pinInvalidated=1&pinDigits=${digits}&prompt=cancel`);
+    await lock(page);
+    await expect(dots(page, "lock-pin")).toHaveCount(4);
+    await enterPin(page, "lock-pin", FOUR);
+    await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet.");
+    await expect(page.getByTestId("lock-set-new-pin")).toBeVisible();
+  });
+
 test("a PIN the phone dropped is set again with four digits; the link reads on the lock screen's blue", async ({ page }) => {
   await openPhone(page, "funded", "light", "&pinInvalidated=1&prompt=cancel");
   await lock(page);
-  await enterPin(page, "lock-pin", SIX);
+  await enterPin(page, "lock-pin", FOUR);
   await page.getByTestId("lock-set-new-pin").tap();
   const link = page.getByTestId("lock-new-pin-length");
   await expect(link).toBeVisible();

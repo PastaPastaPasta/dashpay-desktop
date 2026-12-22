@@ -264,7 +264,7 @@ test.describe("lock screen", () => {
 
   test("a PIN the phone invalidated says so, never Wrong PIN; with no biometric only the recovery phrase is offered", async ({ page }) => {
     await lockToPad(page, "&pinInvalidated=1");
-    await enterPin(page, "lock-pin", PIN);
+    await enterPin(page, "lock-pin", PIN.slice(0, 4));
     await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet.");
     await expect(dots(page, "lock-pin")).not.toHaveClass(/is-shaking/);
     expect(await world<number>(page, "phone.pinFailed")).toBe(0);
@@ -279,7 +279,7 @@ test.describe("lock screen", () => {
     // The lock screen's own Face ID prompt is cancelled; the one for the new PIN is answered.
     await lockToPad(page, "&pinInvalidated=1&prompt=ok");
     await expect(page.getByTestId("lock-set-new-pin")).toHaveCount(0);
-    await enterPin(page, "lock-pin", PIN);
+    await enterPin(page, "lock-pin", PIN.slice(0, 4));
     await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet.");
     await page.getByTestId("lock-set-new-pin").tap();
     await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
@@ -299,7 +299,7 @@ test.describe("lock screen", () => {
 
   test("a PIN the phone dropped, set again on a hardware keyboard: the new PIN is the one typed, and nothing tries to unlock with it", async ({ page }) => {
     await lockToPad(page, "&pinInvalidated=1&prompt=ok");
-    await enterPin(page, "lock-pin", PIN);
+    await enterPin(page, "lock-pin", PIN.slice(0, 4));
     await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet.");
     await page.getByTestId("lock-set-new-pin").tap();
     await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
