@@ -22,6 +22,7 @@ import { Sheet } from "../../components/sheet";
 import { bootAgain } from "../../network/switch";
 import {
   bindingText,
+  cannotText,
   CONNECT_STEPS,
   ConnectFlow,
   connectErrorText,
@@ -170,6 +171,11 @@ function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBind
         </span>
       )}
       {scope.kind === "group" && <GroupDetails group={scope.group} />}
+      {scope.kind === "profile" && (
+        <p className="sheet-warning connect-key-note" role="note" data-testid="connect-profile-note">
+          {t("dashpay.connect.profileNote")}
+        </p>
+      )}
       {critical !== null && (
         <p className="sheet-warning connect-critical" role="note" data-testid="connect-critical">
           {critical}
@@ -241,7 +247,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
         </ul>
       </div>
       <p className="sheet-text" data-testid="connect-cannot">
-        {t("dashpay.connect.cannot")}
+        {cannotText(sheet)}
       </p>
       <label className="form-field">
         {t("dashpay.connect.limit")}

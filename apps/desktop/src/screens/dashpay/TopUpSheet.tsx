@@ -151,8 +151,9 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const sources = useSources(walletId, network, (duffs) => `${shown.brief(duffs)} ${shown.name}`, discreet);
   const platform = flow.source === "platform";
   const shielded = flow.source === "shielded";
-  // Platform's and Shielded's own floor is the engine's (`credits.send_out_of_range`), far below Core's.
-  const min = platform || shielded ? 1 : minTopUp(costs);
+  // Platform's own floor is the engine's (`credits.send_out_of_range`), far below Core's. Shielded's is Core's:
+  // the engine refuses a top-up whose Platform address could not pay a move back to the Dash wallet.
+  const min = platform ? 1 : minTopUp(costs);
   const otherDuffs = choice.kind === "other" && checked === text && typeof parsed.data === "number" ? parsed.data : null;
   const otherProblem =
     choice.kind !== "other" || text === "" || checked !== text || parsed.isPending
@@ -428,12 +429,11 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
 export function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string }) {
   const t = useT();
   const b = useBackend();
-  const credits = flow.duffs !== null ? unshieldCreditsFor(flow.duffs) : "0";
   const status = useShieldedStatus(walletId).data;
   const balance = status?.active && status.ready ? BigInt(status.balance) : undefined;
   const quote = useQuery<ShieldedSpendQuote>({
-    queryKey: ["dashpay", "unshieldToPlatformQuote", walletId, credits],
-    queryFn: () => b.unshieldToPlatformQuote(walletId, credits, null),
+    queryKey: ["dashpay", "unshieldToPlatformQuote", walletId, flow.duffs],
+    queryFn: async () => b.unshieldToPlatformQuote(walletId, unshieldCreditsFor(flow.duffs!, await b.creditsCostTable(walletId)), null),
     enabled: flow.duffs !== null,
     retry: false,
     staleTime: 0,
@@ -489,7 +489,7 @@ export function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: To
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
           {TOPUP_COPY.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q.grant)}>
+        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q)}>
           {TOPUP_COPY.confirm.pay}
         </DashButton>
       </div>

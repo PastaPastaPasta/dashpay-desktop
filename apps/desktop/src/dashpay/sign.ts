@@ -50,6 +50,9 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = {
   get "sign.no_eligible_key"() {
     return t("dashpay.sign.err.noEligibleKey");
   },
+  get "sign.fee_too_high"() {
+    return t("dashpay.sign.err.feeTooHigh");
+  },
   get "sign.answered"() {
     return t("dashpay.sign.err.answered");
   },
@@ -118,6 +121,7 @@ export function hasReturnAnswer(e: unknown): boolean {
     case "sign.stale":
     case "sign.unknown_identity":
     case "sign.no_eligible_key":
+    case "sign.fee_too_high":
     case "sign.rejected":
       return true;
     default:

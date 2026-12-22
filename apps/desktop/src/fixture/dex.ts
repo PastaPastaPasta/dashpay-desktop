@@ -213,6 +213,21 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: XRP_ADDRESS,
   },
   {
+    id: "TON.GRAM",
+    symbol: "GRAM",
+    name: "GRAM (TON)",
+    chain: "TON",
+    chainName: "TON",
+    decimals: 9,
+    priceUsd: 0.75,
+    nearAssetId: "nep245:ton-fixture-gram",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
+  },
+  {
     id: LINK_TOKENS.find((t) => t.chain === "TON")!.assetId,
     symbol: "USDT",
     name: "USDT (TON)",
@@ -274,10 +289,12 @@ function fmtAmount(n: number, maxDecimals = 6): string {
   return n.toFixed(maxDecimals).replace(/\.?0+$/, "") || "0";
 }
 
-function nextStatus(status: DexOrder["status"]): DexOrder["status"] {
+function nextStatus(status: DexOrder["status"], short: boolean): DexOrder["status"] {
   switch (status) {
     case "awaitingDeposit":
-      return "pending";
+      return short ? "incomplete" : "pending";
+    case "incomplete":
+      return "refunded";
     case "pending":
       return "swapping";
     case "swapping":
@@ -387,6 +404,7 @@ function quoteWith(world: World, state: DexState, walletId: string, request: Dex
       minToAmount: fmtAmount(minDash, 6),
       estimatedSeconds: 45,
       feeSummary: null,
+      assetPriceUsd: asset.priceUsd,
       requiresMemo: false,
       depositAddress: request.dry ? null : depositAddr,
       depositMemo: null,
@@ -401,7 +419,7 @@ function quoteWith(world: World, state: DexState, walletId: string, request: Dex
     if (err) throw fail(err);
   }
   if (request.exactOutput && !asset.nearAssetId) throw fail("Fixed receive amounts require a NEAR Intents route.");
-  const rate = DASH_PRICE_USD / asset.priceUsd * 0.994;
+  const rate = DASH_PRICE_USD / asset.priceUsd * (world.dexPayoutShare ?? 0.994);
   const fromAmount = request.exactOutput ? fmtAmount(Math.ceil(amt / rate * 1.02 * 1e8) / 1e8, 8) : fmtAmount(amt, 8);
   const expectedOut = amt * rate;
   const minOut = expectedOut * 0.99;
@@ -429,7 +447,8 @@ function quoteWith(world: World, state: DexState, walletId: string, request: Dex
     expectedToAmount: request.exactOutput ? request.amount : fmtAmount(expectedOut, 6),
     minToAmount: request.exactOutput ? request.amount : fmtAmount(minOut, 6),
     estimatedSeconds: useMaya ? 120 : 35,
-    feeSummary: useMaya ? `0.02 ${asset.symbol}` : null,
+    feeSummary: `${fmtAmount((request.exactOutput ? amt : expectedOut) * 0.004, 8)} ${asset.symbol}`,
+    assetPriceUsd: asset.priceUsd,
     requiresMemo: memo !== null,
     depositAddress: request.dry ? null : depositAddress,
     depositMemo: memo,
@@ -503,7 +522,8 @@ export function dexHandlers(send: Handlers): Handlers {
       const list = walletOrders(state, walletId);
       const order = list.find((o) => o.id === orderId);
       if (!order) throw fail("Swap order not found for this wallet.");
-      order.status = nextStatus(order.status);
+      order.status = nextStatus(order.status, world.dexShortDeposit === true);
+      if (order.status === "refunded") order.refundReason = "PARTIAL_DEPOSIT";
       order.updatedAt = Math.floor(Date.now() / 1000);
       if (order.status === "completed") {
         order.actualToAmount = order.expectedToAmount;

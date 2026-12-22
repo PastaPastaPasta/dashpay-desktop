@@ -13,6 +13,7 @@ const CARDS = [
   "RestoredStatePanel",
   "UpgradeNoticeBanner",
   "HistoryGapNotice",
+  "OwnAddressNotice",
   "ShieldedClosedNotice",
   "UpgradeReplayNotice",
   "ProtocolAdvisoryBanner",

@@ -23,6 +23,7 @@ describe("signErrorText", () => {
       "sign.invalid",
       "sign.stale",
       "sign.no_eligible_key",
+      "sign.fee_too_high",
       "sign.answered",
       "sign.broadcast_failed",
       "sign.outcome_unknown",
@@ -60,7 +61,7 @@ describe("signErrorText", () => {
   it("renders every warning kind with plain language", () => {
     expect(signWarningText("masterKey", 0)).toContain("MASTER");
     expect(signWarningText("feeIncrease", 15)).toContain("+15%");
-    expect(signWarningText("movesFunds", 0)).toContain("moves funds or tokens");
+    expect(signWarningText("movesFunds", 0)).toContain("spends, sells or gives away something of value");
     expect(signWarningText("partialDescription", 0)).toContain("decoded fields");
   });
 });
@@ -194,7 +195,7 @@ describe("SignFlow over fixture IPC", () => {
   });
 
   it("only offers Return to app for error codes that record a DIP return status", () => {
-    for (const code of ["sign.network", "sign.unsupported", "sign.invalid", "sign.stale", "sign.unknown_identity", "sign.no_eligible_key", "sign.rejected"] as const) {
+    for (const code of ["sign.network", "sign.unsupported", "sign.invalid", "sign.stale", "sign.unknown_identity", "sign.no_eligible_key", "sign.fee_too_high", "sign.rejected"] as const) {
       expect(hasReturnAnswer(err(code))).toBe(true);
     }
     for (const code of ["sign.answered", "sign.broadcast_failed", "sign.outcome_unknown", "sign.nothing_to_retry", "sign.credits", "platform.restored", "platform.unavailable", "platform.grant_invalid"] as const) {

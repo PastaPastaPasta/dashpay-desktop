@@ -37,6 +37,10 @@ pub struct CostTable {
     /// `duffs × credits_per_duff` less this (m4 §7 item 46).
     pub top_up_fee: u64,
     pub top_up_min_duffs: u64,
+    /// What a Platform address must hold besides the amount to pay a
+    /// top-up of it by itself, in credits: what the fee source keeps for
+    /// the fee Platform takes. A top-up from Shielded moves it along.
+    pub platform_top_up_reserve: u64,
     /// At or below this balance the credits are low.
     pub low_credits: u64,
     /// Below this balance the credits are depleted: no DashPay action fits.

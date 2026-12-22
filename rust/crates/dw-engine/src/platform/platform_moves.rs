@@ -10,7 +10,11 @@
 //! the mode enforces, it is repeated until its proofs used only SPV-verified
 //! quorum keys (`trust::scoped`), within the gate's wait, else the move is
 //! refused before anything is redeemed. The activity takes one read and,
-//! unverified, decides nothing.
+//! unverified, decides nothing. Drive answers for at most
+//! [`MAX_READ_ADDRESSES`] at once, so a read of more is made of several
+//! requests and accepted only once all of them are proved at one height
+//! ([`read_at_one_height`]): the balances and nonces of one block, as a
+//! single request's are.
 //!
 //! **Activity.** platform-wallet keeps balances, not transfers. Each read
 //! compares the proved balances with the baseline the last read stored, at
@@ -113,6 +117,7 @@ use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::state_transition::StateTransition;
 use dpp::version::PlatformVersion;
+use futures_util::future::try_join_all;
 use key_wallet::PlatformP2PKHAddress;
 use key_wallet::bip32::DerivationPath;
 use platform_wallet::error::promote_address_nonce_error_or_sdk;
@@ -2536,13 +2541,24 @@ pub(crate) fn transfer_plan(
 /// input-0 planner (C1-4), input 0 keeping [`Limits::keep`] of the plan's
 /// inputs unclaimed, the claims totalling the amount (a short last claim
 /// borrows from the one before). The reserve grows with the inputs, so it plans
-/// again with the count a plan took until that count holds.
+/// again with the count a plan took until that count holds. An amount no
+/// such plan pays is taken from the largest address alone when that holds
+/// it and the reserve: smaller addresses ordered before it never refuse it.
 pub(crate) fn top_up_plan(
     balances: &BTreeMap<PlatformAddress, u64>,
     amount: WithdrawAmount,
     limits: &Limits,
 ) -> Result<Plan, CreditsError> {
-    top_up_plan_from(balances, amount, limits, 1)
+    top_up_plan_from(balances, amount, limits, 1).or_else(|refused| {
+        let largest = balances.iter().max_by_key(|(_, credits)| **credits);
+        let alone = largest.map(|(a, c)| BTreeMap::from([(*a, *c)]));
+        match (amount, alone) {
+            (WithdrawAmount::Credits { .. }, Some(alone)) => {
+                top_up_plan_from(&alone, amount, limits, 1).map_err(|_| refused)
+            }
+            _ => Err(refused),
+        }
+    })
 }
 
 /// The plan of `amount` that takes its fee as `quoted` does, when one
@@ -2798,7 +2814,8 @@ pub(crate) trait MoveNet: Send + Sync {
     fn sends_version(&self) -> impl Future<Output = &'static PlatformVersion> + Send {
         std::future::ready(self.version())
     }
-    /// The addresses' nonces and balances, proved, with the proof's height.
+    /// The nonces and balances of at most [`MAX_READ_ADDRESSES`] addresses,
+    /// proved, with the proof's height.
     fn read(
         &self,
         addresses: BTreeSet<PlatformAddress>,
@@ -3109,6 +3126,57 @@ async fn exits(
     out
 }
 
+/// The most addresses Drive answers for in one request (`max_returned_elements`
+/// of the platform version, rs-drive-abci `query/address_funds`).
+pub(crate) const MAX_READ_ADDRESSES: usize = 100;
+
+/// How often [`read_at_one_height`] asks again for the requests a new block
+/// left behind, and the pause before each.
+const HEIGHT_RETRIES: u32 = 8;
+const HEIGHT_PAUSE: Duration = if cfg!(test) {
+    Duration::ZERO
+} else {
+    Duration::from_millis(500)
+};
+
+/// `addresses` proved at one block height, whatever their number: the
+/// requests go out together, and those proved below the newest height are
+/// asked again until every one is at it. `platform.unavailable` when blocks
+/// keep coming in between: no partial or mixed state is ever returned.
+async fn read_at_one_height(
+    net: &impl MoveNet,
+    addresses: BTreeSet<PlatformAddress>,
+) -> Result<Proved, PlatformError> {
+    if addresses.len() <= MAX_READ_ADDRESSES {
+        return net.read(addresses).await;
+    }
+    let all: Vec<PlatformAddress> = addresses.into_iter().collect();
+    let batches: Vec<BTreeSet<PlatformAddress>> = (all.chunks(MAX_READ_ADDRESSES))
+        .map(|c| c.iter().copied().collect())
+        .collect();
+    let mut reads = try_join_all(batches.iter().map(|b| net.read(b.clone()))).await?;
+    for retry in 0.. {
+        let height = reads.iter().map(|(h, _)| *h).max().unwrap_or_default();
+        let behind: Vec<usize> = (0..reads.len()).filter(|&i| reads[i].0 < height).collect();
+        if behind.is_empty() {
+            return Ok((height, reads.into_iter().flat_map(|(_, r)| r).collect()));
+        }
+        if retry == HEIGHT_RETRIES {
+            break;
+        }
+        tokio::time::sleep(HEIGHT_PAUSE).await;
+        let again = try_join_all(behind.iter().map(|&i| net.read(batches[i].clone()))).await?;
+        for (i, read) in behind.into_iter().zip(again) {
+            reads[i] = read;
+        }
+    }
+    tracing::warn!(
+        addresses = all.len(),
+        "the Platform addresses could not be read at one height"
+    );
+    Err(PlatformError::Unavailable)
+}
+
 /// `addresses` read once (module doc, Reads), converted for `network`. With
 /// `wait`, rule 5 applies: under an enforcing mode with the fallback latch
 /// set, the read repeats until its proofs used only SPV-verified quorum
@@ -3125,7 +3193,7 @@ async fn read(
     let waits = session.platform.money_gate.waits();
     let deadline = tokio::time::Instant::now() + waits.wait;
     let (height, infos) = loop {
-        let (read, tally) = trust::scoped(net.read(addresses.clone())).await;
+        let (read, tally) = trust::scoped(read_at_one_height(net, addresses.clone())).await;
         let read = read?;
         // Sampled after the read: the read itself may set the latch.
         let gated = session.trust.rule_5() == Rule5::Enforce && provenance.fallback_used();
@@ -5704,7 +5772,7 @@ fn mark_index_used(
 
 /// `f` on the payment account's address pool and its public key source,
 /// under one write lock of the wallet.
-async fn with_payment_pool<T>(
+pub(super) async fn with_payment_pool<T>(
     wallet: &PlatformWallet,
     f: impl FnOnce(
         &mut key_wallet::managed_account::address_pool::AddressPool,
@@ -5730,6 +5798,26 @@ async fn with_payment_pool<T>(
         .platform_payment_managed_account_at_index_mut(ACCOUNT)
         .ok_or_else(|| internal("the wallet has no Platform payment account"))?;
     f(&mut account.addresses, &key_wallet::KeySource::Public(xpub))
+}
+
+/// Whether `address` is one of the wallet's Platform payment addresses, at an
+/// index the account holds or within [`SEARCH_WINDOW`] past it.
+///
+/// [`SEARCH_WINDOW`]: crate::restore::SEARCH_WINDOW
+pub(super) async fn owns_platform_address(
+    wallet: &PlatformWallet,
+    address: &str,
+) -> Result<bool, PlatformError> {
+    let Some(address) = parse(address) else {
+        return Ok(false);
+    };
+    let (pool, source) =
+        with_payment_pool(wallet, |pool, source| Ok((pool.clone(), source.clone()))).await?;
+    crate::receive::pool_owns(pool, source, move |a| {
+        PlatformAddress::try_from(a.clone()).is_ok_and(|a| a == address)
+    })
+    .await
+    .map_err(PlatformError::from)
 }
 
 pub(super) async fn platform_tip_address(
