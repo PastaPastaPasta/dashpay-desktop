@@ -23,6 +23,12 @@
    permission. The one exception is `preempt`, which may grant `actions: write` and no other write, to cancel scheduled
    builds a release tag's run would wait behind; it is in no environment and, like a job in one, uses no action but
    checkout and the artifact actions and runs no build or package tool.
+6. The jobs of the release workflows, and every job that is in an environment or names a secret, run on a runner GitHub
+   hosts, named literally: the build provenance users verify says so, and no key may reach our machines. Any other job
+   may use the self-hosted pool only through a variable with a hosted default (`vars.X || 'ubuntu-24.04'`), and in a
+   workflow that runs on pull_request a fork's pull request must take the hosted runner. A job whose `if` calls
+   always() must use it: such a job runs in a cancelled run too, and one that waits there for a hosted runner keeps the
+   run that replaced it from starting (docs/ci.md, "Runners").
 
 The files are parsed as YAML (PyYAML, part of the hosted Ubuntu runner's Python), so flow style, quoting
 and anchors read as GitHub reads them. Exits 1 and prints every break.
@@ -57,6 +63,15 @@ BUILD_TOOLS = re.compile(
     r"(?:^|[\s;&|(`$/])(?:cargo|rustup|rustc|pnpm|npm|npx|yarn|node|gradlew?|tauri|xcodebuild|xcrun|swift|make|cmake|"
     r"pip3?|apt-get|apt|brew|dpkg|flatpak-builder)(?=$|[\s;&|)`])",
     re.MULTILINE,
+)
+HOSTED = re.compile(r"^(?:ubuntu|macos|windows)-[a-z0-9.]+$")
+POOL_VARIABLE = re.compile(r"\bvars\.")
+POOL = re.compile(r"self-hosted|dash-x64", re.I)
+DEFAULTED = r"vars\.[A-Z0-9_]+ \|\| 'ubuntu-[0-9.]+' \}\}$"
+POOL_RUNNER = re.compile(r"^\$\{\{ " + DEFAULTED)
+FORK_SAFE_RUNNER = re.compile(
+    r"^\$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != "
+    r"github\.repository && 'ubuntu-[0-9.]+' \|\| " + DEFAULTED
 )
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-sign-stable.yml", "release-publish-signed.yml")
 BREW_PACKAGE_INSTALL = re.compile(
@@ -316,6 +331,33 @@ def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
     return errors
 
 
+def runner_breaks(rel: pathlib.PurePath, doc, release: bool) -> list[str]:
+    """Rule 6."""
+    errors = []
+    if not isinstance(doc, dict):
+        return errors
+    on = doc.get("on")
+    forks = on == "pull_request" or (isinstance(on, (list, dict)) and "pull_request" in on)
+    for name, job in (doc.get("jobs") or {}).items():
+        if not isinstance(job, dict) or "runs-on" not in job:
+            continue
+        runner = job["runs-on"] if isinstance(job["runs-on"], str) else yaml.safe_dump(job["runs-on"])
+        where = f"{rel}: jobs.{name}.runs-on"
+        if release or "environment" in job or SECRETS.search(yaml.safe_dump([doc.get("env"), job])):
+            if not HOSTED.match(runner):
+                errors.append(f"{where}: {runner}: a release job, or one with an environment or a secret, names its "
+                              "GitHub-hosted runner literally")
+        elif POOL.search(runner):
+            errors.append(f"{where}: {runner}: name the pool through a variable with a hosted default")
+        elif POOL_VARIABLE.search(runner) and not (FORK_SAFE_RUNNER if forks else POOL_RUNNER).match(runner):
+            errors.append(f"{where}: {runner}: use `vars.X || 'ubuntu-24.04'`"
+                          + (", and the hosted runner for a fork's pull request" if forks else ""))
+        elif HOSTED.match(runner) and "always()" in str(job.get("if") or ""):
+            errors.append(f"{where}: {runner}: a job with always() runs in a cancelled run too, so it takes the light "
+                          "pool through a variable with a hosted default")
+    return errors
+
+
 def release_publish_gate_breaks(rel: pathlib.PurePath, doc) -> list[str]:
     """In release.yml, script-tests-macos must gate publish whenever both jobs are defined."""
     errors = []
@@ -408,6 +450,7 @@ def lint(root: pathlib.Path) -> list[str]:
             errors.append(f"{path.relative_to(root)}: used by a release workflow but missing or unreadable")
             continue
         errors += release_breaks(root, path, docs[path])
+        errors += runner_breaks(path.relative_to(root), docs[path], release=True)
         if path.name == "release.yml" and path.parent.name == "workflows":
             errors += key_job_breaks(path.relative_to(root), docs[path])
             errors += release_publish_gate_breaks(path.relative_to(root), docs[path])
@@ -422,6 +465,8 @@ def lint(root: pathlib.Path) -> list[str]:
                     errors.append(f"{path.relative_to(root)}: {where}: {ref} has Actions cache steps: "
                                   "call it with `cache: 'false'`")
                 todo.append(target)
+    for path in docs.keys() - seen:
+        errors += runner_breaks(path.relative_to(root), docs[path], release=False)
     nightly = github / "workflows" / "nightly.yml"
     if nightly in docs:
         errors += nightly_release_check_breaks(root, nightly.relative_to(root), docs[nightly])
@@ -437,7 +482,7 @@ def main() -> int:
         print(f"::error::workflow-lint: {e}", file=sys.stderr)
     if errors:
         return 1
-    print("workflow-lint: action pins, signing tools, release cache and key-job rules passed")
+    print("workflow-lint: action pins, signing tools, release cache, key-job and runner rules passed")
     return 0
 
 

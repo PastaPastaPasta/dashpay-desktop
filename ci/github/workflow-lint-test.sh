@@ -263,6 +263,35 @@ expect fail "publish missing script-tests-macos success check in if" "$rel" "${m
   "    if: \${{ !cancelled() }}" \
   "    permissions:" "      contents: write" "    steps:" "      - uses: actions/checkout@$sha"
 
+# Rule 6: release and keyed jobs name a GitHub-hosted runner; other jobs reach the pool through a defaulted variable.
+pool="\${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
+fork="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
+forksafe="\${{ $fork && 'ubuntu-24.04' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
+hosted='${{ fromJSON('"'"'{"linux":"ubuntu-24.04"}'"'"')[matrix.os] }}'
+expect pass "the pool through a variable" "$ci" "    runs-on: $pool"
+expect pass "a hosted runner from a matrix" "$ci" "    runs-on: $hosted"
+expect fail "the pool by label" "$ci" "    runs-on: dash-x64-light"
+expect fail "self-hosted labels as a list" "$ci" "    runs-on: [self-hosted, Linux]"
+expect fail "the pool as the default" "$ci" "    runs-on: \${{ vars.X || 'dash-x64-build' }}"
+expect fail "a variable without a default" "$ci" "    runs-on: \${{ vars.X }}"
+expect pass "a hosted runner in the release workflow" "$rel" "    runs-on: macos-15"
+expect fail "the pool in the release workflow" "$rel" "    runs-on: $pool"
+expect fail "the pool by label in a signing workflow" .github/workflows/release-sign-stable.yml "    runs-on: dash-x64-build"
+expect fail "a job in an environment on the pool" "$ci" "    runs-on: $pool" "    environment: settings-audit"
+expect fail "a job with a secret on the pool" "$ci" "    runs-on: $pool" "    env: {K: '\${{ secrets.K }}'}"
+expect fail "an always() job on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: always()"
+expect pass "an always() job on the pool" "$ci" "    runs-on: $pool" "    if: \${{ always() && github.event_name == 'schedule' }}"
+expect pass "a !cancelled() job on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: \${{ !cancelled() }}"
+on_pr() { # on_pr <pass|fail> <name> <runner>: ci.yml on pull requests
+  tree
+  printf '%s\n' "on:" "  pull_request:" "jobs:" "  a:" "    runs-on: $3" > "$work/t/$ci"
+  if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then got=pass; else got=fail; fi
+  if [[ $got == "$1" ]]; then echo "ok: $2"; else echo "FAIL: $2: expected $1, got $got"; cat "$work/err"; fail=1; fi
+}
+on_pr pass "a pull request job that keeps forks hosted" "$forksafe"
+on_pr fail "a pull request job that sends forks to the pool" "$pool"
+on_pr pass "a hosted pull request job" ubuntu-24.04
+
 # nightly.yml release-check: must run invite_create_gate --ignored when the test file exists.
 tree
 mkdir -p "$work/t/rust/bin/dwcli/tests"
