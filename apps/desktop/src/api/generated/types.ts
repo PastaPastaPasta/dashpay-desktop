@@ -531,6 +531,11 @@ refundAddress: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**
+ * CardsRelay now asks more than the card may cost, or DASH worth far
+ * more: not payable.
+ */
+priceChanged: boolean,
+/**
  * The order may go from the wallet: its cards are issued and any refund
  * sent, or it expired or was cancelled a week ago. An underpaid order,
  * a refund due or an unknown reason keeps it.
