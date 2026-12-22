@@ -4722,7 +4722,8 @@ export function giftCardVerifyEmail(walletId: string, code: string): Promise<Gif
 
 /**
  * Signs in with a stored account's password: `account` (an id from
- * `giftCardAccounts`) becomes the active one, or the active one.
+ * `giftCardAccounts`) becomes the active one, or the active one. If
+ * PiggyCards refuses that password, starts email verification again.
  */
 export function giftCardSignIn(walletId: string, account: string | null): Promise<GiftAccount> {
   return invoke<GiftAccount>("gift_card_sign_in", { walletId, account });

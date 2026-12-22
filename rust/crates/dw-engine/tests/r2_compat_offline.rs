@@ -1443,7 +1443,17 @@ fn a_failed_restore_puts_back_the_settings_of_a_wallet_already_there() {
 
     let e2 = engine(&dir.path().join("dst"));
     let s2 = open(&e2, None);
-    assert_eq!(import(&e2, &s2, PHRASE_A, "A"), a);
+    let there = e2.block_on(s2.import_wallet(
+        Zeroizing::new(PHRASE_A.as_bytes().to_vec()),
+        Zeroizing::new(Vec::new()),
+        ImportOptions {
+            birth_height: Some(3),
+            name: Some("A".into()),
+            lookahead: Some(30),
+            ..ImportOptions::default()
+        },
+    ));
+    assert_eq!(there.unwrap(), a);
     app_db(&s2)
         .execute(
             "INSERT INTO settings_kv (scope, key, value) VALUES (?1, 'bip44.legacy_issued', '3,2')",
