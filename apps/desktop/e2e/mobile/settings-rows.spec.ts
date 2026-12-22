@@ -119,7 +119,7 @@ test("General keeps the look and the language; Local currency is its own page; h
   await noSideways(page);
 });
 
-test("Reset options asks first, as the window does, and leaves the user where they were; CoinJoin's Restore defaults acts at once", async ({ page }) => {
+test("Reset options asks first, as the window does, and leaves the user where they were; CoinJoin's Restore defaults asks first too", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-reset").tap();
