@@ -53,8 +53,9 @@ accepts the pair, warns, and names the longer run in the summary the approver re
   the workflow.
 
 A longer run that was red and then rerun or replaced by a green one is accepted. The summary names those runs and
-attempts, and the approver opens them before approving. `windows_limit_only` in `stable-gate.sh` has the reasoning. The workflow refuses a commit that
-is not on `main`, and one whose nightly runs other Windows commands.
+attempts, and the approver opens them before approving. `windows_limit_only` in `stable-gate.sh` has the reasoning. The
+workflow refuses a commit that is not on `main`, and one whose nightly runs other Windows commands. All this is for
+candidates from before #2722: since then the nightly's own limit is 210 minutes, and the gate knows only the old one.
 
 ## What the approver checks
 
@@ -79,8 +80,10 @@ only when all of these hold, and otherwise rejects the run and says why:
 1. **Prepare.** `docs/release/X.Y.Z-notes.md` was final in the candidate: a later edit would be another commit, and need
    another candidate. The file holds both wordings between markers, and publishing picks the right one
    (`stable_notes` in `release-publish.sh`). CI and Nightly are green on the commit. Run
-   them on the candidate's tag if they have not run there: `gh workflow run ci.yml --ref <candidate tag>`, and the same
-   for `nightly.yml`.
+   them on the candidate's tag: `gh workflow run ci.yml --ref <candidate tag>`, and the same for `nightly.yml`. The run
+   a merge started is usually CI's small suite, which the gate does not count (`docs/ci.md`, "Main").
+   If the commit is still the head of `main`, the schedule may start a full run on it, and the gate then waits for that
+   one, as the newest.
 2. **Tag** the candidate's commit with a signed, annotated tag and push it. `release.yml` builds, signs the macOS app,
    attests everything and publishes nothing.
 3. **Sign Windows** on the machine that has the YubiKey, from a checkout of the tag. Agents ask for the PIN through a
