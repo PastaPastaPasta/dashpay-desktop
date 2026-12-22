@@ -438,7 +438,7 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 - `DeviceUnlockStatus.pinLength`: the digits of the wallet's PIN, 6 or 4, readable while locked and
   without the PIN ("PIN length" below). Absent while the seal that says it can't be read; the
   renderer then draws `PIN_LENGTH` dots (`pinLengthOf`) and reads the status again each second (up to
-  20 times); a PIN of the wrong length counts nothing meanwhile.
+  20 times in a row); a PIN of the wrong length counts nothing meanwhile.
 - A destroyed PIN (the last attempt failed, or, on a backed-up wallet, its seal is gone) reads
   `pin: true, keyLost: true, biometricUnlock: false`: only the recovery phrase restores the wallet.
   A PIN wallet whose index can't be read reads the same. A PIN that can no longer open the wallet
@@ -551,11 +551,17 @@ The seal itself says how many digits its PIN has (`pin_unlock::seal_digits`), so
 length are one atomic write: no crash leaves a lock screen that asks for the wrong number.
 
 - Six digits: version 1, unchanged. Wallets made before the choice need no migration, and an older
-  build opens every six-digit wallet a newer one made or changed.
+  build opens a six-digit wallet a newer one made or changed, except on Android 10 (below).
 - Four digits: version 2 ‖ digits (one byte) ‖ salt ‖ nonce ‖ AES-256-GCM(S), with version and digits
   after the label in the associated data. An older build can't take four digits anyway: it draws six
   dots, answers a try with a store failure (`app.device_unlock_failed`), counts nothing and keeps the
   seal. The biometric item still opens the wallet there, and so does the PIN after the update.
+
+**Going back to an older build on Android 10.** Builds from before the app PIN worked there refuse to
+write its items below Android 11, and an attempt is written before a PIN is tried: a PIN of either
+length answers `app.pin_unavailable`, and there is no fingerprint to fall back on. Nothing is counted
+or deleted, and the PIN works again once the newer build is back. Until then only the recovery phrase
+opens the wallet, onto a passphrase; or change the PIN to a passphrase before going back.
 
 The length is not in the index file: older builds refuse an index with a field they don't know and
 would read the PIN as lost. A status reads the seal once per process for it (one Keystore operation,
@@ -596,17 +602,19 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
   `phrase_backup::importing`, with the id `api::wallets::wallet_id_of` gives, always saves it as
   `Pending` and returns the record there was before. If that fails, or there is no id (the phrase is
   refused), don't add the wallet. Give `wallet_id_of` the import's own BIP39 passphrase and
-  `core_compat`, or it names another wallet. If the wallet
-  is then not added, `not_imported` puts the earlier record back. Write another state
-  (`phrase_backup::record`) only once the wallet is added and proved, and `Verified` only where the old
-  wallet knew its phrase was backed up. Don't call `phrase_backup::imported`: it takes a phrase this
+  `core_compat`, or it names another wallet. If the wallet is then not added, `not_imported` puts the
+  earlier record back. Write another state (`phrase_backup::record`) only once the wallet is added and
+  proved, and `Verified` only where the old wallet knew its phrase was backed up. Don't call `phrase_backup::imported`: it takes a phrase this
   process did not make as one the user typed, and would let the tenth wrong PIN destroy the key.
 - An error can leave a vault behind (a write that failed after it landed). Another call then answers
   `app.device_unlock_restart` until the app is opened again, and `vault.already_exists` after that,
   for the importer's own vault, whose PIN is the one it was given.
 - If the app stops between the vault and the last import, the vault holds fewer wallets than the old
   one. The importer keeps its own record of what is left and goes on after the next unlock; it deletes
-  nothing of the old wallet before then.
+  nothing of the old wallet before then. If it stops after a wallet was added and before it noted so,
+  importing that wallet again answers `WalletAlreadyExists` with the same id: the wallet is there. Put
+  its earlier record back (`not_imported`), note the wallet as added, and go on with the next. On this
+  path never record it as `Verified`: it is that only if the earlier record already said so.
 
 ### Attempts
 
