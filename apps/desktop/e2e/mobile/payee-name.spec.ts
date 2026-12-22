@@ -67,20 +67,20 @@ test("the Dash wallet's PIN digits stay typed under either answer, and pay the s
   }
 });
 
-test("the Dash wallet's PIN digits are cleared when the username they were typed for is lost", async ({ page }, info) => {
-  await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio", os(info.project.name));
+for (const pin of ["123456", "1234"]) test(`the Dash wallet's PIN digits are cleared when the username they were typed for is lost: ${pin.length} digits`, async ({ page }, info) => {
+  await openPhone(page, "dashpay-registered", "light", `&unlock=pin-nobio&pinDigits=${pin.length}`, os(info.project.name));
   await toReview(page, "core", false);
   await expect(who(page, "core")).toHaveText(byName(false, "core"));
   await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeEnabled();
-  await tapPin(page, "pay-confirm-pin", "12345");
+  await tapPin(page, "pay-confirm-pin", pin.slice(0, -1));
   await loseBob(page);
   await expect(who(page, "core")).toHaveText(byId(false));
-  // The sixth digit is a first one: nothing is sent.
-  await tapPin(page, "pay-confirm-pin", "6");
+  // The last digit is a first one now: nothing is sent.
+  await tapPin(page, "pay-confirm-pin", pin.slice(-1));
   await settle(page);
   expect(await page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(false);
   await page.getByTestId("pay-confirm-pin-delete").tap();
-  await tapPin(page, "pay-confirm-pin");
+  await tapPin(page, "pay-confirm-pin", pin);
   await page.getByTestId("pay-result-sent").waitFor();
   expect(await paid(page, "core")).toBe(IDENTITY.bob);
 });

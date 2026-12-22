@@ -172,3 +172,28 @@ for (const from of ["platform", "shielded"] as const)
     expect(await paid(page, from)).toBe(IDENTITY.bob);
     expect(errors).toEqual([]);
   });
+
+for (const answer of ["theirs", "another's"] as const)
+  test(`an answer while the payments before it are read holds neither: ${answer}`, async ({ page }) => {
+    const errors = await openPay(page, async () => {
+      if (answer === "another's") await moveName(page, "bob");
+    });
+    const release = await holdLookup(page);
+    await pick(page, "Bob Builder");
+    await review(page, "platform");
+    const calls = () => page.evaluate(() => window.__dwFixture!.calls);
+    const pressed = (await calls()).length;
+    const list = await page.evaluateHandle(() => window.__dwFixture!.hold("platform_activity"));
+    await authorize(page, page.getByTestId("pay-balance-go"));
+    await expect(page.getByTestId("pay-balance-body")).toHaveAttribute("data-step", "running");
+    await expect.poll(async () => (await calls()).slice(pressed)).toContain("platform_activity");
+    await release();
+    await expect(page.getByTestId("pay-payee")).toContainText(answer === "theirs" ? "@bob" : BOB);
+    await expect(page.getByTestId("pay-balance-body")).toHaveAttribute("data-step", "running");
+    expect((await calls()).slice(pressed), "it is sent once they are read").not.toContain("contact_pay");
+    await list.evaluate((r) => r());
+    await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
+    expect((await calls()).filter((c) => c === "contact_pay")).toHaveLength(1);
+    expect(await paid(page, "platform")).toBe(IDENTITY.bob);
+    expect(errors).toEqual([]);
+  });
