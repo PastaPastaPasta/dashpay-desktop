@@ -190,6 +190,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
+  const earlierBackups = (useAutomaticBackups().data?.length ?? 0) > 0;
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
   const [notice, setNotice] = useState<string | null>(null);
@@ -372,7 +373,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
           }}
         />
       )}
-      {sheet === "wipe" && <WipeSheet onClose={() => setSheet(null)} />}
+      {sheet === "wipe" && <WipeSheet earlier={earlierBackups} onClose={() => setSheet(null)} />}
       {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
         <PinChangeSheet
           mode={sheet === "change-pin" ? "change" : sheet}
@@ -722,7 +723,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   );
 }
 
-function WipeSheet({ onClose }: { onClose: () => void }) {
+function WipeSheet({ earlier, onClose }: { earlier: boolean; onClose: () => void }) {
   const t = useT();
   // Once true it stays: the wipe ends the protection it is read from.
   const now = usePhraseOnly();
@@ -763,7 +764,6 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   const [sentence, setSentence] = useState("");
   const id = useId();
   const backupDir = useBackupDirectory();
-  const earlier = (useAutomaticBackups().data?.length ?? 0) > 0;
   const copies = useLockStatus().data?.replacedVaultCopies ?? 0;
   return (
     <Sheet title={SecurityText.wipeTitle} width="medium" testId="settings-wipe-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>

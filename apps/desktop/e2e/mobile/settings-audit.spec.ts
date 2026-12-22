@@ -16,7 +16,7 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   await expect(go).toBeDisabled();
   await expect(page.getByTestId("settings-wipe-phrase")).toBeVisible();
   // The fixture's backups are from before its PIN.
-  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Earlier backup files stay on this device, locked as before.");
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Earlier backup files stay on this device.");
   await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveCount(0);
   await expect(sheet).not.toContainText("/");
   // The warning still says what goes and that the phrase is the only way back.
@@ -88,7 +88,7 @@ test("Remove wallet offers a phrase never backed up first, where nothing else br
   const sheet = page.getByTestId("settings-remove-sheet");
   await expect(sheet).toContainText("You haven't backed up its recovery phrase yet.");
   await expect(sheet).not.toContainText(/or a backup/);
-  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Its earlier backup files stay on this device, locked as before.");
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Its earlier backup files stay on this device.");
   await page.getByTestId("settings-remove-phrase").tap();
   await expect(sheet).toHaveCount(0);
   await expect(page.locator('[data-testid^="recovery-"]').first()).toBeVisible();

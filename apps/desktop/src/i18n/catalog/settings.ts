@@ -371,7 +371,7 @@ export const settings = {
     removeKeepsBackups: "Its automatic backups stay on this computer.",
     "removeKeepsBackups@mobile": "Its automatic backups stay on this device.",
     /** A wallet this phone's PIN, biometric or lock protects, with backups from before that: no way back is offered. */
-    removeKeepsEarlier: "Its earlier backup files stay on this device, locked as before.",
+    removeKeepsEarlier: "Its earlier backup files stay on this device.",
     removed: "{name} was removed.",
     removeHeldTitle: "This wallet can't be removed yet",
     removeHeldInFlight: "A Shielded payment from this wallet is still going through, so nothing was removed. Try again once it's confirmed.",
@@ -688,7 +688,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** As above, where a wallet holds keys no phrase brings back. */
     wipeKeysOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back.",
     /** Under either, when there are backups from before the phone's PIN, biometric or lock. */
-    wipeKeepsEarlier: "Earlier backup files stay on this device, locked as before.",
+    wipeKeepsEarlier: "Earlier backup files stay on this device.",
     wipedPhraseOnly: "The wallets and the vault were deleted.",
     /** iOS's sentence, which the user types exactly, in the app's language. */
     wipeAcceptPhrase: "I accept that I will lose my coins if I no longer possess the recovery phrase",
