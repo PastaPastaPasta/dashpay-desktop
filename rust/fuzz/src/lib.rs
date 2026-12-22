@@ -23,7 +23,7 @@ const NETWORKS: [Network; 4] = [
 ];
 
 /// The fuzz targets, by name (a `fuzz_targets/` file and a seed directory).
-pub const TARGETS: [&str; 10] = [
+pub const TARGETS: [&str; 12] = [
     "link",
     "send_input",
     "qr_image",
@@ -32,6 +32,8 @@ pub const TARGETS: [&str; 10] = [
     "listdescriptors",
     "walletdat",
     "walletdat_bdb",
+    "legacy_wallet",
+    "legacy_items",
     "avatar",
     "invitation",
 ];
@@ -51,6 +53,8 @@ pub fn run(name: &str, data: &[u8]) -> bool {
         "listdescriptors" => listdescriptors(data),
         "walletdat" => walletdat(data),
         "walletdat_bdb" => walletdat_bdb(data),
+        "legacy_wallet" => legacy_wallet(data),
+        "legacy_items" => legacy_items(data),
         #[cfg(feature = "engine")]
         "avatar" => avatar(data),
         #[cfg(feature = "engine")]
@@ -289,6 +293,53 @@ fn inspect_wallet(wallet: &walletdat::SqliteWallet, passphrase: &[u8]) {
     let _ = wallet.hd_root(None);
     if wallet.encrypted() && wallet.derivation_rounds() <= FUZZ_ROUNDS {
         let _ = wallet.hd_root(Some(passphrase));
+    }
+}
+
+/// The old Android wallet's file, read as the import reads it, and opened with
+/// a fixed password when its scrypt parameters cost no more than [`FUZZ_SCRYPT`].
+pub fn legacy_wallet(data: &[u8]) {
+    let Ok(file) = dw_legacy::wallet_file::read(std::io::Cursor::new(data)) else {
+        return;
+    };
+    let _ = file.open(None);
+    if let Some(params) = &file.encryption
+        && params.work() <= FUZZ_SCRYPT
+        && let Ok(key) = dw_legacy::crypt::WalletKey::derive(params, seeds::LEGACY_PASSWORD)
+    {
+        let _ = file.open(Some(&key));
+    }
+}
+
+/// Most of N x r x p this harness spends on a wallet file's key; the old app's
+/// files ask for 2^17 or 2^19.
+pub const FUZZ_SCRYPT: u64 = 1 << 10;
+
+/// The old phone wallets' small items, each a whole value of its own: an
+/// Android DataStore file and the records in it, DashSync's wallet list, a
+/// sealed blob, a wallet's metadata and phrase.
+pub fn legacy_items(data: &[u8]) {
+    use dw_legacy::{Secret, android, chain_list, crypt, keychain, prefs, security};
+    if let Ok(store) = prefs::Prefs::parse(data) {
+        let _ = android::pending_payments(&store);
+        let _ = android::registration(&store);
+        let _ = android::received_invitation(&store);
+        let backup = security::Stores {
+            backup: store,
+            ..security::Stores::default()
+        };
+        let _ = security::candidates(&backup, security::Sealed::WalletPassword);
+    }
+    let _ = chain_list::decode(data);
+    let _ = crypt::SealedBlob::parse(data);
+    let _ = keychain::metadata(data);
+    if let Ok(phrase) = keychain::phrase(Secret::new(data.to_vec())) {
+        let again = keychain::phrase(phrase.clone());
+        assert_eq!(
+            again.as_ref(),
+            Ok(&phrase),
+            "a phrase put on one line stays"
+        );
     }
 }
 

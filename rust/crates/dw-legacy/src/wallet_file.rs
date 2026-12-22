@@ -225,10 +225,7 @@ fn entry(message: &[u8]) -> Result<Entry, LegacyError> {
             seed: item(plain_seed, encrypted_seed)?,
         }),
         PLAIN | ENCRYPTED => match item(plain, encrypted)? {
-            Some(secret) => Entry::Loose(LooseItem {
-                secret,
-                public_key,
-            }),
+            Some(secret) => Entry::Loose(LooseItem { secret, public_key }),
             None => Entry::WatchOnly,
         },
         DERIVED => account(&public_key, derived.unwrap_or_default())?,

@@ -23,6 +23,7 @@ dashcore = { workspace = true }
 dw-compat = { workspace = true }
 dw-desktop = { workspace = true }
 dw-engine = { workspace = true, optional = true }
+dw-legacy = { workspace = true }
 dw-psbt = { workspace = true }
 dw-uri = { workspace = true }
 libfuzzer-sys = { version = "0.4", optional = true }
@@ -92,6 +93,22 @@ required-features = ["libfuzzer"]
 [[bin]]
 name = "walletdat_bdb"
 path = "fuzz_targets/walletdat_bdb.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "legacy_wallet"
+path = "fuzz_targets/legacy_wallet.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "legacy_items"
+path = "fuzz_targets/legacy_items.rs"
 test = false
 doc = false
 bench = false

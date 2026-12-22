@@ -68,6 +68,7 @@ dw-engine = { path = "crates/dw-engine" }
 dw-explore = { path = "crates/dw-explore" }
 dw-fs = { path = "crates/dw-fs" }
 dw-governance = { path = "crates/dw-governance" }
+dw-legacy = { path = "crates/dw-legacy" }
 dw-message = { path = "crates/dw-message" }
 dw-p2p = { path = "crates/dw-p2p" }
 dw-protx = { path = "crates/dw-protx" }

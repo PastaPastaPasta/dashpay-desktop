@@ -434,7 +434,7 @@ turns the run red: then the nine jobs' results say whether the night passed.
 
 ### Fuzzing (H-02)
 
-`rust/fuzz` (crate `dw-fuzz`, a workspace member) has ten libFuzzer targets for the outside data below, each
+`rust/fuzz` (crate `dw-fuzz`, a workspace member) has twelve libFuzzer targets for the outside data below, each
 calling the entry points the app calls with it:
 
 | Target | Input | Entry points |
@@ -447,6 +447,8 @@ calling the entry points the app calls with it:
 | `listdescriptors` | `listdescriptors true` output, a descriptor | `dw_compat::descriptor::parse_listdescriptors`, `PkhDescriptor::parse` (checks that a written descriptor reads back when its checksum can be computed; a key outside the descriptor charset, such as `pkh(é/0/*)`, still goes to the parser) |
 | `walletdat` | an SQLite wallet.dat's records (SQLite itself is fuzzed upstream) | `dw_compat::walletdat::SqliteWallet::from_records` (what `read_sqlite` streams its rows into), `hd_root` without a passphrase and, for an encrypted wallet, with the passphrase the input carries |
 | `walletdat_bdb` | a legacy Berkeley DB wallet.dat file, with a passphrase | `dw_compat::walletdat::read_bdb_bytes` (`dw_compat::bdb`'s page, internal-node and overflow reader, then the record parser), `hd_root` as for `walletdat` |
+| `legacy_wallet` | the official Android wallet's file (bitcoinj's protobuf), left on a phone | `dw_legacy::wallet_file::read`, `open` without a key and, when the scrypt parameters are cheap (`FUZZ_SCRYPT`), with one |
+| `legacy_items` | the official phone wallets' small items: a DataStore file, DashSync's wallet list, a sealed password, a wallet's metadata, a phrase | `dw_legacy::prefs`, `android`, `chain_list::decode`, `crypt::SealedBlob::parse`, `keychain` |
 | `avatar` | avatar bytes from a profile's URL with its zoom crop; a picked picture with its crop | dw-engine's avatar decoder (`ingest`, `ingest_file`, through the `fuzzing` feature's `platform::fuzzing`) |
 | `invitation` | an invitation link | the claim's parser (DP5-01's normalization, then platform-wallet's `parse_invitation_uri`) |
 
@@ -462,7 +464,7 @@ overflow chain); and claimable regtest invitation links the library encodes (wit
 mutation, the input that found the special-payload bug; it is replayed as a rejection, and the accepted version 3
 PSBT seed replays the fix.
 
-`cargo test --workspace` replays every seed of the eight targets that build without the `engine` feature, and
+`cargo test --workspace` replays every seed of the ten targets that build without the `engine` feature, and
 every input saved under `rust/fuzz/regressions/<target>/` (a minimised finding kept after its fix), through the
 same harness on stable, in about 3 seconds of a debug build on a desktop-class x86-64 workstation (about 2 s of CPU time); `cargo test -p dw-fuzz --features engine` adds `avatar` and `invitation`.
 

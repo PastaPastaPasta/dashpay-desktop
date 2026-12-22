@@ -424,6 +424,42 @@ fn claimable_invitations() -> Vec<Vec<u8>> {
     Vec::new()
 }
 
+/// The password dw-legacy's encrypted fixtures are under.
+pub const LEGACY_PASSWORD: &str = "7f3d1c5a-0000-4000-8000-00000000dead";
+
+fn legacy(names: &[&str]) -> Vec<Vec<u8>> {
+    let dir = repo().join("rust/crates/dw-legacy/testdata");
+    names.iter().map(|name| read(&dir.join(name))).collect()
+}
+
+/// dw-legacy's wallet files: whole, with cheap scrypt parameters after the old
+/// ones (the last ones count), and a phrase alone.
+fn legacy_wallets() -> Vec<Vec<u8>> {
+    let mut out = legacy(&["wallet-plain.pb", "wallet-24-words.pb"]);
+    let mut cheap = out[1].clone();
+    // Field 6: salt, N 16, r 1, p 1.
+    cheap.extend([0x32, 10, 0x0a, 2, 1, 2, 0x10, 16, 0x18, 1, 0x20, 1]);
+    out.push(cheap);
+    out.push(b"\x0a\x11org.darkcoin.test\x1a\x04\x08\x03\x12\x00".to_vec());
+    out
+}
+
+fn legacy_items() -> Vec<Vec<u8>> {
+    let mut out = legacy(&[
+        "pending-payments.preferences_pb",
+        "platform-identity.preferences_pb",
+        "chain-list-two.bplist",
+        "chain-list-empty.bplist",
+        "chain-list-utf16.bplist",
+        "password-under-pin.bin",
+    ]);
+    out.push(br#"{"name":"Savings","birthHeight":2100000,"networks":["mainnet"]}"#.to_vec());
+    out.push(
+        b"legal winner thank year wave sausage worth useful legal winner thank yellow".to_vec(),
+    );
+    out
+}
+
 /// The seeds of target `name`.
 pub fn seeds(name: &str) -> Vec<Vec<u8>> {
     let mut seeds = match name {
@@ -450,6 +486,8 @@ pub fn seeds(name: &str) -> Vec<Vec<u8>> {
         "listdescriptors" => listdescriptors(),
         "walletdat" => walletdats(),
         "walletdat_bdb" => walletdat_bdbs(),
+        "legacy_wallet" => legacy_wallets(),
+        "legacy_items" => legacy_items(),
         "avatar" => avatars(),
         "invitation" => {
             let mut s = link_corpus();

@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 use dw_legacy::crypt::SealedBlob;
 use dw_legacy::prefs::Prefs;
-use dw_legacy::{Secret, android, chain_list, keychain, wallet_file};
+use dw_legacy::{Secret, android, chain_list, keychain, security, wallet_file};
 use proptest::prelude::*;
 
 const FILES: [&[u8]; 7] = [
@@ -31,7 +31,7 @@ fn every_parser(bytes: &[u8]) {
     let _ = SealedBlob::parse(bytes);
     let _ = keychain::metadata(bytes);
     let _ = keychain::phrase(Secret::new(bytes.to_vec()));
-    let _ = keychain::creation_time(bytes);
+    let _ = security::pin(Secret::new(bytes.to_vec()));
 }
 
 proptest! {

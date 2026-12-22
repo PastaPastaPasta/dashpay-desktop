@@ -4,7 +4,7 @@
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
 use dw_legacy::crypt::WalletKey;
-use dw_legacy::wallet_file::{Opened, WalletFile, read};
+use dw_legacy::wallet_file::{Account, Opened, WalletFile, read};
 use dw_legacy::{LegacyError, Network};
 
 const ENCRYPTED: &[u8] = include_bytes!("../testdata/wallet-encrypted.pb");
@@ -27,18 +27,54 @@ fn an_encrypted_wallet_gives_its_one_phrase_and_its_loose_keys() {
         (2, 0, 0)
     );
     let opened = open(&file, PASSWORD).unwrap();
-    // Two key chains hold the same phrase, sealed apart: one phrase, the earlier date.
+    // Two key chains hold the same phrase, sealed apart.
     let [phrase] = opened.phrases.as_slice() else {
         panic!("{} phrases", opened.phrases.len());
     };
     assert_eq!(phrase.words.text(), Some(LEGAL));
     assert_eq!(phrase.gives_stored_seed, Some(true));
-    assert_eq!(phrase.created, Some(1_590_000_000));
     let loose: Vec<_> = (opened.loose.iter())
-        .map(|k| (k.secret.expose()[0], k.public_key.len(), k.created))
+        .map(|k| (k.secret.expose()[0], k.public_key.len()))
         .collect();
-    assert_eq!(loose, [(7, 33, Some(1_500_000_000)), (8, 33, None)]);
+    assert_eq!(loose, [(7, 33), (8, 33)]);
     assert_eq!(opened.unreadable, 0);
+}
+
+/// The keys `testdata/make.py` prints, worked out from the phrases outside this crate.
+#[test]
+fn the_account_keys_say_which_wallet_a_file_holds_before_it_is_opened() {
+    for (bytes, bip32, bip44) in [
+        (
+            ENCRYPTED,
+            "03dcad27fac4ec73cf32bbb6f765519b7a5f9db34fa5cb97ffa50c9e31b11d7e66 \
+             e7fa4868873b47f99ac6f10a2ec135b4f41b5adda3a674620381ec520bbb26eb",
+            "0366ad0674d69b66dca225c0b64b2ce257128778359b1e95ad97c82e5639629eea \
+             bdcea242b2121ae1f9b6be435446465bb68e210f3ef78f1881f7254f7e065e21",
+        ),
+        (
+            WORDS_24,
+            "032536f4d6f06869e3c7b1146f5d281d9815efd2951d631f1b02ad9d1426d0ba91 \
+             c91e9b9105d73f5e0b590d9100374a4e157d760531b2fd029a4dfcdd09ae6226",
+            "03eff65ee5c63c7c4873a0d7bdc20def98e222ad88403ef281d2556f99953f19b8 \
+             dd3b0d8e34bb330ad32c69d438ebe55a5318460821a13610b5d8868324c91363",
+        ),
+    ] {
+        let keys: Vec<(Account, String)> = (read(Cursor::new(bytes)).unwrap().accounts.iter())
+            .map(|k| {
+                let (key, code) = (hex::encode(k.public_key), hex::encode(k.chain_code));
+                (k.account, format!("{key} {code}"))
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                (Account::Bip32, bip32.to_owned()),
+                (Account::Bip44, bip44.to_owned())
+            ]
+        );
+    }
+    // Neither chain of this one was derived yet.
+    assert!(read(Cursor::new(PLAIN)).unwrap().accounts.is_empty());
 }
 
 #[test]

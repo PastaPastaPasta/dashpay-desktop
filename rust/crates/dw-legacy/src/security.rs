@@ -34,7 +34,6 @@ impl Sealed {
             Self::Pin => "ui_pin_key",
         }
     }
-
 }
 
 /// The stores, as read: none is needed.
@@ -138,7 +137,12 @@ impl SpareCopy {
     /// The wallet password under the PIN. Until 11.9.1 a new PIN left the copy under the old one,
     /// so a PIN that does not open it is not thereby wrong.
     pub fn password_under_pin(stores: &Stores) -> Option<Self> {
-        Self::find(stores, Sealed::WalletPassword, "fallback_pin_", "dash_wallet_pin_")
+        Self::find(
+            stores,
+            Sealed::WalletPassword,
+            "fallback_pin_",
+            "dash_wallet_pin_",
+        )
     }
 
     /// The wallet password or the PIN under the phrase. Opening either proves the phrase was this

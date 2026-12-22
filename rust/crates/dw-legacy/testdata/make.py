@@ -6,12 +6,14 @@ constant: worthless, and meant to be public.
 """
 
 import hashlib
+import hmac
 import json
 import pathlib
 import plistlib
 import struct
 
-from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives import padding, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -83,9 +85,39 @@ def phrase(sealer, words, created_ms):
     )
 
 
-def derived(i):
-    detail = data(1, bytes([i]) * 32) + num(2, 0) + num(2, i)
-    return num(1, 4) + data(3, b"\x02" + bytes([i]) * 32) + data(7, detail)
+ORDER = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+HARDENED = 1 << 31
+
+
+def account(words, path):
+    """A hardened BIP32 path's public key and chain code, as dashj keeps them beside the phrase."""
+    node = hmac.digest(b"Bitcoin seed", seed(words), "sha512")
+    for index in path:
+        step = hmac.digest(node[32:], b"\0" + node[:32] + struct.pack(">I", index), "sha512")
+        key = (int.from_bytes(step[:32], "big") + int.from_bytes(node[:32], "big")) % ORDER
+        node = key.to_bytes(32, "big") + step[32:]
+    point = ec.derive_private_key(int.from_bytes(node[:32], "big"), ec.SECP256K1()).public_key()
+    form = serialization.PublicFormat.CompressedPoint
+    return point.public_bytes(serialization.Encoding.X962, form), node[32:]
+
+
+def derived(words, path):
+    public, chain_code = account(words, path)
+    detail = data(1, chain_code) + b"".join(num(2, i) for i in path)
+    return num(1, 4) + data(3, public) + data(7, detail)
+
+
+def chain(sealer, words, coin, created_ms):
+    """Both key chains of a wallet: the phrase, the account key and one key above it, twice."""
+    bip44 = [44 | HARDENED, coin | HARDENED, HARDENED]
+    return [
+        phrase(sealer, words, created_ms),
+        derived(words, [HARDENED]),
+        phrase(sealer, words, created_ms),
+        derived(words, bip44[:2]),
+        derived(words, bip44),
+        derived(words, bip44),
+    ]
 
 
 def loose(sealer, fill, created_ms):
@@ -106,21 +138,20 @@ def wallet(network, sealer, keys, transactions):
 
 
 sealer = Sealer(16384)
-chains = [phrase(sealer, WORDS_12, 1_600_000_000_000), derived(1), derived(2)]
-chains += [phrase(sealer, WORDS_12, 1_590_000_000_000), derived(3)]
 blob(
     "wallet-encrypted.pb",
     wallet(
         "org.darkcoin.test",
         sealer,
-        chains + [loose(sealer, 7, 1_500_000_000_000), loose(sealer, 8, 0)],
+        chain(sealer, WORDS_12, 1, 1_600_000_000_000)
+        + [loose(sealer, 7, 1_500_000_000_000), loose(sealer, 8, 0)],
         [10, 70_000, 3],
     ),
 )
 sealer = Sealer(65536)
 blob(
     "wallet-24-words.pb",
-    wallet("org.darkcoin.production", sealer, [phrase(sealer, WORDS_24, 1_700_000_000_000)], []),
+    wallet("org.darkcoin.production", sealer, chain(sealer, WORDS_24, 5, 1_700_000_000_000), []),
 )
 watch_only = num(1, 1) + data(3, b"\x02" + bytes([9]) * 32)
 blob(
@@ -144,6 +175,10 @@ def copy(typed, salt, plain):
 
 blob("password-under-pin.bin", copy(PIN, "dash_wallet_pin_wallet_password_key", PASSWORD))
 blob("password-under-phrase.bin", copy(WORDS_12, "dash_wallet_wallet_password_key", PASSWORD))
+blob("pin-under-phrase.bin", copy(WORDS_12, "dash_wallet_ui_pin_key", PIN))
+for name, words, coin in (("testnet-12", WORDS_12, 1), ("mainnet-24", WORDS_24, 5)):
+    keys = [account(words, p) for p in ([HARDENED], [44 | HARDENED, coin | HARDENED, HARDENED])]
+    print(name, *(f"{public.hex()} {code.hex()}" for public, code in keys), sep="\n  ")
 
 # ---- DashSync's wallet lists ------------------------------------------------
 

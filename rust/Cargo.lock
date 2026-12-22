@@ -3029,6 +3029,7 @@ dependencies = [
  "dw-compat",
  "dw-desktop",
  "dw-engine",
+ "dw-legacy",
  "dw-psbt",
  "dw-uri",
  "image",
@@ -3067,6 +3068,28 @@ dependencies = [
  "secp256k1 0.33.1",
  "thiserror 2.0.21",
  "unicode-normalization",
+ "zeroize",
+]
+
+[[package]]
+name = "dw-legacy"
+version = "1.0.0"
+dependencies = [
+ "aes 0.8.4",
+ "aes-gcm",
+ "base64 0.22.1",
+ "cbc",
+ "dw-fs",
+ "hex",
+ "pbkdf2 0.12.2",
+ "proptest",
+ "rusqlite",
+ "scrypt",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
  "zeroize",
 ]
 

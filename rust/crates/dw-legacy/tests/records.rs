@@ -9,15 +9,15 @@ use dw_legacy::android::{Stage, pending_payments, received_invitation, registrat
 use dw_legacy::chain_list::{ChainLists, Standing, decode};
 use dw_legacy::crypt::SealedBlob;
 use dw_legacy::keychain::{
-    DASHSYNC_EPOCH, DASHSYNC_SERVICE, Item, MasternodeRole, Metadata, SDK_SERVICE, creation_time,
-    item, metadata, number, phrase,
+    DASHSYNC_SERVICE, Item, MasternodeRole, Metadata, SDK_SERVICE, item, metadata, number, phrase,
 };
 use dw_legacy::prefs::Prefs;
-use dw_legacy::security::{PasswordCopy, Sealed, Stores, candidates};
+use dw_legacy::security::{Sealed, SpareCopy, Stores, candidates, pin};
 use dw_legacy::{LegacyError, Network, Secret};
 
 const UNDER_PIN: &[u8] = include_bytes!("../testdata/password-under-pin.bin");
 const UNDER_PHRASE: &[u8] = include_bytes!("../testdata/password-under-phrase.bin");
+const PIN_UNDER_PHRASE: &[u8] = include_bytes!("../testdata/pin-under-phrase.bin");
 const PAYMENTS: &[u8] = include_bytes!("../testdata/pending-payments.preferences_pb");
 const IDENTITY: &[u8] = include_bytes!("../testdata/platform-identity.preferences_pb");
 const LIST_TWO: &[u8] = include_bytes!("../testdata/chain-list-two.bplist");
@@ -49,59 +49,88 @@ fn blob(iv: u8, data: u8) -> Vec<u8> {
 }
 
 #[test]
-fn the_password_copies_open_with_the_pin_and_with_the_phrase() {
+fn the_copies_open_with_the_pin_and_with_the_phrase() {
     let all = stores(&[
         ("fallback_pin_wallet_password_key", UNDER_PIN),
         ("fallback_mnemonic_wallet_password_key", UNDER_PHRASE),
+        ("fallback_mnemonic_ui_pin_key", PIN_UNDER_PHRASE),
     ]);
-    let pin = PasswordCopy::under_pin(&all).unwrap();
-    assert_eq!(pin.open("1937").unwrap().text(), Some(PASSWORD));
-    assert_eq!(pin.open("1938"), Err(LegacyError::WrongKey));
-    let by_phrase = PasswordCopy::under_phrase(&all).unwrap();
-    assert_eq!(by_phrase.open(LEGAL).unwrap().text(), Some(PASSWORD));
-    assert_eq!(by_phrase.open("1937"), Err(LegacyError::WrongKey));
+    let by_pin = SpareCopy::password_under_pin(&all).unwrap();
+    assert_eq!(by_pin.open("1937").unwrap().text(), Some(PASSWORD));
+    assert_eq!(by_pin.open("1938"), Err(LegacyError::WrongKey));
+    let password = SpareCopy::under_phrase(&all, Sealed::WalletPassword).unwrap();
+    assert_eq!(password.open(LEGAL).unwrap().text(), Some(PASSWORD));
+    assert_eq!(password.open("1937"), Err(LegacyError::WrongKey));
+    let old_pin = SpareCopy::under_phrase(&all, Sealed::Pin).unwrap();
+    assert_eq!(
+        pin(old_pin.open(LEGAL).unwrap()).unwrap().text(),
+        Some("1937")
+    );
     assert!(all.has_password());
-    assert_eq!(PasswordCopy::under_pin(&Stores::default()), None);
-    assert!(!Stores::default().has_password());
+    let none = Stores::default();
+    assert_eq!(SpareCopy::password_under_pin(&none), None);
+    assert_eq!(SpareCopy::under_phrase(&none, Sealed::Pin), None);
+    assert!(!none.has_password());
+}
+
+fn first_bytes(stores: &Stores, what: Sealed) -> Vec<(u8, u8)> {
+    (candidates(stores, what).iter())
+        .map(|b: &SealedBlob| (b.iv[0], b.data[0]))
+        .collect()
 }
 
 #[test]
-fn the_new_shape_is_asked_for_before_the_old_one_with_every_iv() {
+fn the_password_is_asked_of_every_copy_newest_shape_first() {
     let mut all = stores(&[
-        ("primary_ui_pin_key", &blob(1, 2)),
-        ("ui_pin_key", &[3; 20]),
+        ("primary_wallet_password_key", &blob(1, 2)),
+        ("wallet_password_key", &[3; 20]),
         ("encryption_iv", &[4; 12]),
     ]);
     // The spare copies: an IV of another age, and the same value once more.
     all.files = BTreeMap::from([
         ("encryption_iv_backup.dat".to_owned(), text(&[5; 12])),
-        ("ui_pin_key_backup.dat".to_owned(), text(&[3; 20])),
-        ("ui_pin_key_backup2.dat".to_owned(), text(&[6; 20])),
-        ("wallet_password_key_backup.dat".to_owned(), text(&[7; 20])),
+        ("wallet_password_key_backup.dat".to_owned(), text(&[3; 20])),
+        ("wallet_password_key_backup2.dat".to_owned(), text(&[6; 20])),
     ]);
-    let pairs = |what| -> Vec<(u8, u8)> {
-        (candidates(&all, what).iter())
-            .map(|b: &SealedBlob| (b.iv[0], b.data[0]))
-            .collect()
-    };
-    assert_eq!(pairs(Sealed::Pin), [(1, 2), (4, 3), (5, 3), (4, 6), (5, 6)]);
-    assert_eq!(pairs(Sealed::WalletPassword), [(4, 7), (5, 7)]);
+    assert_eq!(
+        first_bytes(&all, Sealed::WalletPassword),
+        [(1, 2), (4, 3), (5, 3), (4, 6), (5, 6)]
+    );
 }
 
 #[test]
-fn a_store_from_before_11_6_is_one_value_and_one_iv() {
-    let old = stores(&[
+fn only_the_pin_in_force_is_asked_for() {
+    let mut old = stores(&[("ui_pin_key", &[3; 20]), ("encryption_iv", &[4; 12])]);
+    // A copy from before the last PIN change.
+    old.files = BTreeMap::from([("ui_pin_key_backup.dat".to_owned(), text(&[7; 20]))]);
+    assert_eq!(first_bytes(&old, Sealed::Pin), [(4, 3)]);
+    // 11.6 moved the values: what is left in the older shape is not the PIN.
+    old.migrated = true;
+    assert_eq!(first_bytes(&old, Sealed::Pin), []);
+    let newer = text(&blob(1, 2));
+    old.security.insert("primary_ui_pin_key".into(), newer);
+    assert_eq!(first_bytes(&old, Sealed::Pin), [(1, 2)]);
+}
+
+#[test]
+fn what_opens_is_a_pin_only_when_it_is_digits() {
+    assert!(pin(Secret::from("1937")).is_ok());
+    // The old app's own placeholder, there for a moment before a new PIN.
+    for not_a_pin in ["test", "", "19 7", "12345678901234567890123456789012345"] {
+        assert!(pin(Secret::from(not_a_pin)).is_err(), "{not_a_pin:?}");
+    }
+}
+
+#[test]
+fn a_store_that_is_not_base64_gives_nothing() {
+    let mut old = stores(&[
         ("wallet_password_key", &[8; 52]),
-        ("ui_pin_key", &[9; 20]),
         ("encryption_iv", &[1; 12]),
     ]);
-    let found = candidates(&old, Sealed::WalletPassword);
-    assert_eq!(found.len(), 1);
-    assert_eq!((found[0].iv.len(), found[0].data.len()), (12, 52));
-    let mut bad = old.clone();
-    bad.security
+    assert_eq!(candidates(&old, Sealed::WalletPassword).len(), 1);
+    old.security
         .insert("encryption_iv".into(), "not base64 !".into());
-    assert!(candidates(&bad, Sealed::WalletPassword).is_empty());
+    assert!(candidates(&old, Sealed::WalletPassword).is_empty());
 }
 
 #[test]
@@ -188,25 +217,7 @@ fn keychain_names_say_what_an_item_is() {
             chain: "b67a40f".into()
         })
     );
-    // The verified time's name only looks like the time's.
-    assert_eq!(
-        item(DASHSYNC_SERVICE, "VERIFIED_WALLET_CREATION_TIME_9f3c21d7"),
-        None
-    );
-}
-
-#[test]
-fn a_creation_time_counts_from_2001_only_where_it_must() {
-    let at = |seconds: f64| creation_time(&seconds.to_le_bytes());
-    // The same day of 2020, as an old and as a newer DashSync wrote it.
-    assert_eq!(at(1_600_000_000.0), Some(1_600_000_000));
-    assert_eq!(at(1_600_000_000.0 - 978_307_200.0), Some(1_600_000_000));
-    // Older than any wallet: never earlier than DashSync's own floor.
-    assert_eq!(at(1.0), Some(DASHSYNC_EPOCH));
-    for unknown in [0.0, -5.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(at(unknown), None);
-    }
-    assert_eq!(creation_time(&[0; 7]), None);
+    assert_eq!(item(DASHSYNC_SERVICE, "WALLET_CREATION_TIME_KEY_9f"), None);
 }
 
 #[test]

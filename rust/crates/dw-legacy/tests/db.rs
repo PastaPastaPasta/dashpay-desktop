@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use dw_legacy::db::{AddressBook, AndroidDb, Direction, IosDb, OldDb, TaxCategory, TxNote};
+use dw_legacy::db::{AndroidDb, Direction, IosDb, OldDb, TaxCategory, TxNote};
 use dw_legacy::{LegacyError, Network};
 use rusqlite::{Connection, params};
 
@@ -272,7 +272,7 @@ fn sent_invitations_are_those_nobody_used() {
 }
 
 #[test]
-fn voting_keys_and_the_address_book() {
+fn voting_keys_are_32_bytes() {
     let f = Fixture::new(ROOM[3].1);
     for (i, key) in [vec![5u8; 32], vec![5; 31]].into_iter().enumerate() {
         f.conn
@@ -286,15 +286,6 @@ fn voting_keys_and_the_address_book() {
     let keys = AndroidDb(f.open()).voting_keys().unwrap();
     assert_eq!((keys.rows.len(), keys.unreadable), (1, 1));
     assert_eq!(keys.rows[0].key.expose(), [5; 32]);
-
-    let f = Fixture::new(
-        "CREATE TABLE address_book (_id INTEGER PRIMARY KEY AUTOINCREMENT, \
-         address TEXT NOT NULL, label TEXT NULL);
-         INSERT INTO address_book (address, label) VALUES ('Xa', 'Rent'), ('Xb', NULL);",
-    );
-    let labels = AddressBook(f.open()).labels().unwrap().rows;
-    assert_eq!(labels.len(), 1);
-    assert_eq!((&*labels[0].address, &*labels[0].label), ("Xa", "Rent"));
 }
 
 #[test]

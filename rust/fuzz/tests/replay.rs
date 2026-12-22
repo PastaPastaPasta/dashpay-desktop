@@ -80,6 +80,17 @@ fn a_bdb_seed_walks_an_internal_page_and_an_overflow_chain() {
     assert!(wallet.hd_root(None).is_ok());
 }
 
+/// A legacy wallet seed costs little enough for the harness to derive its key.
+#[test]
+fn a_legacy_wallet_seed_reaches_the_decryption() {
+    let reached = dw_fuzz::seeds::seeds("legacy_wallet")
+        .iter()
+        .filter_map(|seed| dw_legacy::wallet_file::read(std::io::Cursor::new(seed)).ok())
+        .filter_map(|file| file.encryption)
+        .any(|params| params.work() <= dw_fuzz::FUZZ_SCRYPT);
+    assert!(reached);
+}
+
 /// The invitation seeds include links the claim's parser accepts.
 #[cfg(feature = "engine")]
 #[test]
