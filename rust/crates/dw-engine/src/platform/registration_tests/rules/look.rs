@@ -95,7 +95,7 @@ fn a_used_payment_with_no_identity_holds_nothing_up() {
     f.paid_elsewhere(RECOVERED, true);
     let draft = f.starts(&lib, &f.whole_grant()).unwrap();
     f.finishes(&lib, draft);
-    assert_eq!(lib.fake.w().searches, 0);
+    assert_eq!(lib.fake.w().searches, 1, "the wallet's first registration");
 }
 
 /// An identity that exists and that the search does not reach stops a start
@@ -214,16 +214,19 @@ fn a_started_registration_looks_before_it_pays() {
     }
 }
 
-/// With no such payment nothing is asked of Platform and nothing is searched.
+/// In a wallet that has an identity and no such payment, nothing is asked of
+/// Platform and nothing is searched.
 #[test]
 fn a_registration_with_nothing_to_look_into_asks_nothing() {
     let f = fixture(false);
     let lib = Arc::new(f.over_the_library());
-    lib.fake.w().unreachable = Some(PlatformError::Unavailable);
+    lib.fake.w().identities = vec![(0, "earlier".into())];
+    f.starts(&lib, &f.whole_grant()).unwrap_err();
     let look = || {
         let look = registration_look::unknown_identity(&f.session, f.wallet, &*lib);
         f.engine.block_on(look)
     };
+    lib.fake.w().unreachable = Some(PlatformError::Unavailable);
     assert_eq!(look(), Ok(registration_look::Look::Clear));
     lib.fake.w().unreachable = None;
     let draft = f.starts(&lib, &f.whole_grant()).unwrap();
@@ -291,4 +294,98 @@ fn an_identity_found_between_two_starts_stops_the_second() {
 
     let draft = f.starts(&lib, &grant).unwrap();
     f.finishes(&lib, draft);
+}
+
+/// The phrase got its identity in another app by an invitation, or from a
+/// balance on Platform: this wallet holds no payment of it. A registration
+/// here still finds it instead of paying for a second one.
+#[test]
+fn an_identity_with_no_payment_here_is_found_before_paying() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    lib.fake.w().elsewhere = vec![(0, "by-invitation".into())];
+    let refused = f.starts(&lib, &f.whole_grant()).unwrap_err();
+    assert_eq!(refused.code(), "registration.identity_found");
+    assert!(f.rows().is_empty());
+    assert_eq!(lib.fake.counts(), (0, 0));
+}
+
+/// The search that finds it cannot be done: nothing is paid, and the next
+/// start searches again.
+#[test]
+fn a_first_registration_that_cannot_search_pays_nothing() {
+    for (error, code) in [
+        (
+            PlatformError::Unavailable,
+            "registration.identity_unchecked",
+        ),
+        (
+            PlatformError::SignerUnavailable,
+            "platform.signer_unavailable",
+        ),
+    ] {
+        let f = fixture(false);
+        let lib = Arc::new(f.over_the_library());
+        lib.fake.w().unsearchable = Some(error);
+        let grant = f.whole_grant();
+        assert_eq!(f.starts(&lib, &grant).unwrap_err().code(), code);
+        assert!(f.rows().is_empty());
+        assert_eq!(lib.fake.counts(), (0, 0));
+        lib.fake.w().unsearchable = None;
+        let draft = f.starts(&lib, &grant).unwrap();
+        f.finishes(&lib, draft);
+    }
+}
+
+/// The search starts with the quote, when the registration screen opens. A
+/// start pressed before its answer waits for it and does not search again.
+#[test]
+fn a_start_waits_for_the_search_its_screen_began() {
+    for found in [false, true] {
+        let f = fixture(false);
+        let lib = Arc::new(f.over_the_library());
+        if found {
+            lib.fake.w().elsewhere = vec![(0, "by-invitation".into())];
+        }
+        lib.fake.search_hold.store(true, Ordering::SeqCst);
+        registration_look::begin_search(&f.session, f.wallet, Arc::clone(&lib));
+        eventually("the search runs", || lib.fake.hung.load(Ordering::SeqCst));
+        std::thread::scope(|s| {
+            let grant = f.whole_grant();
+            let start = s.spawn(|| f.starts(&lib, &grant));
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(!start.is_finished(), "it did not wait");
+            assert!(f.rows().is_empty());
+            lib.fake.search_hold.store(false, Ordering::SeqCst);
+            let started = start.join().unwrap();
+            match found {
+                true => {
+                    let code = "registration.identity_found";
+                    assert_eq!(started.unwrap_err().code(), code);
+                }
+                false => f.finishes(&lib, started.unwrap()),
+            }
+        });
+        assert_eq!(lib.fake.w().searches, 1);
+    }
+}
+
+/// What the search said serves a second try, and not a screen come back to
+/// after the app was away: an identity made meanwhile is found.
+#[test]
+fn a_search_serves_for_a_while() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    let look = || {
+        let look = registration_look::unknown_identity(&f.session, f.wallet, &*lib);
+        f.engine.block_on(look).unwrap()
+    };
+    assert_eq!(look(), registration_look::Look::Clear);
+    assert_eq!(look(), registration_look::Look::Clear);
+    assert_eq!(lib.fake.w().searches, 1);
+    let checks = &f.session.platform.identity_checks;
+    checks.age_search(f.wallet, 11 * 60);
+    lib.fake.w().elsewhere = vec![(0, "by-invitation".into())];
+    assert_eq!(look(), registration_look::Look::Found);
+    assert_eq!(lib.fake.w().searches, 2);
 }

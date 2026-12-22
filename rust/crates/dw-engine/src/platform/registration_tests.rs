@@ -658,6 +658,8 @@ struct Fake {
     /// ledger read (the row `Unfunded` at a free index) and `enter_funding`.
     /// Sets `hung`.
     spendable_hold: AtomicBool,
+    /// `search_identities` waits while set. Sets `hung`.
+    search_hold: AtomicBool,
     w: Mutex<World>,
 }
 
@@ -694,6 +696,7 @@ impl Fake {
             hung: AtomicBool::new(false),
             permit_hold: AtomicBool::new(false),
             spendable_hold: AtomicBool::new(false),
+            search_hold: AtomicBool::new(false),
             w: Mutex::new(World {
                 spendable: Spendable {
                     duffs: COIN,
@@ -1067,7 +1070,11 @@ impl RegistrationLib for Fake {
         Ok(on_platform.map(|(_, i)| i).any(|i| *i == id).then_some(id))
     }
 
-    async fn search_identities(&self) -> Result<(), PlatformError> {
+    async fn search_identities(&self, _gap: u32) -> Result<(), PlatformError> {
+        while self.search_hold.load(Ordering::SeqCst) {
+            self.hung.store(true, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         let mut w = self.w();
         w.searches += 1;
         if let Some(e) = w.unsearchable.clone() {

@@ -2071,13 +2071,13 @@ fn a_search_before_paying_needs_only_an_unlocked_vault() {
     let id = restore(&engine, &s);
     s.lock_vault_sync().unwrap();
     assert_eq!(
-        engine.block_on(s.search_identities_of(id)),
+        engine.block_on(s.search_identities_of(id, 5)),
         Err(PlatformError::SignerUnavailable)
     );
     engine
         .block_on(s.vault_op(move |v| v.unlock(PASSPHRASE, UnlockScope::Full)))
         .unwrap();
-    assert_eq!(engine.block_on(s.search_identities_of(id)), Ok(1));
+    assert_eq!(engine.block_on(s.search_identities_of(id, 5)), Ok(1));
     engine.block_on(engine.shutdown()).unwrap();
 }
 
@@ -2094,7 +2094,7 @@ fn a_search_with_an_unanswered_index_finds_or_fails() {
         });
         let (engine, s) = session(dir.path(), Arc::clone(&platform));
         let id = restore(&engine, &s);
-        let searched = engine.block_on(s.search_identities_of(id));
+        let searched = engine.block_on(s.search_identities_of(id, 5));
         let expected = [Err(PlatformError::Unavailable), Ok(1)];
         assert_eq!(searched, expected[found]);
         engine.block_on(engine.shutdown()).unwrap();

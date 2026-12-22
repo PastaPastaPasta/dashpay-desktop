@@ -358,10 +358,11 @@ pub(crate) trait RegistrationLib: Send + Sync {
         &self,
         outpoint: OutPoint,
     ) -> impl Future<Output = Result<Option<String>, PlatformError>> + Send;
-    /// Searches Platform for the seed's identities from index 0 and stores
-    /// what it finds. `Err` when the search could not be done: the vault
+    /// Searches Platform for the seed's identities from index 0, until `gap`
+    /// indexes in a row are empty, and stores what it finds. `Err` when the search could not be done: the vault
     /// needs the user, or Platform left a read unanswered.
-    fn search_identities(&self) -> impl Future<Output = Result<(), PlatformError>> + Send;
+    fn search_identities(&self, gap: u32)
+    -> impl Future<Output = Result<(), PlatformError>> + Send;
     /// Tracks the registration lock at `outpoint`, which a row holds, at that
     /// row's `index`: the library refuses to register from a lock tracked at
     /// another (`asset_lock/orchestration.rs`
@@ -4426,8 +4427,9 @@ impl RegistrationLib for PwLib {
         Ok(fetched.map(|i| b58(&i.id())))
     }
 
-    async fn search_identities(&self) -> Result<(), PlatformError> {
-        (self.session.search_identities_of(self.wallet_id).await).map(|_| ())
+    async fn search_identities(&self, gap: u32) -> Result<(), PlatformError> {
+        let searched = self.session.search_identities_of(self.wallet_id, gap);
+        searched.await.map(|_| ())
     }
 
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {

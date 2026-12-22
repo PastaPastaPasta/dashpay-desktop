@@ -99,9 +99,6 @@ const NAMES_PASS_BUDGET: Duration = DEFAULT_STARTUP_BUDGET;
 /// How long `discover_identities` may scan: a gap-limit walk is one query
 /// per index, and the call holds the session open meanwhile.
 const DISCOVERY_BUDGET: Duration = Duration::from_secs(60);
-/// How many empty indexes in a row end [`NetworkSession::search_identities_of`]
-/// (a bring-up's scan ends after 5).
-const SEARCH_GAP: u32 = 20;
 
 /// One of the wallet's identities as the library holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -851,19 +848,19 @@ impl NetworkSession {
         self.discover_with(id, Some(grant), options).await
     }
 
-    /// [`Self::discover_identities_of`] from index 0, with no grant: the vault
-    /// must answer without a prompt. For a wallet Platform says has an
-    /// identity it does not know, so it searches further than a bring-up, and
-    /// one that found nothing with a read unanswered is `Unavailable`. Run
-    /// in a registration's call, which holds the session's admission, or in
-    /// its task, which a close aborts.
+    /// [`Self::discover_identities_of`] from index 0 until `gap` indexes in a
+    /// row are empty, with no grant: the vault must answer without a prompt.
+    /// One that found nothing with a read unanswered is `Unavailable`. Run in
+    /// a registration's call, which holds the session's admission, or in a
+    /// task that a close aborts.
     pub(super) async fn search_identities_of(
         self: &Arc<Self>,
         id: WalletId,
+        gap: u32,
     ) -> Result<u32, PlatformError> {
         let options = IdentityDiscoveryOptions {
             start_index: Some(0),
-            gap_limit: SEARCH_GAP,
+            gap_limit: gap,
         };
         let found = self.discover_with(id, None, options).await?;
         if found == 0 && self.identity_scan_incomplete(id).await? {

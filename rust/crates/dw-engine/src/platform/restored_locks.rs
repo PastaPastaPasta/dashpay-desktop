@@ -91,6 +91,11 @@ pub(crate) struct Checks {
     told: Mutex<HashSet<OutPoint>>,
     /// The identities made elsewhere that a start was stopped at.
     told_of: Mutex<HashSet<String>>,
+    /// When a search for the phrase's identities last found none, UNIX
+    /// seconds: a clock that goes on while the device sleeps.
+    searched: Mutex<Option<u64>>,
+    /// Held by the search that runs.
+    searching: Arc<tokio::sync::Mutex<()>>,
     /// A later look is scheduled.
     waking: AtomicBool,
 }
@@ -127,6 +132,30 @@ impl IdentityChecks {
 
     pub(super) fn cleared(&self, wallet: WalletId) -> HashSet<OutPoint> {
         guard(&self.of(wallet).cleared).clone()
+    }
+
+    /// The lock a search for `wallet`'s identities holds.
+    pub(super) fn searching(&self, wallet: WalletId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.of(wallet).searching)
+    }
+
+    /// A search just found that `wallet`'s phrase has no identity in reach.
+    pub(super) fn note_search(&self, wallet: WalletId) {
+        *guard(&self.of(wallet).searched) = Some(crate::events::unix_now());
+    }
+
+    /// Whether [`Self::note_search`] was within the last `secs`.
+    pub(super) fn searched_within(&self, wallet: WalletId, secs: u64) -> bool {
+        let now = crate::events::unix_now();
+        guard(&self.of(wallet).searched).is_some_and(|at| at <= now && now - at <= secs)
+    }
+
+    /// Tests: the last search is `by` seconds older.
+    #[cfg(test)]
+    pub(super) fn age_search(&self, wallet: WalletId, by: u64) {
+        if let Some(at) = guard(&self.of(wallet).searched).as_mut() {
+            *at -= by;
+        }
     }
 
     /// Forgets a removed or closed wallet: added again, its locks are found

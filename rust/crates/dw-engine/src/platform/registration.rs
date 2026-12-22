@@ -367,8 +367,13 @@ impl DashPay {
         &self,
         req: RegistrationRequest,
     ) -> Result<RegistrationQuote, RegistrationError> {
-        self.on_lib(move |_, _, lib| async move { quote(&*lib, &req).await })
-            .await
+        let wallet = self.wallet_id;
+        self.on_lib(move |session, _, lib| async move {
+            let quoted = quote(&*lib, &req).await?;
+            registration_look::begin_search(&session, wallet, lib);
+            Ok(quoted)
+        })
+        .await
     }
 
     pub async fn registration_resume_grant(

@@ -211,8 +211,8 @@ impl RegistrationLib for Hooked {
         self.fake.find_identity(outpoint).await
     }
 
-    async fn search_identities(&self) -> Result<(), PlatformError> {
-        self.fake.search_identities().await
+    async fn search_identities(&self, gap: u32) -> Result<(), PlatformError> {
+        self.fake.search_identities(gap).await
     }
 
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {

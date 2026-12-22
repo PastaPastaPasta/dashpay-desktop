@@ -21,6 +21,13 @@
 //!   again in this session, it goes on.
 //! - none exists: the registration goes on.
 //!
+//! An identity can also leave no lock here: another app got it by an
+//! invitation, or paid for it on Platform. So before a wallet's first identity
+//! is paid for, the seed's identities are searched for as a bring-up does,
+//! whatever its locks say ([`search_before_first`]). The search starts with
+//! the quote the registration screen asks for ([`begin_search`]), so that a
+//! start rarely waits for it, and its answer serves for [`SEARCH_LASTS`].
+//!
 //! The other way an identity turns up is a bring-up that finds it while a
 //! registration waits. One started in a wallet that had none stops then too
 //! ([`overtaken`]). One found before the start, with the user already past the
@@ -40,6 +47,15 @@ use super::registration_flow::{LockStatus, RegistrationLib};
 use super::registration_ledger::Ledger;
 use super::restored_locks;
 use crate::{NetworkSession, WalletId};
+
+/// How many empty identity indexes in a row end a search: a bring-up's, and
+/// one for an identity that Platform says exists.
+const NEAR_GAP: u32 = 5;
+const FAR_GAP: u32 = 20;
+
+/// How long a search that found nothing serves, in seconds: a second try, not
+/// a screen come back to after the app was away.
+const SEARCH_LASTS: u64 = 10 * 60;
 
 /// The mark of a registration started in a wallet with no identity, in the
 /// wallet's local scope of `app.sqlite`, by draft. Drafts are never reused.
@@ -77,7 +93,7 @@ pub(super) async fn unknown_identity<L: RegistrationLib>(
         }
     }
     if !made.is_empty() {
-        let searched = lib.search_identities().await;
+        let searched = lib.search_identities(FAR_GAP).await;
         // First: a search that failed later on has stored what it found, and
         // the next look would take that for an identity already known.
         let known = ledger.identities();
@@ -86,6 +102,7 @@ pub(super) async fn unknown_identity<L: RegistrationLib>(
             return Ok(Look::Found);
         }
         searched?;
+        checks.note_search(wallet);
         if checks.tell(wallet, made.iter().copied()) {
             tracing::info!(wallet_id = %wallet, "an identity made from this phrase is out of the search's reach");
             return Ok(Look::OutOfReach);
@@ -101,7 +118,59 @@ pub(super) async fn unknown_identity<L: RegistrationLib>(
     if checks.clear(wallet, used.chain(made)) {
         session.leases.refresh_funding(wallet).await;
     }
+    match ledger.identities().is_empty() {
+        true => search_before_first(session, wallet, lib).await,
+        false => Ok(Look::Clear),
+    }
+}
+
+/// Searches for the identities of a wallet that had none, unless a search
+/// found none lately; waits for one that runs.
+async fn search_before_first<L: RegistrationLib>(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &L,
+) -> Result<Look, PlatformError> {
+    let checks = &session.platform.identity_checks;
+    let searching = checks.searching(wallet);
+    let _one = searching.lock().await;
+    if !lib.identities().await?.is_empty() {
+        return Ok(Look::Found);
+    }
+    if checks.searched_within(wallet, SEARCH_LASTS) {
+        return Ok(Look::Clear);
+    }
+    let searched = lib.search_identities(NEAR_GAP).await;
+    if !lib.identities().await?.is_empty() {
+        tracing::info!(wallet_id = %wallet, "an identity made elsewhere was found before the wallet's first registration");
+        return Ok(Look::Found);
+    }
+    searched?;
+    checks.note_search(wallet);
     Ok(Look::Clear)
+}
+
+/// Starts [`search_before_first`] in the background for a wallet with no
+/// identity: its registration screen asked what one costs. What it cannot
+/// answer the start asks again.
+pub(super) fn begin_search<L: RegistrationLib + 'static>(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: Arc<L>,
+) {
+    let weak = Arc::downgrade(session);
+    let task = async move {
+        let Some(session) = weak.upgrade() else {
+            return;
+        };
+        if !matches!(lib.identities().await, Ok(known) if known.is_empty()) {
+            return;
+        }
+        if let Err(e) = search_before_first(&session, wallet, &*lib).await {
+            tracing::debug!(wallet_id = %wallet, error = %e, "the search before a registration did not finish");
+        }
+    };
+    session.platform.contacts.spawn(&session.rt, task);
 }
 
 /// Whether the wallet holds an identity made elsewhere that no start of this
