@@ -5,6 +5,10 @@
 // gift card path, so the seller gets an ordinary Dash payment and every pay-once and quote check
 // stays as it was. This module wraps a checkout's draft: its estimate counts the Shielded balance
 // in, and names the move the confirm sheet runs between its authorization and its signature.
+// The two steps leave no small coin behind: one would sit in the Dash wallet until a later payment
+// spends it and links the two. What the move brings beyond the payment is its fee (the engine's
+// `small_change_to_fee`), and a Dash wallet with no more than a small change in it pays from what the
+// move brings alone.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
@@ -22,9 +26,11 @@ import { useFormats } from "../ShieldedSheet";
 import { shortfall, type Shortfall } from "./model";
 
 /** What the move brings on top of what the payment lacks, in duffs: the payment's fee grows with the
- * coin the move adds, and a refusal that names no fee leaves it out. What of it the payment does not
- * use stays in the Dash wallet. */
+ * coin the move adds, and a refusal that names no fee leaves it out. All of it goes to the fee. */
 export const FEE_ROOM = 2_000;
+
+/** The most change, in duffs, a gift card payment gives to its fee (dw-engine `SMALL_CHANGE`). */
+export const SMALL_CHANGE = 10_000;
 
 /** How many quotes size the move: a flat fee on the way is covered by the second. */
 const QUOTE_ROUNDS = 4;
@@ -84,8 +90,12 @@ export function resetFunding() {
   onTheWay.clear();
 }
 
+/** What of the Dash wallet's own a funded payment counts on, in duffs: a small change in all is left
+ * alone, and the engine, which takes the largest coins first, pays without it. */
+const counted = (short: Shortfall): bigint => (short.available > BigInt(SMALL_CHANGE) ? short.available : 0n);
+
 /** What the Dash wallet lacks to pay `short`, with the room for the payment's fee, in duffs. */
-const lacks = (short: Shortfall): bigint => short.needed - short.available + BigInt(FEE_ROOM);
+const lacks = (short: Shortfall): bigint => short.needed - counted(short) + BigInt(FEE_ROOM);
 
 export type FundedEstimate = TxEstimate & { fundedBy?: FundingPlan };
 
@@ -119,14 +129,20 @@ export async function sizeMove(api: Pick<Backend, "shieldedMoveQuote">, walletId
 }
 
 /** What a payment of `amount` the Shielded balance funds shows in its review: the same amount, and as
- * its fee what `move` costs (nothing for Dash already on its way: `null`), the payment's own fee and the
- * room moved for it. `mixed`: the Dash wallet holds fully mixed coins, which a payment that takes all it
+ * its fee what `move` costs (nothing for Dash already on its way: `null`), the payment's own fee and what
+ * is left beyond it. `coming`: what is on its way already, in duffs. More left than a small change (a card
+ * that costs less than the one the Dash was moved for) comes back as change, less at most a small change:
+ * which coins pay is the engine's choice, and the fee shown is the most any of them makes. `mixed`: the Dash wallet holds fully mixed coins, which a payment that takes all it
  * can spend also spends. The signed payment never costs more, and spends nothing the review did not say. */
-export function fundedEstimate(amount: number, short: Shortfall, move: SizedMove | null, mixed: boolean): FundedEstimate {
+export function fundedEstimate(amount: number, short: Shortfall, move: SizedMove | null, mixed: boolean, coming = 0): FundedEstimate {
   const arrives = move ? (move.quote.expectedDuffs ?? move.duffs) : 0;
   const cost = move ? Number((BigInt(move.quote.totalCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF) - arrives : 0;
+  // Dash that lands as several coins may be spent with the small one the Dash wallet holds.
+  const landsWhole = coming === 0 && move?.quote.transitions === 1;
+  const held = landsWhole ? counted(short) : short.available;
+  const beyond = Number(held - short.needed) + coming + arrives;
   return {
-    fee: cost + (Number(short.needed) - amount) + FEE_ROOM,
+    fee: cost + (Number(short.needed) - amount) + Math.min(beyond, SMALL_CHANGE + FEE_ROOM),
     sizeBytes: 0,
     inputCount: 1,
     change: null,
@@ -159,12 +175,13 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
   const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
   if (mixed === null) return null;
-  const rest = lacks(short) - BigInt(arriving(walletId, short.available));
-  if (rest <= 0n) return fundedEstimate(amount, short, null, mixed);
+  const coming = arriving(walletId, short.available);
+  const rest = lacks(short) - BigInt(coming);
+  if (rest <= 0n) return fundedEstimate(amount, short, null, mixed, coming);
   const status = await api.shieldedStatus(walletId).catch(() => null);
   if (!spendsFrom(status) || BigInt(status.balance) < rest * CREDITS_PER_DUFF) return null;
   const move = await sizeMove(api, walletId, rest).catch(() => null);
-  return move && fundedEstimate(amount, short, move, mixed);
+  return move && fundedEstimate(amount, short, move, mixed, coming);
 }
 
 /** Runs `plan`'s move under `grantId`, then waits until the Dash wallet can pay `spec` (its own

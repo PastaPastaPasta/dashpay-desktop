@@ -1038,6 +1038,7 @@ pub(super) async fn ctx_draft(
         .session
         .new_tx_draft(context.store.wallet())?;
     draft.keep_out_of_address_book();
+    draft.small_change_to_fee();
     let id = state
         .sends
         .insert_send_draft(context.epoch, draft, Some(key))?;
