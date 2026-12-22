@@ -26,7 +26,8 @@ update manifest with the backup key, for a release that pins a new release key (
   the same second account ([`CODEOWNERS`](../../.github/CODEOWNERS)).
 - Before anyone is asked, `ci/release/stable-gate.sh` must pass without a secret in reach, and it runs again right before
   the key is used. It needs a published candidate
-  of the same commit that has been out for 48 hours, green CI and Nightly runs on that commit, the green Release run of
+  of the same commit that has been out for 48 hours, green CI and Nightly runs on that commit (with one exception for the
+  Windows time limit, below), the green Release run of
   the tag, and no open issue labelled `release-blocker` or `release-hold`.
 - The signing job checks the build attestations, the macOS signature and the Windows publisher before it imports the key.
   It builds nothing and cannot write to the repository.
@@ -37,6 +38,23 @@ daily [settings check](../../.github/workflows/settings-drift.yml) reports such 
 should work with accounts that cannot administer this repository.
 
 **To hold a release**, open an issue labelled `release-hold`. Signing is refused until it is closed.
+
+**When only the Windows time limit is red.** A tag cannot raise the limits its own nightly runs under. If the nightly's
+only red job is "Windows (engine)", stopped by its 100-minute limit with no test failed, run the same commands on the same
+commit with a longer one: `gh workflow run nightly-windows.yml --ref main -f sha=<the tag's full commit>`. The gate then
+accepts the pair, warns, and names the longer run in the summary the approver reads. It refuses:
+
+- a failed test, a crash or any other red job in any attempt of any nightly run on the commit, so that a rerun or a new
+  nightly cannot hide one;
+- a newest nightly in which another job did not pass or the Windows job was cancelled (so let a rerun finish). An older
+  nightly that was cancelled is fine if no step had failed by then and the Windows log shows no failed test. The gate
+  does not read the other cancelled jobs' logs;
+- a longer run that is not the newest for the commit, not green, or not dispatched on `main` with `main`'s present copy of
+  the workflow.
+
+A longer run that was red and then rerun or replaced by a green one is accepted. The summary names those runs and
+attempts, and the approver opens them before approving. `windows_limit_only` in `stable-gate.sh` has the reasoning. The workflow refuses a commit that
+is not on `main`, and one whose nightly runs other Windows commands.
 
 ## What the approver checks
 
@@ -51,6 +69,8 @@ only when all of these hold, and otherwise rejects the run and says why:
    checkout.
 4. The tag is annotated and signed by a known key: `git verify-tag vX.Y.Z`.
 5. An expedite reason, if there is one, is true.
+6. The summary's Nightly row, if there is one, is accounted for: open the longer Windows run and every run or attempt
+   the row says was not green, and know why each one was red.
 
 ## Cut a stable release
 

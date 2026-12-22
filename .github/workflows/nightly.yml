@@ -538,7 +538,8 @@ jobs:
 
   macos:
     name: macOS (engine)
-    timeout-minutes: 150
+    # About 141 minutes on 2026-12-22, 77 of them dw-engine's unit tests.
+    timeout-minutes: 240
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -594,7 +595,8 @@ jobs:
   windows:
     name: Windows (engine)
     runs-on: windows-latest
-    timeout-minutes: 240
+    # The steps' own limits add up to 330 minutes, and a hosted job may run for 360.
+    timeout-minutes: 340
     env:
       # rs-x11-hash includes <unistd.h>, which MSVC lacks (ci/windows/unistd-shim/unistd.h).
       CFLAGS_x86_64_pc_windows_msvc: -I${{ github.workspace }}/ci/windows/unistd-shim
@@ -636,7 +638,8 @@ jobs:
       - name: cargo test --workspace (without dw-app)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: rust
-        timeout-minutes: 100
+        # About 120 minutes: tests that add a wallet derive 1,000 addresses ahead on each chain, as the app does (#2691).
+        timeout-minutes: 210
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"

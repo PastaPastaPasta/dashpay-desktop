@@ -267,7 +267,7 @@ export const ko: Record<string, Message> = {
   "components.pinStep.transferName": "이 이름 이전",
   "components.pinStep.nameTo": "{name}을(를) {who}에게",
   "components.pinStep.saveProfile": "프로필 저장",
-  "components.pinStep.publishTip": "이 결제 주소 게시",
+  "components.pinStep.publishTip": "이 결제 주소 게시", "components.pinStep.ownAddress": "내 주소로 되돌리기",
   "components.pinStep.removeTip": "이 결제 주소 삭제",
   "components.pinStep.disconnect": "연결 해제",
   "components.pinStep.disconnectFee": "연결 해제, 수수료 {amount}",

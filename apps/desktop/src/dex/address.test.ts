@@ -107,10 +107,10 @@ describe("detectExternalCrypto", () => {
     expect(detectExternalCrypto("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh")).toMatchObject({ chain: "XRP", assetId: "XRP.XRP" });
     expect(detectExternalCrypto("addr1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh")).toMatchObject({ chain: "ADA", assetId: "ADA.ADA" });
     expect(detectExternalCrypto("TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL")).toMatchObject({ chain: "TRON", assetId: "TRON.TRX" });
-    expect(detectExternalCrypto("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c")).toMatchObject({ chain: "TON", assetId: "TON.TON" });
+    expect(detectExternalCrypto("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c")).toMatchObject({ chain: "TON", assetId: "TON.GRAM" });
     expect(
       detectExternalCrypto("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?amount=1500000000"),
-    ).toMatchObject({ chain: "TON", assetId: "TON.TON", externalAmount: "1.5" });
+    ).toMatchObject({ chain: "TON", assetId: "TON.GRAM", externalAmount: "1.5" });
     expect(
       detectExternalCrypto("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?amount=1500000000&text=exchange-memo"),
     ).toBeNull();
@@ -179,6 +179,15 @@ describe("a tag or memo a swap cannot send", () => {
     }
   });
 
+  it("refuses a Stellar address with a letter changed, and a Starknet one cut short", () => {
+    expect(validateDexAddress("STELLAR", XLM.replace("GMZ", "GMB"))).toBe("This Stellar address has a typo. Check it and try again.");
+    expect(validateDexAddress("STELLAR", "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75")).toBeNull();
+    const strk = "0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7";
+    expect(validateDexAddress("STRK", strk)).toBeNull();
+    expect(validateDexAddress("STRK", strk.replace("0x0", "0x"))).toBeNull();
+    expect(validateDexAddress("STRK", strk.slice(0, 20))).toBe("Enter a valid Starknet address (0x + 64 hex chars).");
+  });
+
   it("leaves Dash links and other text alone", () => {
     expect(carriesMemo("dash:tdash1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq9f8e7d?memo=hi")).toBe(false);
     expect(carriesMemo("Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u")).toBe(false);
@@ -224,6 +233,7 @@ describe("a link that asks for a token", () => {
     expect(detectExternalCrypto(`ethereum:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48@1/transfer?address=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&uint256=5000000&token=0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`)).toMatchObject({ symbol: "USDC", externalAmount: "5" });
     expect(detectExternalCrypto("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.01&currency=USD&coin=bitcoin")).toMatchObject({ assetId: "BTC.BTC", externalAmount: "0.01" });
     expect(detectExternalCrypto("bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a?amount=1&currency=USD")).toMatchObject({ assetId: "BCH.BCH", externalAmount: "1" });
+    for (const name of ["TON", "GRAM"]) expect(detectExternalCrypto(`ton://transfer/${TON}?amount=1500000000&token=${name}`)).toMatchObject({ assetId: "TON.GRAM", externalAmount: "1.5" });
     expect(detectExternalCrypto(`tron:${TRON}?amount=5&token=trx`)).toMatchObject({ assetId: "TRON.TRX", externalAmount: "5" });
   });
 
@@ -350,6 +360,14 @@ describe("a link that asks for a token", () => {
 });
 
 describe("validateDexAddress", () => {
+  it("takes a whole 0x address on every Ethereum-type chain Swap can pay, and not a cut-off one", () => {
+    const evm = "0x51a1449b3B6D635EddeC781cD47a99221712De97";
+    for (const chain of ["ETH", "BERA", "MONAD", "XLAYER", "SCROLL", "PLASMA", "HOOD", "ADI"]) {
+      expect(validateDexAddress(chain, evm), chain).toBeNull();
+      expect(validateDexAddress(chain, evm.slice(0, -1)), chain).toBe("Enter a valid 0x EVM address (42 characters).");
+    }
+  });
+
   it("accepts valid addresses and rejects Dash addresses", () => {
     expect(validateDexAddress("BTC", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")).toBeNull();
     expect(validateDexAddress("ARB", "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045")).toBeNull();

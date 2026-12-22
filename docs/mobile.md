@@ -273,10 +273,14 @@ Tauri's config does not reach:
 
 ### Still open on iOS
 
+The Keychain store is in place (`tauri-plugin-dw-device` `SecureStore.swift`): it holds an app PIN's
+seal and attempt record, the biometric items and a device-protected wallet's secret
+([design/MOBILE-UNLOCK.md](design/MOBILE-UNLOCK.md), which also lists what still needs a real iPhone).
+A vault with no passphrase at all, the desktop's OS-keyring choice, has no iOS store and is offered on
+no phone.
+
 | Seam | State |
 | --- | --- |
-| OS secret store | `platform-wallet-storage` has no iOS keychain arm, so a vault without a passphrase fails closed (`vault.os_store_unavailable`). A passphrase wallet works. |
-| Biometric unlock | Needs the keychain-backed quick unlock (`NSFaceIDUsageDescription` is set). The Security page still says "Touch ID or Windows Hello … this computer". |
 | File open and save | The `dialog` plugin returns security-scoped URLs, not paths; exports suit the share sheet better. |
 | Background sync | iOS suspends the process a few seconds after it leaves the screen: SPV, the Auto-Lock timer and "payment received" notifications stop until it returns (see Background sync below). |
 
@@ -514,7 +518,8 @@ size by itself. It is read at start.
 
 - The signing window (payments up to the limit, in total, with no second
   prompt after an unlock; a phone's has no deadline, a computer's lasts 5
-  minutes) ends when the user leaves the app: the plugin's
+  minutes; giving a username away, listing one or sending tokens always asks)
+  ends when the user leaves the app: the plugin's
   `away` (`shell/vault_lock.rs` `window_after_presence`). The app's own
   prompts and the system surfaces opened from inside it (the biometric
   prompt, a permission alert, the share sheet, Paste, the photo picker, the

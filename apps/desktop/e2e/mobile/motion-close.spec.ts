@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle, tab } from "./phone";
+import { fromMore, keyboardHeight, mixedBefore, openActivity, openPhone, raiseKeyboard, settle, tab } from "./phone";
 
 // What closes in place on a phone (components/sheetExit.ts, `useClosing`): it stays, inert, for its exit,
 // then goes; lock and leaving the app take it at once.
@@ -542,10 +542,12 @@ const missed = (page: Page, sel: string) =>
   });
 
 /** Transfer at 360 × 640 with text at 1.3 and the OS's insets, its sheet at rest. */
-async function openTransfer(page: Page, info: { project: { name: string } }) {
+async function openTransfer(page: Page, info: { project: { name: string } }, mixing = false) {
   const ios = !info.project.name.startsWith("android");
   await page.setViewportSize({ width: 360, height: 640 });
   await openPhone(page, "funded", "light", `&textScale=1.3${ios ? "&safeTop=47&safeBottom=34" : "&safeTop=24&safeBottom=16"}`, ios ? "ios" : "android");
+  // Mixing is in the To list of a wallet that asked for CoinJoin only (app/coinJoinAsked.ts).
+  if (mixing) await mixedBefore(page);
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("amount-keypad").waitFor();
   await settle(page);
@@ -661,6 +663,7 @@ for (const [what, trigger, option] of [
     // A loaded WebKit draws frames slowly: the frames watched take their time.
     test.setTimeout(60_000);
     await openPhone(page, "funded");
+    if (option === "transfer-picker-mixing") await mixedBefore(page);
     await page.getByTestId("shortcut-transfer").tap();
     await page.getByTestId("amount-keypad").waitFor();
     await settle(page);
@@ -703,7 +706,7 @@ test("a pick removes the list in the frame it applies, the tax category too; a d
 });
 
 test("one list at a time: a list still closing goes as another opens; its rows are not found by test id or role", async ({ page }, info) => {
-  await openTransfer(page, info);
+  await openTransfer(page, info, true);
   await holdExit(page);
   await page.getByTestId("transfer-from").tap();
   await page.getByTestId("transfer-picker-shielded").waitFor();
@@ -835,7 +838,7 @@ test("a sheet that fits itself comes to rest where it would with a dismissed lis
   // Transfer at 1.3 fits itself to its content; with its To list dismissed it must end where main's does, which
   // reduced motion shows (the list goes in one frame there).
   const rest = async () => {
-    await openTransfer(page, info);
+    await openTransfer(page, info, true);
     await page.getByTestId("transfer-to").tap();
     await page.getByTestId("transfer-picker-mixing").waitFor();
     await settle(page);
@@ -855,6 +858,7 @@ test("a sheet that fits itself comes to rest where it would with a dismissed lis
 
 test("a sheet closed as its dropdown's list closes takes the list with it; a sliding copy shows none", async ({ page }) => {
   await openPhone(page, "funded");
+  await mixedBefore(page);
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("transfer-to").waitFor();
   await settle(page);

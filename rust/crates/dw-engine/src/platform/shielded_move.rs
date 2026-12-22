@@ -1435,7 +1435,9 @@ async fn destination(
         },
         ShieldedMoveTo::Platform => match pool::platform_address(lib.network(), &record.address) {
             Err(_) => Err(NotOwn::Never),
-            Ok(address) if lib.owns_platform_address(&address).await? => Ok(To::Platform(address)),
+            Ok(address) if lib.owns_platform_address(&address).await? => {
+                Ok(To::Platform(address, None))
+            }
             Ok(_) => Err(NotOwn::Unresolved),
         },
     })
@@ -2051,7 +2053,7 @@ fn from_unshield(
 
 /// A move of `credits` to `to` under `grant` ([module doc](self)). A plan
 /// of one transition is the ordinary spend ([`pool::unshield`],
-/// [`pool::unshield_to_platform`]), unchanged. A larger one is refused
+/// [`pool::unshield_to_platform_fee`]), unchanged. A larger one is refused
 /// before anything is reserved or signed when the grant does not cover its
 /// total (`platform.grant_exceeded`, the grant kept); its first transition's
 /// refusal is the call's error, and its record, written before the
@@ -2077,8 +2079,9 @@ pub(crate) async fn start(
                 Ok(from_spend(to, &quote, fee, o))
             }
             ShieldedMoveTo::Platform => {
+                let to = (None, None);
                 let (o, fee) = pool::unshield_to_platform_fee(
-                    session, wallet, lib, credits, None, grant, confirmed,
+                    session, wallet, lib, credits, to, grant, confirmed,
                 )
                 .await?;
                 Ok(from_unshield(&quote, fee, o))

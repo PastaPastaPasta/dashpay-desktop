@@ -6,7 +6,8 @@
 //!   the Android Keystore (StrongBox when there is one, else the TEE; never a
 //!   software key), usable for one operation per authentication (strong
 //!   biometric or the screen lock), only while the device is unlocked. The
-//!   ciphertext is in `noBackupFilesDir`. Android 11 or later.
+//!   ciphertext is in `noBackupFilesDir`. Android 11 or later; an app PIN's
+//!   items, which ask for no authentication, Android 10.
 //! - iOS (`ios/Sources/SecureStore.swift`): a Keychain item, accessible only
 //!   when a passcode is set and only on this device, with `.userPresence`
 //!   access control. Untested on hardware (see the design doc).

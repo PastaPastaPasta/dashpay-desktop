@@ -890,6 +890,7 @@ fn platform_params(e: &PlatformError) -> Value {
         | P::LeaseExpired
         | P::NetworkNotOpen
         | P::WalletNotFound
+        | P::GapLimit
         | P::RescanInterrupted
         | P::NotForSale
         | P::Identity(IdentityError::NotFound)
@@ -1907,6 +1908,7 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 to,
                 grant,
                 confirm_unrecorded,
+                None,
                 None,
             ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))

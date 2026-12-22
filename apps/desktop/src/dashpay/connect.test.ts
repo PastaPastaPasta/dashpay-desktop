@@ -19,6 +19,7 @@ import { ConnectSteps } from "../screens/dashpay/AppConnectSheet";
 import { needsPassphrase } from "../tools/grant";
 import {
   bindingText,
+  cannotText,
   ConnectFlow,
   connectErrorText,
   creditsDash,
@@ -317,13 +318,42 @@ describe("the flow over the fixture", () => {
     flow.toggle(primary);
     expect(flow.selected(primary)).toBe(true);
     flow.toggle(profile);
-    expect(flow.selected(profile)).toBe(false);
+    expect(flow.selected(profile)).toBe(true);
     await settle();
-    expect(flow.choice()!.selection).toEqual([0, 2]);
-    expect(BigInt(flow.quote!.fee)).toBeLessThan(BigInt(fee));
+    expect(flow.choice()!.selection).toEqual([0, 1, 2]);
+    expect(BigInt(flow.quote!.fee)).toBeGreaterThan(BigInt(fee));
     flow.setLimit("0");
     await settle();
     expect([flow.choice(), flow.quote]).toEqual([null, null]);
+  });
+
+  it("signs in without the DashPay profile key unless the user turns it on", async () => {
+    const { flow, link } = await open("ok");
+    const profile = flow.sheet!.bindings.find((b) => b.scope.kind === "profile")!;
+    expect(flow.selected(profile)).toBe(false);
+    expect(flow.choice()!.selection).toEqual([0, 2]);
+    await approve(flow);
+    expect(flow.phase).toBe("done");
+    expect(link().answer).toBe("ok");
+  });
+
+  it("keeps the profile key the user turned on when the sheet is read again", async () => {
+    const { flow } = await open("ok");
+    const profile = flow.sheet!.bindings[1];
+    flow.toggle(profile);
+    await flow.load();
+    await settle();
+    expect(flow.selected(profile)).toBe(true);
+    flow.toggle(profile);
+    await flow.load();
+    expect(flow.selected(profile)).toBe(false);
+  });
+
+  it("says what the keys can't do by whether the app asks for the profile", () => {
+    const group = { index: 0, primary: true, level: "high", scope: { kind: "contract", contract: "c", tokens: false }, tokenCost: { kind: "none" } } as ConnectBinding;
+    const profile = { ...group, index: 1, primary: false, scope: { kind: "profile" } } as ConnectBinding;
+    expect(cannotText({ bindings: [group] })).toContain("It can't spend Dash from this wallet");
+    expect(cannotText({ bindings: [group, profile] })).toContain("It can't spend Dash that's already in this wallet");
   });
 
   it("Deny answers the request; Return goes back, then the sheet closes", async () => {
@@ -411,7 +441,7 @@ describe("the flow over the fixture", () => {
     const { fixture, flow, link } = await open("ok");
     await approve(flow);
     expect(flow.phase).toBe("done");
-    expect(flow.done!.keysAdded).toEqual([5, 6, 7]);
+    expect(flow.done!.keysAdded).toEqual([5, 6]);
     expect(link().answer).toBe("ok");
     expect(fixture.world.grants.filter((g) => g.grant.purpose.kind === "appConnect").map((g) => g.used)).toEqual([true]);
   });
@@ -743,7 +773,7 @@ describe("the flow over the fixture", () => {
     const again = new ConnectFlow(new IpcBackend("fixture"), FIXTURE_WALLET_ID, flow.linkId, flow.returnsTo, vi.fn());
     await again.load();
     expect([again.sheet!.earlierApproval, again.attempted, again.choice()]).toEqual([approved, approved, approved]);
-    expect([again.editable, again.limit, again.selected(again.sheet!.bindings[1]!)]).toEqual([false, "0.02", false]);
+    expect([again.editable, again.limit, again.selected(again.sheet!.bindings[1]!)]).toEqual([false, "0.02", true]);
     await again.deny();
     expect(again.phase).toBe("denied");
     expect(again.attempted).toEqual(approved);

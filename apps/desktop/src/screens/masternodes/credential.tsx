@@ -13,7 +13,7 @@ import type { AuthGrant, CredentialSpec, DeviceUnlockStatus, GrantPurposeSpec, L
 import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
-import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
+import { isPinCredential, isPinWallet, pinCredential, pinLengthOf, type PinLength } from "../../app/pin";
 import { useCompact } from "../../app/layout";
 import { deviceUnlockKey, useDeviceProtection, useDeviceUnlockQuery, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
@@ -58,6 +58,8 @@ export interface Credential {
   waitSecs: number;
   /** The PIN's attempts left from the first wrong one, before the last one destroys it (the phone's). */
   attemptsLeft: number | null;
+  /** Digits the wallet's PIN has. */
+  pinLength: PinLength;
   /** A grant for `purpose`, or `null` after a refusal it showed (the field asks again) or Back from
    * the PIN step. Throws what is not the vault's credential refusal. A call made while an earlier one
    * runs never settles (one press, one grant). */
@@ -398,6 +400,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     setError,
     waitSecs,
     attemptsLeft: status?.pinAttemptsLeft ?? null,
+    pinLength: pinLengthOf(status),
     authorize,
     authorizeSet,
     claimStep,
@@ -421,6 +424,7 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
   const opener = useRef<HTMLElement | null>(null);
   const disabled = !armed || c.waitSecs > 0 || c.rechecking || c.answering;
   const entry = usePinEntry({
+    length: c.pinLength,
     disabled,
     onComplete: (pin) => new Promise<boolean>((verdict) => c.answerStep({ kind: "pin", marker: pinCredential(pin), verdict })),
   });
