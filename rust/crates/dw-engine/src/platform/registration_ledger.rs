@@ -766,6 +766,24 @@ impl Ledger {
         })
     }
 
+    pub(crate) fn identities(&self) -> &[(u32, String)] {
+        &self.identities
+    }
+
+    /// Whether the wallet has an identity that no row holds and no step of
+    /// this install paid for.
+    pub(crate) fn has_identity_made_elsewhere(&self) -> bool {
+        self.identities.iter().any(|(_, id)| {
+            let signed = |t: &Txid| b58(&identity_for(self.lock_of(*t))) == *id;
+            let held = |r: &RegistrationRow| {
+                r.identity.as_deref() == Some(id)
+                    || outpoint_of(r).is_some_and(|at| b58(&identity_for(at)) == *id)
+            };
+            !self.rows.iter().any(held)
+                && !self.steps.iter().any(|s| s.view.signed.iter().any(signed))
+        })
+    }
+
     /// `reconcile()` (§5.2): at most one write per row that isn't calling.
     /// (a) attaches consumed signed value to its open row once discovery
     /// reports the identity; (b) clears a voided outpoint and closes a

@@ -26,6 +26,18 @@ impl Fixture {
         Ok(draft.parse().unwrap())
     }
 
+    fn resumes(&self, lib: &Arc<Hooked>, draft: i64) {
+        self.engine
+            .block_on(registration::resume(
+                &self.session,
+                self.wallet,
+                Arc::clone(lib),
+                &draft.to_string(),
+                Some(self.whole_grant()),
+            ))
+            .unwrap();
+    }
+
     fn whole_grant(&self) -> String {
         self.grant(COIN, 10 * COIN * 1000, Credential::None)
     }
@@ -50,11 +62,15 @@ fn a_registration_finds_an_identity_made_in_another_app() {
         (RECOVERED, false),
         (RECOVERED, true),
     ];
+    // The search may fail once it has stored the identity, as when the wallet
+    // locks: a second press must not pay then either.
+    let ends = [None, Some(PlatformError::Cancelled), None];
     for (n, (status, used)) in states.into_iter().enumerate() {
         let f = fixture(false);
         let lib = Arc::new(f.over_the_library());
         let (_, identity) = f.paid_elsewhere(status, used);
         lib.fake.w().elsewhere = vec![(0, identity.clone())];
+        lib.fake.w().search_ends = ends[n].clone();
         let grant = f.whole_grant();
         let refused = f.starts(&lib, &grant).unwrap_err();
         assert_eq!(refused.code(), "registration.identity_found", "{n}");
@@ -70,26 +86,62 @@ fn a_registration_finds_an_identity_made_in_another_app() {
     }
 }
 
-/// A used payment whose identity the wallet cannot hold: Platform has none of
-/// it, or the search does not reach it. It does not stand in the way of a
+/// A used payment Platform has no identity of does not stand in the way of a
 /// registration, which pays once.
 #[test]
-fn a_used_payment_with_no_identity_to_find_holds_nothing_up() {
-    for exists in [false, true] {
+fn a_used_payment_with_no_identity_holds_nothing_up() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    f.paid_elsewhere(RECOVERED, true);
+    let draft = f.starts(&lib, &f.whole_grant()).unwrap();
+    f.finishes(&lib, draft);
+    assert_eq!(lib.fake.w().searches, 0);
+}
+
+/// An identity that exists and that the search does not reach stops a start
+/// once, with nothing paid; asked for again, the registration pays once.
+#[test]
+fn an_identity_out_of_reach_is_said_once_before_paying() {
+    for used in [false, true] {
         let f = fixture(false);
         let lib = Arc::new(f.over_the_library());
-        let (_, identity) = f.paid_elsewhere(RECOVERED, true);
-        if exists {
-            lib.fake.w().elsewhere = vec![(FAR, identity)];
-        }
-        let draft = f.starts(&lib, &f.whole_grant()).unwrap();
+        let (_, identity) = f.paid_elsewhere(RECOVERED, used);
+        lib.fake.w().elsewhere = vec![(FAR, identity)];
+        let grant = f.whole_grant();
+        let stopped = f.starts(&lib, &grant).unwrap_err();
+        assert_eq!(stopped.code(), "registration.identity_out_of_reach");
+        assert!(f.rows().is_empty());
+        assert_eq!(lib.fake.counts(), (0, 0));
+        // The same authorization is still good, and what was answered is not
+        // searched for again when the registration pays.
+        let draft = f.starts(&lib, &grant).unwrap();
         f.finishes(&lib, draft);
-        assert_eq!(lib.fake.w().searches > 0, exists);
+        assert_eq!(lib.fake.w().searches, 2, "{used}");
     }
 }
 
+/// The same found by a registration already started: it stops, and Continue
+/// takes it on.
+#[test]
+fn a_started_registration_says_an_identity_is_out_of_reach_once() {
+    let f = fixture(false);
+    let lib = Arc::new(f.over_the_library());
+    let draft = f.insert(core_row(PLAIN));
+    let (_, identity) = f.paid_elsewhere(RECOVERED, true);
+    lib.fake.w().elsewhere = vec![(FAR, identity)];
+    f.resumes(&lib, draft);
+    f.settle(draft);
+    let row = f.row(draft);
+    let failure = (row.error.as_deref(), row.retryable);
+    let code = "registration.identity_out_of_reach";
+    assert_eq!(failure, (Some(code), true));
+    assert_eq!(lib.fake.counts(), (0, 0));
+    f.resumes(&lib, draft);
+    f.finishes(&lib, draft);
+}
+
 /// Platform cannot say whether the payment made an identity, or the wallet
-/// cannot search for it: nothing is paid, and a later start goes on.
+/// cannot search for it: nothing is paid, and a later start looks again.
 #[test]
 fn a_registration_that_cannot_check_pays_nothing() {
     let unanswered = [
@@ -108,7 +160,7 @@ fn a_registration_that_cannot_check_pays_nothing() {
             let f = fixture(false);
             let lib = Arc::new(f.over_the_library());
             let (_, identity) = f.paid_elsewhere(RECOVERED, true);
-            lib.fake.w().elsewhere = vec![(FAR, identity)];
+            lib.fake.w().elsewhere = vec![(0, identity)];
             let failure = Some(error.clone());
             match searching {
                 true => lib.fake.w().unsearchable = failure,
@@ -122,8 +174,8 @@ fn a_registration_that_cannot_check_pays_nothing() {
             let mut w = lib.fake.w();
             (w.unreachable, w.unsearchable) = (None, None);
             drop(w);
-            let draft = f.starts(&lib, &f.whole_grant()).unwrap();
-            f.finishes(&lib, draft);
+            let found = f.starts(&lib, &f.whole_grant()).unwrap_err();
+            assert_eq!(found.code(), "registration.identity_found");
         }
     }
 }
@@ -143,15 +195,7 @@ fn a_started_registration_looks_before_it_pays() {
         let (_, identity) = f.paid_elsewhere(RECOVERED, true);
         lib.fake.w().elsewhere = vec![(0, identity)];
         lib.fake.w().unreachable = Some(PlatformError::Unavailable);
-        f.engine
-            .block_on(registration::resume(
-                &f.session,
-                f.wallet,
-                Arc::clone(&lib),
-                &draft.to_string(),
-                Some(f.whole_grant()),
-            ))
-            .unwrap();
+        f.resumes(&lib, draft);
         eventually("it waits for Platform", || {
             let shown = registration::statuses(&f.session, f.wallet, &*lib);
             let shown = f.engine.block_on(shown).unwrap();
@@ -180,12 +224,44 @@ fn a_registration_with_nothing_to_look_into_asks_nothing() {
         let look = registration_look::unknown_identity(&f.session, f.wallet, &*lib);
         f.engine.block_on(look)
     };
-    assert_eq!(look(), Ok(None));
+    assert_eq!(look(), Ok(registration_look::Look::Clear));
     lib.fake.w().unreachable = None;
     let draft = f.starts(&lib, &f.whole_grant()).unwrap();
     f.finishes(&lib, draft);
     // Its own payment and identity are nothing to look into either.
     lib.fake.w().unreachable = Some(PlatformError::Unavailable);
-    assert_eq!(look(), Ok(None));
+    assert_eq!(look(), Ok(registration_look::Look::Clear));
     assert_eq!(lib.fake.w().searches, 0);
+}
+
+/// A bring-up finds the phrase's identity while a registration waits to pay:
+/// the registration stops, whatever its name. One started beside an identity
+/// goes on.
+#[test]
+fn an_identity_that_turns_up_while_a_registration_waits_stops_it() {
+    for beside in [false, true] {
+        let f = fixture(false);
+        let lib = Arc::new(f.over_the_library());
+        if beside {
+            lib.fake.w().identities = vec![(0, "earlier".into())];
+        }
+        lib.fake.ready.store(false, Ordering::SeqCst);
+        let draft = f.starts(&lib, &f.whole_grant()).unwrap();
+        eventually("it waits for sync", || {
+            let shown = registration::statuses(&f.session, f.wallet, &*lib);
+            let shown = f.engine.block_on(shown).unwrap();
+            shown[0].waiting == Some(RegistrationWait::Sync)
+        });
+        lib.fake.w().identities.push((1, "found".into()));
+        lib.fake.ready.store(true, Ordering::SeqCst);
+        if beside {
+            f.finishes(&lib, draft);
+            continue;
+        }
+        f.settle(draft);
+        let row = f.row(draft);
+        let failure = (row.error.as_deref(), row.retryable);
+        assert_eq!(failure, (Some("registration.identity_found"), false));
+        assert_eq!(lib.fake.counts(), (0, 0));
+    }
 }

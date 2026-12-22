@@ -7793,6 +7793,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "registration.recoverable",
   "registration.already_has_username",
   "registration.identity_found",
+  "registration.identity_out_of_reach",
   "registration.identity_unchecked",
   "registration.unsupported",
   "registration.funded_elsewhere",

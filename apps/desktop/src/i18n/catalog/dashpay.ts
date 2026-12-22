@@ -535,6 +535,8 @@ export const dashpay = {
       hasUsername: "This wallet already has a username.",
       /** The same, for a registration that had already started. */
       identityFound: "This wallet already has a DashPay identity, created in another app or before it was restored. Nothing was paid.",
+      /** Shown once; the same button then goes on and pays. */
+      identityOutOfReach: "This recovery phrase already paid for a DashPay identity that can't be opened here. You can still create a new one, but you'll pay again.",
       identityUnchecked: "DashPay Desktop couldn't check whether this wallet already has a DashPay identity. Nothing was paid. Try again.",
       inProgress: "This registration's payment must be finished first. Open Repair to finish it.",
       grantExceeded: "The fee went above what you approved. Try again.",

@@ -30,7 +30,7 @@ use super::lease::{Lease, LeaseError};
 use super::names::valid_label;
 use super::registration_flow::{self as flow, PwLib, RegistrationLib};
 use super::registration_ledger::{Ledger, Owner, Standing};
-use super::registration_look;
+use super::registration_look::{self, Look};
 use super::registration_platform;
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded;
@@ -1352,14 +1352,16 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
         let look = registration_look::unknown_identity(session, wallet, &*lib).await;
         let found = match look {
             // Not synced yet: the row waits for that, then looks before it pays.
-            Err(PlatformError::ContextUnavailable) => None,
+            Err(PlatformError::ContextUnavailable) => Look::Clear,
             look => look.map_err(registration_look::refusal)?,
         };
-        if found.is_some() {
-            return Err(match plan.funding {
-                Funding::Invitation { .. } => InvitationError::AlreadyHasIdentity.into(),
-                _ => RegistrationError::IdentityFound,
-            });
+        match found {
+            Look::Clear => {}
+            Look::Found if matches!(plan.funding, Funding::Invitation { .. }) => {
+                return Err(InvitationError::AlreadyHasIdentity.into());
+            }
+            Look::Found => return Err(RegistrationError::IdentityFound),
+            Look::OutOfReach => return Err(RegistrationError::IdentityOutOfReach),
         }
     }
     if req.identity_only && (found || !identities.is_empty()) {
@@ -1449,9 +1451,15 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
         if let Some(draft) = unchecked {
             return Ok(Err(ledger.blocker_of(draft)));
         }
-        db.insert_registration(&wallet_text, &row, now)
-            .map(Ok)
-            .map_err(flow::db_error)
+        let first = ledger.identities().is_empty();
+        let draft = db
+            .insert_registration(&wallet_text, &row, now)
+            .map_err(flow::db_error)?;
+        if first && let Err(e) = registration_look::started_with_none(db, wallet, draft) {
+            let _ = db.delete_registration(&wallet_text, draft, 0, &row.phase, None);
+            return Err(e);
+        }
+        Ok(Ok(draft))
     })
     .await?
     .map_err(|draft| RegistrationError::InProgress { draft })?;

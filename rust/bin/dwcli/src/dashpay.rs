@@ -950,6 +950,7 @@ fn registration_params(e: &RegistrationError) -> Value {
         R::IslockTimeout
         | R::AlreadyHasUsername
         | R::IdentityFound
+        | R::IdentityOutOfReach
         | R::IdentityUnchecked
         | R::Unsupported
         | R::FundedElsewhere

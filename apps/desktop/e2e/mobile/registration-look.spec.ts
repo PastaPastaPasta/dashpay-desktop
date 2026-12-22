@@ -37,6 +37,13 @@ for (const theme of ["light", "dark"] as const)
     await expect(page.getByTestId("registration-error")).toContainText("Nothing was paid. Try again.");
     expect(await horizontalOverflow(page)).toEqual([]);
     await shoot("look-unchecked");
+    await page.evaluate(() => {
+      window.__dwFixture!.world.dashpay.elsewhere = "outOfReach";
+    });
+    await authorize(page, page.getByTestId("registration-pay"));
+    await expect(page.getByTestId("registration-error")).toContainText("you'll pay again");
+    expect(await horizontalOverflow(page)).toEqual([]);
+    await shoot("look-out-of-reach");
     await foundElsewhere(page);
     await authorize(page, page.getByTestId("registration-pay"));
     const result = page.getByTestId("registration-screen");

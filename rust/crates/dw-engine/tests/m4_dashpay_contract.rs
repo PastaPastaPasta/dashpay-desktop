@@ -1146,6 +1146,7 @@ fn error_codes_match_the_contract() {
             RegistrationError::Recoverable { draft: s() },
             RegistrationError::AlreadyHasUsername,
             RegistrationError::IdentityFound,
+            RegistrationError::IdentityOutOfReach,
             RegistrationError::IdentityUnchecked,
             RegistrationError::Unsupported,
             RegistrationError::FundedElsewhere,

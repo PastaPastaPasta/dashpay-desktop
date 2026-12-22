@@ -488,6 +488,8 @@ struct World {
     /// What asking Platform for an identity, and the search, fail with.
     unreachable: Option<PlatformError>,
     unsearchable: Option<PlatformError>,
+    /// What the search fails with once it has stored what it reached.
+    search_ends: Option<PlatformError>,
     searches: u32,
     /// What a Shielded-funded registration reads.
     shielded: super::registration::ShieldedFacts,
@@ -1075,7 +1077,7 @@ impl RegistrationLib for Fake {
         let (near, far) = found.into_iter().partition(|(index, _)| *index < FAR);
         w.identities.extend::<Vec<_>>(near);
         w.elsewhere = far;
-        Ok(())
+        w.search_ends.clone().map_or(Ok(()), Err)
     }
 
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {

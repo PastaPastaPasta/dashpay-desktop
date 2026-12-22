@@ -87,6 +87,8 @@ pub(crate) struct Checks {
     stored: Mutex<HashSet<OutPoint>>,
     /// The used registration locks a look passed (`registration_look`).
     cleared: Mutex<HashSet<OutPoint>>,
+    /// Those whose identity is out of reach and the user was told of.
+    told: Mutex<HashSet<OutPoint>>,
     /// A later look is scheduled.
     waking: AtomicBool,
 }
@@ -108,11 +110,12 @@ impl IdentityChecks {
 
     /// Adds `locks` to those a look passed; whether one is new.
     pub(super) fn clear(&self, wallet: WalletId, locks: impl Iterator<Item = OutPoint>) -> bool {
-        let checks = self.of(wallet);
-        let mut cleared = guard(&checks.cleared);
-        let before = cleared.len();
-        cleared.extend(locks);
-        cleared.len() > before
+        add(&self.of(wallet).cleared, locks)
+    }
+
+    /// Adds `locks` to those the user is told of; whether one is new.
+    pub(super) fn tell(&self, wallet: WalletId, locks: impl Iterator<Item = OutPoint>) -> bool {
+        add(&self.of(wallet).told, locks)
     }
 
     pub(super) fn cleared(&self, wallet: WalletId) -> HashSet<OutPoint> {
@@ -130,6 +133,14 @@ impl IdentityChecks {
     pub(super) fn age(&self, wallet: WalletId, by: Duration) {
         self.of(wallet).kind.age(by);
     }
+}
+
+/// Adds `locks` to `to`; whether one is new.
+fn add(to: &Mutex<HashSet<OutPoint>>, locks: impl Iterator<Item = OutPoint>) -> bool {
+    let mut to = guard(to);
+    let before = to.len();
+    to.extend(locks);
+    to.len() > before
 }
 
 fn top_up_account(index: u32) -> AccountType {

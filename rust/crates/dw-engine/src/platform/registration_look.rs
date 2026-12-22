@@ -16,59 +16,129 @@
 //!   paid.
 //! - Platform did not answer, or the search could not run: nothing is paid
 //!   either.
-//! - none exists, or the search does not reach it: the registration goes on.
-//!   The locks Platform used are then no possible lock of a step that lost its
-//!   marker, so the funding gate passes over them ([`cleared`]).
+//! - one exists that the search does not reach: the registration stops once,
+//!   with nothing paid, so the user knows a new one costs again. Asked for
+//!   again in this session, it goes on.
+//! - none exists: the registration goes on.
+//!
+//! The other way an identity turns up is a bring-up that finds it while a
+//! registration waits. One started in a wallet that had none stops then too
+//! ([`overtaken`]).
+//!
+//! When it goes on, the locks Platform used are no possible lock of a step
+//! that lost its marker, so the funding gate passes over them ([`cleared`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use dashcore::OutPoint;
+use dw_appdb::AppDb;
 
 use super::errors::{PlatformError, RegistrationError};
 use super::registration_flow::{LockStatus, RegistrationLib};
 use super::registration_ledger::Ledger;
+use super::restored_locks;
 use crate::{NetworkSession, WalletId};
 
-/// An identity of the wallet's seed that it did not know, now stored; `None`
-/// when a registration may pay for one. Reads Platform only for a registration
-/// lock no row and no step of this install accounts for.
+/// The mark of a registration started in a wallet with no identity, in the
+/// wallet's local scope of `app.sqlite`, by draft. Drafts are never reused.
+const FIRST_PREFIX: &str = "registration.first.";
+
+/// What the look came to, short of an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Look {
+    /// A registration may pay.
+    Clear,
+    /// An identity of the seed that the wallet did not know is stored now.
+    Found,
+    /// One exists that the wallet cannot find; said once a session.
+    OutOfReach,
+}
+
+/// Looks for an identity the wallet does not know. Reads Platform only for a
+/// registration lock no row and no step of this install accounts for, and that
+/// no look of this session passed.
 pub(super) async fn unknown_identity<L: RegistrationLib>(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &L,
-) -> Result<Option<String>, PlatformError> {
+) -> Result<Look, PlatformError> {
     let ledger = Ledger::load(session, wallet, lib).await?;
-    let locks: Vec<_> = ledger.unaccounted().cloned().collect();
-    if locks.is_empty() {
-        return Ok(None);
-    }
-    let mut exists = false;
+    let checks = &session.platform.identity_checks;
+    let passed = checks.cleared(wallet);
+    let locks: Vec<_> = (ledger.unaccounted())
+        .filter(|l| !passed.contains(&l.outpoint))
+        .collect();
+    let mut made = Vec::new();
     for lock in &locks {
-        exists |= lib.find_identity(lock.outpoint).await?.is_some();
-    }
-    if exists {
-        let known = lib.identities().await?;
-        lib.search_identities().await?;
-        let found = (lib.identities().await?.into_iter()).find(|id| !known.contains(id));
-        if let Some((_, identity)) = found {
-            tracing::info!(wallet_id = %wallet, "an identity made elsewhere from this phrase was found before a registration");
-            return Ok(Some(identity));
+        if lib.find_identity(lock.outpoint).await?.is_some() {
+            made.push(lock.outpoint);
         }
     }
-    let used = (locks.iter()).filter(|l| l.status == LockStatus::Consumed);
-    if session
-        .platform
-        .identity_checks
-        .clear(wallet, used.map(|l| l.outpoint))
-    {
+    if !made.is_empty() {
+        let searched = lib.search_identities().await;
+        // First: a search that failed later on has stored what it found, and
+        // the next look would take that for an identity already known.
+        let known = ledger.identities();
+        if (lib.identities().await?.iter()).any(|id| !known.contains(id)) {
+            tracing::info!(wallet_id = %wallet, "an identity made elsewhere from this phrase was found before a registration");
+            return Ok(Look::Found);
+        }
+        searched?;
+        if checks.tell(wallet, made.iter().copied()) {
+            tracing::info!(wallet_id = %wallet, "an identity made from this phrase is out of the search's reach");
+            return Ok(Look::OutOfReach);
+        }
+        // An identity's lock is used, whether or not that was read here.
+        for at in &made {
+            restored_locks::record_used(session, wallet, *at).await;
+        }
+    }
+    let used = (locks.iter())
+        .filter(|l| l.status == LockStatus::Consumed)
+        .map(|l| l.outpoint);
+    if checks.clear(wallet, used.chain(made)) {
         session.leases.refresh_funding(wallet).await;
     }
-    Ok(None)
+    Ok(Look::Clear)
+}
+
+/// Remembers that registration `draft` was started in a wallet with no
+/// identity. Called in the job that inserts its row.
+pub(super) fn started_with_none(
+    db: &AppDb,
+    wallet: WalletId,
+    draft: i64,
+) -> Result<(), PlatformError> {
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    db.set_setting(&scope, &format!("{FIRST_PREFIX}{draft}"), Some("1"))
+        .map_err(super::registration_flow::db_error)
+}
+
+/// Whether registration `draft`, not paid for yet, was to make the wallet's
+/// first identity, and the wallet has got one since that no registration here
+/// made: a bring-up or a search found it.
+pub(super) async fn overtaken<L: RegistrationLib>(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &L,
+    draft: i64,
+) -> Result<bool, PlatformError> {
+    let ledger = Ledger::load(session, wallet, lib).await?;
+    if !ledger.has_identity_made_elsewhere() {
+        return Ok(false);
+    }
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let first = session
+        .appdb_op(move |db| db.setting(&scope, &format!("{FIRST_PREFIX}{draft}")))
+        .await
+        .map_err(PlatformError::from)?;
+    Ok(first.is_some())
 }
 
 /// The used registration locks of `wallet` a look of this session passed:
-/// [`unknown_identity`] found no identity of them the wallet can hold.
+/// [`unknown_identity`] found no identity of them the wallet can hold, and the
+/// user went on.
 pub(super) fn cleared(session: &NetworkSession, wallet: WalletId) -> HashSet<OutPoint> {
     session.platform.identity_checks.cleared(wallet)
 }

@@ -369,6 +369,10 @@ pub(super) trait MockPlatform: Send + Sync {
     fn owns_a_name(&self, _id: WalletId, _identity: String) -> BoxedFuture<Option<bool>> {
         Box::pin(async { Some(false) })
     }
+    /// Whether that search left an index unanswered.
+    fn scan_incomplete(&self) -> bool {
+        false
+    }
     /// `discover_from_master`: the number of identities found.
     fn discover(
         &self,
@@ -842,13 +846,16 @@ impl NetworkSession {
         id: WalletId,
         grant: String,
     ) -> Result<u32, PlatformError> {
+        let _op = self.enter().await?;
         let options = IdentityDiscoveryOptions::default();
         self.discover_with(id, Some(grant), options).await
     }
 
     /// [`Self::discover_identities_of`] from index 0, with no grant: the vault
     /// must answer without a prompt. For a wallet Platform says has an
-    /// identity it does not know, so it searches further than a bring-up.
+    /// identity it does not know, so it searches further than a bring-up, and
+    /// one that found nothing with a read unanswered is `Unavailable`. Run
+    /// inside a registration's call, which holds the session's admission.
     pub(super) async fn search_identities_of(
         self: &Arc<Self>,
         id: WalletId,
@@ -857,16 +864,31 @@ impl NetworkSession {
             start_index: Some(0),
             gap_limit: SEARCH_GAP,
         };
-        self.discover_with(id, None, options).await
+        let found = self.discover_with(id, None, options).await?;
+        if found == 0 && self.identity_scan_incomplete(id).await? {
+            return Err(PlatformError::Unavailable);
+        }
+        Ok(found)
     }
 
+    /// Whether the wallet's last search left an index unanswered.
+    async fn identity_scan_incomplete(&self, id: WalletId) -> Result<bool, PlatformError> {
+        #[cfg(test)]
+        if let Some(mock) = self.platform.recovery.mock() {
+            return Ok(mock.scan_incomplete());
+        }
+        let wallet = self.wallet(&id).await?;
+        let info = crate::wallet_read::info_of(&wallet).await?;
+        Ok(info.identity_manager.identity_scan_is_incomplete(&id.0))
+    }
+
+    /// The caller holds the session's admission.
     async fn discover_with(
         self: &Arc<Self>,
         id: WalletId,
         grant: Option<String>,
         options: IdentityDiscoveryOptions,
     ) -> Result<u32, PlatformError> {
-        let _op = self.enter().await?;
         // Admitted before the wallet is checked, so a removal from here on
         // waits for this call.
         let (mut ending, generation) = self

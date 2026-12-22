@@ -328,6 +328,8 @@ struct Platform {
     names: Vec<([u8; 32], Vec<Name>)>,
     /// Identities only `discover_identities` finds.
     discovered: Vec<([u8; 32], u32)>,
+    /// That search leaves an index unanswered.
+    search_incomplete: bool,
     /// Labels a later bring-up (not the first) finds for an identity.
     replayed_names: Vec<([u8; 32], &'static str)>,
     /// (identity, contact) pairs the bring-up's DashPay pass establishes.
@@ -384,6 +386,10 @@ impl Drop for Flag {
 }
 
 impl MockPlatform for Platform {
+    fn scan_incomplete(&self) -> bool {
+        self.search_incomplete
+    }
+
     fn bring_up(
         &self,
         manager: Arc<Manager>,
@@ -2073,6 +2079,26 @@ fn a_search_before_paying_needs_only_an_unlocked_vault() {
         .unwrap();
     assert_eq!(engine.block_on(s.search_identities_of(id)), Ok(1));
     engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A search that found nothing with an index unanswered cannot say there is
+/// nothing to find; one that found an identity can say so.
+#[test]
+fn a_search_with_an_unanswered_index_finds_or_fails() {
+    for found in [0, 1] {
+        let dir = dw_testutil::private_tempdir();
+        let platform = Arc::new(Platform {
+            discovered: vec![(ALICE, 3); found],
+            search_incomplete: true,
+            ..Platform::default()
+        });
+        let (engine, s) = session(dir.path(), Arc::clone(&platform));
+        let id = restore(&engine, &s);
+        let searched = engine.block_on(s.search_identities_of(id));
+        let expected = [Err(PlatformError::Unavailable), Ok(1)];
+        assert_eq!(searched, expected[found]);
+        engine.block_on(engine.shutdown()).unwrap();
+    }
 }
 
 /// Review r1 M1: a grant the user confirmed with the passphrase on a locked

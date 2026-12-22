@@ -246,6 +246,11 @@ pub enum RegistrationError {
     /// row's failure too.
     #[error("the wallet already has an identity")]
     IdentityFound,
+    /// The wallet's phrase paid for an identity that exists and that the
+    /// wallet cannot find: nothing was paid, and asked for again the
+    /// registration goes on. A row's failure too, which may run again.
+    #[error("the wallet's phrase has an identity this wallet cannot find")]
+    IdentityOutOfReach,
     /// A payment of the wallet's phrase may have made an identity, and
     /// Platform could not be asked: nothing was paid.
     #[error("whether the wallet already has an identity could not be checked")]
@@ -328,6 +333,7 @@ impl RegistrationError {
             Self::Recoverable { .. } => "registration.recoverable",
             Self::AlreadyHasUsername => "registration.already_has_username",
             Self::IdentityFound => "registration.identity_found",
+            Self::IdentityOutOfReach => "registration.identity_out_of_reach",
             Self::IdentityUnchecked => "registration.identity_unchecked",
             Self::Unsupported => "registration.unsupported",
             Self::FundedElsewhere => "registration.funded_elsewhere",

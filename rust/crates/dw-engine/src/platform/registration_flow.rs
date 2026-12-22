@@ -74,7 +74,7 @@ use super::registration::{RegistrationWait, ShieldedFacts};
 use super::registration_ledger::{
     IndexOwner, Ledger, NoIndex, Owner, Reconcile, Standing, StepClaim, Taker, index_after,
 };
-use super::registration_look;
+use super::registration_look::{self, Look};
 use super::registration_platform::{self, RegisterPlan};
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded::{ShieldedAsk, ShieldedOutcome};
@@ -2184,10 +2184,18 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
     /// flow before it pays for another ([`registration_look`]): the step that
     /// does.
     async fn look_first(&self, row: &RegistrationRow) -> Result<Option<Step>, PlatformError> {
-        let look = registration_look::unknown_identity(self.session, self.wallet, self.lib);
-        Ok(match look.await {
-            Ok(None) => None,
-            Ok(Some(_)) => {
+        let (session, wallet) = (self.session, self.wallet);
+        let look = match registration_look::overtaken(session, wallet, self.lib, row.id).await? {
+            true => Ok(Look::Found),
+            false => registration_look::unknown_identity(session, wallet, self.lib).await,
+        };
+        Ok(match look {
+            Ok(Look::Clear) => None,
+            Ok(Look::OutOfReach) => Some(Step::Fail(
+                RegistrationError::IdentityOutOfReach.code(),
+                true,
+            )),
+            Ok(Look::Found) => {
                 let claim = matches!(interpret(row), Ok((_, Funding::Invitation { .. })));
                 let code = match claim {
                     true => InvitationError::AlreadyHasIdentity.code(),
@@ -2471,8 +2479,11 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             // takes a new index rather than a second lock for it.
             IndexOwner::Taken => return self.assign_index(row).await,
             // What is at the index cannot be attributed yet: it waits for
-            // "Finish transfers".
-            IndexOwner::Unknown => return Ok(Step::Wait(ledger.unattributed_wait(row))),
+            // "Finish transfers", unless its identity exists.
+            IndexOwner::Unknown => {
+                let stop = self.look_first(row).await?;
+                return Ok(stop.unwrap_or(Step::Wait(ledger.unattributed_wait(row))));
+            }
         }
         if let Some(step) = self.look_first(row).await? {
             return Ok(step);

@@ -486,7 +486,21 @@ test("a start that cannot check for an identity pays nothing, says so, and can b
   expect(errors).toEqual([]);
 });
 
-// PR artifacts (DW_WRITE_SCREENSHOTS=1): both answers of the look before paying.
+test("an identity that can't be opened here is said once before a new one is paid for", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  await page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.elsewhere = "outOfReach";
+  });
+  await payToTheEnd(page);
+  await expect(page.getByTestId("registration-error")).toContainText("you'll pay again");
+  expect(await assetLocks(page)).toBe(0);
+  await authorize(page, page.getByTestId("registration-pay"));
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
+  expect(await assetLocks(page)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+// PR artifacts (DW_WRITE_SCREENSHOTS=1): every answer of the look before paying.
 for (const theme of ["light", "dark"] as const)
   test(`shots: the look before paying, ${theme}`, async ({ page }, info) => {
     test.skip(process.env.DW_WRITE_SCREENSHOTS !== "1", "screenshots only on request");
@@ -503,6 +517,12 @@ for (const theme of ["light", "dark"] as const)
     await payToTheEnd(page);
     await page.getByTestId("registration-error").waitFor();
     await shoot("look-unchecked");
+    await page.evaluate(() => {
+      window.__dwFixture!.world.dashpay.elsewhere = "outOfReach";
+    });
+    await authorize(page, page.getByTestId("registration-pay"));
+    await expect(page.getByTestId("registration-error")).toContainText("you'll pay again");
+    await shoot("look-out-of-reach");
     await foundElsewhere(page);
     await authorize(page, page.getByTestId("registration-pay"));
     await expect(screen(page)).toHaveAttribute("data-kind", "found");
