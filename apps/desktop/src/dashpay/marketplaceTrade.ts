@@ -41,6 +41,9 @@ export function tradeError(e: unknown): string {
   return errorMessage(e);
 }
 
+/** The writes that hand the username over, now or to whoever pays its price: each is asked for. */
+const HANDS_OVER: ReadonlySet<TradeKind> = new Set(["list", "transfer"]);
+
 const DONE: Record<TradeKind, (label: string) => string> = {
   buy: (label) => t("marketplace.done.bought", { name: label }),
   list: (label) => t("marketplace.done.listed", { name: label }),
@@ -145,7 +148,7 @@ export class MarketplaceTrade extends Model {
     try {
       const since = this.grants.epoch;
       const { maxDuffs, maxCredits } = await this.api.grantRequest(this.walletId, this.identity, action);
-      const got = await this.grants.withGrant({ kind: "platformOp", maxDuffs, maxCredits }, this.walletId, write, since, undefined, named);
+      const got = await this.grants.withGrant({ kind: "platformOp", maxDuffs, maxCredits, handsOver: HANDS_OVER.has(kind) }, this.walletId, write, since, undefined, named);
       if (got) {
         outcome = { kind, ok: true, text: DONE[kind](label) };
         this.done(got.value);

@@ -308,6 +308,8 @@ export interface FixtureGrant {
   grant: AuthGrant;
   used: boolean;
   ownKey: boolean;
+  /** Issued by the post-unlock window, no credential given. */
+  unasked?: boolean;
 }
 
 /** dw-app's `MAX_REPORT_WALLETS`: a lock report lists this many wallets and counts the rest. */

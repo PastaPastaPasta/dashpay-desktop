@@ -2591,6 +2591,8 @@ pub(super) async fn send_token(
     let _spending = lock.lock().await;
     confirm_unrecorded(session, wallet, false).await?;
     token_settled(session, wallet, lib).await?;
+    // The signing window's limit counts DASH, not tokens.
+    session.require_asked(grant).map_err(PlatformError::from)?;
     spend(session, wallet, lib, 0, grant, &to, [0; MEMO_BYTES]).await?;
     Ok(())
 }

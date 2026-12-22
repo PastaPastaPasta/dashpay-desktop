@@ -1829,6 +1829,95 @@ mod named_actions {
         assert!(sheet.description_complete);
     }
 
+    /// An app's request to give a username away, put it up for sale or send
+    /// tokens asks for a credential every time, though the signing window is
+    /// open and would pay the fee: the window issues no grant for it, and
+    /// takes none of its own in its place.
+    #[test]
+    fn a_request_for_a_username_or_tokens_always_asks() {
+        use dpp::state_transition::batch_transition::batched_transition::token_transfer_transition::{
+            TokenTransferTransition, v0::TokenTransferTransitionV0,
+        };
+        use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
+        const PASS: &[u8] = b"app sign passphrase";
+
+        let f = SignFixture::new();
+        f.engine
+            .block_on(f.s.vault_op(|v| {
+                let change = v.authorize(GrantPurpose::ChangeCredential, None, Credential::None)?;
+                v.encrypt(PASS, &change.id)?;
+                v.unlock(PASS, dw_vault::UnlockScope::Full)?;
+                v.set_signing_window_allowed(&v.vault_id().unwrap(), true);
+                Ok::<_, dw_vault::VaultError>(())
+            }))
+            .unwrap();
+        let dpns = load_system_data_contract(SystemDataContract::DPNS, PlatformVersion::latest());
+        let tokens = make_test_token_contract(id(51), "Gem", 0);
+        for contract in [dpns.unwrap(), tokens] {
+            (f.net.contracts.lock().unwrap()).insert(contract.id(), contract);
+        }
+        (f.net.documents.lock().unwrap()).insert(id(DOC), document(ME, name("Alice", ME)));
+
+        let given_away = batch(DocumentTransition::Transfer(
+            DocumentTransferTransition::V0(DocumentTransferTransitionV0 {
+                base: base(dpns_contract::ID, "domain"),
+                revision: 2,
+                recipient_owner_id: id(RECIPIENT),
+            }),
+        ));
+        let sent = batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::Transfer(
+                TokenTransferTransition::V0(TokenTransferTransitionV0 {
+                    base: token_base(id(51)),
+                    amount: 1,
+                    recipient_id: id(RECIPIENT),
+                    public_note: None,
+                    shared_encrypted_note: None,
+                    private_encrypted_note: None,
+                }),
+            ))],
+        );
+        let for_sale = price(500_000_000, dpns_contract::ID, "domain");
+        for (n, st) in [given_away, for_sale, sent].iter().enumerate() {
+            let link = f.sign_uri(st, NOW_SECS + 600, NetworkSel::Devnet);
+            let sheet = f.sheet(&link).unwrap();
+            let authorize =
+                |purpose, credential| (f.s.vault).authorize(purpose, Some(&f.wallet.0), credential);
+            let purpose = GrantPurpose::AppSign {
+                identity: sheet.identity_id,
+                transition_hash: sheet.transition_hash_bytes,
+                key_id: sheet.signing_key.key_id,
+            };
+            assert!(f.s.vault.signing_window_open());
+            assert_eq!(
+                authorize(purpose, Credential::None).unwrap_err(),
+                dw_vault::VaultError::CredentialRequired,
+                "{}",
+                sheet.summary
+            );
+            let pays_fees = GrantPurpose::PlatformOp {
+                max_duffs: 0,
+                max_credits: 1_000_000_000,
+            };
+            let window = authorize(pays_fees, Credential::None).unwrap().id;
+            assert_eq!(
+                f.approve(&link, window.clone()).unwrap_err(),
+                SignError::Platform(PlatformError::GrantInvalid)
+            );
+            assert!(
+                (f.s.vault)
+                    .check_grant(&window, GrantKind::PlatformOp, Some(&f.wallet.0))
+                    .is_ok(),
+                "a refusal keeps the grant"
+            );
+            assert_eq!(f.net.broadcasts().len(), n, "nothing was sent");
+            let typed = authorize(purpose, Credential::Passphrase(PASS)).unwrap();
+            f.approve(&link, typed.id).unwrap();
+            assert_eq!(f.net.broadcasts().len(), n + 1);
+        }
+    }
+
     #[test]
     fn a_price_on_any_document_warns() {
         let sheet = sheet_of(None, &price(5, dashpay_contract::ID, "profile"));

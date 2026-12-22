@@ -3557,6 +3557,20 @@ impl Vault {
         Ok(())
     }
 
+    /// Whether the live grant `grant_id` was issued against a credential, or
+    /// on a vault that has none to ask for: not from the signing window,
+    /// whose limit counts DASH alone. An id the vault no longer holds is
+    /// `GrantInvalid`. Consumes nothing.
+    pub fn grant_was_asked(&self, grant_id: &str) -> Result<bool, VaultError> {
+        let mut inner = self.inner();
+        settle_window(&mut inner, self.clock());
+        inner
+            .grants
+            .get(grant_id)
+            .map(|issued| !issued.from_window)
+            .ok_or(VaultError::GrantInvalid)
+    }
+
     /// Whether `purposes` could still be issued with [`Credential::None`].
     /// The authority is [`Self::authorize_set`], which checks this under the
     /// same guard as the insert. The limit is cumulative for the window and
