@@ -69,19 +69,21 @@ pub fn create_new_owner_only(path: &Path) -> io::Result<std::fs::File> {
     create_new_plain(path)
 }
 
-/// [`create_new_owner_only`] for a file of the wallet that must be written
-/// wherever its folder is: on a Windows volume that keeps no permissions
-/// (FAT, some network shares) the file gets the folder's, as any file there.
+/// Exclusively creates a file of the wallet that other accounts cannot open:
+/// 0600 on Unix. On Windows a file in the user's profile has the profile's
+/// access; one elsewhere gets the same access of its own, where the volume
+/// keeps that (NTFS), and is written with the folder's where it does not.
 pub fn create_new_private(path: &Path) -> io::Result<std::fs::File> {
-    match create_new_owner_only(path) {
-        #[cfg(windows)]
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
-            let file = create_new_plain(path)?;
-            tracing::warn!(error = %e, "this folder keeps no owner-only files");
-            Ok(file)
+    #[cfg(windows)]
+    if !owner_only::in_profile(path) {
+        match owner_only::create_private(path) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+                tracing::warn!(error = %e, "no file with permissions of its own here");
+            }
+            created => return created,
         }
-        created => created,
     }
+    create_new_plain(path)
 }
 
 /// 0600 on Unix, the folder's permissions on Windows.

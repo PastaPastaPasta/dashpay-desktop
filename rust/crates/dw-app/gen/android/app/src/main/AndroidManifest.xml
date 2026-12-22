@@ -19,7 +19,7 @@
 
     <!-- The wallet's data never leaves the device: no cloud backup, no
          device-to-device transfer (the recovery phrase restores a wallet). -->
-    <!-- An empty task affinity: another app's screens never join the wallet's task (Android 7 to 10). -->
+    <!-- An empty task affinity: keeps other apps' screens out of the wallet's task (Android 7 to 10). -->
     <application
         android:taskAffinity=""
         android:allowBackup="false"
