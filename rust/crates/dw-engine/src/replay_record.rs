@@ -36,8 +36,12 @@ use crate::{EngineError, WalletId};
 const KEY: &str = "replay";
 
 /// How often a record's start follows its replay at most: each time waits
-/// for the disk. A quit repeats what was scanned since.
+/// for the disk. A commit within that time moves it once the time is over:
+/// a scan can commit many batches at once and then none for minutes.
 pub(crate) const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a clean close waits for the notes of its last commits.
+const SETTLE_AT_CLOSE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A wallet's unfinished replay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,8 +173,10 @@ pub(crate) enum ReplayNote {
         height: u32,
         from: u32,
     },
-    /// Tests: answered once every note before it is applied.
-    #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
+    /// The app may end soon: the starts follow what is stored now,
+    /// however recently they moved ([`FOLLOW_EVERY`]).
+    Catchup,
+    /// Answered once every note before it is applied.
     Settled(tokio::sync::oneshot::Sender<()>),
 }
 
@@ -378,8 +384,7 @@ impl ReplayRecords {
                 .entry(wallet)
                 .or_default()
                 .push((height, from)),
-            #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
-            ReplayNote::Settled(_) => {}
+            ReplayNote::Catchup | ReplayNote::Settled(_) => {}
         }
         #[cfg(test)]
         let commit = match &note {
@@ -455,7 +460,8 @@ impl ReplayRecords {
     /// ([`Self::raise_forked`]), as its commits' notes may not be applied
     /// yet; one whose lift is not stored stays. The strict rule of
     /// [`Self::committed`] is for a running session, whose adapter may
-    /// still hold a batch made before the rewind.
+    /// still hold a batch made before the rewind. The start of a replay not
+    /// back yet follows the last commit first ([`ReplayNote::Catchup`]).
     pub(crate) async fn close(&self, manager: &Manager, hub: &SessionHub) {
         #[cfg(test)]
         if self
@@ -464,6 +470,9 @@ impl ReplayRecords {
         {
             return;
         }
+        self.note(ReplayNote::Catchup);
+        // A quit does not wait long: a start that stays lower is safe.
+        let _ = tokio::time::timeout(SETTLE_AT_CLOSE, self.settled()).await;
         let commits = self
             .commits
             .lock()
@@ -525,17 +534,50 @@ impl ReplayRecords {
         let _ = self.hub.set(hub.clone());
         let records = Arc::downgrade(self);
         tokio::spawn(async move {
-            while let Some((note, number)) = receiver.recv().await {
+            // Each wallet's last commit that came too soon for its start to
+            // follow ([`FOLLOW_EVERY`]), and when it is tried again.
+            let mut early = HashMap::<WalletId, (u32, u64, tokio::time::Instant)>::new();
+            loop {
+                let next = early.iter().min_by_key(|(_, (_, _, at))| *at);
+                let next = next.map(|(wallet, commit)| (*wallet, *commit));
+                let note = match next {
+                    None => receiver.recv().await,
+                    Some((wallet, (height, number, at))) => {
+                        match tokio::time::timeout_at(at, receiver.recv()).await {
+                            Ok(note) => note,
+                            Err(_) => {
+                                let Some(records) = records.upgrade() else {
+                                    break;
+                                };
+                                let again =
+                                    (records.follow(wallet, height, number, &manager, &hub)).await;
+                                early.remove(&wallet);
+                                early.extend(again.map(|at| (wallet, (height, number, at))));
+                                continue;
+                            }
+                        }
+                    }
+                };
+                let Some((note, number)) = note else {
+                    break;
+                };
                 let Some(records) = records.upgrade() else {
                     break;
                 };
                 match note {
                     ReplayNote::Committed { wallet, height } => {
                         records.committed(wallet, height, &manager, &hub).await;
-                        (records.follow(wallet, height, number, &manager, &hub)).await
+                        let again = (records.follow(wallet, height, number, &manager, &hub)).await;
+                        early.remove(&wallet);
+                        early.extend(again.map(|at| (wallet, (height, number, at))));
                     }
                     ReplayNote::Truncated { wallet, .. } => records.truncated(wallet).await,
-                    #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
+                    ReplayNote::Catchup => {
+                        for (wallet, (height, number, _)) in early.drain() {
+                            records.scan(wallet, |s| s.followed = None);
+                            (records.follow(wallet, height, number, &manager, &hub)).await;
+                        }
+                    }
                     ReplayNote::Settled(done) => {
                         let _ = done.send(());
                     }
@@ -552,8 +594,7 @@ impl ReplayRecords {
             .copied()
     }
 
-    /// Tests: waits until the notes queued so far are applied.
-    #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
+    /// Waits until the notes queued so far are applied.
     pub(crate) async fn settled(&self) {
         let (done, applied) = tokio::sync::oneshot::channel();
         self.note(ReplayNote::Settled(done));
@@ -847,7 +888,8 @@ impl ReplayRecords {
     /// did not make shows as a new generation: one commit may have been
     /// under way at it, and the adapter dropped what else it held. The
     /// record is written under the manager's lock, which every lowering
-    /// takes, so none comes in between.
+    /// takes, so none comes in between. Returns when to try the commit
+    /// again, if it came too soon ([`FOLLOW_EVERY`]).
     async fn follow(
         &self,
         wallet: WalletId,
@@ -855,15 +897,11 @@ impl ReplayRecords {
         number: u64,
         manager: &Weak<Manager>,
         hub: &Weak<SessionHub>,
-    ) {
-        let (Some(manager), Some(hub)) = (manager.upgrade(), hub.upgrade()) else {
-            return;
-        };
+    ) -> Option<tokio::time::Instant> {
+        let (manager, hub) = (manager.upgrade()?, hub.upgrade()?);
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
-        let Some(core) = (wm.get_wallet_info(&wallet.0)).map(|i| &i.core_wallet) else {
-            return;
-        };
+        let core = &wm.get_wallet_info(&wallet.0)?.core_wallet;
         let (generation, live) = (core.account_generation(), core.synced_height());
         let placed = self.scan(wallet, |s| {
             if s.lost {
@@ -882,23 +920,26 @@ impl ReplayRecords {
         let every = FOLLOW_EVERY;
         #[cfg(test)]
         let every = *self.follow_every.lock().unwrap();
-        let due = self.scan(wallet, |s| s.followed.is_none_or(|t| t.elapsed() >= every));
-        let placed = placed && due && !self.rewind_pending(wallet);
+        let placed = placed && !self.rewind_pending(wallet);
         let failed = (self.commits.lock().unwrap_or_else(|p| p.into_inner()))
             .get(&wallet)
             .is_some_and(|c| c.1);
         let refused =
             (hub.wallet_state(&wallet)).is_none_or(|s| s.loading || s.replay_cancelled.is_some());
         if !placed || failed || refused {
-            return;
+            return None;
+        }
+        let due = self.scan(wallet, |s| s.followed.map(|t| t + every));
+        if let Some(due) = due.filter(|due| *due > std::time::Instant::now()) {
+            return Some(due.into());
         }
         let mut records = self.records.lock().await;
         let record = match self.load(&mut records, wallet).await {
             Ok(Some(r)) if !r.cancelled && r.reached < height.min(r.target) => r,
-            Ok(_) => return,
+            Ok(_) => return None,
             Err(e) => {
                 tracing::warn!(error = %e, wallet = %wallet, "could not read the replay record");
-                return;
+                return None;
             }
         };
         let raised = ReplayRecord {
@@ -909,6 +950,7 @@ impl ReplayRecords {
         if let Err(e) = self.write(&mut records, wallet, Some(raised)).await {
             tracing::warn!(error = %e, wallet = %wallet, "could not store the replay's progress");
         }
+        None
     }
 
     /// Before `core` is stored for `wallet`: a coin it credits at or below
@@ -1192,7 +1234,14 @@ impl ReplayRecords {
     pub(crate) async fn forget(&self, wallet: WalletId) {
         self.records.lock().await.remove(&wallet);
         (self.starts.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
-        (self.scans.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
+        // Commits go on counting, or an old number would do for a wallet
+        // imported again.
+        self.scan(wallet, |s| {
+            *s = Scan {
+                commits: s.commits,
+                ..Scan::default()
+            }
+        });
         (self.lifts.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.truncations.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.forked.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);

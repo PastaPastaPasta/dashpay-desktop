@@ -3978,6 +3978,132 @@ fn a_replays_start_follows_the_first_batch_and_then_at_intervals() {
     assert_eq!(syncs.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
+/// Seams for commits that come faster than the start follows them.
+impl Fixture {
+    /// A rescan from 100 whose start has just followed the batch at 200.
+    fn replay_followed_to_200(every: std::time::Duration) -> Fixture {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        *f.records().follow_every.lock().unwrap() = every;
+        f.scan_to(200);
+        assert_eq!(f.replay_start(), Some(200));
+        f
+    }
+}
+
+const NOT_SOON: std::time::Duration = std::time::Duration::from_secs(3_600);
+
+/// Several batches are committed at once and then none for a long time: the
+/// start follows the last of them when its time has come.
+#[test]
+fn a_replays_start_follows_the_last_of_a_group_of_batches() {
+    let f = Fixture::replay_followed_to_200(Duration::from_secs(1));
+    for height in [300, 400, 500] {
+        f.scan_to(height);
+    }
+    eventually("the start at 500", || f.replay_start() == Some(500));
+}
+
+/// The scan is lowered before the time of a held back batch has come: that
+/// batch no longer counts, whoever lowered it.
+#[test]
+fn a_held_back_batch_does_not_count_after_a_rewind() {
+    for by_the_library in [false, true] {
+        let f = Fixture::replay_followed_to_200(Duration::from_secs(1));
+        f.scan_to(500);
+        let held_back = f.replay_start() == Some(200);
+        match by_the_library {
+            true => {
+                f.checkpoint(300);
+                f.cover_a_contact(300, Some(300)).unwrap();
+            }
+            false => {
+                let (s, id) = (Arc::clone(&f.session), f.wallet);
+                f.engine
+                    .block_on(f.session.on_runtime(async move {
+                        let manager = s.manager()?;
+                        s.record_rewind(&manager, id, 300).await?;
+                        s.rewind_recorded(&manager, id, 300).await
+                    }))
+                    .unwrap();
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1_500));
+        f.settle();
+        let start = f.replay_start().unwrap();
+        // A slow machine may have let the batch's time come before.
+        assert!(!held_back || start <= 300, "{by_the_library}: {start}");
+    }
+}
+
+/// A clean close stores where the replay is, however recently the start
+/// moved; a crash leaves it at what was stored.
+#[test]
+fn a_clean_close_stores_where_a_replay_is() {
+    for (crash, start) in [(false, 500), (true, 200)] {
+        let f = Fixture::replay_followed_to_200(NOT_SOON);
+        f.scan_to(500);
+        assert_eq!(f.replay_start(), Some(200));
+        if crash {
+            f.crash_on_close();
+        }
+        let f = f.reopen();
+        assert_eq!((f.synced(), f.replay_start()), (start, Some(start)));
+        assert!(replaying(f.guard()));
+    }
+}
+
+/// The last batch is committed as the app is closed: the close waits for
+/// it, and the start follows it.
+#[test]
+fn a_clean_close_waits_for_its_last_batch() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+    f.advance(500);
+    f.commit(500).unwrap();
+    eventually("the commit's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        pause.release.notify_one();
+    });
+    assert_eq!(f.reopen().synced(), 500);
+    release.join().unwrap();
+}
+
+/// A close counts nothing of a session with a store that failed, or whose
+/// scan was lowered with a batch in flight.
+#[test]
+fn a_clean_close_keeps_the_start_when_what_is_stored_is_not_known() {
+    for failed in [true, false] {
+        let f = Fixture::replay_followed_to_200(NOT_SOON);
+        f.scan_to(500);
+        match failed {
+            true => f.records().note_store_failed(f.wallet),
+            false => f.batch_in_flight(),
+        }
+        assert_eq!(f.reopen().synced(), 200, "failed: {failed}");
+    }
+}
+
+/// A phone puts the app in the background, which may be the last it hears:
+/// the start follows at once.
+#[test]
+fn a_replays_start_follows_when_the_app_may_end() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    f.scan_to(500);
+    assert_eq!(f.replay_start(), Some(200));
+    f.session.keep_rescan_progress();
+    eventually("the start at 500", || f.replay_start() == Some(500));
+    f.scan_to(600);
+    assert_eq!(f.replay_start(), Some(500));
+}
+
 /// A wallet closed and opened again while SPV runs has its replay resumed
 /// there and then, and the start follows it in that session too.
 #[test]
