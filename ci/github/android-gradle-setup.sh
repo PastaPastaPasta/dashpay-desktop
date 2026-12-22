@@ -2,7 +2,7 @@
 # Sourced by android-release-build.sh (the release APK) and android-compile-check.sh (pull requests), with `gen` (the
 # Gradle project, rust/crates/dw-app/gen/android) and `root` (the checkout) set: checks the Gradle pins, writes them into
 # this checkout, points Gradle at its own home and fetches buildSrc's dependencies. It sets an EXIT trap, which also
-# removes the caller's `once_dir`.
+# removes the caller's `once_dir`, and leaves a Gradle home the caller supplied as it was.
 wrapper_jar_sha256=497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7 # gradle-9.6.1-wrapper.jar
 dist_url='https\://services.gradle.org/distributions/gradle-9.9.2-bin.zip'
 dist_sha256=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b
@@ -33,9 +33,17 @@ fi
 # Use a disposable Gradle home when the caller did not supply one so local runs never persist CI worker/heap limits
 # into $HOME/.gradle/gradle.properties.
 gradle_home_tmp=""
+gradle_home_was=""
 once_dir=""
 cleanup() {
   [[ -z "$once_dir" ]] || rm -rf "$once_dir"
+  if [[ -n "$gradle_home_was" ]]; then
+    local f
+    for f in gradle.properties init.d/central-mirror.gradle; do
+      if [[ -e "$gradle_home_was/$f" ]]; then cp "$gradle_home_was/$f" "$gradle_home/$f"; else rm -f "$gradle_home/$f"; fi
+    done
+    rm -rf "$gradle_home_was"
+  fi
   if [[ -n "$gradle_home_tmp" ]]; then
     "$gen/gradlew" --stop >/dev/null 2>&1 || true
     rm -rf "$gradle_home_tmp"
@@ -47,7 +55,15 @@ if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
   export GRADLE_USER_HOME="$gradle_home_tmp"
 fi
 gradle_home=$GRADLE_USER_HOME
-mkdir -p "$gradle_home"
+mkdir -p "$gradle_home/init.d"
+if [[ -z "$gradle_home_tmp" ]]; then
+  # Kept for cleanup: these two would change every other Gradle build that uses this home.
+  gradle_home_was=$(mktemp -d)
+  mkdir "$gradle_home_was/init.d"
+  for f in gradle.properties init.d/central-mirror.gradle; do
+    [[ ! -e "$gradle_home/$f" ]] || cp "$gradle_home/$f" "$gradle_home_was/$f"
+  done
+fi
 # Kotlin compiles inside the Gradle daemon, so no separate Kotlin daemon stays resident for the rest of the build.
 cat >>"$gradle_home/gradle.properties" <<'PROPS'
 systemProp.org.gradle.internal.repository.max.retries=8
@@ -60,7 +76,6 @@ PROPS
 # Google's copy of Maven Central is asked first: Central refused every attempt of v1.0.0-rc.61's build with 429, and
 # Gradle does not go on to another repository after a refusal. What a mirror serves is checked against the same
 # SHA-256 metadata, and what it lacks still comes from Central or the plugin portal.
-mkdir -p "$gradle_home/init.d"
 cat >"$gradle_home/init.d/central-mirror.gradle" <<'GRADLE'
 def mirror = { it.maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' } }
 beforeSettings { settings ->
