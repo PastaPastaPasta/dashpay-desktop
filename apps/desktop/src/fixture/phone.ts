@@ -12,6 +12,7 @@
 //                                       the PIN), a passphrase, or a passphrase with biometric
 //                                       unlock on (`biometrics=1` is kept as the last one)
 //   pinDigits=4                         its PIN has four digits (`FIXTURE_SHORT_PIN`), not six
+//   pinLengthUnread=<n>                 the first n statuses can't say how many digits it has
 //   pinFailed=<n>                       wrong PINs so far: from 3 each attempt waits, at 10 the PIN and
 //                                       biometric items are gone and only the recovery phrase opens
 //                                       the wallet (the PIN's own counter, as the native lane keeps);
@@ -44,6 +45,8 @@ export interface PhoneOptions {
   promptMs?: number;
   /** The wallet's PIN has four digits (`pinDigits=4`). */
   shortPin?: boolean;
+  /** `pinLengthUnread=<n>`: statuses that can't say the PIN's length yet (the store failed to read). */
+  pinLengthUnread?: number;
   /** Wrong PINs so far (`pinFailed`). */
   pinFailed?: number;
   /** The phone invalidated the PIN's store key for good (`pinInvalidated=1`). */
@@ -75,6 +78,8 @@ export interface PhoneWorld {
   noHardware?: boolean;
   /** PIN probe requests left that find the probe still out (`pinUnknown=<n>`). */
   pinUnknownReads?: number;
+  /** Statuses left that can't say the PIN's length (`pinLengthUnread=<n>`). */
+  pinLengthUnread?: number;
   /** The PIN probe has answered: a status says what it said. */
   pinProbed?: boolean;
   /** PIN probe requests so far, for e2e: none from a lock screen or a launch. */
@@ -115,6 +120,7 @@ export function applyPhone(world: World, options: PhoneOptions) {
     keyLost: false,
     noHardware: options.noHardware,
     pinUnknownReads: options.pinUnknownReads,
+    pinLengthUnread: options.pinLengthUnread,
     probeCalls: 0,
     answers: options.answers.length > 0 ? options.answers : ["ok"],
     prompts: 0,
@@ -136,6 +142,15 @@ function unknownRead(phone: PhoneWorld): boolean {
   return true;
 }
 
+/** What this status says of the PIN's length: nothing while it can't be read (`pinLengthUnread`). */
+function pinLengthRead(world: World): { pinLength?: number } {
+  if (world.phone!.pinLengthUnread) {
+    world.phone!.pinLengthUnread -= 1;
+    return {};
+  }
+  return isPinCredential(world.passphrase) ? { pinLength: pinOf(world.passphrase).length } : {};
+}
+
 /** `device_unlock_status`: on the desktop, no device-protected wallets. */
 export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const phone = world.phone;
@@ -155,7 +170,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
     pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
-    ...(pin && isPinCredential(world.passphrase) ? { pinLength: pinOf(world.passphrase).length } : {}),
+    ...(pin ? pinLengthRead(world) : {}),
     // Only what the probe already answered: a status never starts it.
     pinUnknown: phone.pinProbed !== true,
     ...(phone.pinProbed && phone.noHardware ? { pinReason: "noHardware" as const } : {}),

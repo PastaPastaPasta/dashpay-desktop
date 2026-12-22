@@ -138,6 +138,34 @@ test("a four-digit wallet's wrong PINs wait as a six-digit one's do", async ({ p
   await expect(page.getByTestId("lock-pin-key-1")).toBeDisabled();
 });
 
+test("a length the phone could not read at first: the pad has its four dots once it can", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinDigits=4");
+  await page.evaluate(() => Object.assign(window.__dwFixture!.world.phone!, { pinLengthUnread: 3 }));
+  await lock(page);
+  await expect(dots(page, "lock-pin")).toHaveCount(4, { timeout: 10_000 });
+  await enterPin(page, "lock-pin", FOUR);
+  await home(page);
+});
+
+test("a PIN the phone dropped is set again with four digits; the link reads on the lock screen's blue", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&pinInvalidated=1&prompt=cancel");
+  await lock(page);
+  await enterPin(page, "lock-pin", SIX);
+  await page.getByTestId("lock-set-new-pin").tap();
+  const link = page.getByTestId("lock-new-pin-length");
+  await expect(link).toBeVisible();
+  const colours = await link.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(document.querySelector(".pin-title")!).color]);
+  expect(colours[0]).toBe(colours[1]);
+  await expect(page.getByTestId("lock-new-pin-use-passphrase")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await link.tap();
+  await expect(dots(page, "lock-new-pin")).toHaveCount(4);
+  await enterPin(page, "lock-new-pin", FOUR);
+  await enterPin(page, "lock-new-pin", FOUR);
+  await home(page);
+  expect(await pinOfWallet(page)).toBe(FOUR);
+});
+
 test("a payment's review: a four-digit wallet's fourth digit sends", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinDigits=4");
   await page.getByTestId("tab-money").tap();
@@ -218,7 +246,13 @@ test("after a change of length the lock screen never draws the old PIN's dots", 
 
 test("Change PIN: a passphrase instead, from the same step", async ({ page }) => {
   await toNewPin(page);
+  // After a confirmation that did not match: the form starts clean.
+  await enterPin(page, "settings-pin", "246810");
+  await enterPin(page, "settings-pin", "246811");
+  await expect(page.getByTestId("settings-pin-status")).toHaveText("Doesn't match");
   await page.getByTestId("settings-pin-use-passphrase").tap();
+  await expect(page.getByTestId("settings-pin-passphrase-new")).toBeVisible();
+  await expect(page.getByTestId("settings-pin-passphrase-error")).toHaveCount(0);
   await expect(page.getByTestId("settings-pin-sheet")).toContainText("Use a passphrase instead");
   await page.getByTestId("settings-pin-passphrase-new").fill("Fixture pass 42!");
   await page.getByTestId("settings-pin-passphrase-repeat").fill("Fixture pass 42!");
@@ -261,8 +295,9 @@ for (const size of SIZES)
           last = top + height;
         }
         expect(last).toBeLessThanOrEqual(size.height);
-        const links = await page.locator(".pin-step-foot").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((r) => [r.left, r.right, r.height]));
-        for (const [left, right, height] of links) {
+        const links = await page.locator(".pin-step-foot").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((r) => [r.left, r.right, r.height, r.bottom]));
+        for (const [left, right, height, bottom] of links) {
+          expect(bottom).toBeLessThanOrEqual(size.height);
           expect(left).toBeGreaterThanOrEqual(0);
           expect(right).toBeLessThanOrEqual(size.width);
           expect(height).toBeGreaterThanOrEqual(44);

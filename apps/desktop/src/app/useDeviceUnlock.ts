@@ -18,6 +18,10 @@ export function credentialChanged(client: QueryClient) {
   void client.invalidateQueries({ queryKey: keys.deviceUnlock });
 }
 
+/** A PIN wallet's status without its PIN's length (the phone could not read it) is read again each
+ * second, this many times: until it is known a pad may draw the wrong number of dots. */
+const PIN_LENGTH_READS = 20;
+
 /** The device-unlock status query. Read again whenever the vault's state changes; nothing is read
  * while `enabled` is false (a held sheet). */
 export function useDeviceUnlockQuery(enabled = true) {
@@ -29,6 +33,8 @@ export function useDeviceUnlockQuery(enabled = true) {
     staleTime: 0,
     // Back in the app the PIN's wait is read again: the time away counted there, not here.
     refetchOnWindowFocus: "always",
+    refetchInterval: ({ state: { data, dataUpdateCount } }) =>
+      data?.pin && !data.keyLost && data.pinLength === undefined && dataUpdateCount < PIN_LENGTH_READS ? 1_000 : false,
     enabled,
   });
 }

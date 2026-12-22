@@ -60,13 +60,14 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
     [],
   );
 
-  /** Checks the current credential under the lockout, without changing anything. */
-  const check = (credential: string) =>
+  /** Checks the current credential under the lockout, without changing anything. `forPassphrase`: a
+   * PIN, for a change to a passphrase, refused here if that change would be. */
+  const check = (credential: string, forPassphrase = mode === "toPassphrase") =>
     lock.attempt(credential, async (c) => {
       const grant = await b.authorize(
         { kind: "changeCredential" },
         null,
-        mode === "toPassphrase" ? { kind: "pin", pin: pinOf(c), forPassphrase: true } : { kind: "passphrase", passphrase: c },
+        forPassphrase ? { kind: "pin", pin: pinOf(c), forPassphrase: true } : { kind: "passphrase", passphrase: c },
       );
       b.revokeGrant(grant.id).catch(() => undefined);
     });
@@ -100,6 +101,13 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
     setProblem(null);
     setChosen(length);
     setStep("newPin");
+  };
+  /** A passphrase after all: nothing of the new PIN goes with it. */
+  const choosePassphrase = async () => {
+    first.current = null;
+    setProblem(null);
+    if (mode === "change" && old.current !== null && !(await check(old.current, true))) return;
+    setStep("newPassphrase");
   };
   const padStep = step === "currentPin" || step === "newPin" || step === "confirmPin";
   const entry = usePinEntry({
@@ -194,9 +202,9 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
               testId="settings-pin"
               length={newLength}
               hidden={step === "currentPin"}
-              disabled={working}
+              disabled={working || lock.working}
               onLength={choose}
-              onPassphrase={mode === "fromPassphrase" ? undefined : () => setStep("newPassphrase")}
+              onPassphrase={mode === "fromPassphrase" ? undefined : () => void choosePassphrase()}
             />
           )}
         </>

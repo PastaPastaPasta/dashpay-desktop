@@ -452,6 +452,11 @@ html .lock-screen[data-unlock="pin"] {
   cursor: pointer;
 }
 
+/* On the lock screen's blue (a PIN the phone dropped, set again) the hero's own white reads. */
+.lock-screen .pin-step-foot {
+  color: inherit;
+}
+
 /* "Advanced" on a phone (components/AdvancedDisclosure.tsx): a quiet link that opens a sheet. */
 .advanced-link {
   display: inline-flex;

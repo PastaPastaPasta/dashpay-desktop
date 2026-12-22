@@ -443,6 +443,15 @@ const SHOTS: Shot[] = [
     },
   },
   { name: "64-lock-four", extra: "&unlock=pin-nobio&pinDigits=4", go: toLock },
+  {
+    name: "66-lock-new-pin",
+    extra: "&pinInvalidated=1&prompt=cancel",
+    go: async (p) => {
+      await toLock(p);
+      await enterPin(p, "lock-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("lock-set-new-pin").tap();
+    },
+  },
   { name: "65-review-four", extra: "&unlock=pin-nobio&pinDigits=4", go: toReview },
 ];
 

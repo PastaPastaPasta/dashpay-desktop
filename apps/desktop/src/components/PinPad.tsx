@@ -379,35 +379,7 @@ export function PinKeys({ entry, disabled = false, biometric, testId }: { entry:
   );
 }
 
-/** Dots over keys, for a sheet or a step: `title` names what the PIN is for. */
-export function PinPad({
-  title,
-  testId,
-  length,
-  onComplete,
-  disabled = false,
-  active = true,
-  biometric,
-  status,
-  waitSecs,
-}: {
-  title: ReactNode;
-  testId: string;
-  length: PinLength;
-  onComplete: PinSubmit;
-  disabled?: boolean;
-  active?: boolean;
-  biometric?: PinBiometricKey | null;
-  /** One line under the dots (the attempts left after a wrong PIN); its height is kept when empty. */
-  status?: string | null;
-  /** A wait's seconds left, shown in that line in place of `status`. */
-  waitSecs?: number | null;
-}) {
-  const entry = usePinEntry({ length, onComplete, disabled, active });
-  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} waitSecs={waitSecs} />;
-}
-
-/** `PinPad`'s drawing, for a caller that keeps the entry itself. */
+/** Dots over keys, for a sheet or a step; the caller keeps the entry. */
 export function PinPadView({
   title,
   testId,

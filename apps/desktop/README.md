@@ -199,6 +199,7 @@ URL parameters (`pnpm dev`, `pnpm preview:fixture`, Playwright):
 | `device=ios\|android` | the phone layout's device (`src/app/device.ts`); the fixture phone has Face ID (iOS) or a fingerprint (Android) over a passcode, and its wallet is an **app PIN** (`123456`) with that biometric on top by default: every passphrase prompt takes the PIN or the biometric (`src/fixture/phone.ts`, `docs/design/MOBILE-UNLOCK.md`) |
 | `unlock=pin\|pin-nobio\|device\|passphrase\|biometric` | with `device=`: the wallet kind, an app PIN (`123456`) with Face ID or a fingerprint on top (default), a PIN alone, protected by the phone's lock (wallets made before the PIN), a passphrase (`demo`), or a passphrase with biometric unlock on; `biometrics=1` is kept as `unlock=biometric` |
 | `pinDigits=4` | with `device=` and a PIN wallet: its PIN has four digits (`1234`), not six |
+| `pinLengthUnread=<n>` | with `device=` and a PIN wallet: the first n statuses can't say how many digits its PIN has |
 | `pinFailed=<n>` | with `device=` and a PIN wallet: wrong PINs so far; from 3 the vault waits, at 10 only the recovery phrase opens it |
 | `pin=unsupported` | a build that makes no PIN wallets: onboarding, Forgot and Security offer the phone's lock or a passphrase, and the PIN commands refuse (`app.pin_unavailable`) |
 | `backup=pending` | the open wallet was made with "Later": Home's row and Security's entry ask for its recovery phrase and check (`src/app/phraseBackup.ts`) |

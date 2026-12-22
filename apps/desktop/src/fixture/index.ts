@@ -615,6 +615,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "pin",
     answers,
     shortPin: oneOf(p, "pinDigits", ["4", "6"] as const) === "4" || undefined,
+    pinLengthUnread: p.has("pinLengthUnread") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinLengthUnread"))) || 0)) : undefined,
     pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     pinInvalidated: p.get("pinInvalidated") === "1" || undefined,
     noHardware: oneOf(p, "pin", PIN_OPTIONS) === "noHardware" || undefined,
