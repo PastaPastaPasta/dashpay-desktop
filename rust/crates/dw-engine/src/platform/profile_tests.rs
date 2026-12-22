@@ -37,8 +37,9 @@ use crate::{EngineEvent, PlatformChange};
 const ME: u8 = 1;
 /// A contact of ours.
 const ERIN: u8 = 5;
-/// Unknown to the wallet.
+/// Unknown to the wallet until a test says otherwise.
 const DAVE: u8 = 4;
+const OSCAR: u8 = 21;
 
 fn edit(display_name: Option<&str>, public_message: Option<&str>) -> ProfileEdit {
     ProfileEdit {
@@ -469,10 +470,9 @@ fn an_avatar_candidate_sets_the_three_fields() {
 }
 
 /// A session with a test pipeline, and Dave publishing an avatar on
-/// Platform (the wallet holds nothing of him). The local server speaks
-/// plain HTTP to the `https` URL a profile must show, so a fetch of it
-/// fails, counted at the listener: the verdicts are the pipeline's
-/// (avatar_tests.rs).
+/// Platform. The local server speaks plain HTTP to the `https` URL a profile
+/// must show, so a fetch of it fails, counted at the listener: the verdicts
+/// are the pipeline's (avatar_tests.rs).
 struct DavesAvatar {
     server: super::avatar_tests::Server,
     /// The session's pipeline, the URL Dave's profile publishes, and the
@@ -483,7 +483,14 @@ struct DavesAvatar {
     _tmp: tempfile::TempDir,
 }
 
+/// [`publish_daves_avatar`], Dave a contact the wallet holds no profile of.
 fn with_daves_avatar(f: &Fixture) -> DavesAvatar {
+    use super::contacts_tests::established_contact;
+    f.with_me(|m, _| m.apply_established_contact(established_contact(DAVE, 1_000, 2_000)));
+    publish_daves_avatar(f)
+}
+
+fn publish_daves_avatar(f: &Fixture) -> DavesAvatar {
     use super::avatar::Pipeline;
     use super::avatar_cache::ThumbDir;
     use super::avatar_fetch::NameResolver;
@@ -579,42 +586,139 @@ fn the_pictures_toggle_holds_at_the_session() {
     assert_eq!(p.server.connections(), connections, "the failure is kept");
 }
 
-/// D43, #1700: a user this wallet sent a request to, whose profile the
-/// library does not fetch (only contacts' and incoming requests'), has the
-/// picture read from Platform as a stranger's is; a held profile is used
-/// without a read.
+impl DavesAvatar {
+    /// A profile the library holds, with the picture Dave publishes.
+    fn held_profile(&self) -> DashPayProfile {
+        use platform_wallet::wallet::identity::{
+            calculate_avatar_hash, calculate_dhash_fingerprint,
+        };
+        DashPayProfile {
+            avatar_url: Some(self.url.clone()),
+            avatar_hash: Some(calculate_avatar_hash(&self.picture)),
+            avatar_fingerprint: Some(calculate_dhash_fingerprint(&self.picture).unwrap()),
+            ..Default::default()
+        }
+    }
+}
+
+/// D44: a picture is read for an accepted contact only. A stranger's, a sent
+/// request's and a received one's reach neither Platform nor the avatar
+/// host, whether or not the wallet holds their profile; once the request is
+/// accepted the picture is read.
 #[test]
-fn a_sent_requests_picture_is_read_from_platform() {
+fn a_picture_is_read_once_the_request_is_accepted() {
     use super::contacts_tests::request;
     use super::errors::AvatarError;
     let f = fixture();
-    let p = with_daves_avatar(&f);
+    let p = publish_daves_avatar(&f);
+    let before = f.profile_reads();
+    let avatar = |n: u8| f.engine.block_on(f.read_avatar(n));
+    assert_eq!(avatar(DAVE), Ok(None), "a stranger");
     f.with_me(|m, persister| {
         m.add_sent_contact_request(request(ME, DAVE, 1_000_000), persister)
             .unwrap()
     });
-    let before = f.profile_reads();
-    let avatar = |n: u8| f.engine.block_on(f.read_avatar(n));
-    assert_eq!(avatar(DAVE), Err(AvatarError::FetchFailed));
-    assert_eq!(f.profile_reads(), before + 1);
-    assert!(p.server.connections() >= 1);
-
-    f.with_me(|m, persister| {
-        m.add_incoming_contact_request(request(ERIN, ME, 2_000_000), persister)
+    assert_eq!(avatar(DAVE), Ok(None), "a request sent");
+    let held = p.held_profile();
+    f.with_me(move |m, persister| {
+        m.add_incoming_contact_request(request(OSCAR, ME, 2_000_000), persister)
             .unwrap();
         m.dashpay_contact_profiles_mut().insert(
-            id(ERIN),
+            id(OSCAR),
             ContactProfileEntry {
-                profile: Some(DashPayProfile {
-                    display_name: Some("Erin".into()),
-                    ..Default::default()
-                }),
+                profile: Some(held),
                 checked_at_ms: 0,
             },
         );
     });
-    assert_eq!(avatar(ERIN), Ok(None));
+    assert_eq!(avatar(OSCAR), Ok(None), "a request received");
+    assert_eq!((f.profile_reads(), p.server.connections()), (before, 0));
+
+    f.with_me(|m, persister| {
+        m.add_incoming_contact_request(request(DAVE, ME, 3_000_000), persister)
+            .unwrap()
+    });
+    assert_eq!(avatar(DAVE), Err(AvatarError::FetchFailed), "a contact");
+    assert_eq!(f.profile_reads(), before + 1);
+    assert!(p.server.connections() >= 1);
+    f.with_me(|m, persister| {
+        m.add_sent_contact_request(request(ME, OSCAR, 4_000_000), persister)
+            .unwrap()
+    });
+    assert_eq!(avatar(OSCAR), Err(AvatarError::FetchFailed), "a contact");
     assert_eq!(f.profile_reads(), before + 1, "the held profile is used");
+}
+
+/// D44 for a picture in the cache, too: it is shown while its user is an
+/// accepted contact whom no identity of the wallet hides, never fetched
+/// again, and not shown to a read that a hiding overtakes.
+#[test]
+fn a_kept_picture_is_shown_for_a_contact_in_sight_only() {
+    use super::contacts_tests::{established_contact, request};
+    use super::requests::tests::identity;
+    const OTHER: u8 = 22;
+    let f = fixture();
+    let p = publish_daves_avatar(&f);
+    p.pipeline.seed(&p.url, &p.picture);
+    let shown = || f.engine.block_on(f.read_avatar(DAVE)).unwrap().is_some();
+    let hide = |hidden: bool| {
+        f.with_me(move |m, _| m.established_contact_mut(&id(DAVE)).unwrap().is_hidden = hidden);
+    };
+    let before = f.profile_reads();
+    assert!(!shown(), "a stranger");
+    assert_eq!(f.profile_reads(), before);
+    f.with_me(|m, _| m.apply_established_contact(established_contact(DAVE, 1_000, 2_000)));
+    assert!(shown(), "a contact");
+    hide(true);
+    assert!(!shown(), "a hidden contact");
+    hide(false);
+    assert!(shown(), "in sight again");
+
+    let toggle = f.s.platform.avatars.toggle();
+    let (reached, release) = super::avatar_tests::pause_at(&toggle, "thumbnail");
+    std::thread::scope(|scope| {
+        let read = scope.spawn(shown);
+        f.engine.block_on(reached).unwrap();
+        hide(true);
+        release.send(()).unwrap();
+        assert!(!read.join().unwrap(), "hidden while it was read");
+    });
+
+    // Another identity of the wallet has the contact too.
+    let (manager, wallet) = (f.s.manager().unwrap(), f.wallet);
+    f.engine.block_on(async move {
+        let wallet = manager.get_wallet(&wallet.0).await.unwrap();
+        let mut state = wallet.state_mut().await;
+        let identities = &mut state.identity_manager;
+        let other = identity(OTHER, keys(true), 0);
+        identities
+            .add_identity(other, 1, wallet.wallet_id(), wallet.persister())
+            .unwrap();
+        (identities.managed_identity_mut(&id(OTHER)).unwrap()).apply_established_contact(
+            platform_wallet::EstablishedContact::new(
+                id(DAVE),
+                request(OTHER, DAVE, 1_000),
+                request(DAVE, OTHER, 2_000),
+            ),
+        );
+    });
+    assert!(!shown(), "hidden by one identity");
+    hide(false);
+    assert!(shown(), "hidden by none");
+    let (manager, wallet) = (f.s.manager().unwrap(), f.wallet);
+    f.engine.block_on(async move {
+        let wallet = manager.get_wallet(&wallet.0).await.unwrap();
+        let mut state = wallet.state_mut().await;
+        let other = (state.identity_manager.managed_identity_mut(&id(OTHER))).unwrap();
+        other.established_contact_mut(&id(DAVE)).unwrap().is_hidden = true;
+    });
+    assert!(!shown(), "hidden by the other identity");
+
+    // The owner's own picture needs no contact.
+    let held = p.held_profile();
+    f.with_me(move |m, persister| m.set_dashpay_profile(Some(held), persister));
+    assert!(f.engine.block_on(f.read_avatar(ME)).unwrap().is_some());
+    assert_eq!(p.server.connections(), 0);
 }
 
 /// An off while a read is about to read Platform holds for it (D33, D36):
@@ -822,11 +926,11 @@ fn a_kept_platform_failure_ends_with_its_epoch() {
     assert_eq!(f.profile_reads(), before + 1, "asked again");
 }
 
-/// Reads of one identity the wallet does not hold share one Platform read
+/// Reads of one contact held without a profile share one Platform read
 /// (D35): eight at once, the first held at Platform while the others queue,
 /// make one read.
 #[test]
-fn reads_of_one_unknown_identity_share_one_platform_read() {
+fn reads_of_one_contact_share_one_platform_read() {
     let f = fixture();
     let _p = with_daves_avatar(&f);
     let before = f.profile_reads();
@@ -844,7 +948,7 @@ fn reads_of_one_unknown_identity_share_one_platform_read() {
 }
 
 /// A failed Platform read is shared too (D35): with Platform down, eight
-/// reads at once of one unknown identity ask it once, and all fail.
+/// reads at once of one contact ask it once, and all fail.
 #[test]
 fn a_failed_platform_read_is_shared_with_the_reads_queued_behind_it() {
     use std::sync::atomic::AtomicU32;
