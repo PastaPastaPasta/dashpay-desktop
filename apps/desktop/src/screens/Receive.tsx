@@ -44,8 +44,8 @@ import { useReceiveSwipe } from "./receiveSwipe";
 
 const QR_SIDE = 200;
 
-/** The QR of `text`, or why there is none (dash-qt "Resulting URI too long"). */
-export function Qr({ text, label, testId }: { text: string | undefined; label: string; testId: string }) {
+/** The QR of `text`, or why there is none (dash-qt "Resulting URI too long"); `waiting`: why there is no text yet. */
+export function Qr({ text, label, testId, waiting }: { text: string | undefined; label: string; testId: string; waiting?: string }) {
   const t = useT();
   const compact = useCompact();
   const qr = useQrMatrix(text);
@@ -59,6 +59,12 @@ export function Qr({ text, label, testId }: { text: string | undefined; label: s
       <p className="qr-problem" role="alert">
         {hasCode(qr.error, "uri.too_long_for_qr") ? t("receive.qr.tooLong") : t("receive.qr.failed", { error: errorMessage(qr.error) })}
       </p>
+    );
+  if (waiting && text === undefined)
+    return (
+      <div className="qr-placeholder qr-placeholder-labeled qr-placeholder-waiting" style={{ width: QR_SIDE, height: QR_SIDE }} aria-hidden="true">
+        <span className="qr-placeholder-label">{waiting}</span>
+      </div>
     );
   return <div className="qr-placeholder" style={{ width: QR_SIDE, height: QR_SIDE }} aria-hidden="true" />;
 }
@@ -252,7 +258,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             </p>
           )}
           <div ref={qrBox} className={paid.length > 0 ? "receive-qr is-used" : "receive-qr"}>
-            <Qr text={uri.data} label={t("receive.qr.ofAddress", { address: shown.address })} testId="receive-qr" />
+            <Qr text={uri.data} label={t("receive.qr.ofAddress", { address: shown.address })} testId="receive-qr" waiting={t("receive.dash.linkNotReady")} />
             <CompactOnly>
               {/* Always there, so a screen reader hears the moment when it fills in. */}
               <div className="received-moment-host" role="status">
