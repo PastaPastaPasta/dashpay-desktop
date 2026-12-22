@@ -68,13 +68,16 @@ test("a deposit that was too small says it will be refunded, never that Dash is 
   const card = page.getByTestId("dex-order-detail");
   await expect(card).toHaveAttribute("data-status", "incomplete");
   await expect(card).toContainText("Not enough arrived. It will be refunded to your refund address, less a fee.");
+  // The pill and the sentence, no more.
+  await expect(card.getByText("Not enough arrived")).toHaveCount(2);
   await expect(card).not.toContainText("arrives here automatically");
   await expect(card).not.toContainText("Deposit address");
   await expect(card).not.toContainText("Expected");
 
   await page.getByRole("button", { name: "Refresh status" }).click();
   await expect(card).toHaveAttribute("data-status", "refunded");
-  await expect(card).toContainText("Not enough arrived");
+  await expect(card.getByText("Not enough arrived")).toHaveCount(1);
+  await expect(card.getByText("Refunded", { exact: true })).toHaveCount(1);
   await expect(card).not.toContainText("PARTIAL_DEPOSIT");
   await expect(card).not.toContainText("0.001 BTC");
   await expect(card).not.toContainText("Expected");

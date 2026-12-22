@@ -1833,7 +1833,7 @@ function BuyProgressCard({
           ? t("dex.buy.expired")
           : status === "incomplete"
             ? t("dex.buy.shortRefund")
-            : refundNote(t, order) ?? t(`dex.order.status.${status}`);
+            : refundNote(t, order);
 
   const stage1State = isAwaiting ? "is-active" : status === "expired" || status === "incomplete" ? "is-stopped" : "is-done";
   const stage2State = isSwapping
@@ -1860,7 +1860,7 @@ function BuyProgressCard({
           {isAwaiting && countdown && (
             <span className="dex-expiry-chip">{t("dex.buy.expiresIn", { time: countdown })}</span>
           )}
-          <span className={`dex-status-pill dex-status-${status}`}>{t(`dex.order.status.${status}`)}</span>
+          <span className={`dex-status-pill dex-status-${status}`} role={isProblem && !subtitle ? "status" : undefined}>{t(`dex.order.status.${status}`)}</span>
         </div>
       </div>
       {isAwaiting && <UnverifiedNotice asset={asset} />}
@@ -1882,7 +1882,7 @@ function BuyProgressCard({
         </span>
       </div>
 
-      {subtitle && <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>}
+      {subtitle && <p className="field-hint" role={isProblem ? "status" : undefined} data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>}
 
       {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
       {isAwaiting && (
@@ -1892,7 +1892,8 @@ function BuyProgressCard({
         <div className="dex-banner dex-banner-warn">{t("dex.buy.memoWarning")}</div>
       )}
 
-      <div className="dex-qr-layout">
+      {/* Where a swap stopped has no picture: the pill and the line above say it. */}
+      <div className={isProblem ? undefined : "dex-qr-layout"}>
         {isAwaiting ? (
           assetKnown ? (
             <div className="dex-qr-col">
@@ -1922,12 +1923,7 @@ function BuyProgressCard({
             <span className="dex-stage-caption">{t("dex.order.received")}</span>
             <span className="dex-stage-amount">{receivedDash} DASH</span>
           </div>
-        ) : (
-          <div className={`dex-stage-visual ${status === "failed" ? "is-failed" : "is-warn"}`} role="status">
-            <span className="dex-stage-alert" aria-hidden="true">!</span>
-            <span className="dex-stage-caption">{t(`dex.order.status.${status}`)}</span>
-          </div>
-        )}
+        ) : null}
 
         <div className="dex-detail-rows">
           {isAwaiting ? (
@@ -1993,7 +1989,7 @@ function BuyProgressCard({
                   <DexAddress value={order.outboundTxHash} />
                 </DetailRow>
               )}
-              {order?.refundReason && (
+              {order?.refundReason && !isProblem && (
                 <DetailRow label={t("dex.order.refundReason")}>{refundNote(t, order)}</DetailRow>
               )}
             </>
