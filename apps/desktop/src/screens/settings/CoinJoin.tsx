@@ -1,6 +1,6 @@
 // Settings ▸ CoinJoin (U-06 D11, QT-046): dash-qt's Options ▸ CoinJoin for the network. The two
 // boxes apply as they change, the numbers with one Save (checked against `coinjoin_limits`
-// first), Restore defaults (after a confirmation in a window). The ranges and defaults are the engine's.
+// first), Restore defaults (after a confirmation). The ranges and defaults are the engine's.
 
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
