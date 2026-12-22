@@ -1020,7 +1020,7 @@ export const HANDLERS: Handlers = {
     if (!phone?.pin) throw fail("app.pin_not_protected", "fixture: this wallet has no PIN");
     if (!phone.pinInvalidated) throw fail("app.pin_required", "fixture: the PIN still opens this wallet");
     if (!world.lock.quickUnlockEnrolled) throw fail("app.pin_biometric_unavailable", "fixture: no biometric item");
-    if (!isWellFormedPin(newPin)) throw fail("app.pin_rejected", "fixture: a PIN is 6 digits");
+    if (!isWellFormedPin(newPin)) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
     world.passphrase = pinCredential(newPin);
     phone.pinInvalidated = false;
     phone.pinFailed = 0;
@@ -1198,7 +1198,7 @@ export const HANDLERS: Handlers = {
     }
     checkCredential(world, isPinCredential(oldPassphrase) ? { kind: "pin", pin: pinOf(oldPassphrase) } : { kind: "passphrase", passphrase: oldPassphrase }, []);
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
-    if (isPinCredential(newPassphrase) && !isWellFormedPin(pinOf(newPassphrase))) throw fail("app.pin_rejected", "fixture: a PIN is six digits");
+    if (isPinCredential(newPassphrase) && !isWellFormedPin(pinOf(newPassphrase))) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
     world.passphrase = newPassphrase;
     // PIN ⇄ passphrase (Security ▸ Advanced): the new credential says which the wallet is now; a
     // passphrase drops the PIN's biometric item.
