@@ -1222,7 +1222,7 @@ fn marked_spend_after_a_relaunch(on: bool, want: impl Fn(bool) -> (&'static str,
             "g".into(),
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: confirmed,
-                tip: false,
+                tip: None,
             },
         ));
         let unshielded =

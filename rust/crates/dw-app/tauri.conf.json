@@ -68,8 +68,7 @@
         "bip70",
         "walletconnect",
         "updates",
-        "device",
-        "mobile"
+        "device"
       ]
     },
     "withGlobalTauri": false

@@ -276,7 +276,7 @@ pub(crate) trait JournalBackend: Send + Sync + 'static {
     ) -> Result<BTreeMap<[u8; 32], dw_appdb::dispatch::ShieldedHistoryRefusal>, String> {
         Err("this journal keeps no shielded artifacts".into())
     }
-    fn shielded_spend_pending(&self, _wallet: &[u8; 32], _account: u32) -> Result<bool, String> {
+    fn shielded_spend_pending(&self, _wallet: &[u8; 32]) -> Result<bool, String> {
         Err("this journal keeps no shielded artifacts".into())
     }
 
@@ -598,8 +598,8 @@ impl JournalBackend for dw_appdb::dispatch::DispatchJournal {
             .map_err(|e| e.to_string())
     }
 
-    fn shielded_spend_pending(&self, wallet: &[u8; 32], account: u32) -> Result<bool, String> {
-        self.shielded_spend_pending(wallet, account)
+    fn shielded_spend_pending(&self, wallet: &[u8; 32]) -> Result<bool, String> {
+        self.shielded_spend_pending(wallet)
             .map_err(|e| e.to_string())
     }
 

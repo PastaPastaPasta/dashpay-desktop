@@ -264,6 +264,7 @@ import type {
   RevealedMnemonic,
   RowKind,
   ScannedContactInfo,
+  ScannerStart,
   ScreenScanMode,
   SendRouteQuote,
   SendRouteSource,
@@ -3127,9 +3128,10 @@ export function shieldedSendQuote(walletId: string, to: string, credits: string)
 }
 
 /**
- * Shielded → Shielded: sends `credits` to `to` under `grant`.
+ * Shielded → Shielded: sends `credits` to `to` under `grant`. `tip`: the
+ * username whose published address `to` is.
  */
-export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: boolean): Promise<ShieldedSpendOutcome> {
+export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: ShieldPayee | null): Promise<ShieldedSpendOutcome> {
   return invoke<ShieldedSpendOutcome>("shielded_send", { walletId, to, credits, memo, grant, confirmUnrecorded, tip });
 }
 
@@ -4000,6 +4002,28 @@ export function devicePageLoaded(): Promise<null> {
  */
 export function deviceSetTexts(texts: ShellTexts): Promise<null> {
   return invoke<null>("device_set_texts", { texts });
+}
+
+/**
+ * Starts the phone's native live QR scanner preview behind the transparent
+ * web view. Decoded codes arrive as `ShellEvent::Scanned`.
+ */
+export function deviceScannerStart(): Promise<ScannerStart> {
+  return invoke<ScannerStart>("device_scanner_start");
+}
+
+/**
+ * Stops the phone's native live QR scanner and removes its preview view.
+ */
+export function deviceScannerStop(): Promise<null> {
+  return invoke<null>("device_scanner_stop");
+}
+
+/**
+ * Toggles the active native scanner's torch; answers the resulting state.
+ */
+export function deviceScannerTorch(on: boolean): Promise<boolean> {
+  return invoke<boolean>("device_scanner_torch", { on });
 }
 
 /**
@@ -5925,7 +5949,7 @@ export type CommandArgs = {
   shield_mixed_coins: { walletId: string; grant: string };
   resume_shield: { walletId: string; txid: string; grant: string };
   shielded_send_quote: { walletId: string; to: string; credits: string };
-  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: boolean };
+  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: ShieldPayee | null };
   unshield_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
@@ -6030,6 +6054,9 @@ export type CommandArgs = {
   device_uncover: {  };
   device_page_loaded: {  };
   device_set_texts: { texts: ShellTexts };
+  device_scanner_start: {  };
+  device_scanner_stop: {  };
+  device_scanner_torch: { on: boolean };
   governance_sync_enabled: {  };
   governance_set_sync_enabled: { enabled: boolean };
   governance_sync_state: {  };
@@ -6665,6 +6692,9 @@ export type CommandResults = {
   device_uncover: null;
   device_page_loaded: null;
   device_set_texts: null;
+  device_scanner_start: ScannerStart;
+  device_scanner_stop: null;
+  device_scanner_torch: boolean;
   governance_sync_enabled: boolean;
   governance_set_sync_enabled: null;
   governance_sync_state: GovernanceSyncState;
@@ -7302,6 +7332,9 @@ export const COMMANDS: Record<CommandName, string> = {
   device_uncover: "device",
   device_page_loaded: "device",
   device_set_texts: "device",
+  device_scanner_start: "device",
+  device_scanner_stop: "device",
+  device_scanner_torch: "device",
   governance_sync_enabled: "governance",
   governance_set_sync_enabled: "governance",
   governance_sync_state: "governance",
