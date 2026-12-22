@@ -148,7 +148,7 @@ jobs:
             renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
             guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
             # What the phone builds compile. Tests, the CLI and the fuzz targets are not in the phone app.
-            phone='^rust/|^ci/android/|^ci/github/(android-(sdk|gradle-setup|compile-check)|install-protoc|tenderdash-sources)\.sh$|^apps/desktop/scripts/android-check\.sh$|^\.github/workflows/ci\.yml$'
+            phone='^rust/|^ci/android/|^ci/github/(android-(sdk|gradle-setup|compile-check)|rust-toolchain-only|install-protoc|tenderdash-sources)\.sh$|^\.github/actions/pinned-sources/|^apps/desktop/scripts/android-check\.sh$|^\.github/workflows/ci\.yml$'
             not_phone='^rust/(bin|fuzz)/|/tests/|_tests\.rs$|\.md$'
             apple='\.swift$|^rust/Cargo\.lock$|^rust/crates/dw-app/gen/apple/|^rust/crates/tauri-plugin-dw-device/ios/|^ci/github/ios-(compile-check\.sh|swift-)'
             ios_only='target_os *= *"ios"|target_vendor *= *"apple"'
@@ -173,8 +173,8 @@ jobs:
               if [[ $f =~ $guard_paths ]]; then guard=true; fi
               if [[ $f =~ $phone && ! $f =~ $not_phone ]]; then
                 android=true
-                # A deleted file is read as it was: what it held may be gone from the iOS build only.
-                if [[ $f =~ \.rs$|/Cargo\.toml$ ]] && grep -qE "$ios_only" <<< "$(git show "HEAD:$f" 2>/dev/null || git show "HEAD^1:$f")"; then ios=true; fi
+                # As it is and as it was: iOS code taken out may still be called.
+                if [[ $f =~ \.rs$|/Cargo\.toml$ ]] && grep -qE "$ios_only" <<< "$(git show "HEAD:$f" 2>/dev/null || true; git show "HEAD^1:$f" 2>/dev/null || true)"; then ios=true; fi
               fi
               if [[ $f =~ $apple ]]; then ios=true; fi
               echo "$kind $f"

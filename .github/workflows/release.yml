@@ -102,7 +102,7 @@
 # then signed. Every build compiles from its checkout and the lockfiles, and downloads protoc, the
 # Tenderdash sources, the .deb files, CycloneDX, the Android SDK pieces, Gradle and its dependencies afresh, each
 # checked against its pin (pinned-sources and linux-host-deps with `cache: 'false'`, android-sdk.sh,
-# android-release-build.sh). ci/github/workflow-lint.py enforces this, and that only the jobs in `release-signing`
+# android-gradle-setup.sh). ci/github/workflow-lint.py enforces this, and that only the jobs in `release-signing`
 # see a secret, build nothing, and only `publish` may write (and `preempt`, only actions: write, to cancel scheduled runs).
 #
 # Permissions: the workflow has `contents: read`. Only the `publish` job has write permissions
@@ -986,7 +986,7 @@ jobs:
   # The phone apps (decide: mobile; docs/release/MOBILE-CANDIDATES.md): every run that builds, but a stable tag or a
   # signed candidate. Like the desktop builds, android and ios hold no secret and restore no cache: the Android SDK
   # pieces, Gradle, every Gradle dependency and the one remote Swift package are checked against pins
-  # (ci/github/android-sdk.sh, android-release-build.sh, ios-release-build.sh). The APK is built unsigned and goes to
+  # (ci/github/android-sdk.sh, android-gradle-setup.sh, ios-release-build.sh). The APK is built unsigned and goes to
   # android-sign under a name checksums never collects; the IPA is the unsigned file testers re-sign. Neither job can
   # hold up a release: checksums and publish go on without a phone file whose job failed, and the notes say so.
   android:

@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154
+# shellcheck shell=bash disable=SC2034,SC2154
 # Sourced by ios-release-build.sh (the IPA) and ios-compile-check.sh, with `here` (ci/github), `root` (the checkout) and
 # `work` (an existing scratch directory) set: pins what SwiftPM may resolve, and sets an EXIT trap that takes the pins
 # out again.
@@ -34,5 +34,5 @@ seeded=()
 while IFS= read -r f; do
   [[ -n "$f" ]] && seeded+=("$f")
 done < "$work/seeded-packages.txt"
-((${#seeded[@]})) || { echo "::error::ios-release-build: seeded 0 Swift Package.resolved files before archive" >&2; exit 1; }
-echo "ios-release-build: seeded Package.resolved before resolution for ${#seeded[@]} Swift package(s)" >&2
+((${#seeded[@]})) || { echo "::error::ios-swift-seed: seeded 0 Swift Package.resolved files" >&2; exit 1; }
+echo "ios-swift-seed: seeded Package.resolved before resolution for ${#seeded[@]} Swift package(s)" >&2

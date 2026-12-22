@@ -418,13 +418,13 @@ for (const size of KEYBOARD_SIZES)
           await raiseKeyboard(page, size.os, keyboard, full);
           await settle(page).catch(() => undefined);
           checked.push(`${names[i]} › ${sheet.label} › field ${n + 1}`);
-          const bad = await covered(page, sheet.key);
+          const bad = KNOWN_COVERED.has(checked.at(-1)!) ? [] : await covered(page, sheet.key);
           await raiseKeyboard(page, size.os, 0, full);
           await settle(page).catch(() => undefined);
           // The keyboard gone, everything is where it was.
           const after = await geometry(page, sheet.key);
           if (JSON.stringify(after) !== JSON.stringify(before)) bad.push(`moved after the keyboard: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
-          if (bad.length && !KNOWN_COVERED.has(checked.at(-1)!)) failures.push(`${screen.name} › ${names[i]} › ${sheet.label} › field ${n + 1}: ${bad.join(", ")}`);
+          if (bad.length) failures.push(`${screen.name} › ${names[i]} › ${sheet.label} › field ${n + 1}: ${bad.join(", ")}`);
         }
         await reopen();
         await markControls(page, screen.root);

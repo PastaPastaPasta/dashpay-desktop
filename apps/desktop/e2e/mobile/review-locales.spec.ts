@@ -18,7 +18,7 @@ const key = (k: string) => `amount-key-${k === "." ? "point" : k}`;
 
 async function typeAmount(page: Page, amount: string) {
   // The keypad opens with the amount's focus. Not a tap: From comes in above the amount after a recipient lands, and a
-  // tap aimed before that opens From's sheet instead.
+  // tap aimed before that opens From's sheet instead (issue 2690).
   await expect(async () => {
     if (!(await page.getByTestId(key("0")).isVisible())) await page.getByTestId("pay-amount").evaluate((el) => (el.blur(), el.focus()));
     await expect(page.getByTestId(key("0"))).toBeVisible({ timeout: 2_000 });

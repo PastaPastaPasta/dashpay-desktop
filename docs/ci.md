@@ -64,7 +64,8 @@ Two more jobs are picked by path, beside the table above:
 - `android-check`: a file under `rust/` that is not a test, the CLI (`rust/bin/`) or a fuzz target; `ci/android/`; the
   scripts the job runs; `ci.yml`.
 - `ios-check`: Swift, `gen/apple`, the device plugin's `ios/`, the job's scripts, `rust/Cargo.lock`, or a Rust file or
-  `Cargo.toml` that names iOS (`target_os = "ios"`, `target_vendor = "apple"`), whichever lines changed.
+  `Cargo.toml` that names iOS (`target_os = "ios"`, `target_vendor = "apple"`), or did before the change, whichever lines changed.
+  Editing `ci.yml` alone does not start it: `gh workflow run ci.yml --ref <branch>` does.
 
 Renderer files the Rust tests read, and the tests that read them:
 
@@ -404,21 +405,23 @@ it, and how soon:
 A red `android-check` or `phone-ui` on `main` opens the red-main issue, a red phone suite at night the nightly's, a red
 daily APK or IPA "Nightly failure: Release on main". None is a required check.
 
-**Which merges run them.** Over the 211 merges of 12-14 to 12-21, the filter picks `android-check` for 73 and `ios-check`
-for 15. #2642, which broke both phone builds of v1.0.0-rc.59, is among both.
+**Which merges run them.** Over the 262 merges of 12-14 to 12-21, the filter picks `android-check` for 102 and `ios-check`
+for 28. #2642, which broke both phone builds of v1.0.0-rc.59, is among both.
 
 **iOS stays off `main`.** GitHub gives the whole organization five macOS runners, and Release's daily run already takes one
 for 62 to 82 minutes to archive the iOS app (12-20 to 12-21), which compiles everything `ios-check` does for a device. On
 `main` it would add a macOS job to each of 6 to 41 runs a day to learn the same thing a few hours sooner. On a pull request
-it is worth the runner, and the filter keeps that to about two merges a day.
+it is worth the runner, and the filter keeps that to three or four merges a day.
 
 **No cache of their own.** Both restore the desktop jobs' Rust cache for the crates' sources and the build scripts. An
 Android cache (621 MB unpacked) would save two of about eleven minutes and push another out of GitHub's 10 GB.
 
 **The suite.** `phone-ui.yml` runs each test once more when it fails, since a loaded runner can skip the frames a motion test
 counts; one that passes the second time is listed as flaky. A test that finds a known defect is skipped with its issue's
-number. `main` leaves out `review-locales` (every sheet in twelve languages) and `transfer-settle` (every width, pixel
-by pixel), a quarter of the project's time.
+number. Measured in the Playwright image on four CPUs with four workers (12-22): WebKit 180 minutes, each Chromium project
+about 100. The nightly's 18 shards take 6 to 50 minutes each, six at a time. `main` leaves out `review-locales` (every
+sheet in twelve languages) and `transfer-settle` (every width, pixel by pixel), a fifth of the project's time; the
+rest is about 20 minutes for each of its four shards.
 
 **A candidate that loses a phone app.** The candidate still publishes, without the file and with a line in its notes.
 `main-result.yml` then opens "Nightly failure: phone builds of a release candidate", naming the jobs that failed, and the

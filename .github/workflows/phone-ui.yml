@@ -84,7 +84,8 @@ jobs:
           pnpm exec playwright test -c playwright.mobile.config.ts "${projects[@]/#/--project=}" --shard="$SHARD" --retries=1 \
             ${SKIP:+--grep-invert "$SKIP"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ failure() }}
+        # A shard that runs out of time counts as cancelled.
+        if: ${{ failure() || cancelled() }}
         with:
           name: phone-ui-shard-${{ matrix.shard }}
           path: apps/desktop/test-results-mobile/
