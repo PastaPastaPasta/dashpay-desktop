@@ -815,8 +815,7 @@ for (const [unit, longest, largest] of [
 ] as const)
   for (const place of ["page", "transfer"] as const)
     for (const textScale of ["1", "1.3"])
-      test(`B2-09: Mix's amount in ${unit}, its longest figure and its placeholder, is never cut by the written unit (${place}, text size ${textScale})`, async ({ page }, info) => {
-        test.fixme(place === "transfer" && (unit === "dash" || unit === "milliDash") && info.project.name === "iphone-webkit", "a digit is cut for a frame: issue 2690");
+      test(`B2-09: Mix's amount in ${unit}, its longest figure and its placeholder, is never cut by the written unit (${place}, text size ${textScale})`, async ({ page }) => {
         await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
         if (unit !== "dash") {
           await fromMore(page, "settings-advanced");
