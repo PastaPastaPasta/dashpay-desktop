@@ -1862,6 +1862,29 @@ mod named_actions {
             &format!("Gives your username Alice to {to}"),
         );
 
+        // Platform ends a listing by a transfer to the owner: nothing leaves.
+        let to_me = |contract, doc_type| {
+            batch(DocumentTransition::Transfer(
+                DocumentTransferTransition::V0(DocumentTransferTransitionV0 {
+                    base: base(contract, doc_type),
+                    revision: 2,
+                    recipient_owner_id: id(ME),
+                }),
+            ))
+        };
+        let sheet = sheet_of(Some(mine.clone()), &to_me(dpns_contract::ID, "domain"));
+        assert_eq!(sheet.summary, "#1: Takes your username Alice off sale");
+        assert_eq!((sheet.warnings, &sheet.items[0].warning), (vec![], &None));
+        assert!(sheet.description_complete);
+        let f = SignFixture::new();
+        (f.net.contracts.lock().unwrap()).insert(charters().id(), charters());
+        let st = to_me(charters().id(), "submittedCharter");
+        let sheet = f
+            .sheet(&f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet))
+            .unwrap();
+        assert_eq!(sheet.summary, "#1: Take submittedCharter document off sale");
+        assert!(sheet.warnings.is_empty());
+
         let delete = batch(DocumentTransition::Delete(DocumentDeleteTransition::V0(
             DocumentDeleteTransitionV0 {
                 base: base(dpns_contract::ID, "domain"),

@@ -1095,6 +1095,7 @@ fn error_codes_match_the_contract() {
             PlatformError::InvalidArgument { detail: s() },
             PlatformError::NetworkNotOpen,
             PlatformError::WalletNotFound,
+            PlatformError::GapLimit,
             PlatformError::RescanInterrupted,
             PlatformError::Storage { detail: s() },
             PlatformError::Internal { detail: s() },

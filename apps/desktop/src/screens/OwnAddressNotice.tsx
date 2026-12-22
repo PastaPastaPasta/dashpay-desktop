@@ -60,9 +60,11 @@ export function OwnAddressNotice({ walletId }: { walletId: string }) {
     } catch (e) {
       const text = hasCode(e, "profile.conflict")
         ? tr("dashpay.tips.conflict")
-        : hasCode(e, "invalid_argument") || hasCode(e, "shielded.not_synced")
-          ? tr("home.ownAddress.notReady")
-          : saveErrorText(e);
+        : hasCode(e, "profile.empty")
+          ? tr("dashpay.tips.emptyProfile")
+          : hasCode(e, "invalid_argument") || hasCode(e, "shielded.not_synced")
+            ? tr("home.ownAddress.notReady")
+            : saveErrorText(e);
       setProblem({ key: keyOf(u), text });
       void read.refetch();
     } finally {

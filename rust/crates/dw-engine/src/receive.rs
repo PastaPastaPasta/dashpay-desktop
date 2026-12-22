@@ -18,6 +18,7 @@ use key_wallet::managed_account::address_pool::{AddressPool, AddressState};
 use key_wallet::managed_account::managed_account_ref::ManagedAccountRef;
 use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
 use key_wallet::managed_account::managed_account_type::ManagedAccountType;
+use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
 use key_wallet::{AccountType, KeySource, account::StandardAccountType};
 
 use crate::events::unix_now;
@@ -251,8 +252,11 @@ impl NetworkSession {
 
     /// Whether `address` is the wallet's: in an account of its own, or up to
     /// [`SEARCH_WINDOW`](crate::restore::SEARCH_WINDOW) past the BIP44 account
-    /// 0's receiving pool. `None` until Core has caught up: the pool of a
-    /// wallet restored from its phrase only then reaches what was handed out.
+    /// 0's receiving pool. `None` until this wallet is scanned as far as Core
+    /// is: the pool of a wallet restored from its phrase only then reaches
+    /// what was handed out. The scan's height is read first and the wallet's
+    /// own checkpoint under the lock the pool is copied under, which a commit
+    /// or a rewind of either also takes, so the copy covers that height.
     pub(crate) async fn owns_core_address(
         &self,
         wallet: WalletId,
@@ -263,7 +267,8 @@ impl NetworkSession {
             .map_err(|e| EngineError::InvalidArgument(format!("address: {e}")))?
             .require_network(self.network.core_network())
             .map_err(|e| EngineError::InvalidArgument(format!("address: {e}")))?;
-        let receiving = {
+        let scanned_to = self.core_scanned_to();
+        let (pool, source) = {
             let manager = self.manager()?;
             let wm = manager.wallet_manager_arc();
             let wm = wm.read().await;
@@ -280,6 +285,9 @@ impl NetworkSession {
             if mine {
                 return Ok(Some(true));
             }
+            if scanned_to.is_none_or(|height| info.core_wallet.synced_height() < height) {
+                return Ok(None);
+            }
             let source = core.key_source_for_account(AccountType::Standard {
                 index: 0,
                 standard_account_type: StandardAccountType::BIP44Account,
@@ -292,21 +300,17 @@ impl NetworkSession {
                 _ => return Ok(None),
             }
         };
-        if !self.core_caught_up() {
-            return Ok(None);
-        }
-        let (pool, source) = receiving;
         pool_owns(pool, source, move |a| *a == address)
             .await
             .map(Some)
     }
 
-    fn core_caught_up(&self) -> bool {
+    fn core_scanned_to(&self) -> Option<u32> {
         #[cfg(test)]
         if let Some(synced) = *self.hub.restore.core_synced.lock().unwrap() {
-            return synced;
+            return synced.then_some(0);
         }
-        self.hub.tracker().caught_up()
+        self.hub.tracker().scanned_to()
     }
 
     async fn pool_view(&self, wallet: WalletId) -> Result<PoolView, EngineError> {
@@ -1166,6 +1170,10 @@ mod tests {
             matches!(last_err, Some(EngineError::GapLimit)),
             "expected GapLimit, got {last_err:?}"
         );
+        // A payment address for the profile says the same, by its own code.
+        let tip = engine.block_on(session.core_tip_address(wallet, None));
+        let refused = crate::platform::PlatformError::from(tip.unwrap_err());
+        assert_eq!(refused.code(), "gap_limit");
         assert_eq!(
             seen.len(),
             gap,

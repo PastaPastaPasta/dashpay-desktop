@@ -204,6 +204,11 @@ fn username_action(
             )
             .priced(up.price()),
         ),
+        // Platform takes the price off a transferred document, so one to its
+        // owner is how a listing ends.
+        DocumentTransition::Transfer(tr) if mine && tr.recipient_owner_id() == owner => Some(
+            SystemAction::plain(format!("Takes your username {name} off sale")),
+        ),
         DocumentTransition::Transfer(tr) if mine => Some(SystemAction::moving(
             format!(
                 "Gives your username {name} to {}",

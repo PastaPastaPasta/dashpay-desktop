@@ -760,13 +760,14 @@ pub(crate) fn describe_transition(
                                 format!("Delete {doc_type} index-only document")
                             }
                             DocumentTransition::Transfer(tr) => {
-                                warnings.push(SignWarning::MovesFunds);
-                                mfields.push(field(
-                                    "Recipient identity",
-                                    b58(&tr.recipient_owner_id()),
-                                    true,
-                                ));
-                                format!("Transfer {doc_type} document")
+                                let recipient = tr.recipient_owner_id();
+                                mfields.push(field("Recipient identity", b58(&recipient), true));
+                                if recipient == identity.id() {
+                                    format!("Take {doc_type} document off sale")
+                                } else {
+                                    warnings.push(SignWarning::MovesFunds);
+                                    format!("Transfer {doc_type} document")
+                                }
                             }
                             DocumentTransition::UpdatePrice(up) => {
                                 warnings.push(SignWarning::MovesFunds);

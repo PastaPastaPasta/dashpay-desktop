@@ -1833,9 +1833,15 @@ export const HANDLERS: Handlers = {
     if (changes.some((c) => c.address !== null && c.address !== previewTip({ walletId, identity, kind: c.kind }, ctx))) throw fail("invalid_argument", "receive address changed");
     writeLease(ctx, walletId, grant, ["profileEdit"], DOCUMENT_10K_CREDITS)();
     const next = { ...current, revision: String(Number(current.revision) + 1) };
-    for (const c of changes) next[c.kind] = c.address;
+    const { receive } = wallet(ctx.world, walletId);
+    for (const { kind, address } of changes) {
+      if (address && kind === "core") (receive.tipIndices ??= []).push(++receive.issued);
+      if (address && kind === "platform") dp.platformTipIndex = (dp.platformTipIndex ?? 0) + 1;
+      next[kind] = address;
+    }
     tips[identity] = next;
-    if (dp.unowned) delete dp.unowned[identity];
+    const left = (dp.unowned?.[identity] ?? []).filter((kind) => !changes.some((c) => c.kind === kind));
+    if (dp.unowned) dp.unowned[identity] = left;
     ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
     return null;
   },

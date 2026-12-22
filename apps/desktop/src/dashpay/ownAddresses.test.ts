@@ -11,6 +11,7 @@ import { FIXTURE_WALLET_ID } from "../fixture/scenarios";
 import { GrantModel } from "../tools/grant";
 import { keep, notKept, putOwnBack, readUnowned, unownedKinds, type UnownedAddresses } from "./ownAddresses";
 
+const refusal = (code: string) => ({ code, message: "", data: null });
 const OTHER: TipAddresses = { revision: "3", core: "y" + "x".repeat(33), platform: "tdash1" + "z".repeat(38), shielded: null };
 
 describe("addresses in an own profile that aren't the wallet's", () => {
@@ -64,7 +65,7 @@ describe("addresses in an own profile that aren't the wallet's", () => {
 
   async function putBack(found: UnownedAddresses, how: "some" | "all" = "all") {
     const grants = new GrantModel(backend);
-    const replace = vi.spyOn(backend, "dashpayReplaceTipAddresses");
+    const replace = vi.spyOn(backend, "dashpayReplaceTipAddresses").mockClear();
     const done = putOwnBack(backend, grants, FIXTURE_WALLET_ID, found);
     void done.catch(() => null);
     await vi.waitFor(() => expect(grants.pending !== null || replace.mock.calls.length > 0).toBe(true));
@@ -77,28 +78,63 @@ describe("addresses in an own profile that aren't the wallet's", () => {
     publish(["core", "platform"]);
     const [found] = (await read()).found;
     const preview = backend.dashpayPreviewTipAddress;
-    vi.spyOn(backend, "dashpayPreviewTipAddress").mockImplementation((w, i, kind) => (kind === "platform" ? Promise.reject(new Error("not ready")) : preview(w, i, kind)));
+    vi.spyOn(backend, "dashpayPreviewTipAddress").mockImplementation((w, i, kind) => (kind === "core" ? Promise.reject(refusal("gap_limit")) : preview(w, i, kind)));
     const changes = await putBack(found);
-    expect(changes.map((c) => [c.kind, c.address === null])).toEqual([["core", false], ["platform", true]]);
+    expect(changes.map((c) => [c.kind, c.address === null])).toEqual([["core", true], ["platform", false]]);
+    expect(await read()).toEqual({ found: [], unread: false });
 
+    publish(["core"]);
+    expect(await putBack((await read()).found[0])).toEqual([{ revision: OTHER.revision, kind: "core", address: null }]);
+    expect(fixture.world.dashpay!.tips![IDENTITY.alice]).toMatchObject({ core: null, platform: OTHER.platform });
   });
 
-  it("stay for the next try where Platform didn't answer, and hold back no other", async () => {
-    publish(["core", "platform"]);
-    const [found] = (await read()).found;
-    const preview = backend.dashpayPreviewTipAddress;
-    const timeout = { code: "platform.timeout", message: "", data: null };
-    vi.spyOn(backend, "dashpayPreviewTipAddress").mockImplementation((w, i, kind) => (kind === "platform" ? Promise.reject(timeout) : preview(w, i, kind)));
-    expect((await putBack(found, "some")).map((c) => c.kind)).toEqual(["core"]);
-    expect(fixture.world.dashpay!.tips![IDENTITY.alice].platform).toBe(OTHER.platform);
+  it.each(["platform.timeout", "storage", "internal", "shielded.not_synced", "platform.feature_off"])(
+    "stay for the next try when the wallet's own fails with %s, and hold back no other",
+    async (code) => {
+      publish(["core", "platform"]);
+      const [found] = (await read()).found;
+      const preview = backend.dashpayPreviewTipAddress;
+      const failure = refusal(code);
+      vi.spyOn(backend, "dashpayPreviewTipAddress").mockImplementation((w, i, kind) => (kind === "platform" ? Promise.reject(failure) : preview(w, i, kind)));
+      expect((await putBack(found, "some")).map((c) => c.kind)).toEqual(["core"]);
+      expect(fixture.world.dashpay!.tips![IDENTITY.alice].platform).toBe(OTHER.platform);
+      const [left] = (await read()).found;
+      expect(unownedKinds(left.addresses)).toEqual(["platform"]);
 
-    vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(timeout);
-    await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toBe(timeout);
-    // Nor is every address taken off when none of the wallet's own is ready, for whatever reason.
-    const locked = new Error("not ready");
-    vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(locked);
-    await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, found)).rejects.toBe(locked);
-    expect(fixture.world.dashpay!.tips![IDENTITY.alice].platform).toBe(OTHER.platform);
+      vi.spyOn(backend, "dashpayPreviewTipAddress").mockRejectedValue(failure);
+      await expect(putOwnBack(backend, new GrantModel(backend), FIXTURE_WALLET_ID, left)).rejects.toBe(failure);
+      expect(fixture.world.dashpay!.tips![IDENTITY.alice].platform).toBe(OTHER.platform);
+    },
+  );
+
+  it.each(["dashpayPreviewTipAddress", "grantRequest"] as const)("ask and publish nothing once Home is left during %s", async (step) => {
+    publish(["core"]);
+    const [found] = (await read()).found;
+    const grants = new GrantModel(backend);
+    let answer = () => {};
+    const run = backend[step].bind(backend) as (...args: unknown[]) => Promise<unknown>;
+    const waited = vi.spyOn(backend, step as "grantRequest").mockImplementation(async (...args) => {
+      await new Promise<void>((done) => (answer = done));
+      return (await run(...args)) as never;
+    });
+    const authorize = vi.spyOn(backend, "authorize");
+    const replace = vi.spyOn(backend, "dashpayReplaceTipAddresses");
+    const put = putOwnBack(backend, grants, FIXTURE_WALLET_ID, found);
+    await vi.waitFor(() => expect(waited).toHaveBeenCalled());
+    grants.cancel();
+    answer();
+    expect(await put).toBe("cancelled");
+    expect(grants.pending).toBeNull();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(fixture.world.dashpay!.tips![IDENTITY.alice].core).toBe(OTHER.core);
+  });
+
+  it("are not handed out again by Receive once they are published", async () => {
+    publish(["core"]);
+    await putBack((await read()).found[0]);
+    const { core } = fixture.world.dashpay!.tips![IDENTITY.alice];
+    expect((await backend.nextReceiveAddress(FIXTURE_WALLET_ID, null)).address).not.toBe(core);
   });
 
   it("are found for one identity when another can't be read, which keeps what was found before", async () => {

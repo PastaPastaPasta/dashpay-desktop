@@ -1582,6 +1582,46 @@ fn an_address_of_another_wallet_is_named_once_platform_confirms_it() {
     );
 }
 
+/// Core reads caught up while a wallet's own scan is still behind it: one
+/// just added, or rewound since that reading. Its pool may not reach an
+/// address of its own yet, so none is called another's.
+#[test]
+fn a_core_address_waits_for_this_wallets_own_scan() {
+    use dash_spv::{BlockHeadersProgress, FiltersProgress, SyncProgress, SyncState};
+    one_test_at_a_time();
+    let f = Fixture::with_platform_balance(u64::MAX / 2);
+    let mut headers = BlockHeadersProgress::default();
+    headers.update_target_height(100);
+    headers.update_tip_height(100);
+    headers.set_state(SyncState::Synced);
+    let mut filters = FiltersProgress::default();
+    filters.update_target_height(100);
+    filters.update_committed_height(100);
+    filters.set_state(SyncState::Synced);
+    let mut progress = SyncProgress::default();
+    progress.update_headers(headers);
+    progress.update_filters(filters);
+    f.s.hub.tracker().set_running(true);
+    f.s.hub.pin_progress(&progress);
+    assert!(f.s.hub.tracker().caught_up());
+
+    let (other, _, _) = elsewhere(&f);
+    let owns_at = |height: u32| {
+        f.engine.block_on(async {
+            let wm = f.s.manager().unwrap().wallet_manager_arc();
+            let mut wm = wm.write().await;
+            let info = wm.get_wallet_info_mut(&f.wallet.0).unwrap();
+            crate::events::set_checkpoint(&mut info.core_wallet, height);
+            drop(wm);
+            f.s.owns_core_address(f.wallet, &other).await.unwrap()
+        })
+    };
+    assert_eq!(owns_at(99), None);
+    assert_eq!(owns_at(100), Some(false));
+    assert_eq!(owns_at(101), Some(false), "ahead of the last reading");
+    assert_eq!(owns_at(40), None, "rewound");
+}
+
 /// Several addresses go back in one update, and only the wallet's own.
 #[test]
 fn own_addresses_replace_others_in_one_update() {

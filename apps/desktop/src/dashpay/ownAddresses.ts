@@ -78,24 +78,22 @@ export function keep(walletId: string, u: UnownedAddresses): void {
   }
 }
 
-/** A failure that passes: the address may be ready on the next try. */
-const passes = (e: unknown) => hasCode(e, "platform.timeout") || hasCode(e, "platform.unavailable");
-
 /** Publishes the wallet's own address in place of each one in `u`, in one profile update; `cancelled` when the PIN
- * or passphrase was not given. Where the wallet has no address of a kind ready yet, that one is only taken off,
- * so it receives nothing more; one Platform didn't answer for stays as it is, for the next try (`some`). With
- * nothing to publish, why. */
+ * or passphrase was not given, or `grants` was cancelled since the press. Where the wallet says every address of
+ * a kind is handed out, that one is only taken off, so it receives nothing more; one that failed any other way
+ * stays as it is, for the next try (`some`). With nothing to change, why. */
 export async function putOwnBack(b: WriteApi, grants: GrantModel, walletId: string, u: UnownedAddresses): Promise<"cancelled" | "some" | "all"> {
+  const since = grants.epoch;
   const { identity, addresses } = u;
   const kinds = unownedKinds(addresses);
   const own = await Promise.allSettled(kinds.map((kind) => b.dashpayPreviewTipAddress(walletId, identity, kind)));
-  const first = own.find((o) => o.status === "rejected");
-  if (first && own.every((o) => o.status === "rejected")) throw first.reason;
   const changes: TipChange[] = kinds.flatMap((kind, i) => {
     const o = own[i];
-    if (o.status === "rejected" && passes(o.reason)) return [];
+    if (o.status === "rejected" && !hasCode(o.reason, "gap_limit")) return [];
     return [{ revision: addresses.revision, kind, address: o.status === "fulfilled" ? o.value : null }];
   });
+  const failed = own.find((o) => o.status === "rejected");
+  if (failed && changes.length === 0) throw failed.reason;
   const ask = await b.grantRequest(walletId, identity, { kind: "updateProfile" });
   const named = namedElsewhere({ head: t("components.pinStep.ownAddress"), tail: u.username ? `@${u.username}` : "" });
   const done = await grants.withGrant(
@@ -105,7 +103,7 @@ export async function putOwnBack(b: WriteApi, grants: GrantModel, walletId: stri
       await b.dashpayReplaceTipAddresses(walletId, identity, changes, g.id);
       grants.revoke(g);
     },
-    undefined,
+    since,
     undefined,
     named,
   );
