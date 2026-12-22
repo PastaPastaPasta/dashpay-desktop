@@ -38,15 +38,16 @@ wherever a passphrase is accepted.
 
 "Default to 6; but support both lengths, or a password" (owner ruling 2026-12-21). Every screen that
 takes a new PIN (first run, restore, the reset with the recovery phrase, Security ▸ Change PIN and
-Set a PIN) has two quiet links under its keys (`components/PinChoices.tsx`): the PIN's other length
-("Use a 4-digit PIN", "Use a 6-digit PIN") and "Use a passphrase". The length link starts the entry over
+Set a PIN) has quiet links under its keys (`components/PinChoices.tsx`): the PIN's other length
+("Use a 4-digit PIN", "Use a 6-digit PIN") and "Use a passphrase" (not where the wallet has one
+already, nor on the lock screen's new PIN after the phone dropped the old one's key). The length link starts the entry over
 from its first step. A changed PIN starts at the length the old one had. Nothing judges the choice.
 
 - **The pad** (`components/PinPad.tsx`): a dot a digit and the phone's own keys (iOS: round keys with
   letters; Android: flat Material keys), Delete, and the biometric in the bottom-left key. No text
   field, so no caret and no keyboard; a hardware keyboard types into it. The digits live in a ref,
   never in React state or the DOM, and leave the pad once, as the credential marker. A screen
-  reader hears each key's digit as its name and "n of 6 entered", never the digits entered.
+  reader hears each key's digit as its name and "n of 6 entered" (or of 4), never the digits entered.
 - **Lock screen.** One screen on hero blue, the same brand and Quick receive / Scan to pay row for
   every kind of wallet. A PIN wallet's: Enter PIN and the dots, then a lock report when there is
   one, then the pad's flat keys, the quick row below them; it scrolls when it is taller than the
@@ -436,7 +437,8 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   only the count, on one line.
 - `DeviceUnlockStatus.pinLength`: the digits of the wallet's PIN, 6 or 4, readable while locked and
   without the PIN ("PIN length" below). Absent while the seal that says it can't be read; the
-  renderer then draws `PIN_LENGTH` dots (`pinLengthOf`) until the next status.
+  renderer then draws `PIN_LENGTH` dots (`pinLengthOf`) and reads the status again each second (up to
+  20 times); a PIN of the wrong length counts nothing meanwhile.
 - A destroyed PIN (the last attempt failed, or, on a backed-up wallet, its seal is gone) reads
   `pin: true, keyLost: true, biometricUnlock: false`: only the recovery phrase restores the wallet.
   A PIN wallet whose index can't be read reads the same. A PIN that can no longer open the wallet
@@ -559,8 +561,8 @@ The length is not in the index file: older builds refuse an index with a field t
 would read the PIN as lost. A status reads the seal once per process for it (one Keystore operation,
 as the attempt record's) and keeps the number until it writes a seal.
 
-**It is not a secret, by decision.** The lock screen shows it to anyone holding the phone, as phones'
-own lock screens and the official wallets do. Knowing it saves a guesser of a six-digit PIN nothing
+**It is not a secret, by decision.** The lock screen shows it to anyone holding the phone, as an
+iPhone's own does. Knowing it saves a guesser of a six-digit PIN nothing
 they did not have, and tells the guesser of a four-digit one which 10,000 to try; the waits below are
 what bounds them, and they are reckoned for someone who knows the length.
 
@@ -586,10 +588,14 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
   holding the unlocked phone gets the wallet. It must not become a command.
 - A PIN of another length (`app.pin_rejected`) leaves nothing behind: ask for a new one.
   `vault.already_exists` when there is a vault.
-- **Phrase backed up.** Don't call `phrase_backup::imported`: it takes a phrase this process did not
-  make as one the user typed, and would let the tenth wrong PIN destroy the key. A wallet with no
-  record reads `pending`, which only waits. Record `Verified` (`phrase_backup::record`) only where the
-  old wallet knew its phrase was backed up.
+- **Phrase backed up.** Record it for every wallet, right after its import, with
+  `phrase_backup::record`: `Pending`, or `Verified` only where the old wallet knew its phrase was
+  backed up. Don't call `phrase_backup::imported`: it takes a phrase this process did not make as one
+  the user typed, and would let the tenth wrong PIN destroy the key. A wallet left without a record
+  reads `pending` in a vault this function made (it marks the vault as having no earlier list before
+  it writes it), but don't rely on that alone.
+- An error can leave a vault behind (a write that failed after it landed). Then a later call answers
+  `vault.already_exists` for the importer's own vault, whose PIN is the one it was given.
 - If the app stops between the vault and the last import, the vault holds fewer wallets than the old
   one. The importer keeps its own record of what is left and goes on after the next unlock; it deletes
   nothing of the old wallet before then.
@@ -679,7 +685,7 @@ up: `phrase-backup.json` in the network's data directory (owner-only, written wh
 
 - the reveal-and-check path: `reveal_mnemonic` (and `check_new_phrase` for a phrase this process
   generated) hands out a check ticket naming four positions; `confirm_phrase_backup(ticket, words)`
-  answers it. Tickets are single use (gone right or wrong), live 30 minutes and are compared in
+  answers it. Tickets are single use (gone right or wrong), live two hours and are compared in
   constant time; the words are never stored;
 - a restore from the phrase (`import_wallet` of a phrase this app did not generate,
   `recover_with_*`).
@@ -830,7 +836,7 @@ it:
 
 | Attacker | PIN wallet |
 | --- | --- |
-| Thief with the phone, unlocked, app locked | Ten PIN tries in total on the vault throttle's waits (three free, then 1 min, 6 min, 36 min, 3.6 h, 21.6 h, 5.4 d, 32 d, about 38 days), then the items are destroyed: one in 100,000 for a random six-digit PIN, one in 1,000 for four digits (next section for a wallet never backed up), but common PINs (123456, 000000, dates) are not refused, so a human-chosen PIN falls far more often. A thief who watched the PIN being typed opens the wallet. The biometric item needs the owner's finger or face, and a new enrollment kills it; its tries are capped by the OS lockout only, which the phone's passcode resets. The phrase, Wipe, key export and Change PIN need the PIN itself. On a phone with no screen lock this thief also has the locked phone |
+| Thief with the phone, unlocked, app locked | Ten PIN tries in total on the vault throttle's waits (three free, then 1 min, 6 min, 36 min, 3.6 h, 21.6 h, 5.4 d, 32 d, about 39 days), then the items are destroyed: one in 100,000 for a random six-digit PIN, one in 1,000 for four digits (next section for a wallet never backed up), but common PINs (123456, 000000, dates) are not refused, so a human-chosen PIN falls far more often. A thief who watched the PIN being typed opens the wallet. The biometric item needs the owner's finger or face, and a new enrollment kills it; its tries are capped by the OS lockout only, which the phone's passcode resets. The phrase, Wipe, key export and Change PIN need the PIN itself. On a phone with no screen lock this thief also has the locked phone |
 | Thief with the phone, locked | The device-bound key is usable only while the device is unlocked (`setUnlockedDeviceRequired`, except on Android 12 to 14; `WhenUnlocked`); the thief must get past the screen lock first |
 | Backup thief (adb, cloud, iTunes) | Nothing on another phone: Android backs up no app data; on iOS the seal and record are `ThisDeviceOnly` and the vault file opens only with S. An encrypted backup restored to the *same* iPhone brings `ThisDeviceOnly` items back, so without more a thief with the phone and its passcode could roll the attempt record back to zero with each restore. The record carries the data directory's install mark (`pin-install-mark`, 16 random bytes, owner-only, `NSURLIsExcludedFromBackupKey`): a restore brings the record back without its mark, and a record bound to another mark reads as tampering (seven failures, the wait for the eighth from the first read). Each restore then buys at most one guess per tampered wait (21.6 h), never a free try. The mark can't tell the owner's own restore from a thief's: an owner who erases and restores their own iPhone waits 21.6 h for the PIN and then has three tries; Face ID comes back only if the restore kept its enrollment, and the recovery phrase restores at once. **Product decision needed** on that cost (the alternative, three tries with no wait, gives a thief three per restore). A record written before the mark (30 bytes, internal builds only) is kept and bound at the next attempt. If the mark can't be kept out of backups, the app logs it and asks again at every read rather than refusing the PIN |
 | Malware in the app's sandbox (or root) on the running phone | It runs as the app: it can use the device-bound key, read the seal and **roll the attempt record back or delete it** (a deleted one leaves three attempts; an old copy restores the count). It can also unwrap the seal once through the device key and guess the PIN offline on any machine at Argon2id's cost (64 MiB × 3 passes a guess: all 10^6 PINs are days on one phone core, hours on a rented server; a four-digit PIN falls far sooner), or capture the PIN as it is typed. Neither platform offers an app a rollback-proof counter; this is disclosed, as is the matching limit of the official apps. A 1.x hardening: make each guess need a hardware operation (an HMAC with a Keystore key over Argon2(PIN); an ECDH with a Secure Enclave key), so malware must guess online |
@@ -844,13 +850,13 @@ ends:
 
 | Wallet | Tries | A random four-digit PIN | A random six-digit PIN |
 | --- | --- | --- | --- |
-| Every phrase backed up (`Cap::Destroys`) | 10, over 39 days; then the PIN is gone | 1 in 1,000 | 1 in 100,000 |
+| Every phrase backed up (`Cap::Destroys`) | 10, over about 39 days; then the PIN is gone | 1 in 1,000 | 1 in 100,000 |
 | A phrase never backed up (`Cap::Waits`) | 20 in the first year, 121 in ten | 1 in 500 in a year, 1 in 83 in ten | 1 in 50,000 and 1 in 8,264 |
 
 `Cap::Waits` therefore bounds four digits too: after the ninth failure each try costs 32.4 days, so
 half of the 10,000 take about 440 years. The waits are not tightened: the longest one is what a
 forgetful owner of a wallet with no other way in has to sit through, and a wait twice as long would
-save one try in 500 in the first year. The test is
+only take the first year from 20 tries to 14 (1 in 500 to 1 in 714). The test is
 `the_waits_bound_guesses_at_a_four_digit_pin_that_is_never_destroyed`.
 
 What it does not guarantee, for either length but sooner for four:
@@ -897,7 +903,8 @@ Two limits are disclosed:
   are Android 11's: an AES-256-GCM key made in StrongBox or the TEE and refused
   outside it (`KeyInfo.isInsideSecureHardware`), never exportable, usable only
   while the device is unlocked, and the same attempt record, written before
-  each try. No fingerprint on top there. Below API 29 onboarding offers a
+  each try. No fingerprint on top there. Proven on an API 29 emulator (its
+  Keystore is software, below); not tried in a work profile, on 10 or 11. Below API 29 onboarding offers a
   passphrase. The app's `minSdk` stays 24.
 - The error codes are `cancelled`, `lockedOut`, `lockedOutPermanent`,
   `timeout`, `unavailable` (the message carries the reason), `keyLost` and
