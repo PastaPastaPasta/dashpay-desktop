@@ -587,14 +587,16 @@ waits for the answer: a lock screen draws at once. The protection goes a frame a
 also when the wallet locks, a screen fails or the page is loaded again.
 
 **iOS** can't keep a capture out, only cover the whole window, and then nobody could unlock while
-sharing the screen. There the pad draws no pressed key while the screen is recorded, mirrored or shared
-(`data-captured` on the page's root, set by the plugin from `UIScreen.isCaptured`). The dots still
-fill, so a capture shows how many digits were typed, not which. A **computer's** window stays capturable
-(#2258).
+sharing the screen, nor close a sheet. There the page shows less while the screen is recorded, mirrored
+or shared (`data-captured` on its root, set by the plugin from `UIScreen.isCaptured`): the pad draws no
+pressed key, and a field that shows a secret in the clear is masked (`CAPTURE_MASK`), the lock screen's
+shown passphrase too. A capture still has the number of digits, their rhythm and wrong tries. A
+**computer's** window stays capturable (#2258).
 
-Text that is itself a secret and shows in the clear is kept out on every platform that can (iOS covers
-the window): an invitation link in Join DashPay and in Open URI, and the console's line once it reaches
-the arguments of a command dash-qt keeps out of its history. Nothing is said about it on screen.
+Three fields show a secret in the clear as it is typed (`useClearTextGuard`): an invitation link in Join
+DashPay and in Open URI, and the console's line once it reaches the arguments of a command dash-qt keeps
+out of its history. Android keeps captures out while they are on screen, a computer while they hold one.
+Nothing is said about it on screen.
 
 ### Importing a wallet with its PIN
 

@@ -576,6 +576,8 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     let args = try invoke.parseArgs(SecureArgs.self)
     DispatchQueue.main.async {
       self.secure = args.on
+      // The page's first call as it mounts, also after a reload and before any wallet.
+      self.markCaptured()
       self.updateCover()
       invoke.resolve()
     }
@@ -584,8 +586,8 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   private var resigned = false
 
   /// Whether the screen is recorded, mirrored or shared, on the page's root: while it is, the PIN
-  /// pad draws no pressed key (styles/pin.css), so a capture does not show which digits were typed.
-  /// The pad itself stays: a user sharing the screen can still unlock.
+  /// pad draws no pressed key and a secret in the clear is masked (styles/pin.css). Both stay on
+  /// screen: a user sharing it can still unlock.
   private func markCaptured() {
     hostWebView?.evaluateJavaScript(
       "document.documentElement.toggleAttribute('data-captured', \(UIScreen.main.isCaptured))")

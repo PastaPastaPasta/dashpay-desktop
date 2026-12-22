@@ -10,7 +10,13 @@ import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 // draws no press while the screen is captured. Welcome, the notice and the network choice do not.
 
 const secure = (page: Page) => page.evaluate(() => window.__dwFixture!.world.shellSync?.secretShown === true);
-const expectSecure = (page: Page, on: boolean) => expect.poll(() => secure(page)).toBe(on);
+async function expectSecure(page: Page, on: boolean) {
+  await expect.poll(() => secure(page)).toBe(on);
+  if (on) return;
+  // Off, and not only before a view's own call has arrived.
+  await page.waitForTimeout(300);
+  expect(await secure(page)).toBe(false);
+}
 
 for (const os of ["ios", "android"] as const) {
   const pin = os === "android";
@@ -119,23 +125,45 @@ test("iPhone: the pad draws its press, but none while the screen is captured, an
   };
   const still = await look();
   expect(await pressed()).not.toBe(still);
+  await expect.poll(look).toBe(still);
   await page.evaluate(() => document.documentElement.toggleAttribute("data-captured", true));
   expect(await pressed()).toBe(still);
   await enterPin(page, "lock-pin", PIN);
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
 });
 
-for (const os of ["ios", "android"] as const) {
-  test(`Open URI keeps captures out while it is open (${os})`, async ({ page }) => {
-    await openPhone(page, "funded", "light", "", os);
-    await expectSecure(page, false);
-    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
-    await page.getByTestId("open-uri-input").waitFor();
-    await expectSecure(page, true);
-    await page.getByTestId("open-uri").getByRole("button", { name: "Close" }).tap();
-    await expectSecure(page, false);
-  });
-}
+const masked = (page: Page, field: string) => page.getByTestId(field).evaluate((f) => getComputedStyle(f).getPropertyValue("-webkit-text-security") === "disc");
+const capture = (page: Page, on: boolean) => page.evaluate((v) => document.documentElement.toggleAttribute("data-captured", v), on);
+
+test("Android: Open URI keeps captures out while it is open", async ({ page }) => {
+  await openPhone(page, "funded", "light", "", "android");
+  await expectSecure(page, false);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").waitFor();
+  await expectSecure(page, true);
+  await page.getByTestId("open-uri").getByRole("button", { name: "Close" }).tap();
+  await expectSecure(page, false);
+});
+
+test("iPhone: a link typed in Open URI and a passphrase shown on the lock screen are masked while the screen is captured, and the window is not covered", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").fill("dashpay://invite?du=bob&pk=cMadeUpKey");
+  expect(await masked(page, "open-uri-input")).toBe(false);
+  await capture(page, true);
+  expect(await masked(page, "open-uri-input")).toBe(true);
+  await expectSecure(page, false);
+  await page.getByTestId("open-uri").getByRole("button", { name: "Close" }).tap();
+  await lockNow(page);
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.getByTestId("lock-reveal").tap();
+  await expect(page.getByTestId("lock-field")).toHaveAttribute("type", "text");
+  expect(await masked(page, "lock-field")).toBe(true);
+  await capture(page, false);
+  expect(await masked(page, "lock-field")).toBe(false);
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+});
 
 test("Android: a crash of the whole screen lets go of it", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio", "android");

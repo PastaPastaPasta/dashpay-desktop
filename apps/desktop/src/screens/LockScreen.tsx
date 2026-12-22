@@ -35,7 +35,7 @@ import { failureText, useModel } from "../onboarding/model";
 import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
 import { PhoneLock } from "./lock/PhoneLock";
 import { monotonicMs } from "../app/monotonic";
-import { CaptureGuard } from "../app/ui";
+import { CAPTURE_MASK, CaptureGuard } from "../app/ui";
 
 const PIN_REFUSALS: ReadonlySet<string> = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
 
@@ -618,7 +618,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
               <CaptureGuard />
               <input
                 ref={field}
-                className="lock-field"
+                className={`lock-field ${CAPTURE_MASK}`}
                 data-testid="lock-field"
                 type="password"
                 aria-label={t("lock.passphrase")}

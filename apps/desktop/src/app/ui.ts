@@ -371,19 +371,29 @@ function useCounted(key: "secrets" | "guards", active: boolean) {
 }
 
 /** Keeps the screen out of captures while a view takes a credential, and lets it draw at once: a lock
- * screen never waits. A PIN pad or a passphrase asks for it on Android only: iOS can't keep a capture
- * out, only cover the whole window, which would stop unlocking during a screen share (its pads draw no
- * press then, styles/pin.css), and a computer's window stays capturable (#2258). `everywhere`: the text
- * itself is the secret and shows in the clear (a link with a key). */
-export function useCaptureGuard(active = true, everywhere = false) {
-  useCounted("guards", active && (everywhere || device.info.os === "android"));
+ * screen never waits. On Android only: iOS can't keep a capture out, only cover the whole window, which
+ * would stop unlocking during a screen share, so there the page itself shows less while it is captured
+ * (`data-captured`, styles/pin.css); and a computer's window stays capturable (#2258). */
+export function useCaptureGuard(active = true) {
+  useCounted("guards", active && device.info.os === "android");
 }
 
 /** [`useCaptureGuard`] beside a field that comes and goes within its view. */
-export function CaptureGuard({ everywhere = false }: { everywhere?: boolean }) {
-  useCaptureGuard(true, everywhere);
+export function CaptureGuard() {
+  useCaptureGuard();
   return null;
 }
+
+/** The guard of a field whose text can itself be a secret, shown in the clear: a link that carries a key,
+ * a command's passphrase. A computer's window is kept out of captures too, while the field `holds` one;
+ * iOS masks it while the screen is captured (`CAPTURE_MASK`). */
+export function useClearTextGuard(holds: boolean) {
+  const { os } = device.info;
+  useCounted("guards", os === "android" || (holds && os !== "ios"));
+}
+
+/** The class of a field iOS masks while the screen is captured (styles/pin.css). */
+export const CAPTURE_MASK = "capture-mask";
 
 /** Whether a mounted view needs the screen kept out of captures. */
 export const useCapturesOff = () => useUi((s) => s.secrets > 0 || s.guards > 0);

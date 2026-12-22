@@ -5,7 +5,7 @@ import { VectorIcon } from "../../components/icons/vector";
 import { PinDots, PinKeys, PinStatus, type PinBiometricKey, type PinEntry } from "../../components/PinPad";
 import { useT } from "../../i18n";
 import type { scanPrompt } from "../LockScanToPay";
-import { CaptureGuard } from "../../app/ui";
+import { CAPTURE_MASK, CaptureGuard } from "../../app/ui";
 
 interface Pin {
   entry: PinEntry;
@@ -140,7 +140,7 @@ function UnlockForm({ unlock, line, faded, scanned, onForgot }: Feedback & { unl
           <div className="phone-password">
             <input
               ref={unlock.field}
-              className="lock-field"
+              className={`lock-field ${CAPTURE_MASK}`}
               data-testid="lock-field"
               type="password"
               aria-label={t("lock.passphrase")}

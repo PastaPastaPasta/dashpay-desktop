@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
-import { useCaptureGuard } from "../../app/ui";
+import { CAPTURE_MASK, useClearTextGuard } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -77,7 +77,8 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
     }
   };
 
-  useCaptureGuard(holdsSecret(line), true);
+  const secret = holdsSecret(line);
+  useClearTextGuard(secret);
 
   return (
     <div className="tool-stack console" data-testid="tools-console">
@@ -139,7 +140,7 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
         <input
           id={id}
           data-testid="console-line"
-          className="mono"
+          className={secret ? `mono ${CAPTURE_MASK}` : "mono"}
           value={line}
           autoComplete="off"
           autoCapitalize="off"
