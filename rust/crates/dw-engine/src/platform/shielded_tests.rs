@@ -61,6 +61,7 @@ use super::unfinished_locks::SpentRead;
 use super::withdrawal::{Rules, expected_duffs};
 use crate::{DashNetwork, ImportOptions, NetworkSession};
 
+#[cfg(unix)]
 mod kill9;
 mod moves;
 mod to_platform;

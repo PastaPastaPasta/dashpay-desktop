@@ -308,6 +308,33 @@ fn the_next_add_frees_an_earlier_one_that_never_went_out() {
     assert!(held(&fx).is_empty());
 }
 
+/// So does a Shielded quote, which may otherwise find every coin held.
+#[test]
+fn a_shielded_quote_frees_an_add_that_never_went_out() {
+    let now = crate::events::unix_now();
+    for quote in 0..3 {
+        let (fx, ..) = left_unknown(now - 2 * DAY);
+        synced_to(&fx, now);
+        let dashpay = fx.s.dashpay(fx.wallet);
+        // Whatever it answers on a session with no network.
+        let refusal = match quote {
+            0 => {
+                let amount = FundAmount::Duffs { duffs: 1_000_000 };
+                (fx.engine.block_on(dashpay.shield_quote(amount))).err()
+            }
+            1 => {
+                let to = "tdash1".to_owned();
+                (fx.engine
+                    .block_on(dashpay.shield_payment_quote(to, 1, None)))
+                .err()
+            }
+            _ => (fx.engine.block_on(dashpay.shield_mixed_quote())).err(),
+        };
+        let status = status(&fx);
+        assert_eq!(status, Some(DispatchState::NotSent), "{quote}: {refusal:?}");
+    }
+}
+
 /// Each sign that the lock may be out keeps its coins held: signed less
 /// than a day ago, a coin of it no longer unspent, or its row on disk.
 #[test]

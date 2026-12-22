@@ -31,7 +31,8 @@
 //! boundary"). So the next funding passes the step once the synced chain
 //! is an hour past the signature ([`UNRECORDED_FOR`]), DEC-197's rule for a
 //! registration without its question: a lock sent that way is mined by
-//! then, and is the wallet's own unfinished transfer.
+//! then and found by the scan, which lists an add or a shield as unfinished;
+//! a top-up is only offered by "Finish transfers".
 //!
 //! The chain settles no registration's lock, which has its own rules
 //! (DEC-197, DP1-02 §8.1): its row names it, and the user starts past it. Nor

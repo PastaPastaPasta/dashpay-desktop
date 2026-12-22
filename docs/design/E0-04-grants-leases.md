@@ -997,7 +997,7 @@ lock, and the call still reads `MaybeSent`. **Liveness cost:** a call that relea
 or was killed, before its store reads `MaybeSent` with no known lock, and Repair refuses (`NoKnownLock`). A top-up, a
 shield or a Platform address fund passes such a step of an earlier process once the synced chain is an hour past the
 release (`lease/unsent.rs`): it holds no coin, and a lock that the one unstored path below sent is mined by then and
-listed as an unfinished transfer of its own. For a registration the user starts a new draft. Repair adoption of a registration lock is deferred (DEC-198):
+found by the scan: an add or a shield is listed as unfinished, a top-up is only offered by "Finish transfers". For a registration the user starts a new draft. Repair adoption of a registration lock is deferred (DEC-198):
 at the pin the credit key is the next pool address, chosen after signing and persisted best-effort, so a lock can't
 be tied to its step; the Q15 wedge exits through DEC-197's start override; BL-108 tracks the pin change. **Not
 prevented at the pin:** the send itself. A removal of

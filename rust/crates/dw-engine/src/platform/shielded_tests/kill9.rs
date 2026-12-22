@@ -362,11 +362,11 @@ fn kill9_a_funding_killed_between_the_two_databases_comes_back() {
 }
 
 /// Killed once both databases have the lock, before it was sent: it is
-/// tracked as built, is sent by the wallet and never funded again, however
-/// long that takes.
+/// tracked as built, which the wallet sends once it has a peer, its coins are
+/// held, and it is never funded again, however long that takes.
 #[test]
 #[ignore = "H-03 kill -9 matrix (nightly): cargo test -p dw-engine --lib kill9 -- --ignored --skip kill9_finding"]
-fn kill9_a_funding_killed_before_its_send_is_sent_after_the_relaunch() {
+fn kill9_a_funding_killed_before_its_send_is_kept_and_not_funded_again() {
     for (name, flow) in FLOWS {
         let (_dir, at, signed) = relaunched(name, "stored");
         let step = flow.step();
