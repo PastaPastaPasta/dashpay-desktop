@@ -589,8 +589,9 @@ also when the wallet locks, a screen fails or the page is loaded again.
 **iOS** can't keep a capture out, only cover the whole window, and then nobody could unlock while
 sharing the screen, nor close a sheet. There the page shows less while the screen is recorded, mirrored
 or shared (`data-captured` on its root, set by the plugin from `UIScreen.isCaptured`): the pad draws no
-pressed key, and a field that shows a secret in the clear is masked (`CAPTURE_MASK`), the lock screen's
-shown passphrase too. A capture still has the number of digits, their rhythm and wrong tries. A
+pressed key, a passphrase shown on the lock screen goes back to dots (`useCaptured`), and a field that
+shows a secret in the clear is masked (`CAPTURE_MASK`). A capture still has the number of digits, their
+rhythm and wrong tries, and the keyboard's own pop-ups while such a masked field is typed by hand. A
 **computer's** window stays capturable (#2258).
 
 Three fields show a secret in the clear as it is typed (`useClearTextGuard`): an invitation link in Join

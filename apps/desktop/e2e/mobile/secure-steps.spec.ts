@@ -145,7 +145,7 @@ test("Android: Open URI keeps captures out while it is open", async ({ page }) =
   await expectSecure(page, false);
 });
 
-test("iPhone: a link typed in Open URI and a passphrase shown on the lock screen are masked while the screen is captured, and the window is not covered", async ({ page }) => {
+test("iPhone: a link typed in Open URI and a passphrase shown on the lock screen are hidden while the screen is captured, and the window is not covered", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
   await page.getByTestId("open-uri-input").fill("dashpay://invite?du=bob&pk=cMadeUpKey");
@@ -156,11 +156,13 @@ test("iPhone: a link typed in Open URI and a passphrase shown on the lock screen
   await page.getByTestId("open-uri").getByRole("button", { name: "Close" }).tap();
   await lockNow(page);
   await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  // A password field, not only a mask: the keyboard then shows no key either.
   await page.getByTestId("lock-reveal").tap();
-  await expect(page.getByTestId("lock-field")).toHaveAttribute("type", "text");
-  expect(await masked(page, "lock-field")).toBe(true);
+  await expect(page.getByTestId("lock-field")).toHaveAttribute("type", "password");
   await capture(page, false);
-  expect(await masked(page, "lock-field")).toBe(false);
+  await expect(page.getByTestId("lock-field")).toHaveAttribute("type", "text");
+  await capture(page, true);
+  await expect(page.getByTestId("lock-field")).toHaveAttribute("type", "password");
   await page.getByTestId("lock-submit").tap();
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
 });

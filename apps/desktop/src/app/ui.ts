@@ -395,6 +395,17 @@ export function useClearTextGuard(holds: boolean) {
 /** The class of a field iOS masks while the screen is captured (styles/pin.css). */
 export const CAPTURE_MASK = "capture-mask";
 
+const isCaptured = () => document.documentElement.hasAttribute("data-captured");
+const onCaptured = (changed: () => void) => {
+  const watch = new MutationObserver(changed);
+  watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-captured"] });
+  return () => watch.disconnect();
+};
+
+/** Whether an iPhone's screen is recorded or shared now: a shown passphrase goes back to a password
+ * field, as the mask alone leaves the keyboard's own pop-ups. */
+export const useCaptured = () => useSyncExternalStore(onCaptured, isCaptured, () => false);
+
 /** Whether a mounted view needs the screen kept out of captures. */
 export const useCapturesOff = () => useUi((s) => s.secrets > 0 || s.guards > 0);
 
