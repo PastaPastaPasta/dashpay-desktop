@@ -923,19 +923,6 @@ fn a_proven_absence_expires_after_seven_days() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
-/// DP6-01's "find" forgets the proven absence, so the next start runs
-/// discovery.
-#[test]
-fn find_forgets_the_proven_absence() {
-    let dir = dw_testutil::private_tempdir();
-    let (engine, s) = session(dir.path());
-    let id = engine.block_on(s.create_wallet(12)).unwrap().wallet_id;
-    set_no_identity(&engine, &s, id, Duration::from_secs(60));
-    assert!(marker(&engine, &s, id, NO_IDENTITY_KEY));
-    engine.block_on(s.forget_proven_absence(id)).unwrap();
-    assert!(!marker(&engine, &s, id, NO_IDENTITY_KEY));
-}
-
 /// Holds the thread that emits `WalletCreated` while `armed`: a restore
 /// stopped right after it registered a wallet, before it committed.
 #[derive(Default)]

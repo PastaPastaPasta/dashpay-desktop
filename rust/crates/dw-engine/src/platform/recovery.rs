@@ -950,10 +950,8 @@ impl NetworkSession {
             .await
             .ok_or(PlatformError::Cancelled)??;
         let scan = VaultScanKey::new(scan);
-        // Kept by a registration's own search, which the user did not ask for:
-        // until it finds an identity the wallet still has none.
         if asked {
-            self.forget_proven_absence(id).await?;
+            self.look_again(id).await?;
         }
         let wallet = manager
             .get_wallet(&id.0)

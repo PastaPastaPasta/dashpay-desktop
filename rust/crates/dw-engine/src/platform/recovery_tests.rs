@@ -2134,6 +2134,44 @@ fn a_search_before_paying_keeps_the_proven_absence_until_it_finds() {
     }
 }
 
+/// DP6-01's "find" that finds nothing leaves the offer to register: with the
+/// bring-up skipped on Platform's proof, that proof alone gives the status.
+/// The next start looks again in spite of it, once.
+#[test]
+fn a_find_that_finds_nothing_keeps_the_offer_and_looks_again_at_the_next_start() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform::default());
+    let (engine, s) = session(dir.path(), Arc::clone(&platform));
+    let id = restore(&engine, &s);
+    let looks = || platform.bring_ups.load(Ordering::SeqCst);
+    let starts = |ends: StartupStatus| {
+        start(&engine, &s);
+        wait_until("the start", || {
+            s.dashpay_startup(&id).unwrap().startup == ends
+        });
+    };
+    starts(StartupStatus::NoIdentity);
+    stop(&engine, &s);
+    starts(StartupStatus::NotRun);
+    assert_eq!(looks(), 1, "skipped on the proof");
+    let offered = s.dashpay_status_of(id).unwrap();
+    let none = matches!(offered, DashPayStatus::NoIdentity { .. });
+    assert!(none, "{offered:?}");
+
+    let scan = grant(&engine, &s, id, GrantPurpose::IdentityScan);
+    let found = engine.block_on(s.dashpay(id).discover_identities(scan));
+    assert_eq!(found, Ok(0));
+    assert_eq!(s.dashpay_status_of(id).unwrap(), offered);
+
+    stop(&engine, &s);
+    starts(StartupStatus::NoIdentity);
+    assert_eq!(looks(), 2, "the start after a find looks");
+    stop(&engine, &s);
+    starts(StartupStatus::NotRun);
+    assert_eq!(looks(), 2, "answered: skipped again");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// Review r1 M1: a grant the user confirmed with the passphrase on a locked
 /// or mixing-only vault carries its own key, and scans through its hold.
 #[test]
