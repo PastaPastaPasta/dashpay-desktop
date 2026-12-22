@@ -1,5 +1,11 @@
 # Release signing runbook (stable 1.0+ — Dash Core detached-sigs model)
 
+> **Changed for 1.0.0 (owner, 2026-12-21): follow [`STABLE-SIGNING.md`](STABLE-SIGNING.md) to cut a stable release.**
+> CI signs `SHA256SUMS` and the stable update manifest with a stable key of its own, in the `stable-signing`
+> environment. The passages below that have the owner sign those two by hand, or that say no stable PGP key enters
+> GitHub Actions, describe the earlier model. The rest still applies: how signatures are detached, attached, checked
+> and published, and how the installer is signed on the YubiKey.
+
 Stable releases of DashPay Desktop follow the Dash Core signing model (`dashpay/dash` `contrib/` and
 `dashpay/dash-detached-sigs`): **for a stable release, no Windows, PGP, or stable updater private key enters GitHub
 Actions.** The one key CI uses for a stable release is CI's Apple Developer ID (team `44RJ69WHFF`), the same one that
@@ -13,7 +19,7 @@ verifies, re-attaches, attests, and publishes the final release. A stable releas
 minisign signature. Its stable update manifest is signed with the release key or the backup key on the signer's
 machine, with the other detached signatures, and is published with the release
 ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). The signer's copy-paste checklist for 1.0 is
-[`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md).
+[`STABLE-SIGNING.md`](STABLE-SIGNING.md).
 
 Release candidates (`vX.Y.Z-rc.N`) are signed in CI by default ([`RC-SIGNING.md`](RC-SIGNING.md), first section).
 The `macos-sign` job signs, notarizes and staples the `.dmg` with CI's Developer ID, and the
@@ -132,7 +138,7 @@ Why each package is needed:
 With the YubiKey plugged in:
 
 ```sh
-# 1. Confirm which PIV slot holds Dash Core's code-signing certificate (typically 9c or 9a):
+# 1. Confirm which PIV slot holds Dash Core's code-signing certificate (9a):
 yubico-piv-tool -a status
 
 # 2. List PKCS#11 objects to get the exact CKA_ID / label for -pkcs11cert and -key:
@@ -141,12 +147,12 @@ pkcs11-tool --module "$YKCS11" --list-objects
 ```
 
 In `libykcs11`, PIV slot `9a` maps to `id=%01`, slot `9c` (Digital Signature) maps to `id=%02`, and slot `9d`
-maps to `id=%03`. For example, if the code-signing cert is in slot `9c`:
+maps to `id=%03`. The code-signing certificate is in slot `9a`:
 
 ```sh
 export WIN_PKCS11_MODULE="$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib"
-export WIN_PKCS11_CERT="pkcs11:id=%02;type=cert"
-export WIN_PKCS11_KEY="pkcs11:id=%02;type=private"
+export WIN_PKCS11_CERT="pkcs11:id=%01;type=cert"
+export WIN_PKCS11_KEY="pkcs11:id=%01;type=private"
 ```
 
 - **Certificate chain (`--chain` / `-ac`):** the YubiKey PIV slot holds only the leaf code-signing certificate.
@@ -154,7 +160,7 @@ export WIN_PKCS11_KEY="pkcs11:id=%02;type=private"
   `--chain docs/release/windows-chain.pem` so Windows verifies the full chain without needing online AIA
   fetches. You can check the issuer of the cert on the YubiKey with:
   ```sh
-  yubico-piv-tool -s 9c -a read-certificate | openssl x509 -noout -subject -issuer -fingerprint -sha256
+  yubico-piv-tool -s 9a -a read-certificate | openssl x509 -noout -subject -issuer -fingerprint -sha256
   ```
 - **Timestamp server (`--tsa` / `-ts`):** use an RFC 3161 SHA-256 timestamp server matching your CA:
   - DigiCert: `http://timestamp.digicert.com` (default in `ci/release/sign-windows.sh`)
@@ -171,33 +177,32 @@ export WIN_PKCS11_KEY="pkcs11:id=%02;type=private"
 
 ## Items only the release signer (Pasta) can decide or provide
 
-The copy-paste version of everything below, with the exact commands, is
-[`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md). Before the first signed 1.0 release:
+Written for the earlier model. [`STABLE-SIGNING.md`](STABLE-SIGNING.md) says what a stable release needs now.
 
 1. **Detached signatures live in this repository** (Pasta, 11-29): one orphan branch per release,
    `detached-sigs/<tag>`, holding only `<tag>/` (the layout of `dashpay/dash-detached-sigs`).
    `ci/release/push-detached-sigs.sh` writes it, and the workflows fetch it from `$GITHUB_REPOSITORY`. There is no
    separate repository to create. The branch carries no `.github/`, so pushing it starts no workflow. Re-signing a
    tag adds a commit and is never forced. A ruleset on `refs/heads/detached-sigs/*` against deletion and
-   non-fast-forward pushes is recommended (checklist A4).
+   non-fast-forward pushes is recommended; GitHub Actions still has to be able to add commits.
 2. **Pinned signer identities in the main repo (1.0 BLOCKER):** read strictly from this repository at the tag, never
    from `detached-sigs/<tag>` and never from mutable repository variables. Placeholders fail closed.
    - `apple_team_id` (`44RJ69WHFF`) and `windows_leaf_sha256` (Dash Core Group, Inc., expires 2027-02-21) are
      pinned. The leaf's intermediate CA is in `docs/release/windows-chain.pem` (`sign-windows.sh --chain`), checked
      against Dash Core 24.0.3's signed installer.
-   - `pgp_fingerprint` and `docs/release/release-key.asc`: the new DashPay Desktop release key (checklist A1),
-     pinned with `ci/release/pin-release-keys.sh --pgp-fpr <FPR>` (checklist A3).
+   - `pgp_fingerprint` and `docs/release/release-key.asc`: the stable release key, pinned with
+     `ci/release/pin-release-keys.sh --pgp-fpr <FPR>`.
    - `docs/release/windows-ca.pem` (optional): the Windows CA roots for `osslsigncode verify -CAfile`. While it holds
      no certificate, the checks use Homebrew's CA bundle.
 3. **macOS Developer ID:** by default CI's, in the `release-signing` environment (the same certificate and API key
    that sign candidates, team `44RJ69WHFF`; nothing new to set). Only with `DW_STABLE_MACOS_LOCAL=1`: the Dash Core
    identity in the login Keychain on his Mac (`security find-identity -v -p codesigning`, team `44RJ69WHFF`) and a
    `notarytool` Keychain profile `dash-notary`.
-4. **Windows YubiKey:** PIV slot `9c` (`pkcs11:id=%02`, or `9a` / `id=%01`), the committed
+4. **Windows YubiKey:** PIV slot `9a` (`pkcs11:id=%01`), the committed
    `docs/release/windows-chain.pem`, and an RFC 3161 TSA (`http://timestamp.digicert.com`; Dash Core 24.0.3 used
    `http://timestamp.sectigo.com`). Single-pass signing of the NSIS installer, as in Dash Core.
-5. **GitHub `release` environment (zero secrets, required reviewer):** restricted to `v*` tags, with Pasta as the
-   required reviewer (checklist A4). It must hold **zero secrets** ([Repository settings](#repository-settings)).
+5. **GitHub `release` environment (zero secrets, required reviewer):** restricted to `v*` tags, with a
+   required reviewer if the owner wants one. It must hold **zero secrets** ([Repository settings](#repository-settings)).
 6. **No stable minisign key:** `ED322B963B527B21` signs nothing, and no stable release carries `latest.json`.
    `plugins.updater.pubkey` in `tauri.conf.json` is empty, and `tauri-build.sh` refuses a stable build with any
    minisign key or `TAURI_SIGNING_PRIVATE_KEY`. Stable updates use the stable update manifest, signed with the release
@@ -242,8 +247,10 @@ The release path relies on these GitHub settings, which only the owner can chang
 |---|---|
 | `release` environment | `v*` tags only; no secret; the owner as required reviewer; no admin bypass |
 | `release-signing` environment | `v*` tags only; required reviewers as the owner decides ([`CI-SIGNING.md`](CI-SIGNING.md)) |
+| `stable-signing` environment | branch `main` only; `thepastaclaw` as required reviewer; self-review prevented; no admin bypass ([`STABLE-SIGNING.md`](STABLE-SIGNING.md)) |
 | `release-tags` ruleset | creation, update and deletion of tags (every tag, or at least `v*`) for the owner only; release creation restricted (#1929, M1) |
-| Immutable releases | on (#1929, M1). The candidate feed must not need to replace assets: every candidate replaces `latest.json` on the rolling `dashpay-desktop-rc-feed` prerelease (`release-publish.sh`, `gh release upload --clobber`), which an immutable release refuses |
+| Immutable releases | on (#1929, M1). The candidate feed is a file on the branch `update-feed`, so no published release has to change |
+| `update-feed` branch | exists; serves `candidate/latest.json`; no deletion and no force-push |
 | `main` branch protection | the required checks, and code-owner review, so `.github/CODEOWNERS` gates the workflows, `ci/`, the build inputs, the Tauri configs, the updater and the signing material |
 | Actions | only the actions the workflows use; SHA pinning required (#1929, L2) |
 | Default workflow token | read-only; cannot approve pull requests |
@@ -254,12 +261,12 @@ fails the run until it is undone or recorded:
 
 - the committed `ci/github/settings-baseline.json` holds what the public API shows (the environments other than
   `settings-audit`, the rulesets without bypass actors, main's required checks). Record a change with
-  `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --write ci/github/settings-baseline.json`
+  `python3 -I ci/github/settings-drift.py --repo dashpay/dashpay-desktop --write ci/github/settings-baseline.json`
   in a reviewed pull request;
 - the admin-only settings (ruleset bypass actors, main's branch protection, Actions settings, immutable releases,
   the OIDC subject template, deploy keys, webhooks, collaborators per role) are compared with
   `SETTINGS_ADMIN_BASELINE`, the output of
-  `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --print-admin`. Its log says
+  `python3 -I ci/github/settings-drift.py --repo dashpay/dashpay-desktop --print-admin`. Its log says
   only whether they match; `--admin --explain` on the owner's machine says what differs. The admin step falls
   back to the workflow token when a secret is unset, so a masked `***` value in its log does not mean a secret
   is set.
@@ -312,7 +319,7 @@ ci/release/pin-release-keys.sh --pgp-fpr "<40_HEX_RELEASE_KEY_FPR>" --pgp-backup
 ```sh
 export VERSION=1.0.0
 export TAG="v${VERSION}"
-export REPO=PastaPastaPasta/dashpay-desktop
+export REPO=dashpay/dashpay-desktop
 export PGP_FPR="<40_HEX_PRIMARY_FPR>"
 
 git fetch origin
@@ -440,8 +447,8 @@ ci/release/sign-windows.sh \
   --sigs-dir "$SIGS" \
   --out-dir "$OUT" \
   --pkcs11-module "$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib" \
-  --pkcs11-cert "pkcs11:id=%02;type=cert" \
-  --pkcs11-key "pkcs11:id=%02;type=private" \
+  --pkcs11-cert "pkcs11:id=%01;type=cert" \
+  --pkcs11-key "pkcs11:id=%01;type=private" \
   --chain docs/release/windows-chain.pem \
   --tsa "http://timestamp.digicert.com"
 ```
@@ -500,7 +507,7 @@ comes with a new release.
 
 ### Step 7 — Store detached signatures on `detached-sigs/$TAG` in this repository
 
-**Credential / device:** push access to `PastaPastaPasta/dashwallet-desktop`; the release PGP key signs the commit.
+**Credential / device:** push access to `dashpay/dashpay-desktop`; the release PGP key signs the commit.
 
 The `$SIGS` directory (~40 KB total; zero binaries) contains:
 

@@ -26,8 +26,8 @@ describe("About's links", () => {
   });
 
   it.each([
-    ["issues", "https://github.com/PastaPastaPasta/dashwallet-desktop/issues"],
-    ["sourceCode", "https://github.com/PastaPastaPasta/dashwallet-desktop"],
+    ["issues", "https://github.com/dashpay/dashpay-desktop/issues"],
+    ["sourceCode", "https://github.com/dashpay/dashpay-desktop"],
     ["website", "https://www.dash.org"],
   ] as [ProjectLinkName, string][])("gives the %s link to copy when the browser doesn't open", (link, url) => {
     const world = { linkOpenFails: true };

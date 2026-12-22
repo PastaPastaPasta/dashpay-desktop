@@ -1,5 +1,8 @@
 # Release checklist
 
+> A stable release is cut and signed with [`STABLE-SIGNING.md`](STABLE-SIGNING.md). Where this page has the owner tag it or
+> sign its checksums or update manifest by hand, that page wins.
+
 How a release owner cuts `vX.Y.Z` (or a release candidate `vX.Y.Z-rc.N`). Every step comes from the repository as
 it is: `.github/workflows/release.yml`, `ci/github/release-*.sh`, the test bar in
 [`RELEASE-PLAN.md`](../research/gap-2026-10-31/RELEASE-PLAN.md) and the 1.0 dates in
@@ -44,7 +47,7 @@ first candidate.
 [`0.1.0-notes.md`](0.1.0-notes.md):
 
 - [ ] Title `# DashPay Desktop X.Y.Z`, one paragraph on what the app is, and the bold warning while there is no
-      completed security review ("No security review has been done. Use small amounts only.").
+      completed security review ("No third-party security audit has been done. Use small amounts only.").
 - [ ] **What is in X.Y**: by area, as the user sees it.
 - [ ] **Known limitations**: what does not work or behaves surprisingly, in the user's words; signing and
       notarization state (section 6).
@@ -207,7 +210,7 @@ reaches signing secrets, CI's Apple credentials):
 
 Rollout steps before 1.0 (full commands in [`SIGNING.md`](SIGNING.md)):
 
-The signer's copy-paste version of the first three is [`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md).
+[`STABLE-SIGNING.md`](STABLE-SIGNING.md) is the current runbook.
 
 - **Old updater secrets.** `TAURI_SIGNING_*` and the retired updater secrets do not belong in the GitHub `release`
   environment. `ED322B963B527B21` is retired; there is no stable minisign key to replace it. List that environment's
@@ -216,7 +219,7 @@ The signer's copy-paste version of the first three is [`SIGNER-CHECKLIST-1.0.md`
   and `docs/release/release-backup-key.asc` with `ci/release/pin-release-keys.sh --pgp-fpr … --pgp-backup-fpr …` in a
   reviewed PR. `release-attach.sh` refuses to publish while they are placeholders. At the tag, confirm the files are
   not the placeholders.
-- **Before 2028-08-16:** extend the release key's expiry, re-pin it, and ship a release built from the refreshed
+- **Before 2028-08-16:** extend the backup key's expiry, re-pin it, and ship a release built from the refreshed
   export ([`STABLE-UPDATES.md`](STABLE-UPDATES.md#the-keys)).
 - **Required reviewers.** The secret-less `release` environment should list required reviewers. Check Settings ▸
   Environments ▸ release. The detached signatures need no setup: they go to this repository's branch
@@ -233,17 +236,17 @@ The signer's copy-paste version of the first three is [`SIGNER-CHECKLIST-1.0.md`
 On a machine with `gh` logged in, in an empty directory:
 
 ```sh
-sha=$(gh api repos/PastaPastaPasta/dashwallet-desktop/commits/vX.Y.Z --jq .sha)   # the tag's commit
-gh release download vX.Y.Z --repo PastaPastaPasta/dashwallet-desktop
+sha=$(gh api repos/dashpay/dashpay-desktop/commits/vX.Y.Z --jq .sha)   # the tag's commit
+gh release download vX.Y.Z --repo dashpay/dashpay-desktop
 ls | wc -l                                  # 8 (12 signed: +SHA256SUMS.asc, +.app.tar.gz, +stable-update.json(.asc))
 sha256sum -c SHA256SUMS                     # every file OK
 for f in *; do
-  gh attestation verify "$f" --repo PastaPastaPasta/dashwallet-desktop \
-    --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release-publish-signed.yml \
+  gh attestation verify "$f" --repo dashpay/dashpay-desktop \
+    --signer-workflow dashpay/dashpay-desktop/.github/workflows/release-publish-signed.yml \
     --source-ref refs/tags/vX.Y.Z --source-digest "${sha:?no commit for vX.Y.Z}"
 done
 # For keyless candidates (vX.Y.Z-rc.N) or unsigned releases, use
-# --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml instead.
+# --signer-workflow dashpay/dashpay-desktop/.github/workflows/release.yml instead.
 jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-sbom-*.cdx.json
 ```
 
@@ -268,7 +271,7 @@ jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-s
       `gpg --verify stable-update.json.asc stable-update.json` (release key or backup key), and
       `jq '.version, .expires, .platforms[].url' stable-update.json` shows `X.Y.Z`, a future expiry, and every URL under
       `/releases/download/vX.Y.Z/`. Once the release is Latest:
-      `curl -sL https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json | jq .version`.
+      `curl -sL https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json | jq .version`.
 - [ ] The previous stable release (1.0 or later), installed as an AppImage, finds the update in Settings ▸ About ▸
       Check for updates, installs it and restarts into `X.Y.Z` (and the same on macOS and Windows, by hand).
 - [ ] Update the State column of `docs/PLAN-1.0.md` and the README's tagged-release mention if it names a version.
@@ -278,15 +281,15 @@ jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-s
 A published release cannot be made unpublished for people who downloaded it, and its attestations stay valid for its
 bytes. So:
 
-- [ ] A bad release: mark it at once with `gh release edit vX.Y.Z --repo PastaPastaPasta/dashwallet-desktop
+- [ ] A bad release: mark it at once with `gh release edit vX.Y.Z --repo dashpay/dashpay-desktop
       --prerelease --latest=false` and a warning at the top of its notes (`--notes-file`). Make the previous release
-      Latest again, explicitly: `gh release edit v<previous> --repo PastaPastaPasta/dashwallet-desktop --latest`,
+      Latest again, explicitly: `gh release edit v<previous> --repo dashpay/dashpay-desktop --latest`,
       and check the Releases page. Then ship the fix as `vX.Y.(Z+1)`, with a candidate if time allows.
 - [ ] The bad release is also what stable copies are offered while it is Latest. Marking it as a prerelease (above)
       takes it out at once: the app reads the Latest release's `stable-update.json`. Copies that already installed it
       stay on it (no downgrade is ever offered), so the fix ships as a newer version. If the release made Latest again
       has no manifest, or an expired one, Settings says that no update information is published until the fix is out.
-- [ ] Delete the release (`gh release delete vX.Y.Z --repo PastaPastaPasta/dashwallet-desktop --yes`) only when
+- [ ] Delete the release (`gh release delete vX.Y.Z --repo dashpay/dashpay-desktop --yes`) only when
       its files must not be downloaded at all (for example, they lose funds). Keep the tag: the version is used and
       is never re-cut with other bytes.
 - [ ] A publish job that failed half way: `release-publish.sh` refuses a release that exists but is incomplete
@@ -294,6 +297,6 @@ bytes. So:
       Release run; it rebuilds nothing it already has.
 - [ ] A tag pushed by mistake that has not published (the run is still building): cancel the run, then
       `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`.
-- [ ] The repository setting "Immutable releases" must stay **off**. Candidates replace `latest.json` on the rolling
-      `dashpay-desktop-rc-feed` prerelease, which an immutable release refuses (`.github/workflows/release.yml`,
-      [`ci.md`](../ci.md)). A published release cannot be fixed in place: ship the fix as a new version.
+- [ ] The repository setting "Immutable releases" is **on**: a published release's files cannot be replaced. The candidate
+      feed is a file on the branch `update-feed` ([`updater.md`](updater.md)), so nothing needs it off. A published release
+      cannot be fixed in place: ship the fix as a new version.
