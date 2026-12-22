@@ -2311,17 +2311,12 @@ fn backup_record(demo: &Demo) -> std::path::PathBuf {
     session.data_dir().join(crate::phrase_backup::FILE)
 }
 
-/// Runs `f` while the record can be neither read nor saved, then puts it back as it was.
+/// Runs `f` while the record can't be saved.
 fn with_record_failing<T>(demo: &Demo, f: impl FnOnce() -> T) -> T {
-    let path = backup_record(demo);
-    let kept = std::fs::read(&path).ok();
-    let _ = std::fs::remove_file(&path);
-    std::fs::create_dir(&path).unwrap();
+    let blocker = backup_record(demo).with_extension("json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
     let out = f();
-    std::fs::remove_dir(&path).unwrap();
-    if let Some(bytes) = kept {
-        std::fs::write(&path, bytes).unwrap();
-    }
+    std::fs::remove_dir(&blocker).unwrap();
     out
 }
 
@@ -2383,6 +2378,13 @@ fn an_import_that_is_refused_leaves_the_backup_record_as_it_was() {
     import(&demo, &mnemonic).unwrap_err();
     import(&demo, "not a phrase").unwrap_err();
     assert_eq!(demo.ok("phrase_backups", json!({})), facts);
+    // Nor does it undo one.
+    back_up(&demo, &wallet, &mnemonic);
+    import(&demo, &mnemonic).unwrap_err();
+    assert_eq!(
+        demo.ok("phrase_backups", json!({})),
+        json!([{ "walletId": wallet, "state": "verified" }])
+    );
 }
 
 /// A vault and a wallet whose saves both failed, as an earlier build let them: the renderer finds

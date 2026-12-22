@@ -621,8 +621,8 @@ up: `phrase-backup.json` in the network's data directory (owner-only, written wh
 
 `import_wallet` saves its wallet as `pending` before it adds it, and does not add it when that save
 fails; what the phrase turns out to be is recorded once the wallet is there. An import that is refused
-puts the earlier record back. A damaged file is set aside (`phrase-backup.json.damaged`) and every
-wallet is `pending` again.
+puts the earlier record back. At the next save a damaged file is set aside
+(`phrase-backup.json.damaged`) and every wallet is `pending` again.
 
 A generated phrase imported before its check is `pending` ("Later"); generated phrases are known for
 the process's life (the latest 32), so one imported hours later is never mistaken for a restore.

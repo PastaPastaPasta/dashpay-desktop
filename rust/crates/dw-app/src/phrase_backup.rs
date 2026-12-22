@@ -153,7 +153,8 @@ fn update(dir: &Path, change: impl FnOnce(&mut Facts)) -> Result<Facts, String> 
         Err(Unread::Io(e)) => return Err(e),
         Err(Unread::Damaged(e)) => {
             tracing::warn!(error = %e, "the phrase backups are set aside; every wallet is pending");
-            std::fs::rename(path(dir), dir.join(format!("{FILE}.damaged")))
+            // Copied: the damaged file stays in place until the new one takes its name.
+            std::fs::copy(path(dir), dir.join(format!("{FILE}.damaged")))
                 .map_err(|e| format!("{FILE}: {e}"))?;
             Facts {
                 migrated: true,
@@ -454,15 +455,13 @@ pub fn confirm(ticket: &str, answers: &[String]) -> Result<(), AppError> {
 /// A wallet just added from `phrase`: its fact.
 pub fn imported(dir: &Path, wallet: &str, phrase: &str) -> Result<PhraseBackup, String> {
     let print = fingerprint(phrase);
-    let generated = {
-        let mut generated = GENERATED.lock().unwrap_or_else(|p| p.into_inner());
-        let at = generated.iter().position(|g| g.fingerprint == print);
-        at.map(|i| generated.swap_remove(i))
-    };
-    let state = match generated {
-        Some(g) if g.passed => PhraseBackup::Verified,
-        Some(_) => PhraseBackup::Pending,
-        None => PhraseBackup::Verified,
+    // Kept: the same phrase added again, on the other network for one, is still not a typed one.
+    let passed = (GENERATED.lock().unwrap_or_else(|p| p.into_inner()).iter())
+        .find(|g| g.fingerprint == print)
+        .map(|g| g.passed);
+    let state = match passed {
+        Some(true) | None => PhraseBackup::Verified,
+        Some(false) => PhraseBackup::Pending,
     };
     record(dir, wallet, state)?;
     Ok(state)
@@ -550,6 +549,11 @@ mod tests {
         );
 
         assert_eq!(
+            imported(d.path(), "later-again", later).unwrap(),
+            PhraseBackup::Pending
+        );
+
+        assert_eq!(
             imported(d.path(), "restored", "typed by the user with no generate").unwrap(),
             PhraseBackup::Verified
         );
@@ -612,6 +616,12 @@ mod tests {
                 assert_eq!(cap(&adopted, &[wallet.into()]), Cap::Waits, "{wallet}");
             }
         }
+        // The new file can't be saved: the damaged one is still there, not an absent one that
+        // would take the earlier list.
+        std::fs::write(d.path().join(FILE), "{").unwrap();
+        std::fs::create_dir(d.path().join(format!("{FILE}.tmp"))).unwrap();
+        importing(d.path(), "new").unwrap_err();
+        assert_eq!(std::fs::read(d.path().join(FILE)).unwrap(), b"{");
     }
 
     /// The save after the wallet was added failed: what the save before it wrote stands.

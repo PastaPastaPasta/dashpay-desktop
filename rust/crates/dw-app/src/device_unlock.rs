@@ -1080,13 +1080,14 @@ impl DeviceUnlock {
     /// Whether this is a phone, where a PIN's last attempt can destroy a key. Any answer but
     /// "not a phone build" is one, an error too.
     pub(crate) async fn on_phone(&self) -> bool {
-        !matches!(
-            self.availability().await,
-            Ok(DeviceAvailability {
-                reason: Some(DeviceUnavailableReason::NotSupported),
-                ..
-            })
-        )
+        cfg!(mobile)
+            || !matches!(
+                self.availability().await,
+                Ok(DeviceAvailability {
+                    reason: Some(DeviceUnavailableReason::NotSupported),
+                    ..
+                })
+            )
     }
 
     /// `encrypted` and `quick_unlock_enrolled` are the vault's status; `cap`

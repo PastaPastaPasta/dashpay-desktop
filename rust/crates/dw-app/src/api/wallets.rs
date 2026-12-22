@@ -4,7 +4,7 @@
 
 use dw_engine::{
     AddressChain, BookEntryInfo, BookPurpose, EngineError, HomePools as EngineHomePools,
-    NetworkSession, NoteImport, ReceivePool as EnginePool, TaxCategory, TxNoteRow, WalletId, WalletLoadState,
+    NetworkSession, NoteImport, ReceivePool as EnginePool, TaxCategory, TxNoteRow, WalletLoadState,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -525,10 +525,9 @@ fn verify(
     }
 }
 
-/// The id of the wallet an import of this phrase would add. `None`: that
-/// wallet is there with its secrets, or the phrase is refused; the import then
-/// says so and changes nothing.
-async fn new_wallet_id(
+/// The id of the wallet of this phrase. `None`: the phrase is refused, as the
+/// import then says.
+async fn wallet_id_of(
     session: &NetworkSession,
     mnemonic: &Zeroizing<Vec<u8>>,
     bip39_passphrase: &Zeroizing<Vec<u8>>,
@@ -542,9 +541,7 @@ async fn new_wallet_id(
     })
     .await
     .map_err(|e| EngineError::Internal(format!("wallet id task: {e}")))?;
-    Ok(id.map(WalletId).filter(|id| {
-        !(session.wallet_info(id).is_ok() && session.vault().has_wallet_secret(&id.0))
-    }).map(|id| id.to_string()))
+    Ok(id.map(hex::encode))
 }
 
 commands! {
@@ -602,7 +599,7 @@ commands! {
         let dir = session.data_dir();
         // Not backed up until the wallet is there and its record says otherwise
         // (src/phrase_backup.rs): without this saved the wallet is not added.
-        let recorded = match new_wallet_id(&session, &mnemonic, &bip39_passphrase, options.core_compat).await? {
+        let recorded = match wallet_id_of(&session, &mnemonic, &bip39_passphrase, options.core_compat).await? {
             Some(id) => {
                 let earlier = phrase_backup::importing(dir, &id).map_err(EngineError::Storage)?;
                 Some((id, earlier))
