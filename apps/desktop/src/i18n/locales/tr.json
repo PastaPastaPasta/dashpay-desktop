@@ -5116,7 +5116,7 @@
   "pay.contact.nothingPaid": "Hiçbir ödeme yapılmadı.",
   "pay.contact.openInContacts": "Kişilerde aç",
   "pay.contact.pay": "Gönder: {name}",
-  "pay.contact.payTitle": "Gönder: {name}",
+  "pay.contact.payTitle": "Alıcı: {name}",
   "pay.contact.peopleFound": {"one":"DashPay’de {count} kişi bulundu","other":"DashPay’de {count} kişi bulundu"},
   "pay.contact.pickerError": "Kişileriniz okunamadı: {error}",
   "pay.contact.reading": "Kişi okunuyor…",

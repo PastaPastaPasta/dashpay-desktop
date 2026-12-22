@@ -1584,8 +1584,8 @@ select.verbatim,
 
 /* The own profile's row: a chevron after what trails it says the row leads to My profile. */
 .contacts-me .contact-row {
-  /* What trails the name wraps in half the row: a longer language keeps the name in sight. */
-  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) fit-content(50%) auto;
+  /* What trails the name wraps past 40% of the row: a longer language keeps the name in sight. */
+  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) fit-content(40%) auto;
 }
 
 .contacts-me .contacts-me-action {
