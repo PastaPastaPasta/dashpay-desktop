@@ -180,11 +180,13 @@ export function usePhraseOnly(): boolean | null {
 
 /** One of `walletIds`, just added on a phone, comes back only from the file or keys it was added with: its
  * phrase does not bring all of it back, and no backup file is made of it ([`usePhraseOnly`]). `null`
- * until the phone has said how the wallets open now: what it said before a new PIN is not about it. */
-export function useKeysAreItsBackup(walletIds: readonly string[]): boolean | null {
+ * until the phone has said how the wallets open now: what it said before a new PIN is not about it.
+ * `pinJustSet`: they open with a PIN set just now, whatever the phone has yet to say. */
+export function useKeysAreItsBackup(walletIds: readonly string[], pinJustSet = false): boolean | null {
   const query = useDeviceUnlockQuery();
   const added = (useWallets().data ?? []).filter((w) => walletIds.includes(w.walletId) && !w.watchOnly);
   if (!device.info.mobile || added.every((w) => w.hasMnemonic && !w.legacyIssued)) return false;
+  if (pinJustSet) return true;
   if (!query.isFetchedAfterMount) return null;
   return query.data === undefined || query.data?.protected === true || query.data?.pin === true;
 }

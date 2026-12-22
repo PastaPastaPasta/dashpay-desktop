@@ -132,6 +132,8 @@ export class OnboardingModel extends Model {
   walletId: string | null = null;
   /** The wallet just made was imported with a BIP39 passphrase (the ready step says it's needed). */
   withBip39Passphrase = false;
+  /** This run made the vault with a PIN. */
+  madeWithPin = false;
   /** The wallets the file restored (a backup can hold several). */
   restoredIds: string[] = [];
   /** What a Dash Core file's import left out: keys outside its HD wallet, and scripts. */
@@ -648,6 +650,7 @@ export class OnboardingModel extends Model {
         const status = await this.api.createVault(credential);
         if (this.#stale) return;
         this.vaultState = status.state;
+        this.madeWithPin = isPinCredential(credential);
         if (enroll) enrollWith = credential;
       } catch (e) {
         if (this.#stale) return;

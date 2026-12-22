@@ -424,8 +424,11 @@ test("a first run's PIN wallet from a file without a recovery phrase says to kee
   await page.getByTestId("restore-file-restore").tap();
   await enterPin(page, "onboarding-pin", FIXTURE_PIN_DIGITS);
   await enterPin(page, "onboarding-pin", FIXTURE_PIN_DIGITS);
+  // The line does not wait for a phone that is slow to say how the wallet opens.
+  await page.evaluate(() => void ((window as unknown as { __answer: () => void }).__answer = window.__dwFixture!.hold("device_unlock_status", undefined, true)));
   await page.getByTestId("onboarding-biometric-no").tap();
   await expect(page.getByTestId("onboarding-keep-file")).toHaveText(KEEP_FILE);
+  await page.evaluate(() => (window as unknown as { __answer: () => void }).__answer());
   await page.getByTestId("onboarding-open").tap();
   await expect(page.getByTestId("onboarding-done")).toHaveCount(0);
   await expect(page.getByTestId("tab-money")).toBeVisible();
