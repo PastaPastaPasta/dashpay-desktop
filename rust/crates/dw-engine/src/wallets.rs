@@ -59,8 +59,8 @@ pub struct WalletInfo {
     /// issued address ranges, which a recovery phrase doesn't restore. A
     /// failed read counts as `true`.
     pub legacy_issued: bool,
-    /// A recovery phrase alone cannot reproduce the stored address lookahead.
-    /// An unreadable setting counts as raised.
+    /// The stored address lookahead cannot be read. Any other is one a
+    /// restore of the recovery phrase scans with.
     pub raised_lookahead: bool,
     /// Every platform-wallet wallet is an HD wallet.
     pub hd: bool,
@@ -191,11 +191,8 @@ impl NetworkSession {
             raised_lookahead: live.as_ref().map_or(true, |live| {
                 live.appdb
                     .setting(&scope, crate::keys::LOOKAHEAD_SETTING)
-                    .map_or(true, |value| {
-                        value.is_some_and(|gap| {
-                            crate::keys::parse_lookahead(&gap)
-                                .is_none_or(|gap| gap > crate::keys::DEFAULT_LOOKAHEAD)
-                        })
+                    .map_or(true, |gap| {
+                        gap.is_some_and(|gap| crate::keys::parse_lookahead(&gap).is_none())
                     })
             }),
             hd: true,

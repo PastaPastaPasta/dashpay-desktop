@@ -688,7 +688,6 @@ export const pay = {
   },
   /** Non-Dash cryptocurrency address detected on the Pay screen, handing off to Dash DEX. */
   external: {
-    detected: "{chain} ({symbol}) address detected",
     subtitle: "Enter the amount. The swap converts it and delivers {symbol} to this address.",
     networkAsset: "Network & asset",
     denomination: "Amount denomination",
