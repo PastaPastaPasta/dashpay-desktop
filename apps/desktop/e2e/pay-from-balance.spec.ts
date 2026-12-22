@@ -354,10 +354,13 @@ test("PAY-FROM a lost result for a contact shown by a long username scrolls noth
   await page.goto(fixtureUrl("dashpay-registered", "light", "&delay=150"));
   await page.getByTestId("toolbar").waitFor();
   await page.evaluate((n) => {
-    const c = window.__dwFixture!.world.dashpay!.contacts.find((x) => x.summary.username === "bob")!;
+    const f = window.__dwFixture!;
+    const c = f.world.dashpay!.contacts.find((x) => x.summary.username === "bob")!;
     c.summary = { ...c.summary, username: n, displayName: null };
     c.profile = null;
     c.usernames = [n];
+    // Home may have read the contacts already.
+    f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "contacts", identity: f.world.dashpay.identities[0].identity } });
   }, LONG);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
   await page.getByTestId("pay-contacts").click();
