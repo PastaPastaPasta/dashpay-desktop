@@ -2154,14 +2154,19 @@ fn a_find_that_finds_nothing_keeps_the_offer_and_looks_again_at_the_next_start()
     stop(&engine, &s);
     starts(StartupStatus::NotRun);
     assert_eq!(looks(), 1, "skipped on the proof");
-    let offered = s.dashpay_status_of(id).unwrap();
-    let none = matches!(offered, DashPayStatus::NoIdentity { .. });
-    assert!(none, "{offered:?}");
+    // Waited for: a read while the library writes shows the last snapshot.
+    let offered = |when: &str| {
+        wait_until(when, || {
+            let status = s.dashpay_status_of(id).unwrap();
+            matches!(status, DashPayStatus::NoIdentity { .. })
+        });
+    };
+    offered("the offer to register");
 
     let scan = grant(&engine, &s, id, GrantPurpose::IdentityScan);
     let found = engine.block_on(s.dashpay(id).discover_identities(scan));
     assert_eq!(found, Ok(0));
-    assert_eq!(s.dashpay_status_of(id).unwrap(), offered);
+    offered("the offer to register after the find");
 
     stop(&engine, &s);
     starts(StartupStatus::NoIdentity);

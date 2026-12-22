@@ -825,9 +825,9 @@ impl NetworkSession {
 
     /// `DashPay::discover_identities`: same-seed discovery past the wallet's
     /// highest known identity index, under an `IdentityScan` grant; the
-    /// number of identities it stored. Forgets the proven-absence marker
-    /// first, so the next start's bring-up runs discovery too even if this
-    /// one finds nothing (E0-05 r1 ruling: DP6-01's "find").
+    /// number of identities it stored. The next start's bring-up runs
+    /// discovery too, even if this one finds nothing (E0-05 r1 ruling:
+    /// DP6-01's "find").
     ///
     /// The key work follows the bring-up's rules: counted by `key_work`, and
     /// dropped (`Cancelled`) if the vault locks meanwhile. The wallet's
