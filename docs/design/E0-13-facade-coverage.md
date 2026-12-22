@@ -116,7 +116,6 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::shielded_move_dismiss` | dw-engine/src/platform/shielded.rs | `shielded_move_dismiss` |
 | `DashPay::shielded_move_finish` | dw-engine/src/platform/shielded.rs | `shielded_move_finish` |
 | `DashPay::shielded_move_quote` | dw-engine/src/platform/shielded.rs | `shielded_move_quote` |
-| `DashPay::stop_purchase_moves` | dw-engine/src/platform/shielded.rs | `stop_purchase_moves` |
 | `DashPay::shielded_moves` | dw-engine/src/platform/shielded.rs | `shielded_moves` |
 | `DashPay::shielded_receive_address` | dw-engine/src/platform/shielded.rs | `shielded_receive_address` |
 | `DashPay::shielded_send` | dw-engine/src/platform/shielded.rs | `shielded_send` |
@@ -129,6 +128,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::start_registration` | dw-engine/src/platform/registration.rs | `start_registration` |
 | `DashPay::start_registration_past_unknown_funding` | dw-engine/src/platform/registration.rs | `start_registration_past_unknown_funding` |
 | `DashPay::status` | dw-engine/src/platform/startup.rs | `dashpay_status` |
+| `DashPay::stop_purchase_moves` | dw-engine/src/platform/shielded.rs | `stop_purchase_moves` |
 | `DashPay::stuck_shield_fundings` | dw-engine/src/platform/shielded.rs | `stuck_shield_fundings` |
 | `DashPay::stuck_top_up_fundings` | dw-engine/src/platform/credits.rs | `credits_stuck_top_up_fundings` |
 | `DashPay::sync_now` | dw-engine/src/platform/startup.rs | `dashpay_sync_now` |
