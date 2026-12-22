@@ -26,7 +26,8 @@ update manifest with the backup key, for a release that pins a new release key (
   the same second account ([`CODEOWNERS`](../../.github/CODEOWNERS)).
 - Before anyone is asked, `ci/release/stable-gate.sh` must pass without a secret in reach, and it runs again right before
   the key is used. It needs a published candidate
-  of the same commit that has been out for 48 hours, green CI and Nightly runs on that commit, the green Release run of
+  of the same commit that has been out for 48 hours, green CI and Nightly runs on that commit (with one exception for the
+  Windows time limit, below), the green Release run of
   the tag, and no open issue labelled `release-blocker` or `release-hold`.
 - The signing job checks the build attestations, the macOS signature and the Windows publisher before it imports the key.
   It builds nothing and cannot write to the repository.
@@ -37,6 +38,16 @@ daily [settings check](../../.github/workflows/settings-drift.yml) reports such 
 should work with accounts that cannot administer this repository.
 
 **To hold a release**, open an issue labelled `release-hold`. Signing is refused until it is closed.
+
+**When only the Windows time limit is red.** A tag cannot raise the limits its own nightly runs under. If the nightly's
+only red job is "Windows (engine)", stopped by its 100-minute limit with no test failed, run the same commands on the same
+commit with a longer one: `gh workflow run nightly-windows.yml --ref main -f sha=<the tag's full commit>`. The gate then
+accepts the pair, warns, and names the longer run in the summary the approver reads. It refuses a failed test, a crash or
+another red step in any attempt of that nightly, any other job that did not pass, a cancelled job (so let a rerun finish),
+and a longer run that is not the newest for the commit, not green, or not dispatched on `main` with `main`'s present copy
+of the workflow. As with a nightly, a green rerun replaces a red one, but the summary names the attempt and every earlier
+longer run that did not pass: the approver opens those before approving. `windows_limit_only` in `stable-gate.sh` has the reasoning. The workflow refuses a commit that
+is not on `main`, and one whose nightly runs other Windows commands.
 
 ## What the approver checks
 

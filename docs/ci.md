@@ -11,6 +11,7 @@ failure issues (`issues: write`: the nightly's `report` and `main-result.yml`).
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main` and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe), `windows-cross-check` (MinGW), `e2e-tauri-linux` |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; shielded prover warm-up; MG-04b/mix-shield/invite-create release checks; fuzzing (H-02); kill -9 matrix (H-03); Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
+| [`nightly-windows.yml`](../.github/workflows/nightly-windows.yml) | manual, on `main`, for one commit | the nightly's Windows engine commands with a longer limit, for a tagged commit whose nightly only ran out of time there ([`STABLE-SIGNING.md`](release/STABLE-SIGNING.md)) |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
 | [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
 
