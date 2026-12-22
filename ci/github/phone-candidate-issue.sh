@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# main-result.yml (phone-candidate): a release candidate publishes without a phone file whose job failed
+# phone-candidate.yml: a release candidate publishes without a phone file whose job failed
 # (docs/release/MOBILE-CANDIDATES.md), so one open issue labelled nightly-failure says so until a later candidate has
 # both phone apps.
 #

@@ -7,9 +7,6 @@
 # A green Release run whose SHA256SUMS job was skipped built nothing (decide deferred the nightly to a release tag's
 # run) and reports nothing either: it neither closes the issue nor counts as the last green run. A green release
 # tag's run at a commit on main counts as a green Release run on main (it is the run that deferred the nightly).
-#
-# A release candidate publishes without a phone app whose job failed. phone-candidate opens an issue of its own for that
-# (ci/github/phone-candidate-issue.sh), closed by the next candidate that builds both.
 name: Main result
 
 on:
@@ -132,31 +129,3 @@ jobs:
           fi
           ci/github/nightly-issue.sh failed "$NAME on main" \
             "$what failed: $url"$'\n\n'"$failed"$'\n\n'"$batch"$'\n\n'"Fix main before anything else merges: a forward fix on top is fine; a revert is not required."
-
-  phone-candidate:
-    name: Report the phone builds of a release candidate
-    if: >-
-      ${{ github.event.workflow_run.head_repository.full_name == github.repository
-      && github.event.workflow_run.name == 'Release' && github.event.workflow_run.event == 'push'
-      && startsWith(github.event.workflow_run.head_branch, 'v') && contains(github.event.workflow_run.head_branch, '-rc.') }}
-    concurrency:
-      group: main-result-phone-candidate
-      cancel-in-progress: false
-    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-          sparse-checkout: ci/github
-      - name: Open, update or close the issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
-        run: ci/github/phone-candidate-issue.sh "$WORKFLOW"

@@ -16,7 +16,7 @@ and show the pre-release test-build warning, as every candidate does.
 
 A missing phone file never holds a candidate back, the same way a missing Flatpak does not. The candidate publishes
 everything else, the run ends red with a `::warning::`, and the notes name the missing file and the reason. When a job
-failed, `main-result.yml` also opens the issue "Nightly failure: phone builds of a release candidate"
+failed, `phone-candidate.yml` also opens the issue "Nightly failure: phone builds of a release candidate"
 (`ci/github/phone-candidate-issue.sh`) with links to the failed jobs, and the next candidate that builds both apps closes
 it. The reasons:
 
