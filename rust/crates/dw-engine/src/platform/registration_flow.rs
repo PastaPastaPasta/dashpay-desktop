@@ -36,7 +36,7 @@
 //! resumable step permit (its call in `create_identity`).
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -4016,20 +4016,31 @@ impl PwLib {
 }
 
 impl RegistrationLib for PwLib {
+    /// A restored registration lock Platform proved used
+    /// (`restored_locks.rs`) reads `Consumed`: its identity may be one this
+    /// wallet never found, and it holds nothing up.
     async fn tracked_locks(&self) -> Vec<LockInfo> {
         use platform_wallet::AssetLockFundingType;
-        self.wallet
-            .asset_locks()
-            .list_tracked_locks()
-            .await
-            .into_iter()
+        let locks = self.wallet.asset_locks().list_tracked_locks().await;
+        let restored = |l: &platform_wallet::TrackedAssetLock| {
+            l.funding_type == AssetLockFundingType::IdentityRegistration
+                && lock_status(&l.status) == LockStatus::RecoveredFromChain
+        };
+        let used = match locks.iter().any(restored) {
+            true => super::restored_locks::used(&self.session, self.wallet_id).await,
+            false => HashSet::new(),
+        };
+        (locks.into_iter())
             .map(|l| LockInfo {
                 outpoint: l.out_point,
                 registration: l.funding_type == AssetLockFundingType::IdentityRegistration,
                 identity_index: l.identity_index,
                 account: l.account_index,
                 amount: l.amount,
-                status: lock_status(&l.status),
+                status: match restored(&l) && used.contains(&l.out_point) {
+                    true => LockStatus::Consumed,
+                    false => lock_status(&l.status),
+                },
             })
             .collect()
     }

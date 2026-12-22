@@ -1,0 +1,453 @@
+//! An identity top-up cut off between its Core payment and its Platform
+//! step, on an install restored from the recovery phrase: the restore's
+//! bring-up finds the identity, its scan finds the lock transaction, and
+//! the lock must be tracked as that identity's top-up.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+use dashcore::bls_sig_utils::BLSSignature;
+use dashcore::ephemerealdata::chain_lock::ChainLock;
+use dashcore::transaction::special_transaction::asset_lock::AssetLockPayload;
+use dashcore::{Address, BlockHash, OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid};
+use dpp::identity::Identity;
+use dpp::identity::v0::IdentityV0;
+use key_wallet::account::AccountType;
+use key_wallet::wallet::ManagedWalletInfo;
+use key_wallet::wallet::initialization::WalletAccountCreationOptions;
+use key_wallet::{Mnemonic, Network, Wallet};
+use platform_wallet::changeset::{
+    AssetLockChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
+};
+use platform_wallet::key_wallet_manager::WalletInterface;
+use platform_wallet::manager::startup::{WalletStartupOutcome, WalletStartupStatus};
+use platform_wallet::{AssetLockFundingType, AssetLockStatus, TrackedAssetLock};
+
+use super::errors::PlatformError;
+use super::recovery::{BoxedFuture, MockPlatform};
+use super::registration_flow::PwLib;
+use super::restored_locks;
+use super::runtime::guard;
+use super::startup::StartupStatus;
+use super::topup::TopUpLib;
+use super::topup_tests::{Fixture, PASS, PHRASE, fixture};
+use crate::mempool_sync_tests::{deliver, mined};
+use crate::session::Manager;
+use crate::{EngineError, WalletId};
+
+const DUFFS: u64 = 5_000_000;
+const COIN: u64 = 100_000_000;
+const COIN_AT: u32 = 10;
+const IDENTITY: [u8; 32] = [7; 32];
+
+/// Platform finds one identity of the seed at `index`, as a restore's
+/// discovery does.
+struct Finds {
+    index: u32,
+}
+
+impl MockPlatform for Finds {
+    fn bring_up(
+        &self,
+        manager: Arc<Manager>,
+        id: WalletId,
+    ) -> BoxedFuture<Result<WalletStartupOutcome, EngineError>> {
+        let index = self.index;
+        Box::pin(async move {
+            hold_identity(&manager, id, index).await;
+            Ok(WalletStartupOutcome {
+                status: WalletStartupStatus::Ready,
+                identity_id: Some(IDENTITY.into()),
+                discovery_attempts: 1,
+                dashpay_sync_ran: true,
+                seed_binding_unverified: false,
+                identity_scan_incomplete: false,
+                contact_accounts_drained: 0,
+                contact_accounts_pending: 0,
+                elapsed: Duration::ZERO,
+            })
+        })
+    }
+
+    fn names_pass(&self, _: Arc<Manager>, _: WalletId) -> BoxedFuture<()> {
+        Box::pin(async {})
+    }
+
+    fn discover(&self, _: Arc<Manager>, _: WalletId) -> BoxedFuture<Result<usize, PlatformError>> {
+        Box::pin(async { Ok(0) })
+    }
+}
+
+async fn hold_identity(manager: &Manager, id: WalletId, index: u32) {
+    hold_identity_as(manager, id, IDENTITY, index).await;
+}
+
+async fn hold_identity_as(manager: &Manager, id: WalletId, raw: [u8; 32], index: u32) {
+    let wallet = manager.get_wallet(&id.0).await.expect("wallet");
+    let wm = manager.wallet_manager_arc();
+    let mut wm = wm.write().await;
+    let info = wm.get_wallet_info_mut(&id.0).expect("wallet info");
+    if (info.identity_manager)
+        .managed_identity(&raw.into())
+        .is_some()
+    {
+        return;
+    }
+    let identity = Identity::V0(IdentityV0 {
+        id: raw.into(),
+        public_keys: Default::default(),
+        balance: 1_000,
+        revision: 0,
+    });
+    (info.identity_manager)
+        .add_identity(identity, index, id.0, wallet.persister())
+        .unwrap();
+}
+
+/// The credit address `account`'s key `at` pays, derived from the phrase as
+/// the install that built the lock did, apart from the wallet under test.
+fn credit_address(account: AccountType, at: u32) -> Address {
+    let phrase = Mnemonic::from_phrase(PHRASE).unwrap();
+    let mut wallet = Wallet::from_mnemonic(
+        phrase,
+        Network::Regtest,
+        WalletAccountCreationOptions::Default,
+    )
+    .unwrap();
+    if !wallet.accounts.contains_account_type(&account) {
+        wallet.add_account(account, None).unwrap();
+    }
+    let info = ManagedWalletInfo::from_wallet(&wallet, 0);
+    let found = (info.accounts.all_accounts().into_iter())
+        .find(|a| a.managed_account_type().to_account_type() == account)
+        .expect("the funding account");
+    let mut pool = found.managed_account_type().address_pools()[0].clone();
+    pool.generate_addresses(at + 1, &wallet.key_source_for_account(account))
+        .unwrap();
+    pool.address_at_index(at).unwrap()
+}
+
+fn top_up_account(index: u32) -> AccountType {
+    AccountType::IdentityTopUp {
+        registration_index: index,
+    }
+}
+
+/// Coin `n` paid to the wallet.
+fn pays(to: ScriptBuf, n: u32) -> Transaction {
+    Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![TxIn {
+            previous_output: OutPoint::new(Txid::from_byte_array([9; 32]), n),
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: COIN,
+            script_pubkey: to,
+        }],
+        special_transaction_payload: None,
+    }
+}
+
+/// The lock transaction an earlier install sent: it spends `coin` and
+/// credits `credit`.
+fn lock(coin: &Transaction, credit: &Address) -> Transaction {
+    Transaction {
+        version: 3,
+        lock_time: 0,
+        input: vec![TxIn {
+            previous_output: OutPoint::new(coin.txid(), 0),
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: DUFFS,
+            script_pubkey: ScriptBuf::new_op_return(&[]),
+        }],
+        special_transaction_payload: Some(TransactionPayload::AssetLockPayloadType(
+            AssetLockPayload {
+                version: 1,
+                credit_outputs: vec![TxOut {
+                    value: DUFFS,
+                    script_pubkey: credit.script_pubkey(),
+                }],
+            },
+        )),
+    }
+}
+
+fn eventually(what: &str, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        if Instant::now() >= deadline {
+            eprintln!("timed out: {what}");
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+impl Fixture {
+    /// The restore's bring-up, which finds the identity at `index`.
+    fn bring_up(&self, index: u32) {
+        let s = &self.session;
+        *guard(&s.platform.recovery.mock) = Some(Arc::new(Finds { index }));
+        self.engine.block_on(s.start_spv()).unwrap();
+        assert!(eventually("the bring-up", || {
+            s.dashpay_startup(&self.wallet)
+                .is_ok_and(|s| s.startup == StartupStatus::Ready)
+        }));
+    }
+
+    /// The scan finds a coin of the wallet, then the lock transaction that
+    /// spent it to credit `credit`, in a block the next ChainLock covers.
+    fn scan(&self, credit: &Address) -> Transaction {
+        self.scan_at(COIN_AT, credit)
+    }
+
+    fn scan_at(&self, height: u32, credit: &Address) -> Transaction {
+        let to = (self.engine)
+            .block_on(self.session.current_receive_address(self.wallet))
+            .unwrap();
+        let to = (to.address)
+            .parse::<Address<dashcore::address::NetworkUnchecked>>()
+            .unwrap()
+            .assume_checked();
+        let coin = pays(to.script_pubkey(), height);
+        let lock = lock(&coin, credit);
+        let (engine, s, id) = (&self.engine, &self.session, self.wallet);
+        mined(engine, s, id, height, vec![coin]);
+        mined(engine, s, id, height + 1, vec![lock.clone()]);
+        deliver(engine, s, id, move |wm| {
+            Box::pin(async move {
+                wm.apply_chain_lock(ChainLock {
+                    block_height: height + 1,
+                    block_hash: BlockHash::all_zeros(),
+                    signature: BLSSignature::from([0; 96]),
+                });
+            })
+        });
+        lock
+    }
+
+    /// The wallet's filter checkpoint.
+    fn synced_height(&self) -> u32 {
+        self.engine.block_on(async {
+            let wallet = self.session.wallet(&self.wallet).await.unwrap();
+            let state = wallet.state().await;
+            state.core_wallet.metadata.synced_height
+        })
+    }
+
+    fn tracked(&self) -> Vec<TrackedAssetLock> {
+        self.engine.block_on(async {
+            let manager = self.session.manager().unwrap();
+            let wallet = manager.get_wallet(&self.wallet.0).await.unwrap();
+            wallet.asset_locks().list_tracked_locks().await
+        })
+    }
+
+    fn finds(&self, lock: &Transaction, funding: AssetLockFundingType, index: u32) -> bool {
+        eventually("the lock is tracked", || {
+            self.tracked().iter().any(|l| {
+                l.out_point == OutPoint::new(lock.txid(), 0)
+                    && l.funding_type == funding
+                    && l.identity_index == index
+                    && l.amount == DUFFS
+            })
+        })
+    }
+
+    /// Whether the lock is tracked final, with its proof.
+    fn final_lock(&self, lock: &Transaction) -> bool {
+        eventually("the lock is final", || {
+            self.tracked().iter().any(|l| {
+                l.out_point.txid == lock.txid()
+                    && l.status == AssetLockStatus::RecoveredFromChain
+                    && l.proof.is_some()
+            })
+        })
+    }
+
+    fn stopped(self) {
+        let _ = self.engine.block_on(self.session.stop_spv());
+        self.engine.block_on(self.engine.shutdown()).unwrap();
+    }
+}
+
+/// A registration's lock, whose account every wallet has, comes back from
+/// the same scan: what a top-up's is measured against.
+#[test]
+fn a_restore_finds_a_registration_cut_off_before_platform() {
+    let f = fixture(false);
+    f.bring_up(0);
+    let sent = f.scan(&credit_address(AccountType::IdentityRegistration, 0));
+    assert!(f.finds(&sent, AssetLockFundingType::IdentityRegistration, 0));
+    f.stopped();
+}
+
+#[test]
+fn a_restore_that_finds_the_identity_first_finds_its_cut_off_top_up() {
+    let f = fixture(false);
+    f.bring_up(3);
+    let sent = f.scan(&credit_address(top_up_account(3), 0));
+    assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
+    assert!(f.final_lock(&sent));
+    f.stopped();
+}
+
+/// The scan passed the lock before the identity was known: it is found among
+/// the transactions already stored, and the scan does not start over.
+#[test]
+fn a_restore_that_scans_first_finds_the_identitys_cut_off_top_up() {
+    let f = fixture(false);
+    let sent = f.scan(&credit_address(top_up_account(3), 0));
+    let synced = f.synced_height();
+    f.bring_up(3);
+    assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
+    assert!(f.final_lock(&sent));
+    assert_eq!(f.synced_height(), synced, "no second scan");
+    f.stopped();
+}
+
+/// The dashwallet-ios v9.1.6 and dash-wallet v12.1.1 apps top identity `i`
+/// up with key `k` of `m/9'/coin'/5'/2'/i'` (`IdentityTopUp` in the SDKs they
+/// pin). These addresses are [`PHRASE`]'s at that path, computed apart from
+/// this code: a top-up one of those apps left unfinished is found here.
+#[test]
+fn a_top_up_an_official_app_left_unfinished_is_found() {
+    // m/9'/1'/5'/2'/3'/0 and m/9'/1'/5'/2'/3'/1
+    let theirs = [
+        "yZGa5nEcQbebnEvpMMjBLvkBwNXANgveYc",
+        "yWeZCM8yAPp5d5CG86wdjDpbXUtEv1T2os",
+    ];
+    let f = fixture(false);
+    let sent = [0, 1].map(|k| {
+        let to = (theirs[k].parse::<Address<dashcore::address::NetworkUnchecked>>())
+            .unwrap()
+            .assume_checked();
+        f.scan_at(COIN_AT + 10 * k as u32, &to)
+    });
+    f.bring_up(3);
+    for lock in &sent {
+        assert!(f.finds(lock, AssetLockFundingType::IdentityTopUp, 3));
+        assert!(f.final_lock(lock));
+    }
+    f.stopped();
+}
+
+/// An identity topped up more often than the window of keys the account
+/// starts with: each lock found moves the window on.
+#[test]
+fn a_cut_off_top_up_past_the_first_keys_is_found() {
+    let f = fixture(false);
+    let account = top_up_account(3);
+    let locks: Vec<_> = (0..12)
+        .map(|k| f.scan_at(COIN_AT + 10 * k, &credit_address(account, k)))
+        .collect();
+    f.bring_up(3);
+    for lock in &locks {
+        assert!(f.finds(lock, AssetLockFundingType::IdentityTopUp, 3));
+    }
+    f.stopped();
+}
+
+/// What a restore found is stored: a restart has the account and the lock
+/// with no look at the chain, and no key.
+#[test]
+fn a_found_top_up_is_still_there_after_a_restart() {
+    let mut f = fixture(false);
+    let sent = f.scan(&credit_address(top_up_account(3), 0));
+    f.bring_up(3);
+    assert!(f.final_lock(&sent));
+    let _ = f.engine.block_on(f.session.stop_spv());
+    f.reopen(None);
+    assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
+    f.stopped();
+}
+
+/// A lock applied before the last start is out of the library's list but
+/// not of the store: it is not taken for one a restore found.
+#[test]
+fn an_applied_top_up_is_not_found_again_after_a_restart() {
+    let mut f = fixture(false);
+    let sent = f.scan(&credit_address(top_up_account(3), 0));
+    f.bring_up(3);
+    assert!(f.final_lock(&sent));
+    let mut applied = f.tracked().remove(0);
+    applied.status = AssetLockStatus::Consumed;
+    let changes = PlatformWalletChangeSet {
+        asset_locks: Some(AssetLockChangeSet {
+            asset_locks: [(applied.out_point, (&applied).into())].into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    (f.session.live().unwrap().store)
+        .store(f.wallet.0, changes)
+        .unwrap();
+    let _ = f.engine.block_on(f.session.stop_spv());
+    f.reopen(None);
+    assert!(f.tracked().is_empty(), "the library lists it no more");
+    let found = (f.engine).block_on(restored_locks::track_found(&f.session, f.wallet));
+    assert!(!found && f.tracked().is_empty());
+    f.stopped();
+}
+
+/// The account needs the seed: a restore behind a lock finds nothing yet,
+/// and the unlock finds it.
+#[test]
+fn a_locked_wallet_finds_its_cut_off_top_up_at_the_unlock() {
+    let f = fixture(true);
+    let sent = f.scan(&credit_address(top_up_account(3), 0));
+    f.engine.block_on(async {
+        let manager = f.session.manager().unwrap();
+        hold_identity(&manager, f.wallet, 3).await;
+        f.session.lock_vault_sync().unwrap();
+        restored_locks::adopt_accounts(&f.session, f.wallet).await;
+        assert!(!restored_locks::track_found(&f.session, f.wallet).await);
+    });
+    assert!(f.tracked().is_empty());
+
+    (f.engine)
+        .block_on((f.session).vault_op(|v| v.unlock(PASS, dw_vault::UnlockScope::Full)))
+        .unwrap();
+    f.engine.block_on(async {
+        restored_locks::adopt_accounts(&f.session, f.wallet).await;
+        assert!(restored_locks::track_found(&f.session, f.wallet).await);
+        assert!(!restored_locks::track_found(&f.session, f.wallet).await);
+    });
+    assert!(f.finds(&sent, AssetLockFundingType::IdentityTopUp, 3));
+    f.stopped();
+}
+
+/// A lock paying the key family older mobile apps used, which names no
+/// identity, tops up the wallet's only one; with two, it is left alone.
+#[test]
+fn a_top_up_no_identity_owns_is_the_only_identitys() {
+    // m/9'/1'/5'/2'/0
+    let theirs = "ydcrLJm6LHF31Y9sM3MSzF772XgL795RQj";
+    let f = fixture(false);
+    let to = (theirs.parse::<Address<dashcore::address::NetworkUnchecked>>())
+        .unwrap()
+        .assume_checked();
+    let sent = f.scan(&to);
+    assert!(f.final_lock(&sent));
+    let top_ups = || {
+        f.engine.block_on(async {
+            let (_, lib) = PwLib::open(&f.session, f.wallet).await.unwrap();
+            let locks = TopUpLib::top_up_locks(&lib).await;
+            locks.iter().map(|l| l.identity_index).collect::<Vec<_>>()
+        })
+    };
+    assert!(top_ups().is_empty());
+    let manager = f.session.manager().unwrap();
+    f.engine.block_on(hold_identity(&manager, f.wallet, 3));
+    assert_eq!(top_ups(), [3]);
+    f.engine
+        .block_on(hold_identity_as(&manager, f.wallet, [8; 32], 4));
+    assert!(top_ups().is_empty());
+    f.stopped();
+}

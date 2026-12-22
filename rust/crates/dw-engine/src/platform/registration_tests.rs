@@ -3421,6 +3421,62 @@ fn finish_does_not_reuse_synthetic_recovery_index_zero() {
     assert_eq!(flow::outpoint_of(&rows[0]), Some(lock));
 }
 
+impl Fixture {
+    /// The locks the background check asks Platform about, and the import
+    /// of those it proved unused.
+    fn import(&self, lib: &Fake, unspent: &[OutPoint]) -> Vec<OutPoint> {
+        let unspent = unspent.iter().copied().collect();
+        self.engine.block_on(async {
+            let free = registration::restored_free(&self.session, self.wallet, lib).await;
+            registration::import_restored(&self.session, self.wallet, lib, &unspent).await;
+            free
+        })
+    }
+}
+
+/// A registration an earlier install left unfinished: once Platform's proved
+/// state shows its lock unused, the wallet lists a registration to continue,
+/// and continuing it creates the identity from that lock, paying nothing.
+#[test]
+fn a_restored_registration_platform_never_took_is_listed_and_continued() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let unused = lib.lock_at(0, LockStatus::RecoveredFromChain);
+    let unknown = lib.lock_at(1, LockStatus::RecoveredFromChain);
+    assert_eq!(f.import(&lib, &[]), [unused, unknown]);
+    assert!(f.rows().is_empty(), "not known to be unused");
+
+    f.import(&lib, &[unused]);
+    let rows = f.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(flow::outpoint_of(&rows[0]), Some(unused));
+    let status = f.status(&lib, rows[0].id);
+    assert!(status.identity_only && status.funds_committed && !status.running);
+    assert_eq!(status.waiting, Some(RegistrationWait::Authorize));
+    assert_eq!(lib.counts(), (0, 0), "nothing signed or sent");
+    // Listed: neither asked about nor imported again.
+    assert_eq!(f.import(&lib, &[unused]), [unknown]);
+    assert_eq!(f.rows().len(), 1);
+
+    let grant = f.grant(COIN, 10 * COIN * 1000, Credential::None);
+    resume(&f, &lib, rows[0].id, Some(grant));
+    f.settle(rows[0].id);
+    assert_eq!(phase(&f.row(rows[0].id)), Phase::Done);
+    assert_eq!(lib.counts(), (0, 1), "created from the lock it had");
+}
+
+/// A wallet with an identity gets no registration it did not ask for: the
+/// lock stays with "Finish transfers".
+#[test]
+fn a_restored_registration_waits_for_finish_transfers_beside_an_identity() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().identities.push((0, "earlier-identity".into()));
+    let lock = lib.lock_at(0, LockStatus::RecoveredFromChain);
+    assert_eq!(f.import(&lib, &[lock]), [lock]);
+    assert!(f.rows().is_empty());
+}
+
 /// R1-04: a row this build cannot read with a lock behind it has its funds
 /// committed, and is never deleted.
 #[test]

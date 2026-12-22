@@ -165,6 +165,22 @@ impl KindChecks {
         checked.unread_run >= UNREAD_IN_A_ROW
     }
 
+    /// The first of `locks`, every lock the caller would check, that no
+    /// recent read answered. What was remembered of any other is dropped.
+    pub(super) fn first_due(&self, locks: &[OutPoint]) -> Option<OutPoint> {
+        let now = Instant::now();
+        let mut checked = self.lock();
+        checked.unspent.retain(|at, _| locks.contains(at));
+        checked.held.retain(|at, _| locks.contains(at));
+        (locks.iter().copied()).find(|at| !checked.fresh(at, now))
+    }
+
+    /// Whether it remembers any answer.
+    pub(super) fn remembers(&self) -> bool {
+        let checked = self.lock();
+        !(checked.unspent.is_empty() && checked.held.is_empty())
+    }
+
     /// Notes `locks` as read with no proved answer, unread.
     fn hold(&self, locks: &[OutPoint]) {
         let now = Instant::now();

@@ -112,6 +112,7 @@ mod registration_tests;
 mod removal_gate_tests;
 mod requests;
 pub(crate) mod restore_hold;
+mod restored_locks;
 #[cfg(test)]
 mod restore_hold_tests;
 mod reverify;
@@ -148,6 +149,8 @@ mod tokens_net;
 #[cfg(test)]
 mod tokens_tests;
 mod topup;
+#[cfg(test)]
+mod topup_restore_tests;
 #[cfg(test)]
 mod topup_tests;
 pub(crate) mod trust;
