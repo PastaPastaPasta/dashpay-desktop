@@ -4592,6 +4592,42 @@ fn incoming_total(activity: &[PlatformActivity]) -> u64 {
         .sum()
 }
 
+/// A move made for an identity top-up names it on its row, pending and
+/// done, read from the store each time (as after a restart); a record of
+/// an earlier build names none and still reads.
+#[test]
+fn a_from_shielded_row_names_the_top_up_it_was_made_for() {
+    use dw_appdb::dispatch::ArtifactStatus;
+    let w = World::new();
+    let to = w.address(0);
+    let top_up = TopUpIntent {
+        identity: "an identity".into(),
+        credits: DASH,
+    };
+    w.arm_unshield(1, to, DASH).unwrap();
+    w.arm_unshield(2, to, 2 * DASH).unwrap();
+    let (s, id) = (Arc::clone(&w.f.s), w.f.wallet);
+    let stored = (w.f.engine).block_on(async move { from_shielded_records(&s, id).await });
+    let old = stored.iter().find(|r| r.credits == DASH).unwrap();
+    assert!(serde_json::to_value(old).unwrap().get("top_up").is_none());
+    let mut named = (stored.iter().find(|r| r.credits == 2 * DASH).unwrap()).clone();
+    named.top_up = Some(top_up.clone());
+    w.commit(vec![from_shielded_write(&named).unwrap()]);
+
+    assert_eq!(w.shielded_row(1).top_up, None);
+    let row = w.shielded_row(2);
+    assert_eq!(
+        (row.state, row.top_up),
+        (PlatformActivityState::Pending, Some(top_up.clone()))
+    );
+    w.settle_unshield(2, ArtifactStatus::Executed);
+    let row = w.shielded_row(2);
+    assert_eq!(
+        (row.state, row.top_up),
+        (PlatformActivityState::Done, Some(top_up))
+    );
+}
+
 /// Before the hook's accept a rise of the address is `incoming`. Once the
 /// record is armed it absorbs the rise, up to its credits: no `incoming`
 /// row for it, the excess `incoming`. An artifact read `not_executed` fails

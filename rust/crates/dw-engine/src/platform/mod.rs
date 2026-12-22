@@ -222,7 +222,7 @@ pub use platform_addresses::{
     PlatformActivityKind, PlatformActivityState, PlatformAddressBalance, PlatformAddressRow,
     PlatformCancelQuote, PlatformFundOutcome, PlatformFundQuote, PlatformFundState,
     PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome,
-    PlatformShieldQuote, RecipientProblem,
+    PlatformShieldQuote, RecipientProblem, TopUpIntent,
 };
 pub(crate) use platform_moves::ADDRESS_SENDS_ON_MAINNET;
 pub use profile::{
