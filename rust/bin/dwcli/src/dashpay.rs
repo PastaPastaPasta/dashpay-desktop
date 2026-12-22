@@ -3070,7 +3070,7 @@ mod tests {
     /// The cost table at the SDK's seed protocol version (14, the floor
     /// `dash_sdk::sdk::min_protocol_version` sets on every network), priced at
     /// its fee version.
-    const COSTS: &str = r#"{"ok":true,"result":{"protocol_version":14,"contact_request":139638280,"profile_update":228255720,"contact_info":230453000,"enable_dashpay_keys":98301600,"credits_per_duff":1000,"top_up_fee":50500000,"top_up_min_duffs":1000000,"low_credits":2282557200,"empty_credits":228255720}}"#;
+    const COSTS: &str = r#"{"ok":true,"result":{"protocol_version":14,"contact_request":139638280,"profile_update":228255720,"contact_info":230453000,"enable_dashpay_keys":98301600,"credits_per_duff":1000,"top_up_fee":50500000,"top_up_min_duffs":1000000,"platform_top_up_reserve":60424880,"low_credits":2282557200,"empty_credits":228255720}}"#;
 
     /// `SECRET`'s `dapk` is not Base58; the error does not quote it.
     const NOT_A_CODE: &str = r#"{"ok":false,"error":{"code":"invalid_argument","message":"invalid argument: not a DashPay contact code","params":{"detail":"not a DashPay contact code"}}}"#;

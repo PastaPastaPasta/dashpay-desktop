@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { Backend } from "../../api/backend";
 import type { ShieldedSpendQuote, ShieldedStatus } from "../../api/generated/types";
 import { keys } from "../../api/queries";
-import { TopUpFlow, unshieldCreditsFor } from "../../dashpay/topup";
+import { TopUpFlow } from "../../dashpay/topup";
 import { renderWith } from "../testMarkup";
 import { ShieldedConfirmStep } from "./TopUpSheet";
 
@@ -15,11 +15,11 @@ const backend = new Proxy({}, { get: () => never }) as Backend;
 async function total(balance: string | null): Promise<string> {
   const flow = new TopUpFlow(backend as never, walletId);
   flow.duffs = 5_000_000;
-  const credits = unshieldCreditsFor(flow.duffs);
+  const credits = "5060424880";
   const q: ShieldedSpendQuote = { credits, feeCredits: String(7_000_000_500n - BigInt(credits)), totalCredits: "7000000500", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "7000000500" } } as ShieldedSpendQuote;
   const html = renderWith(backend, createElement(ShieldedConfirmStep, { flow, walletId, name: "alice", amount: (d: number) => `${d} duffs` }), (c) => {
     // The quote is read fresh (staleTime 0): seeded as just read, so the render takes it.
-    c.setQueryData(["dashpay", "unshieldToPlatformQuote", walletId, credits], q, { updatedAt: Date.now() + 60_000 });
+    c.setQueryData(["dashpay", "unshieldToPlatformQuote", walletId, flow.duffs], q, { updatedAt: Date.now() + 60_000 });
     if (balance !== null) c.setQueryData(keys.shieldedStatus(walletId), { active: true, ready: true, balance } as unknown as ShieldedStatus);
   });
   const rows = html.match(/<dl[^>]*data-testid="topup-quote"[^>]*>(.*?)<\/dl>/)?.[1] ?? "";

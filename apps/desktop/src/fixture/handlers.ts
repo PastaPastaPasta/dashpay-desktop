@@ -225,6 +225,7 @@ const COST_TABLE: CostTable = {
   creditsPerDuff: 1000,
   topUpFee: "50000000",
   topUpMinDuffs: 50_000,
+  platformTopUpReserve: "61500000",
   lowCredits: "1200000000",
   emptyCredits: "61330100",
 };

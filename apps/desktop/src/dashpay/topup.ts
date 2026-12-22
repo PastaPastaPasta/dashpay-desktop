@@ -6,7 +6,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import { RESCAN_TEXT } from "../app/rescan";
-import type { AuthGrant, CostTable, GrantRequest, PendingTopUp, ShieldedSpendOutcome, TopUpFromPlatformOutcome, TopUpFromPlatformQuote, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
+import type { AuthGrant, CostTable, GrantRequest, PendingTopUp, ShieldedSpendOutcome, ShieldedSpendQuote, TopUpFromPlatformOutcome, TopUpFromPlatformQuote, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { failureText, Model } from "../onboarding/model";
 import { GrantModel, namedElsewhere, PAYMENT_PROMPT } from "../tools/grant";
@@ -55,9 +55,9 @@ export function topUpDuffs(shortfall: bigint, costs: Pick<CostTable, "creditsPer
   return Math.max(minTopUp(costs), Number(duffs));
 }
 
-/** Credits to unshield to Platform for a Shielded top-up of `duffs`: the top-up amount in credits
- * plus overhead for the Platform top-up's fee band. */
-export const unshieldCreditsFor = (duffs: number): string => String(BigInt(duffs) * CREDITS_PER_DUFF + PLATFORM_TOPUP_OVERHEAD);
+/** Credits to unshield to Platform for a Shielded top-up of `duffs`: the amount and what the engine
+ * keeps beside it for the Platform top-up's fee. */
+export const unshieldCreditsFor = (duffs: number, costs: Pick<CostTable, "platformTopUpReserve">): string => String(BigInt(duffs) * CREDITS_PER_DUFF + BigInt(costs.platformTopUpReserve));
 
 /** What a top-up of `duffs` adds, as the quote estimates it: the lock in credits less the table's
  * fee, never below 0 (m4 §2.8). */
@@ -103,10 +103,6 @@ export type TopUpSource = "core" | "platform" | "shielded";
 /** Phase of a two-step Shielded top-up: `unshield` sends credits to Platform, then
  * `platformTopUp` runs the existing top-up from Platform. `null` for a non-shielded source. */
 export type ShieldedPhase = "unshield" | "platformTopUp";
-
-/** Credits the Platform top-up's input 0 keeps (the fee band): enough overhead on top of the
- * top-up credits so Platform can pay both the amount and its fee. */
-export const PLATFORM_TOPUP_OVERHEAD = 4_000_000n;
 
 /** What a top-up from Platform asks for: `duffs` in credits, or everything (`null`). */
 export const platformAmount = (duffs: number | null): WithdrawAmount => (duffs === null ? { kind: "all" } : { kind: "credits", credits: String(BigInt(duffs) * CREDITS_PER_DUFF) });
@@ -305,6 +301,8 @@ export class TopUpFlow extends Model {
 
   back() {
     if (this.running) return;
+    // Step 1 already moved the amount to Platform: another try pays from there, never from Shielded again.
+    if (this.shieldedPhase === "platformTopUp") this.source = "platform";
     this.step = "amount";
     this.error = null;
     this.shieldedPhase = null;
@@ -314,11 +312,15 @@ export class TopUpFlow extends Model {
   }
 
   /** Hides the sheet; a running call goes on and its result waits (D14). A shielded top-up
-   * between phases keeps its state so reopening picks up at step 2. */
+   * between phases keeps its state so reopening picks up at step 2, a refused step 2 at its review. */
   close() {
     this.open = false;
     if (!this.running) {
       if (this.shieldedPhase !== "platformTopUp") this.#dropResult();
+      else if (this.step === "refused") {
+        this.step = "confirm";
+        this.error = null;
+      }
       this.grants.cancel();
     }
     this.changed();
@@ -377,9 +379,9 @@ export class TopUpFlow extends Model {
     }
   }
 
-  /** Confirm & pay from Shielded: step 1 unshields to Platform, step 2 tops up from
-   * Platform. The two steps each need a grant. The sheet can close between them. */
-  async payFromShielded(grant: GrantRequest): Promise<void> {
+  /** Confirm & pay from Shielded: step 1 unshields the quoted credits to Platform, step 2 tops up
+   * from Platform. The two steps each need a grant. The sheet can close between them. */
+  async payFromShielded({ credits, grant }: Pick<ShieldedSpendQuote, "credits" | "grant">): Promise<void> {
     // What the press that starts this named, taken before anything else is awaited.
     const named = this.grants.pressed();
     const { identity, duffs } = this;
@@ -390,7 +392,6 @@ export class TopUpFlow extends Model {
     this.shieldedPhase = "unshield";
     this.changed();
     try {
-      const credits = String(BigInt(duffs) * CREDITS_PER_DUFF + PLATFORM_TOPUP_OVERHEAD);
       const got = await this.grants.withGrant(platformOp(grant), this.walletId, (g: AuthGrant) => {
         ran = true;
         this.step = "running";
