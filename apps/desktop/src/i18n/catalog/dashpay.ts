@@ -1164,6 +1164,9 @@ export const dashpay = {
       sheetTitle: "Disconnect this app?",
       sheetBody: "This app can no longer sign for {who}. Anything it already did stays as it is.",
       sheetBodySelf: "This app can no longer sign for you. Anything it already did stays as it is.",
+      /** For an app only its keys show: it may hold others, listed on their own. */
+      sheetBodyKeys: "The keys below can no longer sign for {who}. Anything already done with them stays as it is.",
+      sheetBodyKeysSelf: "The keys below can no longer sign for you. Anything already done with them stays as it is.",
       keysLabel: "Keys to disable",
       fee: "Fee: about {amount}.",
       priorChargeKnown: "An earlier disconnect attempt couldn't finish after another change to this identity, and up to {amount} were debited. Disconnecting again sends a new paid update.",

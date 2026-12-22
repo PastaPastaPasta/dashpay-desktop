@@ -65,6 +65,7 @@ for (const theme of ["light", "dark"] as const)
     expect(await seriousAxeViolations(page)).toEqual([]);
     await found.getByTestId("connected-app-disconnect").click();
     await expect(page.getByTestId("disconnect-claim")).toHaveText("App connected on another device");
+    await expect(page.getByTestId("disconnect-explanation")).toHaveText("The keys below can no longer sign for @alice. Anything already done with them stays as it is.");
     await expect(page.getByTestId("disconnect-fee")).toContainText("Fee: about");
     await authorize(page, page.getByTestId("disconnect-confirm"));
     await expect(page.getByTestId("connected-apps-done")).toHaveText("Disconnected “App connected on another device”.");
