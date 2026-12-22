@@ -239,7 +239,7 @@ describe("pending transfer labels", () => {
     expect(pendingAdd).not.toContain('data-testid="source-detail-pending-note"');
   });
 
-  it("names the username a Dash wallet payment was sent to, never its address, in the row, the sheet and its pending Core row", () => {
+  it("names the username a payment to a Shielded address was sent to, never the address, in the row, the sheet and its pending Core row", () => {
     const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
     const address = "tdash1z" + "q".repeat(76);
     const username = "a".repeat(60) + "-23";
@@ -260,14 +260,17 @@ describe("pending transfer labels", () => {
         ),
       );
     };
-    const sheet = render(paid);
-    expect(sheet).toContain(`@${username}`);
-    expect(sheet).not.toContain(address.slice(0, 12));
-    // A payment to an address alone, or one kept before the username was, shows the address as before.
-    for (const plain of [{ ...paid, contact: undefined }, { ...paid, paidFromCore: undefined }]) {
-      expect(shieldedRow(plain).address).toBe(address);
-      expect(render(plain)).toContain(address.slice(0, 12));
+    // From the Dash wallet or from Shielded.
+    for (const named of [paid, { ...paid, paidFromCore: undefined }]) {
+      expect(shieldedRow(named)).toMatchObject({ address: null, counterparty: contact });
+      const sheet = render(named);
+      expect(sheet).toContain(`@${username}`);
+      expect(sheet).not.toContain(address.slice(0, 12));
     }
+    // A payment to an address alone, or one kept before the username was, shows the address as before.
+    const plain = { ...paid, contact: undefined };
+    expect(shieldedRow(plain).address).toBe(address);
+    expect(render(plain)).toContain(address.slice(0, 12));
     const lock: TxRow = { ...core("ab".repeat(32), 100), txType: "assetLock" };
     const [pending] = withShieldedLegs([lock], undefined, [{ txid: lock.txid, recipient: address, recipientUser: contact }]);
     expect(pending.counterparty).toEqual(contact);
