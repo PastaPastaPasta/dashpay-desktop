@@ -1239,6 +1239,18 @@ fn a_backup_record_is_saved_before_the_vault_on_every_path() {
         "storage"
     );
     assert!(marked(&record), "create_pin_vault");
+    // That vault takes no other change until the app is opened again, and then opens with its PIN.
+    assert_eq!(
+        create_natively(&demo, SHORT).unwrap_err().code_str(),
+        "app.device_unlock_restart"
+    );
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(
+        create_natively(&demo, SHORT).unwrap_err().code_str(),
+        "vault.already_exists"
+    );
+    assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
 }
 
 #[test]
@@ -1281,6 +1293,29 @@ fn a_pin_the_store_invalidated_still_takes_an_entry_that_says_so_whatever_its_le
             code(&unlock_pin(&demo, SHORT_OTHER).unwrap_err()),
             "app.pin_invalidated"
         );
+    }
+}
+
+/// The length a status gives when no PIN can open the seal: the shortest while a new PIN can still
+/// be set, none once only the phrase is left.
+#[test]
+fn a_dead_seal_reports_the_shortest_length_or_none_under_either_cap() {
+    for (backed_up, gone, length) in [
+        (true, false, json!(4)),
+        (false, false, json!(4)),
+        (false, true, json!(4)),
+        (true, true, Value::Null),
+    ] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, seal) = pin_wallet_with_biometric(&store, &clock, backed_up);
+        if gone {
+            store.entries.lock().unwrap().remove(&seal);
+        } else {
+            store.invalidated.lock().unwrap().push(seal);
+        }
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(status["pinLength"], length, "{backed_up} {gone}: {status}");
+        assert_eq!(status["keyLost"], backed_up && gone, "{status}");
     }
 }
 

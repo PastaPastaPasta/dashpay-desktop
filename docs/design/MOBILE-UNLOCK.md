@@ -594,7 +594,9 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
   `vault.already_exists` when there is a vault.
 - **Phrase backed up.** Record each wallet before it is added, as `import_wallet` does:
   `phrase_backup::importing`, with the id `api::wallets::wallet_id_of` gives, always saves it as
-  `Pending` and returns the record there was before. If that fails, don't add the wallet. If the wallet
+  `Pending` and returns the record there was before. If that fails, or there is no id (the phrase is
+  refused), don't add the wallet. Give `wallet_id_of` the import's own BIP39 passphrase and
+  `core_compat`, or it names another wallet. If the wallet
   is then not added, `not_imported` puts the earlier record back. Write another state
   (`phrase_backup::record`) only once the wallet is added and proved, and `Verified` only where the old
   wallet knew its phrase was backed up. Don't call `phrase_backup::imported`: it takes a phrase this
@@ -722,7 +724,7 @@ have none.
 
 | Command | What it does |
 | --- | --- |
-| `create_vault_with_pin(pin)` | new S, PIN slot (index pending → record → seal), vault created with hex(S), slot committed |
+| `create_vault_with_pin(pin)` | the backup record marked first (no vault without it), new S, PIN slot (index pending → record → seal), vault created with hex(S), slot committed |
 | `recover_with_pin(wallet, phrase, bip39, pin)` | as `recover_with_device`, onto a new PIN slot; the old device, biometric and PIN-biometric slots go |
 | `unlock_with_pin(pin, mixingOnly)` | one attempt, then `Vault::unlock` with hex(S); a device slot or slot B a cut-short conversion left goes |
 | `unlock_with_biometrics` on a PIN wallet | the biometric item (prompt), then `Vault::unlock`; invalidated → the item goes, `app.pin_biometric_changed` |
