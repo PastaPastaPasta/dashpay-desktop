@@ -9812,6 +9812,10 @@ details[open]:not(.row-menu) > summary::before,
   background: var(--dw-role-accent-tint);
 }
 
+.tip-icon .glyph {
+  margin: 0;
+}
+
 .tip-kind {
   flex: 1 1 9rem;
   min-width: 0;
