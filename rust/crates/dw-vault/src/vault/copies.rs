@@ -34,6 +34,16 @@ impl Vault {
             .ok_or(VaultError::Locked)
     }
 
+    /// What identifies the passphrase the copies the app made under earlier
+    /// ones are to follow: `None` unless a change or a reset set one the user
+    /// types. A secret nobody types is never one, nor is the passphrase a
+    /// vault was made or encrypted with, which has no earlier one.
+    pub fn old_copies_follow(&self) -> Option<Vec<u8>> {
+        let inner = self.inner();
+        let slot = inner.file.as_ref()?.slot_p.as_ref()?;
+        slot.copies_follow.then(|| slot.salt.clone())
+    }
+
     /// `bundle`, which this vault wrote under an earlier passphrase, made to
     /// open with the current one instead. Its records and its payload stay
     /// as they are, sealed under the bundle's own key; only the slot around
@@ -246,5 +256,36 @@ mod tests {
             Credential::Passphrase(OLD),
         )
         .unwrap();
+    }
+
+    /// Only a change or a reset to a typed passphrase has the copies follow,
+    /// from the write that sets it: one that failed before it leaves the
+    /// vault as it was, and the next secret nobody types takes the mark away.
+    #[test]
+    fn copies_follow_only_a_typed_passphrase_that_was_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v, id) = two_wallets(dir.path());
+        assert_eq!(v.old_copies_follow(), None, "as it was made");
+        let to_typed = |old: &[u8], new: &[u8]| {
+            v.apply_passphrase_change(v.check_passphrase_change(old, new)?.copies_follow())
+        };
+        let staging = dir.path().join("vault").join(file::TMP_NAME);
+        std::fs::create_dir(&staging).unwrap();
+        assert!(to_typed(OLD, NEW).is_err());
+        assert_eq!(v.old_copies_follow(), None, "the write failed");
+        std::fs::remove_dir(&staging).unwrap();
+
+        to_typed(OLD, NEW).unwrap();
+        let first = v.old_copies_follow().expect("a typed one");
+        let disk = file::read(&dir.path().join("vault")).unwrap().unwrap();
+        assert!(disk.slot_p.unwrap().copies_follow);
+        v.change_passphrase(NEW, b"a secret").unwrap();
+        assert_eq!(v.old_copies_follow(), None);
+        v.recover_with_mnemonic(&id, PHRASE, b"", b"a secret")
+            .unwrap();
+        assert_eq!(v.old_copies_follow(), None);
+        v.recover_to_typed_passphrase(&id, PHRASE, b"", NEW)
+            .unwrap();
+        assert!(v.old_copies_follow().is_some_and(|salt| salt != first));
     }
 }

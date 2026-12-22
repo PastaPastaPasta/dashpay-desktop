@@ -4,6 +4,7 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
+import type { DeviceUnlockStatus } from "../api/generated/types";
 import { DEVICE_CREDENTIAL, isDeviceCredential, isPinCredential, pinCredential } from "../app/deviceUnlock";
 import { t } from "../i18n";
 import { show } from "../i18n/core";
@@ -36,6 +37,12 @@ export const ForgotText = {
     t("onboarding.forgot.consequences", { names: listedNames(names), count: names.length }),
   walletsWithoutSecrets: (names: string[]) => t("onboarding.forgot.walletsWithoutSecrets", { names: listedNames(names) }),
 };
+
+/** Whether a passphrase the user typed opens the vault a reset replaces, so its copy can still be opened:
+ * a PIN's or the phone's lock's secret goes with the reset. `unlock`: the phone's answer before the reset,
+ * `null` until it came. */
+export const opensWithTyped = (unlock: Pick<DeviceUnlockStatus, "pin" | "protected"> | null, mobile: boolean): boolean =>
+  !mobile || (unlock !== null && !unlock.pin && !unlock.protected);
 
 /** The names joined, each isolated on its own when it needs it, so a bidi control in one cannot
  * reorder the names after it. */

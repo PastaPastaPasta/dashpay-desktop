@@ -802,7 +802,7 @@ impl NetworkSession {
         old: Zeroizing<Vec<u8>>,
         new: Zeroizing<Vec<u8>>,
     ) -> Result<VaultStatus, EngineError> {
-        self.with_old_copies_note(true, self.replace_passphrase(old, new))
+        self.changing_passphrase(self.replace_passphrase(old, new, true))
             .await
     }
 
@@ -814,7 +814,7 @@ impl NetworkSession {
         old: Zeroizing<Vec<u8>>,
         new: Zeroizing<Vec<u8>>,
     ) -> Result<VaultStatus, EngineError> {
-        self.with_old_copies_note(false, self.replace_passphrase(old, new))
+        self.changing_passphrase(self.replace_passphrase(old, new, false))
             .await
     }
 
@@ -822,10 +822,18 @@ impl NetworkSession {
         self: &Arc<Self>,
         old: Zeroizing<Vec<u8>>,
         new: Zeroizing<Vec<u8>>,
+        typed: bool,
     ) -> Result<VaultStatus, EngineError> {
         self.checked_revoking_vault_op(
             RevokeCause::PassphraseChange,
-            move |v| v.check_passphrase_change(&old, &new),
+            move |v| {
+                let change = v.check_passphrase_change(&old, &new)?;
+                Ok(if typed {
+                    change.copies_follow()
+                } else {
+                    change
+                })
+            },
             |v, change| v.apply_passphrase_change(change),
         )
         .await

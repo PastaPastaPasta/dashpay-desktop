@@ -67,9 +67,9 @@ const KEEP_SETTING: &str = "backup.keep";
 /// dw-appdb setting, in a wallet's `local:` scope, holding when its latest
 /// automatic backup failed (UNIX seconds); absent once one succeeds.
 const AUTO_FAILED_SETTING: &str = "backup.auto_failed_at";
-/// dw-appdb setting, set while copies the app made may still open with a
-/// passphrase the user changed or reset ([`NetworkSession::settle_old_copies`]).
-const OLD_COPIES_SETTING: &str = "backup.old_copies";
+/// dw-appdb setting naming the passphrase every copy the app made is known to
+/// have followed ([`Vault::old_copies_follow`], in hex).
+const COPIES_FOLLOWED_SETTING: &str = "backup.copies_followed";
 
 /// Why a backup call failed (`backup.*` codes).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1475,61 +1475,28 @@ impl NetworkSession {
 }
 
 impl NetworkSession {
-    /// Runs `change`, which replaces the vault's passphrase, with the note
-    /// ([`OLD_COPIES_SETTING`]) that the copies the app made are to follow
-    /// (`follow`) or not. Written before the change, durably, as the backups
-    /// it starts read it; a change the vault refused puts back what was
-    /// there. One that failed otherwise may have been written, and keeps it.
-    /// No [`Self::settle_old_copies`] runs meanwhile, so none clears the note
-    /// of a later change or seals a copy to a secret it was not meant for. A
-    /// note that cannot be written stops no change: it is tried once more
-    /// after it.
-    pub(crate) async fn with_old_copies_note<T>(
+    /// Runs `change`, which replaces the vault's passphrase, while no
+    /// [`Self::settle_old_copies`] does: one that began under the earlier
+    /// passphrase would seal copies to a secret they were not meant for.
+    pub(crate) async fn changing_passphrase<T>(
         self: &Arc<Self>,
-        follow: bool,
         change: impl Future<Output = Result<T, EngineError>>,
     ) -> Result<T, EngineError> {
         let _copies = self.backups.old_copies.lock().await;
-        let before = self.set_old_copies_note(follow).await;
-        let out = change.await;
-        let refused = matches!(
-            out,
-            Err(EngineError::Vault(
-                VaultError::WrongPassphrase { .. }
-                    | VaultError::Throttled { .. }
-                    | VaultError::PassphraseRejected(_)
-                    | VaultError::RecoveryMismatch
-                    | VaultError::NotEncrypted
-                    | VaultError::NoVault
-            ))
-        );
-        let now = match before {
-            Ok(before) if refused && before != follow => before,
-            Err(_) if !refused => follow,
-            _ => return out,
+        change.await
+    }
+
+    /// The passphrase the copies the app made have yet to follow, if any.
+    pub(crate) fn copies_to_follow(&self) -> Result<Option<String>, EngineError> {
+        let Some(to) = self.vault.old_copies_follow().map(hex::encode) else {
+            return Ok(None);
         };
-        if let Err(e) = self.set_old_copies_note(now).await {
-            tracing::warn!(error = %e, "could not note what the old backups are to do");
-        }
-        out
+        let followed = self.live()?.appdb.setting("", COPIES_FOLLOWED_SETTING)?;
+        Ok(Some(to).filter(|to| followed.as_ref() != Some(to)))
     }
 
-    /// Sets the note; whether it was there.
-    async fn set_old_copies_note(self: &Arc<Self>, on: bool) -> Result<bool, EngineError> {
-        let appdb = self.live()?.appdb;
-        // Its own runtime's pool: a passphrase change may be polled elsewhere.
-        let set = self.rt.spawn_blocking(move || {
-            let before = appdb.setting("", OLD_COPIES_SETTING)?.is_some();
-            if before != on {
-                appdb.set_setting_durable("", OLD_COPIES_SETTING, on.then_some("1"))?;
-            }
-            Ok(before)
-        });
-        set.await?
-    }
-
-    /// After a passphrase change or a reset, once every wallet is backed up
-    /// under the new passphrase: the automatic backups that open with the old
+    /// After a passphrase change or a reset to a passphrase the user types,
+    /// once the wallets' backups under it are written: the automatic backups that open with the old
     /// one are made over for the new, those of a vault a reset replaced are
     /// deleted, each only when a current backup of its wallet is proved to
     /// hold the same keys, and so is the replaced vault file. Files the user
@@ -1554,13 +1521,14 @@ impl NetworkSession {
 
     /// [`Self::settle_old_copies`]; whether a backup changed.
     fn settle_old_copies_now(&self) -> Result<bool, EngineError> {
-        let appdb = self.live()?.appdb;
-        if appdb.setting("", OLD_COPIES_SETTING)?.is_none() {
+        let Some(to) = self.copies_to_follow()? else {
             return Ok(false);
-        }
+        };
         let network = self.network.dir_name();
         let replaced = self.vault.replaced_vault_ids();
         let (mut changed, mut waits) = (false, false);
+        // Files of the replaced vaults that stay with what still needs them.
+        let mut kept = Vec::new();
         let mut current = std::collections::HashMap::<WalletId, BTreeSet<String>>::new();
         let mut superseded = Vec::new();
         for info in list_automatic(&self.backup_directory(), &network, None)? {
@@ -1568,6 +1536,8 @@ impl NetworkSession {
                 Ok(file) => file,
                 Err(e) => {
                     tracing::warn!(path = %info.path.display(), error = %e, "an automatic backup could not be read again");
+                    // It may be one only a replaced vault opens.
+                    kept.extend(replaced.iter().cloned());
                     waits = true;
                     continue;
                 }
@@ -1606,7 +1576,6 @@ impl NetworkSession {
                 (current.entry(info.wallet_id).or_default()).extend(bundle.record_kinds());
             }
         }
-        let mut kept = Vec::new();
         for (info, kinds, of) in superseded {
             if !(current.get(&info.wallet_id)).is_some_and(|held| kinds.is_subset(held)) {
                 waits = true;
@@ -1625,7 +1594,8 @@ impl NetworkSession {
             .map_err(vault_failure)?
             > 0;
         if !waits {
-            appdb.set_setting("", OLD_COPIES_SETTING, None)?;
+            let appdb = self.live()?.appdb;
+            appdb.set_setting("", COPIES_FOLLOWED_SETTING, Some(&to))?;
         }
         Ok(changed)
     }

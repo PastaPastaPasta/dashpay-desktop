@@ -102,6 +102,11 @@ pub(crate) struct PassphraseSlot {
     #[serde(with = "hex_bytes")]
     pub salt: Vec<u8>,
     pub wrapped_dek: Sealed,
+    /// A change or a reset set a passphrase the user types: the copies the
+    /// app made under earlier ones are to follow it. Part of the write that
+    /// sets the passphrase, so a change that never happened leaves none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub copies_follow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

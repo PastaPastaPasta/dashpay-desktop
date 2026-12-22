@@ -63,14 +63,16 @@ source vault's data key (DEK) (review H2): a backup's passphrase opens that back
 `vault.dwv`, not the vault's other wallets, not wallets added later.
 
 A file the user saved keeps the passphrase it was written under. The app's automatic backups follow
-the vault's: after `change_passphrase`, once every wallet has a backup under the new passphrase, the
-slot of each older automatic one is rewritten for it (`reseal_backup_bundle`; the records, payload
+the vault's when it is one the user types: after such a change, once the wallets' backups under it are
+written, the slot of each older automatic one is rewritten for it (`reseal_backup_bundle`; the records, payload
 and header line stay byte for byte, and the file is replaced whole). A version 1 bundle, which has
-no key of its own, is deleted instead. After a recovery with a recovery phrase, the replaced vault's
+no key of its own, is deleted instead, once a current backup is proved to hold the same secrets. After a recovery with a recovery phrase, the replaced vault's
 automatic backups and its file (`vault.dwv.replaced-*`) are deleted, each only when this vault is
 proved to hold the same keys: a wallet not added back keeps both. What could not be done is tried
-again after the next start (`backup.old_copies` in `settings_kv`). A move to a PIN or the device
-lock leaves the older backups as they are.
+again after the next start. The vault says that copies are to follow in the write that sets the
+passphrase (`slot_p.copies_follow`); `backup.copies_followed` in `settings_kv` holds the slot's salt once
+they have. A secret nobody types (a PIN's or the device lock's) never has the mark, so a move to one, or a
+move away from one that did not finish, leaves the older copies as they are.
 
 The DEK is not rotated on `encrypt` or `change_passphrase`: slot B (quick unlock) wraps it under a
 key only the OS biometric store holds, automatic `vault_key` bundles and version 1 bundles are

@@ -394,6 +394,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: the engine's backup bookkeeping",
     ),
     (
+        "Vault::old_copies_follow",
+        "internal: the engine has the app's older copies follow only a passphrase the user types",
+    ),
+    (
         "Vault::reseal_backup_bundle",
         "internal: after a passphrase change the engine makes the automatic backups over for the new passphrase",
     ),
@@ -2192,7 +2196,7 @@ commands! {
     /// holding only that wallet's secrets. Other wallets become watch-only
     /// and are listed in the result. Revokes every lease; the new vault is
     /// unlocked.
-    #[facade("NetworkSession::recover_vault", "Vault::recover_with_mnemonic")]
+    #[facade("NetworkSession::recover_vault", "Vault::recover_to_typed_passphrase")]
     fn recover_with_mnemonic(
         state,
         wallet_id: String,

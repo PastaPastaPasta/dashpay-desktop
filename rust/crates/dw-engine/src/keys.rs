@@ -772,8 +772,8 @@ impl NetworkSession {
         bip39_passphrase: Zeroizing<Vec<u8>>,
         new_passphrase: Zeroizing<Vec<u8>>,
     ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
-        let recovery = self.replace_vault(wallet, mnemonic, bip39_passphrase, new_passphrase);
-        self.with_old_copies_note(true, recovery).await
+        let recovery = self.replace_vault(wallet, mnemonic, bip39_passphrase, new_passphrase, true);
+        self.changing_passphrase(recovery).await
     }
 
     /// [`Self::recover_vault`] to a secret nobody types (an app PIN's or the
@@ -786,8 +786,9 @@ impl NetworkSession {
         bip39_passphrase: Zeroizing<Vec<u8>>,
         new_passphrase: Zeroizing<Vec<u8>>,
     ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
-        let recovery = self.replace_vault(wallet, mnemonic, bip39_passphrase, new_passphrase);
-        self.with_old_copies_note(false, recovery).await
+        let recovery =
+            self.replace_vault(wallet, mnemonic, bip39_passphrase, new_passphrase, false);
+        self.changing_passphrase(recovery).await
     }
 
     async fn replace_vault(
@@ -796,6 +797,7 @@ impl NetworkSession {
         mnemonic: Zeroizing<Vec<u8>>,
         bip39_passphrase: Zeroizing<Vec<u8>>,
         new_passphrase: Zeroizing<Vec<u8>>,
+        typed: bool,
     ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
@@ -807,7 +809,12 @@ impl NetworkSession {
             };
             let lost = this
                 .revoking_vault_op(crate::platform::RevokeCause::Lock, move |v| {
-                    v.recover_with_mnemonic(&wallet, &mnemonic, &bip39_passphrase, &new_passphrase)
+                    let recover = if typed {
+                        Vault::recover_to_typed_passphrase
+                    } else {
+                        Vault::recover_with_mnemonic
+                    };
+                    recover(v, &wallet, &mnemonic, &bip39_passphrase, &new_passphrase)
                 })
                 .await?;
             let new_id = this

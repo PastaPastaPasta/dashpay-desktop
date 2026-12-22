@@ -2,7 +2,7 @@
 // vault, so the sheet stays over the shell to say what happened; closing it drops the phrase.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { walletNamesForRecovery } from "../api/lockGate";
 import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
@@ -14,7 +14,7 @@ import { NewPassphraseForm } from "../components/passphrase";
 import { Bip39Field, PhraseInput, ProtectionPending, WalletChoiceList } from "../components/phrase";
 import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
-import { ForgotPassphraseModel, ForgotText } from "../onboarding/forgot";
+import { ForgotPassphraseModel, ForgotText, opensWithTyped } from "../onboarding/forgot";
 import { useModel } from "../onboarding/model";
 
 export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
@@ -111,6 +111,10 @@ function ForgotStep({
   const phoneLock = unlock?.available === true;
   const biometrics = unlock?.biometrics === true || device.info.capabilities.biometrics;
   const pinFlow = pinSupported && !usePassphrase;
+  // As the phone said before the reset: after it, the answer is of the new vault.
+  const before = useRef(unlock);
+  if (model.step !== "working" && model.step !== "done") before.current = unlock ?? before.current;
+  const oldVaultOpens = opensWithTyped(before.current, device.info.mobile);
   switch (model.step) {
     case "loading":
     case "working":
@@ -134,9 +138,11 @@ function ForgotStep({
           <p className="sheet-warning" role="note" data-testid="forgot-consequences">
             {ForgotText.consequences(model.others)}
           </p>
-          <p className="field-hint" data-testid="forgot-keeps-old">
-            {t("onboarding.forgot.keepsOldVault", { count: model.others.length })}
-          </p>
+          {oldVaultOpens && (
+            <p className="field-hint" data-testid="forgot-keeps-old">
+              {t("onboarding.forgot.keepsOldVault", { count: model.others.length })}
+            </p>
+          )}
           <div className="sheet-actions">
             <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
               {t("onboarding.back")}
@@ -229,7 +235,7 @@ function ForgotStep({
               {ForgotText.walletsWithoutSecrets(model.walletsWithoutSecrets)}
             </p>
           )}
-          {model.oldVaultStays && (
+          {model.oldVaultStays && oldVaultOpens && (
             <p className="field-hint" data-testid="forgot-old-stays">
               {t("onboarding.forgot.oldVaultStays")}
             </p>

@@ -163,6 +163,26 @@ test("the reset's new PIN: a screen reader and a hardware keyboard reach the pad
   await theLinkIsExposed(page, "forgot-pin");
 });
 
+test("a reset says the old vault stays only when a passphrase opens it: a PIN's went with the reset", async ({ page }) => {
+  for (const [unlock, stays] of [["pin-nobio", 0], ["passphrase", 1]] as const) {
+    await openPhone(page, "two-wallets", "light", `&prompt=cancel&unlock=${unlock}`);
+    await fromMore(page, "lock");
+    await page.getByTestId("lock-forgot").tap();
+    await page.getByTestId("forgot-wallet").first().tap();
+    await expect(page.getByTestId("forgot-consequences")).toBeVisible();
+    await expect(page.getByTestId("forgot-keeps-old")).toHaveCount(stays);
+
+    await openPhone(page, "funded", "light", `&prompt=cancel&unlock=${unlock}`);
+    await fromMore(page, "lock");
+    await page.getByTestId("lock-forgot").tap();
+    await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
+    await page.getByTestId("forgot-continue").tap();
+    for (let entry = 0; entry < 2; entry++) await enterPin(page, "forgot-pin", "246810");
+    await expect(page.getByTestId("forgot-done")).toBeVisible();
+    await expect(page.getByTestId("forgot-old-stays")).toHaveCount(stays);
+  }
+});
+
 /** From now on, records which of `selectors` ever shows, on any change of the page, and whether the
  * reset's sheet title ever names a PIN. */
 async function watchFor(page: Page, selectors: string[]) {

@@ -1081,14 +1081,7 @@ fn a_credential_change_backs_every_wallet_up_again() {
 
 /// Whether copies made before a passphrase change or a reset still wait.
 fn old_copies_wait(session: &NetworkSession) -> bool {
-    let noted: i64 = app_db(session)
-        .query_row(
-            "SELECT count(*) FROM settings_kv WHERE key = 'backup.old_copies'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    noted > 0
+    session.copies_to_follow().unwrap().is_some()
 }
 
 /// The vault's backups and replaced files settled, or `n` runs over.
@@ -1263,7 +1256,7 @@ fn a_change_waits_for_a_running_clean_up() {
     });
     std::thread::sleep(Duration::from_millis(500));
     assert!(!changing.is_finished());
-    assert!(!old_copies_wait(&session), "no note yet");
+    assert!(!old_copies_wait(&session), "not changed yet");
     drop(running);
     engine.block_on(changing).unwrap().unwrap();
     wait_for_runs(&session, 2);
@@ -1299,6 +1292,53 @@ fn automatic_backups_do_not_follow_a_secret_nobody_types() {
         .unwrap();
     wait_for_runs(&session, 2);
     assert_eq!(std::fs::read(&old).unwrap(), bytes);
+}
+
+/// A move from a secret nobody types to a passphrase that failed, or was cut
+/// short, before the vault was written: the vault still opens with the
+/// secret, so the copies that open with a passphrase the user knows stay as
+/// they are, at the next start too. The move made in the end takes them.
+#[test]
+fn a_move_to_a_passphrase_that_did_not_happen_touches_no_copy() {
+    const SECRET: &[u8] = &[b'f'; 64];
+    let dir = dw_testutil::private_tempdir();
+    let root = dir.path().join("a");
+    let (engine, session, ids) =
+        relaunched_locked(&root, &[PHRASE], 10, Arc::new(Notices::default()));
+    engine
+        .block_on(session.recover_with_device_secret(
+            ids[0].0,
+            Zeroizing::new(PHRASE.to_vec()),
+            Zeroizing::new(Vec::new()),
+            Zeroizing::new(SECRET.to_vec()),
+        ))
+        .unwrap();
+    wait_for_runs(&session, 1);
+    let old = (session.backup_directory()).join(format!("{}.2020-01-01-00-00.{EXTENSION}", ids[0]));
+    let bytes = std::fs::read(&old).unwrap();
+    let copies = || session.vault().status().replaced_vault_copies;
+    assert_eq!(copies(), 1);
+    let to_typed = || {
+        engine.block_on(session.change_passphrase(
+            Zeroizing::new(SECRET.to_vec()),
+            Zeroizing::new(b"new pw".to_vec()),
+        ))
+    };
+    let staging = session.vault().dir().join("vault.dwv.tmp");
+    std::fs::create_dir(&staging).unwrap();
+    assert!(to_typed().is_err(), "the vault could not be written");
+    std::fs::remove_dir(&staging).unwrap();
+    engine.block_on(session.settle_old_copies());
+    assert_eq!(std::fs::read(&old).unwrap(), bytes);
+    assert_eq!(copies(), 1);
+    assert_eq!(
+        restores(dir.path(), &old, VAULT_PASSPHRASE).unwrap(),
+        [ids[0]]
+    );
+
+    to_typed().unwrap();
+    wait_until("the replaced vault to go", || copies() == 0);
+    assert!(!old.exists());
 }
 
 /// A reset replaces the vault. Its file and its automatic backups stay until
