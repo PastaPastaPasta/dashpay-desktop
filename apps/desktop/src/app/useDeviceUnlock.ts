@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/generated/types";
-import { keys, useBackend, useLockStatus } from "../api/queries";
+import { keys, useBackend, useLockStatus, useWallets } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
 import { monotonicMs } from "./monotonic";
@@ -176,6 +176,17 @@ export function usePhraseOnly(): boolean | null {
   const status = useDeviceUnlockQuery().data;
   if (status === undefined && device.info.mobile) return null;
   return status?.protected === true || status?.pin === true;
+}
+
+/** One of `walletIds`, just added on a phone, comes back only from the file or keys it was added with: its
+ * phrase does not bring all of it back, and no backup file is made of it ([`usePhraseOnly`]). `null`
+ * until the phone has said how the wallets open now: what it said before a new PIN is not about it. */
+export function useKeysAreItsBackup(walletIds: readonly string[]): boolean | null {
+  const query = useDeviceUnlockQuery();
+  const added = (useWallets().data ?? []).filter((w) => walletIds.includes(w.walletId) && !w.watchOnly);
+  if (!device.info.mobile || added.every((w) => w.hasMnemonic && !w.legacyIssued)) return false;
+  if (!query.isFetchedAfterMount) return null;
+  return query.data === undefined || query.data?.protected === true || query.data?.pin === true;
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

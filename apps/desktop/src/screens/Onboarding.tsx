@@ -3,7 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { biometricMethod, credentialChanged, ONBOARDING_PIN_WAIT_MS, unlockMethod, useDeviceProtected, useDeviceUnlock, usePinAvailable, usePinOfferDecided, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, credentialChanged, ONBOARDING_PIN_WAIT_MS, unlockMethod, useDeviceProtected, useDeviceUnlock, useKeysAreItsBackup, usePinAvailable, usePinOfferDecided, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet } from "../app/pin";
 import { PinChoices } from "../components/PinChoices";
 import { PinDots, PinKeys, PinStatus, useNewPin } from "../components/PinPad";
@@ -336,7 +336,8 @@ function Step({
 
 /** The last step. A list read that fails after the wallet is saved stays here: it says so and tries
  * the read again, and Open wallet does not stay disabled. A phone goes straight to the wallet with a
- * success toast, unless the step has more to say (keys a file left out, a failed read). */
+ * success toast, unless the step has more to say (keys a file left out, a file to keep, a failed
+ * read). */
 function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: string | null) => void | Promise<void> }) {
   const t = useT();
   const wallets = useWallets();
@@ -347,7 +348,8 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
     setOpening(true);
     void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
   };
-  const goesStraightOn = device.info.mobile && !model.restoredSkipped;
+  const keepFile = useKeysAreItsBackup(model.restoredIds);
+  const goesStraightOn = device.info.mobile && !model.restoredSkipped && keepFile === false;
   const opened = useRef(false);
   useEffect(() => {
     if (!goesStraightOn || !ready || opened.current) return;
@@ -366,8 +368,8 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
       </span>
       <Title>{t(model.flow === "hardware" ? "onboarding.hardware.readyTitle" : "onboarding.ready.title")}</Title>
       <p className="onboarding-text">
-        {model.flow === "hardware" ? t("onboarding.hardware.ready") : model.flow === "file" && model.restoredCount > 1
-          ? t("onboarding.ready.restoredMany", { count: model.restoredCount })
+        {model.flow === "hardware" ? t("onboarding.hardware.ready") : model.flow === "file" && model.restoredIds.length > 1
+          ? t("onboarding.ready.restoredMany", { count: model.restoredIds.length })
           : model.flow === "create"
             ? t(model.withBip39Passphrase ? "onboarding.ready.createdWithBip39" : "onboarding.ready.created")
             : t("onboarding.ready.restored")}
@@ -377,6 +379,11 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
           {model.restoredSkipped.keys > 0 && t("onboarding.file.keysSkipped", { count: model.restoredSkipped.keys })}
           {model.restoredSkipped.keys > 0 && model.restoredSkipped.scripts > 0 && " "}
           {model.restoredSkipped.scripts > 0 && t("onboarding.file.scriptsSkipped", { count: model.restoredSkipped.scripts })}
+        </p>
+      )}
+      {keepFile && (
+        <p className="onboarding-text" role="status" data-testid="onboarding-keep-file">
+          {t("settings.backups.keysOnly")}
         </p>
       )}
       {listFailed && (

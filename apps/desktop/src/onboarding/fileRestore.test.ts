@@ -78,7 +78,7 @@ describe("onboarding: restore from a file", () => {
     expect(files.restores).toEqual([{ path: BACKUP, passphrase: BACKUP_PASS, vault: "unlocked" }]);
     expect(model.step).toBe("done");
     expect(model.walletId).toBe(WALLET_A);
-    expect(model.restoredCount).toBe(2);
+    expect(model.restoredIds).toHaveLength(2);
     expect(model.keepsVaultChoice).toBe(false);
   });
 

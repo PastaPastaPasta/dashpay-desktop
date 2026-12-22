@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { FIXTURE_PASSPHRASE, SECOND_WALLET_ID } from "../../src/fixture/scenarios";
-import { FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE } from "../../src/fixture/settings";
+import { FIXTURE_FILES, FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE } from "../../src/fixture/settings";
 import { MAIN_PHRASE, SECOND_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
 import { backUpNow, fromMore, leaveAndReturn, openPhone, protectWallet, pickDate } from "./phone";
@@ -402,6 +402,53 @@ test("a phone's Backups offers no file import until its shell picks files, and t
   await page.getByTestId("settings-import-run").tap();
   await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
 });
+
+/** A Dash Core dump in the phone's picker, with or without its recovery phrase. */
+const pickDump = (page: Page, hasMnemonic: boolean) =>
+  page.evaluate(
+    ([path, hasMnemonic]) => {
+      const { settings, tools } = window.__dwFixture!.world;
+      settings.files[path] = { ...settings.files[path], info: { ...settings.files[path].info, hasMnemonic } as never, report: undefined };
+      tools.files.open = { name: path, data: "" };
+    },
+    [FIXTURE_FILES.dumpwallet, hasMnemonic] as const,
+  );
+const KEEP_FILE = "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).";
+
+test("a first run's PIN wallet from a file without a recovery phrase says to keep the file, then opens", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await pickDump(page, false);
+  await page.getByTestId("restore-file-choose").tap();
+  await page.getByTestId("restore-file-restore").tap();
+  await enterPin(page, "onboarding-pin", FIXTURE_PIN_DIGITS);
+  await enterPin(page, "onboarding-pin", FIXTURE_PIN_DIGITS);
+  await page.getByTestId("onboarding-biometric-no").tap();
+  await expect(page.getByTestId("onboarding-keep-file")).toHaveText(KEEP_FILE);
+  await page.getByTestId("onboarding-open").tap();
+  await expect(page.getByTestId("onboarding-done")).toHaveCount(0);
+  await expect(page.getByTestId("tab-money")).toBeVisible();
+});
+
+for (const { unlock, hasMnemonic, says } of [
+  { unlock: "", hasMnemonic: false, says: 1 },
+  { unlock: "", hasMnemonic: true, says: 0 },
+  { unlock: "&unlock=passphrase", hasMnemonic: false, says: 0 },
+])
+  test(`Import a wallet file ${says ? "says" : "does not say"} to keep the file: ${unlock ? "a passphrase" : "a PIN"}, ${hasMnemonic ? "with" : "without"} a phrase in it`, async ({ page }) => {
+    await openPhone(page, "funded", "light", unlock);
+    await fromMore(page, "settings-backups");
+    await page.getByTestId("settings-import-file").tap();
+    await pickDump(page, hasMnemonic);
+    await page.getByTestId("settings-import-browse").tap();
+    await page.getByTestId("settings-import-inspect").tap();
+    await page.getByTestId("settings-import-run").tap();
+    await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId("settings-import-keep-file")).toHaveCount(says);
+    if (says) await expect(page.getByTestId("settings-import-keep-file")).toHaveText(KEEP_FILE);
+  });
 
 test("phone Forgot PIN -> restore a backup file refuses unchosen paths and succeeds via the picker", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");

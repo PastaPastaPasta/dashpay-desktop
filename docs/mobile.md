@@ -846,7 +846,7 @@ What else touches paths on a device (checked by reading, not on a phone):
 - `platform-wallet-storage`'s ancestor check (`parent_permissions.rs`) stats
   every ancestor up to `/`, but only logs a warning and never fails.
 - Files from the open or save dialog may be security-scoped URLs outside the
-  container (Still open on iOS, above). Untested on a device.
+  container (Picked files, above). Untested on a device.
 
 #### iOS release checklist
 

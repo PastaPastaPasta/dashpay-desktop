@@ -9,7 +9,7 @@ import { chooseFilePath, fileErrorText } from "../../app/files";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { ui, useSecretScreen } from "../../app/ui";
-import { usePhraseOnly } from "../../app/useDeviceUnlock";
+import { useKeysAreItsBackup, usePhraseOnly } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, RowIcon } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
@@ -409,11 +409,17 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
 
 function DoneLines({ done, onClose }: { done: ImportDone; onClose: () => void }) {
   const t = useT();
+  const keepFile = useKeysAreItsBackup(done.walletIds);
   return (
     <>
       {done.lines.map((l, i) => (
         <Done key={l} text={l} testId={`settings-import-done-${i}`} />
       ))}
+      {keepFile && (
+        <p className="sheet-warning" role="status" data-testid="settings-import-keep-file">
+          {t("settings.backups.keysOnly")}
+        </p>
+      )}
       <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="settings-import-close" onClick={onClose}>
         {t("settings.backups.done")}
       </DashButton>
