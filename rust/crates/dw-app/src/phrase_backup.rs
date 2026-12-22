@@ -11,11 +11,14 @@
 //!   time, with keyed hashes kept in memory; a ticket is used once, right or wrong.
 //! - [`imported`] records a new wallet: verified when its phrase was a generated one that passed
 //!   its check, pending when it was generated and not checked ("Later"), verified when the phrase
-//!   was not generated here (a restore: the user typed it).
+//!   was not generated here (a restore: the user typed it). The wallet is recorded as pending before
+//!   it is added ([`importing`]), so a failed save leaves it that.
 //!
 //! A wallet with no fact counts as not backed up. Wallets made before this file get theirs once,
 //! from the renderer's earlier "Later" list ([`migrate`]); from then on a wallet with no fact (a
-//! failed record, a wallet from a backup file) reads as pending ([`Facts::of`]).
+//! wallet from a backup file) reads as pending ([`Facts::of`]). On a phone, where the fact decides
+//! what the last wrong PIN does, that list makes no wallet verified: no published phone build is
+//! older than this file.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -107,14 +110,24 @@ fn path(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }
 
-/// The facts of `dir`'s wallets; no file is no facts, not migrated.
-pub fn read(dir: &Path) -> Result<Facts, String> {
+/// Why there are no facts to go by.
+enum Unread {
+    /// The file can't be read now.
+    Io(String),
+    /// It was read, and is not one this build writes.
+    Damaged(String),
+}
+
+fn load(dir: &Path) -> Result<Facts, Unread> {
     match std::fs::read(path(dir)) {
         Ok(bytes) => {
-            let stored: Stored =
-                serde_json::from_slice(&bytes).map_err(|e| format!("{FILE}: {e}"))?;
+            let stored: Stored = serde_json::from_slice(&bytes)
+                .map_err(|e| Unread::Damaged(format!("{FILE}: {e}")))?;
             if stored.version != VERSION {
-                return Err(format!("{FILE}: version {}", stored.version));
+                return Err(Unread::Damaged(format!(
+                    "{FILE}: version {}",
+                    stored.version
+                )));
             }
             Ok(Facts {
                 wallets: stored.wallets,
@@ -122,13 +135,32 @@ pub fn read(dir: &Path) -> Result<Facts, String> {
             })
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Facts::default()),
-        Err(e) => Err(format!("{FILE}: {e}")),
+        Err(e) => Err(Unread::Io(format!("{FILE}: {e}"))),
     }
 }
 
+/// The facts of `dir`'s wallets; no file is no facts, not migrated.
+pub fn read(dir: &Path) -> Result<Facts, String> {
+    load(dir).map_err(|(Unread::Io(e) | Unread::Damaged(e))| e)
+}
+
+/// Saves the facts as `change` leaves them and reads them back. A damaged file is set aside, or no
+/// wallet could be added any more: its wallets then read as pending, and no earlier list is taken.
 fn update(dir: &Path, change: impl FnOnce(&mut Facts)) -> Result<Facts, String> {
     let _one = WRITES.lock().unwrap_or_else(|p| p.into_inner());
-    let mut facts = read(dir)?;
+    let mut facts = match load(dir) {
+        Ok(facts) => facts,
+        Err(Unread::Io(e)) => return Err(e),
+        Err(Unread::Damaged(e)) => {
+            tracing::warn!(error = %e, "the phrase backups are set aside; every wallet is pending");
+            std::fs::rename(path(dir), dir.join(format!("{FILE}.damaged")))
+                .map_err(|e| format!("{FILE}: {e}"))?;
+            Facts {
+                migrated: true,
+                ..Facts::default()
+            }
+        }
+    };
     change(&mut facts);
     let bytes = serde_json::to_vec_pretty(&Stored {
         version: VERSION,
@@ -138,6 +170,9 @@ fn update(dir: &Path, change: impl FnOnce(&mut Facts)) -> Result<Facts, String> 
     .map_err(|e| format!("{FILE}: {e}"))?;
     crate::device_unlock::replace_file(dir, FILE, &bytes, |_| Ok(()))
         .map_err(|e| format!("{FILE}: {e}"))?;
+    if read(dir)? != facts {
+        return Err(format!("{FILE}: not as written"));
+    }
     Ok(facts)
 }
 
@@ -149,10 +184,33 @@ pub fn record(dir: &Path, wallet: &str, state: PhraseBackup) -> Result<(), Strin
     .map(drop)
 }
 
+/// A wallet about to be added: pending until [`imported`]. Its earlier fact comes back, for
+/// [`not_imported`]. An error means the wallet must not be added.
+pub fn importing(dir: &Path, wallet: &str) -> Result<Option<PhraseBackup>, String> {
+    let mut earlier = None;
+    update(dir, |f| {
+        earlier = f.wallets.insert(wallet.to_owned(), PhraseBackup::Pending);
+    })?;
+    Ok(earlier)
+}
+
+/// The wallet of [`importing`] was not added: its earlier fact, if any, is in force again.
+pub fn not_imported(dir: &Path, wallet: &str, earlier: Option<PhraseBackup>) -> Result<(), String> {
+    match earlier {
+        Some(state) => record(dir, wallet, state),
+        None => forget(dir, wallet),
+    }
+}
+
 /// The renderer's earlier "Later" list, taken once for the wallets made before this file: each of
-/// `wallets` with no fact is pending when `later` names it, verified otherwise. Once taken, never
+/// `wallets` with no fact is pending when `later` names it, `unlisted` otherwise. Once taken, never
 /// again: a wallet made since has its own fact or reads as pending.
-pub fn migrate(dir: &Path, wallets: &[String], later: &[String]) -> Result<Facts, String> {
+pub fn migrate(
+    dir: &Path,
+    wallets: &[String],
+    later: &[String],
+    unlisted: PhraseBackup,
+) -> Result<Facts, String> {
     update(dir, |f| {
         if f.migrated {
             return;
@@ -161,7 +219,7 @@ pub fn migrate(dir: &Path, wallets: &[String], later: &[String]) -> Result<Facts
             let state = if later.contains(w) {
                 PhraseBackup::Pending
             } else {
-                PhraseBackup::Verified
+                unlisted
             };
             f.wallets.entry(w.clone()).or_insert(state);
         }
@@ -169,7 +227,8 @@ pub fn migrate(dir: &Path, wallets: &[String], later: &[String]) -> Result<Facts
     })
 }
 
-/// No earlier list will be taken for `dir` (its vault is new): see [`migrate`].
+/// No earlier list will be taken for `dir` (its vault is about to be made): see [`migrate`]. An
+/// error means the vault must not be made.
 pub fn mark_migrated(dir: &Path) -> Result<(), String> {
     update(dir, |f| f.migrated = true).map(drop)
 }
@@ -517,13 +576,19 @@ mod tests {
         record(d.path(), "a", PhraseBackup::Pending).unwrap();
         assert_eq!(read(d.path()).unwrap().of("new"), None);
         let wallets = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
-        let facts = migrate(d.path(), &wallets, &["c".to_owned()]).unwrap();
+        let facts = migrate(
+            d.path(),
+            &wallets,
+            &["c".to_owned()],
+            PhraseBackup::Verified,
+        )
+        .unwrap();
         // A fact already there stays; the list says "Later" for c; b was backed up.
         assert_eq!(facts.of("a"), Some(PhraseBackup::Pending));
         assert_eq!(facts.of("b"), Some(PhraseBackup::Verified));
         assert_eq!(facts.of("c"), Some(PhraseBackup::Pending));
         // Never again: a wallet made since, with no fact of its own, is pending, not adopted.
-        let again = migrate(d.path(), &["d".to_owned()], &[]).unwrap();
+        let again = migrate(d.path(), &["d".to_owned()], &[], PhraseBackup::Verified).unwrap();
         assert_eq!(again.wallets.get("d"), None);
         assert_eq!(again.of("d"), Some(PhraseBackup::Pending));
         assert_eq!(cap(&Ok(again.clone()), &["b".into()]), Cap::Destroys);
@@ -531,6 +596,47 @@ mod tests {
         forget(d.path(), "a").unwrap();
         assert_eq!(read(d.path()).unwrap().wallets.get("a"), None);
         assert!(read(d.path()).unwrap().migrated);
+    }
+
+    #[test]
+    fn a_damaged_record_is_set_aside_and_leaves_every_wallet_pending() {
+        let d = dir();
+        for damaged in ["", "{", r#"{"version":9,"wallets":{},"migrated":false}"#] {
+            std::fs::write(d.path().join(FILE), damaged).unwrap();
+            assert!(read(d.path()).is_err());
+            importing(d.path(), "new").unwrap();
+            let kept = std::fs::read(d.path().join(format!("{FILE}.damaged"))).unwrap();
+            assert_eq!(kept, damaged.as_bytes());
+            let adopted = migrate(d.path(), &["old".to_owned()], &[], PhraseBackup::Verified);
+            for wallet in ["new", "old"] {
+                assert_eq!(cap(&adopted, &[wallet.into()]), Cap::Waits, "{wallet}");
+            }
+        }
+    }
+
+    /// The save after the wallet was added failed: what the save before it wrote stands.
+    #[test]
+    fn a_wallet_being_added_is_pending_and_a_refused_one_keeps_its_earlier_fact() {
+        let d = dir();
+        assert_eq!(importing(d.path(), "new").unwrap(), None);
+        let facts = read(d.path());
+        assert_eq!(cap(&facts, &["new".into()]), Cap::Waits);
+        let facts = migrate(d.path(), &["new".to_owned()], &[], PhraseBackup::Verified);
+        assert_eq!(cap(&facts, &["new".into()]), Cap::Waits);
+        not_imported(d.path(), "new", None).unwrap();
+        assert_eq!(read(d.path()).unwrap().wallets.get("new"), None);
+
+        record(d.path(), "old", PhraseBackup::Verified).unwrap();
+        let earlier = importing(d.path(), "old").unwrap();
+        assert_eq!(
+            read(d.path()).unwrap().of("old"),
+            Some(PhraseBackup::Pending)
+        );
+        not_imported(d.path(), "old", earlier).unwrap();
+        assert_eq!(
+            read(d.path()).unwrap().of("old"),
+            Some(PhraseBackup::Verified)
+        );
     }
 
     #[test]
