@@ -71,12 +71,10 @@ pub(super) fn fixture(encrypted: bool) -> Fixture {
     fixture_with(encrypted, options())
 }
 
-/// [`fixture`] with the session opened with `opts`.
-pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixture {
-    let dir = dw_testutil::private_tempdir();
-    let engine = Engine::new(
+fn engine_at(root: &std::path::Path) -> Engine {
+    Engine::new(
         EngineConfig {
-            data_root: dir.path().join("data"),
+            data_root: root.join("data"),
             worker_threads: Some(2),
             vault: VaultConfig {
                 kdf: KdfPolicy::Fixed(KdfParams::TEST),
@@ -86,7 +84,13 @@ pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixt
         },
         Arc::new(NullSink),
     )
-    .unwrap();
+    .unwrap()
+}
+
+/// [`fixture`] with the session opened with `opts`.
+pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixture {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine_at(dir.path());
     let session = engine
         .block_on(engine.open_network(DashNetwork::Regtest, opts))
         .unwrap();
@@ -356,9 +360,35 @@ impl Fixture {
         assert!(!self.session.leases.journal_ready());
     }
 
+    /// The app quits, whatever is still open, and starts again on the same
+    /// data, its vault locked.
+    pub(super) fn relaunch(self) -> Self {
+        self.engine.block_on(self.engine.shutdown()).unwrap();
+        let Self {
+            dir,
+            engine,
+            session,
+            wallet,
+            encrypted,
+        } = self;
+        drop(session);
+        drop(engine);
+        let engine = engine_at(dir.path());
+        let session = engine
+            .block_on(engine.open_network(DashNetwork::Regtest, options()))
+            .unwrap();
+        Self {
+            dir,
+            engine,
+            session,
+            wallet,
+            encrypted,
+        }
+    }
+
     /// A restart: the session closes and opens again over `journal` (the
     /// dispatch journal as a crash left it).
-    pub(super) fn reopen(&mut self, journal: Option<&std::path::Path>) {
+    fn reopen(&mut self, journal: Option<&std::path::Path>) {
         self.engine
             .block_on(self.engine.close_network(DashNetwork::Regtest))
             .unwrap();

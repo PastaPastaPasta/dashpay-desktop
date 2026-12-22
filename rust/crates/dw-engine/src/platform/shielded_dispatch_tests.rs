@@ -4472,7 +4472,7 @@ mod purchase_links {
         let Hooked { mut f, .. } = h;
         for restarted in [false, true] {
             if restarted {
-                f.reopen(None);
+                f = f.relaunch();
             }
             assert_eq!(moves(&f, "piggy", "7"), std::slice::from_ref(&made));
             assert!(moves(&f, "ctx", "7").is_empty(), "another seller's");
