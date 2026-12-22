@@ -7,15 +7,16 @@ use std::future::Future;
 use std::sync::Arc;
 
 use dash_context_provider::ContextProvider;
-use dash_sdk::platform::Fetch;
 use dash_sdk::platform::fetch_current_no_parameters::FetchCurrent;
 use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
+use dash_sdk::platform::{DocumentQuery, Fetch};
 use dpp::block::extended_epoch_info::ExtendedEpochInfo;
 use dpp::block::extended_epoch_info::v0::ExtendedEpochInfoV0Getters;
 use dpp::consensus::ConsensusError;
 use dpp::consensus::basic::BasicError;
 use dpp::consensus::state::state_error::StateError;
 use dpp::data_contract::DataContract;
+use dpp::document::Document;
 use dpp::identity::Identity;
 use dpp::prelude::Identifier;
 use dpp::serialization::PlatformDeserializableTrusted;
@@ -57,6 +58,15 @@ pub(crate) trait SignNet: Send + Sync {
         &self,
         id: Identifier,
     ) -> impl Future<Output = Result<Option<DataContract>, PlatformError>> + Send;
+
+    /// The document `id` of `contract`'s type `doc_type` as Platform holds it
+    /// now, to say what an action on it does.
+    fn document(
+        &self,
+        contract: &DataContract,
+        doc_type: &str,
+        id: Identifier,
+    ) -> impl Future<Output = Result<Option<Document>, PlatformError>> + Send;
 
     /// Hands the proved contracts a transition names to the SDK's context
     /// provider before its broadcast: the broadcast's proof of a document or
@@ -162,6 +172,19 @@ impl SignNet for SdkSign {
 
     async fn data_contract(&self, id: Identifier) -> Result<Option<DataContract>, PlatformError> {
         Ok(DataContract::fetch(&self.0, id).await?)
+    }
+
+    async fn document(
+        &self,
+        contract: &DataContract,
+        doc_type: &str,
+        id: Identifier,
+    ) -> Result<Option<Document>, PlatformError> {
+        // A type the contract lacks names no document.
+        let Ok(query) = DocumentQuery::new(Arc::new(contract.clone()), doc_type) else {
+            return Ok(None);
+        };
+        Ok(Document::fetch(&self.0, query.with_document_id(&id)).await?)
     }
 
     fn register_contracts(&self, contracts: &BTreeMap<Identifier, DataContract>) {

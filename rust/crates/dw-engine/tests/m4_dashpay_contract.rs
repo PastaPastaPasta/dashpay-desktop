@@ -118,6 +118,8 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.tip_addresses",
     "DashPay.update_tip_address",
     "DashPay.preview_tip_address",
+    "DashPay.unowned_tip_addresses",
+    "DashPay.replace_tip_addresses",
     // DP5-01: the link stash; DP5-02: `invitation_status`.
     "NetworkSession.stash_link",
     "NetworkSession.stashed_links",
@@ -1336,6 +1338,7 @@ fn error_codes_match_the_contract() {
                 username: None,
             },
             SignError::NoEligibleKey,
+            SignError::FeeTooHigh,
             SignError::Answered,
             SignError::Credits {
                 needed: 0,

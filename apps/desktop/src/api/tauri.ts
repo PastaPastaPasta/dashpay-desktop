@@ -589,6 +589,8 @@ export class IpcBackend implements Backend {
   dashpayTipAddresses = cmd.dashpayTipAddresses;
   dashpayUpdateTipAddress = cmd.dashpayUpdateTipAddress;
   dashpayPreviewTipAddress = cmd.dashpayPreviewTipAddress;
+  dashpayUnownedTipAddresses = cmd.dashpayUnownedTipAddresses;
+  dashpayReplaceTipAddresses = cmd.dashpayReplaceTipAddresses;
   dashpayProfileLimits = cmd.dashpayProfileLimits;
   dashpayUpdateProfile = cmd.dashpayUpdateProfile;
   dashpayPrepareAvatar = cmd.dashpayPrepareAvatar;

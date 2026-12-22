@@ -124,6 +124,7 @@ codes! {
         UnknownIdentity = "sign.unknown_identity",
         WrongWallet = "sign.wrong_wallet",
         NoEligibleKey = "sign.no_eligible_key",
+        FeeTooHigh = "sign.fee_too_high",
         Answered = "sign.answered",
         Credits = "sign.credits",
         BroadcastFailed = "sign.broadcast_failed",
@@ -658,6 +659,7 @@ impl From<SignError> for AppError {
                 ))),
             ),
             S::NoEligibleKey => (SignCode::NoEligibleKey, None),
+            S::FeeTooHigh => (SignCode::FeeTooHigh, None),
             S::Answered => (SignCode::Answered, None),
             S::Credits { needed, available } => (
                 SignCode::Credits,
@@ -1070,6 +1072,7 @@ mod tests {
                 username: None,
             },
             SignError::NoEligibleKey,
+            SignError::FeeTooHigh,
             SignError::Answered,
             SignError::Credits {
                 needed: 2,

@@ -16,6 +16,7 @@ import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncD
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
+import { readUnowned } from "../dashpay/ownAddresses";
 import { pendingCoreDuffs } from "../format/spendable";
 import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
@@ -144,6 +145,7 @@ export const keys = {
   /** Every DashPay read below: a `platform` or `dashPayNews` signal makes them all stale. */
   dashpayAll: ["dashpay"] as const,
   tipAddresses: (walletId: string, identity: string, username?: string | null) => ["dashpay", "tipAddresses", walletId, identity, username ?? null, username === undefined] as const,
+  unownedAddresses: (walletId: string, identities: string, caughtUp: boolean, unlocked: boolean) => ["dashpay", "unownedAddresses", walletId, identities, caughtUp, unlocked] as const,
   shieldedTipAddress: (walletId: string, identity: string) => ["dashpay", "shieldedTipAddress", walletId, identity] as const,
   protocolCompatibility: ["dashpay", "protocolCompatibility"] as const,
   /** Every wallet's DashPay status: sync moves `noIdentity`'s `waitingForSync` (BL-153 D9). */
@@ -1080,6 +1082,23 @@ export function mainSummaryOf(
   main: string | null,
 ): IdentitySummary | undefined {
   return identities.isError ? undefined : identities.data?.find((i) => i.identity === main);
+}
+
+/** The wallet's identities whose profile publishes an address that isn't the wallet's. Read again once the
+ * sync catches up and once the wallet unlocks: until then the engine can't judge every address. */
+export function useUnownedAddresses(walletId: string) {
+  const b = useBackend();
+  const caughtUp = useSyncStatus().data?.caughtUp === true;
+  const unlocked = useLockStatus().data?.state === "unlocked";
+  const joined = useDashPayShell(walletId).main !== undefined;
+  const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: joined }).data ?? [];
+  return useQuery({
+    queryKey: keys.unownedAddresses(walletId, identities.map((i) => i.identity).join(), caughtUp, unlocked),
+    queryFn: () => readUnowned(b, walletId, identities),
+    enabled: identities.length > 0,
+    placeholderData: (last, query) => (query?.queryKey[2] === walletId ? last : undefined),
+    retry: false,
+  });
 }
 
 /** The identity chip's, the sidebar's and the bell's DashPay state (DASHPAY §4

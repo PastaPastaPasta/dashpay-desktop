@@ -267,7 +267,7 @@ export const ar: Record<string, Message> = {
   "components.pinStep.transferName": "نقل هذا الاسم",
   "components.pinStep.nameTo": "{name} إلى {who}",
   "components.pinStep.saveProfile": "حفظ ملفك الشخصي",
-  "components.pinStep.publishTip": "نشر عنوان الدفع هذا",
+  "components.pinStep.publishTip": "نشر عنوان الدفع هذا", "components.pinStep.ownAddress": "إعادة عنوانك الخاص",
   "components.pinStep.removeTip": "إزالة عنوان الدفع هذا",
   "components.pinStep.disconnect": "قطع الاتصال",
   "components.pinStep.disconnectFee": "قطع الاتصال، الرسم {amount}",

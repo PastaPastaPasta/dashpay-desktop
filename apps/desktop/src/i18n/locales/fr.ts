@@ -267,7 +267,7 @@ export const fr: Record<string, Message> = {
   "components.pinStep.transferName": "Transférer ce nom",
   "components.pinStep.nameTo": "{name} à {who}",
   "components.pinStep.saveProfile": "Enregistrer votre profil",
-  "components.pinStep.publishTip": "Publier cette adresse de paiement",
+  "components.pinStep.publishTip": "Publier cette adresse de paiement", "components.pinStep.ownAddress": "Remettre votre propre adresse",
   "components.pinStep.removeTip": "Supprimer cette adresse de paiement",
   "components.pinStep.disconnect": "Déconnecter",
   "components.pinStep.disconnectFee": "Déconnecter, frais {amount}",

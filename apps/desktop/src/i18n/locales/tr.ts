@@ -267,7 +267,7 @@ export const tr: Record<string, Message> = {
   "components.pinStep.transferName": "Bu adı aktar",
   "components.pinStep.nameTo": "{name}, {who} kişisine",
   "components.pinStep.saveProfile": "Profili kaydet",
-  "components.pinStep.publishTip": "Bu ödeme adresini yayınla",
+  "components.pinStep.publishTip": "Bu ödeme adresini yayınla", "components.pinStep.ownAddress": "Kendi adresini geri koy",
   "components.pinStep.removeTip": "Bu ödeme adresini kaldır",
   "components.pinStep.disconnect": "Bağlantıyı kes",
   "components.pinStep.disconnectFee": "Bağlantıyı kes, ücret {amount}",

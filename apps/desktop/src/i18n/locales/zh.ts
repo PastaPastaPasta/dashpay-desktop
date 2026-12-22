@@ -266,7 +266,7 @@ export const zh: Record<string, Message> = {
   "components.pinStep.transferName": "转让此名称",
   "components.pinStep.nameTo": "{name} 转给 {who}",
   "components.pinStep.saveProfile": "保存您的资料",
-  "components.pinStep.publishTip": "发布此收款地址",
+  "components.pinStep.publishTip": "发布此收款地址", "components.pinStep.ownAddress": "换回你自己的地址",
   "components.pinStep.removeTip": "移除此收款地址",
   "components.pinStep.disconnect": "断开连接",
   "components.pinStep.disconnectFee": "断开连接，手续费 {amount}",

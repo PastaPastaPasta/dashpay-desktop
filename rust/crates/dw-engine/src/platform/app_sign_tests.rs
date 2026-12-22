@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dpp::data_contract::DataContract;
+use dpp::document::{Document, DocumentV0};
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::contract_bounds::ContractBounds;
 use dpp::identity::identity_public_key::accessors::v0::{
@@ -37,7 +38,7 @@ use dw_uri::sign::SignUri;
 use dw_vault::{Credential, GrantKind, GrantPurpose};
 use platform_wallet::DpnsNameInfo;
 
-use super::super::app_sign_describe::{SignWarning, describe_transition};
+use super::super::app_sign_describe::{self, SignWarning, TransitionDescription};
 use super::super::app_sign_net::{SignBroadcastError, SignNet};
 use super::super::errors::{PlatformError, SignError};
 use super::super::journal_tests::{engine, id, session};
@@ -50,12 +51,25 @@ const RECIPIENT: u8 = 2;
 const NOW_SECS: u64 = 1_800_000_000;
 const BALANCE: u64 = 20_000_000_000;
 
+/// [`app_sign_describe::describe_transition`] with no documents read.
+fn describe_transition(
+    st: &StateTransition,
+    identity: &Identity,
+    signing_key: &IdentityPublicKey,
+    contracts: &BTreeMap<Identifier, DataContract>,
+    network: DashNetwork,
+) -> TransitionDescription {
+    let none = BTreeMap::new();
+    app_sign_describe::describe_transition(st, identity, signing_key, contracts, &none, network)
+}
+
 struct FakeSignNet {
     protocol: AtomicU32,
     now_secs: Mutex<u64>,
     block_time_ms: Mutex<u64>,
     identities: Mutex<HashMap<Identifier, Identity>>,
     contracts: Mutex<HashMap<Identifier, DataContract>>,
+    documents: Mutex<HashMap<Identifier, Document>>,
     registered: Mutex<Vec<Identifier>>,
     /// How many contracts were registered when each broadcast began.
     registered_at_broadcast: Mutex<Vec<usize>>,
@@ -75,6 +89,7 @@ impl FakeSignNet {
             block_time_ms: Mutex::new(NOW_SECS * 1000),
             identities: Mutex::new(identities),
             contracts: Mutex::new(HashMap::new()),
+            documents: Mutex::new(HashMap::new()),
             registered: Mutex::new(Vec::new()),
             registered_at_broadcast: Mutex::new(Vec::new()),
             reads: Mutex::new(Vec::new()),
@@ -120,6 +135,16 @@ impl SignNet for FakeSignNet {
     async fn data_contract(&self, id: Identifier) -> Result<Option<DataContract>, PlatformError> {
         self.reads.lock().unwrap().push("data_contract");
         Ok(self.contracts.lock().unwrap().get(&id).cloned())
+    }
+
+    async fn document(
+        &self,
+        _contract: &DataContract,
+        _doc_type: &str,
+        id: Identifier,
+    ) -> Result<Option<Document>, PlatformError> {
+        self.reads.lock().unwrap().push("document");
+        Ok(self.documents.lock().unwrap().get(&id).cloned())
     }
 
     fn register_contracts(&self, contracts: &BTreeMap<Identifier, DataContract>) {
@@ -1637,4 +1662,390 @@ fn describe_summary_amount_identifies_only_engine_formatted_amounts() {
     let credit_desc =
         describe_transition(&credit_st, &me, key, &BTreeMap::new(), DashNetwork::Regtest);
     assert_eq!(credit_desc.summary_amount.as_deref(), Some("0.005 DASH"));
+}
+
+/// What each action on the user's usernames, profile and contacts says it
+/// does.
+mod named_actions {
+    use dpp::platform_value::Value;
+    use dpp::state_transition::batch_transition::batched_transition::document_delete_transition::DocumentDeleteTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_delete_transition::v0::DocumentDeleteTransitionV0;
+    use dpp::state_transition::batch_transition::batched_transition::document_purchase_transition::DocumentPurchaseTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_purchase_transition::v0::DocumentPurchaseTransitionV0;
+    use dpp::state_transition::batch_transition::batched_transition::document_replace_transition::DocumentReplaceTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_replace_transition::v0::DocumentReplaceTransitionV0;
+    use dpp::state_transition::batch_transition::batched_transition::document_transfer_transition::DocumentTransferTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_transfer_transition::v0::DocumentTransferTransitionV0;
+    use dpp::state_transition::batch_transition::batched_transition::document_update_price_transition::DocumentUpdatePriceTransition;
+    use dpp::state_transition::batch_transition::batched_transition::document_update_price_transition::v0::DocumentUpdatePriceTransitionV0;
+    use dpp::system_data_contracts::{SystemDataContract, dashpay_contract, dpns_contract, load_system_data_contract};
+    use dpp::version::PlatformVersion;
+
+    use super::*;
+
+    const DOC: u8 = 60;
+    type Data = BTreeMap<String, Value>;
+
+    fn base(contract: Identifier, doc_type: &str) -> DocumentBaseTransition {
+        DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+            id: id(DOC),
+            identity_contract_nonce: 3,
+            document_type_name: doc_type.into(),
+            data_contract_id: contract,
+        })
+    }
+
+    fn batch(action: DocumentTransition) -> StateTransition {
+        StateTransition::Batch(BatchTransition::V1(BatchTransitionV1 {
+            owner_id: id(ME),
+            transitions: vec![BatchedTransition::Document(action)],
+            user_fee_increase: 0,
+            signature_public_key_id: 0,
+            signature: BinaryData::default(),
+        }))
+    }
+
+    fn data<const N: usize>(fields: [(&str, Value); N]) -> Data {
+        fields.into_iter().map(|(k, v)| (k.into(), v)).collect()
+    }
+
+    fn name(label: &str, owner: u8) -> Data {
+        data([
+            ("label", Value::Text(label.into())),
+            ("normalizedLabel", Value::Text("a11ce".into())),
+            ("parentDomainName", Value::Text("dash".into())),
+            ("normalizedParentDomainName", Value::Text("dash".into())),
+            (
+                "records",
+                Value::Map(vec![(
+                    Value::Text("identity".into()),
+                    Value::Identifier(id(owner).to_buffer()),
+                )]),
+            ),
+        ])
+    }
+
+    fn document(owner: u8, properties: Data) -> Document {
+        Document::V0(DocumentV0 {
+            id: id(DOC),
+            owner_id: id(owner),
+            properties,
+            revision: Some(1),
+            ..Default::default()
+        })
+    }
+
+    fn sheet_of(held: Option<Document>, st: &StateTransition) -> SignSheet {
+        let f = SignFixture::new();
+        for system in [SystemDataContract::DPNS, SystemDataContract::Dashpay] {
+            let contract = load_system_data_contract(system, PlatformVersion::latest()).unwrap();
+            (f.net.contracts.lock().unwrap()).insert(contract.id(), contract);
+        }
+        if let Some(held) = held {
+            f.net.documents.lock().unwrap().insert(id(DOC), held);
+        }
+        f.sheet(&f.sign_uri(st, NOW_SECS + 600, NetworkSel::Devnet))
+            .unwrap()
+    }
+
+    fn price(credits: u64, contract: Identifier, doc_type: &str) -> StateTransition {
+        batch(DocumentTransition::UpdatePrice(
+            DocumentUpdatePriceTransition::V0(DocumentUpdatePriceTransitionV0 {
+                base: base(contract, doc_type),
+                revision: 2,
+                price: credits,
+            }),
+        ))
+    }
+
+    fn replace(doc_type: &str, data: Data) -> StateTransition {
+        batch(DocumentTransition::Replace(DocumentReplaceTransition::V0(
+            DocumentReplaceTransitionV0 {
+                base: base(dashpay_contract::ID, doc_type),
+                revision: 2,
+                data,
+            },
+        )))
+    }
+
+    fn create(contract: Identifier, doc_type: &str, data: Data) -> StateTransition {
+        batch(DocumentTransition::Create(DocumentCreateTransition::V0(
+            DocumentCreateTransitionV0 {
+                base: base(contract, doc_type),
+                entropy: [7; 32],
+                data,
+                prefunded_voting_balance: None,
+            },
+        )))
+    }
+
+    fn storage(fill: u8) -> Value {
+        let mut bytes = vec![0];
+        bytes.extend([fill; 20]);
+        Value::Bytes(bytes)
+    }
+
+    fn core_address(fill: u8) -> String {
+        platform_wallet::profile_payment_address_to_string(
+            platform_wallet::ProfilePaymentAddressKind::Core,
+            storage(fill).as_bytes_slice().unwrap(),
+            DashNetwork::Devnet { name: "d".into() }.core_network(),
+        )
+        .unwrap()
+    }
+
+    /// The warnings and words of an action that gives something away.
+    fn says(sheet: &SignSheet, words: &str) {
+        assert_eq!(sheet.summary, format!("#1: {words}"));
+        assert!(sheet.warnings.contains(&SignWarning::MovesFunds), "{words}");
+        assert!(sheet.items[0].warning.is_some(), "{words}");
+    }
+
+    fn says_it_cannot_tell(sheet: &SignSheet) {
+        assert!(
+            sheet
+                .summary
+                .contains("in a way this wallet can't describe"),
+            "{}",
+            sheet.summary
+        );
+        assert!(!sheet.description_complete);
+        for w in [SignWarning::MovesFunds, SignWarning::PartialDescription] {
+            assert!(sheet.warnings.contains(&w));
+        }
+        assert!(sheet.items[0].warning.is_some());
+    }
+
+    #[test]
+    fn a_username_put_up_for_sale_is_named_with_its_price() {
+        let st = price(1, dpns_contract::ID, "domain");
+        let sheet = sheet_of(Some(document(ME, name("Alice", ME))), &st);
+        says(
+            &sheet,
+            "Lists your username Alice for sale for 0.00000000001 DASH",
+        );
+        assert_eq!(sheet.summary_amount.as_deref(), Some("0.00000000001 DASH"));
+        assert!(sheet.description_complete);
+    }
+
+    #[test]
+    fn a_price_on_any_document_warns() {
+        let sheet = sheet_of(None, &price(5, dashpay_contract::ID, "profile"));
+        says_it_cannot_tell(&sheet);
+
+        let f = SignFixture::new();
+        (f.net.contracts.lock().unwrap()).insert(charters().id(), charters());
+        let st = price(500_000_000, charters().id(), "submittedCharter");
+        let sheet = f
+            .sheet(&f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet))
+            .unwrap();
+        says(
+            &sheet,
+            "List submittedCharter document for sale for 0.005 DASH (500000000 credits)",
+        );
+        assert!(!f.net.reads().contains(&"document"));
+    }
+
+    #[test]
+    fn a_username_given_away_bought_or_deleted_is_named() {
+        let to = b58(&id(RECIPIENT));
+        let transfer = batch(DocumentTransition::Transfer(
+            DocumentTransferTransition::V0(DocumentTransferTransitionV0 {
+                base: base(dpns_contract::ID, "domain"),
+                revision: 2,
+                recipient_owner_id: id(RECIPIENT),
+            }),
+        ));
+        let mine = document(ME, name("Alice", ME));
+        says(
+            &sheet_of(Some(mine.clone()), &transfer),
+            &format!("Gives your username Alice to {to}"),
+        );
+
+        let delete = batch(DocumentTransition::Delete(DocumentDeleteTransition::V0(
+            DocumentDeleteTransitionV0 {
+                base: base(dpns_contract::ID, "domain"),
+            },
+        )));
+        says(
+            &sheet_of(Some(mine), &delete),
+            "Deletes your username Alice",
+        );
+
+        let buy = batch(DocumentTransition::Purchase(
+            DocumentPurchaseTransition::V0(DocumentPurchaseTransitionV0 {
+                base: base(dpns_contract::ID, "domain"),
+                revision: 2,
+                price: 200_000_000_000,
+            }),
+        ));
+        let theirs = document(RECIPIENT, name("Bob", RECIPIENT));
+        let sheet = sheet_of(Some(theirs), &buy);
+        assert_eq!(sheet.summary, "#1: Buys the username Bob for 2 DASH");
+        assert!(sheet.warnings.contains(&SignWarning::MovesFunds));
+        assert_eq!(sheet.summary_amount.as_deref(), Some("2 DASH"));
+    }
+
+    #[test]
+    fn a_username_registration_is_named() {
+        let sheet = sheet_of(
+            None,
+            &create(dpns_contract::ID, "domain", name("Alice", ME)),
+        );
+        assert_eq!(sheet.summary, "#1: Registers the username Alice");
+        assert!(!sheet.warnings.contains(&SignWarning::MovesFunds));
+        let for_another = create(dpns_contract::ID, "domain", name("Alice", RECIPIENT));
+        says_it_cannot_tell(&sheet_of(None, &for_another));
+    }
+
+    #[test]
+    fn a_username_action_platform_has_no_document_for_says_so() {
+        let st = price(1, dpns_contract::ID, "domain");
+        says_it_cannot_tell(&sheet_of(None, &st));
+        // Another's name, a name that isn't a username, another type.
+        let held = document(RECIPIENT, name("Alice", RECIPIENT));
+        says_it_cannot_tell(&sheet_of(Some(held), &st));
+        let odd = document(ME, name("Ali\u{202e}ce", ME));
+        says_it_cannot_tell(&sheet_of(Some(odd), &st));
+        says_it_cannot_tell(&sheet_of(None, &price(1, dpns_contract::ID, "preorder")));
+    }
+
+    #[test]
+    fn a_new_payment_address_is_shown_as_an_address() {
+        let held = data([
+            ("displayName", Value::Text("Alice".into())),
+            ("corePaymentAddress", storage(1)),
+        ]);
+        let mut next = held.clone();
+        next.insert("corePaymentAddress".into(), storage(2));
+        let new = core_address(2);
+        let sheet = sheet_of(
+            Some(document(ME, held.clone())),
+            &replace("profile", next.clone()),
+        );
+        says(
+            &sheet,
+            &format!("Changes the address people pay you at to {new}"),
+        );
+        assert!(
+            (sheet.items[0].fields.iter())
+                .any(|f| f.label == "corePaymentAddress" && f.value == new)
+        );
+
+        next.insert("platformPaymentAddress".into(), storage(3));
+        next.insert("displayName".into(), Value::Text("Al".into()));
+        let sheet = sheet_of(Some(document(ME, held.clone())), &replace("profile", next));
+        for words in [
+            format!("Changes the address people pay you at to {new}. "),
+            "Changes the Platform address people pay you at to ".into(),
+            "Edits your DashPay profile".into(),
+        ] {
+            assert!(sheet.summary.contains(&words), "{}", sheet.summary);
+        }
+
+        let mut without = held.clone();
+        without.remove("corePaymentAddress");
+        says(
+            &sheet_of(Some(document(ME, held)), &replace("profile", without)),
+            "Removes the address people pay you at",
+        );
+        says(
+            &sheet_of(
+                None,
+                &create(
+                    dashpay_contract::ID,
+                    "profile",
+                    data([("corePaymentAddress", storage(2))]),
+                ),
+            ),
+            &format!("Changes the address people pay you at to {new}"),
+        );
+    }
+
+    #[test]
+    fn a_profile_edit_that_leaves_the_addresses_moves_nothing() {
+        let held = data([
+            ("displayName", Value::Text("Alice".into())),
+            ("corePaymentAddress", storage(1)),
+        ]);
+        let mut next = held.clone();
+        next.insert("displayName".into(), Value::Text("Al".into()));
+        let sheet = sheet_of(Some(document(ME, held)), &replace("profile", next.clone()));
+        assert_eq!(sheet.summary, "#1: Edits your DashPay profile");
+        assert!(!sheet.warnings.contains(&SignWarning::MovesFunds));
+
+        // Nothing to compare with, a field without words, bytes that are no address.
+        says_it_cannot_tell(&sheet_of(None, &replace("profile", next.clone())));
+        let held = document(ME, next.clone());
+        let mut odd = next.clone();
+        odd.insert("pronouns".into(), Value::Text("they".into()));
+        says_it_cannot_tell(&sheet_of(Some(held.clone()), &replace("profile", odd)));
+        next.insert("corePaymentAddress".into(), Value::Bytes(vec![7; 21]));
+        says_it_cannot_tell(&sheet_of(Some(held), &replace("profile", next)));
+    }
+
+    #[test]
+    fn a_contact_request_says_who_chose_the_addresses() {
+        let to = Value::Identifier(id(RECIPIENT).to_buffer());
+        let st = create(
+            dashpay_contract::ID,
+            "contactRequest",
+            data([("toUserId", to)]),
+        );
+        let sheet = sheet_of(None, &st);
+        says(
+            &sheet,
+            &format!("Sends a contact request to {}", b58(&id(RECIPIENT))),
+        );
+        let st = create(dashpay_contract::ID, "contactInfo", Data::new());
+        says_it_cannot_tell(&sheet_of(None, &st));
+    }
+
+    #[test]
+    fn a_key_for_the_profile_or_usernames_says_what_it_can_change() {
+        let item = |contract, purpose| {
+            let mut st = identity_update_st(id(ME));
+            let StateTransition::IdentityUpdate(IdentityUpdateTransition::V0(update)) = &mut st
+            else {
+                unreachable!()
+            };
+            let IdentityPublicKeyInCreation::V0(key) = &mut update.add_public_keys[0] else {
+                unreachable!()
+            };
+            key.purpose = purpose;
+            key.contract_bounds = Some(ContractBounds::SingleContractDocumentType {
+                id: contract,
+                document_type_name: "profile".into(),
+            });
+            sheet_of(None, &st).items[0].warning.clone()
+        };
+        let auth = Purpose::AUTHENTICATION;
+        let profile = item(dashpay_contract::ID, auth).unwrap();
+        assert!(profile.contains("the addresses people pay you at"));
+        assert!(item(dpns_contract::ID, auth).unwrap().contains("usernames"));
+        let contacts = item(dashpay_contract::ID, Purpose::DECRYPTION).unwrap();
+        assert!(contacts.contains("your DashPay contacts"));
+        assert_eq!(item(id(40), auth), None);
+    }
+}
+
+#[test]
+fn a_fee_increase_above_the_limit_is_refused_and_one_at_it_warns() {
+    let f = SignFixture::new();
+    let sheet = |percent| {
+        let st = credit_transfer_st(id(ME), 1_000, percent);
+        f.sheet(&f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet))
+    };
+    let at_limit = sheet(MAX_FEE_INCREASE).unwrap();
+    assert!(at_limit.warnings.contains(&SignWarning::FeeIncrease));
+    let err = sheet(MAX_FEE_INCREASE + 1).unwrap_err();
+    assert_eq!(err, SignError::FeeTooHigh);
+    assert_eq!(err.status(), Some(Status::Failed));
+
+    let st = credit_transfer_st(id(ME), 1_000, u16::MAX);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let hash = <[u8; 32]>::from(sha256::Hash::hash(&st.signable_bytes().unwrap()).to_byte_array());
+    let grant = f.grant(id(ME).to_buffer(), hash, 3);
+    assert_eq!(f.approve(&link, grant).unwrap_err(), SignError::FeeTooHigh);
+    assert!(f.net.broadcasts().is_empty());
 }

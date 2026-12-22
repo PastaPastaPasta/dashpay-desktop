@@ -7,6 +7,57 @@
 
 import type { EngineSignSheet } from "../src/fixture/sign";
 
+/** Sheets for actions on the user's own username and profile, as dw-engine's `app_sign_system.rs` says them. */
+const signed = (summary: string, summaryAmount: string | null, warning: string, fields: EngineSignSheet["fields"], complete: boolean): EngineSignSheet => ({
+  transitionHash: "77aeefd20749c4667d6ffe0a9f063af5a8d98d1de7612dc1f49d0559c87587c6",
+  signingKey: { keyId: 2, purpose: "AUTHENTICATION", securityLevel: "HIGH", keyType: "ECDSA_SECP256K1" },
+  appId: null,
+  appOwner: null,
+  kind: "batch",
+  summary: `#1: ${summary}`,
+  summaryAmount,
+  warnings: complete ? ["movesFunds"] : ["movesFunds", "partialDescription"],
+  fields: [{ label: "Actions in batch", value: "1", mono: false }],
+  items: [{ heading: `#1: ${summary}`, fields, warning }],
+  rawFieldsJson: "{}",
+  descriptionComplete: complete,
+  userFeeIncrease: 0,
+});
+
+const named = (contract: string, type: string) => [
+  { label: "Contract ID", value: contract, mono: true },
+  { label: "Document type", value: type, mono: true },
+  { label: "Document ID", value: "87EaxM7M6MCvLa8fsASf2epnBayXshBjYTquPtjGAfEy", mono: true },
+  { label: "Contract nonce", value: "3", mono: true },
+];
+const DPNS = "GWRSAVFMjXx8HpQFaNJMqBV7MBgMK4br5UESsB4S31Ec";
+const DASHPAY = "Bwr4WHCPz5rFVAD87RqTs3izo4zpzwsEdKPWUT1NS1C7";
+const NEW_ADDRESS = "yY97JxAmYaQ4sAbcwMzpbJVUKKPg6FbWd3";
+
+export const OWN_SHEETS = {
+  usernameSale: signed(
+    "Lists your username alice for sale for 0.00000000001 DASH",
+    "0.00000000001 DASH",
+    "Anyone can buy it at this price. Payments to alice then go to the buyer.",
+    [...named(DPNS, "domain"), { label: "Price", value: "0.00000000001 DASH (1 credits)", mono: false }],
+    true,
+  ),
+  paymentAddress: signed(
+    `Changes the address people pay you at to ${NEW_ADDRESS}`,
+    null,
+    "Payments to your username go to the addresses in your profile. Approve only if these are yours.",
+    [...named(DASHPAY, "profile"), { label: "corePaymentAddress", value: NEW_ADDRESS, mono: true }, { label: "displayName", value: "Alice", mono: false }],
+    false,
+  ),
+  unnamed: signed(
+    "Changes your usernames in a way this wallet can't describe",
+    null,
+    "Approve it only if you know exactly what it does.",
+    named(DPNS, "domain"),
+    false,
+  ),
+} satisfies Record<string, EngineSignSheet>;
+
 export const SIGN_SHEETS: Record<"charterElected" | "charterProposal", EngineSignSheet> = {
   "charterElected": {
     "transitionHash": "77aeefd20749c4667d6ffe0a9f063af5a8d98d1de7612dc1f49d0559c87587c6",

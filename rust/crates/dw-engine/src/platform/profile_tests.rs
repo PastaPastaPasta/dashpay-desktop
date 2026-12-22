@@ -28,7 +28,7 @@ use super::profile::{
 };
 use super::profiles::{
     BUILT_IN_LIMITS, ProfileDocument, ProfileProperties, bundled_schema, check_contract,
-    contract_limits, limits, merged, normalized, schema_of, update,
+    contract_limits, limits, merged, normalized, remember, schema_of, update,
 };
 use super::registration_flow::b58;
 use super::requests::tests::{Fixture, keys, wait_until};
@@ -1387,4 +1387,254 @@ fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
         f.document().unwrap().properties["displayName"],
         text("Edited")
     );
+}
+
+const FAR: u32 = 700;
+
+/// The address `FAR` past the wallet's receiving pool, and past its Platform
+/// payment pool: what a device with the same phrase may have handed out.
+fn far_addresses(f: &Fixture) -> (String, String) {
+    use key_wallet::AccountType;
+    use key_wallet::account::StandardAccountType;
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+    use key_wallet::managed_account::managed_account_type::ManagedAccountType;
+    let wallet_id = f.wallet;
+    let dp = f.s.dashpay(f.wallet);
+    let network = f.s.vault.network();
+    f.engine
+        .block_on(dp.on_wallet(move |_, manager, w| async move {
+            let core = {
+                let wm = manager.wallet_manager_arc();
+                let wm = wm.read().await;
+                let (wallet, info) = wm.get_wallet_and_info(&wallet_id.0).unwrap();
+                let source = wallet.key_source_for_account(AccountType::Standard {
+                    index: 0,
+                    standard_account_type: StandardAccountType::BIP44Account,
+                });
+                let account = &info.core_wallet.accounts.standard_bip44_accounts[&0];
+                let ManagedAccountType::Standard {
+                    external_addresses, ..
+                } = account.managed_account_type()
+                else {
+                    panic!("a standard account");
+                };
+                let mut pool = external_addresses.clone();
+                let ahead = pool.generate_addresses(FAR, &source).unwrap();
+                ahead.last().unwrap().address.to_string()
+            };
+            let platform = super::platform_moves::with_payment_pool(&w, |pool, source| {
+                let ahead = pool.clone().generate_addresses(FAR, source).unwrap();
+                Ok(ahead.last().unwrap().address.clone())
+            })
+            .await?;
+            let platform = dpp::address_funds::PlatformAddress::try_from(platform).unwrap();
+            Ok::<_, PlatformError>((core, platform.to_bech32m_string(network)))
+        }))
+        .unwrap()
+}
+
+impl Fixture {
+    /// The library's cached own profile, as a sync leaves it.
+    fn cache(&self, properties: ProfileProperties) {
+        let dp = self.s.dashpay(self.wallet);
+        self.engine
+            .block_on(dp.on_wallet(move |_, _, w| async move {
+                remember(&w, id(ME), &properties).await;
+                Ok::<_, PlatformError>(())
+            }))
+            .unwrap();
+    }
+
+    fn unowned(&self) -> Result<super::TipAddresses, PlatformError> {
+        let (net, wallet_id) = (Arc::clone(&self.net), self.wallet);
+        let dp = self.s.dashpay(self.wallet);
+        self.engine
+            .block_on(dp.on_wallet(move |s, _, w| async move {
+                super::tips::others(&*net, &s, &w, wallet_id, id(ME)).await
+            }))
+    }
+
+    fn core_synced(&self, synced: bool) {
+        *self.s.hub.restore.core_synced.lock().unwrap() = Some(synced);
+    }
+}
+
+fn published(
+    f: &Fixture,
+    core: Option<&str>,
+    platform: Option<&str>,
+    shielded: Option<[u8; 43]>,
+) -> ProfileProperties {
+    use platform_wallet::{ProfilePaymentAddressKind as Kind, profile_payment_address_from_string};
+    let network = f.s.vault.network();
+    let bytes = |kind, a: &str| {
+        Value::Bytes(profile_payment_address_from_string(kind, a, network).unwrap())
+    };
+    let mut out = properties([("displayName", text("Alice"))]);
+    if let Some(a) = core {
+        out.insert("corePaymentAddress".into(), bytes(Kind::Core, a));
+    }
+    if let Some(a) = platform {
+        out.insert("platformPaymentAddress".into(), bytes(Kind::Platform, a));
+    }
+    if let Some(raw) = shielded {
+        out.insert("shieldedAddress".into(), Value::Bytes(raw.to_vec()));
+    }
+    out
+}
+
+fn elsewhere(f: &Fixture) -> (String, String, [u8; 43]) {
+    use platform_wallet::{ProfilePaymentAddressKind as Kind, profile_payment_address_to_string};
+    let network = f.s.vault.network();
+    let mut hash = vec![0];
+    hash.extend([9; 20]);
+    let show = |kind| profile_payment_address_to_string(kind, &hash, network).unwrap();
+    let other = platform_wallet::wallet::shielded::OrchardKeySet::from_seed(&[9; 64], network, 0)
+        .unwrap()
+        .default_address
+        .to_raw_address_bytes();
+    (show(Kind::Core), show(Kind::Platform), other)
+}
+
+/// Every address the wallet's keys give is its own, one another device with
+/// the same phrase handed out included, and none costs a Platform read.
+#[test]
+fn addresses_of_the_wallets_keys_are_its_own_wherever_they_were_handed_out() {
+    use platform_wallet::wallet::shielded::AccountViewingKeys;
+    one_test_at_a_time();
+    let f = Fixture::with_platform_balance(u64::MAX / 2);
+    f.core_synced(true);
+    let dp = f.s.dashpay(f.wallet);
+    let near = |kind| {
+        (f.engine)
+            .block_on(dp.preview_tip_address(b58(&id(ME)), kind))
+            .unwrap()
+    };
+    let (core, platform) = far_addresses(&f);
+    let tip = f.s.vault.shielded_tip_address(&f.wallet.0, 0).unwrap().1;
+    let main =
+        AccountViewingKeys::from_fvk_bytes(&f.s.vault.shielded_viewing_key(&f.wallet.0).unwrap())
+            .unwrap();
+    let another = main.contact_address(&[1; 32], &[2; 32], 3);
+    let reads = f.net.profile_reads.load(Ordering::SeqCst);
+    let none = published(&f, None, None, None);
+    for own in [
+        none,
+        published(
+            &f,
+            Some(&near(super::TipKind::Core)),
+            Some(&near(super::TipKind::Platform)),
+            Some(tip),
+        ),
+        published(
+            &f,
+            Some(&core),
+            Some(&platform),
+            Some(main.default_address.to_raw_address_bytes()),
+        ),
+        published(&f, None, None, Some(another.to_raw_address_bytes())),
+    ] {
+        f.cache(own);
+        let found = f.unowned().unwrap();
+        assert_eq!(
+            (found.core, found.platform, found.shielded),
+            (None, None, None)
+        );
+    }
+    assert_eq!(f.net.profile_reads.load(Ordering::SeqCst), reads);
+}
+
+/// Another wallet's address is named only as Platform proves it now, and a
+/// Core one not before the wallet has caught up.
+#[test]
+fn an_address_of_another_wallet_is_named_once_platform_confirms_it() {
+    one_test_at_a_time();
+    let f = Fixture::with_platform_balance(u64::MAX / 2);
+    let (core, platform, shielded) = elsewhere(&f);
+    let theirs = published(&f, Some(&core), Some(&platform), Some(shielded));
+    f.cache(theirs.clone());
+    f.publish(theirs, 4);
+
+    f.core_synced(false);
+    let found = f.unowned().unwrap();
+    assert_eq!(found.core, None, "not caught up");
+    assert_eq!(found.platform.as_deref(), Some(platform.as_str()));
+    assert!(found.shielded.is_some());
+
+    f.core_synced(true);
+    let found = f.unowned().unwrap();
+    assert_eq!(found.core.as_deref(), Some(core.as_str()));
+    assert!(found.revision.ends_with(":4"));
+    // A block being fetched takes nothing back.
+    f.core_synced(false);
+    assert_eq!(f.unowned().unwrap().core, Some(core));
+
+    f.net.profile_unverified.store(true, Ordering::SeqCst);
+    assert!(matches!(f.unowned(), Err(PlatformError::ProofInvalid)));
+    f.net.profile_unverified.store(false, Ordering::SeqCst);
+
+    // Put right elsewhere since the last sync.
+    f.publish(published(&f, None, None, None), 5);
+    let found = f.unowned().unwrap();
+    assert_eq!(
+        (found.core, found.platform, found.shielded),
+        (None, None, None)
+    );
+}
+
+/// Several addresses go back in one update, and only the wallet's own.
+#[test]
+fn own_addresses_replace_others_in_one_update() {
+    use super::{TipChange, TipKind};
+    one_test_at_a_time();
+    let f = Fixture::with_platform_balance(u64::MAX / 2);
+    f.core_synced(true);
+    let (core, platform, _) = elsewhere(&f);
+    let theirs = published(&f, Some(&core), Some(&platform), None);
+    f.cache(theirs.clone());
+    f.publish(theirs, 4);
+    let revision = f.unowned().unwrap().revision;
+    let dp = f.s.dashpay(f.wallet);
+    let own = |kind| {
+        (f.engine)
+            .block_on(dp.preview_tip_address(b58(&id(ME)), kind))
+            .unwrap()
+    };
+    let replace = |changes: Vec<TipChange>| {
+        let (net, wallet_id, grant) = (Arc::clone(&f.net), f.wallet, f.grant(DOCUMENT_10K_CREDITS));
+        let dp = f.s.dashpay(f.wallet);
+        f.engine.block_on(dp.on_wallet(move |s, _, w| async move {
+            update(&*net, &s, &w, (wallet_id, &b58(&id(ME))), changes, grant).await
+        }))
+    };
+    let change = |kind, address: String| TipChange {
+        revision: revision.clone(),
+        kind,
+        address: Some(address),
+    };
+    let refused = replace(vec![
+        change(TipKind::Core, own(TipKind::Core)),
+        change(TipKind::Platform, platform),
+    ]);
+    assert!(matches!(
+        refused,
+        Err(PlatformError::InvalidArgument { .. })
+    ));
+    assert_eq!(f.net.writes(), 0);
+
+    let (core, platform) = (own(TipKind::Core), own(TipKind::Platform));
+    replace(vec![
+        change(TipKind::Core, core.clone()),
+        change(TipKind::Platform, platform.clone()),
+    ])
+    .unwrap();
+    assert_eq!(f.net.writes(), 1);
+    let now = super::tips::addresses(f.document().as_ref(), f.s.vault.network());
+    assert_eq!((now.core, now.platform), (Some(core), Some(platform)));
+    assert_eq!(
+        f.document().unwrap().properties["displayName"],
+        text("Alice")
+    );
+    let found = f.unowned().unwrap();
+    assert_eq!((found.core, found.platform), (None, None));
 }

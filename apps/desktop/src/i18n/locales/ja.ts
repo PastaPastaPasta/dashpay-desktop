@@ -267,7 +267,7 @@ export const ja: Record<string, Message> = {
   "components.pinStep.transferName": "この名前を譲渡",
   "components.pinStep.nameTo": "{name} を {who} へ",
   "components.pinStep.saveProfile": "プロフィールを保存",
-  "components.pinStep.publishTip": "この支払いアドレスを公開",
+  "components.pinStep.publishTip": "この支払いアドレスを公開", "components.pinStep.ownAddress": "自分のアドレスに戻す",
   "components.pinStep.removeTip": "この支払いアドレスを削除",
   "components.pinStep.disconnect": "接続を解除",
   "components.pinStep.disconnectFee": "接続を解除（手数料 {amount}）",

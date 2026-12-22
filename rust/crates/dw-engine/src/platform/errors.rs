@@ -648,6 +648,8 @@ pub enum SignError {
     },
     #[error("the identity has no eligible unbound key to sign this transition")]
     NoEligibleKey,
+    #[error("the signing request sets a fee increase above the wallet's limit")]
+    FeeTooHigh,
     #[error("the signing request was already answered")]
     Answered,
     #[error("insufficient credits: {needed} needed, {available} available")]
@@ -674,6 +676,7 @@ impl SignError {
             Self::UnknownIdentity { .. } => "sign.unknown_identity",
             Self::WrongWallet { .. } => "sign.wrong_wallet",
             Self::NoEligibleKey => "sign.no_eligible_key",
+            Self::FeeTooHigh => "sign.fee_too_high",
             Self::Answered => "sign.answered",
             Self::Credits { .. } => "sign.credits",
             Self::BroadcastFailed => "sign.broadcast_failed",
@@ -710,9 +713,11 @@ impl SignError {
             Self::Unsupported => Status::Unsupported,
             Self::Invalid => Status::Invalid,
             Self::Stale => Status::Stale,
-            Self::Network | Self::UnknownIdentity { .. } | Self::NoEligibleKey | Self::Rejected => {
-                Status::Failed
-            }
+            Self::Network
+            | Self::UnknownIdentity { .. }
+            | Self::NoEligibleKey
+            | Self::FeeTooHigh
+            | Self::Rejected => Status::Failed,
             Self::WrongWallet { .. }
             | Self::Credits { .. }
             | Self::BroadcastFailed
