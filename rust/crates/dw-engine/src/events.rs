@@ -4213,6 +4213,7 @@ impl PumpTarget for SessionPump {
         // An unused grant's own copy of the data key goes when the grant
         // expires, not at the next vault call.
         self.vault.purge_expired_grants();
+        self.vault.keep_wait();
         let stalled = self.hub.tracker().check_stall();
         if stalled {
             let since = self.hub.tracker().snapshot().seconds_since_progress;

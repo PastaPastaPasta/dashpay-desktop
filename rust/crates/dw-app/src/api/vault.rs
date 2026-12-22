@@ -221,6 +221,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: `lock` goes through NetworkSession::lock_vault, which revokes the leases around the vault's own lock",
     ),
     (
+        "Vault::keep_wait",
+        "internal: the engine's tick keeps what has passed of a wait after wrong passphrases",
+    ),
+    (
         "Vault::lock_for_mixing",
         "internal: `autoLock` goes through NetworkSession::auto_lock_vault, which revokes the leases around it",
     ),

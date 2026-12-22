@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use dw_vault::{
     Clock, KdfParams, KdfPolicy, MemoryOsStore, SeedDerivation, Vault, VaultConfig, WalletId,
@@ -20,20 +20,37 @@ pub const OTHER: &[u8] = b"battery staple";
 pub const TTL: u64 = 120;
 /// Start time of the test clock (UNIX seconds).
 pub const T0: u64 = 1_800_000_000;
+/// How long the test device has been up at `T0`, in seconds.
+pub const UPTIME: u64 = 1_000;
 
-/// A clock the test moves by hand. `advance` moves the wall clock and the
-/// monotonic clock together. `rewind_wall` and `forward_wall` move only the
+/// A clock the test moves by hand. `advance` moves the wall clock, the
+/// monotonic clock and the boot clock together; `reboot` starts the boot
+/// clock over. `rewind_wall` and `forward_wall` move only the
 /// wall clock: a clock step, or a suspend the monotonic clock did not count.
 pub struct TestClock {
     wall: AtomicU64,
     origin: std::time::Instant,
     mono: AtomicU64,
+    boot: AtomicU64,
+    no_boot: AtomicBool,
 }
 
 impl TestClock {
     pub fn advance(&self, secs: u64) {
         self.wall.fetch_add(secs, Ordering::SeqCst);
         self.mono.fetch_add(secs, Ordering::SeqCst);
+        self.boot.fetch_add(secs, Ordering::SeqCst);
+    }
+
+    /// The device restarts, `secs` after it went down.
+    pub fn reboot(&self, secs: u64) {
+        self.wall.fetch_add(secs, Ordering::SeqCst);
+        self.boot.store(0, Ordering::SeqCst);
+    }
+
+    /// A device without a boot clock.
+    pub fn without_boot_clock(&self) {
+        self.no_boot.store(true, Ordering::SeqCst);
     }
 
     pub fn rewind_wall(&self, secs: u64) {
@@ -48,6 +65,10 @@ impl TestClock {
 impl Clock for TestClock {
     fn now_secs(&self) -> u64 {
         self.wall.load(Ordering::SeqCst)
+    }
+
+    fn since_boot_ms(&self) -> Option<u64> {
+        (!self.no_boot.load(Ordering::SeqCst)).then(|| self.boot.load(Ordering::SeqCst) * 1000)
     }
 
     fn monotonic(&self) -> std::time::Instant {
@@ -78,6 +99,8 @@ impl Fixture {
                 wall: AtomicU64::new(T0),
                 origin: std::time::Instant::now(),
                 mono: AtomicU64::new(0),
+                boot: AtomicU64::new(UPTIME),
+                no_boot: AtomicBool::new(false),
             }),
             os: Arc::new(MemoryOsStore::new()),
             kdf,

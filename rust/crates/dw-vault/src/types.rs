@@ -584,10 +584,18 @@ impl std::fmt::Debug for RevealedMnemonic {
     }
 }
 
-/// Wall clock in UNIX seconds. Injected so grant expiry and throttling can be
-/// tested without sleeping.
+/// Wall clock in UNIX seconds, and the clocks nobody can set. Injected so
+/// grant expiry and throttling can be tested without sleeping.
 pub trait Clock: Send + Sync {
     fn now_secs(&self) -> u64;
+
+    /// Milliseconds since the device started, sleep included: the clock the
+    /// wait after wrong passphrases runs on, so no change of date shortens
+    /// or lengthens it. `None` where the host has none; the wait then runs
+    /// on [`Self::monotonic`] and starts over whenever the vault is opened.
+    fn since_boot_ms(&self) -> Option<u64> {
+        None
+    }
 
     /// Monotonic instant for deadlines that a wall-clock change must not move.
     /// The default is the process clock. A test clock overrides it so a test
@@ -603,7 +611,7 @@ pub trait Clock: Send + Sync {
     }
 }
 
-/// [`Clock`] backed by `SystemTime`.
+/// [`Clock`] backed by `SystemTime` and the device's boot clock.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemClock;
 
@@ -613,6 +621,12 @@ impl Clock for SystemClock {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0)
+    }
+
+    fn since_boot_ms(&self) -> Option<u64> {
+        dw_fs::since_boot_ms()
+            .inspect_err(|e| tracing::warn!(error = %e, "the boot clock is not readable"))
+            .ok()
     }
 }
 

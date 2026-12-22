@@ -56,7 +56,7 @@ pub(super) fn wrap_aad(
     }
 }
 
-pub(super) fn check_throttle(file: &VaultFile, now: u64) -> Result<(), VaultError> {
+pub(super) fn check_throttle(file: &VaultFile, now: file::WaitStart) -> Result<(), VaultError> {
     if let Some(retry_after_secs) = retry_after(&file.throttle, now) {
         return Err(VaultError::Throttled { retry_after_secs });
     }
@@ -208,7 +208,7 @@ impl Vault {
                 .slot_b
                 .as_ref()
                 .is_some_and(|slot| slot.device.is_some())
-            && check_throttle(file, now).is_ok()
+            && check_throttle(file, self.wait_now()).is_ok()
             && approval_preflight(&inner, file, now, total).is_ok()
     }
 
@@ -280,7 +280,7 @@ impl Vault {
             }
             let file = inner.file.as_ref().ok_or(VaultError::NoVault)?;
             let now = self.now();
-            check_throttle(file, now)?;
+            check_throttle(file, self.wait_now())?;
             let id = enrollment(file).ok_or(VaultError::QuickUnlockUnavailable)?;
             if let Request::Approve(total) = request {
                 approval_preflight(&inner, file, now, total)?;
@@ -312,7 +312,7 @@ impl Vault {
             if epoch != inner.epoch || slot.device.is_none() {
                 return Err(VaultError::Locked);
             }
-            check_throttle(file, now)?;
+            check_throttle(file, self.wait_now())?;
         }
         let key = key.try_into().map_err(|_| {
             VaultError::InvalidArgument("the quick-unlock key must be 32 bytes".into())

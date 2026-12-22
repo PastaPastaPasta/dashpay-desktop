@@ -49,11 +49,13 @@
 //! Windows keeps its per-user ACLs under the profile: there these functions
 //! only create what is missing.
 
+mod boot_clock;
 pub mod cache_dir;
 pub mod instance;
 #[cfg(windows)]
 mod owner_only;
 
+pub use boot_clock::since_boot_ms;
 pub use cache_dir::{CacheEntryId, CacheRead, PrivateCacheDir, Replaced, is_invalid_entry};
 
 use std::io;
@@ -1243,6 +1245,14 @@ mod unix {
 
 #[cfg(all(test, unix))]
 mod tests {
+    /// Every system the app runs on has one.
+    #[test]
+    fn the_boot_clock_reads_and_never_goes_back() {
+        let read = || super::since_boot_ms().unwrap();
+        let (first, second) = (read(), read());
+        assert!(0 < first && first <= second);
+    }
+
     #[test]
     fn a_rename_that_keeps_an_existing_file_never_replaces_one() {
         let tmp = dw_testutil::private_tempdir();

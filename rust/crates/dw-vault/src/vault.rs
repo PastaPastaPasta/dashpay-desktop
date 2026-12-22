@@ -102,7 +102,7 @@ use serde::{Deserialize, Serialize};
 use crate::crypto::{self, Key32, SALT_LEN, Sealed};
 use crate::file::{
     self, Manifest, OsSlot, PassphraseSlot, QuickUnlockSettings, QuickUnlockSlot, Throttle,
-    VaultFile,
+    VaultFile, WaitStart,
 };
 use crate::mnemonic;
 use crate::signer::{SignerScope, VaultSigner};
@@ -225,13 +225,34 @@ pub fn throttle_wait_secs(failed: u32) -> u64 {
     6u64.saturating_pow((failed - 3).min(20)).saturating_mul(60)
 }
 
-fn retry_after(t: &Throttle, now: u64) -> Option<u64> {
-    let last = t.last_failure_at?;
-    let wait = throttle_wait_secs(t.failed_attempts);
-    // A clock that went backwards does not shorten the wait.
-    let now = now.max(last);
-    let until = last.saturating_add(wait);
-    (until > now).then(|| until - now)
+/// How much of a wait may pass before it is written down
+/// ([`Vault::keep_wait`]): the most a restart of the device can add to it
+/// while the app is open. Time the app was closed for is lost with a restart
+/// before it is opened again: nothing was there to write it.
+const KEEP_WAIT_MS: u64 = 10 * 60 * 1000;
+
+fn wait_ms(t: &Throttle) -> u64 {
+    throttle_wait_secs(t.failed_attempts).saturating_mul(1000)
+}
+
+/// What has certainly passed since `t`'s wait was last written down, at `now`
+/// on the clock it runs on. A boot clock behind that point was reset by a
+/// restart of the device: the time since then. One ahead of it after a
+/// restart counts less than has passed. A point on another clock, or none
+/// (a file from before waits had a clock), counts nothing.
+fn passed_ms(t: &Throttle, now: WaitStart) -> u64 {
+    match t.waiting_since {
+        Some(since) if since.vault == now.vault => now.ms.checked_sub(since.ms).unwrap_or(now.ms),
+        _ => 0,
+    }
+}
+
+/// Seconds left of the wait after `t`'s last failure.
+fn retry_after(t: &Throttle, now: WaitStart) -> Option<u64> {
+    let left = wait_ms(t)
+        .saturating_sub(t.waited_ms)
+        .saturating_sub(passed_ms(t, now));
+    (left > 0).then(|| left.div_ceil(1000))
 }
 
 /// NFC-normalizes UTF-8 passphrases so the same text typed on different
@@ -746,6 +767,8 @@ pub(crate) struct Shared {
     /// carries it, so only the vault that redeemed a token accepts it. Not
     /// stored, so the same file opened again is another instance.
     instance: [u8; 32],
+    /// When, on [`Clock::monotonic`]: a wait's clock without a boot clock.
+    opened: Instant,
     dir: PathBuf,
     network: Network,
     /// Network tag bound into every AAD (`regtest`, `devnet-<name>`, …).
@@ -817,9 +840,11 @@ impl Vault {
                 f.network
             )));
         }
+        let opened = config.clock.monotonic();
         let vault = Self {
             shared: Arc::new(Shared {
                 instance: crypto::random_array()?,
+                opened,
                 dir,
                 network,
                 tag: network_tag.to_owned(),
@@ -863,7 +888,65 @@ impl Vault {
         // proven by a passphrase yet, and startup must not block on a
         // synchronous OS keyring call/prompt (#2055).
         vault.sweep_links_at_open();
+        vault.settle_wait(&vault.writer());
         Ok(vault)
+    }
+
+    /// Puts a wait on the clock that reads now, whatever the date says or
+    /// said, with what has passed of it. One recorded on another clock (by
+    /// the device's date in an older build, or by an earlier open where the
+    /// device has no boot clock) goes on from what was last written of it.
+    /// One from before the device restarted goes on from that restart. Writes
+    /// only that, every [`KEEP_WAIT_MS`] of a wait and its end; kept in
+    /// memory if it cannot be written.
+    fn settle_wait(&self, writer: &WriteGuard<'_>) {
+        let now = self.wait_now();
+        let settled = |t: &Throttle| {
+            let running = retry_after(t, now).is_some()
+                && passed_ms(t, now) < KEEP_WAIT_MS
+                && (t.waiting_since)
+                    .is_some_and(|since| since.vault == now.vault && since.ms <= now.ms);
+            running || t.waited_ms >= wait_ms(t)
+        };
+        if (self.inner().file.as_ref()).is_none_or(|f| settled(&f.throttle)) {
+            return;
+        }
+        let Ok(mut next) = self.file_copy(writer) else {
+            return;
+        };
+        let t = &mut next.throttle;
+        t.waited_ms = t.waited_ms.saturating_add(passed_ms(t, now));
+        t.waiting_since = Some(now);
+        if let Err(e) = file::write(&self.shared.dir, &next) {
+            tracing::warn!(error = %e, "could not persist the passphrase wait");
+        }
+        self.inner().file = Some(next);
+    }
+
+    /// Writes down now and then what has passed of a wait after wrong
+    /// passphrases, so that a computer shut down every day still gets to its
+    /// end. Called about once a second; cheap when there is nothing to
+    /// write, and skipped while another change of the vault runs.
+    pub fn keep_wait(&self) {
+        if let Ok(writer) = self.shared.writer.try_lock() {
+            self.settle_wait(&writer);
+        }
+    }
+
+    /// Now on the clock the wait after wrong passphrases runs on.
+    fn wait_now(&self) -> WaitStart {
+        match self.clock().since_boot_ms() {
+            Some(ms) => WaitStart { vault: None, ms },
+            None => {
+                let open = self
+                    .clock_mono()
+                    .saturating_duration_since(self.shared.opened);
+                WaitStart {
+                    vault: Some(self.shared.instance),
+                    ms: u64::try_from(open.as_millis()).unwrap_or(u64::MAX),
+                }
+            }
+        }
     }
 
     pub fn dir(&self) -> &Path {
@@ -1097,7 +1180,7 @@ impl Vault {
             legacy_quick_unlock: f.slot_b.as_ref().is_some_and(|slot| slot.device.is_none()),
             device_unlocked: inner.device_unlocked,
             failed_attempts: f.throttle.failed_attempts,
-            retry_after_secs: retry_after(&f.throttle, self.now()),
+            retry_after_secs: retry_after(&f.throttle, self.wait_now()),
             wallets_with_secrets: f
                 .records
                 .keys()
@@ -1430,7 +1513,7 @@ impl Vault {
             if f.slot_b.as_ref().is_some_and(|slot| slot.device.is_some()) {
                 return Err(VaultError::QuickUnlockUnavailable);
             }
-            device::check_throttle(f, self.now())?;
+            device::check_throttle(f, self.wait_now())?;
             let dek = self.open_quick_key(&mut inner, wrap_key, None, 0)?;
             let link_dek = Zeroizing::new(*dek);
             inner.install_key(dek, scope, &ops);
@@ -1630,11 +1713,12 @@ impl Vault {
         passphrase: &[u8],
     ) -> Result<(Key32, BackupKek), VaultError> {
         let pw = normalize_passphrase(passphrase);
+        self.settle_wait(writer);
         let (slot, aad) = {
             let inner = self.inner();
             let f = inner.file.as_ref().ok_or(VaultError::NoVault)?;
             let slot = f.slot_p.clone().ok_or(VaultError::NotEncrypted)?;
-            if let Some(secs) = retry_after(&f.throttle, self.now()) {
+            if let Some(secs) = retry_after(&f.throttle, self.wait_now()) {
                 return Err(VaultError::Throttled {
                     retry_after_secs: secs,
                 });
@@ -1740,16 +1824,18 @@ impl Vault {
     /// Persists one more failed attempt and returns the error to report. The
     /// in-memory counter counts the attempt even when the write fails.
     fn record_failure(&self, writer: &WriteGuard<'_>) -> VaultError {
-        let now = self.now();
+        let since = self.wait_now();
         let mut next = match self.file_copy(writer) {
             Ok(f) => f,
             Err(e) => return e,
         };
         let t = &mut next.throttle;
         t.failed_attempts = t.failed_attempts.saturating_add(1);
-        t.last_failure_at = Some(now.max(t.last_failure_at.unwrap_or(0)));
+        t.last_failure_at = Some(self.now());
+        t.waiting_since = Some(since);
+        t.waited_ms = 0;
         let failed_attempts = t.failed_attempts;
-        let retry_after_secs = retry_after(t, now);
+        let retry_after_secs = retry_after(t, since);
         if let Err(e) = file::write(&self.shared.dir, &next) {
             tracing::warn!(error = %e, "could not persist the failed-attempt counter");
         }
@@ -3979,15 +4065,35 @@ mod tests {
     }
 
     #[test]
-    fn retry_after_ignores_backwards_clock() {
-        let t = Throttle {
+    fn a_wait_counts_only_time_that_has_passed_on_its_own_clock() {
+        let boot = |ms| WaitStart { vault: None, ms };
+        let since = |since| Throttle {
             failed_attempts: 3,
-            last_failure_at: Some(1000),
+            last_failure_at: Some(u64::MAX),
+            waiting_since: since,
+            waited_ms: 0,
         };
-        assert_eq!(retry_after(&t, 1000), Some(60));
-        assert_eq!(retry_after(&t, 500), Some(60));
-        assert_eq!(retry_after(&t, 1030), Some(30));
-        assert_eq!(retry_after(&t, 1060), None);
+        let t = since(Some(boot(1_000_000)));
+        assert_eq!(retry_after(&t, boot(1_000_000)), Some(60));
+        assert_eq!(retry_after(&t, boot(1_030_001)), Some(30));
+        assert_eq!(retry_after(&t, boot(1_060_000)), None);
+        // After a restart of the device: the time since it started.
+        assert_eq!(retry_after(&t, boot(1)), Some(60));
+        assert_eq!(retry_after(&t, boot(45_000)), Some(15));
+        assert_eq!(retry_after(&t, boot(60_000)), None);
+        // Another clock, or none: nothing is known to have passed.
+        let mine = |ms| WaitStart {
+            vault: Some([1; 32]),
+            ms,
+        };
+        assert_eq!(retry_after(&t, mine(u64::MAX)), Some(60));
+        assert_eq!(retry_after(&since(None), boot(u64::MAX)), Some(60));
+        assert_eq!(retry_after(&since(Some(mine(0))), mine(60_000)), None);
+        let few = Throttle {
+            failed_attempts: 2,
+            ..since(None)
+        };
+        assert_eq!(retry_after(&few, boot(0)), None);
     }
 
     #[test]

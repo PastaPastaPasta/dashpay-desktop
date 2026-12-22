@@ -114,7 +114,33 @@ pub(crate) struct OsSlot {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Throttle {
     pub failed_attempts: u32,
+    /// The device's date at the last failure. A record only: no wait reads
+    /// it, as anyone may set it ([`Self::waiting_since`]).
     pub last_failure_at: Option<u64>,
+    /// Where the wait's count stands on the clock it runs on: the last
+    /// failure, or when [`Self::waited_ms`] was last written. Absent in files
+    /// written before it, and dropped by an older build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_since: Option<WaitStart>,
+    /// What had passed of the wait by [`Self::waiting_since`], in
+    /// milliseconds: kept now and then while it runs, so that a restart of
+    /// the device doesn't lose it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub waited_ms: u64,
+}
+
+fn is_zero(ms: &u64) -> bool {
+    *ms == 0
+}
+
+/// A reading of a clock nobody can set ([`crate::Clock::since_boot_ms`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WaitStart {
+    /// The device's boot clock, or without one the clock of the open vault
+    /// this names, which no other open can read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<[u8; 32]>,
+    pub ms: u64,
 }
 
 /// Decrypted manifest.

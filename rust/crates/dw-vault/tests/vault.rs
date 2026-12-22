@@ -115,6 +115,172 @@ fn wrong_passphrase_counts_and_throttles_across_restart() {
     assert_eq!(fx.read_json()["throttle"]["failed_attempts"], 0);
 }
 
+fn throttled(secs: u64) -> Result<dw_vault::VaultStatus, VaultError> {
+    Err(VaultError::Throttled {
+        retry_after_secs: secs,
+    })
+}
+
+fn three_wrong(v: &dw_vault::Vault) {
+    for _ in 0..3 {
+        assert!(matches!(
+            v.unlock(b"nope", UnlockScope::Full),
+            Err(VaultError::WrongPassphrase { .. })
+        ));
+    }
+}
+
+/// Setting the date after a wrong passphrase skips no wait, forward or
+/// back, in this run or the next.
+#[test]
+fn a_changed_date_skips_no_wait() {
+    let fx = Fixture::new();
+    let v = locked_vault(&fx);
+    three_wrong(&v);
+    for _ in 0..9 {
+        fx.clock.forward_wall(400 * 24 * 3600);
+        assert_eq!(v.unlock(b"nope", UnlockScope::Full), throttled(60));
+        assert_eq!(fx.open().unlock(PASS, UnlockScope::Full), throttled(60));
+    }
+    fx.clock.rewind_wall(4_000 * 24 * 3600);
+    assert_eq!(v.unlock(PASS, UnlockScope::Full), throttled(60));
+    assert_eq!(v.status().failed_attempts, 3, "none of them counted");
+    fx.clock.advance(60);
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+}
+
+/// Wrong tries made while the date was ahead: once it is put right, the
+/// owner waits what those tries cost and no longer.
+#[test]
+fn a_date_that_was_ahead_holds_nobody_out() {
+    let fx = Fixture::new();
+    let v = locked_vault(&fx);
+    fx.clock.forward_wall(2 * 365 * 24 * 3600);
+    three_wrong(&v);
+    fx.clock.rewind_wall(2 * 365 * 24 * 3600);
+    assert_eq!(v.status().retry_after_secs, Some(60));
+    fx.clock.advance(59);
+    assert_eq!(v.unlock(PASS, UnlockScope::Full), throttled(1));
+    fx.clock.advance(1);
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+}
+
+/// A restart of the device neither ends a wait nor starts it over: it goes
+/// on from the restart, and never grows again on the way. Time spent off is
+/// not counted, as nothing trustworthy says how long that was.
+#[test]
+fn a_wait_goes_on_after_the_device_restarts() {
+    let fx = Fixture::new();
+    let v = locked_vault(&fx);
+    three_wrong(&v);
+    fx.clock.advance(60);
+    assert!(v.unlock(b"nope", UnlockScope::Full).is_err());
+    fx.clock.advance(100);
+    let wait = 360;
+    drop(v);
+    fx.clock.reboot(24 * 3600);
+    let v = fx.open();
+    assert_eq!(v.status().retry_after_secs, Some(wait));
+    let mut left = wait;
+    for _ in 0..(wait / 20 - 1) {
+        fx.clock.advance(20);
+        left -= 20;
+        assert_eq!(v.unlock(PASS, UnlockScope::Full), throttled(left));
+        assert_eq!(fx.open().status().retry_after_secs, Some(left));
+    }
+    fx.clock.advance(20);
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+
+    // Next opened when it has been up for longer than it had at the failure
+    // (360 s): that it restarted cannot be told, and only what is past that
+    // point counts.
+    v.lock();
+    three_wrong(&v);
+    fx.clock.reboot(0);
+    fx.clock.advance(370);
+    assert_eq!(fx.open().status().retry_after_secs, Some(50));
+}
+
+/// A long wait ends on a computer that is on for an hour a day: a restart
+/// costs it ten minutes at most. Once over, it stays over.
+#[test]
+fn a_long_wait_ends_however_often_the_device_restarts() {
+    let fx = Fixture::new();
+    let v = locked_vault(&fx);
+    three_wrong(&v);
+    for wait in [60, 360, 2160] {
+        fx.clock.advance(wait);
+        assert!(matches!(
+            v.unlock(b"nope", UnlockScope::Full),
+            Err(VaultError::WrongPassphrase { .. })
+        ));
+    }
+    let wait = 6 * 2160;
+    assert_eq!(v.status().retry_after_secs, Some(wait));
+    drop(v);
+    let (mut on, mut days) = (0, 0);
+    while on == 0 || fx.open().status().retry_after_secs.is_some() {
+        fx.clock.reboot(23 * 3600);
+        let v = fx.open();
+        for _ in 0..60 {
+            fx.clock.advance(60);
+            v.keep_wait();
+        }
+        on += 3600;
+        days += 1;
+        let left = v.status().retry_after_secs.unwrap_or(0);
+        assert!(left >= wait.saturating_sub(on), "counted more than passed");
+        assert!(days < 10, "still {left} s to wait");
+    }
+    fx.clock.reboot(0);
+    let v = fx.open();
+    assert_eq!(v.status().retry_after_secs, None);
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+    assert_eq!(
+        fx.read_json()["throttle"]["waited_ms"],
+        serde_json::Value::Null
+    );
+}
+
+/// A file whose last failure is known by its date alone (an older build
+/// wrote it), and a date in the future at that: its wait starts over once,
+/// from the first open, and then ends.
+#[test]
+fn a_wait_an_older_build_recorded_starts_over_once() {
+    let fx = Fixture::new();
+    three_wrong(&locked_vault(&fx));
+    let mut old = fx.read_json();
+    let throttle = old["throttle"].as_object_mut().unwrap();
+    throttle.remove("waiting_since").unwrap();
+    throttle["last_failure_at"] = (T0 + 10 * 365 * 24 * 3600).into();
+    fx.write_json(&old);
+    let v = fx.open();
+    assert_eq!(v.unlock(PASS, UnlockScope::Full), throttled(60));
+    fx.clock.advance(30);
+    let v = fx.open();
+    assert_eq!(v.unlock(PASS, UnlockScope::Full), throttled(30));
+    fx.clock.advance(30);
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+}
+
+/// Without a boot clock the wait runs on the open vault's own clock: the
+/// date still moves nothing, and a restart starts it over.
+#[test]
+fn without_a_boot_clock_a_wait_starts_over_with_the_app() {
+    let fx = Fixture::new();
+    fx.clock.without_boot_clock();
+    let v = locked_vault(&fx);
+    three_wrong(&v);
+    fx.clock.forward_wall(3600);
+    assert_eq!(v.unlock(PASS, UnlockScope::Full), throttled(60));
+    fx.clock.advance(50);
+    assert_eq!(v.unlock(PASS, UnlockScope::Full), throttled(10));
+    let v = fx.open();
+    assert_eq!(v.unlock(PASS, UnlockScope::Full), throttled(60));
+    fx.clock.advance(60);
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+}
+
 #[test]
 fn passphrase_operations_on_an_unencrypted_vault() {
     let fx = Fixture::new();
