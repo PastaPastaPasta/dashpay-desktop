@@ -140,6 +140,7 @@ test("Reset options asks first, as the window does, and leaves the user where th
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-coinjoin");
   await page.getByTestId("settings-coinjoin-restore").tap();
+  await page.getByTestId("settings-coinjoin-restore-confirm").tap();
   await expect(page.getByTestId("settings-coinjoin-restore-sheet")).toHaveCount(0);
   await expect(page.getByTestId("settings-coinjoin-done")).toBeVisible();
 });

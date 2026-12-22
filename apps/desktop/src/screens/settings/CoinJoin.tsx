@@ -9,7 +9,6 @@ import { useCompact } from "../../app/layout";
 import { useUi } from "../../app/ui";
 import { ActionOnPhone, ChoiceOnPhone, StepperOnPhone, SwitchRow } from "../../components/adaptive";
 import type { VectorName } from "../../components/icons/vector";
-import { device } from "../../app/device";
 import { DashButton } from "../../components/basics";
 import { QuestionSheet } from "../../components/sheet";
 import { checkSettings, CoinJoinText, formOf, settingsFailureText, type FormField, type SettingsForm } from "../../coinjoin/model";
@@ -172,9 +171,8 @@ function CoinJoinForm({ current, limits, onOff }: { current: CoinJoinSettings; l
       setDone(CoinJoinText.saved);
     });
   const compact = useCompact();
-  // Nothing is lost by restoring the defaults: a phone does it at once (screen-level phone branch).
   const restoreRow = (
-    <ActionOnPhone variant="tintedGray" chevron={false} link data-testid="settings-coinjoin-restore" disabled={saving} onClick={() => (device.info.mobile ? restore() : setRestoring(true))}>
+    <ActionOnPhone variant="tintedGray" chevron={false} link data-testid="settings-coinjoin-restore" disabled={saving} onClick={() => setRestoring(true)}>
       {CoinJoinText.restoreDefaults}
     </ActionOnPhone>
   );
