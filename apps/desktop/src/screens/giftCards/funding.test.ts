@@ -411,7 +411,7 @@ describe("a payment whose app closed while its Dash moved", () => {
     kept[0].brings = 9_000_000;
     const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
     vi.mocked(a.stopPurchaseMoves).mockImplementationOnce(async () => (kept.push({ ...ORDER, brings: 3_347_678, arriving: true }), null));
-    const finished = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", soon(), said, ORDER, noWait);
+    const finished = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", Date.now() + 1_000, said, ORDER, noWait);
     await expect(finished).rejects.toMatchObject({ text: "The payment changed. Review it again." });
     expect(a.shieldedMove).toHaveBeenCalledOnce();
     expect((await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.credits).toBeNull();
