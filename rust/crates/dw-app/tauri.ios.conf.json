@@ -11,6 +11,9 @@
       }
     ]
   },
+  "bundle": {
+    "resources": []
+  },
   "plugins": {
     "deep-link": {
       "mobile": [

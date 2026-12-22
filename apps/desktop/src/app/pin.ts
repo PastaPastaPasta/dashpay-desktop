@@ -4,7 +4,7 @@
 import type { DeviceUnlockStatus } from "../api/generated/types";
 import type { Translate } from "../i18n";
 
-export { isPinCredential, isWellFormedPin, PIN_LENGTH, pinCredential } from "./deviceUnlock";
+export { isPinCredential, isWellFormedPin, PIN_LENGTH, PIN_LENGTHS, pinCredential, pinLengthOf, type PinLength } from "./deviceUnlock";
 
 /** The open (or locked) wallet is protected by an app PIN. */
 /** From this many tries left, the line says what the last one does (U4). */

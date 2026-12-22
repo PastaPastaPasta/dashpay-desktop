@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
@@ -347,6 +348,136 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(failed.getByRole("alert")).toBeVisible();
     await moveShot(page, theme, "exit-lost");
     expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`from Shielded with no Platform balance: both steps go through, a second try pays from Platform (${theme})`, async ({ page }) => {
+    const errors = await openTopUp(page, theme);
+    await emptyPlatform(page);
+    await page.getByTestId("topup-source-shielded").click();
+    await page.getByTestId("topup-other").click();
+    await page.getByTestId("topup-other-field").fill("0.005");
+    await expect(page.getByTestId("topup-amount-problem")).toContainText("0.01");
+    await expect(page.getByTestId("topup-next")).toBeDisabled();
+    await shot(page, theme, "shielded-minimum");
+    await page.getByTestId("topup-other-field").fill("0.01");
+    await page.getByTestId("topup-next").click();
+    await expect(page.getByTestId("topup-shielded-message")).toContainText("Move 0.01");
+    await shot(page, theme, "shielded-confirm");
+    await authorize(page, page.getByTestId("topup-pay"));
+    await expect(page.getByTestId("topup-platform-message")).toBeVisible();
+    await expect(sheet(page)).toHaveAttribute("data-phase", "platformTopUp");
+    await shot(page, theme, "shielded-step-2");
+    await page.getByTestId("topup-back").click();
+    await expect(page.getByTestId("topup-source-platform").locator("input")).toBeChecked();
+    await page.getByTestId("topup-next").click();
+    await authorize(page, page.getByTestId("topup-pay"));
+    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
+/** The wallet's Platform balance read as empty. */
+const emptyPlatform = (page: Page) =>
+  page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.platform!.addresses = [];
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
+  });
+
+/** The moves out of Shielded this wallet made for a top-up. */
+const topUpMoves = (page: Page) => page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter((a) => a.kind === "fromShielded" && a.topUp).length);
+
+/** The pending move out of Shielded settles: its row says so, and `done` credits its address. */
+const settleMove = (page: Page, state: "done" | "failed") =>
+  page.evaluate((state) => {
+    const f = window.__dwFixture!;
+    const p = f.world.pending.platform!;
+    const move = p.activity.find((a) => a.kind === "fromShielded")!;
+    p.activity = p.activity.map((a) => (a.id === move.id ? { ...a, state, mayLand: false } : a));
+    if (state === "done") p.addresses = [{ address: move.address!, credits: move.credits }];
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
+  }, state);
+
+async function moveFromShielded(page: Page) {
+  await page.getByTestId("topup-source-shielded").click();
+  await page.getByTestId("topup-next").click();
+  await expect(page.getByTestId("topup-shielded-message")).toBeVisible();
+  await authorize(page, page.getByTestId("topup-pay"));
+}
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`a restart between the steps of a top-up from Shielded opens it at the second step (${theme})`, async ({ page }) => {
+    await openTopUp(page, theme);
+    await emptyPlatform(page);
+    await moveFromShielded(page);
+    await expect(page.getByTestId("topup-platform-message")).toBeVisible();
+    await page.evaluate(() => window.__dwFixture!.relaunch());
+    await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+    await page.getByTestId("profile-top-up").click();
+    await expect(page.getByTestId("topup-platform-message")).toContainText("Top up @alice with 0.05");
+    await expect(sheet(page)).toHaveAttribute("data-phase", "platformTopUp");
+    await shot(page, theme, "resumed");
+    await authorize(page, page.getByTestId("topup-pay"));
+    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
+    expect(await topUpMoves(page)).toBe(1);
+    // Done with: the next one starts at the amount.
+    await page.getByTestId("topup-done").click();
+    await page.getByTestId("profile-top-up").click();
+    await expect(sheet(page)).toHaveAttribute("data-step", "amount");
+  });
+
+  test(`a move from Shielded that can never land is refused, and Shielded is offered again (${theme})`, async ({ page }) => {
+    await openTopUp(page, theme);
+    await emptyPlatform(page);
+    await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "unknown"));
+    await moveFromShielded(page);
+    await expect(page.getByTestId("topup-moving")).toBeVisible();
+    await settleMove(page, "failed");
+    await expect(page.getByTestId("topup-refusal")).toBeVisible();
+    await page.getByTestId("topup-close").click();
+    await page.getByTestId("profile-top-up").click();
+    await expect(sheet(page)).toHaveAttribute("data-step", "amount");
+    await expect(page.getByTestId("topup-source-shielded").locator("input")).toBeEnabled();
+  });
+
+  test(`a move from Shielded still on its way is said, and Back offers no second one (${theme})`, async ({ page }) => {
+    const errors = await openTopUp(page, theme);
+    await emptyPlatform(page);
+    await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "unknown"));
+    await moveFromShielded(page);
+    await expect(page.getByTestId("topup-moving")).toContainText("Moving to Platform");
+    await expect(page.getByTestId("topup-quote-error")).toHaveCount(0);
+    await expect(page.getByTestId("topup-pay")).toBeDisabled();
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await shot(page, theme, "moving");
+    await page.getByTestId("topup-back").click();
+    await expect(page.getByTestId("topup-source-shielded")).toContainText("Moving funds from Shielded.");
+    await expect(page.getByTestId("topup-source-shielded").locator("input")).toBeDisabled();
+    await expect(page.getByTestId("topup-next")).toBeDisabled();
+    await shot(page, theme, "moving-back");
+    await page.getByTestId("topup-cancel").click();
+    // It arrives: the sheet opened again goes on with it.
+    await settleMove(page, "done");
+    await page.getByTestId("profile-top-up").click();
+    await expect(page.getByTestId("topup-platform-message")).toContainText("Top up @alice with 0.05");
+    await authorize(page, page.getByTestId("topup-pay"));
+    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
+    expect(await topUpMoves(page)).toBe(1);
+    // The next one is a move of its own.
+    await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "done"));
+    await page.getByTestId("topup-done").click();
+    await page.getByTestId("profile-top-up").click();
+    await expect(sheet(page)).toHaveAttribute("data-step", "amount");
+    await moveFromShielded(page);
+    await expect(page.getByTestId("topup-platform-message")).toBeVisible();
+    expect(await topUpMoves(page)).toBe(2);
     expect(errors).toEqual([]);
   });
 }

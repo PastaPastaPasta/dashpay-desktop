@@ -267,7 +267,7 @@ export const tr: Record<string, Message> = {
   "components.pinStep.transferName": "Bu adı aktar",
   "components.pinStep.nameTo": "{name}, {who} kişisine",
   "components.pinStep.saveProfile": "Profili kaydet",
-  "components.pinStep.publishTip": "Bu ödeme adresini yayınla",
+  "components.pinStep.publishTip": "Bu ödeme adresini yayınla", "components.pinStep.ownAddress": "Kendi adresini geri koy",
   "components.pinStep.removeTip": "Bu ödeme adresini kaldır",
   "components.pinStep.disconnect": "Bağlantıyı kes",
   "components.pinStep.disconnectFee": "Bağlantıyı kes, ücret {amount}",
@@ -316,4 +316,5 @@ export const tr: Record<string, Message> = {
   "settings.currency.off": "Kapalı",
   "contacts.pane.moreActions": "Diğer işlemler",
   "activity.list.taxCategory": "Vergi kategorisi", "activity.list.allCategories": "Tüm kategoriler", "activity.tax.title": "Vergi kategorisi", "activity.tax.automatic": "Otomatik ({category})", "activity.tax.income": "Gelir", "activity.tax.expense": "Gider", "activity.tax.transferIn": "Gelen transfer", "activity.tax.transferOut": "Giden transfer", "activity.tax.internal": "Dahili", "activity.tax.failed": "Vergi kategorisi kaydedilemedi. Tekrar deneyin.",
+  "settings.about.license.thirdPartyOpen": "Üçüncü taraf lisansları",
 };

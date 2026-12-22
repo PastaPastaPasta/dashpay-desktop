@@ -925,7 +925,9 @@ impl NetworkSession {
         }
         strip_name_bidi_controls(&mut tables);
         let issued = bundled_issued(&tables, id)?;
-        let lookahead = bundled_lookahead(&tables, id)?;
+        // Checked only: a restore scans no fewer addresses ahead than any
+        // bundle's.
+        bundled_lookahead(&tables, id)?;
         let existed = self.manager()?.get_wallet(&id.0).await.is_some();
         // A wallet already there gets back, if the restore fails later, the
         // settings it writes: its range and the bundle's rows (its salt).
@@ -951,9 +953,7 @@ impl NetworkSession {
             name: (payload.name.as_deref())
                 .map(crate::wallets::without_bidi_controls)
                 .filter(|n| !n.trim().is_empty()),
-            // A wallet there before gets it with its rows, as on main: an
-            // attach would rewind it before the restore commits.
-            lookahead: lookahead.filter(|_| !existed),
+            lookahead: None,
         };
         match self
             .import_secret_locked(

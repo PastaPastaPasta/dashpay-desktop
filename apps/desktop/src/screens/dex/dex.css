@@ -715,6 +715,7 @@
   color: var(--dw-role-success-text);
 }
 
+.dex-status-incomplete,
 .dex-status-refunded,
 .dex-status-expired {
   background: var(--dw-role-caution-tint);

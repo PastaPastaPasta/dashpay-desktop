@@ -3,9 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { BitrefillOrderDetails, GiftInvoice, NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
 import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
-import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
-import { duffsToMinor, formatMinor, minorUnits } from "../../format/fiat";
+import { minorUnits } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { draftSpec, useEstimate, usePaySheets } from "../pay/form";
@@ -13,6 +12,7 @@ import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
 import { confirmSheetVisible, invoiceRecipient, paymentSent, showExpiredNotice } from "./model";
+import { CardMarketPrice } from "./CardMarketPrice";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 import { NotKept } from "../../app/KeptPage";
 import { useShieldedFunding } from "./funding";
@@ -95,21 +95,13 @@ export function BitrefillCheckout({
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held, shown, order.id);
   const issue = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
 
-  const ratesOn = useRates().data?.settings.enabled === true;
   const currency = order.currency || "USD";
-  const rate = useRateCurrencies(payable && ratesOn).data?.find((r) => r.code === currency);
-  const age = rate ? Date.now() - rate.rateAt * 1000 : Infinity;
-  const marketMinor =
-    ratesOn && rate && age >= 0 && age <= 30 * 60_000
-      ? duffsToMinor(invoice.duffs, rate.price, currency)
-      : null;
   const decimals = minorUnits(currency);
   const expectedBase = order.paymentMinor ?? order.faceMinor;
   const expectedMinor =
     decimals === 0
       ? BigInt(Math.round(expectedBase / 100))
       : BigInt(expectedBase) * 10n ** BigInt(Math.max(0, decimals - 2));
-  const overQuoted = marketMinor !== null && expectedMinor > 0n && marketMinor * 100n > expectedMinor * 105n;
 
   return (
     <>
@@ -121,13 +113,7 @@ export function BitrefillCheckout({
             <AmountText text={shown.exact(invoice.duffs)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.bitrefill.beforeFee")}</p>
-            {marketMinor !== null && (
-              <p className={overQuoted ? "fee-warning" : "field-hint"} role={overQuoted ? "alert" : undefined}>
-                {t(overQuoted ? "giftCards.overFaceValue" : "giftCards.marketPrice", {
-                  market: formatMinor(marketMinor, currency),
-                })}
-              </p>
-            )}
+            <CardMarketPrice duffs={invoice.duffs} worth={expectedMinor > 0n ? expectedMinor : null} currency={currency} />
             {issue && <p className="form-problem" role="alert">{issue}</p>}
             {!ready && !issue && !sheets.held && (
               <p className="field-hint" role="status">{t("giftCards.bitrefill.preparing")}</p>

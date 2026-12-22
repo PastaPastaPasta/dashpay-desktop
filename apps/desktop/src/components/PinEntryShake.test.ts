@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../app/device", () => ({ device: { haptic: () => {}, info: { os: "ios", mobile: true } } }));
 
+import type { PinLength } from "../app/pin";
 import { usePinEntry, type PinEntry } from "./PinPad";
 import { appBack, appLeft } from "./sheetExit";
 
@@ -19,8 +20,10 @@ let accept = false;
 let pending = false;
 let answer: (ok: boolean) => void = () => {};
 let disabled = false;
+let length: PinLength = 6;
 function Probe() {
   entry = usePinEntry({
+    length,
     active: false,
     disabled,
     onComplete: (pin) => {
@@ -78,6 +81,7 @@ describe("a refused PIN's kept dots", () => {
     accept = false;
     pending = false;
     disabled = false;
+    length = 6;
     submitted.length = 0;
     docListeners.clear();
     root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: { addEventListener: noop, removeEventListener: noop }, addEventListener: noop, removeEventListener: noop } as unknown as Element);
@@ -207,5 +211,29 @@ describe("a refused PIN's kept dots", () => {
     expect(entry.shaking).toBe(false);
     expect(entry.count).toBe(0);
     expect(timers.filter((t) => !t.cleared)).toEqual([]);
+  });
+
+  it("a four-digit PIN completes at its fourth digit, and four dots shake", async () => {
+    length = 4;
+    await draw();
+    expect(entry.length).toBe(4);
+    await type("13579");
+    // The fifth digit starts the next entry: the fourth submitted.
+    expect(submitted).toEqual(["1357"]);
+    expect(entry.count).toBe(1);
+    await act(async () => entry.reset());
+    await type("2468");
+    expect(submitted).toEqual(["1357", "2468"]);
+    expect(entry.kept).toBe(4);
+  });
+
+  it("digits typed toward one length are dropped when it changes", async () => {
+    await type("123");
+    expect(entry.count).toBe(3);
+    length = 4;
+    await draw();
+    expect(entry.count).toBe(0);
+    await type("5678");
+    expect(submitted).toEqual(["5678"]);
   });
 });

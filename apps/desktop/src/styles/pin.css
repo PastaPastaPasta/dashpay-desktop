@@ -428,10 +428,21 @@ html .lock-screen[data-unlock="pin"] {
   box-shadow: inset 0 0 0 2px currentColor;
 }
 
-/* The passphrase way, under the keys: a quiet link, as the Advanced it replaces was. */
+/* The other ways, under the keys: quiet links on one line, or one under the other where the words are
+   too long for it. */
+.pin-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: var(--dw-space-xs);
+}
+
+.pin-choices[data-hidden] {
+  visibility: hidden;
+}
+
 .pin-step-foot {
   min-height: var(--compact-tap, 44px);
-  margin-top: var(--dw-space-xs);
   padding: 0 var(--dw-space-s);
   border: 0;
   background: transparent;
@@ -439,6 +450,11 @@ html .lock-screen[data-unlock="pin"] {
   font: inherit;
   font-size: var(--dw-type-footnote-size);
   cursor: pointer;
+}
+
+/* On the lock screen's blue (a PIN the phone dropped, set again) the hero's own white reads. */
+.lock-screen .pin-step-foot {
+  color: inherit;
 }
 
 /* "Advanced" on a phone (components/AdvancedDisclosure.tsx): a quiet link that opens a sheet. */

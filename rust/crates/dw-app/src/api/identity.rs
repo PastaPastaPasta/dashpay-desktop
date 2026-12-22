@@ -37,7 +37,7 @@ use self::platform_addresses::{
     IncomingTransfer, MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
     PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PlatformFundOutcome,
     PlatformFundQuote, PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote,
-    PlatformShieldOutcome, PlatformShieldQuote, TipBinding,
+    PlatformShieldOutcome, PlatformShieldQuote, TipBinding, TopUpIntent,
 };
 use self::registration::{
     FaucetLockKey, FinishReport, RegistrationQuote, RegistrationRequest, RegistrationStatus,
@@ -1381,7 +1381,8 @@ commands! {
     }
 
     /// Shielded → Platform: unshields `credits` to the wallet's own Platform
-    /// address `to` under `grant`.
+    /// address `to` under `grant`; `top_up` when it is the first step of an
+    /// identity top-up, which its `fromShielded` activity row then names.
     #[facade("DashPay::unshield_to_platform")]
     fn unshield_to_platform(
         state,
@@ -1391,11 +1392,19 @@ commands! {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        top_up: Option<TopUpIntent>,
     ) -> UnshieldToPlatformOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .unshield_to_platform(credits, to, grant, confirm_unrecorded, progress_id)
+            .unshield_to_platform(
+                credits,
+                to,
+                grant,
+                confirm_unrecorded,
+                progress_id,
+                top_up.map(Into::into),
+            )
             .await?
             .into())
     }
