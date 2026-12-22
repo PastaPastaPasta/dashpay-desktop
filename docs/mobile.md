@@ -520,7 +520,7 @@ the short report as one text file for the share sheet (`device_share` with
   run ended (`ApplicationExitInfo`: a native crash, no memory, not responding),
   iOS hands over its own crash reports (MetricKit), with the crashed thread's
   frames as `binary+offset`. No third-party crash service.
-- A release build prints nothing to logcat or the unified log unless `DW_LOG` is set.
+- A release build prints none of this log to logcat or the unified log unless `DW_LOG` is set.
 
 ### Deep links and shortcuts
 
