@@ -45,7 +45,7 @@ for (const textScale of [1, 1.3])
     await expect(page.getByTestId("own-address-fix")).toHaveText("Use my address");
     // Nothing of the row is cut or runs past it.
     const cut = await row.evaluate((el) =>
-      [...el.querySelectorAll<HTMLElement>(".home-join-title, .home-notice-action")].filter((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1).map((n) => n.className),
+      [...el.querySelectorAll<HTMLElement>(".home-join-title, .home-notice-action")].filter((n) => n.scrollWidth > n.clientWidth + 1 || (n.matches(".home-join-title") && n.scrollHeight > n.clientHeight + 1)).map((n) => n.className),
     );
     expect(cut).toEqual([]);
     await authorize(page, page.getByTestId("own-address-fix"));

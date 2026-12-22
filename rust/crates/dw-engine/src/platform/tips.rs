@@ -305,10 +305,8 @@ impl TipChange {
         wallet_id: WalletId,
         owner: (u32, &Identity),
         current: Option<&ProfileDocument>,
-        schema: Option<&ProfileSchema>,
         mut properties: ProfileProperties,
     ) -> Result<ProfileProperties, PlatformError> {
-        supported(schema)?;
         if self.revision != revision(current) {
             return Err(ProfileError::Conflict {
                 current: current

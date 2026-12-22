@@ -365,7 +365,7 @@ pub(super) async fn update(
     let (mut wanted, baseline) = match &edit {
         Change::Profile(edit) => (merged(Some(&held), edit), edit.baseline.as_ref()),
         Change::Tips(changes) => {
-            let schema = net.profile_schema().await?;
+            super::tips::supported(net.profile_schema().await?.as_ref())?;
             let mut wanted = held.clone();
             for change in changes {
                 wanted = change
@@ -375,7 +375,6 @@ pub(super) async fn update(
                         wallet_id,
                         (index, &me),
                         current.as_ref(),
-                        schema.as_ref(),
                         wanted,
                     )
                     .await?;

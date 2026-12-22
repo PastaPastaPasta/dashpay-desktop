@@ -2099,7 +2099,7 @@ fn a_fee_increase_above_the_limit_is_refused_and_one_at_it_warns() {
 
     let st = credit_transfer_st(id(ME), 1_000, u16::MAX);
     let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
-    let hash = <[u8; 32]>::from(sha256::Hash::hash(&st.signable_bytes().unwrap()).to_byte_array());
+    let hash = sha256::Hash::hash(&st.signable_bytes().unwrap()).to_byte_array();
     let grant = f.grant(id(ME).to_buffer(), hash, 3);
     assert_eq!(f.approve(&link, grant).unwrap_err(), SignError::FeeTooHigh);
     assert!(f.net.broadcasts().is_empty());
