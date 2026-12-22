@@ -2559,6 +2559,17 @@ fn keys_attached_with_a_lookahead_raise_it_and_replay_from_the_birth() {
         replay_record(&engine, &session, id),
         Some((synced, HEIGHT + 100))
     );
+    // Not the whole window: the next open raises it and replays.
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Legacy(synced))
+    );
+    let session = reopen(&engine, session);
+    assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((synced, HEIGHT + 100))
+    );
     assert_eq!(
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Done)
@@ -5895,5 +5906,73 @@ fn keys_attached_while_the_window_cannot_be_raised_leave_the_replay_owed() {
     assert_eq!(
         replay_record(&engine, &session, id),
         Some((0, HEIGHT + 300))
+    );
+}
+
+/// As above, for a wallet an older build scanned with a lookahead of its own
+/// (dwcli's) below the whole window.
+#[test]
+fn keys_attached_over_a_smaller_stored_lookahead_leave_the_replay_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = import_from_genesis(&engine, &session);
+    assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+    scanned_by_an_older_build(&engine, &session, id, Some("100"));
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_LOOKAHEAD_WRITE, &data_dir, id, || {
+        reopen(&engine, session)
+    });
+
+    assert_eq!(import_from_genesis(&engine, &session), id);
+
+    assert_ne!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+    let session = reopen(&engine, session);
+    assert_eq!(gap(&engine, &session, id, bip32()), 1_000);
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((0, HEIGHT + 300))
+    );
+}
+
+/// Keys attached with the whole window, when one account's pools could not
+/// be raised to it, still owe the replay: the next open runs it.
+#[test]
+fn keys_attached_whose_window_is_only_stored_leave_the_replay_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = import_narrow(&engine, &session, PHRASE, HEIGHT);
+    assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+    store_checkpoint(&engine, &session, id, HEIGHT + 300);
+    insert_unraisable_account(&engine, &session, id);
+
+    let attached = engine.block_on(session.import_wallet(
+        zeroize::Zeroizing::new(PHRASE.to_vec()),
+        zeroize::Zeroizing::new(Vec::new()),
+        crate::ImportOptions {
+            birth_height: Some(HEIGHT),
+            lookahead: Some(1_000),
+            ..Default::default()
+        },
+    ));
+
+    assert_eq!(attached.unwrap(), id);
+    assert_ne!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+    let session = reopen(&engine, session);
+    assert_eq!(gap(&engine, &session, id, bip32()), 1_000);
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((HEIGHT - 1, HEIGHT + 300))
+    );
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
     );
 }

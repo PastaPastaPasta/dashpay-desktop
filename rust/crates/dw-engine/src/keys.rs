@@ -141,13 +141,14 @@ pub(crate) enum WideScan {
     From(u32),
     /// Blocks above the wallet's birth checkpoint may have been.
     Birth,
-    /// A height an older build stored ([`MARKER_VERSION`]): blocks above it
-    /// or the birth checkpoint, the lower, may have been. Stored bare, so it
-    /// stays owed from no higher than the birth.
+    /// As [`Self::From`], from the birth checkpoint when that is lower, and
+    /// the next open raises the lookahead first: what an older build stored,
+    /// or an attach with less than the whole one. Stored bare
+    /// ([`MARKER_VERSION`]), so it stays owed from no higher than the birth.
     Legacy(u32),
 }
 
-/// Prefixes every marker this build stores. Builds up to 0.3.0 stored
+/// Prefixes every marker this build stores but [`WideScan::Legacy`]. Builds up to 0.3.0 stored
 /// bare markers, and their upgrade gate could write `done` for a wallet an
 /// older build scanned without replaying it (#172); an unload then turned
 /// that `done` into a bare height. So a bare `done` reads as no marker, and
@@ -1332,12 +1333,14 @@ impl NetworkSession {
             if let Some((from, raised)) = attached {
                 // A stored range start-up left unapplied goes on before the
                 // replay, or the replay stays owed.
-                let (stored, ranges) = self.apply_stored_ranges(&manager, wallet_id, true).await;
-                if self.widen_published_wallet(&manager, wallet_id, from).await
-                    && raised
-                    && stored
-                    && ranges.is_ok()
-                {
+                let (_, ranges) = self.apply_stored_ranges(&manager, wallet_id, true).await;
+                let widened = self.widen_published_wallet(&manager, wallet_id, from).await;
+                let gap = self.stored_lookahead(wallet_id).await.ok().flatten();
+                if gap != Some(CORE_COMPAT_LOOKAHEAD) {
+                    // As an older build's: the next open raises it and
+                    // replays. A failure is logged.
+                    let _ = (self.mark_pending(wallet_id, WideScan::Legacy(from))).await;
+                } else if widened && raised && ranges.is_ok() {
                     self.set_wide_scan(wallet_id, Some(WideScan::Done)).await;
                 }
                 // The replay it started holds spends: it shows as a rescan,

@@ -1443,17 +1443,7 @@ fn a_failed_restore_puts_back_the_settings_of_a_wallet_already_there() {
 
     let e2 = engine(&dir.path().join("dst"));
     let s2 = open(&e2, None);
-    let there = e2.block_on(s2.import_wallet(
-        Zeroizing::new(PHRASE_A.as_bytes().to_vec()),
-        Zeroizing::new(Vec::new()),
-        ImportOptions {
-            birth_height: Some(3),
-            name: Some("A".into()),
-            lookahead: Some(30),
-            ..ImportOptions::default()
-        },
-    ));
-    assert_eq!(there.unwrap(), a);
+    assert_eq!(import(&e2, &s2, PHRASE_A, "A"), a);
     app_db(&s2)
         .execute(
             "INSERT INTO settings_kv (scope, key, value) VALUES (?1, 'bip44.legacy_issued', '3,2')",
@@ -1481,7 +1471,9 @@ fn a_failed_restore_puts_back_the_settings_of_a_wallet_already_there() {
     e2.block_on(e2.close_network(DashNetwork::Regtest)).unwrap();
     let s2 = session(&e2, DashNetwork::Regtest);
     as_before(&s2);
-    assert!(!reaches_index_1000(&e2, &s2, a));
+    // 1000 past its own counter of 2, not past the bundle's 2600.
+    let change = chain_addresses(&e2, &s2, a, AddressChain::Change, usize::MAX);
+    assert_eq!(change.len(), 1002);
 }
 
 /// Fix-review L1: a restore schedules the automatic backups only after
