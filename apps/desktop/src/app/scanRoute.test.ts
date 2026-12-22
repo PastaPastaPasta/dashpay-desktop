@@ -44,6 +44,17 @@ describe("routeScanned", () => {
     expect(applyLink).toHaveBeenCalledWith(contact);
   });
 
+  it("says a swap cannot send the tag of a scanned code, and opens nothing", async () => {
+    const a = api(null);
+    expect(await routeScanned(a, "mainnet", ["ripple:rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH?amount=100&dt=104398712"])).toBe(
+      "Swaps can't send a tag or memo. Use an address that needs none.",
+    );
+    expect(a.routeLink).not.toHaveBeenCalled();
+    const both = ["rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", "ripple:rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH?dt=104398712"];
+    expect(await routeScanned(a, "mainnet", both)).toBe("Swaps can't send a tag or memo. Use an address that needs none.");
+    expect(ui.get().route).toBe(start.route);
+  });
+
   it("says why when no code can be used, and stays where it was", async () => {
     const why = await routeScanned(api(null), "testnet", ["hello there"]);
     expect(why).toBeTruthy();

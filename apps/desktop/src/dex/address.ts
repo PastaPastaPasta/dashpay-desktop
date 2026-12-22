@@ -136,6 +136,39 @@ function stripQuery(raw: string): string {
   return (q >= 0 ? raw.slice(0, q) : raw).trim();
 }
 
+/** Chains whose exchanges give customers one shared address and tell them apart by a tag, memo or comment. */
+const MEMO_CHAINS = new Set(["XRP", "STELLAR", "TON", "THOR", "MAYA"]);
+
+export function chainUsesMemo(chain: string): boolean {
+  return MEMO_CHAINS.has(chain.toUpperCase());
+}
+
+/** The links read below, and Stellar's. Not Bitcoin's, Litecoin's or Dogecoin's: a memo there is a note to the
+ * payer, and none is ever sent. */
+const MEMO_SCHEMES = new Set([
+  "ethereum", "solana", "bitcoincash", "zcash", "ripple", "xrpl", "web+cardano", "cardano", "tron", "ton", "sui", "near", "stellar", "web+stellar",
+]);
+/** What tells the payee whose payment it is, by `memoKey`: Solana Pay's `reference` and Sui's `nonce` too. */
+const MEMO_PARAMS = new Set(["dt", "tag", "destinationtag", "invoiceid", "memo", "memoid", "text", "comment", "bin", "data", "reference", "nonce", "opreturn", "opreturnraw"]);
+/** A parameter's name in one spelling: any case, `memo_id`, Zcash's numbered `memo.1`. */
+const memoKey = (key: string) => key.toLowerCase().replace(/\.\d+$|[_-]/g, "");
+/** An XRP X-address and a Stellar M-address hold the tag inside the address. */
+const TAGGED_ADDRESS = /^(?:X[1-9A-HJ-NP-Za-km-z]{46}|M[A-Z2-7]{68})$/;
+/** An account, or a contract's address. */
+const STELLAR_ADDRESS = /^[GC][A-Z2-7]{55}$/;
+
+/** A link or address with a tag or memo in it. The swap providers take an address alone, so paying
+ * it would lose the tag: it is refused, never read as the address without it. */
+export function carriesMemo(raw: string): boolean {
+  const input = raw.trim();
+  if (isDashLike(input)) return false;
+  const [, scheme, rest] = /^(?:([a-z][a-z0-9+.-]*):(?:\/\/)?)?(.*)$/is.exec(input)!;
+  const [address, ...params] = rest.split(/[?&;#]/);
+  if (scheme ? !MEMO_SCHEMES.has(scheme.toLowerCase()) : !TAGGED_ADDRESS.test(address) && !STELLAR_ADDRESS.test(address) && matchBareAddress(address) === null) return false;
+  if (TAGGED_ADDRESS.test(address)) return true;
+  return [...new URLSearchParams(params.join("&"))].some(([key, value]) => MEMO_PARAMS.has(memoKey(key)) && value.trim() !== "");
+}
+
 function parsePositiveAmount(raw: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -257,11 +290,12 @@ function matchBareAddress(raw: string, amount: string | null = null): ExternalCr
 
 /**
  * Recognizes an external (non-Dash) cryptocurrency address or payment URI.
- * Returns `null` for Dash addresses, Dash URIs, plain usernames, or unrecognized text.
+ * Returns `null` for Dash addresses, Dash URIs, plain usernames, unrecognized text, or a link with a
+ * tag or memo (`carriesMemo`).
  */
 export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
   const input = raw.trim();
-  if (!input || isDashLike(input)) return null;
+  if (!input || isDashLike(input) || carriesMemo(input)) return null;
 
   const schemeMatch = /^([a-z][a-z0-9+.-]*):(.*)$/i.exec(input);
   if (schemeMatch) {
@@ -340,8 +374,6 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
         return m && m.chain === "TRON" ? m : null;
       }
       case "ton": {
-        // Reject comment/payload-bearing TON links: Sell swaps cannot forward destination memos.
-        if (params.get("text") || params.get("bin") || params.get("comment")) return null;
         const addr = body.replace(/^transfer\//i, "");
         const rawAmt = params.get("amount")?.trim() ?? null;
         const tonAmount = rawAmt && /^\d+$/.test(rawAmt) ? weiToDecimal(rawAmt, 9) : amount;
@@ -369,6 +401,7 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
 
 /** Validates an address for a specific DEX chain (client-side helper mirroring dw-app). */
 export function validateDexAddress(chain: string, raw: string): string | null {
+  if (carriesMemo(raw)) return t("dex.address.noMemo");
   const shapeError = validateDexAddressShape(chain, raw);
   if (shapeError) return shapeError;
   const s = raw.trim();
@@ -423,6 +456,8 @@ function validateDexAddressShape(chain: string, raw: string): string | null {
       return /^thor1[a-z0-9]{38}$/i.test(s) ? null : "Enter a valid THORChain address (thor1…).";
     case "MAYA":
       return /^maya1[a-z0-9]{38}$/i.test(s) ? null : "Enter a valid Maya address (maya1…).";
+    case "STELLAR":
+      return STELLAR_ADDRESS.test(s) ? null : "Enter a valid Stellar address (G…).";
     case "NEAR":
       return /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?\.near$/.test(s) || /^[0-9a-f]{64}$/i.test(s)
         ? null

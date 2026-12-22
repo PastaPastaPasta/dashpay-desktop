@@ -1,6 +1,6 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 import type { AppError, DexAsset, DexCatalog, DexOrder, DexQuote, DexQuoteRequest } from "../api/generated/types";
-import { EVM_CHOICES, validateDexAddress } from "../dex/address";
+import { detectExternalCrypto, EVM_CHOICES, validateDexAddress } from "../dex/address";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 
@@ -10,6 +10,9 @@ const DASH_PRICE_USD = 32.5;
 const NEAR_DASH_DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const MAYA_DASH_VAULT = "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u";
 const NEAR_BUY_MINIMUMS: Record<string, number> = { "BTC.BTC": 0.000083 };
+const XRP_ADDRESS = "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh";
+/** The product's own name for it: a production build is checked for the fixture's words (check-bundle.mjs). */
+const XRP_NAME = detectExternalCrypto(XRP_ADDRESS)!.chainName;
 const evmChoiceId = (chain: string, symbol: string) =>
   EVM_CHOICES.find((c) => c.chain === chain && c.symbol === symbol)!.assetId;
 
@@ -193,6 +196,21 @@ const FIXTURE_ASSETS: DexAsset[] = [
     supportsSell: true,
     halted: false,
     exampleAddress: "maya1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0",
+  },
+  {
+    id: "XRP.XRP",
+    symbol: "XRP",
+    name: XRP_NAME,
+    chain: "XRP",
+    chainName: XRP_NAME,
+    decimals: 6,
+    priceUsd: 2.5,
+    nearAssetId: "nep141:xrp.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: XRP_ADDRESS,
   },
 ];
 
