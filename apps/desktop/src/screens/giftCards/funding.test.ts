@@ -414,6 +414,7 @@ describe("a payment whose app closed while its Dash moved", () => {
   it("asks for a new review where the move the review counted on was refused since", async () => {
     const { a, kept } = await closedOnItsMove();
     const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    expect(again?.fundedBy?.credits).toBeNull();
     kept.length = 0;
     const gone = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, null, soon(), said, ORDER, noWait);
     await expect(gone).rejects.toMatchObject({ text: "The payment changed. Review it again." });

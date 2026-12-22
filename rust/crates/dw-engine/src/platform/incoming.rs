@@ -4,8 +4,9 @@
 //! that has just moved everything does not read zero.
 //!
 //! Built at each read from the engine's own durable records of what this
-//! wallet started; nothing here signs, selects, holds or sends, and the
-//! only thing it writes is a display mark ([`LANDED_PREFIX`]).
+//! wallet started; nothing here signs, selects, holds or sends, and all it
+//! writes is a display mark ([`LANDED_PREFIX`]) and, from the dispatch hook,
+//! which gift card payment a withdrawal is made for ([`PURCHASE_PREFIX`]).
 //!
 //! **Routes.** Each entry is one record, by the id of the row that record
 //! already gives the screens:

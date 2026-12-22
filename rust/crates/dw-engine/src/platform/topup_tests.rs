@@ -358,7 +358,7 @@ impl Fixture {
 
     /// A restart: the session closes and opens again over `journal` (the
     /// dispatch journal as a crash left it).
-    fn reopen(&mut self, journal: Option<&std::path::Path>) {
+    pub(super) fn reopen(&mut self, journal: Option<&std::path::Path>) {
         self.engine
             .block_on(self.engine.close_network(DashNetwork::Regtest))
             .unwrap();
