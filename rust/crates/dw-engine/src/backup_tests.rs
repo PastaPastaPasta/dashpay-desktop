@@ -1460,17 +1460,63 @@ fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
     }
 }
 
-/// The vault under `root` as an earlier version wrote it: it does not say
-/// whether its passphrase is one the user types.
+/// Closes the session and leaves its vault, and any it replaced, as an
+/// earlier version wrote them: not saying whether the passphrase is one the
+/// user types.
 fn as_an_earlier_version_wrote_it(session: Arc<NetworkSession>, engine: Engine) {
-    let path = session.vault().dir().join("vault.dwv");
+    let dir = session.vault().dir().to_path_buf();
     engine.block_on(engine.shutdown()).unwrap();
     drop((session, engine));
-    let mut vault: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let slot = vault["slot_p"].as_object_mut().unwrap();
-    assert_eq!(slot.remove("copies_follow"), Some(false.into()));
-    std::fs::write(&path, serde_json::to_vec(&vault).unwrap()).unwrap();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name != "vault.dwv" && !name.starts_with("vault.dwv.replaced-") {
+            continue;
+        }
+        let mut vault: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let slot = vault["slot_p"].as_object_mut().unwrap();
+        assert_eq!(slot.remove("copies_follow"), Some(false.into()), "{name}");
+        std::fs::write(&path, serde_json::to_vec(&vault).unwrap()).unwrap();
+    }
+}
+
+/// A vault replaced by a reset before the update, and its automatic backup,
+/// go at the first unlock after it.
+#[test]
+fn a_vault_replaced_before_an_update_goes_at_the_first_unlock_after_it() {
+    let dir = dw_testutil::private_tempdir();
+    let root = dir.path().join("a");
+    let os_store = Arc::new(MemoryOsStore::new());
+    let sink = Arc::new(Notices::default());
+    let (engine, session, ids) = relaunched_locked_on(&root, &[PHRASE], 10, sink, &os_store);
+    engine
+        .block_on(session.recover_with_device_secret(
+            ids[0].0,
+            Zeroizing::new(PHRASE.to_vec()),
+            Zeroizing::new(Vec::new()),
+            Zeroizing::new(b"new pw".to_vec()),
+        ))
+        .unwrap();
+    wait_for_runs(&session, 1);
+    let old = (session.backup_directory()).join(format!("{}.2020-01-01-00-00.{EXTENSION}", ids[0]));
+    assert!(old.exists());
+    assert_eq!(session.vault().status().replaced_vault_copies, 1);
+    as_an_earlier_version_wrote_it(session, engine);
+
+    let (engine, session) = launch(root, Arc::new(Notices::default()), &os_store);
+    session.set_device_bound(Arc::new(|_| false));
+    engine
+        .block_on(session.vault_op(|v| v.unlock(b"new pw", UnlockScope::Full)))
+        .unwrap();
+    wait_for_runs(&session, 1);
+    assert_eq!(session.vault().status().replaced_vault_copies, 0);
+    assert!(!old.exists());
+    let left = engine.block_on(session.automatic_backups(None)).unwrap();
+    assert!(!left.is_empty());
+    for b in left {
+        assert_eq!(restores(dir.path(), &b.path, b"new pw").unwrap(), [ids[0]]);
+    }
 }
 
 /// A passphrase set before the app kept track, with automatic backups that

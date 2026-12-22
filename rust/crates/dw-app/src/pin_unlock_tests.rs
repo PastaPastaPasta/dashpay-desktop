@@ -1685,6 +1685,41 @@ fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
     }
 }
 
+/// A PIN wallet whose vault file an earlier version wrote, so that it does
+/// not say what kind of passphrase it has: its slot does. The backup from
+/// before the PIN keeps every byte and opens with the passphrase from then.
+#[test]
+fn a_pin_wallet_from_an_earlier_version_keeps_the_backups_from_before_its_pin() {
+    const FIRST: &str = "correct horse battery";
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": FIRST }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    crate::device_unlock_tests::wait_for_a_backup(&demo);
+    demo.ok(
+        "passphrase_to_pin",
+        json!({ "passphrase": FIRST, "newPin": PIN }),
+    );
+    let listed = demo.ok("automatic_backups", json!({ "walletId": null }));
+    let old: std::path::PathBuf = listed[0]["path"].as_str().unwrap().into();
+    let bytes = std::fs::read(&old).unwrap();
+    let vault = {
+        let session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+        session.vault().dir().join("vault.dwv")
+    };
+    demo.ok("close_network", json!({}));
+    let mut file: Value = serde_json::from_slice(&std::fs::read(&vault).unwrap()).unwrap();
+    let slot = file["slot_p"].as_object_mut().unwrap();
+    assert_eq!(slot.remove("copies_follow"), Some(json!(false)));
+    std::fs::write(&vault, serde_json::to_vec(&file).unwrap()).unwrap();
+    demo.open();
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    // Time for a clean-up that should not run.
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(std::fs::read(&old).unwrap(), bytes);
+    assert!(restores_with(&old, FIRST));
+}
+
 /// A reset to a passphrase on a phone that had a PIN, with backups from
 /// before the PIN: they and the replaced vault go once the new vault has a
 /// backup of its own.
