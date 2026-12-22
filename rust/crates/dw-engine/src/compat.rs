@@ -314,9 +314,7 @@ pub fn inspect_wallet_file(path: &Path) -> Result<WalletFileKind, EngineError> {
     if start.starts_with(b"# Wallet dump created by") {
         let bytes = read_file(path, MAX_DUMP_BYTES)?;
         let text = String::from_utf8_lossy(&bytes);
-        let Ok(dump) = dump::parse(&text) else {
-            return Ok(WalletFileKind::Unknown);
-        };
+        let dump = dump::parse(&text).map_err(|e| CompatFailure::Corrupt(e.to_string()))?;
         let hd = dump.hd.as_ref();
         return Ok(WalletFileKind::DumpWallet {
             network: dump_network(&dump).map(network_of),
@@ -2269,6 +2267,19 @@ mod tests {
         assert!(matches!(
             inspect_wallet_file(&testdata("compat")),
             Err(EngineError::Compat(CompatFailure::FileUnreadable(_)))
+        ));
+    }
+
+    /// A dump whose transfer broke off is damaged, not a wallet to import.
+    #[test]
+    fn inspecting_a_dump_that_was_cut_off_returns_its_error() {
+        let dir = dw_testutil::private_tempdir();
+        let whole = std::fs::read(testdata("dumpwallet/dump_loose_keys.txt")).unwrap();
+        let cut = dir.path().join("cut.txt");
+        std::fs::write(&cut, &whole[..whole.len() * 3 / 4]).unwrap();
+        assert!(matches!(
+            inspect_wallet_file(&cut),
+            Err(EngineError::Compat(CompatFailure::Corrupt(_)))
         ));
     }
 
