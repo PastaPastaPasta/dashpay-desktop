@@ -607,6 +607,8 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
   earlier record back. Write another state (`phrase_backup::record`) only once the wallet is added and
   proved, and `Verified` only where the old wallet knew its phrase was backed up. Don't call `phrase_backup::imported`: it takes a phrase this
   process did not make as one the user typed, and would let the tenth wrong PIN destroy the key.
+  All of these take the `PinLimit` that `api::vault::adding_wallet` gives: hold it from `importing` to
+  the last record, one wallet at a time.
 - An error can leave a vault behind (a write that failed after it landed). Another call then answers
   `app.device_unlock_restart` until the app is opened again, and `vault.already_exists` after that,
   for the importer's own vault, whose PIN is the one it was given.
@@ -622,7 +624,14 @@ old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
 ### Attempts
 
 One mutex (the store's prompt lock) serialises every PIN attempt, so two never read the same count.
-`pin_unlock::attempt`:
+A second one (`PinLimit`), taken once the attempt's turn comes, keeps what the last attempt may do
+still until it is over: the limit is read under it, and it is held to the end of what a destroyed PIN
+deletes. Whatever gives the vault a wallet's keys holds it too (`adding_wallet`), as does every write
+of the backup record, so a wallet is there before the limit is read or waits until the attempt is
+over. A wallet that waited for an attempt that destroyed the PIN is refused (`app.pin_destroyed`): no
+one could open it again after the next lock. The locks are taken in one order: a vault change
+(`changes`), the prompt, the limit. No prompt is shown under the limit, so adding a wallet never waits
+for one. `pin_unlock::attempt`:
 
 1. Read the record. Missing or undecodable while the seal exists counts as tampering: seven failures
    just now, written back at once (three attempts left, after the wait for the eighth). With the

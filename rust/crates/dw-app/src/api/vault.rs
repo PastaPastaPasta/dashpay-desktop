@@ -27,8 +27,8 @@ use zeroize::Zeroizing;
 use crate::dto::platform::LockOutcome;
 use crate::dto::{LockStatus, mirror_enum};
 use crate::device_unlock::{
-    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, PinMark, PinProbeStatus, Slot,
-    SlotKind,
+    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, PinLimit, PinMark,
+    PinProbeStatus, Slot, SlotKind,
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
 use crate::ipc::commands;
@@ -808,6 +808,13 @@ fn pin_not_protected() -> AppError {
     AppError::app(AppCode::PinNotProtected, "this wallet has no app PIN")
 }
 
+fn pin_destroyed() -> AppError {
+    AppError::app(
+        AppCode::PinDestroyed,
+        "the PIN is gone: restore with the recovery phrase",
+    )
+}
+
 fn pin_required() -> AppError {
     AppError::app(AppCode::PinRequired, "this wallet takes its app PIN here")
 }
@@ -843,7 +850,7 @@ pub(crate) async fn create_pin_vault(
     if session.vault().vault_id().is_some() {
         return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
     }
-    new_vault_phrase_backups(session)?;
+    new_vault_phrase_backups(state, session).await?;
     let dir = session.data_dir().to_owned();
     let secret = DeviceSecret::generate()?;
     let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Unmarked).await?;
@@ -881,8 +888,9 @@ pub(crate) async fn create_pin_vault(
 /// fact: there is no earlier list to take, so none is ever taken and every
 /// wallet it gets is recorded by the path that adds it (or reads as pending).
 /// Saved before the vault, which is not made without it.
-fn new_vault_phrase_backups(session: &NetworkSession) -> Result<(), AppError> {
-    crate::phrase_backup::mark_migrated(session.data_dir())
+async fn new_vault_phrase_backups(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
+    let limit = state.device.pin_limit().await;
+    crate::phrase_backup::mark_migrated(session.data_dir(), &limit)
         .map_err(|e| EngineError::Storage(e).into())
 }
 
@@ -905,12 +913,36 @@ fn phrase_backup_entries(
 
 /// What a PIN wallet's last attempt may do (src/phrase_backup.rs): destroy
 /// only while every wallet with secrets has its recovery phrase backed up.
+/// An answer to act on is read under the [`PinLimit`].
 fn pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
     let status: LockStatus = session.vault().status().into();
     crate::phrase_backup::cap(
         &crate::phrase_backup::read(session.data_dir()),
         &status.wallets_with_secrets,
     )
+}
+
+/// Whether the PIN of `pin` is gone for good: only ever on a backed-up wallet.
+/// Read under the [`PinLimit`].
+async fn pin_is_destroyed(state: &AppState, session: &NetworkSession, pin: &Slot, _limit: &PinLimit<'_>) -> Result<bool, AppError> {
+    let cap = pin_cap(session);
+    Ok(cap == crate::pin_unlock::Cap::Destroys && state.device.pin_state(pin, cap).await?.destroyed)
+}
+
+/// Held while the vault gets a wallet's keys: no last PIN attempt goes by a
+/// limit read before that wallet was there. Refused once the PIN is destroyed:
+/// a wallet added then would go with the vault at its next lock.
+pub(crate) async fn adding_wallet<'a>(
+    state: &'a AppState,
+    session: &NetworkSession,
+) -> Result<PinLimit<'a>, AppError> {
+    let limit = state.device.pin_limit().await;
+    if let Some(pin) = pin_slot(state, session).await?
+        && pin_is_destroyed(state, session, &pin, &limit).await?
+    {
+        return Err(pin_destroyed());
+    }
+    Ok(limit)
 }
 
 /// One counted PIN attempt (`pin_unlock::attempt`), then the PIN wallet's
@@ -932,12 +964,13 @@ async fn pin_secret(
     session: &NetworkSession,
     pin: Zeroizing<String>,
 ) -> Result<(DeviceSecret, Slot), AppError> {
+    let turn = state.device.pin_turn().await;
     let slot = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
     }
     let cap = pin_cap(session);
-    match state.device.pin_attempt(&slot, pin, cap).await {
+    match state.device.pin_attempt(&turn, &slot, pin, cap).await {
         Ok(secret) => Ok((secret, slot)),
         Err(e) => {
             // The seal is gone: its biometric item goes with it, but only on a
@@ -987,16 +1020,14 @@ async fn pin_biometric_secret(
     // A seal that is gone takes the biometric item with it on a backed-up
     // wallet; while a phrase was never backed up, or the store invalidated
     // the seal's key, the item still opens the wallet.
-    let cap = pin_cap(session);
-    if cap == crate::pin_unlock::Cap::Destroys && state.device.pin_state(&pin, cap).await?.destroyed {
+    let limit = state.device.pin_limit().await;
+    if pin_is_destroyed(state, session, &pin, &limit).await? {
         if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
             tracing::warn!(error = %f, "the PIN's biometric item was not removed");
         }
-        return Err(AppError::app(
-            AppCode::PinDestroyed,
-            "the PIN is gone: restore with the recovery phrase",
-        ));
+        return Err(pin_destroyed());
     }
+    drop(limit);
     let vault = session.vault();
     let slot = state
         .device
@@ -1705,11 +1736,13 @@ fn mnemonic_error(e: MnemonicError) -> AppError {
 
 /// The user just typed `id`'s recovery phrase to restore it: it counts as
 /// backed up.
-fn restored_from_phrase(session: &NetworkSession, id: &dw_engine::WalletId) {
+async fn restored_from_phrase(state: &AppState, session: &NetworkSession, id: &dw_engine::WalletId) {
+    let limit = state.device.pin_limit().await;
     if let Err(e) = crate::phrase_backup::record(
         session.data_dir(),
         &id.to_string(),
         PhraseBackup::Verified,
+        &limit,
     ) {
         tracing::warn!(error = %e, "the restored wallet's phrase backup was not recorded");
     }
@@ -1831,7 +1864,7 @@ commands! {
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
-        new_vault_phrase_backups(&session)?;
+        new_vault_phrase_backups(&state, &session).await?;
         let status = session
             .vault_op(move |v| v.create(passphrase.as_ref().map(|p| &p[..])))
             .await?;
@@ -2037,7 +2070,8 @@ commands! {
     #[facade()]
     fn confirm_phrase_backup(state, ticket: String, words: Vec<String>) -> () {
         let words = Zeroizing::new(words);
-        crate::phrase_backup::confirm(&ticket, &words)
+        let limit = state.device.pin_limit().await;
+        crate::phrase_backup::confirm(&ticket, &words, &limit)
     }
 
     /// The check `ticket` is no longer asked (its sheet closed): it goes
@@ -2061,17 +2095,19 @@ commands! {
             .map(|id| parse_wallet_id(id).map(|id| id.to_string()))
             .collect::<Result<Vec<_>, _>>()?;
         let session = state.session().await?;
-        let status: LockStatus = session.vault().status().into();
         let unlisted = if state.device.on_phone().await {
             PhraseBackup::Pending
         } else {
             PhraseBackup::Verified
         };
+        let limit = state.device.pin_limit().await;
+        let status: LockStatus = session.vault().status().into();
         let facts = crate::phrase_backup::migrate(
             session.data_dir(),
             &status.wallets_with_secrets,
             &later,
             unlisted,
+            &limit,
         )
         .map_err(|e| AppError::new(EngineCode::Internal, e))?;
         Ok(phrase_backup_entries(&session, &facts))
@@ -2191,7 +2227,7 @@ commands! {
             .recover_vault(id.0, mnemonic, bip39_passphrase, new_passphrase)
             .await?;
         forget_every_slot(&state, &session).await;
-        restored_from_phrase(&session, &id);
+        restored_from_phrase(&state, &session, &id).await;
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -2254,7 +2290,7 @@ commands! {
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
-        new_vault_phrase_backups(&session)?;
+        new_vault_phrase_backups(&state, &session).await?;
         let dir = session.data_dir().to_owned();
         let secret = DeviceSecret::generate()?;
         let label = state
@@ -2441,7 +2477,7 @@ commands! {
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
         };
-        restored_from_phrase(&session, &id);
+        restored_from_phrase(&state, &session, &id).await;
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -2860,7 +2896,7 @@ commands! {
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
         };
-        restored_from_phrase(&session, &id);
+        restored_from_phrase(&state, &session, &id).await;
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
