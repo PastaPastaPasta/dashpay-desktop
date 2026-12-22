@@ -1297,7 +1297,8 @@ fn automatic_backups_do_not_follow_a_secret_nobody_types() {
 /// A move from a secret nobody types to a passphrase that failed, or was cut
 /// short, before the vault was written: the vault still opens with the
 /// secret, so the copies that open with a passphrase the user knows stay as
-/// they are, at the next start too. The move made in the end takes them.
+/// they are when the clean-up runs again. The move made in the end takes
+/// them.
 #[test]
 fn a_move_to_a_passphrase_that_did_not_happen_touches_no_copy() {
     const SECRET: &[u8] = &[b'f'; 64];
@@ -1395,6 +1396,42 @@ fn what_a_reset_replaced_goes_once_the_new_vault_holds_it_all() {
         assert_eq!(copies(), 0);
         assert!(!old_copies_wait(&session));
     }
+}
+
+/// An automatic backup that can't be read for now holds the replaced vault
+/// back, as it may be one that only this vault opens. Unix only: it takes
+/// read permission away.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_backup_keeps_the_replaced_vault_until_it_is_read() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, ids) = relaunched_locked(
+        &dir.path().join("a"),
+        &[PHRASE],
+        10,
+        Arc::new(Notices::default()),
+    );
+    let old = (session.backup_directory()).join(format!("{}.2020-01-01-00-00.{EXTENSION}", ids[0]));
+    set_mode(&old, 0o000);
+    let readable = std::fs::File::open(&old).is_ok();
+    engine
+        .block_on(session.recover_vault(
+            ids[0].0,
+            Zeroizing::new(PHRASE.to_vec()),
+            Zeroizing::new(Vec::new()),
+            Zeroizing::new(b"new pw".to_vec()),
+        ))
+        .unwrap();
+    wait_for_runs(&session, 1);
+    let copies = || session.vault().status().replaced_vault_copies;
+    if !readable {
+        assert_eq!(copies(), 1);
+        assert!(old_copies_wait(&session));
+        set_mode(&old, 0o600);
+        engine.block_on(session.settle_old_copies());
+    }
+    assert_eq!(copies(), 0);
+    assert!(!old.exists());
 }
 
 /// With automatic backups off the new vault has none of its own, so a

@@ -1526,9 +1526,11 @@ impl NetworkSession {
         };
         let network = self.network.dir_name();
         let replaced = self.vault.replaced_vault_ids();
-        let (mut changed, mut waits) = (false, false);
+        // One that can't be read now may be one only a replaced vault opens.
+        let mut waits = unread_automatic(&self.backup_directory(), &network)?;
+        let mut changed = false;
         // Files of the replaced vaults that stay with what still needs them.
-        let mut kept = Vec::new();
+        let mut kept = if waits { replaced.clone() } else { Vec::new() };
         let mut current = std::collections::HashMap::<WalletId, BTreeSet<String>>::new();
         let mut superseded = Vec::new();
         for info in list_automatic(&self.backup_directory(), &network, None)? {
@@ -1536,7 +1538,6 @@ impl NetworkSession {
                 Ok(file) => file,
                 Err(e) => {
                     tracing::warn!(path = %info.path.display(), error = %e, "an automatic backup could not be read again");
-                    // It may be one only a replaced vault opens.
                     kept.extend(replaced.iter().cloned());
                     waits = true;
                     continue;
@@ -1834,6 +1835,27 @@ fn list_automatic(
     }
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.path.cmp(&a.path)));
     Ok(out)
+}
+
+/// Whether a file in `dir` with an automatic backup's name could not be
+/// read, which says nothing about what it holds ([`list_automatic`] skips
+/// it; a damaged one was read).
+fn unread_automatic(dir: &Path, network: &str) -> Result<bool, EngineError> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if let Some(id) = automatic_wallet(&entry.file_name().to_string_lossy())
+            && let Err(e) = check_automatic(&entry.path(), id, network)
+        {
+            tracing::warn!(path = %entry.path().display(), error = %e, "an automatic backup could not be read");
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Deletes complete automatic backups beyond the newest `keep` of each
