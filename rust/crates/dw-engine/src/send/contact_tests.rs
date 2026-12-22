@@ -543,6 +543,44 @@ impl Fixture {
     }
 }
 
+/// An approval of one contact's payment pays no other contact, no other
+/// amount and no address, and the address it takes is not one before that.
+#[test]
+fn a_contacts_approval_pays_only_that_contact() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(BOB);
+    let terms = f.engine.block_on(d.terms()).unwrap();
+    assert_eq!(
+        terms.payees,
+        [crate::PaymentPayee::Contact {
+            identity: b58(ME),
+            contact: b58(BOB),
+        }]
+    );
+    let grant = f.grant(GrantPurpose::Payment {
+        max_duffs: COIN,
+        payment: terms.id,
+    });
+    let prepare = |g: &str| (f.engine).block_on(d.prepare_approved(g.to_owned(), None));
+    d.set_contact_recipient(f.pay(CAROL, AMOUNT)).unwrap();
+    assert_ne!(f.engine.block_on(d.terms()).unwrap().id, terms.id);
+    assert!(prepare(&grant).is_err());
+    d.set_contact_recipient(f.pay(BOB, AMOUNT + 1)).unwrap();
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    let elsewhere = super::test_support::pay(super::test_support::FOREIGN, AMOUNT);
+    d.set_recipients(vec![elsewhere]).unwrap();
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    d.set_contact_recipient(f.pay(BOB, AMOUNT)).unwrap();
+    assert_eq!(
+        send_failure(prepare(&f.spend(COIN))),
+        SendFailure::GrantInvalid
+    );
+    assert!(f.reserved(BOB).is_none() && f.reserved(CAROL).is_none());
+    let paid_to = paid(&prepare(&grant).unwrap());
+    assert_eq!(f.reserved(BOB).unwrap().to_string(), paid_to);
+}
+
 /// The output paying the contact.
 fn paid(p: &PreparedTx) -> String {
     let out = p.summary().outputs.iter().find(|o| !o.is_change).unwrap();

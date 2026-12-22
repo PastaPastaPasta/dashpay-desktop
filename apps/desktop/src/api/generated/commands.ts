@@ -751,7 +751,9 @@ export function changePassphrase(oldPassphrase: string, newPassphrase: string): 
 }
 
 /**
- * Checks `credential` and issues a single-use grant for `purpose`.
+ * Checks `credential` and issues a single-use grant for `purpose`. A
+ * `payment` is bound to whom its target pays and how much, read here,
+ * and a phone's own prompt says that, not the words `credential` brings.
  *
  * `walletId` binds the grant to its wallet: required for every purpose
  * except `changeCredential`, which must pass `null`. A passphrase
@@ -782,7 +784,7 @@ export function authorizePlatformSend(walletId: string, operation: string, crede
 /**
  * One credential check for several grants (E0-04 §3.3), one Argon2id
  * run and one throttle count: "Accept and pay" asks for a `platformOp`
- * and a `spend` together. Grants come back in the order of `purposes`;
+ * and a `payment` together. Grants come back in the order of `purposes`;
  * every purpose must be allowed or none is issued; `authorize`'s
  * payment rule applies to the set.
  */
@@ -1958,9 +1960,10 @@ export function draftEstimate(draft: number): Promise<TxEstimate> {
 }
 
 /**
- * Selects coins, builds, signs through the vault with a `Spend` grant
- * (or a lease) that caps what leaves the wallet, and reserves the
- * inputs. Never broadcasts. Returns the prepared transaction's handle
+ * Selects coins, builds, signs through the vault with a `payment` grant
+ * for this draft (or a lease made from one) that caps what leaves the
+ * wallet, and reserves the inputs. A grant for another payment, or for
+ * none, is `send.grant_invalid` and stays unused. Never broadcasts. Returns the prepared transaction's handle
  * and its summary. When the draft was closed (or the network switched)
  * meanwhile, the transaction is dropped, its inputs are released, and
  * the call fails with `app.unknown_handle`. The handle is reserved
@@ -2022,7 +2025,8 @@ export function analyzePsbt(walletId: string | null, psbt: string): Promise<Psbt
 
 /**
  * "Sign Tx": signs every input the wallet owns and returns the new
- * base64 PSBT. Needs a `Spend` grant covering the analysis' `total`.
+ * base64 PSBT. Needs a `payment` grant for this PSBT covering the
+ * analysis' `total`.
  */
 export function signPsbt(walletId: string, psbt: string, grantId: string): Promise<string> {
   return invoke<string>("sign_psbt", { walletId, psbt, grantId });

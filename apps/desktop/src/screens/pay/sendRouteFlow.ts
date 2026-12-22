@@ -154,6 +154,9 @@ export function routeProgress(v: SendRouteView, f: RouteErrorFormat): RouteProgr
   return stopped(routeText(v, f.duffs));
 }
 
+/** The payment step 2 makes, which Start and Finish approve. */
+const step2Of = (r: Pick<SendRouteView, "recipient" | "amountDuffs">) => ({ kind: "address" as const, address: r.recipient, amountDuffs: r.amountDuffs, subtractFee: false });
+
 export type Busy = "start" | "finish" | "cancel" | "dismiss";
 
 /** A wallet's two-step payments: one call at a time, each under the grant it needs. */
@@ -226,7 +229,7 @@ export class SendRouteFlow extends Model {
       // A username is paid from the Dash wallet only: the two-step routes sign their payment later.
       if (tip && quote.source !== "core") throw new TipChanged();
       const move = { kind: "platformOp" as const, ...quote.grant };
-      const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
+      const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, pays: { maxDuffs: quote.amountDuffs + quote.step2FeeDuffs, to: step2Of(quote) } };
       let submitted = false;
       try {
         const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, async (grant) => {
@@ -259,7 +262,7 @@ export class SendRouteFlow extends Model {
   finish(v: SendRouteView, said?: StepSummary): Promise<SendRouteView | null> {
     const named = said ? namedElsewhere(said) : this.grants.pressed();
     return this.run("finish", v.id, async () => {
-      const got = await this.grants.withGrant({ kind: "spend", maxDuffs: finishCap(v) }, this.walletId, (g: AuthGrant) => this.api.sendRouteFinish(this.walletId, v.id, g.id), undefined, undefined, named);
+      const got = await this.grants.withGrant({ kind: "payment", maxDuffs: finishCap(v), to: step2Of(v) }, this.walletId, (g: AuthGrant) => this.api.sendRouteFinish(this.walletId, v.id, g.id), undefined, undefined, named);
       return got?.value ?? null;
     });
   }

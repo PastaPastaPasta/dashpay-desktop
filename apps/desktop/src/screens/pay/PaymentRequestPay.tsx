@@ -122,6 +122,8 @@ export function useRequestDraft(
     [b, ensureDraft, serial, expiresAt],
   );
 
+  const open = useCallback((_spec: DraftSpec) => serial(ensureDraft), [ensureDraft, serial]);
+
   const createUnsigned = useCallback(async () => {
     throw { code: "invalid_argument", message: "A payment request is paid from this wallet only.", data: null };
   }, []);
@@ -149,8 +151,8 @@ export function useRequestDraft(
 
   const facts = useMemo(() => (request ? factsOf(request, provider) : undefined), [request, provider]);
   return useMemo(
-    () => ({ paymentRequest: facts, sentNote, estimate, prepare, createUnsigned, broadcast, abandon, close }),
-    [facts, sentNote, estimate, prepare, createUnsigned, broadcast, abandon, close],
+    () => ({ paymentRequest: facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close }),
+    [facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close],
   );
 }
 

@@ -29,17 +29,16 @@ use crate::platform::shielded_pool::drain_passes;
 const MIXING_LOCK_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Which vault grant kinds a flow's lease may carry: a `PlatformOp`, plus a
-/// `Spend` for "Accept and pay"'s payment (§16.1); a contact payment's own
-/// lease only the `Spend` (DP3-01), as a proposal's fee (MG-06 D10) and a
+/// `Spend` for "Accept and pay"'s payment (§16.1), or the `Payment` that
+/// names it; a contact payment's own lease only that (DP3-01), as a proposal's fee (MG-06 D10) and a
 /// CoinJoin drain its coins (0.2 MIX-SHIELD: no `PlatformOp` grant reaches a
 /// CoinJoin coin); the masternode flows their own grant alone (MG-05 §4), as
 /// a masternode withdrawal (MG-13 P12).
 fn kinds_for(flow: FlowKind) -> &'static [GrantKind] {
     match flow {
-        FlowKind::AcceptAndPay => &[GrantKind::PlatformOp, GrantKind::Spend],
-        FlowKind::ContactPayment | FlowKind::Proposal | FlowKind::ShieldDrain => {
-            &[GrantKind::Spend]
-        }
+        FlowKind::AcceptAndPay => &[GrantKind::PlatformOp, GrantKind::Payment, GrantKind::Spend],
+        FlowKind::ContactPayment => &[GrantKind::Payment, GrantKind::Spend],
+        FlowKind::Proposal | FlowKind::ShieldDrain => &[GrantKind::Spend],
         FlowKind::Voting => &[GrantKind::Governance],
         FlowKind::MasternodeRegistration
         | FlowKind::KeyChange
@@ -116,7 +115,8 @@ pub(crate) fn issue(
             .copied()
             .find(|k| vault.check_grant(g, *k, Some(&wallet.0)).is_ok())
             .ok_or(LeaseError::Invalid)?;
-        if kinds.contains(&kind) {
+        let pays = |k: &GrantKind| matches!(k, GrantKind::Payment | GrantKind::Spend);
+        if kinds.contains(&kind) || (pays(&kind) && kinds.iter().any(pays)) {
             // One grant per kind; a set is summed per purpose by kind.
             return Err(LeaseError::Invalid);
         }
@@ -311,8 +311,11 @@ pub(crate) fn issue(
                     out.signers.life = Some(life);
                 }
             }
-            GrantPurpose::Spend { max_duffs } => {
+            GrantPurpose::Spend { max_duffs } | GrantPurpose::Payment { max_duffs, .. } => {
                 out.spend = max_duffs;
+                if let GrantPurpose::Payment { payment, .. } = token.purpose() {
+                    out.payment = Some(payment);
+                }
                 let signer = match &key {
                     Some(hold) => vault.signer_held(&wallet.0, hold, token),
                     None => vault.signer(&wallet.0, token),

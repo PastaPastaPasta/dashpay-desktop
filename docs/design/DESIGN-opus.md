@@ -280,7 +280,8 @@ GUI unlock has no timeout, as in dash-qt. Auto-lock (IOS-015) drops to `Locked`,
 
 | Grant scope | Required by |
 |---|---|
-| `Spend{max_duffs}` | `TxDraft.prepare` |
+| `Payment{max_duffs, payment}` | a payment the user reviewed: `TxDraft.prepare_approved`, `sign_psbt_approved`, a send route's Core payment |
+| `Spend{max_duffs}` | Core spends whose destination the engine picks: CoinJoin moves, a stuck lock's self-spend, a proposal's fee, a Shield drain |
 | `RevealSecret` | showing the recovery phrase or keys |
 | `SignMessage` | message signing |
 | `MasternodeOp` | ProTx operations |

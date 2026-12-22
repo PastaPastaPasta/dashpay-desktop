@@ -2380,6 +2380,93 @@ fn a_revealed_phrase_counts_as_backed_up_only_once_its_check_is_answered() {
     );
 }
 
+/// The phone's prompt for a payment says what the payment pays, read by the
+/// engine from the draft, whatever words the window sent; the grant it gives
+/// signs that payment only.
+#[test]
+fn a_payments_prompt_says_the_payment_it_approves() {
+    const TO: &str = "yQWsoTNJq59DqBg4Z2Qup3k3qchPaWz29n";
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    let words = |language: Option<&str>| json!({ "title": "Unlock wallet", "subtitle": "Nothing is sent", "cancel": "Use PIN", "language": language });
+    let said = || {
+        let p = store.last_prompt.lock().unwrap().take().expect("a prompt");
+        (p.title, p.subtitle.unwrap_or_default(), p.cancel)
+    };
+    tauri::async_runtime::block_on(async {
+        let session = demo.state().session().await.unwrap();
+        let id = crate::state::parse_wallet_id(&wallet).unwrap();
+        for seed in [1, 2] {
+            dw_engine::test_support::credit_confirmed_coin(&session, id, seed, 200_000_000)
+                .await
+                .unwrap();
+        }
+    });
+    let draft = demo.ok("new_tx_draft", json!({ "walletId": wallet }));
+    let pay = |amount: u64, more: Value| {
+        let mut to = vec![
+            json!({ "address": TO, "amount": amount, "subtractFeeFromAmount": false, "label": null, "message": null }),
+        ];
+        to.extend(more.as_array().cloned().unwrap_or_default());
+        demo.ok(
+            "draft_set_recipients",
+            json!({ "draft": draft, "recipients": to }),
+        );
+    };
+    let purpose = |max: u64| json!({ "kind": "payment", "maxDuffs": max, "to": { "kind": "draft", "draft": draft } });
+    let ask = |max: u64, language: Option<&str>| {
+        demo.call(
+            "authorize",
+            json!({ "purpose": purpose(max), "walletId": wallet, "credential": { "kind": "biometric", "prompt": words(language) } }),
+        )
+    };
+    pay(150_000_000, json!([]));
+    let grant = ask(150_010_000, None).unwrap();
+    assert_eq!(grant["purpose"], purpose(150_010_000));
+    assert_eq!(
+        said(),
+        (
+            "Send 1.50 tDASH".into(),
+            "to yQWsoTNJ…hPaWz29n".into(),
+            "Use PIN".into()
+        )
+    );
+    ask(150_010_000, Some("de")).unwrap();
+    assert_eq!(said().0, "1.50 tDASH senden");
+    // The payment changed: the grant is no longer for it, and stays unused.
+    pay(
+        150_000_000,
+        json!([{ "address": "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", "amount": 5_000_000, "subtractFeeFromAmount": false, "label": null, "message": null }]),
+    );
+    demo.err(
+        "draft_prepare",
+        json!({ "draft": draft, "grantId": grant["id"] }),
+        "send.grant_invalid",
+    );
+    // Over the biometric's own prompt it says the first payee and how many more.
+    ask(155_010_000, None).unwrap();
+    let (title, to, _) = said();
+    assert_eq!(
+        (title.as_str(), to.as_str()),
+        ("Send 1.55 tDASH", "to yQWsoTNJ…hPaWz29n +1")
+    );
+    // The page's cap counts change to an address of the wallet's own, which
+    // doesn't leave: the grant takes the payment and its largest fee alone.
+    let own = demo.ok("current_receive_address", json!({ "walletId": wallet }));
+    demo.ok(
+        "draft_set_change",
+        json!({ "draft": draft, "change": { "kind": "address", "address": own["address"] } }),
+    );
+    let grant = ask(500_000_000, None).unwrap();
+    assert_eq!(grant["purpose"], purpose(165_000_000));
+    assert_eq!(said().0, "Send 1.55 tDASH");
+}
+
 #[test]
 fn connecting_an_app_and_masternode_operations_take_the_pin_never_the_biometric() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());

@@ -1,0 +1,239 @@
+//! What the phone's fingerprint or face prompt says of a payment: the amount
+//! and whom it pays, from the terms the approval binds
+//! (`dw_engine::PaymentTerms`), never from the window's words. The phrases
+//! are the PIN step's (`components.pinStep` of the renderer's catalog;
+//! `the_phrases_are_the_pin_steps` compares them).
+
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use dw_engine::PaymentPayee;
+
+/// Language tag, "Send {amount}", "to {who}". English last: the fallback.
+const PHRASES: &[(&str, &str, &str)] = &[
+    ("es", "Enviar {amount}", "a {who}"),
+    ("pt-BR", "Enviar {amount}", "para {who}"),
+    ("de", "{amount} senden", "an {who}"),
+    ("fr", "Envoyer {amount}", "vers {who}"),
+    ("it", "Invia {amount}", "a {who}"),
+    ("ru", "Отправить {amount}", "Куда: {who}"),
+    ("tr", "{amount} gönder", "Alıcı: {who}"),
+    ("zh-Hans", "发送 {amount}", "到 {who}"),
+    ("ja", "{amount} を送金", "{who} へ"),
+    ("ko", "{amount} 보내기", "받는 곳: {who}"),
+    ("ar", "إرسال {amount}", "إلى {who}"),
+    ("en", "Send {amount}", "to {who}"),
+];
+
+/// Characters of an address shown at each end.
+const ENDS: usize = 8;
+
+/// The prompt's two lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PaymentWords {
+    pub(crate) duffs: u64,
+    pub(crate) network: String,
+    /// Each payee as shown, in order.
+    pub(crate) payees: Vec<String>,
+}
+
+/// `text` with its middle left out once it is long.
+pub(crate) fn short(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= 2 * ENDS + 1 {
+        return text.to_owned();
+    }
+    let end: String = chars[chars.len() - ENDS..].iter().collect();
+    format!("{}…{end}", chars[..ENDS].iter().collect::<String>())
+}
+
+/// `duffs` as the wallet writes an amount: at least two decimals after a ".",
+/// in every language (format/amount.ts), the unit after.
+pub(crate) fn amount(duffs: u64, network: &str) -> String {
+    let unit = if network == "mainnet" {
+        "DASH"
+    } else {
+        "tDASH"
+    };
+    let frac = format!("{:08}", duffs % 100_000_000);
+    let frac = frac.trim_end_matches('0');
+    format!("{}.{frac:0<2} {unit}", duffs / 100_000_000)
+}
+
+impl PaymentWords {
+    /// The title and the line under it in `language` (a BCP 47 tag), English
+    /// for one the wallet has no words in. Several payees: the first, and how
+    /// many more.
+    pub(crate) fn lines(&self, language: Option<&str>) -> (String, String) {
+        let language = language.unwrap_or_default();
+        let (tag, send, to) = PHRASES
+            .iter()
+            .find(|(tag, ..)| tag.eq_ignore_ascii_case(language))
+            .or(PHRASES.last())
+            .copied()
+            .unwrap_or(("en", "Send {amount}", "to {who}"));
+        // Left to right inside a right-to-left line, as the wallet's own.
+        let isolated = |text: String| match tag {
+            "ar" => format!("\u{2066}{text}\u{2069}"),
+            _ => text,
+        };
+        let mut who = self.payees.first().cloned().unwrap_or_default();
+        if self.payees.len() > 1 {
+            who = format!("{who} +{}", self.payees.len() - 1);
+        }
+        (
+            send.replace("{amount}", &isolated(amount(self.duffs, &self.network))),
+            to.replace("{who}", &isolated(who)),
+        )
+    }
+}
+
+/// How long a username stands for the address it was just proved to publish.
+const PROVED_FOR: Duration = Duration::from_secs(10 * 60);
+const MAX_PROVED: usize = 32;
+
+/// Addresses Platform proved a username's owner publishes now
+/// (`dashpay_tip_addresses`): a payment to a username says the username.
+#[derive(Default)]
+pub(crate) struct ProvedNames(Mutex<VecDeque<(String, String, Instant)>>);
+
+impl ProvedNames {
+    fn list(&self) -> std::sync::MutexGuard<'_, VecDeque<(String, String, Instant)>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn note(&self, address: String, username: String) {
+        let mut list = self.list();
+        list.retain(|(known, _, _)| *known != address);
+        list.push_back((address, username, Instant::now()));
+        while list.len() > MAX_PROVED {
+            list.pop_front();
+        }
+    }
+
+    pub(crate) fn of(&self, address: &str) -> Option<String> {
+        (self.list().iter())
+            .find(|(known, _, at)| known == address && at.elapsed() < PROVED_FOR)
+            .map(|(_, name, _)| name.clone())
+    }
+}
+
+/// A username as shown.
+fn at(username: &str) -> String {
+    format!("@{}", username.trim().trim_end_matches(".dash"))
+}
+
+/// How the prompt names `payee`: a username the wallet has proved, else the
+/// address or the identity itself, shortened. `contact` gives a contact's
+/// proved username.
+pub(crate) fn payee(
+    payee: &PaymentPayee,
+    proved: &ProvedNames,
+    contact: impl Fn(&str, &str) -> Option<String>,
+) -> String {
+    match payee {
+        PaymentPayee::Address(address) => match proved.of(address) {
+            Some(name) => at(&name),
+            None => short(address),
+        },
+        PaymentPayee::Contact {
+            identity,
+            contact: id,
+        } => match contact(identity, id) {
+            Some(name) => at(&name),
+            None => short(id),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(payees: &[&str]) -> PaymentWords {
+        PaymentWords {
+            duffs: 150_000_000,
+            network: "mainnet".into(),
+            payees: payees.iter().map(|p| short(p)).collect(),
+        }
+    }
+
+    const ADDRESS: &str = "XqTz1abcDEFghiJKLmnoPQRstuVWXyz234";
+
+    #[test]
+    fn a_payment_is_said_with_its_amount_and_payee() {
+        let one = words(&[ADDRESS]);
+        assert_eq!(
+            one.lines(Some("en")),
+            ("Send 1.50 DASH".into(), "to XqTz1abc…VWXyz234".into())
+        );
+        assert_eq!(one.lines(None), one.lines(Some("en")));
+        assert_eq!(one.lines(Some("xx")), one.lines(Some("en")));
+        assert_eq!(one.lines(Some("DE")).0, "1.50 DASH senden");
+        let (send, to) = one.lines(Some("ar"));
+        assert_eq!(send, "إرسال \u{2066}1.50 DASH\u{2069}");
+        assert!(to.ends_with('\u{2069}'), "{to}");
+        let more = words(&[ADDRESS, "yOther", "yThird"]);
+        assert!(more.lines(Some("en")).1.ends_with(" +2"));
+    }
+
+    #[test]
+    fn amounts_keep_every_duff_and_name_the_networks_coin() {
+        assert_eq!(amount(1, "testnet"), "0.00000001 tDASH");
+        assert_eq!(amount(100_000_000, "mainnet"), "1.00 DASH");
+        assert_eq!(amount(2_100_000_000_000_000, "mainnet"), "21000000.00 DASH");
+    }
+
+    #[test]
+    fn a_username_stands_for_an_address_only_while_it_was_just_proved() {
+        let proved = ProvedNames::default();
+        let to = PaymentPayee::Address(ADDRESS.into());
+        let none = |_: &str, _: &str| None;
+        assert_eq!(payee(&to, &proved, none), short(ADDRESS));
+        proved.note(ADDRESS.into(), "alice.dash".into());
+        assert_eq!(payee(&to, &proved, none), "@alice");
+        proved.note(ADDRESS.into(), "bob".into());
+        assert_eq!(payee(&to, &proved, none), "@bob");
+        for (_, _, at) in proved.list().iter_mut() {
+            *at = Instant::now().checked_sub(PROVED_FOR).unwrap();
+        }
+        assert_eq!(payee(&to, &proved, none), short(ADDRESS));
+        for n in 0..=MAX_PROVED {
+            proved.note(format!("address {n}"), "x".into());
+        }
+        assert_eq!(proved.list().len(), MAX_PROVED);
+        assert_eq!(proved.of("address 0"), None);
+        let contact = PaymentPayee::Contact {
+            identity: "me".into(),
+            contact: "5".repeat(44),
+        };
+        assert_eq!(payee(&contact, &proved, none), "55555555…55555555");
+        let named = |me: &str, _: &str| (me == "me").then(|| "carol".to_owned());
+        assert_eq!(payee(&contact, &proved, named), "@carol");
+    }
+
+    /// The words are the ones a PIN wallet's step already uses.
+    #[test]
+    fn the_phrases_are_the_pin_steps() {
+        let i18n =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../apps/desktop/src/i18n");
+        let locales = std::fs::read_to_string(i18n.join("locales.ts")).unwrap();
+        assert_eq!(locales.matches("{ tag: \"").count() + 1, PHRASES.len());
+        for (tag, send, to) in PHRASES {
+            if *tag == "en" {
+                let text = std::fs::read_to_string(i18n.join("catalog/components.ts")).unwrap();
+                assert!(text.contains(&format!("send: \"{send}\"")), "{send}");
+                assert!(text.contains(&format!("send: \"{to}\"")), "{to}");
+                continue;
+            }
+            assert!(locales.contains(&format!("{{ tag: \"{tag}\"")), "{tag}");
+            let file = tag.split('-').next().unwrap();
+            let text = std::fs::read_to_string(i18n.join(format!("locales/{file}.ts"))).unwrap();
+            for (key, phrase) in [("action", send), ("tail", to)] {
+                let line = format!("\"components.pinStep.{key}.send\": \"{phrase}\"");
+                assert!(text.contains(&line), "{tag}: {line}");
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@
 // One request at a time; the screen shows the prompt while `pending` is set.
 
 import { hasCode, type Backend } from "../api/backend";
-import type { AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus } from "../api/generated/types";
+import type { AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus, PaymentTarget } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { Model } from "../onboarding/model";
 import type { ReviewAtPress } from "../components/sheet";
@@ -15,12 +15,14 @@ type Api = Pick<Backend, "authorize" | "revokeGrant" | "lockStatus" | "paymentAu
 /** What a grant is asked for: a vault purpose, or the quoted Platform send `operation`, whose
  * `platformOp` grant the engine sizes from the quote and binds to it: the only grant that send takes. */
 type IssuedGrant = AuthGrant & { spendGrant?: AuthGrant };
-export type GrantAsk = (GrantPurposeSpec & { spendDuffs?: number }) | { kind: "platformSend"; operation: string; credits?: string };
+/** `pays`: the payment a move is for, approved with it under a grant of its own (`spendGrant`). */
+type VaultAsk = GrantPurposeSpec & { pays?: { maxDuffs: number; to: PaymentTarget } };
+export type GrantAsk = VaultAsk | { kind: "platformSend"; operation: string; credits?: string };
 
-export function grantPurposes(ask: GrantPurposeSpec & { spendDuffs?: number }): [GrantPurposeSpec] | [GrantPurposeSpec, GrantPurposeSpec] {
-  if (ask.kind !== "platformOp" || ask.spendDuffs === undefined) return [ask];
-  const { spendDuffs, ...move } = ask;
-  return [move, { kind: "spend", maxDuffs: spendDuffs }];
+export function grantPurposes(ask: VaultAsk): [GrantPurposeSpec] | [GrantPurposeSpec, GrantPurposeSpec] {
+  if (ask.kind !== "platformOp" || ask.pays === undefined) return [ask];
+  const { pays, ...move } = ask;
+  return [move, { kind: "payment", ...pays }];
 }
 
 /** Payments and Platform spends follow "Require authentication for every payment" (E0-13 D11);
@@ -29,7 +31,7 @@ export function grantPurposes(ask: GrantPurposeSpec & { spendDuffs?: number }): 
 export function needsPassphrase(purpose: GrantAsk, lock: LockStatus, paymentAuth: boolean): boolean {
   if (!lock.encrypted) return false;
   if (purpose.kind === "appConnect" || purpose.kind === "appDisconnect" || purpose.kind === "appSign") return true;
-  if (purpose.kind === "spend" || purpose.kind === "platformOp" || purpose.kind === "platformSend" || purpose.kind === "shieldPayment") return paymentAuth || lock.state !== "unlocked";
+  if (purpose.kind === "spend" || purpose.kind === "payment" || purpose.kind === "platformOp" || purpose.kind === "platformSend" || purpose.kind === "shieldPayment") return paymentAuth || lock.state !== "unlocked";
   return lock.state !== "unlocked";
 }
 

@@ -1461,7 +1461,7 @@ fn spend_every_recorded_coin(
         let grant = ok(
             "authorize",
             json!({
-                "purpose": { "kind": "spend", "maxDuffs": total },
+                "purpose": { "kind": "payment", "maxDuffs": total, "to": { "kind": "draft", "draft": draft } },
                 "walletId": wallet_id,
                 "credential": { "kind": "passphrase", "passphrase": passphrase },
             }),

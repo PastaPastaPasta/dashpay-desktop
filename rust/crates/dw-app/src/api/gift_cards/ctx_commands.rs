@@ -2053,7 +2053,7 @@ mod tests {
         let grant = demo.ok(
             "authorize",
             json!({
-                "purpose": { "kind": "spend", "maxDuffs": 1_000_000 },
+                "purpose": { "kind": "payment", "maxDuffs": 1_000_000, "to": { "kind": "draft", "draft": draft } },
                 "walletId": wallet.to_string(),
                 "credential": { "kind": "unencrypted" },
             }),

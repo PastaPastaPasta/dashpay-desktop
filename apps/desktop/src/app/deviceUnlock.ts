@@ -15,7 +15,7 @@
 // to the engine once per attempt and is not kept by the renderer after the call.
 
 import type { CredentialSpec, DevicePrompt } from "../api/generated/types";
-import { t } from "../i18n";
+import { currentLanguage, t } from "../i18n";
 import { device, type DeviceInfo } from "./device";
 
 /** Stands for "the device lock" where a flow passes the vault passphrase. */
@@ -63,7 +63,8 @@ export function biometricIcon(info: DeviceInfo = device.info): "faceId" | "finge
 
 export type DevicePromptKind = "unlock" | "confirm" | "create" | "addPassphrase" | "biometricUnlock" | "biometricEnroll" | "pinUnlock" | "pinConfirm" | "pinEnroll";
 
-/** The system prompt's text for `kind`, in the language in use. */
+/** The system prompt's text for `kind`, in the language in use. A payment's own prompt is worded by
+ * the engine instead, from what it signs (dw-app `payment_words`), in that language. */
 export function devicePrompt(kind: DevicePromptKind, info: DeviceInfo = device.info): DevicePrompt {
   // A biometric-only prompt names the phone's one sensor; "fingerprint or face" when it has both or
   // does not say.
@@ -83,7 +84,7 @@ export function devicePrompt(kind: DevicePromptKind, info: DeviceInfo = device.i
   }[kind];
   // A biometric-only prompt's button is the way back to the passphrase, or to a PIN wallet's pad.
   const cancel = kind === "biometricUnlock" ? t("lock.device.system.usePassphrase") : kind === "pinUnlock" || kind === "pinConfirm" ? t("lock.device.system.usePin") : t("common.cancel");
-  return { title: text[0], subtitle: text[1], cancel };
+  return { title: text[0], subtitle: text[1], cancel, language: currentLanguage().tag };
 }
 
 /** A credential as the engine takes it: the device marker becomes the device credential, a PIN

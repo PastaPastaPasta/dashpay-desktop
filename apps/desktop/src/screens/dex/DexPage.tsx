@@ -214,6 +214,8 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     [b, withDraft, expiresAt, attempt],
   );
 
+  const open = useCallback((_spec: DraftSpec) => withDraft((d) => Promise.resolve(d)), [withDraft]);
+
   const createUnsigned = useCallback(async () => {
     throw { code: "invalid_argument", message: "Unsigned PSBT is not supported for DEX swaps.", data: null };
   }, []);
@@ -242,6 +244,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     dexSwap: true,
     dexExpiresAt: expiresAt,
     estimate,
+    open,
     prepare,
     createUnsigned,
     broadcast,
@@ -260,7 +263,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     },
     dismissPayment: () => { if (attempt) attempt.dismissed = true; },
     finishPayment,
-  }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
+  }), [expiresAt, estimate, open, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
 }
 
 /** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */

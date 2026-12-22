@@ -167,7 +167,8 @@ describe("IOS-050 the banner (D6)", () => {
 
 describe("IOS-050 Accept and pay: one credential, one lease (D10, D11)", () => {
   const CRED = { kind: "passphrase", passphrase: "demo" } as const;
-  const args = { walletId: WALLET, identity: ME, from: BOB, spendCap: 1_000_226, credential: CRED };
+  const PAYS = { kind: "draft", draft: 7 } as const;
+  const args = { walletId: WALLET, identity: ME, from: BOB, spendCap: 1_000_226, pays: PAYS, credential: CRED };
   const fake = (over: Partial<AcceptApi> = {}) => {
     const calls: string[] = [];
     const api: AcceptApi = {
@@ -189,7 +190,7 @@ describe("IOS-050 Accept and pay: one credential, one lease (D10, D11)", () => {
     expect(api.authorizeSet).toHaveBeenCalledWith(
       [
         { kind: "platformOp", maxDuffs: 0, maxCredits: "150000000" },
-        { kind: "spend", maxDuffs: 1_000_226 },
+        { kind: "payment", maxDuffs: 1_000_226, to: PAYS },
       ],
       WALLET,
       CRED,

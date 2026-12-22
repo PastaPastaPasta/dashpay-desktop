@@ -258,6 +258,25 @@ impl Fixture {
             .id
     }
 
+    /// A grant for the one payment of `amount` to `address`.
+    fn payment_grant(&self, address: &str, amount: u64, max_duffs: u64) -> String {
+        let terms = (self.session)
+            .address_terms(self.wallet, address, amount, false)
+            .unwrap();
+        self.terms_grant(&terms, max_duffs)
+    }
+
+    fn terms_grant(&self, terms: &crate::PaymentTerms, max_duffs: u64) -> String {
+        let purpose = GrantPurpose::Payment {
+            max_duffs,
+            payment: terms.id,
+        };
+        (self.session.vault())
+            .authorize(purpose, Some(&self.wallet.0), Credential::None)
+            .unwrap()
+            .id
+    }
+
     fn draft(&self, recipients: Vec<Recipient>) -> Arc<TxDraft> {
         let d = self.session.new_tx_draft(self.wallet).unwrap();
         d.set_recipients(recipients).unwrap();
@@ -9207,3 +9226,6 @@ fn trezor_psbt_refuses_a_coin_held_for_a_masternode() {
 
 #[path = "route_tests.rs"]
 mod route_tests;
+
+#[path = "approval_tests.rs"]
+mod approval_tests;

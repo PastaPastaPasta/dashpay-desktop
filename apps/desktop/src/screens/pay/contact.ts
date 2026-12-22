@@ -5,7 +5,7 @@
 
 import { createElement, type ReactNode } from "react";
 import { hasCode, type Backend } from "../../api/backend";
-import type { AppError, AuthGrant, ContactDetailInfo, ContactList, ContactSummaryInfo, CredentialSpec, EligibilityName, LockResolutionName, LockStateName, PaymentSourceName, UserHit, UserRelation } from "../../api/generated/types";
+import type { AppError, AuthGrant, ContactDetailInfo, ContactList, ContactSummaryInfo, CredentialSpec, EligibilityName, LockResolutionName, LockStateName, PaymentSourceName, PaymentTarget, UserHit, UserRelation } from "../../api/generated/types";
 import { actionError } from "../../contacts/actions";
 import { cardLine } from "../../contacts/add";
 import { avatarLetters, networkHits, shownName, subtitle, type ContactsOwner } from "../../contacts/model";
@@ -288,6 +288,8 @@ export async function acceptUnderLease(
     identity: string;
     from: string;
     spendCap: number;
+    /** The payment that follows, the only one the lease then signs. */
+    pays: PaymentTarget;
     credential: CredentialSpec;
     /** The grants come from an encrypted vault's signing window (no passphrase typed): a window
      * that ends before the lease drops them, and the passphrase is what asks again. */
@@ -300,7 +302,7 @@ export async function acceptUnderLease(
     grants = await api.authorizeSet(
       [
         { kind: "platformOp", maxDuffs, maxCredits },
-        { kind: "spend", maxDuffs: a.spendCap },
+        { kind: "payment", maxDuffs: a.spendCap, to: a.pays },
       ],
       a.walletId,
       a.credential,

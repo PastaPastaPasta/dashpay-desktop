@@ -8,6 +8,7 @@ import { GrantModel, grantPurposes, namedElsewhere, notePressedAction } from "./
 import { fakeVault } from "./testApi";
 
 const SPEND = { kind: "spend", maxDuffs: 1000 } as const;
+const PAYS = { maxDuffs: 1000, to: { kind: "address", address: "payee", amountDuffs: 900, subtractFee: false } } as const;
 
 const until = async (cond: () => boolean) => {
   for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 0));
@@ -18,8 +19,8 @@ describe("GrantModel", () => {
   it("counts the whole payment against the device limit before offering approval", () => {
     expect(quickValue({ kind: "shieldPayment", maxDuffs: 1234, plan: "quote" })).toBe(1234n);
     const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234001" } as const;
-    const purposes = grantPurposes({ ...move, spendDuffs: SPEND.maxDuffs });
-    expect(purposes).toEqual([move, SPEND]);
+    const purposes = grantPurposes({ ...move, pays: PAYS });
+    expect(purposes).toEqual([move, { kind: "payment", ...PAYS }]);
     expect(purposes.reduce((total, purpose) => total + quickValue(purpose)!, 0n)).toBe(2235n);
   });
 
@@ -170,15 +171,15 @@ describe("GrantModel", () => {
   it("revokes both parts of a payment cancelled during authorization", async () => {
     const { api, calls } = fakeVault();
     const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234000" } as const;
-    const authorizeSet = vi.fn(async () => Promise.all([move, SPEND].map((purpose) => api.authorize(purpose, WALLET_A, { kind: "passphrase", passphrase: "pw" }))));
+    const authorizeSet = vi.fn(async () => Promise.all([move, { kind: "payment", ...PAYS } as const].map((purpose) => api.authorize(purpose, WALLET_A, { kind: "passphrase", passphrase: "pw" }))));
     const grants = new GrantModel({ ...api, authorizeSet });
-    const answer = grants.obtain({ ...move, spendDuffs: SPEND.maxDuffs }, WALLET_A);
+    const answer = grants.obtain({ ...move, pays: PAYS }, WALLET_A);
     await until(() => grants.pending !== null);
     const submitted = grants.submit("pw");
     grants.cancel();
     expect(await submitted).toBe(false);
     expect(await answer).toBeNull();
-    expect(authorizeSet).toHaveBeenCalledExactlyOnceWith([move, SPEND], WALLET_A, { kind: "passphrase", passphrase: "pw" });
+    expect(authorizeSet).toHaveBeenCalledExactlyOnceWith([move, { kind: "payment", ...PAYS }], WALLET_A, { kind: "passphrase", passphrase: "pw" });
     expect(calls.revoked.sort()).toEqual(["grant-1", "grant-2"]);
   });
 

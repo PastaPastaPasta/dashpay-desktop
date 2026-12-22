@@ -21,7 +21,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
-import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
+import type { AuthGrant, CredentialSpec, NetworkInfo, PaymentTarget } from "../../api/generated/types";
 import { keys, useBackend, useDeviceApproval, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { shownSync } from "../../api/syncDisplay";
 import { navigate, useUi } from "../../app/ui";
@@ -77,7 +77,8 @@ import {
 } from "./model";
 import { sendOnTrezor, watchPayment, type TrezorStage } from "./trezor";
 import type { PayAttempt } from "./form";
-import type { DraftApi, DraftSpec } from "./useDraft";
+import type { DraftApi, DraftSpec, UnsignedPayment } from "./useDraft";
+import { psbtErrorText } from "../../tools/psbt";
 import "./paymentRequest.css";
 import { monotonicMs } from "../../app/monotonic";
 
@@ -636,6 +637,28 @@ export function ConfirmSheet({
     let accepted: string | null = null;
     /** The grant, or the lease, the prepare takes. */
     let authId: string;
+    /** The payment the approval names: this one, as the engine holds it now. A Trezor's is the very
+     * transaction the device then signs. */
+    let pays: PaymentTarget;
+    let unsigned: UnsignedPayment | null = null;
+    try {
+      if (signal) {
+        unsigned = await draft.createUnsigned(spec);
+        pays = { kind: "psbt", psbt: unsigned.psbt };
+      } else pays = { kind: "draft", draft: await draft.open(spec) };
+    } catch (e) {
+      // Nothing was asked for or accepted yet.
+      if (signal) {
+        attempt.release();
+        setBusy(false);
+        setError(signal.aborted ? t("onboarding.hardware.errors.cancelled") : psbtErrorText(e));
+        return;
+      }
+      const toContact = isContact(spec.recipient);
+      const o = notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, shownSync(b)?.caughtUp !== true), toContact ? contactPrepareNotSent() : undefined);
+      attempt.outcome(o);
+      return;
+    }
     if (contact?.acceptsToo) {
       try {
         lease = await acceptUnderLease(b, {
@@ -643,6 +666,7 @@ export function ConfirmSheet({
           identity: contact.identity,
           from: contact.payee.contact,
           spendCap: total,
+          pays,
           credential,
           windowed: credential.kind === "unencrypted" && lock.data?.encrypted === true,
         });
@@ -707,8 +731,8 @@ export function ConfirmSheet({
           attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
           return;
         }
-        if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "spend", maxDuffs: payTotal }], walletId, credential);
-        else grant = await b.authorize({ kind: "spend", maxDuffs: payTotal }, walletId, credential);
+        if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "payment", maxDuffs: payTotal, to: pays }], walletId, credential);
+        else grant = await b.authorize({ kind: "payment", maxDuffs: payTotal, to: pays }, walletId, credential);
         authId = grant.id;
         authorizedAt = Date.now();
       } catch (e) {
@@ -731,11 +755,12 @@ export function ConfirmSheet({
         return;
       }
     }
-    if (signal) {
+    if (signal && unsigned) {
+      const made = unsigned;
       if (moveGrant) void b.revokeGrant(moveGrant.id).catch(() => null);
       const result = await sendOnTrezor({
         api: b, walletId, grantId: authId, confirmed, signal,
-        create: () => draft.createUnsigned(spec),
+        create: () => Promise.resolve(made),
         stage: setStage,
         broadcasting: (sent) => {
           setStage(null);
@@ -767,7 +792,7 @@ export function ConfirmSheet({
         // is confirmed again, from the Dash wallet.
         if (Date.now() - authorizedAt > GRANT_LIFE_MS - GRANT_MARGIN_MS) {
           void b.revokeGrant(grant.id).catch(() => null);
-          grant = await b.authorize({ kind: "spend", maxDuffs: payTotal }, walletId, { kind: "unencrypted" }).catch(() => null);
+          grant = await b.authorize({ kind: "payment", maxDuffs: payTotal, to: pays }, walletId, { kind: "unencrypted" }).catch(() => null);
           if (!grant) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
           authId = grant.id;
         }

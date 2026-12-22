@@ -83,17 +83,9 @@ fn is_payment(n: &TxNotice) -> bool {
         && matches!(n.tx_type, TxType::RecvWithAddress | TxType::RecvFromOther)
 }
 
-/// `duffs` as the wallet writes an amount: at least two decimals after a ".",
-/// in every language (format/amount.ts), the unit after.
+/// `duffs` as the wallet writes an amount; a payment received is above 0.
 fn amount(duffs: i64, network: &str) -> String {
-    let unit = if network == "mainnet" {
-        "DASH"
-    } else {
-        "tDASH"
-    };
-    let frac = format!("{:08}", duffs % 100_000_000);
-    let frac = frac.trim_end_matches('0');
-    format!("{}.{frac:0<2} {unit}", duffs / 100_000_000)
+    crate::payment_words::amount(u64::try_from(duffs).unwrap_or(0), network)
 }
 
 /// A batch's notification: its text and the first payment it names;

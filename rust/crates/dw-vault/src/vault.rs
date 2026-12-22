@@ -498,6 +498,7 @@ fn window_purpose(purpose: &GrantPurpose) -> bool {
     matches!(
         purpose,
         GrantPurpose::Spend { .. }
+            | GrantPurpose::Payment { .. }
             | GrantPurpose::PlatformOp { .. }
             | GrantPurpose::ShieldPayment { .. }
             | GrantPurpose::MasternodeWithdraw { .. }
@@ -1774,11 +1775,12 @@ impl Vault {
     /// - `None`: accepted on an unencrypted vault, and on a vault unlocked
     ///   with scope Full except for [`GrantPurpose::requires_credential`]
     ///   purposes, which need the passphrase whenever slot P exists. With
-    ///   slot P, a payment (`Spend`, `PlatformOp`, `MasternodeWithdraw`)
+    ///   slot P, a payment (`Payment`, `Spend`, `PlatformOp`,
+    ///   `MasternodeWithdraw`)
     ///   also needs the open signing window, within its sealed limit; a
     ///   limit of 0 admits none.
     /// - `QuickUnlock` and `Device`: the slot B wrap key, or the device
-    ///   prompt's. Issues `Spend`, `PlatformOp`, `ShieldPayment`,
+    ///   prompt's. Issues `Payment`, `Spend`, `PlatformOp`, `ShieldPayment`,
     ///   `SignMessage` and `MasternodeWithdraw` grants whose value
     ///   ([`GrantPurpose::quick_unlock_value`]) is within the spending limit
     ///   (`QuickUnlockLimitExceeded` above it), only while the passphrase was
@@ -1805,7 +1807,7 @@ impl Vault {
     /// single grant does. Every purpose must be allowed for the credential
     /// ([`Self::authorize`]) or none is issued. With `QuickUnlock` the sum
     /// of the grants' values must be within the spending limit (§3.7), so
-    /// "Accept and pay" (`[PlatformOp{0, accept_cost}, Spend{amount + fee}]`)
+    /// "Accept and pay" (`[PlatformOp{0, accept_cost}, Payment{amount + fee}]`)
     /// reaches the limit once. An empty set is `InvalidArgument`.
     pub fn authorize_set(
         &self,
