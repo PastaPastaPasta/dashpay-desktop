@@ -263,6 +263,7 @@ impl KeptVotes<'_> {
             .filter(|(_, vote)| vote.parent_hash == *proposal)
             .filter_map(|(kept, vote)| match kept.state {
                 State::Waiting if shared.vote_fetched(&vote.hash()) => None,
+                State::Waiting if self.on_network(&vote.hash()) => None,
                 State::Waiting => Some((vote.masternode_outpoint, (vote, false))),
                 State::Sent { .. } => None,
                 State::Missed if gone(&kept) => None,
@@ -295,10 +296,11 @@ impl KeptVotes<'_> {
         // One whose row went with its wallet is not sent.
         let ownerless: Vec<_> = (rt.own_votes())
             .extract_if(|hash, own| !own.taken && !rows.iter().any(|(_, k, _)| *k == key(hash)))
-            .map(|(hash, _)| hash)
+            .map(|(hash, own)| (hash, own.slot.1))
             .collect();
-        for hash in ownerless {
+        for (hash, proposal) in ownerless {
             rt.shared.withdraw_vote(&hash);
+            rt.shared.store().drop_vote(&proposal, &hash);
         }
         let mut writes: Vec<(String, String, Option<String>)> = Vec::new();
         for (owner, key, row) in rows {
@@ -351,6 +353,13 @@ impl KeptVotes<'_> {
         for hash in overdue {
             rt.shared.withdraw_vote(&hash);
         }
+    }
+
+    /// Whether the store has the vote `hash` from the network, not from this
+    /// process.
+    fn on_network(&self, hash: &[u8; 32]) -> bool {
+        let rt = &self.0.session.governance;
+        !rt.own_votes().contains_key(hash) && rt.shared.store().has_vote(hash)
     }
 
     /// The height a missed vote is no longer told of.
@@ -414,15 +423,13 @@ impl KeptVotes<'_> {
             if rt.enabled() && rt.shared.progress().last_synced_at.is_none() {
                 return Next::Wait;
             }
-            if !rt.own_votes().contains_key(&hash) && rt.shared.store().has_vote(&hash) {
-                return Next::Drop;
+            if self.on_network(&hash) {
+                return taken();
             }
             tracing::info!(until, "a vote no peer took is past its deadline");
             return missed();
         }
-        if !sendable
-            || rt.shared.is_queued(&hash)
-            || !self.0.session.hub.tracker().headers_caught_up()
+        if !sendable || rt.shared.is_queued(&hash) || !self.0.session.hub.tracker().headers_synced()
         {
             return Next::Wait;
         }
@@ -441,10 +448,10 @@ impl KeptVotes<'_> {
                 (rt.shared.on_change)();
             }
             Err(VoteRejection::Duplicate) if rt.own_votes().contains_key(&hash) => {}
-            // The network has it, or a newer one of this masternode.
-            Err(
-                VoteRejection::Duplicate | VoteRejection::Obsolete | VoteRejection::SameTimestamp,
-            ) => return Next::Drop,
+            // The network has it: a peer took it before the last run ended.
+            Err(VoteRejection::Duplicate) => return taken(),
+            // It has a newer one of this masternode.
+            Err(VoteRejection::Obsolete | VoteRejection::SameTimestamp) => return Next::Drop,
             Err(
                 VoteRejection::Ignored
                 | VoteRejection::Malformed

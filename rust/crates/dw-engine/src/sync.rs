@@ -381,6 +381,12 @@ impl SyncTracker {
         self.running = true;
     }
 
+    /// Headers synced below a `target` a peer claimed (tests only).
+    #[cfg(test)]
+    pub(crate) fn set_claimed_target(&mut self, target: u32) {
+        self.readings.headers.as_mut().expect("headers").target = target;
+    }
+
     /// The filters at `current`, still syncing (tests only).
     #[cfg(test)]
     pub(crate) fn set_filters_syncing(&mut self, current: u32) {
@@ -493,11 +499,11 @@ impl SyncTracker {
         self.running && caught_up(&self.readings)
     }
 
-    /// Whether the headers are at the peers' best, whatever the filters do.
-    pub(crate) fn headers_caught_up(&self) -> bool {
-        self.running
-            && (self.readings.headers)
-                .is_some_and(|h| h.missing_below == 0 && h.done() && h.current >= h.target)
+    /// Whether the headers are synced, whatever the filters do. Not whether
+    /// they reached the best height a peer claimed: dash-spv keeps the highest
+    /// claim for good, a wrong peer's too.
+    pub(crate) fn headers_synced(&self) -> bool {
+        self.running && (self.readings.headers).is_some_and(|h| h.missing_below == 0 && h.done())
     }
 
     pub(crate) fn snapshot(&self) -> SyncSnapshot {

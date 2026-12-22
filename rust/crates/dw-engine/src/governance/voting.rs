@@ -278,10 +278,9 @@ impl Governance {
         let mut casts = Vec::with_capacity(signed.len());
         for (pro_tx_hash, vote) in signed {
             let stored = match vote {
-                Ok(vote) => (self.store_vote(&lease, &parent, &vote).await).map(|finish| {
-                    votes.push(vote);
-                    finish
-                }),
+                Ok(vote) => {
+                    (self.store_vote(&lease, &parent, &vote).await).inspect(|_| votes.push(vote))
+                }
                 Err(reason) => Err(reason),
             };
             casts.push((pro_tx_hash, stored));

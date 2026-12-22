@@ -619,6 +619,24 @@ fn unsent(outcome: VoteOutcome, missed: bool) -> Option<UnsentVote> {
     Some(UnsentVote { outcome, missed })
 }
 
+/// The app closed right after a peer took a vote that had waited, and opened
+/// again: it reads as sent once the network's votes are there, and can change
+/// an hour from now, not from when it was cast.
+#[test]
+fn a_late_vote_taken_as_the_app_closed_waits_its_hour() {
+    let v = voting();
+    let at = now();
+    v.try_cast(YES, at - 2 * HOUR).unwrap();
+    let vote = v.kept_vote();
+    let v = v.restarted();
+    v.tip(1_481);
+    v.shared().store().add_vote(vote, None, at).unwrap();
+    assert_eq!((v.shown().0, v.shown().1), (Some(YES), None));
+    v.resend();
+    assert!(kept(&v).is_empty());
+    assert_eq!(v.try_cast(NO, at), Err("too_often".into()));
+}
+
 /// A vote cast offline is sent after a restart: it enters the store and the
 /// relay queue again, and stays kept until a peer fetched it.
 #[test]
@@ -726,6 +744,11 @@ fn a_vote_cast_offline_is_queued_while_a_peer_is_connected() {
     (v.f.session.hub.tracker()).set_filters_syncing(900);
     v.resend();
     assert!(shared.is_queued(&hash), "the filters do not matter");
+    v.resend_to(0);
+    v.tip(1_481);
+    (v.f.session.hub.tracker()).set_claimed_target(9_000_000);
+    v.resend();
+    assert!(shared.is_queued(&hash), "nor does a height a peer made up");
 }
 
 /// Past the deadline it was cast before, a vote no peer took is dropped,
@@ -1100,6 +1123,7 @@ fn a_removed_wallets_vote_is_not_sent() {
         .unwrap();
     v.resend();
     assert!(!v.shared().is_queued(&hash) && rows(&v).is_empty());
+    assert!(!v.cast(&hash), "nor shown as cast");
 }
 
 /// A kept vote the network already has is not sent again.
