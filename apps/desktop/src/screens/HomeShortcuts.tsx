@@ -380,7 +380,9 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
   const whyId = useId();
   const tileWhy = tile ? t("home.shortcuts.editor.tileWhy") : null;
   const heldBack = (next: readonly ShortcutId[]) => (allowed(next) ? null : tileWhy);
-  const offered = available(ctx);
+  // CoinJoin, once offered, stays offered until the editor closes: replacing it does not take it away.
+  const [coinJoinKept] = useState(ctx.coinJoin !== false);
+  const offered = available({ ...ctx, coinJoin: coinJoinKept || ctx.coinJoin });
   const wallets = useWallets();
   const save = (next: ShortcutId[] | null) => {
     if (!allowed(next ?? shownShortcuts(undefined, ctx))) return;

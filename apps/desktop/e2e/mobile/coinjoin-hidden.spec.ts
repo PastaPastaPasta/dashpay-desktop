@@ -2,7 +2,34 @@ import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, openShortcutEditor, tab } from "./phone";
 
 // On a phone CoinJoin's starting points are there only for a wallet that asked for it (app/coinJoinAsked.ts);
-// every wallet finds it under Settings ▸ Advanced, and a CoinJoin shortcut already placed stays.
+// every wallet finds it under Settings ▸ Advanced, and a CoinJoin shortcut already placed stays. A wallet that never
+// asked is `funded-no-coinjoin`: no CoinJoin in its history, as the engine would read it.
+
+const NEVER = "funded-no-coinjoin";
+
+/** The tops of the choices under CoinJoin's place and the editor's buttons, in every frame from now. */
+async function watchBelow(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __below: string[]; __watch: boolean };
+    w.__below = [];
+    w.__watch = true;
+    const ids = ["shortcut-choice-shielded", "shortcut-choice-backup", "shortcut-choice-activity", "shortcut-editor-reset", "shortcut-editor-done"];
+    const tick = () => {
+      if (!w.__watch) return;
+      w.__below.push(ids.map((id) => Math.round(document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().top ?? -1)).join(","));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  return async () => {
+    const frames = await page.evaluate(() => {
+      const w = window as unknown as { __below: string[]; __watch: boolean };
+      w.__watch = false;
+      return w.__below;
+    });
+    return [...new Set(frames)];
+  };
+}
 
 async function relaunchWithBar(page: Page, bar: string[]) {
   await page.waitForFunction(() => !!window.__dwFixture?.world);
@@ -16,7 +43,7 @@ async function relaunchWithBar(page: Page, bar: string[]) {
 }
 
 test("a wallet that never asked: no CoinJoin in the shortcut editor; Settings ▸ Advanced opens CoinJoin", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, NEVER);
   await openShortcutEditor(page);
   await expect(page.getByTestId("shortcut-choices").getByTestId("shortcut-choice-receive")).toBeVisible();
   await expect(page.getByTestId("shortcut-choice-coinJoin")).toHaveCount(0);
@@ -31,7 +58,7 @@ test("a wallet that never asked: no CoinJoin in the shortcut editor; Settings �
 });
 
 test("a CoinJoin shortcut already placed stays on the bar, opens CoinJoin, and stays offered", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, NEVER);
   await relaunchWithBar(page, ["coinJoin", "receive", "send", "scan"]);
   await expect(page.getByTestId("shortcut-coinJoin")).toBeVisible();
   await openShortcutEditor(page);
@@ -48,7 +75,48 @@ test("a wallet that asked (it holds CoinJoin coins): CoinJoin is in the shortcut
 });
 
 test("CoinJoin's page from a wallet that never asked reaches its settings", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, NEVER);
   await fromMore(page, "settings-coinjoin");
   await expect(page.getByTestId("settings-coinjoin")).toBeVisible();
 });
+
+test("a placed CoinJoin shortcut replaced in the editor stays offered until it closes: put back, nothing under it moves", async ({ page }) => {
+  await openPhone(page, NEVER);
+  await relaunchWithBar(page, ["coinJoin", "receive", "send", "scan"]);
+  await openShortcutEditor(page);
+  await page.getByTestId("shortcut-slot-0").tap();
+  const below = await watchBelow(page);
+  await page.getByTestId("shortcut-choice-stores").tap();
+  await expect(page.getByTestId("shortcut-slot-0")).toContainText("Stores");
+  await expect(page.getByTestId("shortcut-choice-coinJoin")).toBeVisible();
+  await page.getByTestId("shortcut-choice-coinJoin").tap();
+  await expect(page.getByTestId("shortcut-slot-0")).toContainText("CoinJoin");
+  await page.waitForTimeout(300);
+  expect(await below()).toHaveLength(1);
+});
+
+test("Use the defaults in the same visit keeps CoinJoin offered; the next visit does not offer it", async ({ page }) => {
+  await openPhone(page, NEVER);
+  await relaunchWithBar(page, ["coinJoin", "receive", "send", "scan"]);
+  await openShortcutEditor(page);
+  const below = await watchBelow(page);
+  await page.getByTestId("shortcut-editor-reset").tap();
+  await expect(page.getByTestId("shortcut-slot-0")).toContainText("Receive");
+  await expect(page.getByTestId("shortcut-choice-coinJoin")).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await below()).toHaveLength(1);
+  await page.getByTestId("shortcut-editor-done").tap();
+  await expect(page.getByTestId("shortcut-editor")).toHaveCount(0);
+  await openShortcutEditor(page);
+  await expect(page.getByTestId("shortcut-choice-receive")).toBeVisible();
+  await expect(page.getByTestId("shortcut-choice-coinJoin")).toHaveCount(0);
+});
+
+for (const query of ["mixing", "coinjoin settings", "coinjoin", "mix"])
+  test(`More's search for "${query}" lands a wallet that never asked on Settings ▸ Advanced's CoinJoin row`, async ({ page }) => {
+    await openPhone(page, NEVER);
+    await tab(page, "more");
+    await page.getByTestId("more-search").fill(query);
+    await page.getByTestId("more-results").getByTestId("more-find-coinjoin").tap();
+    await expect(page.getByTestId("settings-coinjoin-open")).toBeInViewport();
+  });

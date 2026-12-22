@@ -17,7 +17,7 @@ const hubRows = (page: Page) => page.getByTestId("page-more").locator('[data-tes
 
 test("the hub: Join first, the everyday group with Spend & buy, the wallet, then Tools (Advanced would hold it alone); nothing twice", async ({ page }) => {
   const errors = trackPageErrors(page);
-  await openPhone(page);
+  await openPhone(page, "funded-no-coinjoin");
   await tab(page, "more");
   // Opened this soon after the start, the hub may draw once its chunk is in.
   await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
@@ -111,7 +111,7 @@ test("Swap is in Spend & buy on mainnet and on testnet, where its page is a prev
 });
 
 test("search finds what sits under Advanced, in Tools and in Settings", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded-no-coinjoin");
   await tab(page, "more");
   const search = page.getByTestId("more-search");
   await search.fill("privacy");
