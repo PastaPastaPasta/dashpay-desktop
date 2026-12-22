@@ -750,16 +750,17 @@ export function Sheet({
   };
 
   const guardedPress = useRef(false);
+  const stepIsNew = () => stepKey !== undefined && !!panel.current?.matches("[data-unarmed], [data-step-travel]");
   const sheet = (
     <div
       className="sheet-scrim"
       inert={inert}
-      // A press on the dimming counts by where it began: one that began while a new step held or the sheet travelled
-      // presses nothing, however late its mousedown comes (a touch's comes after it lifts); one begun before closes, as
-      // on what was shown.
-      onPointerDown={() => (guardedPress.current = stepKey !== undefined && !!panel.current?.matches("[data-unarmed], [data-step-travel]"))}
+      // A press on the dimming closes nothing if it began while a new step held or the sheet travelled, however late its
+      // mousedown comes (a touch's comes after it lifts), nor if its mousedown comes while one does: a touch begun on a
+      // step at rest and lifted as the next step comes lands where that step is taking its place.
+      onPointerDown={() => (guardedPress.current = stepIsNew())}
       onPointerCancel={() => (guardedPress.current = false)}
-      onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && !guardedPress.current && onClose()}
+      onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && !guardedPress.current && !stepIsNew() && onClose()}
     >
       <div
         ref={panel}

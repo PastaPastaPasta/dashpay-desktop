@@ -932,22 +932,57 @@ for (const { flow, o } of [
     await expect(page.getByTestId(SHEET[flow])).toHaveCount(0);
   });
 
-test("platform: a touch on the dimming begun on the outcome at rest closes the sheet, lifted inside the next step's guard", async ({ page }, info) => {
-  test.skip(info.project.name === "iphone-webkit", "a real touch sequence needs Chromium's protocol");
-  const cdp = await page.context().newCDPSession(page);
-  await reach(page, "platform", info.project.name);
-  await outcome(page, "platform", "failed");
-  await toOutcome(page, "platform", await holdCall(page, "platform"));
-  await armedNow(page, SHEET.platform);
-  await page.waitForTimeout(400);
-  const p = await dimPoint(page, SHEET.platform);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: p.x, y: p.y }] });
-  // Try again, from the page, while the finger is down: the payment is quoted again and Confirm comes back, new.
-  await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="platform-send-retry"]')!.click());
-  await page.waitForFunction((id) => !!document.querySelector(`[data-testid="${id}"][data-unarmed] [data-testid="platform-send-go"]`), SHEET.platform, { polling: "raf", timeout: 15_000 });
+/** Lifts a touch held on the dimming; resolves whether its mousedown (which a touch makes as it lifts) came while
+ * the sheet's step was new. */
+async function liftWhenNew(page: Page, cdp: import("@playwright/test").CDPSession) {
+  await page.evaluate(() => {
+    const W = window as unknown as { __downNew: boolean | null };
+    W.__downNew = null;
+    window.addEventListener("mousedown", () => (W.__downNew = !!document.querySelector(".sheet:is([data-unarmed], [data-step-travel])")), { capture: true, once: true });
+  });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await expect(page.getByTestId(SHEET.platform)).toHaveCount(0);
-});
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __downNew: boolean | null }).__downNew), { timeout: 5_000 }).not.toBeNull();
+  return page.evaluate(() => (window as unknown as { __downNew: boolean }).__downNew);
+}
+
+// A touch begun on the dimming while a step is at rest and lifted as the next step comes lands where that step is
+// taking its place: it closes nothing, as on main, where that step is there at once. Sending at rest, then its outcome;
+// an outcome at rest, then Try again's Confirm.
+for (const { flow, o, label } of [
+  { flow: "platform" as Flow, o: "failed", label: "Sending at rest, lifted as the outcome comes" },
+  { flow: "balance" as Flow, o: "sent", label: "Sending at rest, lifted as the outcome comes" },
+  { flow: "platform" as Flow, o: "retry", label: "the outcome at rest, lifted as Try again's Confirm comes" },
+])
+  test(`${flow} ${o}: a touch on the dimming begun with ${label} closes nothing`, async ({ page }, info) => {
+    test.skip(info.project.name === "iphone-webkit", "a real touch sequence needs Chromium's protocol");
+    const cdp = await page.context().newCDPSession(page);
+    let landed = false;
+    for (let attempt = 0; attempt < 3 && !landed; attempt++) {
+      await reach(page, flow, info.project.name);
+      await outcome(page, flow, o === "retry" ? "failed" : o);
+      const release = await holdCall(page, flow);
+      await authorize(page, page.getByTestId(GO[flow]));
+      await expect.poll(() => page.evaluate((c) => window.__dwFixture!.calls.includes(c as never), CALL[flow]), { timeout: 15_000 }).toBe(true);
+      await atRest(page, flow);
+      if (o === "retry") {
+        await release(0);
+        await expect(page.getByTestId("platform-send-retry")).toBeVisible({ timeout: 15_000 });
+        await atRest(page, flow);
+      }
+      const p = await dimPoint(page, SHEET[flow]);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: p.x, y: p.y }] });
+      if (o === "retry") await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="platform-send-retry"]')!.click());
+      else await release(0);
+      // Lifted in the new step's first moments.
+      await page.waitForFunction((id) => !!document.querySelector(`[data-testid="${id}"][data-unarmed]`), SHEET[flow], { polling: "raf", timeout: 15_000 });
+      landed = await liftWhenNew(page, cdp);
+    }
+    if (!landed) throw new Error("no lift landed while the step was new in three runs");
+    await page.waitForTimeout(400);
+    await expect(page.getByTestId(SHEET[flow]), "still open").toBeVisible();
+    if (o === "retry") await expect(page.getByTestId("platform-send-go")).toBeVisible();
+    else await expect(page.getByTestId(flow === "balance" ? "pay-balance-outcome-title" : "platform-send-outcome-title")).toBeVisible();
+  });
 
 test("platform failed: a touch begun on the dimming while the step is new that slides onto the sheet leaves the next tap free", async ({ page }, info) => {
   test.skip(info.project.name === "iphone-webkit", "a real touch sequence needs Chromium's protocol");
