@@ -48,14 +48,19 @@ organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
   overrides the organization's; delete it to return to the pool). Jobs already queued for the pool must be cancelled
   and run again.
 - A fork's pull request always takes the hosted runner: the expression checks the head repository.
-- Every release, signing and publishing workflow, and every job in an environment or with a secret (the admin half of
-  `settings-drift.yml`), names its GitHub-hosted runner literally. `ci/github/workflow-lint.py` (rule 6) fails a pull
-  request that breaks either rule.
+- Every job of the release, signing and publishing workflows, and every job in an environment, with a secret (the admin
+  half of `settings-drift.yml`) or with a release write permission, names its GitHub-hosted runner literally.
+- `ci/github/workflow-lint.py` (rule 6) accepts only a known hosted label, a literal matrix map of them, or a variable
+  with a hosted default (with the fork check in a workflow that runs on `pull_request` or `workflow_call`), and refuses
+  any other `runs-on` and any reusable workflow from another repository. It reads the workflow files only: which
+  runners carry a label, and what a variable holds, are settings it cannot see. Nor does it bind a fork, whose pull
+  request can edit the workflow files and the check itself; what stops that is the repository's rule that every outside
+  contributor's workflow run needs approval.
 - The two result jobs run even in a cancelled run (`if: always()`), so a cancelled run cannot leave a required check
   green. While they needed a hosted runner, a superseded run stayed queued for one and kept its replacement from
-  starting (2026-12-22). Rule 6 therefore also keeps every `always()` job off the hosted runners, fork pull requests
-  aside. If a run is stuck this way, `gh api -X POST repos/dashpay/dashpay-desktop/actions/runs/<id>/force-cancel`
-  ends it; a plain cancel does not.
+  starting (2026-12-22). Rule 6 therefore refuses a hosted label on any job whose `if` lets it run in a cancelled run,
+  except the jobs that must be hosted. A fork's pull request can still wait this way. If a run is stuck,
+  `gh api -X POST repos/dashpay/dashpay-desktop/actions/runs/<id>/force-cancel` ends it; a plain cancel does not.
 
 **Pull request checks.** Pull requests run the fast checks selected by their changed files, plus
 Playwright in the cases listed below. The tauri-driver E2E, Windows engine tests and the rest of the

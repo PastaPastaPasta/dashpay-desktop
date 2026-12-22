@@ -274,14 +274,40 @@ expect fail "the pool by label" "$ci" "    runs-on: dash-x64-light"
 expect fail "self-hosted labels as a list" "$ci" "    runs-on: [self-hosted, Linux]"
 expect fail "the pool as the default" "$ci" "    runs-on: \${{ vars.X || 'dash-x64-build' }}"
 expect fail "a variable without a default" "$ci" "    runs-on: \${{ vars.X }}"
+expect fail "a default GitHub does not host" "$ci" "    runs-on: \${{ vars.X || 'ubuntu-core' }}"
+expect fail "a default with an unknown version" "$ci" "    runs-on: \${{ vars.X || 'ubuntu-1' }}"
+expect fail "another self-hosted label" "$ci" "    runs-on: ubuntu-core"
+expect fail "a runner group" "$ci" "    runs-on: {group: dash-x64-build}"
+expect fail "a matrix map with a pool label" "$ci" "    runs-on: \${{ fromJSON('{\"a\":\"ubuntu-24.04\",\"b\":\"dash-x64-build\"}')[matrix.os] }}"
 expect pass "a hosted runner in the release workflow" "$rel" "    runs-on: macos-15"
 expect fail "the pool in the release workflow" "$rel" "    runs-on: $pool"
+expect fail "a self-hosted ubuntu- label in the release workflow" "$rel" "    runs-on: ubuntu-core"
+expect fail "a self-hosted macos- label in a signing workflow" .github/workflows/release-sign.yml "    runs-on: macos-studio"
+expect fail "a self-hosted windows- label in a job in an environment" "$ci" "    runs-on: windows-build" "    environment: settings-audit"
+expect fail "a remote reusable workflow in a release workflow" "$rel" "  c:" "    uses: owner/repo/.github/workflows/x.yml@$sha"
+expect fail "a remote reusable workflow" "$ci" "  c:" "    uses: owner/repo/.github/workflows/x.yml@$sha"
 expect fail "the pool by label in a signing workflow" .github/workflows/release-sign-stable.yml "    runs-on: dash-x64-build"
 expect fail "a job in an environment on the pool" "$ci" "    runs-on: $pool" "    environment: settings-audit"
 expect fail "a job with a secret on the pool" "$ci" "    runs-on: $pool" "    env: {K: '\${{ secrets.K }}'}"
 expect fail "an always() job on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: always()"
 expect pass "an always() job on the pool" "$ci" "    runs-on: $pool" "    if: \${{ always() && github.event_name == 'schedule' }}"
 expect pass "a !cancelled() job on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: \${{ !cancelled() }}"
+expect fail "a job with a secret in capitals on the pool" "$ci" "    runs-on: $pool" "    env: {K: '\${{ SECRETS.K }}'}"
+expect fail "a secret in capitals in a release build job" "$rel" "      - run: x" "        env:" "          K: \${{ SECRETS.K }}"
+for perm in contents packages id-token attestations; do
+  expect fail "a job with $perm: write on the pool" "$ci" "    runs-on: $pool" "    permissions: {$perm: write}"
+done
+expect fail "a job with write-all on the pool" "$ci" "    runs-on: $pool" "    permissions: write-all"
+expect fail "a workflow with contents: write on the pool" "$ci" "    runs-on: $pool" "permissions: {contents: write}"
+expect pass "a job that narrows the workflow's write permission" "$ci" "    runs-on: $pool" "    permissions: {contents: read}" \
+  "permissions: {contents: write}"
+expect pass "a job with issues: write on the pool" "$ci" "    runs-on: $pool" "    permissions: {issues: write}"
+expect pass "a hosted job with contents: write" "$ci" "    runs-on: ubuntu-24.04" "    permissions: {contents: write}"
+expect fail "a release write permission handed to a reusable workflow" "$ci" "  c:" "    uses: ./.github/workflows/ci.yml" \
+  "    permissions: {contents: write}"
+expect fail "ALWAYS() on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: ALWAYS()"
+expect fail "a cancelled() job on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: cancelled()"
+expect fail "a !success() job on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: \${{ !success() }}"
 on_pr() { # on_pr <pass|fail> <name> <runner>: ci.yml on pull requests
   tree
   printf '%s\n' "on:" "  pull_request:" "jobs:" "  a:" "    runs-on: $3" > "$work/t/$ci"
@@ -291,6 +317,19 @@ on_pr() { # on_pr <pass|fail> <name> <runner>: ci.yml on pull requests
 on_pr pass "a pull request job that keeps forks hosted" "$forksafe"
 on_pr fail "a pull request job that sends forks to the pool" "$pool"
 on_pr pass "a hosted pull request job" ubuntu-24.04
+on_pr fail "a pull request job on a matrix label" "\${{ matrix.r }}"
+on_pr fail "a pull request job on another job's output" "\${{ needs.x.outputs.r }}"
+on_pr fail "a pull request job on an indexed variable" "\${{ vars['DASH_LIGHT_RUNNER'] || 'ubuntu-24.04' }}"
+on_pr fail "a pull request job on VARS" "\${{ VARS.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
+on_pr fail "a pull request job on another self-hosted label" gh-runner
+on_pr fail "a fork check with a pool label" "\${{ $fork && 'dash-x64-light' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
+tree
+printf '%s\n' "on: workflow_call" "jobs:" "  a:" "    runs-on: $pool" > "$work/t/.github/workflows/sub.yml"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2>&1; then
+  echo "FAIL: a reusable workflow without the fork check: expected fail"; fail=1
+else
+  echo "ok: a reusable workflow without the fork check"
+fi
 
 # nightly.yml release-check: must run invite_create_gate --ignored when the test file exists.
 tree
