@@ -151,10 +151,21 @@ export const dex = {
       expired: "Expired",
     },
   },
+  /** A swap's time, a few seconds or minutes. */
+  time: { seconds: "~{count}s", minutes: "~{count} min" },
   address: {
     typo: "This {chain} address has a typo. Check it and try again.",
     noMemo: "Swaps can't send a tag or memo. Use an address that needs none.",
     unknownToken: "Swaps can't send the token this link asks for.",
+    enter: "Enter an address.",
+    dash: "This looks like a Dash address. Enter an address for the selected external asset.",
+    evm: "Enter a valid 0x EVM address (42 characters).",
+    invalid: "Enter a valid {chain} address.",
+    /** `starts` is how such addresses begin: "bc1…, 1…, 3…". */
+    invalidStarts: "Enter a valid {chain} address ({starts}).",
+    sui: "Enter a valid Sui address (0x + 64 hex chars).",
+    near: "Enter a valid NEAR account (e.g. alice.near).",
+    destination: "Enter a valid destination address.",
   },
   history: {
     tag: "Swap",

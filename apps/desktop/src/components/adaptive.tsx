@@ -12,7 +12,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
-import { useT } from "../i18n";
+import { formatLocale, useT } from "../i18n";
 import { DashButton } from "./button";
 import { VectorIcon, type VectorName } from "./icons/vector";
 import { SearchField } from "./SearchField";
@@ -384,7 +384,7 @@ export function StepperOnPhone({
           </svg>
         </button>
         <output className="stepper-value" data-testid={`${testId}-value`} aria-live="polite">
-          {shown.toLocaleString()}
+          {shown.toLocaleString(formatLocale(undefined))}
         </output>
         <button type="button" className="stepper-button" data-testid={`${testId}-more`} aria-label={t("components.stepper.more", { name: title })} disabled={disabled || shown >= max} onClick={() => move(1)}>
           <svg viewBox="0 0 20 20" aria-hidden="true">

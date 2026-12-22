@@ -44,6 +44,7 @@ import { exposeSelftest, runTauriSelftest } from "./app/selftest";
 import { launchReady, milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
 import { device } from "./app/device";
+import { installLanguage } from "./i18n";
 import { productName } from "./i18n/deviceCopy";
 import { ErrorBoundary, handleCaughtError, handleRecoverableError, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { bootAgain } from "./network/switch";
@@ -127,6 +128,7 @@ async function boot() {
   const launch = await backend.launchInfo();
   milestones.launchInfo = performance.now();
   await loadPrefs(backend, launch);
+  await installLanguage();
 
   const client = new QueryClient({
     // Engine data changes only when a signal says so: no polling, no refetch on focus.

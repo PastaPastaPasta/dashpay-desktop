@@ -176,19 +176,24 @@ export function contactLetters(c: TxCounterparty | undefined): string | null {
   return letters === "?" ? null : letters;
 }
 
+/** The label the engine itself gives the address an own unshield pays into (dw-engine `shielded_pool.rs`). */
+export const UNSHIELD_LABEL = "Unshield";
+/** A row's label, the engine's own one in the app's language. */
+const labelTitle = (row: Pick<TxRow, "label">) => (row.label === UNSHIELD_LABEL ? TxTitle.unshield : row.label);
+
 /** Label first, then the DashPay contact's name (DP3-02), then the type title. Never the raw
  * address. A row's title comes only from here (U-03 D14). On a phone the contact comes first and
  * its note goes under it (`txNoteLine`). */
 export function txTitle(row: Pick<TxRow, "txType" | "category" | "amount" | "label" | "counterparty" | "purpose">, contactFirst = false): string {
   const contact = contactName(row.counterparty);
-  return (contactFirst && contact) || row.label || contact || purposeTitle(row.purpose) || typeTitle(row.txType, row.category, row.amount);
+  return (contactFirst && contact) || labelTitle(row) || contact || purposeTitle(row.purpose) || typeTitle(row.txType, row.category, row.amount);
 }
 
 /** Rich form of `txTitle` for rendered titles, isolating `@username` handles as LTR runs. */
 export function txTitleNode(row: Pick<TxRow, "txType" | "category" | "amount" | "label" | "counterparty" | "purpose">, contactFirst = false): ReactNode {
   const contact = contactName(row.counterparty);
   const contactNode = contact && contact.startsWith("@") ? createElement("bdi", { dir: "ltr" }, contact) : contact;
-  return (contactFirst && contactNode) || row.label || contactNode || purposeTitleNode(row.purpose) || typeTitle(row.txType, row.category, row.amount);
+  return (contactFirst && contactNode) || labelTitle(row) || contactNode || purposeTitleNode(row.purpose) || typeTitle(row.txType, row.category, row.amount);
 }
 
 export function txNoteLine(row: Pick<TxRow, "label" | "counterparty">): string | null {

@@ -18,7 +18,7 @@ import { Sheet } from "../../components/sheet";
 import { WalletName, walletNamePart } from "../../components/walletName";
 import { detailDate } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
@@ -200,7 +200,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
         title={t("settings.backups.keep")}
         icon="backup"
         tone="gray"
-        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(), testId: `settings-backup-keep-${n}` }))}
+        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(formatLocale(undefined)), testId: `settings-backup-keep-${n}` }))}
         current={policy.data?.keep ?? -1}
         value={policy.data ? undefined : ""}
         onPick={choose}

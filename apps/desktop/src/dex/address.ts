@@ -571,55 +571,55 @@ export function validateDexAddress(chain: string, raw: string): string | null {
 
 function validateDexAddressShape(chain: string, raw: string): string | null {
   const s = raw.trim();
-  if (!s) return "Enter an address.";
-  if (isDashLike(s)) return "This looks like a Dash address. Enter an address for the selected external asset.";
+  if (!s) return t("dex.address.enter");
+  if (isDashLike(s)) return t("dex.address.dash");
   const c = chain.toUpperCase();
   const evm = new Set(["ETH", "ARB", "BASE", "OP", "POL", "BSC", "AVAX", "GNO"]);
   if (evm.has(c)) {
-    return /^0x[0-9a-fA-F]{40}$/.test(s) ? null : "Enter a valid 0x EVM address (42 characters).";
+    return /^0x[0-9a-fA-F]{40}$/.test(s) ? null : t("dex.address.evm");
   }
   switch (c) {
     case "BTC":
       return /^bc1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{38,87}$/i.test(s) || /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(s)
         ? null
-        : "Enter a valid Bitcoin address (bc1…, 1…, or 3…).";
+        : t("dex.address.invalidStarts", { chain: "Bitcoin", starts: "bc1…, 1…, 3…" });
     case "SOL":
-      return s.length >= 32 && s.length <= 44 && BASE58.test(s) ? null : "Enter a valid Solana address.";
+      return s.length >= 32 && s.length <= 44 && BASE58.test(s) ? null : t("dex.address.invalid", { chain: "Solana" });
     case "LTC":
       return /^ltc1[a-z0-9]{38,59}$/i.test(s) || /^[LM][1-9A-HJ-NP-Za-km-z]{26,33}$/.test(s)
         ? null
-        : "Enter a valid Litecoin address (ltc1…, L…, or M…).";
+        : t("dex.address.invalidStarts", { chain: "Litecoin", starts: "ltc1…, L…, M…" });
     case "DOGE":
-      return /^D[1-9A-HJ-NP-Za-km-z]{33}$/.test(s) ? null : "Enter a valid Dogecoin address (D…).";
+      return /^D[1-9A-HJ-NP-Za-km-z]{33}$/.test(s) ? null : t("dex.address.invalidStarts", { chain: "Dogecoin", starts: "D…" });
     case "BCH":
       return /^(?:bitcoincash:)?[qp][a-z0-9]{41}$/i.test(s) || /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(s)
         ? null
-        : "Enter a valid Bitcoin Cash address.";
+        : t("dex.address.invalid", { chain: "Bitcoin Cash" });
     case "ZEC":
       return /^t[13][1-9A-HJ-NP-Za-km-z]{33}$/.test(s) || /^u1[a-z0-9]{100,}$/i.test(s)
         ? null
-        : "Enter a valid Zcash address.";
+        : t("dex.address.invalid", { chain: "Zcash" });
     case "XRP":
-      return /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(s) ? null : "Enter a valid XRP address (r…).";
+      return /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(s) ? null : t("dex.address.invalidStarts", { chain: "XRP", starts: "r…" });
     case "ADA":
-      return /^addr1[a-z0-9]{50,}$/i.test(s) ? null : "Enter a valid Cardano address (addr1…).";
+      return /^addr1[a-z0-9]{50,}$/i.test(s) ? null : t("dex.address.invalidStarts", { chain: "Cardano", starts: "addr1…" });
     case "TRON":
-      return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s) ? null : "Enter a valid TRON address (T…).";
+      return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s) ? null : t("dex.address.invalidStarts", { chain: "TRON", starts: "T…" });
     case "TON":
-      return /^(?:EQ|UQ)[A-Za-z0-9_-]{46}$/.test(s) ? null : "Enter a valid TON address (EQ… or UQ…).";
+      return /^(?:EQ|UQ)[A-Za-z0-9_-]{46}$/.test(s) ? null : t("dex.address.invalidStarts", { chain: "TON", starts: "EQ…, UQ…" });
     case "SUI":
-      return /^0x[0-9a-fA-F]{64}$/.test(s) ? null : "Enter a valid Sui address (0x + 64 hex chars).";
+      return /^0x[0-9a-fA-F]{64}$/.test(s) ? null : t("dex.address.sui");
     case "THOR":
-      return /^thor1[a-z0-9]{38}$/i.test(s) ? null : "Enter a valid THORChain address (thor1…).";
+      return /^thor1[a-z0-9]{38}$/i.test(s) ? null : t("dex.address.invalidStarts", { chain: "THORChain", starts: "thor1…" });
     case "MAYA":
-      return /^maya1[a-z0-9]{38}$/i.test(s) ? null : "Enter a valid Maya address (maya1…).";
+      return /^maya1[a-z0-9]{38}$/i.test(s) ? null : t("dex.address.invalidStarts", { chain: "Maya", starts: "maya1…" });
     case "STELLAR":
-      return STELLAR_ADDRESS.test(s) ? null : "Enter a valid Stellar address (G…).";
+      return STELLAR_ADDRESS.test(s) ? null : t("dex.address.invalidStarts", { chain: "Stellar", starts: "G…" });
     case "NEAR":
       return /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?\.near$/.test(s) || /^[0-9a-f]{64}$/i.test(s)
         ? null
-        : "Enter a valid NEAR account (e.g. alice.near).";
+        : t("dex.address.near");
     default:
-      return s.length >= 16 && !/\s/.test(s) ? null : "Enter a valid destination address.";
+      return s.length >= 16 && !/\s/.test(s) ? null : t("dex.address.destination");
   }
 }

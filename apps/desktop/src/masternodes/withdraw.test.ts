@@ -61,7 +61,7 @@ describe("the evonode withdrawal held by an unconfirmed payout change", () => {
   const LINE = "A payout change hasn't confirmed yet. You can withdraw once it does, so rewards go to the new address.";
   const WAIT = "This evonode's payout is changing. Withdraw once the change confirms, so rewards go to the new address.";
   const ABANDON =
-    "If the change will never confirm, abandon it in History and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.";
+    "If the change will never confirm, abandon it in Activity and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.";
 
   it("says under the destination that the change hasn't confirmed", () => {
     expect(destinationNote(checking("payout_change_unconfirmed"))).toBe(LINE);

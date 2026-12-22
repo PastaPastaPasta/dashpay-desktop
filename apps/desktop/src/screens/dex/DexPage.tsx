@@ -32,7 +32,7 @@ import { ENTRY_TEXT } from "../../fiat/entryText";
 import { useFiat } from "../../fiat/rates";
 import { display, useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
-import { useT, type Translate } from "../../i18n";
+import { t as tNow, useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { ExternalAmountFields, useDenominationSwitch, useExternalUnits } from "../pay/ExternalAmountFields";
@@ -87,9 +87,9 @@ function fmtUsd(price: number): string {
 
 function fmtDuration(seconds: number | null): string {
   if (!seconds || seconds <= 0) return "—";
-  if (seconds < 60) return `~${seconds}s`;
+  if (seconds < 60) return tNow("dex.time.seconds", { count: seconds });
   const mins = Math.max(1, Math.round(seconds / 60));
-  return `~${mins} min`;
+  return tNow("dex.time.minutes", { count: mins });
 }
 
 function fmtCountdown(expiresAt: number | null, nowSec: number): string | null {

@@ -7,6 +7,7 @@ import type { Backend } from "../api/backend";
 import type { LaunchInfo, UiSettings } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { setGiftCardsDecided } from "../explore/removed";
+import { languageReady, resolveLanguage } from "../i18n";
 
 /** The per-network gift card provider lists: a change to one is a choice Spend & buy keeps. */
 const GIFT_KEYS = ["giftCardsNetworks", "ctxGiftCardsNetworks", "bitrefillGiftCardsNetworks", "cardsrelayGiftCardsNetworks"] as const;
@@ -42,7 +43,12 @@ export function savePrefs(backend: Backend, launch: LaunchInfo, patch: Partial<U
   const next = { ...base, ...patch };
   const decided = GIFT_KEYS.flatMap((key) => changedNetworks(base[key], next[key]));
   wanted = next;
-  const write = writes.then(() => backend.setUiSettings(next));
+  const write = writes.then(async () => {
+    const prefs = await backend.setUiSettings(next);
+    // Its texts first, so a language just chosen never shows in English.
+    if ("language" in patch) await languageReady(resolveLanguage(prefs.language));
+    return prefs;
+  });
   writes = write.catch(() => undefined);
   const settled = () => {
     if (wanted === next) wanted = null;

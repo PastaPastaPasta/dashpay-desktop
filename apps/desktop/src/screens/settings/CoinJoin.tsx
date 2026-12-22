@@ -15,7 +15,7 @@ import { QuestionSheet } from "../../components/sheet";
 import { checkSettings, CoinJoinText, formOf, settingsFailureText, type FormField, type SettingsForm } from "../../coinjoin/model";
 import { RETURN_COPY, returnToCoreFor } from "../../coinjoin/move";
 import { useCoinJoinAmount, useCoinJoinLimits, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useOneMixButton, useSaveCoinJoinSettings } from "../../coinjoin/queries";
-import { useT } from "../../i18n";
+import { formatLocale, t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { ReturnToCoreSheet } from "../coinjoin/ReturnToCoreSheet";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
@@ -24,8 +24,8 @@ const fields = (): { field: FormField; label: string; hint?: string }[] => [
   { field: "rounds", label: CoinJoinText.mixingRounds, hint: CoinJoinText.mixingRoundsTip },
   { field: "targetAmountDash", label: CoinJoinText.targetBalance },
   { field: "maxSessions", label: CoinJoinText.parallelSessions },
-  { field: "denomsGoal", label: `${CoinJoinText.inputsPerDenomination}: ${CoinJoinText.denomsTarget}` },
-  { field: "denomsHardCap", label: `${CoinJoinText.inputsPerDenomination}: ${CoinJoinText.denomsMaximum}` },
+  { field: "denomsGoal", label: t("common.labelled", { label: CoinJoinText.inputsPerDenomination, value: CoinJoinText.denomsTarget }) },
+  { field: "denomsHardCap", label: t("common.labelled", { label: CoinJoinText.inputsPerDenomination, value: CoinJoinText.denomsMaximum }) },
 ];
 
 const NONE: Partial<CoinJoinSettings> = {};
@@ -245,7 +245,7 @@ function CoinJoinForm({ current, limits, onOff }: { current: CoinJoinSettings; l
               <ChoiceOnPhone
                 key={field}
                 title={label}
-                choices={presets(field, [Number(text), Number(saved[field])], [min, max]).map((n) => ({ value: n, label: n.toLocaleString(), testId: `settings-coinjoin-${field}-${n}` }))}
+                choices={presets(field, [Number(text), Number(saved[field])], [min, max]).map((n) => ({ value: n, label: n.toLocaleString(formatLocale(undefined)), testId: `settings-coinjoin-${field}-${n}` }))}
                 current={Number(text)}
                 onPick={(n) => typed(String(n))}
                 note={hint}

@@ -912,6 +912,7 @@ select.verbatim,
   font-size: var(--dw-type-caption1-size);
   font-weight: var(--dw-type-caption1-weight);
   line-height: var(--dw-type-caption1-line);
+  white-space: nowrap;
 }
 
 :where(:root:not([data-layout="compact"])) .status-bar {
@@ -1584,10 +1585,12 @@ select.verbatim,
 
 /* The own profile's row: a chevron after what trails it says the row leads to My profile. */
 .contacts-me .contact-row {
-  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) auto auto;
+  /* What trails the name wraps in half the row: a longer language keeps the name in sight. */
+  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) fit-content(50%) auto;
 }
 
 .contacts-me .contacts-me-action {
+  text-align: end;
   color: var(--dw-role-text-link);
 }
 
@@ -10579,7 +10582,8 @@ details[open]:not(.row-menu) > summary::before,
 /* A masternode or proposal row: Activity's .tx-row with a two-line trailing column. */
 .mg-row {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
+  /* What trails a row wraps past 40%, so a longer language leaves its name room. */
+  grid-template-columns: 30px minmax(0, 1fr) fit-content(40%);
   align-items: center;
   gap: var(--dw-space-m);
   width: 100%;
@@ -10593,7 +10597,7 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-row-wide {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
 }
 
 .mg-row[aria-current="true"] {
@@ -10610,6 +10614,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-row-trailing {
   align-items: flex-end;
+  text-align: end;
 }
 
 .mg-row-title {
@@ -10621,14 +10626,14 @@ details[open]:not(.row-menu) > summary::before,
   white-space: nowrap;
 }
 
+/* The lines beside and under a row's name say facts (the amount, the vote, the address): they wrap, never cut. */
 .mg-row-sub,
 .mg-row-meta {
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .mg-row .mg-votebar {
@@ -10645,11 +10650,6 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-pane p {
-  overflow-wrap: anywhere;
-}
-
-.mg-name-row .mg-row-sub {
-  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -10671,7 +10671,8 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-facts {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
+  /* A label's longest word widens the column in a longer language. */
+  grid-template-columns: minmax(132px, min-content) minmax(0, 1fr);
   gap: var(--dw-space-xs) var(--dw-space-m);
   margin: 0;
   font-size: var(--dw-type-footnote-size);
@@ -10710,8 +10711,8 @@ details[open]:not(.row-menu) > summary::before,
 
 /* Lines in two columns: the wallet's masternodes and their last votes. */
 .mg-roles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--dw-space-xs) var(--dw-space-l);
   margin: 0;
   padding: 0;
@@ -10720,8 +10721,10 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-footnote-line);
 }
 
+/* Two to a line; one whose longest word needs more takes a line of its own. */
 .mg-roles li {
   display: flex;
+  flex: 0 1 calc((100% - var(--dw-space-l)) / 2);
   align-items: baseline;
   gap: var(--dw-space-xs);
 }
@@ -10931,6 +10934,11 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+}
+
+/* Room for the title's descenders (Arabic's reach furthest). */
+.mg-clock-title + .mg-cycle {
+  margin-top: var(--dw-space-xs);
 }
 
 .mg-cycle {
@@ -11678,6 +11686,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-roles-votes {
+  display: grid;
+  flex-wrap: nowrap;
   grid-template-columns: minmax(0, 1fr);
 }
 

@@ -1593,7 +1593,7 @@
    the shared segment's tap-high press (B-71). */
 [data-layout="compact"] .page-receive .receive-selector {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(min-content, 1fr);
   grid-auto-flow: column;
   width: 100%;
   margin: calc((var(--compact-tap) - 36px) / 2) 0 var(--dw-space-l);

@@ -1973,6 +1973,6 @@ export const masternodes = {
       "This evonode's registered payout address is a P2SH address. Owner-key withdrawals always pay the registered payout address, and Platform can't pay a P2SH address with an owner key—it would send the rewards to a different, unspendable address. Your rewards are safe on Platform. Change the registered payout address to a regular Dash address first, then withdraw again.",
     /** Then when abandoning it is safe, and when it is not. */
     payoutUnconfirmedAbandon:
-      "If the change will never confirm, abandon it in History and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.",
+      "If the change will never confirm, abandon it in Activity and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.",
   },
 } as const satisfies Tree;
