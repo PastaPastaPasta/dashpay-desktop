@@ -1,7 +1,7 @@
 # Secure unlock on phones (N1b)
 
-Status: built for Android and proven on an emulator. The iOS side is written
-but not yet run; its to-verify list is at the end.
+Status: built for both. Android is proven on emulators, iOS on Simulators;
+what still needs a real iPhone is in "What a simulator cannot prove" near the end.
 
 ## What the user gets
 
@@ -29,14 +29,20 @@ OS-keyring option (Slot O) has no backend there.
 ## The app PIN's screens (owner ruling 2026-12-11)
 
 "For mobile; the default flow is pin / faceid / touchid. passwords are advanced." A new phone
-wallet is protected by a six-digit app PIN (`PIN_LENGTH`), with the phone's biometric offered on
+wallet is protected by an app PIN of six digits (`PIN_LENGTH`), with the phone's biometric offered on
 top; a passphrase is under Advanced; the phone's lock alone (below) is no longer offered to a new
 wallet, and Security ▸ Advanced moves such a wallet to a PIN. The native side (how the PIN seals
 the vault's secret, the attempt counter, the biometric item) is the native lane's contract; until
 it lands, `apps/desktop/src/app/pin.ts` holds its names and the renderer passes the PIN's marker
 wherever a passphrase is accepted.
 
-- **The pad** (`components/PinPad.tsx`): six dots and the phone's own keys (iOS: round keys with
+"Default to 6; but support both lengths, or a password" (owner ruling 2026-12-21). Every screen that
+takes a new PIN (first run, restore, the reset with the recovery phrase, Security ▸ Change PIN and
+Set a PIN) has two quiet links under its keys (`components/PinChoices.tsx`): the PIN's other length
+("Use a 4-digit PIN", "Use a 6-digit PIN") and "Use a passphrase". The length link starts the entry over
+from its first step. A changed PIN starts at the length the old one had. Nothing judges the choice.
+
+- **The pad** (`components/PinPad.tsx`): a dot a digit and the phone's own keys (iOS: round keys with
   letters; Android: flat Material keys), Delete, and the biometric in the bottom-left key. No text
   field, so no caret and no keyboard; a hardware keyboard types into it. The digits live in a ref,
   never in React state or the DOM, and leave the pad once, as the credential marker. A screen
@@ -51,6 +57,9 @@ wherever a passphrase is accepted.
   three, what the last does instead ("2 tries, then you need your phrase", "Last try, then you need
   your phrase"); before a try the line says only the last three; beside a wait only the count; a
   wait is a countdown; after the last attempt only "Restore with recovery phrase" is left.
+- **How many dots.** A pad that asks for the wallet's own PIN draws `DeviceUnlockStatus.pinLength`
+  dots from its first frame, and its last digit submits. A change of credential drops what earlier
+  reads said (`credentialChanged`), so no lock screen draws the old PIN's dots first.
 - **Onboarding.** Set a PIN, Confirm PIN (a mismatch says "Doesn't match" and asks the
   confirmation again), "Use Face ID?" when the phone has a biometric, then the recovery phrase as
   before; restore asks for the PIN after the phrase. The wallet is made, and its biometric turned
@@ -63,11 +72,11 @@ wherever a passphrase is accepted.
   change, governance votes, masternode operations, App Connect and App Disconnect), the backup
   export, the payment and spending settings, a new PIN and turning the biometric on take the PIN
   itself, never the biometric (dw-app `pin_only`, renderer `PIN_ONLY` in `tools/grant.ts`).
-- **Security.** Change PIN (the current PIN, then the new one twice), the biometric's switch
+- **Security.** Change PIN (the current PIN, then the new one twice, or a passphrase), the biometric's switch
   (turning it on takes the PIN, then the phone's prompt), auto-lock, Confirm every payment, Show
   recovery phrase; under Advanced, a passphrase instead (or a PIN instead, or Set a PIN for a
   wallet the phone's lock protects).
-- **The fixture** is a PIN wallet with Face ID by default (PIN `123456`); `unlock=pin-nobio` has
+- **The fixture** is a PIN wallet with Face ID by default (PIN `123456`; `pinDigits=4`: `1234`); `unlock=pin-nobio` has
   no biometric on it and `pinFailed=<n>` starts it with that many wrong PINs.
 
 ## The phone's screens (wave 4)
@@ -425,6 +434,9 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   then you need your phrase"); after a wrong one "Wrong PIN" alone while more than three remain
   (`pinWrong.attemptsLeft` above `FEW_PIN_TRIES`), the last three as before a try; beside a wait
   only the count, on one line.
+- `DeviceUnlockStatus.pinLength`: the digits of the wallet's PIN, 6 or 4, readable while locked and
+  without the PIN ("PIN length" below). Absent while the seal that says it can't be read; the
+  renderer then draws `PIN_LENGTH` dots (`pinLengthOf`) until the next status.
 - A destroyed PIN (the last attempt failed, or, on a backed-up wallet, its seal is gone) reads
   `pin: true, keyLost: true, biometricUnlock: false`: only the recovery phrase restores the wallet.
   A PIN wallet whose index can't be read reads the same. A PIN that can no longer open the wallet
@@ -464,7 +476,7 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 - A grant asked with no credential (`unencrypted`, as `GrantModel.obtainQuietly` asks) follows the
   vault's policy alone, exactly as on a passphrase wallet: nothing of a PIN outlives the call it
   was sent with.
-- `apps/desktop/src/app/deviceUnlock.ts`: `PIN_LENGTH` (6), `pinCredential(pin)` (a marker passed
+- `apps/desktop/src/app/deviceUnlock.ts`: `PIN_LENGTH` (6), `PIN_LENGTHS` (6 and 4), `pinCredential(pin)` (a marker passed
   wherever a passphrase is), `isPinCredential(c)`, `isWellFormedPin(pin)`. `BIOMETRIC_CREDENTIAL`
   asks a PIN wallet for its biometric item, as it asks a passphrase wallet for slot B.
 - `api/tauri.ts` maps the marker to the PIN commands, as it maps `DEVICE_CREDENTIAL`;
@@ -498,7 +510,7 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 | `app.device_unlock_cancelled` | | the biometric prompt was closed; no PIN attempt counted |
 | `app.pin_required` | | a typed passphrase or the device lock on a PIN wallet; nothing counted |
 | `app.pin_not_protected` | | a PIN for a wallet without one |
-| `app.pin_rejected` | | a new PIN that is not `PIN_LENGTH` digits; nothing changed |
+| `app.pin_rejected` | | a new PIN that is not one of `PIN_LENGTHS` digits, or a PIN of another length than the wallet's; nothing changed, no attempt counted |
 | `app.pin_unavailable` | | no app PIN in this build or on this device |
 
 ## App PIN (design)
@@ -513,22 +525,74 @@ parts of `device_unlock.rs` and `api/vault.rs`.
 
 | Slot kind | Index | Store label | Holds | Released by |
 | --- | --- | --- | --- | --- |
-| `Pin` | `pin-unlock.json` | `dw-pin-<32 hex>` | version ‖ salt ‖ nonce ‖ AES-256-GCM(S), key Argon2id(PIN, salt; 64 MiB, 3 passes, 1 lane), AAD the label (77 bytes) | the device-bound store key, no prompt |
+| `Pin` | `pin-unlock.json` | `dw-pin-<32 hex>` | version ‖ salt ‖ nonce ‖ AES-256-GCM(S), key Argon2id(PIN, salt; 64 MiB, 3 passes, 1 lane), AAD the label (77 bytes); a four-digit PIN's: see "PIN length" (78 bytes) | the device-bound store key, no prompt |
 | (record) | | `dw-pinstate-<same hex>` | version (2) ‖ failures ‖ clock tag (zero: the boot clock; a version 1 record held a boot id here, read as the boot clock) ‖ ms on that clock at the last failure ‖ install mark | the device-bound store key, no prompt |
 | `PinBiometric` | `pin-biometric.json` | `dw-biounlock-pin-<32 hex>` | S | a strong biometric only; a new enrollment invalidates it |
 
 - **Device-bound key** (`dw-pin` prefix). Android: an AES-256-GCM Keystore key in StrongBox or the
-  TEE (a software key is refused, as for the other kinds), `setUnlockedDeviceRequired(true)`, no
-  user authentication, kept across rewrites; the ciphertext in `noBackupFilesDir`
+  TEE (a software key is refused, as for the other kinds), no user authentication, kept across
+  rewrites, and usable only while the device is unlocked (`setUnlockedDeviceRequired`) except on
+  Android 12 to 14 (`SecureStore.kt`, `UNLOCKED_BOUND_SINCE`, says why); the ciphertext in `noBackupFilesDir`
   (`allowBackup=false`). iOS: a Keychain generic password, `WhenUnlockedThisDeviceOnly`, no access
   control, not synchronizable, rewritten with `SecItemUpdate` (no Secure Enclave wrap: see the iOS
   list). The blob alone (a backup, a copied file) opens nothing without this key; the key alone
   opens nothing without the PIN.
-- **PIN.** Exactly six digits (`PIN_LENGTH`, `app.pin_rejected` otherwise). It crosses IPC once per
+- **PIN.** Six digits, or four (`PIN_LENGTHS`, `app.pin_rejected` otherwise). It crosses IPC once per
   call, is moved into `Zeroizing` at the command boundary and is never logged, stored or returned;
   S, the derived key and the hex passphrase are zeroing buffers too (`DeviceSecret`'s `Debug` is
   redacted).
 - The slot index machinery (pending, previous, superseding) is the device slot's, by kind.
+
+### PIN length
+
+The seal itself says how many digits its PIN has (`pin_unlock::seal_digits`), so a new PIN and its
+length are one atomic write: no crash leaves a lock screen that asks for the wrong number.
+
+- Six digits: version 1, unchanged. Wallets made before the choice need no migration, and an older
+  build opens every six-digit wallet a newer one made or changed.
+- Four digits: version 2 ‖ digits (one byte) ‖ salt ‖ nonce ‖ AES-256-GCM(S), with version and digits
+  after the label in the associated data. An older build can't take four digits anyway: it draws six
+  dots, answers a try with a store failure (`app.device_unlock_failed`), counts nothing and keeps the
+  seal. The biometric item still opens the wallet there, and so does the PIN after the update.
+
+The length is not in the index file: older builds refuse an index with a field they don't know and
+would read the PIN as lost. A status reads the seal once per process for it (one Keystore operation,
+as the attempt record's) and keeps the number until it writes a seal.
+
+**It is not a secret, by decision.** The lock screen shows it to anyone holding the phone, as phones'
+own lock screens and the official wallets do. Knowing it saves a guesser of a six-digit PIN nothing
+they did not have, and tells the guesser of a four-digit one which 10,000 to try; the waits below are
+what bounds them, and they are reckoned for someone who knows the length.
+
+### Importing a wallet with its PIN
+
+A native importer (the official wallets' data on this phone) that has checked the old wallet's PIN
+itself calls, in `rust/crates/dw-app/src/api/vault.rs`:
+
+```rust
+pub(crate) async fn create_pin_vault(
+    state: &AppState,
+    session: &Arc<NetworkSession>,
+    pin: Zeroizing<String>, // six or four ASCII digits
+) -> Result<LockStatus, AppError>
+```
+
+The caller holds `state.device.changes()` across the call; the function does not take it. It is
+`create_vault_with_pin` without the command around it: a new vault sealed under that PIN, left
+unlocked, no wallet in it. Neither the PIN nor a phrase passes through the renderer. Then, for each
+old wallet, `NetworkSession::import_wallet(phrase, bip39_passphrase, options)`.
+
+- **It trusts its caller**: check the old PIN first, under the old wallet's own limits, or anyone
+  holding the unlocked phone gets the wallet. It must not become a command.
+- A PIN of another length (`app.pin_rejected`) leaves nothing behind: ask for a new one.
+  `vault.already_exists` when there is a vault.
+- **Phrase backed up.** Don't call `phrase_backup::imported`: it takes a phrase this process did not
+  make as one the user typed, and would let the tenth wrong PIN destroy the key. A wallet with no
+  record reads `pending`, which only waits. Record `Verified` (`phrase_backup::record`) only where the
+  old wallet knew its phrase was backed up.
+- If the app stops between the vault and the last import, the vault holds fewer wallets than the old
+  one. The importer keeps its own record of what is left and goes on after the next unlock; it deletes
+  nothing of the old wallet before then.
 
 ### Attempts
 
@@ -537,8 +601,9 @@ One mutex (the store's prompt lock) serialises every PIN attempt, so two never r
 
 1. Read the record. Missing or undecodable while the seal exists counts as tampering: seven failures
    just now, written back at once (three attempts left, after the wait for the eighth). With the
-   seal gone too, the PIN is destroyed. A PIN that is not six digits is refused before this
-   (`app.pin_rejected`) and counts nothing: it can never be right.
+   seal gone too, the PIN is destroyed. A PIN that is not six or four digits is refused before this
+   (`app.pin_rejected`) and counts nothing: it can never be right. One of the other length than the
+   seal's is refused the same way once the seal is read (step 4).
 2. At `PIN_MAX_ATTEMPTS` (10, the brief's cap; the vault throttle itself has none): destroy the seal,
    the record and the biometric item; `app.pin_destroyed`. Only while every wallet's phrase is
    backed up ("Phrase backed up" below, `Cap::Destroys`). Otherwise (`Cap::Waits`) the count stops
@@ -765,11 +830,37 @@ it:
 
 | Attacker | PIN wallet |
 | --- | --- |
-| Thief with the phone, unlocked, app locked | Ten PIN tries in total on the vault throttle's waits (three free, then 1 min, 6 min, 36 min, 3.6 h, 21.6 h, 5.4 d, 32 d, about 38 days), then the items are destroyed: one in 100,000 for a random six-digit PIN, but common PINs (123456, 000000, dates) are not refused, so a human-chosen PIN falls far more often. A thief who watched the PIN being typed opens the wallet. The biometric item needs the owner's finger or face, and a new enrollment kills it; its tries are capped by the OS lockout only, which the phone's passcode resets. The phrase, Wipe, key export and Change PIN need the PIN itself. On a phone with no screen lock this thief also has the locked phone |
-| Thief with the phone, locked | The device-bound key is usable only while the device is unlocked (`setUnlockedDeviceRequired`, `WhenUnlocked`); the thief must get past the screen lock first |
+| Thief with the phone, unlocked, app locked | Ten PIN tries in total on the vault throttle's waits (three free, then 1 min, 6 min, 36 min, 3.6 h, 21.6 h, 5.4 d, 32 d, about 38 days), then the items are destroyed: one in 100,000 for a random six-digit PIN, one in 1,000 for four digits (next section for a wallet never backed up), but common PINs (123456, 000000, dates) are not refused, so a human-chosen PIN falls far more often. A thief who watched the PIN being typed opens the wallet. The biometric item needs the owner's finger or face, and a new enrollment kills it; its tries are capped by the OS lockout only, which the phone's passcode resets. The phrase, Wipe, key export and Change PIN need the PIN itself. On a phone with no screen lock this thief also has the locked phone |
+| Thief with the phone, locked | The device-bound key is usable only while the device is unlocked (`setUnlockedDeviceRequired`, except on Android 12 to 14; `WhenUnlocked`); the thief must get past the screen lock first |
 | Backup thief (adb, cloud, iTunes) | Nothing on another phone: Android backs up no app data; on iOS the seal and record are `ThisDeviceOnly` and the vault file opens only with S. An encrypted backup restored to the *same* iPhone brings `ThisDeviceOnly` items back, so without more a thief with the phone and its passcode could roll the attempt record back to zero with each restore. The record carries the data directory's install mark (`pin-install-mark`, 16 random bytes, owner-only, `NSURLIsExcludedFromBackupKey`): a restore brings the record back without its mark, and a record bound to another mark reads as tampering (seven failures, the wait for the eighth from the first read). Each restore then buys at most one guess per tampered wait (21.6 h), never a free try. The mark can't tell the owner's own restore from a thief's: an owner who erases and restores their own iPhone waits 21.6 h for the PIN and then has three tries; Face ID comes back only if the restore kept its enrollment, and the recovery phrase restores at once. **Product decision needed** on that cost (the alternative, three tries with no wait, gives a thief three per restore). A record written before the mark (30 bytes, internal builds only) is kept and bound at the next attempt. If the mark can't be kept out of backups, the app logs it and asks again at every read rather than refusing the PIN |
-| Malware in the app's sandbox (or root) on the running phone | It runs as the app: it can use the device-bound key, read the seal and **roll the attempt record back or delete it** (a deleted one leaves three attempts; an old copy restores the count). It can also unwrap the seal once through the device key and guess the PIN offline on any machine at Argon2id's cost (64 MiB × 3 passes a guess: all 10^6 PINs are days on one phone core, hours on a rented server), or capture the PIN as it is typed. Neither platform offers an app a rollback-proof counter; this is disclosed, as is the matching limit of the official apps. A 1.x hardening: make each guess need a hardware operation (an HMAC with a Keystore key over Argon2(PIN); an ECDH with a Secure Enclave key), so malware must guess online |
+| Malware in the app's sandbox (or root) on the running phone | It runs as the app: it can use the device-bound key, read the seal and **roll the attempt record back or delete it** (a deleted one leaves three attempts; an old copy restores the count). It can also unwrap the seal once through the device key and guess the PIN offline on any machine at Argon2id's cost (64 MiB × 3 passes a guess: all 10^6 PINs are days on one phone core, hours on a rented server; a four-digit PIN falls far sooner), or capture the PIN as it is typed. Neither platform offers an app a rollback-proof counter; this is disclosed, as is the matching limit of the official apps. A 1.x hardening: make each guess need a hardware operation (an HMAC with a Keystore key over Argon2(PIN); an ECDH with a Secure Enclave key), so malware must guess online |
 | Compromised renderer | Ten counted tries, the PIN if the user types it into a page it controls, and one biometric touch under a prompt text it chooses (the disclosed prompt-text limit). It cannot reset the counter or reach the secure store, which no capability exposes |
+
+### What four digits guarantee
+
+The seal needs this phone's key, so guesses are made on this phone, through the app, and counted. For
+someone who has the phone unlocked, knows the PIN has four digits and tries one the moment each wait
+ends:
+
+| Wallet | Tries | A random four-digit PIN | A random six-digit PIN |
+| --- | --- | --- | --- |
+| Every phrase backed up (`Cap::Destroys`) | 10, over 39 days; then the PIN is gone | 1 in 1,000 | 1 in 100,000 |
+| A phrase never backed up (`Cap::Waits`) | 20 in the first year, 121 in ten | 1 in 500 in a year, 1 in 83 in ten | 1 in 50,000 and 1 in 8,264 |
+
+`Cap::Waits` therefore bounds four digits too: after the ninth failure each try costs 32.4 days, so
+half of the 10,000 take about 440 years. The waits are not tightened: the longest one is what a
+forgetful owner of a wallet with no other way in has to sit through, and a wait twice as long would
+save one try in 500 in the first year. The test is
+`the_waits_bound_guesses_at_a_four_digit_pin_that_is_never_destroyed`.
+
+What it does not guarantee, for either length but sooner for four:
+
+- **A chosen PIN is not a random one.** Dates and repeated digits are tried first, and ten tries cover
+  far more people's four-digit PINs than one in 1,000. The app doesn't refuse or comment on them.
+- **A right PIN clears the count**, as it must, so someone with the phone between the owner's unlocks
+  gets three free tries each time.
+- **Code running as the app** (the malware row) is not bound by the waits. Neither length holds
+  there; only a passphrase resists guessing.
 
 Where an attempt can be made without being counted: nowhere through the app (the count is written
 before the PIN is tried; a crash after the write keeps it). Outside the app: only by code that
@@ -797,9 +888,16 @@ Two limits are disclosed:
 - Every Keystore call and file read runs on a single worker thread. The prompt
   is shown on the main thread. Tauri's plugin commands run on the main thread
   too, so the Rust side waits on a blocking thread and never on the UI thread.
-- API 30 (Android 11) is the minimum for device unlock. Before it, a key that
-  accepts both biometrics and the device credential with a timeout of 0 can't
-  be expressed, and the store reports `osTooOld`, so onboarding offers a
+- API 30 (Android 11) is the minimum for device unlock and for the biometric
+  items. Before it, a key that accepts both biometrics and the device
+  credential with a timeout of 0 can't be expressed, and the store reports
+  `osTooOld`.
+- An app PIN needs API 29 (Android 10; `BOUND_SINCE`). Its keys ask for no
+  authentication, so nothing in them is newer than API 28, and the guarantees
+  are Android 11's: an AES-256-GCM key made in StrongBox or the TEE and refused
+  outside it (`KeyInfo.isInsideSecureHardware`), never exportable, usable only
+  while the device is unlocked, and the same attempt record, written before
+  each try. No fingerprint on top there. Below API 29 onboarding offers a
   passphrase. The app's `minSdk` stays 24.
 - The error codes are `cancelled`, `lockedOut`, `lockedOutPermanent`,
   `timeout`, `unavailable` (the message carries the reason), `keyLost` and
@@ -956,7 +1054,7 @@ wrap); 3 and 4 need a real iPhone. The original checklist:
 6. The boot clock: `clock_gettime(CLOCK_MONOTONIC)` must keep counting while the phone sleeps
    (Darwin's does; `CLOCK_UPTIME_RAW` would not); no boot id is read. Check the wait after a
    lock/sleep of several minutes reads as elapsed, and that a reboot never shortens it.
-7. `maxSecret` is 128: the seal is 77 bytes; the transfer channel's limit matches the Rust side.
+7. `maxSecret` is 128: the seal is 77 or 78 bytes; the transfer channel's limit matches the Rust side.
 7a. Same-device restore (the backup row of the threat model): the install mark is in
     (`device_unlock.rs` `install_mark`, `pin_unlock.rs` `bind_record`/`unbind_record`; tests
     `a_record_restored_without_its_install_mark_reads_as_tampering`,
