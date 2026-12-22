@@ -275,11 +275,12 @@ A pull request is ready when:
 - the five required CI checks succeeded, or were skipped by the `changes` job, at its head. A pending, cancelled or red
   one refuses the merge, even when `main` is red with the same failure;
 - its branch contains the current `main`. The drain merges `main` in when it has moved;
+- `main` itself is not red ("A red main is a stop" above): only its fix merges until it is green again;
 - a funds path has its review records at the head ("Funds review gate" below);
 - for a change to `apps/desktop/src` or `apps/desktop/e2e`, the body reports the local Playwright runs at the head,
   since pull request CI mostly skips them. Run the visual spec with
-  `DW_VISUAL=1 scripts/e2e-docker.sh --project=chromium e2e/visual.spec.ts` (from `apps/desktop`) and the e2e specs of
-  each screen the change touches, then add one plain line, exactly in this form:
+  `DW_VISUAL=1 scripts/e2e-docker.sh --project=chromium e2e/visual.spec.ts` (from `apps/desktop`) and the e2e specs
+  you edited, plus those of each screen the change touches, then add one plain line, exactly in this form:
 
   ```
   Visual: 590 passed, 0 failed; e2e pay, home: 42 passed, 0 failed (Chromium + WebKit) at <head sha>
