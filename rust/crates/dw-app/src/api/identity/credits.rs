@@ -38,6 +38,12 @@ pub struct CostTable {
     #[serde(with = "crate::dto::credits")]
     pub top_up_fee: u64,
     pub top_up_min_duffs: u64,
+    /// What a Platform address must hold besides the amount to pay a
+    /// top-up of it by itself, in credits: a top-up from Shielded moves it
+    /// along.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub platform_top_up_reserve: u64,
     /// At or below this balance the credits are low.
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
@@ -59,6 +65,7 @@ impl From<engine::CostTable> for CostTable {
             credits_per_duff,
             top_up_fee,
             top_up_min_duffs,
+            platform_top_up_reserve,
             low_credits,
             empty_credits,
         } = c;
@@ -71,6 +78,7 @@ impl From<engine::CostTable> for CostTable {
             credits_per_duff,
             top_up_fee,
             top_up_min_duffs,
+            platform_top_up_reserve,
             low_credits,
             empty_credits,
         }

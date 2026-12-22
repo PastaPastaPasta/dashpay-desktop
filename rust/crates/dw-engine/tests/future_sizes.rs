@@ -142,6 +142,10 @@ fn the_engine_calls_futures_stay_small() {
     z!("DashPay::refresh_balance", dp.refresh_balance("i".into()));
     z!("DashPay::tip_addresses", dp.tip_addresses("i".into(), None));
     z!(
+        "DashPay::unowned_tip_addresses",
+        dp.unowned_tip_addresses("i".into())
+    );
+    z!(
         "DashPay::platform_send_quote",
         dp.platform_send_quote("a".into(), dw_engine::platform::WithdrawAmount::All, None)
     );

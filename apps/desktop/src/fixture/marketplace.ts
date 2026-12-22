@@ -28,6 +28,7 @@ interface Deps {
   wallet: (w: World, walletId: string) => unknown;
   identityOf: (w: World, walletId: string, identity: string) => World["dashpay"]["identities"][number];
   writeLease: (ctx: Ctx, walletId: string, grant: string, flows: FlowKindName[], quote: bigint) => () => void;
+  requireAsked: (w: World, grant: string) => void;
   isIdentityId: (s: string) => boolean;
   /** `identity` when it is one of this wallet's, else `null`. */
   ownIdentity: (w: World, walletId: string, identity: string) => World["dashpay"]["identities"][number] | null;
@@ -187,6 +188,7 @@ export function marketplaceHandlers(d: Deps): Handlers {
       const n = ownName(ctx.world, walletId, identity, name);
       owned(n, identity);
       if (BigInt(price) <= 0n) throw d.fail("invalid_argument", "price must be above zero");
+      d.requireAsked(ctx.world, grant);
       charge(ctx, walletId, identity, grant, DOCUMENT_10K_CREDITS)();
       record(ctx.world, n, event("priceSet", 0, { price }));
       return update(ctx.world, n, { price });
@@ -215,6 +217,7 @@ export function marketplaceHandlers(d: Deps): Handlers {
       const n = ownName(ctx.world, walletId, identity, name);
       owned(n, identity);
       if (recipient === identity) throw d.fail("invalid_argument", "the recipient already owns this name");
+      d.requireAsked(ctx.world, grant);
       const spend = charge(ctx, walletId, identity, grant, DOCUMENT_10K_CREDITS);
       moveLabel(ctx.world, walletId, identity, recipient, n.label);
       spend();

@@ -1,5 +1,6 @@
 import type { DexAsset, DexOrder } from "../api/generated/types";
 import { t } from "../i18n";
+import { ACTIVE_STATUSES } from "./expiry";
 import { asciiUpper } from "./picker";
 
 export function resolveCatalogAsset(
@@ -50,7 +51,7 @@ export function dexOrderRowTitle(order: DexOrder): string {
   if (order.status === "completed") {
     return t("dex.history.sellTitle", { amount, symbol: order.symbol });
   }
-  if (order.status === "awaitingDeposit" || order.status === "pending" || order.status === "swapping") {
+  if (ACTIVE_STATUSES.has(order.status)) {
     return t("dex.history.sellPendingTitle", { amount, symbol: order.symbol });
   }
   return t("dex.history.sellOtherTitle", { amount, symbol: order.symbol });

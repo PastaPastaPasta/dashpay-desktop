@@ -7,9 +7,9 @@ import { useState } from "react";
 import type { WalletSummary } from "../../api/generated/types";
 import { keys, useBackend, useUsernameInRequests, useWallets } from "../../api/queries";
 import { changingUsernameInRequests } from "../../api/username";
-import { useUi } from "../../app/ui";
+import { navigate, useUi } from "../../app/ui";
 import { useContactPictures, useSetContactPictures } from "../../dashpay/profileQueries";
-import { SwitchRow } from "../../components/adaptive";
+import { ActionOnPhone, CompactOnly, SwitchRow } from "../../components/adaptive";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
 import { Problem, SettingsCard } from "./parts";
@@ -23,6 +23,11 @@ export function PrivacyCard() {
   if (!wallet) return null;
   return (
     <SettingsCard title={t("settings.privacy.title")} testId="settings-privacy">
+      <CompactOnly>
+        <ActionOnPhone icon="coinJoin" tone="deep" variant="tintedBlue" data-testid="settings-coinjoin-open" onClick={() => navigate("coinJoin")}>
+          {t("routes.coinJoin")}
+        </ActionOnPhone>
+      </CompactOnly>
       <UsernameInRequests key={wallet.walletId} wallet={wallet} />
       <ContactPictures />
     </SettingsCard>

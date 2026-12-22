@@ -111,7 +111,7 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
       const grant = await b.grantRequest(walletId, identity, { kind: "updateProfile" });
       setReview({ grant, previous: read.data[kind], change: { revision: read.data.revision, kind, address } });
     } catch (e) {
-      setProblem(hasCode(e, "platform.timeout") ? t("common.tookTooLong") : saveErrorText(e));
+      setProblem(hasCode(e, "platform.timeout") ? t("common.tookTooLong") : hasCode(e, "gap_limit") ? t("receive.dash.gapLimit") : saveErrorText(e));
     } finally {
       setReading(false);
       setBusy(false);

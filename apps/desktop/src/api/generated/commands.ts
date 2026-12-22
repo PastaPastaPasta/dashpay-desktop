@@ -320,6 +320,7 @@ import type {
   TokenTransferSource,
   TopUpFromPlatformOutcome,
   TopUpFromPlatformQuote,
+  TopUpIntent,
   TopUpOutcome,
   TopUpQuote,
   TrezorAccount,
@@ -842,9 +843,10 @@ export function dropPhraseCheck(ticket: string): Promise<null> {
 /**
  * The renderer's earlier "Later" list (`later`, wallet ids), taken once
  * for the vault's wallets made before dw-app kept the fact: pending when
- * named, backed up otherwise. Taken once only: afterwards it changes
- * nothing, and a wallet with no fact reads as pending. The facts in
- * force come back, as `phraseBackups`.
+ * named, backed up otherwise; on a phone pending either way, as no
+ * published phone build is older than the fact. Taken once only:
+ * afterwards it changes nothing, and a wallet with no fact reads as
+ * pending. The facts in force come back, as `phraseBackups`.
  */
 export function adoptPhraseBackups(later: Array<string>): Promise<Array<PhraseBackupEntry>> {
   return invoke<Array<PhraseBackupEntry>>("adopt_phrase_backups", { later });
@@ -1031,7 +1033,8 @@ export function removeBiometricUnlock(): Promise<DeviceUnlockStatus> {
  * Creates a PIN wallet's vault and leaves it unlocked
  * (docs/design/MOBILE-UNLOCK.md, "App PIN"): a random 256-bit secret is
  * the vault's passphrase, sealed under `pin` in a device-bound store
- * entry. No prompt. `app.pin_rejected` for a PIN that is not six digits.
+ * entry. No prompt. `app.pin_rejected` for a PIN that is not six or four
+ * digits.
  */
 export function createVaultWithPin(pin: string): Promise<LockStatus> {
   return invoke<LockStatus>("create_vault_with_pin", { pin });
@@ -3155,10 +3158,11 @@ export function unshieldToPlatformQuote(walletId: string, credits: string, to: s
 
 /**
  * Shielded → Platform: unshields `credits` to the wallet's own Platform
- * address `to` under `grant`.
+ * address `to` under `grant`; `top_up` when it is the first step of an
+ * identity top-up, which its `fromShielded` activity row then names.
  */
-export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<UnshieldToPlatformOutcome> {
-  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded, progressId });
+export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null, topUp: TopUpIntent | null): Promise<UnshieldToPlatformOutcome> {
+  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded, progressId, topUp });
 }
 
 /**
@@ -3439,6 +3443,21 @@ export function dashpayPreviewTipAddress(walletId: string, identity: string, kin
  */
 export function dashpayUpdateTipAddress(walletId: string, identity: string, change: TipChange, grant: string): Promise<null> {
   return invoke<null>("dashpay_update_tip_address", { walletId, identity, change, grant });
+}
+
+/**
+ * The payment addresses the wallet's own `identity` publishes that are
+ * not this wallet's; all `null` when every one is.
+ */
+export function dashpayUnownedTipAddresses(walletId: string, identity: string): Promise<TipAddresses> {
+  return invoke<TipAddresses>("dashpay_unowned_tip_addresses", { walletId, identity });
+}
+
+/**
+ * Publish several of the wallet's own addresses in one profile update.
+ */
+export function dashpayReplaceTipAddresses(walletId: string, identity: string, changes: Array<TipChange>, grant: string): Promise<null> {
+  return invoke<null>("dashpay_replace_tip_addresses", { walletId, identity, changes, grant });
 }
 
 /**
@@ -5910,7 +5929,7 @@ export type CommandArgs = {
   unshield_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; topUp: TopUpIntent | null };
   shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
   shielded_most: { walletId: string; kind: ShieldedSpendKind };
   shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null };
@@ -5947,6 +5966,8 @@ export type CommandArgs = {
   dashpay_tip_addresses: { walletId: string; identity: string; username: string | null };
   dashpay_preview_tip_address: { walletId: string; identity: string; kind: TipKindName };
   dashpay_update_tip_address: { walletId: string; identity: string; change: TipChange; grant: string };
+  dashpay_unowned_tip_addresses: { walletId: string; identity: string };
+  dashpay_replace_tip_addresses: { walletId: string; identity: string; changes: Array<TipChange>; grant: string };
   dashpay_profile_limits: { walletId: string };
   dashpay_update_profile: { walletId: string; identity: string; edit: ProfileEditArgs; grant: string };
   dashpay_prepare_avatar: { walletId: string; source: AvatarSourceArgs };
@@ -6580,6 +6601,8 @@ export type CommandResults = {
   dashpay_tip_addresses: TipAddresses;
   dashpay_preview_tip_address: string;
   dashpay_update_tip_address: null;
+  dashpay_unowned_tip_addresses: TipAddresses;
+  dashpay_replace_tip_addresses: null;
   dashpay_profile_limits: DashPayProfileLimits;
   dashpay_update_profile: null;
   dashpay_prepare_avatar: AvatarCandidateInfo;
@@ -7215,6 +7238,8 @@ export const COMMANDS: Record<CommandName, string> = {
   dashpay_tip_addresses: "social",
   dashpay_preview_tip_address: "social",
   dashpay_update_tip_address: "social",
+  dashpay_unowned_tip_addresses: "social",
+  dashpay_replace_tip_addresses: "social",
   dashpay_profile_limits: "social",
   dashpay_update_profile: "social",
   dashpay_prepare_avatar: "social",
@@ -7783,6 +7808,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "sign.unknown_identity",
   "sign.wrong_wallet",
   "sign.no_eligible_key",
+  "sign.fee_too_high",
   "sign.answered",
   "sign.credits",
   "sign.broadcast_failed",

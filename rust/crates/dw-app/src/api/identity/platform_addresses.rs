@@ -203,6 +203,36 @@ pub struct PlatformActivity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cancels: Option<String>,
+    /// The identity top-up a `fromShielded` row moved its credits for;
+    /// absent on every other row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub top_up: Option<TopUpIntent>,
+}
+
+/// The top-up a move from Shielded to Platform is the first step of: the
+/// identity (base58) and what it is to gain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TopUpIntent {
+    pub identity: String,
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub credits: u64,
+}
+
+impl From<engine::TopUpIntent> for TopUpIntent {
+    fn from(t: engine::TopUpIntent) -> Self {
+        let engine::TopUpIntent { identity, credits } = t;
+        TopUpIntent { identity, credits }
+    }
+}
+
+impl From<TopUpIntent> for engine::TopUpIntent {
+    fn from(t: TopUpIntent) -> Self {
+        let TopUpIntent { identity, credits } = t;
+        engine::TopUpIntent { identity, credits }
+    }
 }
 
 impl From<engine::PlatformActivity> for PlatformActivity {
@@ -223,6 +253,7 @@ impl From<engine::PlatformActivity> for PlatformActivity {
             contact,
             unattributed,
             cancels,
+            top_up,
         } = a;
         PlatformActivity {
             id,
@@ -240,6 +271,7 @@ impl From<engine::PlatformActivity> for PlatformActivity {
             contact: contact.map(Into::into),
             winner_known: unattributed.then_some(false),
             cancels,
+            top_up: top_up.map(Into::into),
         }
     }
 }
@@ -846,6 +878,7 @@ mod tests {
             contact: None,
             unattributed,
             cancels: None,
+            top_up: None,
         }))
         .unwrap()
     }
