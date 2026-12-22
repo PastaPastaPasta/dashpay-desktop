@@ -110,14 +110,32 @@ const t = useT();
 
 ## Translations
 
-A pull request that adds or changes an English string carries its translations in all 13 languages. Two
-commands around one translating step, from `apps/desktop`:
+### In your pull request
 
-```sh
-node scripts/i18n.mjs export                          # what is missing or changed → .i18n/all/01.json
-# translate: one Claude Sonnet 5.6 subagent, told "Translate .i18n/all/01.json. It says how."
-node scripts/i18n.mjs import .i18n/all/01.done.json   # checks it, writes the good ones, refuses the rest
-```
+`pnpm test` fails until a new or changed English string is translated into all 13 languages. From `apps/desktop`,
+once the English is final and `main` is merged in:
+
+1. `node scripts/i18n.mjs export` writes what is missing to `.i18n/all/01.json`: each text with its comment in the
+   catalog, its plural forms, and what a changed one said before. (Only a typo fixed? First
+   `node scripts/i18n.mjs keep <key>`.)
+2. **Translate:** one Claude Sonnet 5.6 subagent: "Translate .i18n/all/01.json. It says how."
+3. `node scripts/i18n.mjs import .i18n/all/01.done.json` writes the good ones and says what is wrong with the rest.
+4. **Read again:** another Sonnet 5.6 subagent, which did not translate them: "Read the translations of the keys in
+   .i18n/all/01.json in src/i18n/locales/ against the English and src/i18n/glossary/. Fix what is wrong, not what you
+   would say otherwise: write {"<language>": {"<key>": "…"}} to .i18n/fix.json and import that file." Always for money,
+   fees, keys, backups, deletion and unknown outcomes; for a label or two, your own look is enough.
+5. Commit `src/i18n/locales/` with the string, and say in the pull request which models translated and read.
+
+A reviewer checks that:
+
+- the English comment says where the text shows, and what `{placeholders}` hold;
+- both steps were done by different agents, and money texts keep their warning and their uncertainty ("may have been
+  sent" is never "was sent"): read two or three languages you can;
+- buttons, screens and settings are called what the app calls them (`glossary/<language>.md`, the locale file);
+- a longer language still fits: the state is in `e2e/sweepStates.ts` or `e2e/mobile/routeCases.ts`, and
+  `DW_LANGS=de,ru,ar` with `languages-fit.spec.ts` passes. A payment's review or result: `review-locales` too.
+
+### How it works
 
 - `export` drops translations whose English changed (they no longer belong to it) and writes each missing
   text with its comment, its device wordings, its plural forms and, for a changed text, the old translation.

@@ -33,10 +33,12 @@ A pull request that adds or changes a string in `apps/desktop/src/i18n/catalog/`
 1. `node scripts/i18n.mjs export` writes the missing and changed texts, with their context, to `.i18n/`.
 2. A Claude Sonnet 5.6 subagent translates each file it names ("Translate <file>. It says how.").
 3. `node scripts/i18n.mjs import <file>.done.json` checks and writes them. Commit `src/i18n/locales/` with the string.
+4. A second Sonnet, which did not translate them, reads texts about money, keys, backups, deletion or unknown outcomes.
 
 Never copy English into a translation, and never edit `sources.json` by hand. `node scripts/i18n.mjs keep <key>` is for
 an English typo whose meaning did not change. Longer languages (German, Russian, French) need the same room as English:
-wrap or grow, never cut. `docs/design/LOCALIZATION.md` has the rest.
+wrap or grow, never cut. `docs/design/LOCALIZATION.md`,
+"In your pull request", has the steps and what a reviewer checks.
 
 ## Product scope
 

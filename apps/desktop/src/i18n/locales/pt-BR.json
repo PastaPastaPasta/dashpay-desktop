@@ -1120,7 +1120,7 @@
   "dashpay.connect.app.unverified": "O DashPay Desktop não consegue saber qual app enviou isto. Aprove somente se você acabou de começar a entrar no site do próprio app.",
   "dashpay.connect.approve": "Aprovar",
   "dashpay.connect.asks": "O app pede:",
-  "dashpay.connect.cannot": "Ela não pode gastar Dash desta carteira nem alterar suas outras chaves. Ela pode gastar seu saldo do DashPay até o limite de fundos.",
+  "dashpay.connect.cannot": "Ele não pode gastar Dash desta carteira nem alterar suas outras chaves. Ele pode gastar seu saldo do DashPay até o limite de fundos.",
   "dashpay.connect.close": "Fechar",
   "dashpay.connect.connected.approved": "Aprovado",
   "dashpay.connect.connected.busy": "Desativando chaves na Dash Platform…",
