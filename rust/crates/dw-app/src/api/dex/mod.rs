@@ -492,13 +492,17 @@ fn check_deposit_value(deposit_duffs: u64, receive: &str, asset_usd: f64, dash_u
     Ok(())
 }
 
-/// The wallet's own price of a DASH in USD, from the price service rather
-/// than from who quotes the swap. `None` with prices off or out of date.
-pub(super) async fn wallet_dash_usd(state: &AppState) -> Option<f64> {
+/// The wallet's own price of a DASH in `currency`, from the price service
+/// rather than from who asks to be paid. `None` with prices off or out of date.
+pub(super) async fn wallet_dash_price(state: &AppState, currency: &str) -> Option<f64> {
     let engine = state.engine.clone().wait().await.ok()?;
-    let usd = engine.rates().currencies().into_iter().find(|c| c.code == "USD")?;
-    let fresh = now_secs().checked_sub(usd.rate_at).is_some_and(|age| age <= RATE_FRESH_SECS);
-    usd.price.parse::<f64>().ok().filter(|price| fresh && *price > 0.0)
+    let rate = engine.rates().currencies().into_iter().find(|c| c.code == currency)?;
+    let fresh = now_secs().checked_sub(rate.rate_at).is_some_and(|age| age <= RATE_FRESH_SECS);
+    rate.price.parse::<f64>().ok().filter(|price| fresh && *price > 0.0)
+}
+
+async fn wallet_dash_usd(state: &AppState) -> Option<f64> {
+    wallet_dash_price(state, "USD").await
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]

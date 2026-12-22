@@ -254,6 +254,7 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
         let data = context.order_status(&order_id).await?;
         let answered_at = tokio::time::Instant::now();
         let link = current_link(&data, &r, &quoted, stored.view.cents)?;
+        super::super::check_worth(state, "CTX", quoted.duffs, stored.view.cents.unwrap_or(0), "USD").await?;
         ReadOrder {
             session: Arc::clone(&context.session),
             key,
@@ -326,6 +327,7 @@ pub(in super::super) async fn check_fresh(state: &AppState, wallet: WalletId, op
     })?;
     let answered_at = tokio::time::Instant::now();
     let link = current_link(&data, &r, &quoted, stored.view.cents)?;
+    super::super::check_worth(state, "CTX", quoted.duffs, stored.view.cents.unwrap_or(0), "USD").await?;
     if open.provider_link() != Some(link.url.as_str()) || !pays_the_order(open.request(), &quoted, &link) {
         return Err(changed_request());
     }

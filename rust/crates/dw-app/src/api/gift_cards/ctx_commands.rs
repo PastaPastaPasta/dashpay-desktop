@@ -411,6 +411,7 @@ pub(super) async fn ctx_check_before_prepare(
     }
     let data = context.order_status(&stored.view.id).await?;
     data.verify_ctx_quote(invoice, stored.view.cents, context.session.network().core_network())?;
+    super::check_worth(state, "CTX", invoice.duffs(), stored.view.cents.unwrap_or(0), "USD").await?;
     let deadline = state.gift_cards.open_quote(&key)?;
     check_ctx_enabled(state, &context.session)?;
     Ok((invoice.address().to_owned(), invoice.duffs(), deadline))
@@ -588,7 +589,7 @@ pub(super) async fn ctx_purchase(
     let fiat_amount = f64::from(cents) / 100.0;
     let merchant_id = merchant_id.as_str();
     let created = context
-        .with_access(|access| async move { ctx.purchase(&access, merchant_id, fiat_amount, "USD").await })
+        .with_access(|access| async move { ctx.purchase(&access, merchant_id, fiat_amount, super::ctx::CARD_CURRENCY).await })
         .await?;
     checked_id(&created.id)?;
     if !created.is_for(cents) {
@@ -603,6 +604,12 @@ pub(super) async fn ctx_purchase(
         .dash_payment_uri()
         .filter(|_| payment_request.is_none())
         .and_then(|uri| GiftInvoice::parse(uri, network).ok());
+    let asked = (payment_request.as_ref().map(|r| r.duffs)).or(invoice.as_ref().map(GiftInvoice::duffs));
+    if let Some(duffs) = asked
+        && super::costs_far_over(state, duffs, cents, "USD").await
+    {
+        return Err(fail("CTX returned an order that differs from the one asked for."));
+    }
     let merchant_name = created.merchant_name.clone().unwrap_or_default();
     let created_at = now();
     let view = CtxOrder {
@@ -726,7 +733,20 @@ pub(super) async fn ctx_order_details(
                 .and_then(|uri| GiftInvoice::parse(uri, network).ok());
         }
     }
+    let asked = (view.request.as_ref().map(|r| r.duffs)).or(view.invoice.as_ref().map(GiftInvoice::duffs));
+    let far_over = matches!(status, CtxOrderStatus::Unpaid)
+        && view.txid.is_none()
+        && view.expires_at > 0
+        && match asked.zip(view.cents) {
+            Some((duffs, cents)) => super::costs_far_over(state, duffs, cents, "USD").await,
+            None => false,
+        };
+    if far_over && derived_invoice {
+        view.request = None;
+        view.invoice = None;
+    }
     let invoice_verifiable = matches!(status, CtxOrderStatus::Unpaid)
+        && !far_over
         && match (&view.request, &view.invoice) {
             (Some(quoted), _) => request::current_link(&data, &requests, quoted, view.cents).is_ok(),
             (None, Some(inv)) => data.verify_ctx_quote(inv, view.cents, network).is_ok(),
@@ -736,7 +756,7 @@ pub(super) async fn ctx_order_details(
         && !invoice_verifiable
         && view.txid.is_none()
         && view.expires_at > 0)
-        .then(|| ctx_invoice_problem(&data, &view, &requests))
+        .then(|| if far_over { Some(super::CtxInvoiceProblem::Changed) } else { ctx_invoice_problem(&data, &view, &requests) })
         .flatten();
     let mut pending = stored.and_then(|s| s.pending_payment.clone());
     if let Some(stored) = stored {
@@ -1156,6 +1176,8 @@ mod tests {
             payment_fiat_amount: Some(25.0),
             payment_crypto_amount: None,
             payment_crypto_currency: None,
+            card_fiat_currency: None,
+            payment_fiat_currency: None,
         }
     }
 
@@ -1916,6 +1938,66 @@ mod tests {
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!((&details["invoiceVerifiable"], &details["invoiceProblem"]), (&json!(false), &json!("changed")), "{details}");
         assert_eq!(open_request(&demo, wallet).unwrap_err()["message"], "CTX changed this order's price.");
+    }
+
+    /// CTX says $25 but asks for DASH worth over twice that at the wallet's
+    /// own price: refused on ordering, on a late price, and before a price
+    /// kept without one is signed or its request opened.
+    #[test]
+    fn a_ctx_order_worth_far_more_than_the_card_is_refused() {
+        let refusal = "CTX asks for far more DASH than this card is worth. Get a new price.";
+        let direct = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let link = "dash:?r=http://127.0.0.1:9/pr/1";
+        for (uri, request) in [(direct.as_str(), false), (link, true)] {
+            let answer = || -> &'static str {
+                json!({
+                    "id": ORDER, "status": "unpaid", "paymentUrls": { "DASH.DASH": uri },
+                    "paymentCryptoAmount": "0.12345678", "paymentCryptoCurrency": "DASH",
+                    "cardFiatAmount": "25.00", "paymentFiatAmount": "25.00",
+                })
+                .to_string()
+                .leak()
+            };
+            let pki = TestPki::new("CTX");
+            let (base, _server) = mock_ctx((0..6).map(|_| answer()).collect());
+            let (demo, wallet, _) = request_wallet(base, &pki);
+            let state = demo.state();
+            let id = wallet.to_string();
+            state.gift_cards.price_dash("USD", 500.0);
+            let bought = tauri::async_runtime::block_on(ctx_purchase(&state, &id, "merchant-1".into(), 2500));
+            assert_eq!(bought.err().unwrap().message, "CTX returned an order that differs from the one asked for.");
+
+            tauri::async_runtime::block_on(async {
+                let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+                let mut stored = context.read_ctx_orders().await.unwrap().remove(0);
+                stored.view.request = None;
+                stored.view.invoice = None;
+                context.save_ctx_order(&stored).await.unwrap();
+            });
+            let late = details_json(&demo, wallet).unwrap();
+            assert_eq!((&late["invoiceVerifiable"], &late["invoiceProblem"]), (&json!(false), &json!("changed")), "{late}");
+            let kept = stored_order(&demo, wallet).view;
+            assert!(kept.invoice.is_none() && kept.request.is_none(), "{uri}");
+
+            state.gift_cards.price_dash("USD", 400.0);
+            assert_eq!(details_json(&demo, wallet).unwrap()["invoiceVerifiable"], true, "{uri}");
+            state.gift_cards.price_dash("USD", 500.0);
+            let shown = details_json(&demo, wallet).unwrap();
+            assert_eq!((&shown["invoiceVerifiable"], &shown["invoiceProblem"]), (&json!(false), &json!("changed")), "{shown}");
+            let kept = stored_order(&demo, wallet).view;
+            assert!(kept.invoice.is_some() || kept.request.is_some(), "a kept price stays: {uri}");
+            if request {
+                assert_eq!(open_request(&demo, wallet).unwrap_err()["message"], refusal);
+            } else {
+                let prepare = || {
+                    let draft = tauri::async_runtime::block_on(ctx_draft(&state, &id, ORDER.into())).unwrap();
+                    tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft))
+                };
+                assert_eq!(prepare().unwrap_err().message, refusal);
+                state.gift_cards.price_dash("USD", 400.0);
+                assert!(prepare().is_ok());
+            }
+        }
     }
 
     /// CTX sent a payment URL this wallet does not pay (a BIP70 `r=`).
@@ -2743,6 +2825,7 @@ mod tests {
             ("another request", Some(("", "/pr/2", "0.0015")), Some("payment request")),
             ("another address", Some(("yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A", "/pr/1", "0.0015")), Some("payment request")),
             ("repriced", Some(("", "/pr/1", "0.002")), Some("price")),
+            ("worth far more than the card", Some(("", "/pr/1", "0.0015")), Some("far more DASH")),
             ("the same order", Some(("", "/pr/1", "0.0015")), None),
         ] {
             let (pr_base, fetched) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw.clone())]);
@@ -2754,6 +2837,8 @@ mod tests {
             let (demo, wallet, _) = request_wallet(ctx, &pki);
             let id = open_request(&demo, wallet).unwrap()["request"]["id"].as_str().unwrap().to_owned();
             demo.state().bip70.answered_for_tests(&id, crate::api::bip70::PROVIDER_FRESH + std::time::Duration::from_secs(1));
+            // The wallet's own price arrives after the request was opened.
+            demo.state().gift_cards.price_dash("USD", if case.starts_with("worth") { 40_000.0 } else { 30_000.0 });
             match (try_prepare(&demo, wallet, &id), refusal) {
                 (Err(e), Some(refusal)) => assert!(e["message"].as_str().unwrap().contains(refusal), "{case}: {e}"),
                 (Ok(_), None) => {}

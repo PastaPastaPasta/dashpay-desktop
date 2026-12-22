@@ -531,7 +531,8 @@ refundAddress: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**
- * CardsRelay now asks more than the card may cost: not payable.
+ * CardsRelay now asks more than the card may cost, or DASH worth far
+ * more: not payable.
  */
 priceChanged: boolean,
 /**

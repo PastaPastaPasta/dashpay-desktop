@@ -863,3 +863,39 @@ fn an_order_whose_price_rose_above_the_card_is_not_paid() {
     assert!(prepare().is_ok());
     server.join().unwrap();
 }
+
+/// CardsRelay says $23.75 but asks for DASH worth over twice the card at
+/// the wallet's own price: refused on ordering, on a late price, and before
+/// a price kept without one is signed.
+#[test]
+fn a_cardsrelay_order_worth_far_more_than_the_card_is_refused() {
+    let read = || ok(order_json("unpaid", json!({})));
+    let (base, server) = mock(vec![listing(500), (200, ECHO.into()), read(), read(), read(), read(), read()]);
+    let (demo, wallet, _) = wallet(base, true);
+    let state = demo.state();
+    let id = wallet.to_string();
+    state.gift_cards.price_dash("USD", 500.0);
+    let bought = block(cardsrelay_purchase(&state, &id, MERCHANT.into(), "Mock".into(), 2500));
+    assert_eq!(bought.err().unwrap().message, "CardsRelay returned an order that differs from the one asked for.");
+    let prepare = || {
+        let draft = block(cardsrelay_draft(&state, &id, ORDER_ID.into())).unwrap();
+        block(super::super::check_before_prepare(&state, draft))
+    };
+    assert_eq!(prepare().unwrap_err().message, "CardsRelay asks for far more DASH than this card is worth. Get a new price.");
+    let details = || block(cardsrelay_order_details(&state, &id, ORDER_ID.into())).unwrap();
+    let shown = details();
+    assert!(shown.price_changed && !shown.invoice_verifiable && shown.order.invoice.is_some(), "a kept price stays");
+    block(async {
+        let context = CardsRelayContext::open_wallet(&state, wallet).await.unwrap();
+        let mut stored = context.stored_order(ORDER_ID).await.unwrap();
+        stored.view.invoice = None;
+        context.save_order(&stored).await.unwrap();
+    });
+    let late = details();
+    assert!(late.price_changed && late.order.invoice.is_none() && !late.invoice_verifiable);
+    state.gift_cards.price_dash("USD", 400.0);
+    let fair = details();
+    assert!(!fair.price_changed && fair.invoice_verifiable);
+    assert!(prepare().is_ok());
+    server.join().unwrap();
+}

@@ -606,7 +606,7 @@ fn an_order_whose_reads_omit_pay_to_reaches_a_payable_quote_with_the_stored_invo
         ctx.store.write(&[Change::Order(&order)]).await.unwrap();
         state.gift_cards.start_quote(order.key());
 
-        let details = ctx.details(&state, "fresh-order", None).await.unwrap();
+        let details = ctx.details(&state, "fresh-order").await.unwrap();
         assert!(details.invoice_verifiable);
         assert_eq!(details.order.expires_at, u64::MAX);
         let signed = ctx.revalidate(&order.view, &account).await.unwrap();
@@ -616,7 +616,7 @@ fn an_order_whose_reads_omit_pay_to_reaches_a_payable_quote_with_the_stored_invo
         state.gift_cards.quotes().insert(order.key(), tokio::time::Instant::now());
         let expired = state.gift_cards.open_quote(&order.key()).unwrap_err();
         assert!(expired.message.contains("quote expired"), "{}", expired.message);
-        assert_eq!(ctx.details(&state, "fresh-order", None).await.unwrap().order.expires_at, 0);
+        assert_eq!(ctx.details(&state, "fresh-order").await.unwrap().order.expires_at, 0);
     });
     server.join().unwrap();
 }
@@ -755,7 +755,7 @@ fn the_order_view_offers_pay_only_when_piggycards_confirms_the_invoice() {
     tauri::async_runtime::block_on(async {
         let ctx = context(&state.gift_cards, &piggy, &session, wallet);
         for (pay_to, status, verifiable) in cases {
-            let details = ctx.details(&state, "unpaid-order", Some(100.0)).await.unwrap();
+            let details = ctx.details(&state, "unpaid-order").await.unwrap();
             assert!(details.order.invoice.is_some(), "{pay_to:?} {status}");
             assert_eq!(details.invoice_verifiable, verifiable, "{pay_to:?} {status}");
         }
@@ -1121,11 +1121,13 @@ fn a_piggycards_order_worth_far_more_than_the_card_is_refused_and_not_kept() {
     tauri::async_runtime::block_on(async {
         let ctx = context(&state.gift_cards, &piggy, &session, wallet);
         // 0.12345678 DASH: $61.73, $49.38, and unknown.
-        let refused = ctx.create_order(&state, "45", 21, 2500, Some(500.0)).await.err().unwrap();
+        state.gift_cards.price_dash("USD", 500.0);
+        let refused = ctx.create_order(&state, "45", 21, 2500).await.err().unwrap();
         assert_eq!(refused.message, "PiggyCards returned an order that differs from the one asked for.");
-        for dash_usd in [Some(400.0), None] {
-            assert!(ctx.create_order(&state, "45", 21, 2500, dash_usd).await.unwrap().invoice.is_some());
-        }
+        state.gift_cards.price_dash("USD", 400.0);
+        assert!(ctx.create_order(&state, "45", 21, 2500).await.unwrap().invoice.is_some());
+        state.gift_cards.dash_prices_test.lock().unwrap().clear();
+        assert!(ctx.create_order(&state, "45", 21, 2500).await.unwrap().invoice.is_some());
         let book = ctx.store.read().await.unwrap();
         assert!(book.order("dear").is_err());
         assert!(book.order("fair").is_ok() && book.order("unpriced").is_ok());
@@ -1149,10 +1151,33 @@ fn a_late_piggycards_price_far_above_the_card_is_not_kept() {
         order.view.invoice = None;
         ctx.store.write(&[Change::Order(&order)]).await.unwrap();
         state.gift_cards.start_quote(order.key());
-        let refused = ctx.details(&state, "unpaid-order", Some(500.0)).await.err().unwrap();
+        state.gift_cards.price_dash("USD", 500.0);
+        let refused = ctx.details(&state, "unpaid-order").await.err().unwrap();
         assert_eq!(refused.message, "PiggyCards changed this order's price.");
         assert!(ctx.store.read().await.unwrap().order("unpaid-order").unwrap().view.invoice.is_none());
-        assert!(ctx.details(&state, "unpaid-order", Some(100.0)).await.unwrap().invoice_verifiable);
+        state.gift_cards.price_dash("USD", 100.0);
+        assert!(ctx.details(&state, "unpaid-order").await.unwrap().invoice_verifiable);
+    });
+    server.join().unwrap();
+}
+
+/// A price kept while the wallet had none of its own is compared before it
+/// is signed, once there is one.
+#[test]
+fn a_kept_piggycards_price_is_compared_before_it_is_signed() {
+    let (piggy, server) = mock_piggy((0..3).map(|_| unpaid_order_read(Some(INVOICE), "Payment pending")).collect());
+    let (demo, session, wallet) = wallet_session();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let (order, account) = ctx.order("unpaid-order").await.unwrap();
+        assert!(ctx.invoice_to_sign(&state, &order.view, &account).await.is_ok(), "no price to compare with");
+        state.gift_cards.price_dash("USD", 500.0);
+        let refused = ctx.invoice_to_sign(&state, &order.view, &account).await.err().unwrap();
+        assert_eq!(refused.message, "PiggyCards asks for far more DASH than this card is worth. Get a new price.");
+        state.gift_cards.price_dash("USD", 400.0);
+        assert!(ctx.invoice_to_sign(&state, &order.view, &account).await.is_ok());
     });
     server.join().unwrap();
 }

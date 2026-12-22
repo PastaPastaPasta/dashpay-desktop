@@ -516,6 +516,7 @@ pub(super) async fn cardsrelay_check_before_prepare(
         stored.limit(),
         context.session.network().core_network(),
     )?;
+    super::check_worth(state, "CardsRelay", invoice.duffs(), stored.view.cents, "USD").await?;
     let deadline = state.gift_cards.open_quote(&key)?;
     context.check()?;
     Ok((invoice.address().to_owned(), invoice.duffs(), deadline))
@@ -772,6 +773,11 @@ pub(super) async fn cardsrelay_purchase(
         .dash_payment_uri()
         .map(|uri| GiftInvoice::parse(uri, network))
         .transpose()?;
+    if let Some(invoice) = &invoice
+        && super::costs_far_over(state, invoice.duffs(), cents, "USD").await
+    {
+        return Err(fail("CardsRelay returned an order that differs from the one asked for."));
+    }
     let created_at = now();
     let window = created
         .expires_at_secs()
@@ -847,13 +853,18 @@ pub(super) async fn cardsrelay_order_details(
     let network = context.session.network().core_network();
     let payable = matches!(status, CardsRelayOrderStatus::Unpaid) && state.gift_cards.quote_deadline(&key).is_some();
     let limit = stored.limit();
-    let price_changed = payable && payment.is_none() && !data.costs_at_most(limit);
-    let first_invoice = if stored.view.invoice.is_none() && payable && !price_changed {
+    let late_invoice = if stored.view.invoice.is_none() && payable {
         data.dash_payment_uri()
             .and_then(|uri| GiftInvoice::parse(uri, network).ok())
     } else {
         None
     };
+    let far_over = match late_invoice.as_ref().or(stored.view.invoice.as_ref()) {
+        Some(invoice) => super::costs_far_over(state, invoice.duffs(), stored.view.cents, "USD").await,
+        None => false,
+    };
+    let price_changed = payable && payment.is_none() && (far_over || !data.costs_at_most(limit));
+    let first_invoice = late_invoice.filter(|_| !price_changed);
     let known = !matches!(status, CardsRelayOrderStatus::Unknown);
     if first_invoice.is_some() || (known && (stored.view.status != status || stored.view.reason != reason)) {
         let mut updated = stored.clone();
@@ -879,10 +890,8 @@ pub(super) async fn cardsrelay_order_details(
     if state.gift_cards.quote_deadline(&key).is_none() {
         view.expires_at = 0;
     }
-    let invoice_verifiable = view
-        .invoice
-        .as_ref()
-        .is_some_and(|invoice| data.verify_quote(invoice, view.refund_address.as_deref(), limit, network).is_ok());
+    let invoice_verifiable = !price_changed
+        && view.invoice.as_ref().is_some_and(|invoice| data.verify_quote(invoice, view.refund_address.as_deref(), limit, network).is_ok());
     Ok(CardsRelayOrderDetails {
         invoice_verifiable,
         price_changed,
