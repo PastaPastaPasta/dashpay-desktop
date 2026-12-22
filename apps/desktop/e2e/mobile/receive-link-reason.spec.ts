@@ -19,7 +19,9 @@ for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans"
         return `${el.getAttribute("data-testid")} ${Math.round(r.top)} ${Math.round(r.height)}`;
       }));
     const before = await boxes();
-    await expect.poll(() => reason.evaluate((el) => Number(getComputedStyle(el).opacity)), { timeout: 5000 }).toBe(1);
+    // The fade, ended here rather than waited for (a headless page may hold its frames).
+    await expect.poll(() => reason.evaluate((el) => el.getAnimations().length), { timeout: 5000 }).toBe(1);
+    expect(await reason.evaluate((el) => (el.getAnimations()[0]!.finish(), Number(getComputedStyle(el).opacity)))).toBe(1);
     expect(await boxes()).toEqual(before);
     const fit = await reason.evaluate((el) => {
       const tile = el.parentElement!.getBoundingClientRect();

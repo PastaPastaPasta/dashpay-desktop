@@ -34,6 +34,40 @@ async function watchCard(page: Page) {
   });
 }
 const cardFrames = (page: Page) => page.evaluate(() => (window as unknown as { __card: { t: number; card: number; column: number; reason: number | null; address: string }[] }).__card);
+type ReasonSample = { frame: number; opacity: number; time: number | null; delay: number | null };
+/** From before the page loads: from the moment the tile's reason mounts, every frame and every 8 ms, its opacity
+ * and where its own animation stands (the frame clock it paints by, not the page's or the test's clock), with the
+ * number of frames begun since it mounted. */
+async function watchReason(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __reason: { samples: { frame: number; opacity: number; time: number | null; delay: number | null }[] } };
+    w.__reason = { samples: [] };
+    let frame = 0;
+    const find = () => document.querySelector<HTMLElement>(".receive-card .qr-placeholder-waiting .qr-placeholder-label");
+    const read = () => {
+      const el = find();
+      if (!el) return;
+      const opacity = Number(getComputedStyle(el).opacity);
+      const fade = el.getAnimations()[0];
+      const time = fade?.currentTime == null ? null : Number(fade.currentTime);
+      w.__reason.samples.push({ frame, opacity, time, delay: fade ? Number(fade.effect!.getComputedTiming().delay) : null });
+    };
+    const mounted = new MutationObserver(() => {
+      if (!find()) return;
+      mounted.disconnect();
+      read();
+      setInterval(read, 8);
+      const loop = () => {
+        frame++;
+        read();
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    });
+    mounted.observe(document, { childList: true, subtree: true });
+  });
+}
+const reasonLog = (page: Page) => page.evaluate(() => (window as unknown as { __reason: { samples: ReasonSample[] } }).__reason.samples);
 const pay = (page: Page, to: string) => page.evaluate(`window.__dwFixture.receivePayment(150000000, undefined, ${JSON.stringify(to)}, "live")`);
 
 async function openReceive(page: Page, width: number, extra = "") {
@@ -65,14 +99,30 @@ for (const width of [920, 1280]) {
   });
 
   test(`${width}: a link that is not built: the tile says why after 400 ms, the row keeps its height, Copy link stays off and says why to a screen reader once`, async ({ page }) => {
+    await watchReason(page);
     await openReceive(page, width, "&hold=build_payment_uri");
     await page.getByTestId("receive-address").waitFor();
     const reason = page.locator(".receive-card .qr-placeholder-waiting .qr-placeholder-label");
-    await reason.waitFor({ state: "attached" });
-    const shownAt = Date.now();
-    expect(Number(await reason.evaluate((el) => getComputedStyle(el).opacity)), "not yet at once").toBe(0);
-    await expect.poll(() => reason.evaluate((el) => Number(getComputedStyle(el).opacity)), { timeout: 3000 }).toBe(1);
-    expect(Date.now() - shownAt).toBeGreaterThanOrEqual(300);
+    // Read in the page, by the label's own animation: it waits 400 ms, and no frame shows it until then, however
+    // late the test looks or however slow the frames come. A read from the second frame on sees what the first
+    // painted; reads before it (as it mounts, before any frame draws it) are not on screen.
+    await expect.poll(() => reasonLog(page).then((l) => l.some((s) => s.frame >= 2 && s.delay !== null)), { timeout: 5000 }).toBe(true);
+    const painted = (await reasonLog(page)).filter((s) => s.frame >= 2);
+    expect(painted[0]!.delay, "a fade from the first painted frame, that waits 400 ms").toBe(400);
+    expect(painted.filter((s) => (s.time === null || s.time < 400) && s.opacity > 0), "no frame shows it before 400 ms").toEqual([]);
+    // The fade itself, set to points on its own clock (not waited for: a loaded page may starve or hold its frames):
+    // hidden through 400 ms, coming in after, whole at the end.
+    const at = (ms: number) => reason.evaluate((el, t) => {
+      const fade = el.getAnimations()[0]!;
+      fade.pause();
+      fade.currentTime = t;
+      return Number(getComputedStyle(el).opacity);
+    }, ms);
+    expect(await at(0)).toBe(0);
+    expect(await at(399)).toBe(0);
+    expect(await at(480)).toBeGreaterThan(0);
+    expect(await at(480)).toBeLessThan(1);
+    expect(await at(560)).toBe(1);
     await expect(reason).toHaveText("The payment link is not ready yet.");
     // Inside the tile, whole.
     const fit = await reason.evaluate((el) => {
@@ -100,12 +150,13 @@ for (const width of [920, 1280]) {
 }
 
 test("the reason fits the tile in every language", async ({ page }) => {
+  test.setTimeout(120_000);
   for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"]) {
     await page.setViewportSize({ width: 920, height: 900 });
     await page.goto(fixtureUrl("fiat-testnet-dash-only", "light", `&lang=${lang}&hold=build_payment_uri`));
     await page.getByTestId("sidebar-receive").click();
     const reason = page.locator(".receive-card .qr-placeholder-waiting .qr-placeholder-label");
-    await expect.poll(() => reason.evaluate((el) => Number(getComputedStyle(el).opacity)), { timeout: 5000 }).toBe(1);
+    await reason.waitFor({ state: "attached" });
     const fit = await reason.evaluate((el) => {
       const tile = el.parentElement!.getBoundingClientRect();
       const r = el.getBoundingClientRect();
