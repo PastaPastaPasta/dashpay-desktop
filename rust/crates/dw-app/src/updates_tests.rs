@@ -168,7 +168,7 @@ fn the_stable_overlay_adds_the_owner_signed_feed() {
     assert!(overlay["plugins"]["updater"].get("pubkey").is_none());
     assert_eq!(
         FEED_URL,
-        "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json"
+        "https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json"
     );
     assert_eq!(STABLE_SIGNATURE_URL, format!("{FEED_URL}.asc"));
     assert_eq!(
@@ -214,8 +214,8 @@ fn owner() -> Vec<OwnerKey> {
     .unwrap()
 }
 
-/// 1.0 ships with stable updates on: the build pins the owner's release
-/// key and the offline backup key.
+/// 1.0 ships with stable updates on: the build pins the stable release key
+/// and the owner's key as the offline backup.
 #[test]
 fn the_build_pins_the_owner_keys() {
     let keys = owner_keys().expect("the owner keys are pinned");
@@ -223,8 +223,8 @@ fn the_build_pins_the_owner_keys() {
     assert_eq!(
         fingerprints,
         [
-            "29590362EC878A81FD3C202B52527BEDABE87984",
-            "60ACF70BF712645049EE6F15EFEAF16686225F64"
+            "ECD49C103E7D3D731285265B0A6C10C8E8E3EF6E",
+            "29590362EC878A81FD3C202B52527BEDABE87984"
         ]
     );
     assert_eq!(
@@ -324,9 +324,7 @@ fn only_the_official_feed_with_signed_versions_counts() {
     ));
     assert!(!with(
         "endpoints",
-        json!([
-            "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/latest.json"
-        ])
+        json!(["https://github.com/dashpay/dashpay-desktop/releases/latest/download/latest.json"])
     ));
     assert!(!with("requireSignedVersion", json!(false)));
     let mut dropped = merged.clone();
@@ -424,8 +422,8 @@ fn the_candidate_key_is_its_own() {
     let raw = include_str!("../dashpay-desktop-rc-updater.pub");
     assert_eq!(raw, raw.trim(), "no whitespace around the pinned key");
     assert_eq!(candidate_pubkey(), raw);
-    assert_eq!(key_id(candidate_pubkey()), "62E35E5FD661FA21");
-    for retired in [RETIRED_KEY_ID, "7A4629E8E5438F3C"] {
+    assert_eq!(key_id(candidate_pubkey()), "204CD5E2247145F9");
+    for retired in [RETIRED_KEY_ID, "7A4629E8E5438F3C", "62E35E5FD661FA21"] {
         assert_ne!(key_id(candidate_pubkey()), retired);
     }
 }
@@ -642,9 +640,8 @@ fn feed_at(version: &str, signature: &str, url: &str) -> serde_json::Value {
 }
 
 fn feed(version: &str, signature: &str) -> serde_json::Value {
-    let url = format!(
-        "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v{version}/payload"
-    );
+    let url =
+        format!("https://github.com/dashpay/dashpay-desktop/releases/download/v{version}/payload");
     feed_at(version, signature, &url)
 }
 
@@ -812,7 +809,7 @@ fn a_candidate_downloads_only_from_its_own_release() {
         check_download_url(channel, version, &url.parse().unwrap())
             .map_err(|e| e.code_str().to_string())
     };
-    let base = "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download";
+    let base = "https://github.com/dashpay/dashpay-desktop/releases/download";
     let rc = "1.0.0-rc.14";
     for file in [
         "dashpay-desktop-1.0.0-rc.14-linux-x86_64.AppImage",
@@ -830,24 +827,15 @@ fn a_candidate_downloads_only_from_its_own_release() {
         format!("{base}/v{rc}/pay%2Fload"),
         format!("{base}/v{rc}x/payload"),
         format!("{base}/{rc}/payload"),
+        format!("http://github.com/dashpay/dashpay-desktop/releases/download/v{rc}/payload"),
+        format!("https://evil.example/dashpay/dashpay-desktop/releases/download/v{rc}/payload"),
         format!(
-            "http://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
+            "https://github.com.evil.example/dashpay/dashpay-desktop/releases/download/v{rc}/payload"
         ),
-        format!(
-            "https://evil.example/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
-        ),
-        format!(
-            "https://github.com.evil.example/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
-        ),
-        format!(
-            "https://user@github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
-        ),
-        format!(
-            "https://github.com:8443/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
-        ),
+        format!("https://user@github.com/dashpay/dashpay-desktop/releases/download/v{rc}/payload"),
+        format!("https://github.com:8443/dashpay/dashpay-desktop/releases/download/v{rc}/payload"),
         format!("https://github.com/someone/dashwallet-desktop/releases/download/v{rc}/payload"),
-        "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/payload"
-            .to_string(),
+        "https://github.com/dashpay/dashpay-desktop/releases/latest/download/payload".to_string(),
     ] {
         assert_eq!(
             ok(CANDIDATE, rc, &url),
@@ -1341,7 +1329,7 @@ fn release_notes_open_the_page_of_the_release_on_offer() {
     let (updates, _) = offering(&FakeRelease::new("0.2.0"));
     assert_eq!(
         updates.notes_url().unwrap(),
-        "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/tag/v0.2.0"
+        "https://github.com/dashpay/dashpay-desktop/releases/tag/v0.2.0"
     );
 }
 
