@@ -1790,7 +1790,7 @@ export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "lockGate" } | { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -6749,6 +6749,19 @@ dpnsUsername: string | null, loaded: boolean,
  * Loaded when the network opens.
  */
 loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
+
+/**
+ * What a wallet is called, and nothing else of it.
+ */
+export type WalletName = { walletId: string, name: string,
+/**
+ * As in `WalletSummary`.
+ */
+customName: string | null,
+/**
+ * As in `WalletSummary`.
+ */
+dpnsUsername: string | null, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**

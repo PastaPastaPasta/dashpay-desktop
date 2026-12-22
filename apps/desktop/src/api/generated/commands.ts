@@ -358,6 +358,7 @@ import type {
   WalletFileInfo,
   WalletHistoryGap,
   WalletLoadStatus,
+  WalletName,
   WalletSummary,
   WatchOnlyOptions,
   WithdrawAmount,
@@ -1148,6 +1149,14 @@ export function checkMnemonic(phrase: string): Promise<MnemonicCheck> {
 
 export function listWallets(): Promise<Array<WalletSummary>> {
   return invoke<Array<WalletSummary>>("list_wallets");
+}
+
+/**
+ * The wallets' ids and names, also while the wallet is locked: for Forgot passphrase, and for a
+ * notification that names one.
+ */
+export function walletNames(): Promise<Array<WalletName>> {
+  return invoke<Array<WalletName>>("wallet_names");
 }
 
 /**
@@ -5675,6 +5684,7 @@ export type CommandArgs = {
   generate_mnemonic: { wordCount: number; language: MnemonicLanguageName };
   check_mnemonic: { phrase: string };
   list_wallets: {  };
+  wallet_names: {  };
   wallet_info: { walletId: string };
   balance: { walletId: string };
   wallet_scan_height: { walletId: string };
@@ -6310,6 +6320,7 @@ export type CommandResults = {
   generate_mnemonic: string;
   check_mnemonic: MnemonicCheck;
   list_wallets: Array<WalletSummary>;
+  wallet_names: Array<WalletName>;
   wallet_info: WalletSummary;
   balance: Balances | null;
   wallet_scan_height: number | null;
@@ -6947,6 +6958,7 @@ export const COMMANDS: Record<CommandName, string> = {
   generate_mnemonic: "vault",
   check_mnemonic: "vault",
   list_wallets: "wallets",
+  wallet_names: "wallets",
   wallet_info: "wallets",
   balance: "wallets",
   wallet_scan_height: "wallets",
@@ -7919,4 +7931,86 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "rates.throttled",
   "rates.off",
   "rates.storage",
+];
+
+/** The commands a locked wallet answers (dw-app `locked::ALLOWED` gives each one's reason); it refuses every other. */
+export const LOCKED_COMMANDS: readonly CommandName[] = [
+  "launch_info",
+  "startup_mark",
+  "ui_settings",
+  "set_ui_settings",
+  "open_releases_page",
+  "open_project_link",
+  "quit_app",
+  "restart_app",
+  "open_network",
+  "active_network",
+  "get_network_choice",
+  "switch_network",
+  "restore_available",
+  "request_restore",
+  "keep_current_files",
+  "cancel_restore",
+  "finish_without_platform",
+  "recover_in_fresh_folder",
+  "lock_status",
+  "lock",
+  "auto_lock",
+  "unlock",
+  "unlock_mixing_only",
+  "unlock_with_pin",
+  "unlock_with_device",
+  "unlock_with_biometrics",
+  "quick_unlock_provider",
+  "quick_unlock",
+  "device_unlock_status",
+  "device_unlock_pin_probe",
+  "reset_pin_with_biometric",
+  "wallet_names",
+  "check_mnemonic",
+  "recover_with_mnemonic",
+  "recover_with_pin",
+  "recover_with_device",
+  "last_lock_report",
+  "leases",
+  "dispatch_status",
+  "end_flow",
+  "revoke_grant",
+  "draft_abandon",
+  "close_draft",
+  "trezor_cancel",
+  "bitrefill_gift_card_cancel_sign_in",
+  "start_spv",
+  "take_links",
+  "route_link",
+  "shell_sync",
+  "current_receive_address",
+  "build_payment_uri",
+  "qr_matrix",
+  "scan_qr_image",
+  "classify_address",
+  "device_info",
+  "device_haptic",
+  "device_share",
+  "device_set_status_bar",
+  "device_open_maps",
+  "device_notifications",
+  "device_notify",
+  "device_paste_text",
+  "device_paste_hint",
+  "device_paste_button",
+  "device_copy_secret",
+  "device_open_app_settings",
+  "device_open_location_settings",
+  "device_set_screen_bright",
+  "device_locate",
+  "device_uncover",
+  "device_page_loaded",
+  "device_set_texts",
+  "selftest_report",
+  "selftest_checkpoint",
+  "selftest_unlock",
+  "selftest_link_routed",
+  "ipc_bench_rows",
+  "history_page_timed",
 ];

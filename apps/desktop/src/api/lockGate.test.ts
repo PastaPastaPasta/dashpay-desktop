@@ -1,6 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "./backend";
+import { LOCKED_COMMANDS as ANSWERED } from "./generated/commands";
 import type { LockStatus } from "./generated/types";
 import {
   closeWalletGate,
@@ -13,18 +15,23 @@ import {
   forgetWalletContent,
   freshLockStatus,
   guardWhileLocked,
+  heldAtLock,
   keptWhileLocked,
   lockGeneration,
   lockStateChanged,
   lockUnconfirmed,
+  LOCKED_COMMANDS,
+  REFUSAL_WAIT_MS,
   refusedWhileLocked,
   resetWalletGate,
   seedLockStatus,
   subscribeWalletGate,
   walletGateClosed,
+  walletIdsPastLock,
   walletNamesForRecovery,
 } from "./lockGate";
 import { keys } from "./queries";
+import { IpcBackend } from "./tauri";
 import { pinCredential } from "../app/deviceUnlock";
 
 const STATUS: LockStatus = { state: "unlocked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
@@ -519,12 +526,60 @@ describe("the lock gate", () => {
     }),
   );
 
-  it("lets Forgot passphrase read the wallets' names alone while locked, and nothing else read them", async () => {
+  it("answers the wallets' names while locked, and nothing else of them", async () => {
     const client = new QueryClient();
-    const summary = { walletId: "w", name: "Main", balance: { confirmed: 5 }, network: "testnet" };
-    const backend = guardWhileLocked({ listWallets: async () => [summary] } as unknown as Backend);
+    const names = [{ walletId: "w", name: "Main", customName: null, dpnsUsername: null }];
+    const backend = guardWhileLocked({ listWallets: async () => names, walletNames: async () => names } as unknown as Backend);
     closeWalletGate(client);
     await expect(backend.listWallets()).rejects.toMatchObject({ code: "vault.locked" });
     expect(await walletNamesForRecovery(backend)).toEqual([{ walletId: "w", name: "Main" }]);
+    expect(await walletIdsPastLock(backend)).toEqual(["w"]);
+  });
+
+  // dw-app locks before its event reaches the page: what it refuses in between is no error to show.
+  const GATED = { code: "vault.locked", message: "the wallet is locked", data: { kind: "lockGate" } };
+
+  it("passes dw-app's refusal on only once the gate has closed",
+    withTimers(async () => {
+      const client = new QueryClient();
+      const balance = vi.fn(() => Promise.reject(GATED));
+      const page = [guardWhileLocked({ balance } as unknown as Backend).balance("w"), heldAtLock({ balance }).balance()];
+      const seen: unknown[] = [];
+      for (const p of page) p.catch((e: unknown) => seen.push(e));
+      await settle();
+      expect(seen).toEqual([]);
+      closeWalletGate(client);
+      await settle();
+      expect(seen).toEqual([GATED, GATED]);
+      expect(seen.every(refusedWhileLocked)).toBe(true);
+    }));
+
+  it("passes dw-app's refusal on after a while when no lock is announced, and any other error at once",
+    withTimers(async () => {
+      const other = { code: "wallet", message: "", data: null };
+      const errors: unknown[] = [];
+      const backend = guardWhileLocked({ balance: () => Promise.reject(GATED), historyPage: () => Promise.reject(other) } as unknown as Backend);
+      (backend.historyPage as (w: string) => Promise<unknown>)("w").catch((e: unknown) => errors.push(e));
+      backend.balance("w").catch((e: unknown) => errors.push(e));
+      await settle();
+      expect(errors).toEqual([other]);
+      await vi.advanceTimersByTimeAsync(REFUSAL_WAIT_MS);
+      expect(errors).toEqual([other, GATED]);
+    }));
+
+  it("asks a locked wallet only for what dw-app answers", async () => {
+    const sent: string[] = [];
+    vi.stubGlobal("window", globalThis);
+    mockIPC((command) => (sent.push(command), null));
+    const backends = [new IpcBackend("tauri"), new IpcBackend("fixture")];
+    for (const backend of backends)
+      for (const name of LOCKED_COMMANDS) {
+        const call = (backend as unknown as Record<string, (...args: string[]) => Promise<unknown>>)[name];
+        await call.call(backend, "a", "b", "c", "d", "e").catch(() => undefined);
+      }
+    clearMocks();
+    vi.unstubAllGlobals();
+    expect(sent.length).toBeGreaterThan(LOCKED_COMMANDS.size);
+    expect(sent.filter((command) => !(ANSWERED as readonly string[]).includes(command))).toEqual([]);
   });
 });

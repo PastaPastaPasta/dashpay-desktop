@@ -1411,6 +1411,11 @@ export const HANDLERS: Handlers = {
 
   // Wallets and chain
   list_wallets: (_, { world }) => world.wallets.filter((x) => !isClosed(world, x.summary.walletId)).map((x) => walletSummaryOf(world, x)),
+  wallet_names: (_, { world }) =>
+    world.wallets
+      .filter((x) => !isClosed(world, x.summary.walletId))
+      .map((x) => walletSummaryOf(world, x))
+      .map(({ walletId, name, customName, dpnsUsername }) => ({ walletId, name, customName, dpnsUsername })),
   wallet_info: ({ walletId }, { world }) => walletSummaryOf(world, wallet(world, walletId)),
   balance: ({ walletId }, { world }) => wallet(world, walletId).summary.balances,
   wallet_scan_height: ({ walletId }, { world }) => {

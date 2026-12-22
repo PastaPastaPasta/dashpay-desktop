@@ -250,6 +250,8 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "dispatchStatus",
   "checkMnemonic",
   "recoverWithMnemonic",
+  // The wallets' ids and names: Forgot passphrase's choice, and the wallet a tapped notification names.
+  "walletNames",
   "takeLinks",
   "shellSync",
   "openReleasesPage",
@@ -278,10 +280,37 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
 /** The backend's own members that ask the engine nothing. */
 const NOT_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>(["onEvent", "onShellEvent", "now"]);
 
-const LOCKED: AppError = { code: "vault.locked", message: "The wallet is locked.", data: null };
+const LOCKED: AppError = { code: "vault.locked", message: "The wallet is locked.", data: { kind: "lockGate" } };
 
-/** A command `guardWhileLocked` refused: the engine was never asked. */
-export const refusedWhileLocked = (e: unknown): boolean => e === LOCKED;
+/** A command the lock gate refused, here or in dw-app (`locked.rs`): it never ran. */
+export const refusedWhileLocked = (e: unknown): boolean => (e as Partial<AppError> | null)?.data?.kind === "lockGate";
+
+/** How long a refusal waits for the gate to close. */
+export const REFUSAL_WAIT_MS = 2_000;
+
+/** dw-app locks before its event reaches the page, and refuses what the page asks in between. That
+ * refusal is passed on once the gate has closed, when no screen is left to show it as an error. */
+async function heldRefusal(e: unknown): Promise<never> {
+  if (refusedWhileLocked(e) && !closed)
+    await new Promise<void>((done) => {
+      const end = () => {
+        clearTimeout(late);
+        unsubscribe();
+        done();
+      };
+      const late = setTimeout(end, REFUSAL_WAIT_MS);
+      const unsubscribe = subscribeWalletGate(() => closed && end());
+    });
+  throw e;
+}
+
+type Calls = Record<string, (...args: never[]) => Promise<unknown>>;
+
+/** `commands` for a page that calls them without the backend: a refusal at a lock waits for the gate. */
+export function heldAtLock<T extends Calls>(commands: T): T {
+  const held = Object.entries(commands).map(([name, run]) => [name, (...args: never[]) => run(...args).catch(heldRefusal)]);
+  return Object.fromEntries(held) as T;
+}
 
 const UNGUARDED = Symbol("unguarded");
 
@@ -294,7 +323,9 @@ export function guardWhileLocked<B extends Backend>(backend: B): B {
       const value = Reflect.get(target, prop, receiver);
       if (typeof value !== "function" || typeof prop !== "string" || NOT_COMMANDS.has(prop) || LOCKED_COMMANDS.has(prop)) return value;
       return (...args: unknown[]) => {
-        return closed ? Promise.reject(LOCKED) : value.apply(target, args);
+        if (closed) return Promise.reject(LOCKED);
+        const answer: unknown = value.apply(target, args);
+        return answer instanceof Promise ? answer.catch(heldRefusal) : answer;
       };
     },
   });
@@ -309,15 +340,13 @@ export function startSpvPastLock(backend: Pick<Backend, "startSpv">): Promise<nu
 
 /** The ids of the wallets this network holds, also while locked (a tapped notification, which
  * opens behind the lock screen). */
-export async function walletIdsPastLock(backend: Backend): Promise<string[]> {
-  const unguarded = ((backend as unknown as Record<symbol, Backend | undefined>)[UNGUARDED] ?? backend) as Backend;
-  return (await unguarded.listWallets()).map((w) => w.walletId);
+export async function walletIdsPastLock(backend: Pick<Backend, "walletNames">): Promise<string[]> {
+  return (await backend.walletNames()).map((w) => w.walletId);
 }
 
 /** The wallets Forgot passphrase can name while locked: their ids and names, nothing else. */
-export async function walletNamesForRecovery(backend: Backend): Promise<{ walletId: string; name: string }[]> {
-  const unguarded = ((backend as unknown as Record<symbol, Backend | undefined>)[UNGUARDED] ?? backend) as Backend;
-  return (await unguarded.listWallets()).map((w) => ({ walletId: w.walletId, name: walletDisplayName(w) }));
+export async function walletNamesForRecovery(backend: Pick<Backend, "walletNames">): Promise<{ walletId: string; name: string }[]> {
+  return (await backend.walletNames()).map((w) => ({ walletId: w.walletId, name: walletDisplayName(w) }));
 }
 
 /** Tests: the gate as at start, or open (`closedNow` false). */

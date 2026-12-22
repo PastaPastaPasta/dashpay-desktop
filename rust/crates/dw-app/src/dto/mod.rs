@@ -454,6 +454,36 @@ pub struct WalletSummary {
     pub balances: Option<Balances>,
 }
 
+/// What a wallet is called, and nothing else of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletName {
+    pub wallet_id: String,
+    pub name: String,
+    /// As in `WalletSummary`.
+    pub custom_name: Option<String>,
+    /// As in `WalletSummary`.
+    pub dpns_username: Option<String>,
+}
+
+impl From<WalletInfo> for WalletName {
+    fn from(w: WalletInfo) -> Self {
+        let WalletSummary {
+            wallet_id,
+            name,
+            custom_name,
+            dpns_username,
+            ..
+        } = w.into();
+        WalletName {
+            wallet_id,
+            name,
+            custom_name,
+            dpns_username,
+        }
+    }
+}
+
 impl From<WalletInfo> for WalletSummary {
     fn from(w: WalletInfo) -> Self {
         let WalletInfo {

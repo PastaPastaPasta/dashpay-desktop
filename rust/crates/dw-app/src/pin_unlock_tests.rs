@@ -1137,6 +1137,7 @@ fn a_four_digit_wallet_says_its_length_while_locked_and_counts_only_four_digit_t
 fn change_pin_moves_between_the_lengths_and_the_status_follows() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     assert_eq!(pin_length(&demo), 6);
     demo.err(
         "change_pin",
@@ -1375,6 +1376,7 @@ fn a_native_importer_makes_the_vault_with_the_old_pin_and_its_wallet_keeps_the_w
 fn wrong_pins_wait_then_destroy_and_the_phrase_restores() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, wallet, mnemonic) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     let pools = json!({ "walletId": wallet, "pools": { "shielded": 1, "platform": 2 } });
     demo.ok("set_home_pools", pools);
     for _ in 0..3 {
@@ -1459,6 +1461,7 @@ fn a_seal_that_cannot_be_read_counts_nothing_and_wrong_pins_count() {
 fn change_pin_needs_the_current_pin() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     demo.err(
         "change_pin",
         json!({ "oldPin": OTHER, "newPin": "111111" }),
@@ -1478,6 +1481,7 @@ fn change_pin_needs_the_current_pin() {
 fn a_pin_change_that_went_through_is_not_reported_failed_when_its_status_cannot_be_read() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     *store.state_error_after_put_bound.lock().unwrap() =
         Some(DeviceStoreError::Failed("the store is busy".into()));
     assert_eq!(
@@ -1518,6 +1522,7 @@ fn a_set_a_pin_that_went_through_is_not_reported_failed_when_its_status_cannot_b
 fn pin_to_passphrase_and_back() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     demo.err(
         "pin_to_passphrase",
         json!({ "pin": OTHER, "newPassphrase": "correct horse battery" }),
@@ -2262,6 +2267,7 @@ fn set_aside(dir: &std::path::Path) -> Vec<String> {
 fn wipe_deletes_every_device_slot_set_aside() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, dir, first) = a_device_slot_the_vault_refuses(&store, &clock);
+    demo.behind_lock_gate();
     demo.err(
         "unlock_with_device",
         json!({ "mixingOnly": false, "prompt": prompt() }),
@@ -2763,6 +2769,7 @@ fn a_wallet_is_not_imported_when_its_backup_record_cannot_be_saved() {
 fn an_import_that_is_refused_leaves_the_backup_record_as_it_was() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    demo.behind_lock_gate();
     let facts = json!([{ "walletId": wallet, "state": "pending" }]);
     // Locked: the vault takes no secret.
     import(&demo, TYPED).unwrap_err();
@@ -2787,6 +2794,7 @@ fn an_import_that_is_refused_leaves_the_backup_record_as_it_was() {
 fn a_phone_wallet_without_a_backup_record_keeps_its_key_through_ten_wrong_pins() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, wallet, _) = pin_wallet_backed_up(&store, &clock, false);
+    demo.behind_lock_gate();
     std::fs::remove_file(backup_record(&demo)).unwrap();
     assert_eq!(demo.ok("phrase_backups", json!({})), json!([]));
     assert_eq!(

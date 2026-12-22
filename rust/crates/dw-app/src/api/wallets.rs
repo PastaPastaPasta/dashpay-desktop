@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
-use crate::dto::{Balances, WalletSummary, mirror_enum};
+use crate::dto::{Balances, WalletName, WalletSummary, mirror_enum};
 use crate::error::AppError;
 use crate::ipc::commands;
 use crate::phrase_backup;
@@ -549,6 +549,14 @@ commands! {
     fn list_wallets(state) -> Vec<WalletSummary> {
         let infos = state.session().await?.wallet_infos()?;
         Ok(infos.into_iter().map(WalletSummary::from).collect())
+    }
+
+    /// The wallets' ids and names, also while the wallet is locked: for Forgot passphrase, and for a
+    /// notification that names one.
+    #[facade("NetworkSession::wallet_infos")]
+    fn wallet_names(state) -> Vec<WalletName> {
+        let infos = state.session().await?.wallet_infos()?;
+        Ok(infos.into_iter().map(WalletName::from).collect())
     }
 
     /// One registered wallet.

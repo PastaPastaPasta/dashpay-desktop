@@ -5,12 +5,13 @@
 
 import { Fragment, useState, type ReactNode } from "react";
 import { useCompact } from "../../app/layout";
-import * as cmd from "../../api/generated/commands";
+import { currentReceiveAddress } from "../../api/generated/commands";
 import type { BuyProvider, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { copyWithToast, showToast } from "../../components/toast";
 import { BUY_OPTIONS } from "../../explore/model";
+import { exploreCmd } from "../../explore/queries";
 import { useT } from "../../i18n";
 import coinbaseLogo from "./assets/coinbase.png";
 import krakenLogo from "./assets/kraken.png";
@@ -31,13 +32,13 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
   const open = async (provider: BuyProvider, name: string) => {
     setBusy(provider);
     try {
-      const address = await cmd.currentReceiveAddress(wallet.walletId).then(
+      const address = await currentReceiveAddress(wallet.walletId).then(
         (a) => a.address,
         () => null,
       );
       if (address && (await copyWithToast(address))) showToast(t("explore.buy.addressCopied", { provider: name }), 6);
       else if (!address) showToast(t("explore.buy.noAddress"));
-      await cmd.exploreOpenBuy(provider);
+      await exploreCmd.exploreOpenBuy(provider);
     } catch {
       showToast(t("explore.buy.openFailed"));
     } finally {

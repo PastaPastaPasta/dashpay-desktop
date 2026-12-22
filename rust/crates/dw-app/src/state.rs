@@ -123,6 +123,9 @@ pub struct AppState {
     /// `session` as of its last change, read without waiting for a command
     /// that holds the slot ([`Self::session_for_lock`]).
     session_seen: StdMutex<Option<Arc<NetworkSession>>>,
+    /// Tests: commands pass the lock gate (`locked`).
+    #[cfg(test)]
+    pub(crate) lock_gate_off: std::sync::atomic::AtomicBool,
     /// Recovery redirects that committed before their restart preference.
     pub(crate) recovery_choice_pending: Mutex<HashMap<DashNetwork, PathBuf>>,
     /// Ends the app (`AppHandle::exit`); `selftest_report` and `quit_app`
@@ -789,6 +792,8 @@ impl AppState {
             broadcasts_taken: AtomicUsize::new(0),
             session: Mutex::new(None),
             session_seen: StdMutex::new(None),
+            #[cfg(test)]
+            lock_gate_off: Default::default(),
             recovery_choice_pending: Mutex::new(HashMap::new()),
             exit: Box::new(move |code| handle.exit(code)),
             restart: Box::new(move || restarting.request_restart()),
