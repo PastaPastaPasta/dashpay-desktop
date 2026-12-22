@@ -290,6 +290,7 @@ expect fail "the pool by label in a signing workflow" .github/workflows/release-
 expect fail "a job in an environment on the pool" "$ci" "    runs-on: $pool" "    environment: settings-audit"
 expect fail "a job with a secret on the pool" "$ci" "    runs-on: $pool" "    env: {K: '\${{ secrets.K }}'}"
 expect fail "an always() job on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: always()"
+expect fail "an always() job on a hosted matrix map" "$ci" "    runs-on: $hosted" "    if: always()"
 expect pass "an always() job on the pool" "$ci" "    runs-on: $pool" "    if: \${{ always() && github.event_name == 'schedule' }}"
 expect pass "a !cancelled() job on a hosted runner" "$ci" "    runs-on: ubuntu-24.04" "    if: \${{ !cancelled() }}"
 expect fail "a job with a secret in capitals on the pool" "$ci" "    runs-on: $pool" "    env: {K: '\${{ SECRETS.K }}'}"
