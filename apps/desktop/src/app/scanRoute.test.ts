@@ -64,6 +64,18 @@ describe("routeScanned", () => {
     expect(ui.get().payPrefill?.address).toBe(link);
   });
 
+  it("opens a code for another address beside a refused one or a link, whichever was read first", async () => {
+    const [address, other] = ["rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", "r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59"];
+    for (const texts of [[address, `ripple:${other}?dt=1`], [`ripple:${other}?dt=1`, address], [address, `ripple:${other}?amount=5`]]) {
+      ui.set(start);
+      expect(await routeScanned(api(null), "mainnet", texts)).toBeNull();
+      expect(ui.get().payPrefill?.address).toBe(address);
+    }
+    ui.set(start);
+    await routeScanned(api(null), "mainnet", [`ripple:${other}?amount=5`, address]);
+    expect(ui.get().payPrefill?.address).toBe(`ripple:${other}?amount=5`);
+  });
+
   it("says why when no code can be used, and stays where it was", async () => {
     const why = await routeScanned(api(null), "testnet", ["hello there"]);
     expect(why).toBeTruthy();
