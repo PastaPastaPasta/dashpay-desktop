@@ -5720,7 +5720,7 @@ fn a_wallet_with_many_platform_addresses_still_moves_its_balance() {
         w.net.fund(last, 2 * DASH);
 
         let quote = w.quote(WithdrawAmount::All).unwrap();
-        assert_eq!(quote.credits + quote.fee_credits, 5 * DASH, "{used}");
+        assert_eq!(quote.credits, 5 * DASH, "{used}");
         let out = w.move_all(&w.f.grant(5 * DASH)).unwrap();
         assert_eq!(out.state, PlatformActivityState::Done, "{used}");
         let sent = w.net.sent();
