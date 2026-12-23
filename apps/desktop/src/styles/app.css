@@ -8891,8 +8891,12 @@ button.bell-row-open:focus-visible {
 /* What to do about a payment nothing confirms: a line of its own under who it pays. */
 .pending-transfer-row[data-state="unconfirmed"] {
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--dw-space-xs);
+}
+
+.pending-transfer-row[data-state="unconfirmed"] > .pending-transfer-amount {
+  min-width: 0;
 }
 
 .pending-transfer-unconfirmed {
