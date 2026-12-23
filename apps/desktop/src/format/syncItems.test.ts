@@ -99,8 +99,14 @@ describe("the status bar", () => {
     for (const startup of ["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"] as const) {
       const p = platform({ startup });
       expect(bar(p, shielded())).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
-      expect(row(platformItem(p))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
     }
+  });
+
+  it("sends nobody to a restart while the app tries again by itself", () => {
+    for (const startup of ["discoveryFailed", "identityScanIncomplete", "partialNoIdentity"] as const) {
+      expect(row(platformItem(platform({ startup })))).toBe("The last pass failed. It tries again shortly.");
+    }
+    expect(row(platformItem(platform({ startup: "seedBindingUnverified" })))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
   });
 
   // The session goes on building the contacts' accounts: a restart only begins that again.

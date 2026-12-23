@@ -228,6 +228,66 @@ fn the_cadence_paces_the_loops() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// Leaving the app and coming back, as often as the user likes, starts no
+/// pass before one is due at the visible pace; the loops that fell asleep at
+/// their hidden pace meanwhile do not stay slow; and SPV goes on untouched.
+#[test]
+fn coming_and_going_adds_no_pass_and_leaves_none_out() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s) = session_at(dir.path(), vec!["http://127.0.0.1:1".into()], true);
+    let show = |window_visible| {
+        s.set_platform_cadence(PlatformCadence {
+            window_visible,
+            ..PlatformCadence::default()
+        })
+        .unwrap();
+    };
+    // The loops' first sleeps are the hidden ones.
+    show(false);
+    engine.block_on(s.start_spv()).unwrap();
+    let manager = s.manager().unwrap();
+    let last = || manager.dashpay_sync().last_sync_unix_seconds();
+    let addresses = || manager.platform_address_sync().last_sync_unix_seconds();
+    wait_until("the first passes", Duration::from_secs(20), || {
+        last().is_some() && addresses().is_some()
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    let (first, epoch) = (last(), s.platform.recovery.names_runs.epoch());
+    let first_addresses = addresses();
+    for _ in 0..20 {
+        show(true);
+        show(false);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    show(true);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(last(), first, "a pass ran before one was due");
+    // The loop itself sleeps for 60 seconds.
+    wait_until("the pass due", Duration::from_secs(20), || last() > first);
+    let second = last();
+    assert!(second.unwrap() - first.unwrap() >= 15);
+    wait_until("the one after", Duration::from_secs(20), || last() > second);
+    assert!(last().unwrap() - second.unwrap() >= 15);
+    // The address loop sleeps for five minutes.
+    assert_eq!(
+        addresses(),
+        first_addresses,
+        "a pass ran before one was due"
+    );
+    wait_until("the addresses' pass", Duration::from_secs(60), || {
+        addresses() > first_addresses
+    });
+    assert!(addresses().unwrap() - first_addresses.unwrap() >= 60);
+    assert_eq!(s.spv_state().unwrap(), SpvState::Running);
+    assert_eq!(
+        s.platform.recovery.names_runs.epoch(),
+        epoch,
+        "SPV restarted"
+    );
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// ROADMAP E0-05 acceptance on public testnet: a wallet restored from a seed
 /// that owns an identity with an established DashPay contact reports `Ready`
 /// and has its contact (receival) accounts when SPV starts, so the first
@@ -1932,6 +1992,44 @@ fn a_drain_that_left_work_waits_and_reads_as_paused_once_it_builds_nothing() {
         Duration::from_secs(90),
         paused,
     );
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Unlocked after a long time locked, the session tries the contacts at once.
+/// It must not read as if the tries had stopped, also while the supervisor is
+/// still at something else: for a seed not checked in time that sends the
+/// user to a restart.
+#[test]
+fn an_unlock_counts_as_a_try_at_the_contacts() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s, id) = started_with_identity(dir.path());
+    // Holds the supervisor in the job this asks for.
+    let busy = Arc::new(TestPause::default());
+    *guard(&s.platform.pause_contact_drain) = Some(Arc::clone(&busy));
+    s.lock_vault_sync().unwrap();
+    queue_contact_account(&engine, &s, id);
+    wait_until("the busy supervisor", Duration::from_secs(30), || {
+        busy.reached.load(Ordering::SeqCst)
+    });
+    if let Some(entry) = s.platform.write_startup().get_mut(&id) {
+        entry.startup = StartupStatus::PartialAccountsPending;
+        entry.contact_accounts_pending = 1;
+        entry.finished_at = Some(crate::events::unix_now() - 3_600);
+    }
+    // An earlier try that got nowhere.
+    s.platform.contact_pass_ended(id, false);
+    let paused = || s.dashpay(id).sync_status().unwrap().contacts_paused;
+    assert!(paused(), "locked for an hour");
+
+    engine
+        .block_on(s.vault_op(|v| v.unlock(PASSPHRASE, dw_vault::UnlockScope::Full)))
+        .unwrap();
+    assert!(!paused(), "the unlock tries them");
+    busy.release.notify_one();
+    wait_until("the account", Duration::from_secs(30), || {
+        queued_contact_work(&engine, &s, id) == 0
+    });
     engine.block_on(engine.shutdown()).unwrap();
 }
 

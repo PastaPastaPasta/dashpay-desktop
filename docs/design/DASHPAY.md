@@ -700,7 +700,13 @@ close: cancel a running bring-up → quiesce the loops → stop SPV → manager.
     afterwards (`PW/manager/startup.rs:26-36`).
   - With a locked vault they are `None`, and the snapshot says "identity unsettled". The engine runs the sequence again
     at the first unlock.
-- **Cadence.**
+- **A bring-up Platform left unanswered** (`PartialNoIdentity`, `DiscoveryFailed`, `IdentityScanIncomplete`) runs again
+  by itself: at masternode sync, then after 30 s and at growing pauses of at most 10 minutes, until it is answered. It
+  rests while the app is hidden and runs when it is back. Sync progress says "It tries again shortly".
+  `SeedBindingUnverified` waits for the next start.
+- **Cadence.** A phone counts as hidden while the user has left the app; a system prompt, a picker or the share sheet
+  over it does not count. Back in front, each loop runs as soon as a pass is due at the visible pace, not at every
+  return.
   - `dashpay_sync` runs every 15 s while a window is visible and every 60 s while hidden or in the tray.
   - It runs at once when Contacts or the bell opens, after an unlock, and after any DashPay write.
   - The contest watch polls every 10 minutes, and every minute in the last hour.

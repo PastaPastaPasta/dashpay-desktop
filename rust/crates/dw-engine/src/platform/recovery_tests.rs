@@ -26,7 +26,7 @@ use platform_wallet::{ContactRequest, DpnsNameInfo, EstablishedContact};
 use tokio::sync::Notify;
 use zeroize::Zeroizing;
 
-use super::bringup::NO_IDENTITY_KEY;
+use super::bringup::{Looks, NO_IDENTITY_KEY};
 use super::contacts::{PrivateDetails, PublishState};
 use super::errors::PlatformError;
 use super::names::{MainNamePrefs, resolve_main_name};
@@ -39,7 +39,9 @@ use super::recovery::{
 use super::reverify::{Held, Recorded, ShownProfile, confirmed, held_unverified, record_step};
 use super::runtime::{TestPause, guard};
 use super::runtime_tests::names_only_stuck_loops;
-use super::{DashPay, IdentitySummary, NamesCheck, SpvState, StartupStatus};
+use super::{
+    DashPay, DashPayStartup, IdentitySummary, NamesCheck, PlatformCadence, SpvState, StartupStatus,
+};
 use crate::session::Manager;
 use crate::{
     DashNetwork, Engine, EngineConfig, EngineError, EngineEvent, EventSink, ImportOptions,
@@ -718,8 +720,12 @@ fn restore(engine: &Engine, s: &Arc<NetworkSession>) -> WalletId {
         .unwrap()
 }
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+fn wait_until(what: &str, done: impl FnMut() -> bool) {
+    wait_within(20, what, done);
+}
+
+fn wait_within(secs: u64, what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(secs);
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(10));
@@ -2721,6 +2727,201 @@ fn a_rerun_leaving_the_identity_scan_incomplete_runs_again() {
     }
     assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 3);
     assert!(!s.dashpay_startup(&id).unwrap().identity_scan_incomplete);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Strict trust: a wallet restored once SPV is synced, whose bring-up
+/// Platform leaves unanswered (a phone without a network for a moment), is
+/// run again by itself too (30 s), also after the looks at sync ended; not
+/// while the app is hidden, but as soon as it is back.
+#[test]
+fn a_restore_after_sync_that_stops_short_runs_again() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 1,
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    start(&engine, &s);
+    s.trust.note_masternodes_synced();
+    wait_until("the looks' end", || {
+        s.platform.looks_ended.load(Ordering::SeqCst) > 0
+    });
+    let id = restore(&engine, &s);
+    wait_until("the unanswered bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 1
+            && startup(&s, id) == StartupStatus::PartialNoIdentity
+    });
+    let show = |window_visible| {
+        let cadence = PlatformCadence {
+            window_visible,
+            ..PlatformCadence::default()
+        };
+        s.set_platform_cadence(cadence).unwrap();
+    };
+    show(false);
+    std::thread::sleep(Duration::from_secs(33));
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 1, "hidden");
+    show(true);
+    wait_until("the rerun", || startup(&s, id) == StartupStatus::Ready);
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A registration or top-up held on an unanswered bring-up is served while
+/// the user is away: the rerun it asks for starts, ends and is recorded,
+/// once, however often they come and go meanwhile.
+#[test]
+fn a_held_flow_gets_its_bring_up_while_the_app_is_hidden() {
+    let dir = dw_testutil::private_tempdir();
+    let hold = Arc::new(Notify::new());
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 1,
+        hold_bring_up: Some(Arc::clone(&hold)),
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    start(&engine, &s);
+    s.trust.note_masternodes_synced();
+    let id = restore(&engine, &s);
+    hold.notify_one();
+    wait_until("the unanswered bring-up", || {
+        startup(&s, id) == StartupStatus::PartialNoIdentity
+    });
+    let show = |window_visible| {
+        let cadence = PlatformCadence {
+            window_visible,
+            ..PlatformCadence::default()
+        };
+        s.set_platform_cadence(cadence).unwrap();
+    };
+    show(false);
+    assert!(s.platform.retry_startup(id), "the flow asks");
+    wait_until("its run", || startup(&s, id) == StartupStatus::Starting);
+    for _ in 0..5 {
+        show(true);
+        show(false);
+    }
+    hold.notify_one();
+    wait_until("its answer", || startup(&s, id) == StartupStatus::Ready);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2, "once");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A wallet closed before its unanswered bring-up runs again is left alone:
+/// no bring-up, no status, and no recovery phase that would hide what the
+/// bell has for it.
+#[test]
+fn a_closed_wallets_bring_up_does_not_run_again() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 1,
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    start(&engine, &s);
+    s.trust.note_masternodes_synced();
+    wait_until("the look at sync", || {
+        s.platform.looks_ended.load(Ordering::SeqCst) > 0
+    });
+    let id = restore(&engine, &s);
+    wait_until("the unanswered bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 1
+            && startup(&s, id) == StartupStatus::PartialNoIdentity
+    });
+    engine.block_on(s.unload_wallet(id)).unwrap();
+    let looks = s.platform.looks_ended.load(Ordering::SeqCst);
+    wait_within(45, "the look", || {
+        s.platform.looks_ended.load(Ordering::SeqCst) > looks
+    });
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 1);
+    assert!(s.platform.startup_of(&id).is_none());
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Bring-ups Platform leaves unanswered run again on the held-flow backoff
+/// for as long as they stay so; one whose scan is incomplete behind contact
+/// work, which holds no funding, five times after the run at masternode sync.
+#[test]
+fn an_unanswered_bring_up_runs_again_until_it_is_answered() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path());
+    let s = open_offline(&engine);
+    let (unanswered, behind_contacts) = (WalletId([1; 32]), WalletId([2; 32]));
+    let entry = |startup, scan_incomplete| {
+        let mut entry = DashPayStartup::new(startup, false);
+        entry.identity_scan_incomplete = scan_incomplete;
+        entry
+    };
+    s.platform
+        .record(unanswered, entry(StartupStatus::PartialNoIdentity, false));
+    let behind = entry(StartupStatus::PartialAccountsPending, true);
+    s.platform.record(behind_contacts, behind);
+    let ids = [unanswered, behind_contacts];
+    let platform = &s.platform;
+    let clock = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    clock.block_on(async {
+        // Brought up after sync, only the unanswered one is run again.
+        let mut looks = Looks::default();
+        looks.note(&s.platform, ids, false);
+        looks.next().await;
+        assert_eq!(looks.take_due(platform, &ids), [unanswered]);
+
+        let mut looks = Looks::default();
+        looks.note(&s.platform, ids, true);
+        let started = tokio::time::Instant::now();
+        let mut at = Vec::new();
+        let mut runs = 0;
+        for _ in 0..8 {
+            looks.next().await;
+            at.push(started.elapsed().as_secs());
+            let due = looks.take_due(platform, &ids);
+            assert!(due.contains(&unanswered));
+            runs += usize::from(due.contains(&behind_contacts));
+            looks.note(&s.platform, due, false);
+        }
+        assert_eq!(at, [30, 90, 210, 450, 930, 1530, 2130, 2730]);
+        assert_eq!(runs, 5);
+
+        // Found unanswered after sync, then incomplete behind contact work,
+        // as that wallet's bring-up would leave it: not run again.
+        let mut late = Looks::default();
+        late.note(platform, [unanswered], false);
+        late.next().await;
+        s.platform.record(
+            unanswered,
+            entry(StartupStatus::PartialAccountsPending, true),
+        );
+        assert!(late.take_due(platform, &ids).is_empty());
+        s.platform
+            .record(unanswered, entry(StartupStatus::PartialNoIdentity, false));
+
+        // Nor one closed meanwhile.
+        let mut closed = Looks::default();
+        closed.note(platform, [unanswered], false);
+        closed.next().await;
+        assert!(closed.take_due(platform, &[behind_contacts]).is_empty());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(3600), closed.next())
+                .await
+                .is_err()
+        );
+
+        // Answered, it is not run again.
+        s.platform
+            .record(unanswered, entry(StartupStatus::Ready, false));
+        looks.note(&s.platform, ids, false);
+        let next = tokio::time::timeout(Duration::from_secs(3600), looks.next());
+        assert!(next.await.is_err());
+    });
     engine.block_on(engine.shutdown()).unwrap();
 }
 

@@ -23,8 +23,7 @@ export interface SyncItem {
   name: SyncItemName;
   state: SyncItemState;
   percent: number | null;
-  /** `incomplete` for a failed pass that the next one retries shortly, not a bring-up that stopped
-   * short until the next start. */
+  /** `incomplete` for a pass that is tried again shortly, not one that waits for the next start. */
   pass?: boolean;
   reason?: string;
   /** Contacts whose accounts are still to be built: the session goes on with them. */
@@ -39,8 +38,9 @@ export function coreItem(sync: SyncStatus | undefined): SyncItem {
   return isSyncing(sync) ? item("core", "syncing") : item("core", "done");
 }
 
-/** The bring-up outcomes that stopped short: they try again later or at the next start (DASHPAY §3.2). */
-const PLATFORM_INCOMPLETE: ReadonlySet<StartupStatus> = new Set(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"]);
+/** The bring-up outcomes Platform left unanswered: the engine runs it again by itself, at most ten
+ * minutes apart (DASHPAY §3.2). */
+const PLATFORM_UNANSWERED: ReadonlySet<StartupStatus> = new Set(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity"]);
 
 /** The contacts' accounts, which the session goes on building after the bring-up ended (bringup.rs
  * `after_contact_accounts_queued`); `null` when the outcome is about something else. */
@@ -70,7 +70,9 @@ export function platformItem(s: DashPaySyncStatus | null | undefined, failed = f
   const contacts = contactsItem(s, lock);
   const waits = contacts?.state === "unlock" || contacts?.state === "unlockFully";
   if (contacts && !waits) return contacts;
-  if (!contacts && PLATFORM_INCOMPLETE.has(s.startup)) return item("platform", "incomplete");
+  if (PLATFORM_UNANSWERED.has(s.startup)) return { ...item("platform", "incomplete"), pass: true };
+  // The recovery phrase on this device is not this wallet's: only the next start looks again.
+  if (!contacts && s.startup === "seedBindingUnverified") return item("platform", "incomplete");
   if (s.addresses === "pending") return item("platform", "syncing");
   if (s.addresses === "failed") return { ...item("platform", "incomplete"), pass: true };
   // The bar does not wait on an unlock, so it comes after what would hide behind it.

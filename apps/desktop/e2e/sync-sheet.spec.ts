@@ -87,6 +87,14 @@ test("a failed Platform-address pass of the wallet is never Synced", async ({ pa
   await expect(page.getByTestId("sync-item-platform")).toContainText("The last pass failed. It tries again shortly.");
 });
 
+test("a DashPay start Platform left unanswered says it tries again, not at the next start", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-look-failed", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.getByTestId("status-state")).toHaveText("Platform sync didn't finish");
+  await page.getByTestId("status-sync").click();
+  await expect(page.getByTestId("sync-item-platform")).toContainText("The last pass failed. It tries again shortly.");
+});
+
 test("a Shielded sync status that cannot be read is never Synced", async ({ page }) => {
   await page.goto(fixtureUrl("shielded-sync-unread", "light"));
   await page.getByTestId("toolbar").waitFor();
