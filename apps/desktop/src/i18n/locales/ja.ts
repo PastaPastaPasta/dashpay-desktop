@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const ja: Record<string, Message> = {
+  "giftCards.worksIn": "利用可能な国：{country}", "giftCards.worldwide": "全世界",
   "shell.sidebar.updateAvailable": "アップデートがあります", "shell.sidebar.restartToUpdate": "再起動して更新",
   "components.date.at": "{date} {time}",
   "common.cancel": "キャンセル", "common.save": "保存", "common.listSeparator": "、",

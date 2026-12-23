@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const ko: Record<string, Message> = {
+  "giftCards.worksIn": "사용 가능 지역: {country}", "giftCards.worldwide": "전 세계",
   "shell.sidebar.updateAvailable": "업데이트 가능", "shell.sidebar.restartToUpdate": "다시 시작하여 업데이트",
   "components.date.at": "{date} {time}",
   "common.cancel": "취소", "common.save": "저장", "common.listSeparator": ", ",

@@ -1069,6 +1069,7 @@ pub(super) async fn bitrefill_purchase(
         payment_minor,
         email,
         guest,
+        country,
     } = purchase;
     checked_id(&merchant_id)?;
     let (pkg_val, derived_face_minor) = parse_exact_package_value(&package_value)?;
@@ -1191,6 +1192,7 @@ pub(super) async fn bitrefill_purchase(
         invoice: Some(invoice),
         txid: None,
         payment_unknown: false,
+        country: country.and_then(|c| normalize_country(&c).ok()),
         created_at: ts,
         expires_at: ts.saturating_add(window_secs),
     };
@@ -1280,6 +1282,7 @@ pub(super) async fn bitrefill_orders(
                     invoice: None,
                     txid: None,
                     payment_unknown: false,
+                    country: None,
                     created_at: item.created_at,
                     expires_at: 0,
                 },
@@ -1354,6 +1357,7 @@ pub(super) async fn bitrefill_order_details(
             invoice: None,
             txid: None,
             payment_unknown: false,
+            country: None,
             created_at: 0,
             expires_at: 0,
         },
@@ -1962,6 +1966,7 @@ mod tests {
                         payment_minor: Some(5000),
                         email: Some("buyer@example.com".into()),
                         guest: true,
+                        country: None,
                     },
                 )
                 .await
@@ -1982,6 +1987,7 @@ mod tests {
                         payment_minor: None,
                         email: Some("buyer@example.com".into()),
                         guest: true,
+                        country: None,
                     },
                 )
                 .await
@@ -2008,6 +2014,7 @@ mod tests {
                     payment_minor: Some(2625),
                     email: Some("buyer@example.com".into()),
                     guest: true,
+                    country: None,
                 },
             )
             .await;
@@ -2027,6 +2034,7 @@ mod tests {
                     payment_minor: Some(2625),
                     email: Some("buyer@example.com".into()),
                     guest: true,
+                    country: None,
                 },
             )
             .await
@@ -2327,10 +2335,12 @@ mod tests {
                     payment_minor: Some(525),
                     email: Some("buyer@example.com".into()),
                     guest: true,
+                    country: Some("de".into()),
                 },
             )
             .await
             .unwrap();
+            assert_eq!(order.country.as_deref(), Some("DE"));
             let key = bitrefill_invoice_key(&order.id);
 
             let d0 = bitrefill_order_details(&state, &wallet_id, order.id.clone()).await.unwrap();
@@ -2639,6 +2649,7 @@ mod tests {
                         payment_minor: None,
                         email: Some("guest@example.com".into()),
                         guest: true,
+                        country: None,
                     },
                 )
                 .await
@@ -2657,6 +2668,7 @@ mod tests {
                     payment_minor: Some(5250),
                     email: Some("guest@example.com".into()),
                     guest: true,
+                    country: None,
                 },
             )
             .await
@@ -2947,6 +2959,7 @@ mod tests {
                         invoice: None,
                         txid: None,
                         payment_unknown: false,
+                        country: None,
                         created_at: 1_735_779_845,
                         expires_at: 0,
                     },

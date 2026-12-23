@@ -16,7 +16,7 @@ import { useTopBarCuts } from "../../components/topBarCuts";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { directoryRowKey, duplicateMerchantIds, mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
-import { DEFAULT_SPEND_FILTERS, defaultSpendScope, distanceUnit, filtersChanged, isPerLocation, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
+import { DEFAULT_SPEND_FILTERS, defaultSpendScope, distanceUnit, filtersChanged, isPerLocation, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, withoutGiftCardStores, type SpendFilters } from "../../explore/model";
 import { useCachedLogos, useGiftCardNames, useMerchant, useMerchants, useTerritories } from "../../explore/queries";
 import { armLocateOnReturn, autoLocateExploreSpot, consumeLocateOnReturn, locateExploreSpot, shouldAutoLocateExplore } from "../../explore/spot";
 import { useT } from "../../i18n";
@@ -24,7 +24,9 @@ import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGift
 import { FavoriteStar } from "../giftCards/FavoriteStar";
 import { merchantSections, useGiftFavorites } from "../giftCards/favorites";
 import { MerchantLogo } from "../giftCards/MerchantLogo";
-import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
+import { useCardCountryName } from "../giftCards/country";
+import { cardCountry, SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
+import { merchantProviders } from "../giftCards/ProviderIdentity";
 import { useGiftCardsAutoOn } from "./giftAutoOn";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView, MerchantPlaces, type GiftActions } from "./MerchantDetail";
@@ -47,6 +49,7 @@ import {
 
 let lastScope: MerchantScope | null = null;
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
+const NO_NAMES: readonly string[] = [];
 
 const GIFT_GLYPH = <path d="M3.5 8h13v8.5a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8V8Zm-1-3h15v3h-15zM10 5v12.3M10 5C9 3 6.5 2.6 6 4c-.4 1.2 1.6 1 4 1Zm0 0c1-2 3.5-2.4 4-1 .4 1.2-1.6 1-4 1Z" />;
 
@@ -124,12 +127,14 @@ export function SpendTab({
   const activeBounds = scope === "online" ? null : mapBounds;
   const perLocation = isPerLocation(scope, query, activeBounds);
   const q = merchantQuery(query, scope, filters, at, unit, 0, activeBounds);
-  const list = useMerchants(net, q, !needsPlace);
+  const { storesSellCards } = catalog;
+  const list = useMerchants(net, storesSellCards ? q : withoutGiftCardStores(q), !needsPlace);
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   // Provider merchants join only All and Online, unfiltered by Dash, a region or a map viewport:
   // there the directory's gift card names, read up front, keep the count and the rows from moving.
   const providerRows = catalog.merchants.length > 0 && scope !== "nearby" && !activeBounds && filters.payment !== "dash" && !filters.territory;
-  const giftNames = useGiftCardNames(net, q, !needsPlace && providerRows);
+  const names = useGiftCardNames(net, q, !needsPlace && providerRows && storesSellCards);
+  const giftNames = storesSellCards ? names.data : NO_NAMES;
   const merged = useMemo(
     () =>
       mergeStoreRows(items, !list.hasNextPage, catalog.merchants, {
@@ -140,12 +145,12 @@ export function SpendTab({
         located: at !== null,
         territory: scope === "nearby" || activeBounds ? null : filters.territory,
         bounded: activeBounds !== null,
-      }, giftNames.data ?? null),
-    [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, activeBounds, giftNames.data],
+      }, giftNames ?? null),
+    [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, activeBounds, giftNames],
   );
   // Until the first names are in, a provider row may be a directory merchant on a later page: those
   // rows and the count wait for them (a later search keeps the last names meanwhile).
-  const namesPending = providerRows && giftNames.isPending;
+  const namesPending = providerRows && storesSellCards && names.isPending;
   const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
   const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
   const catalogWait = filters.sort === "discount" && ((catalog.loading && onlineManager.isOnline()) || namesPending);
@@ -219,7 +224,7 @@ export function SpendTab({
   const giftActions = (row: StoreRow | null): GiftActions => ({
     offer: row?.gift ?? null,
     loading: catalog.loading,
-    piggySignIn: catalog.piggySupported && !catalog.piggySignedIn ? () => setAccountsOpen(true) : null,
+    piggySignIn: catalog.piggyJoinable ? () => setAccountsOpen(true) : null,
     onBuy: (m) => buy(m, row?.directory ?? null),
   });
   const map = at && !needsPlace && scope !== "online" && mapSupported() && (
@@ -406,7 +411,7 @@ export function SpendTab({
   };
   // PiggyCards lists its cards only once signed in: where the directory says it sells this one (on
   // mainnet, where it works), the store page offers it one sign-in away.
-  const placeDetail = useMerchant(net, catalog.piggySupported && !catalog.piggySignedIn ? (buying?.place?.merchantId ?? null) : null, at);
+  const placeDetail = useMerchant(net, catalog.piggyJoinable ? (buying?.place?.merchantId ?? null) : null, at);
   const joinOffers = placeDetail.isLoading ? null : placeDetail.data?.providers.some((p) => sellerId(p.provider) === "piggy") ? [{ provider: "piggy" as const }] : [];
   const buyPane = buying && (
     <GiftBuyPane
@@ -420,7 +425,7 @@ export function SpendTab({
       signInOffers={joinOffers}
     />
   );
-  const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
+  const countryChoices = catalog.on ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
   if (!split && buyPane) return <div className={nameCut ? "explore-buying is-name-cut" : "explore-buying"}>{buyPane}</div>;
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
@@ -466,7 +471,11 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
 }) {
   const t = useT();
   const m = row.directory;
-  const line = !m || m.kind === "online" ? t("explore.merchant.online") : nearestLine(m);
+  const country = useGiftCountry();
+  const countryName = useCardCountryName();
+  // With another country than the US chosen, a card says where it works.
+  const works = !m && row.gift && country !== "US" ? countryName(cardCountry(row.gift, merchantProviders(row.gift)[0], country)) : null;
+  const line = !m || m.kind === "online" ? [t("explore.merchant.online"), works].filter(Boolean).join(" · ") : nearestLine(m);
   return (
     <li className={row.gift ? "explore-row-item has-star" : "explore-row-item"} data-favorite-key={row.gift?.key}>
       <button type="button" className="explore-row" aria-current={selected || undefined} data-testid="explore-merchant-row" data-gift-key={row.gift?.key} onClick={onOpen}>

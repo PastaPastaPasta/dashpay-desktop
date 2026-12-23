@@ -21,9 +21,9 @@ const CTX_MERCHANTS: CtxMerchant[] = [
   { id: "ctx-2", name: "Corner Roast Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
 const CARDSRELAY_MERCHANTS: CardsRelayMerchant[] = [
-  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, hasLogo: true, delayed: false, range: true },
-  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, hasLogo: false, delayed: false, range: false },
-  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, hasLogo: false, delayed: true, range: false },
+  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, hasLogo: true, delayed: false, range: true, countries: ["US"] },
+  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, hasLogo: false, delayed: false, range: false, countries: ["GLOBAL"] },
+  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, hasLogo: false, delayed: true, range: false, countries: ["US"] },
 ];
 const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
   US: [
@@ -620,6 +620,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         invoice: { address: mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
         txid: null,
         paymentUnknown: false,
+        country: m.countries[0] ?? null,
         refundAddress: mainnet ? "XpESxaUmonkq8RaLLp46Brx2K39ggQe226" : "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV",
         createdAt,
         expiresAt: createdAt + 1740,
@@ -748,6 +749,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         status: "unpaid",
         invoice: { address: ADDRESS, duffs: 12_345_678 },
         txid: null,
+        country: purchase.country,
         paymentUnknown: false,
         createdAt,
         expiresAt: createdAt + 900,

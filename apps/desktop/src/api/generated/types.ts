@@ -441,7 +441,11 @@ export type BitrefillOrder = { id: string, merchantId: string, merchantName: str
 /**
  * True when the wallet could not read whether this order already has a recorded payment.
  */
-paymentUnknown: boolean, createdAt: number, expiresAt: number, };
+paymentUnknown: boolean,
+/**
+ * The country the card works in; `None` for an order an earlier version kept.
+ */
+country: string | null, createdAt: number, expiresAt: number, };
 
 export type BitrefillOrderDetails = { order: BitrefillOrder,
 /**
@@ -459,7 +463,11 @@ export type BitrefillOrderStatus = "unpaid" | "processing" | "complete" | "faile
 
 export type BitrefillPackage = { packageValue: string, faceMinor: number, paymentMinor: number | null, };
 
-export type BitrefillPurchase = { merchantId: string, merchantName: string, currency: string, packageValue: string, faceMinor: number, paymentMinor: number | null, email: string | null, guest: boolean, };
+export type BitrefillPurchase = { merchantId: string, merchantName: string, currency: string, packageValue: string, faceMinor: number, paymentMinor: number | null, email: string | null, guest: boolean,
+/**
+ * The country the card was listed for, kept with the order.
+ */
+country: string | null, };
 
 /**
  * A geographic box on the map (degrees). `west > east` crosses the antimeridian.
@@ -513,7 +521,12 @@ export type CardsRelayMerchant = { id: string, name: string, values: Array<numbe
 /**
  * The card is issued a little after payment, not at once.
  */
-delayed: boolean, range: boolean, };
+delayed: boolean, range: boolean,
+/**
+ * The countries the card works in, as two-letter codes; `GLOBAL` for
+ * any. Empty when CardsRelay doesn't say.
+ */
+countries: Array<string>, };
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
@@ -527,7 +540,12 @@ paymentCents: number | null, discountBps: number | null, status: CardsRelayOrder
 /**
  * Where CardsRelay sends any refund of this order.
  */
-refundAddress: string | null, createdAt: number, expiresAt: number, };
+refundAddress: string | null,
+/**
+ * The country the card works in, or `GLOBAL` for any; `None` when
+ * CardsRelay didn't say.
+ */
+country: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**

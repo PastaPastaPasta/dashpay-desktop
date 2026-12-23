@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const zh: Record<string, Message> = {
+  "giftCards.worksIn": "适用地区：{country}", "giftCards.worldwide": "全球",
   "shell.sidebar.updateAvailable": "有可用更新", "shell.sidebar.restartToUpdate": "重启以更新",
   "common.cancel": "取消", "common.save": "保存", "common.listSeparator": "、",
   "routes.home": "主页", "routes.pay": "发送", "routes.receive": "接收", "routes.contacts": "联系人", "routes.activity": "活动", "routes.settings": "设置", "routes.tools": "工具",

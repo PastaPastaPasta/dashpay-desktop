@@ -14,13 +14,15 @@ import { MINUS } from "../../format/amount";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
+import { useGiftCountry } from "./country";
 import { FavoriteStar } from "./FavoriteStar";
 import { comingCovers, coveredWith, useShieldedReach } from "./funding";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
-import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
+import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName, WorksIn } from "./ProviderIdentity";
 import {
   amountProblem,
+  cardCountry,
   chipMoney,
   chooseOffer,
   computeDiscountBreakdown,
@@ -71,6 +73,7 @@ export async function placeGiftOrder(
   cents: number,
   merchantName: string,
   guestEmail: string,
+  country: string | null = null,
 ): Promise<CreatedOrder> {
   if (chosen.provider === "ctx") {
     const order = await b.ctxGiftCardPurchase(walletId, chosen.merchantId, cents);
@@ -91,6 +94,7 @@ export async function placeGiftOrder(
       paymentMinor: chosen.paymentCents,
       email: isGuest ? guestEmail.trim() : null,
       guest: isGuest,
+      country,
     });
     return {
       provider: "bitrefill",
@@ -159,6 +163,7 @@ export function PurchasePane({
   const cardsrelaySignedIn = cardsrelayAccount?.kind === "signedIn";
   const signedIn = { ctx: ctxSignedIn, piggy: piggySignedIn, bitrefill: bitrefillSignedIn, cardsrelay: cardsrelaySignedIn };
   const currency = merchant.currency || "USD";
+  const country = useGiftCountry();
 
   const defaultGuestEmail = bitrefillAccount?.guestEmail ?? "";
   const [guestEmail, setGuestEmail] = useState(defaultGuestEmail);
@@ -236,7 +241,7 @@ export function PurchasePane({
       merchant.cardsrelayOffers.flatMap((listing, idx) => {
         const q = cardsrelayDetailQueries[idx];
         if (q?.isError) return [];
-        return [q?.data ? { ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed } : listing];
+        return [q?.data ? { ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed, countries: listing.countries } : listing];
       }),
     [merchant.cardsrelayOffers, cardsrelayDetailQueries],
   );
@@ -428,7 +433,7 @@ export function PurchasePane({
     setError(null);
     setQuotedShort(null);
     try {
-      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
+      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail, merchant.bitrefill?.country));
     } catch (err) {
       if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);
       const lacking = quotedShortfall(err);
@@ -525,9 +530,10 @@ export function PurchasePane({
           {pickedProvider !== null ? (
             <span className="gift-provider-list" data-testid="gift-merchant-providers">
               <ProviderIdentity provider={pickedProvider} context="soldBy" />
+              <WorksIn country={cardCountry(merchant, pickedProvider, country)} />
             </span>
           ) : (
-            <MerchantProviders merchant={merchant} context="soldBy" />
+            <MerchantProviders merchant={merchant} context="soldBy" country={country} />
           )}
           {headerDiscountBps > 0 && (
             <span className="gift-discount-pill" data-testid="gift-detail-discount">

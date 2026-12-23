@@ -578,6 +578,7 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
     let entries = client.catalog().await.map_err(CrError::into_app)?;
     check_cardsrelay_enabled(state, &session)?;
     let mut sources = std::collections::HashMap::new();
+    let mut countries = std::collections::HashMap::new();
     let mut merchants = Vec::new();
     for entry in entries
         .iter()
@@ -587,6 +588,8 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
         if let Some(url) = logo.clone() {
             sources.insert(entry.id.clone(), url);
         }
+        let works_in = entry.countries();
+        countries.insert(entry.id.clone(), works_in.clone());
         merchants.push(CardsRelayMerchant {
             id: entry.id.clone(),
             name: entry.name.trim().to_owned(),
@@ -598,10 +601,26 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
             has_logo: logo.is_some(),
             delayed: entry.delayed(),
             range: entry.mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("range")),
+            countries: works_in,
         });
     }
     state.gift_cards.cardsrelay_logos.set_sources(sources).await;
+    *state.gift_cards.cardsrelay_countries.lock().unwrap_or_else(|p| p.into_inner()) = countries;
     Ok(merchants)
+}
+
+/// The one country a listing works in, or `GLOBAL`; `None` when the
+/// catalogue wasn't read or names no single one.
+fn country_of(state: &AppState, merchant_id: &str) -> Option<String> {
+    let known = state.gift_cards.cardsrelay_countries.lock().unwrap_or_else(|p| p.into_inner());
+    let countries = known.get(merchant_id)?;
+    if countries.iter().any(|c| c == cardsrelay::GLOBAL) {
+        return Some(cardsrelay::GLOBAL.to_owned());
+    }
+    match countries.as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    }
 }
 
 fn clamp_bps(bps: i64) -> i32 {
@@ -697,6 +716,7 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
         has_logo: false,
         delayed: false,
         range,
+        countries: Vec::new(),
     }
 }
 
@@ -797,6 +817,7 @@ pub(super) async fn cardsrelay_purchase(
         txid: None,
         payment_unknown: false,
         refund_address: Some(refund_address),
+        country: country_of(state, &merchant_id),
         created_at,
         expires_at: created_at.saturating_add(window),
     };

@@ -48,6 +48,31 @@ export const SUPPORTED_COUNTRIES: readonly CountryOption[] = [
   { code: "AE", name: "United Arab Emirates", currency: "AED" },
 ];
 
+/** Ends the key of a CardsRelay card listed beside a card of the same name in another currency. */
+export const BESIDE = "#cardsrelay";
+
+/** The country CardsRelay gives a card that works anywhere. */
+export const ANYWHERE = "GLOBAL";
+
+/** The CardsRelay listings that work in `country`; one that names no country is a US card. */
+export function cardsrelayIn(listings: readonly CardsRelayMerchant[], country: string): CardsRelayMerchant[] {
+  return listings.filter((l) => l.countries.includes(country) || l.countries.includes(ANYWHERE) || (l.countries.length === 0 && country === "US"));
+}
+
+/** Where a seller's card for this merchant works: `country`, the one chosen, when it does there, else the
+ * card's own; or `ANYWHERE`.
+ * CTX and PiggyCards sell US cards only. */
+export function cardCountry(merchant: UnifiedMerchant, provider: ProviderId, country: string): string {
+  if (provider === "bitrefill") return merchant.bitrefill?.country || country;
+  if (provider === "cardsrelay") {
+    const listed = merchant.cardsrelayOffers;
+    if (listed.every((l) => l.countries.includes(ANYWHERE))) return ANYWHERE;
+    if (listed.some((l) => l.countries.includes(country))) return country;
+    return listed.flatMap((l) => l.countries).find((c) => c !== ANYWHERE) ?? "US";
+  }
+  return "US";
+}
+
 export interface UnifiedMerchant {
   key: string;
   name: string;
@@ -398,10 +423,13 @@ export function mergeMerchants(
 
   for (const cr of cardsrelayMerchants) {
     const cleaned = cleanMerchantName(cr.name);
-    const key = merchantMatchKey(cleaned);
-    if (!key) continue;
+    const nameKey = merchantMatchKey(cleaned);
+    if (!nameKey) continue;
+    // Beside a card of the same name in another currency, a row of its own: it is a different card.
+    const taken = byKey.get(nameKey);
+    const key = taken && taken.currency !== "USD" ? `${nameKey}${BESIDE}` : nameKey;
     const existing = byKey.get(key);
-    if (existing && existing.currency === "USD") {
+    if (existing) {
       if (existing.cardsrelayOffers.length === 0 && (existing.ctxOffers.length > 0 || existing.piggy || existing.bitrefill)) {
         existing.minCents = null;
         existing.maxCents = null;
@@ -410,7 +438,7 @@ export function mergeMerchants(
       existing.bestDiscountBps = Math.max(existing.bestDiscountBps, cr.discountBps);
       existing.hasFixed = existing.hasFixed || !cr.range;
       existing.hasRange = existing.hasRange || cr.range;
-    } else if (!existing) {
+    } else {
       byKey.set(key, {
         key,
         name: cleaned,

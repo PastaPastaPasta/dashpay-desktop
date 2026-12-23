@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const tr: Record<string, Message> = {
+  "giftCards.worksIn": "Geçerli olduğu yer: {country}", "giftCards.worldwide": "Dünya geneli",
   "shell.sidebar.updateAvailable": "Güncelleme mevcut", "shell.sidebar.restartToUpdate": "Güncellemek için yeniden başlat",
   "components.date.at": "{date} {time}",
   "common.cancel": "İptal", "common.save": "Kaydet", "common.listSeparator": ", ",

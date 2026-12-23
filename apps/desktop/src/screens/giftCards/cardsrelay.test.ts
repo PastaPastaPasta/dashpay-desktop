@@ -1,7 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { CardsRelayMerchant, CardsRelayOrder } from "../../api/generated/types";
+import { isGiftFavorite, merchantSections } from "./favorites";
 import {
+  cardCountry,
+  cardsrelayIn,
   cardsrelayStatusHint,
   combineOrders,
   forgetSignedOutOrders,
@@ -22,6 +25,7 @@ const listing = (over: Partial<CardsRelayMerchant>): CardsRelayMerchant => ({
   hasLogo: false,
   delayed: false,
   range: false,
+  countries: ["US"],
   ...over,
 });
 
@@ -38,9 +42,47 @@ const order = (over: Partial<CardsRelayOrder>): CardsRelayOrder => ({
   txid: null,
   paymentUnknown: false,
   refundAddress: null,
+  country: null,
   createdAt: 10,
   expiresAt: 0,
   ...over,
+});
+
+describe("CardsRelay outside the US", () => {
+  it("lists only the cards that work in the country chosen, and its global ones everywhere", () => {
+    const us = listing({ id: "us" });
+    const anywhere = listing({ id: "global", countries: ["GLOBAL"] });
+    const spain = listing({ id: "es", countries: ["ES", "PT"] });
+    const unsaid = listing({ id: "unsaid", countries: [] });
+    const ids = (country: string) => cardsrelayIn([us, anywhere, spain, unsaid], country).map((l) => l.id);
+    expect(ids("US")).toEqual(["us", "global", "unsaid"]);
+    expect(ids("ES")).toEqual(["global", "es"]);
+    expect(ids("DE")).toEqual(["global"]);
+  });
+
+  it("keeps its USD card beside a card of the same name in another currency", () => {
+    const euro = { id: "nord-spain", name: "Nord VPN Spain", country: "ES", currency: "EUR", inStock: true };
+    const cards = [listing({ id: "a", name: "Nord VPN Global", countries: ["GLOBAL"] }), listing({ id: "b", name: "Nord VPN Global", countries: ["GLOBAL"], discountBps: 300 })];
+    const rows = mergeMerchants([], [], [], [euro], cards.map((c) => ({ ...c, name: "Nord VPN" })));
+    expect(rows.map((r) => [r.key, r.currency])).toEqual([["nord vpn", "EUR"], ["nord vpn#cardsrelay", "USD"]]);
+    expect(rows[1].cardsrelayOffers.map((o) => o.id)).toEqual(["a", "b"]);
+    expect(rows[1].bestDiscountBps).toBe(300);
+    expect(cardCountry(rows[0], "bitrefill", "ES")).toBe("ES");
+    expect(cardCountry(rows[1], "cardsrelay", "ES")).toBe("GLOBAL");
+    // Both rows keep their own star, and a purchase made in USD leads with the USD one.
+    const starred = new Set(["merchant:nord vpn"]);
+    expect(rows.map((r) => isGiftFavorite(r, starred))).toEqual([false, true]);
+    const bought = { merchantName: "Nord VPN", statusHint: "complete" as const, currency: "USD" };
+    expect(merchantSections(rows, [bought], new Set()).pinned).toEqual([rows[1]]);
+  });
+
+  it("never says a card works in the country chosen when it doesn't", () => {
+    const card = (...countries: string[][]) => mergeMerchants([], [], [], [], countries.map((c, i) => listing({ id: `${i}`, countries: c })))[0];
+    expect(cardCountry(card(["US"]), "cardsrelay", "DE")).toBe("US");
+    expect(cardCountry(card([]), "cardsrelay", "DE")).toBe("US");
+    expect(cardCountry(card(["GLOBAL"], ["US"]), "cardsrelay", "DE")).toBe("US");
+    expect(cardCountry(card(["ES", "PT"]), "cardsrelay", "PT")).toBe("PT");
+  });
 });
 
 describe("CardsRelay in the merchant list", () => {

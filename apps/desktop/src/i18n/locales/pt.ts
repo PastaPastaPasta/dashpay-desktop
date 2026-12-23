@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const pt: Record<string, Message> = {
+  "giftCards.worksIn": "Válido em: {country}", "giftCards.worldwide": "Mundo todo",
   "shell.sidebar.updateAvailable": "Atualização disponível", "shell.sidebar.restartToUpdate": "Reiniciar para atualizar",
   "components.date.at": "{date} às {time}",
   "common.cancel": "Cancelar", "common.save": "Guardar", "common.listSeparator": ", ",

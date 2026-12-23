@@ -2,7 +2,8 @@
 // works there turns on by itself (the same per-network settings Settings holds: CTX everywhere;
 // PiggyCards, Bitrefill and CardsRelay's production server on mainnet, where CardsRelay's staging
 // server is on for testnet already), so no company is contacted before then. A network whose
-// providers were ever chosen, by this or in Settings, keeps that choice (explore/removed.ts).
+// providers were ever chosen, by this or in Settings, keeps that choice (explore/removed.ts). One with
+// providers on from before that was kept gets CardsRelay beside them, once.
 
 import { useEffect, useRef } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
@@ -26,11 +27,12 @@ export function useGiftCardsAutoOn(network: NetworkInfo, active: boolean) {
   const on = useUi((s) => giftCardsOn(s.prefs, dir));
   const tried = useRef<string | null>(null);
   useEffect(() => {
-    if (!active || on || tried.current === dir || giftCardsDecided(dir)) return;
-    tried.current = dir;
+    if (!active || tried.current === dir || giftCardsDecided(dir)) return;
     const prefs = ui.get().prefs;
+    if (on && (network.kind !== "mainnet" || prefs.cardsrelayGiftCardsNetworks.includes(dir))) return;
+    tried.current = dir;
     const add = (list: string[]) => (list.includes(dir) ? list : [...list, dir]);
-    savePrefs(backend, launch, {
+    savePrefs(backend, launch, on ? { cardsrelayGiftCardsNetworks: add(prefs.cardsrelayGiftCardsNetworks) } : {
       ctxGiftCardsNetworks: add(prefs.ctxGiftCardsNetworks),
       ...(network.kind === "mainnet"
         ? {

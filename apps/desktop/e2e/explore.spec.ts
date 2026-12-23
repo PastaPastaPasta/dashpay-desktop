@@ -446,3 +446,82 @@ test("zooming out and panning the map explores other cities on Nearby, All and A
   await expect(page.getByTestId("explore-atm-location-count")).toHaveText("4 ATMs", { timeout: 10_000 });
   await expect(page.getByTestId("explore-atm-row")).toHaveCount(4);
 });
+
+/** The country whose gift cards Stores lists, in its filters. */
+async function pickCountry(page: Page, code: string, payment?: string) {
+  await page.getByTestId("explore-filters").click();
+  if (payment) await page.getByTestId("explore-filter-payment").getByRole("button", { name: payment }).click();
+  await page.getByTestId("gift-country-select").click();
+  await page.getByTestId(`gift-country-select-${code}`).click();
+  await page.getByTestId("explore-filter-apply").click();
+}
+
+test("another country lists its own cards and the ones that work anywhere, each saying where it works, and no US gift card store", async ({ page }) => {
+  await openExplore(page);
+  await download(page);
+  const rows = page.getByTestId("explore-merchant-row");
+  const row = (name: string) => rows.filter({ hasText: name });
+  await expect(row("Paragon Cinemas")).toHaveCount(1);
+  await expect(row("Fixture Groceries")).toHaveCount(1);
+  await pickCountry(page, "DE");
+  await expect(row("REWE")).toContainText("Online · Germany");
+  await expect(row("Fixture Barcode")).toContainText("Online · Worldwide");
+  // Places that take Dash stay; the directory's US gift card stores and US-only cards go.
+  await expect(row("Taqueria Sol")).toHaveCount(1);
+  for (const us of ["Paragon Cinemas", "Ironside Hardware", "Hudson Market", "Corner Roast Coffee", "Fixture Groceries"]) await expect(row(us)).toHaveCount(0);
+  await expect(page.getByTestId("explore-location-count")).toHaveText(`${await rows.count()} merchants`);
+  // Only gift cards wanted: only Germany's and the worldwide ones.
+  await pickCountry(page, "DE", "Gift card");
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId("explore-location-count")).toHaveText("3 merchants");
+  // A purchase open while the country changes keeps saying where its own card works.
+  await pickCountry(page, "US", "Any");
+  await row("Fixture Groceries").click();
+  await expect(page.getByTestId("gift-works-in")).toHaveText("Works in: United States");
+  await pickCountry(page, "DE", "Gift card");
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId("gift-works-in")).toHaveText("Works in: United States");
+  // The purchase says it, and so does the order before it is paid.
+  await row("REWE").click();
+  await expect(page.getByTestId("gift-works-in")).toHaveText("Works in: Germany");
+  await page.getByTestId("gift-amount-2500").click();
+  await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByTestId("gift-order-pane").getByTestId("gift-works-in")).toHaveText("Works in: Germany");
+});
+
+test("outside the US the store page offers no PiggyCards sign-in, and in it the sign-in is on PiggyCards' own row", async ({ page }) => {
+  await openExplore(page);
+  await download(page);
+  await page.getByTestId("explore-merchant-row").filter({ hasText: "Petal Post" }).click();
+  const seller = page.getByTestId("explore-detail-pane").getByTestId("explore-seller").filter({ hasText: "PiggyCards" });
+  await expect(seller.getByTestId("explore-piggy-sign-in")).toHaveText("Sign in for its price");
+  await expect(page.getByTestId("explore-piggy-sign-in")).toHaveCount(1);
+  await pickCountry(page, "ES");
+  await expect(page.getByTestId("explore-merchant-row").filter({ hasText: "Taqueria Sol" })).toHaveCount(1);
+  await expect(page.getByTestId("explore-merchant-row").filter({ hasText: "Petal Post" })).toHaveCount(0);
+  await expect(page.getByTestId("explore-piggy-sign-in")).toHaveCount(0);
+});
+
+test("a network with sellers on from before that choice was kept gets CardsRelay once; a kept choice stands", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  const cardsrelay = page.getByTestId("settings-gift-cards-cardsrelay");
+  await page.getByTestId("settings-gift-cards-ctx").check();
+  const leave = async () => {
+    await page.getByTestId("sidebar-explore").click();
+    await expect(page.getByTestId("explore-my-cards")).toBeVisible();
+    await expect(page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" })).toBeVisible();
+    await page.getByTestId("sidebar-settings").click();
+  };
+  // A choice this version, or any since 1.0.0-rc.44, kept.
+  await leave();
+  await expect(cardsrelay).not.toBeChecked();
+  // Sellers on, and no choice kept: a version before that.
+  await page.evaluate(() => localStorage.removeItem("dw.giftCards.decided.mainnet"));
+  await leave();
+  await expect(cardsrelay).toBeChecked();
+  await cardsrelay.uncheck();
+  await leave();
+  await expect(cardsrelay).not.toBeChecked();
+});
