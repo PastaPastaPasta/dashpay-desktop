@@ -103,9 +103,11 @@
 //!   Platform's "already consumed" proves nothing (any node can say it):
 //!   such a lock, and one of ours a restore read back from the chain, reads
 //!   `consumption_unknown` ("Checking", recorded in `app.sqlite`) and pends
-//!   until a proved apply (`resume_shield` again: the same outpoint, with
-//!   any proof the library derives for it, never a new lock; see [`resume`]
-//!   for those proofs and why Platform executes it at most once),
+//!   until Platform's proof, of its use where that says enough
+//!   (`shield_used.rs`) or of an apply (`resume_shield` again: the same
+//!   outpoint, with any proof the library derives for it, never a new lock;
+//!   see [`resume`] for those proofs and why Platform executes it at most
+//!   once),
 //!   but blocks no new shield, since it may never settle (DEC-1045, SR1);
 //!   only a refusal before the signature is `NotApplied`. A recovered lock
 //!   no shield step signed is history.

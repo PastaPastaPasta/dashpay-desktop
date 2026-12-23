@@ -4604,6 +4604,81 @@ fn the_check_of_a_used_payment_scans_once_and_holds_nothing_up() {
     assert!(pending_of(&fx, &lib).is_empty(), "a later pass found it");
 }
 
+/// An older note of that amount to that person, of a payment this
+/// install knows nothing of but the note, is not taken for a lost payment.
+#[test]
+fn a_used_payment_beside_an_older_note_nobody_named() {
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let value = delivered(&lib, used_payment(&fx, &lib), 1);
+    drop((lib, fx));
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    lib.sent.lock().unwrap().push(value);
+    let at = used_payment(&fx, &lib);
+    checked_open(&fx, &lib, &Arc::default());
+    assert!(lib.linked.lock().unwrap().is_empty(), "took the older note");
+    assert_eq!(pending_of(&fx, &lib).len(), 1);
+    assert!(!lib.settles.lock().unwrap().contains(&at.txid));
+}
+
+/// A payment settled without its note being named leaves a note that
+/// is not taken for another payment like it.
+#[test]
+fn a_used_payment_beside_a_settled_one_with_no_link() {
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let (settled, open) = (used_payment(&fx, &lib), used_payment(&fx, &lib));
+    let (l, txid) = (Arc::clone(&lib), settled.txid);
+    fx.engine
+        .block_on(async move { ShieldedLib::settle(&*l, txid).await.unwrap() });
+    let note = delivered(&lib, settled, 1);
+    lib.sent.lock().unwrap().push(note);
+    checked_open(&fx, &lib, &Arc::default());
+    let settles = lib.settles.lock().unwrap().clone();
+    assert!(settles.contains(&settled.txid), "set up");
+    assert!(!settles.contains(&open.txid), "took the settled one's note");
+}
+
+/// A stop between naming a payment's note and settling its lock: the next
+/// look takes it as arrived, with nothing to scan for.
+#[test]
+fn a_used_payment_whose_note_is_named_is_settled() {
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let at = used_payment(&fx, &lib);
+    let row = ShieldedActivityEntry {
+        note_cmxs: vec![[1; 32]],
+        ..entry(Kind::Sent, 1, Status::Confirmed)
+    };
+    let l = Arc::clone(&lib);
+    fx.engine
+        .block_on(async move { ShieldedLib::link_payment(&*l, at.txid, row).await })
+        .unwrap();
+    checked_open(&fx, &lib, &Arc::default());
+    assert_eq!(*lib.settles.lock().unwrap(), [at.txid]);
+}
+
+/// A look due soon is not kept waiting by one due later.
+#[test]
+fn the_check_of_open_shields_wakes_for_the_soonest() {
+    use std::time::{Duration, Instant};
+    let checks = crate::platform::shield_used::OwnChecks::default();
+    let wallet = crate::WalletId([1; 32]);
+    let now = Instant::now();
+    let (soon, later) = (
+        now + Duration::from_secs(30),
+        now + Duration::from_secs(600),
+    );
+    assert!(checks.wakes_at(wallet, later));
+    assert!(!checks.wakes_at(wallet, later), "one wait is enough");
+    assert!(checks.wakes_at(wallet, soon));
+    assert!(!checks.wakes_at(wallet, later));
+    assert!(checks.woke(wallet, soon));
+    assert!(!checks.woke(wallet, later), "its place was taken");
+    assert!(checks.wakes_at(wallet, later), "none is waited for");
+}
+
 /// While another pass runs, the check can't scan: it says nothing of the
 /// payment yet, and looks again soon, not after its usual ten minutes.
 #[test]

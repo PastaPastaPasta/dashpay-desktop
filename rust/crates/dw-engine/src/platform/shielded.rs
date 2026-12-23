@@ -245,7 +245,7 @@ pub enum ShieldState {
     /// The apply may have executed, unproved: Platform answered that the
     /// lock is already consumed (any node can say it), or the apply failed
     /// after its transition was signed. The lock stays pending
-    /// (`consumption_unknown`, "Checking") until a proved apply
+    /// (`consumption_unknown`, "Checking") until Platform's proof
     /// (`resume_shield`, "Check again"); it blocks no new shield.
     ConsumptionUnknown,
 }

@@ -19,10 +19,9 @@
 //! which reads Platform and scans before it takes that lock. A used lock no
 //! step settles is marked of unknown consumption, so it blocks no new shield.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use dashcore::{OutPoint, Txid};
 use dpp::balances::credits::CREDITS_PER_DUFF;
@@ -528,13 +527,15 @@ pub(super) fn start(session: &Arc<NetworkSession>, wallet: WalletId) {
         if looked {
             (session.hub.pump).mark_platform(wallet, [PlatformChange::Shielded]);
         }
-        let waiting = session.platform.own_shield_checks.waiting(wallet);
-        if more && !waiting.swap(true, Ordering::SeqCst) {
-            let (weak, delay) = (Arc::downgrade(&session), checks.next_wakeup());
+        let delay = checks.next_wakeup();
+        let at = Instant::now() + delay;
+        if more && session.platform.own_shield_checks.wakes_at(wallet, at) {
+            let weak = Arc::downgrade(&session);
             session.rt.spawn(async move {
                 tokio::time::sleep(delay).await;
-                waiting.store(false, Ordering::SeqCst);
-                if let Some(session) = weak.upgrade() {
+                if let Some(session) = weak.upgrade()
+                    && session.platform.own_shield_checks.woke(wallet, at)
+                {
                     start(&session, wallet);
                 }
             });
@@ -546,13 +547,28 @@ pub(super) fn start(session: &Arc<NetworkSession>, wallet: WalletId) {
 #[derive(Default)]
 pub(crate) struct OwnChecks {
     checks: super::unfinished_auto::AutoChecks,
-    waiting:
-        std::sync::Mutex<std::collections::HashMap<WalletId, Arc<std::sync::atomic::AtomicBool>>>,
+    /// When each wallet's next look is due.
+    wakes: Mutex<HashMap<WalletId, Instant>>,
 }
 
 impl OwnChecks {
-    fn waiting(&self, wallet: WalletId) -> Arc<std::sync::atomic::AtomicBool> {
-        let mut all = super::runtime::guard(&self.waiting);
-        Arc::clone(all.entry(wallet).or_default())
+    /// The next look is due `at`; `false` where one no later is waited for.
+    pub(super) fn wakes_at(&self, wallet: WalletId, at: Instant) -> bool {
+        let mut wakes = super::runtime::guard(&self.wakes);
+        let sooner = wakes.get(&wallet).is_none_or(|due| at < *due);
+        if sooner {
+            wakes.insert(wallet, at);
+        }
+        sooner
+    }
+
+    /// The wait until `at` is over; `false` where a sooner one took its place.
+    pub(super) fn woke(&self, wallet: WalletId, at: Instant) -> bool {
+        let mut wakes = super::runtime::guard(&self.wakes);
+        let current = wakes.get(&wallet) == Some(&at);
+        if current {
+            wakes.remove(&wallet);
+        }
+        current
     }
 }
