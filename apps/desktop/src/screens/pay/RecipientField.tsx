@@ -1,7 +1,7 @@
 import { AddressLine } from "../../components/AddressLine";
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import { useBackend } from "../../api/queries";
 import { navigate, openPaymentRequest } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
