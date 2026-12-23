@@ -273,7 +273,6 @@ export function RemoveSheet({ row, displayName, network, keepsBackups = false, o
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
-  const phraseOnly = usePhraseOnly();
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => {
@@ -315,12 +314,7 @@ export function RemoveSheet({ row, displayName, network, keepsBackups = false, o
     );
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
-      <RemoveWarning row={row} displayName={displayName} network={network} />
-      {keepsBackups && (
-        <p className="field-hint" data-testid="settings-remove-keeps">
-          {t(phraseOnly === false ? "settings.wallets.removeKeepsBackups" : "settings.wallets.removeKeepsEarlier")}
-        </p>
-      )}
+      <RemoveWarning row={row} displayName={displayName} network={network} keepsBackups={keepsBackups} />
       <PhraseFirst row={row} onClose={onClose} />
       {model.encrypted ? (
         <PassphrasePrompt
@@ -375,7 +369,7 @@ function PhraseFirst({ row, onClose }: { row: WalletRow; onClose: () => void }) 
 
 /** One warning (audit C-23): what an open wallet holds, when it holds something; otherwise the question.
  * A closed wallet's balance and swaps are not read. */
-function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
+function RemoveWarning({ row, displayName, network, keepsBackups }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups: boolean }) {
   const t = useT();
   const phraseOnly = usePhraseOnly() !== false;
   const unfinished = useUnfinishedSwaps(row.loaded ? [row] : [], network);
@@ -387,6 +381,11 @@ function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayN
   return (
     <>
       {row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question}
+      {keepsBackups && (
+        <p className="field-hint" data-testid="settings-remove-keeps">
+          {t(phraseOnly ? "settings.wallets.removeKeepsEarlier" : "settings.wallets.removeKeepsBackups")}
+        </p>
+      )}
       <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
     </>
   );
