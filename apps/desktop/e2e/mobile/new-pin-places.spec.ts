@@ -439,6 +439,24 @@ for (const wallet of WALLETS)
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
   });
 
+for (const [what, scenario, open, go, error] of [
+  ["payment", "funded", toReview, "pay-confirm-send", "pay-confirm-error"],
+  ["vote", "governance", VOTE.open, "vote-send", "vote-error"],
+] as const)
+  test(`where every phrase is backed up no new PIN is offered, and a ${what} that finds the key gone says what opens the wallet`, async ({ page }) => {
+    await openPhone(page, scenario, "light", unlock("device"));
+    await open(page);
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world;
+      w.phraseBackups = Object.fromEntries(w.lock.walletsWithSecrets.map((id) => [id, "verified" as const]));
+      w.phone!.keyLost = true;
+    });
+    await press(go)(page);
+    await expect(page.getByTestId(error)).toHaveText("Restore this wallet with its recovery phrase to open it again.");
+    await expect(page.getByTestId(go)).toBeVisible();
+    await expect(page.getByText("Set a new PIN")).toHaveCount(0);
+  });
+
 test("a link's sheet takes the place of the offered new PIN, and its own prompt offers it again", async ({ page }) => {
   await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(newPin(page)).toBeVisible();

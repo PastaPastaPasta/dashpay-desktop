@@ -15,7 +15,7 @@ import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock"
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential, pinLengthOf, type PinLength } from "../../app/pin";
 import { useCompact } from "../../app/layout";
-import { deviceUnlockKey, useDeviceProtection, useDeviceUnlockQuery, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
+import { deviceUnlockKey, saysKeyLost, useDeviceProtection, useDeviceUnlockQuery, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt, foundKeyLost } from "../pay/model";
 import { failureText } from "../../onboarding/model";
@@ -137,10 +137,6 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     return () => void (committedRevision.current = null);
   }, [active, revision]);
   const [error, setError] = useState<string | null>(null);
-  // What an attempt said of the lost key goes once the new PIN is set.
-  useLayoutEffect(() => {
-    if (!newPinDue) setError(null);
-  }, [newPinDue]);
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [waitKnown, setWaitKnown] = useState(false);
   const [, tick] = useState(0);
@@ -269,9 +265,9 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
 
   /** Nothing was authorised: the sheet stays, and its credential says what opens the wallet now. */
   const keyIsLost = async (e: unknown) => {
-    await recheck();
+    const now = await recheck();
     setAskAnyway(true);
-    setError(failureText(e));
+    if (!saysKeyLost(now)) setError(failureText(e));
     return null;
   };
 
@@ -623,7 +619,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
         </div>
       )}
       <p id={`${id}-error`} className="form-problem" role="alert" data-testid={`${testId}-error`}>
-        {c.pinGone && c.prompt === "passphrase" ? null : c.error}
+        {c.error}
       </p>
       {c.waitSecs > 0 && (
         <p id={`${id}-wait`} className="form-problem" data-testid={`${testId}-wait`}>
