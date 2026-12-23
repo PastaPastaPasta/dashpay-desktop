@@ -2765,6 +2765,13 @@ fn a_phrase_backup_that_is_not_saved_keeps_the_biometric_item() {
             .find(|l| l.starts_with("dw-pin-"))
             .unwrap();
         store.entries.lock().unwrap().remove(&seal);
+        // The lock screen offers it.
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(
+            (&status["biometricUnlock"], &status["keyLost"]),
+            (&json!(true), &json!(false)),
+            "{status}"
+        );
         assert_eq!(by_biometric().unwrap()["state"], "unlocked");
         demo.ok("lock", json!({}));
         assert_eq!(by_biometric().unwrap()["state"], "unlocked");

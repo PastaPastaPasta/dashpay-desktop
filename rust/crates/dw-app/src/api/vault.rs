@@ -953,6 +953,15 @@ fn saved_pin_cap(session: &NetworkSession, limit: &PinLimit<'_>) -> crate::pin_u
     cap
 }
 
+/// [`saved_pin_cap`] for the status, which saves nothing: a check that is not saved yet lets nothing be
+/// destroyed, so a biometric item that still opens the wallet is offered.
+fn told_pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
+    if crate::phrase_backup::has_unsaved(session.data_dir()) {
+        return crate::pin_unlock::Cap::Waits;
+    }
+    pin_cap(session)
+}
+
 /// Whether the PIN of `pin` is gone for good: only ever on a backed-up wallet.
 /// Read under the [`PinLimit`].
 async fn pin_is_destroyed(state: &AppState, session: &NetworkSession, pin: &Slot, limit: &PinLimit<'_>) -> Result<bool, AppError> {
@@ -1556,7 +1565,7 @@ async fn device_unlock_status_of(
             vault.vault_id(),
             status.encrypted,
             status.quick_unlock_enrolled,
-            pin_cap(session),
+            told_pin_cap(session),
         )
         .await?;
     // Only a lost key or a failed save makes one due: a healthy wallet's status asks nothing more.
