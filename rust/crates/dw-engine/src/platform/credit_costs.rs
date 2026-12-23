@@ -48,6 +48,8 @@ use dpp::balances::credits::CREDITS_PER_DUFF;
 use dpp::data_contract::DataContract;
 use dpp::data_contract::accessors::v0::DataContractV0Getters;
 use dpp::state_transition::StateTransitionEstimatedFeeValidation;
+use dpp::state_transition::identity_create_transition::IdentityCreateTransition;
+use dpp::state_transition::identity_create_transition::v0::IdentityCreateTransitionV0;
 use dpp::state_transition::identity_topup_transition::IdentityTopUpTransition;
 use dpp::state_transition::identity_topup_transition::v0::IdentityTopUpTransitionV0;
 use dpp::system_data_contracts::withdrawals_contract::v1::document_types::withdrawal::NAME as WITHDRAWAL;
@@ -175,6 +177,21 @@ fn compute(network: &PlatformVersion) -> Result<CostTable, PlatformError> {
         low_credits: LOW_ACTIONS * dearest,
         empty_credits: dearest,
     })
+}
+
+/// What Drive requires a registration's lock to hold before it creates the
+/// identity, with `keys` keys, in duffs.
+pub(crate) fn registration_floor_duffs(
+    network: &PlatformVersion,
+    keys: usize,
+) -> Result<u64, PlatformError> {
+    let floor = IdentityCreateTransition::V0(IdentityCreateTransitionV0::default())
+        .calculate_min_required_fee(network)
+        .map_err(internal)?;
+    let per_key = (network.fee_version.state_transition_min_fees).identity_key_in_creation_cost;
+    Ok(floor
+        .saturating_add(per_key.saturating_mul(keys as u64))
+        .div_ceil(CREDITS_PER_DUFF))
 }
 
 /// A bound on the fee Platform meters for a withdrawal at `network`

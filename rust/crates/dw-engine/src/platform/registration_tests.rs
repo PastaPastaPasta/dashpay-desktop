@@ -717,7 +717,36 @@ impl Fake {
         found
     }
 
-    /// Fundings and identity creations so far.
+    /// The library's check of a lock before it registers from it
+    /// (`asset_lock/orchestration.rs` `authorize_existing_asset_lock`):
+    /// tracked, not consumed, a registration's, and at `index`.
+    /// `the_double_refuses_what_the_library_refuses` holds it to that.
+    fn library_takes(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
+        use platform_wallet::{AssetLockFundingType as Type, PlatformWalletError as E};
+        let w = self.w();
+        let Some(lock) = w.locks.iter().find(|l| l.outpoint == outpoint) else {
+            return Err(E::AssetLockNotTracked(outpoint).into());
+        };
+        if lock.status == LockStatus::Consumed {
+            return Err(E::AssetLockAlreadyConsumed(outpoint).into());
+        }
+        if lock.registration && lock.identity_index == index {
+            return Ok(());
+        }
+        let actual = match lock.registration {
+            true => Type::IdentityRegistration,
+            false => Type::IdentityTopUp,
+        };
+        Err(E::AssetLockFundingMismatch {
+            out_point: outpoint,
+            expected_funding_type: Type::IdentityRegistration,
+            expected_identity_index: index,
+            actual_funding_type: actual,
+            actual_identity_index: lock.identity_index,
+        }
+        .into())
+    }
+
     /// Platform's IdentityCreate from the lock at `outpoint`: the identity
     /// at `index`, the lock consumed. Never twice for one lock.
     fn create_identity(&self, outpoint: OutPoint, index: u32) -> String {
@@ -735,6 +764,7 @@ impl Fake {
         id
     }
 
+    /// Fundings and identity creations so far.
     fn counts(&self) -> (u32, u32) {
         let w = self.w();
         (w.funds, w.identity_creates)
@@ -1020,12 +1050,22 @@ impl RegistrationLib for Fake {
             .then_some(id))
     }
 
+    async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
+        let mut w = self.w();
+        let lock = (w.locks.iter_mut()).find(|l| l.outpoint == outpoint && l.registration);
+        if let Some(lock) = lock.filter(|l| l.status.has_proof()) {
+            lock.identity_index = index;
+        }
+        Ok(())
+    }
+
     async fn register_identity(
         &self,
         outpoint: OutPoint,
         index: u32,
         permit: &CallPermit,
     ) -> Result<String, PlatformError> {
+        self.library_takes(outpoint, index)?;
         // The proof is signed with the lock's one-time key: the funding
         // signer, as `PwLib` asks.
         permit.identity_signer(&[index])?;
@@ -3438,6 +3478,105 @@ fn finish_does_not_reuse_synthetic_recovery_index_zero() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].identity_index, Some(1));
     assert_eq!(flow::outpoint_of(&rows[0]), Some(lock));
+}
+
+impl Fixture {
+    /// The locks the background check asks Platform about, and the import
+    /// of those it proved unused.
+    fn import(&self, lib: &Fake, unused: &[OutPoint]) -> Vec<OutPoint> {
+        let unused = unused.iter().copied().collect();
+        self.engine.block_on(async {
+            let free = registration::restored_free(&self.session, self.wallet, lib)
+                .await
+                .proved;
+            registration::import_restored(&self.session, self.wallet, lib, &unused).await;
+            free
+        })
+    }
+}
+
+/// A registration an earlier install left unfinished: once Platform's proved
+/// state shows its lock unused, the wallet lists a registration to continue,
+/// and continuing it creates the identity from that lock, paying nothing.
+#[test]
+fn a_restored_registration_platform_never_took_is_listed_and_continued() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let unused = lib.lock_at(0, LockStatus::RecoveredFromChain);
+    // The catch-up fetched this one's proof.
+    let unknown = lib.lock_at(1, LockStatus::ChainLocked);
+    // Another device is registering with this one.
+    lib.lock_at(2, LockStatus::Broadcast);
+    assert_eq!(f.import(&lib, &[]), [unused, unknown]);
+    assert!(f.rows().is_empty(), "not known to be unused");
+
+    f.import(&lib, &[unused]);
+    let rows = f.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(flow::outpoint_of(&rows[0]), Some(unused));
+    let status = f.status(&lib, rows[0].id);
+    assert!(status.identity_only && status.funds_committed && !status.running);
+    assert_eq!(status.waiting, Some(RegistrationWait::Authorize));
+    assert_eq!(lib.counts(), (0, 0), "nothing signed or sent");
+    // Listed: neither asked about nor imported again.
+    assert_eq!(f.import(&lib, &[unused]), [unknown]);
+    assert_eq!(f.rows().len(), 1);
+
+    let grant = f.grant(COIN, 10 * COIN * 1000, Credential::None);
+    resume(&f, &lib, rows[0].id, Some(grant));
+    f.settle(rows[0].id);
+    assert_eq!(phase(&f.row(rows[0].id)), Phase::Done);
+    assert_eq!(lib.counts(), (0, 1), "created from the lock it had");
+}
+
+/// A lock too small to pay for an identity gets no row: the row could never
+/// finish, and no other registration could start.
+#[test]
+fn a_restored_registration_too_small_for_an_identity_is_not_listed() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let version = PlatformVersion::latest();
+    let keys = super::keys_policy::registration_specs().len();
+    let least = super::credit_costs::registration_floor_duffs(version, keys).unwrap();
+    assert!((200_000..flow::LOCK_DUFFS).contains(&least), "{least}");
+    let small = lib.lock_at(0, LockStatus::RecoveredFromChain);
+    let enough = lib.lock_at(1, LockStatus::RecoveredFromChain);
+    for (at, amount) in [(small, 200_000 - 1), (enough, least)] {
+        let mut w = lib.w();
+        (w.locks.iter_mut().find(|l| l.outpoint == at).unwrap()).amount = amount;
+    }
+    assert_eq!(f.import(&lib, &[small, enough]), [enough]);
+    let rows = f.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(flow::outpoint_of(&rows[0]), Some(enough));
+}
+
+/// A registration whose lock has no proof yet, one the scan saw before its
+/// ChainLock or another device's under way, is waited for, not listed.
+#[test]
+fn a_restored_registration_waits_for_its_proof() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let lock = lib.lock_at(0, LockStatus::Broadcast);
+    let restored = || (f.engine).block_on(registration::restored_free(&f.session, f.wallet, &*lib));
+    assert!(restored().waiting && restored().proved.is_empty());
+    f.import(&lib, &[lock]);
+    assert!(f.rows().is_empty());
+    lib.set_status(lock, LockStatus::RecoveredFromChain);
+    assert!(!restored().waiting);
+    assert_eq!(restored().proved, [lock]);
+}
+
+/// A wallet with an identity gets no registration it did not ask for: the
+/// lock stays with "Finish transfers".
+#[test]
+fn a_restored_registration_waits_for_finish_transfers_beside_an_identity() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().identities.push((0, "earlier-identity".into()));
+    let lock = lib.lock_at(0, LockStatus::RecoveredFromChain);
+    assert_eq!(f.import(&lib, &[lock]), [lock]);
+    assert!(f.rows().is_empty());
 }
 
 /// R1-04: a row this build cannot read with a lock behind it has its funds

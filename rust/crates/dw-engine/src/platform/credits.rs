@@ -92,7 +92,8 @@ pub enum TopUpState {
         balance: Option<u64>,
     },
     /// The lock was applied before (the library holds Platform's proved
-    /// apply): nothing was added now. `balance` is read afresh.
+    /// apply, or Platform's proved state shows the lock used): nothing was
+    /// added now. `balance` is read afresh.
     AlreadyApplied { balance: Option<u64> },
     /// Platform answered that the lock is taken, an answer nothing
     /// proves: nothing was added now, and the lock stays pending
@@ -394,11 +395,17 @@ impl DashPay {
         .await
     }
 
-    /// The wallet's top-up locks Platform has not taken, oldest first.
+    /// The wallet's top-up locks Platform has not taken, oldest first. One
+    /// an earlier install of the seed sent is listed once Platform's proved
+    /// state shows it unused: this starts that check when one is due
+    /// (`restored_locks.rs`), which ends in a Platform change when it learnt
+    /// something.
     pub async fn pending_top_ups(&self) -> Result<Vec<PendingTopUp>, CreditsError> {
         let wallet = self.wallet_id;
         topup::on_lib(&self.session, wallet, move |session, lib| async move {
-            Ok(topup::pending(&session, wallet, &*lib).await?)
+            let pending = topup::pending(&session, wallet, &*lib).await?;
+            super::restored_locks::start(&session, wallet);
+            Ok(pending)
         })
         .await
     }

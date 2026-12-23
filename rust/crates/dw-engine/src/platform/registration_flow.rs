@@ -36,7 +36,7 @@
 //! resumable step permit (its call in `create_identity`).
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -348,6 +348,19 @@ pub(crate) trait RegistrationLib: Send + Sync {
         &self,
         outpoint: OutPoint,
     ) -> impl Future<Output = Result<Option<String>, PlatformError>> + Send;
+    /// Tracks the registration lock at `outpoint`, which a row holds, at that
+    /// row's `index`: the library refuses to register from a lock tracked at
+    /// another (`asset_lock/orchestration.rs`
+    /// `validate_existing_asset_lock_role`). The two differ for a lock the
+    /// library read back from the chain, whose index it cannot know and
+    /// reports as 0, and for one "Finish transfers" gave a row of its own.
+    /// Only the identity's keys go by the index: the lock's key is found by
+    /// its address.
+    fn take_index(
+        &self,
+        outpoint: OutPoint,
+        index: u32,
+    ) -> impl Future<Output = Result<(), PlatformError>> + Send;
     /// IdentityCreate from the tracked lock (`FromExistingAssetLock`),
     /// with keys 0–5 of `identity_index`: the transition signed by
     /// `permit`'s counting identity signer (step 2's retries re-sign inside
@@ -2740,7 +2753,10 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 let call = (lease.call_permit_step(&step, None, CallStep::Resumable(step.clone())))
                     .await
                     .map_err(PlatformError::from)?;
-                let created = self.lib.register_identity(outpoint, index, &call).await;
+                let created = match self.lib.take_index(outpoint, index).await {
+                    Ok(()) => self.lib.register_identity(outpoint, index, &call).await,
+                    Err(e) => Err(e),
+                };
                 let locked = call.signatures().locked();
                 call.finish(created.is_ok());
                 Ok::<_, PlatformError>((created, locked))
@@ -4087,20 +4103,36 @@ impl PwLib {
 }
 
 impl RegistrationLib for PwLib {
+    /// A restored registration lock Platform proved used
+    /// (`restored_locks.rs`) reads `Consumed`: its identity may be one this
+    /// wallet never found, and it holds nothing up. One the scan saw
+    /// InstantSend-locked is filed so without the proof, as another device's
+    /// under way is: it reads `Broadcast`, with nothing to apply yet.
     async fn tracked_locks(&self) -> Vec<LockInfo> {
         use platform_wallet::AssetLockFundingType;
-        self.wallet
-            .asset_locks()
-            .list_tracked_locks()
-            .await
-            .into_iter()
+        let locks = self.wallet.asset_locks().list_tracked_locks().await;
+        let restored = |l: &platform_wallet::TrackedAssetLock| {
+            l.funding_type == AssetLockFundingType::IdentityRegistration
+                && lock_status(&l.status).has_proof()
+        };
+        let used = match locks.iter().any(restored) {
+            true => super::restored_locks::used(&self.session, self.wallet_id).await,
+            false => HashSet::new(),
+        };
+        (locks.into_iter())
             .map(|l| LockInfo {
                 outpoint: l.out_point,
                 registration: l.funding_type == AssetLockFundingType::IdentityRegistration,
                 identity_index: l.identity_index,
                 account: l.account_index,
                 amount: l.amount,
-                status: lock_status(&l.status),
+                status: match lock_status(&l.status) {
+                    _ if restored(&l) && used.contains(&l.out_point) => LockStatus::Consumed,
+                    LockStatus::InstantSendLocked if restored(&l) && l.proof.is_none() => {
+                        LockStatus::Broadcast
+                    }
+                    status => status,
+                },
             })
             .collect()
     }
@@ -4389,6 +4421,18 @@ impl RegistrationLib for PwLib {
         let id = identity_for(outpoint);
         let fetched = dpp::identity::Identity::fetch(&self.sdk, id).await?;
         Ok(fetched.map(|i| b58(&i.id())))
+    }
+
+    async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
+        use platform_wallet::AssetLockFundingType;
+        let mut info = crate::wallet_read::info_mut_of(&self.wallet).await?;
+        if let Some(lock) = info.tracked_asset_locks.get_mut(&outpoint)
+            && lock.funding_type == AssetLockFundingType::IdentityRegistration
+            && lock_status(&lock.status).has_proof()
+        {
+            lock.identity_index = index;
+        }
+        Ok(())
     }
 
     async fn register_identity(

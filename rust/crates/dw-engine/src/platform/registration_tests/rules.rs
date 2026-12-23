@@ -31,6 +31,9 @@ struct Hooked {
     before_locks: Mutex<Option<Box<dyn FnMut() -> bool + Send>>>,
     /// Scripted `identities()` errors, popped in order; `None` delegates to `fake`.
     identities_results: Mutex<std::collections::VecDeque<Option<PlatformError>>>,
+    /// The real library: it lists the locks, and a registration is created
+    /// only from one it does not refuse.
+    library: Option<flow::PwLib>,
 }
 
 impl Hooked {
@@ -45,6 +48,7 @@ impl Hooked {
             profile_reads: Mutex::default(),
             before_locks: Mutex::new(None),
             identities_results: Mutex::default(),
+            library: None,
         }
     }
 }
@@ -56,6 +60,11 @@ impl RegistrationLib for Hooked {
             if hook.as_mut().is_some_and(|h| h()) {
                 *hook = None;
             }
+        }
+        if let Some(library) = &self.library {
+            let locks = library.tracked_locks().await;
+            self.fake.w().locks = locks.clone();
+            return locks;
         }
         self.fake.tracked_locks().await
     }
@@ -198,12 +207,25 @@ impl RegistrationLib for Hooked {
         self.fake.find_identity(outpoint).await
     }
 
+    async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
+        self.fake.take_index(outpoint, index).await?;
+        match &self.library {
+            Some(library) => library.take_index(outpoint, index).await,
+            None => Ok(()),
+        }
+    }
+
     async fn register_identity(
         &self,
         outpoint: OutPoint,
         index: u32,
         permit: &CallPermit,
     ) -> Result<String, PlatformError> {
+        if let Some(library) = &self.library
+            && let Some(refused) = library::refusal(library, outpoint, index, permit).await
+        {
+            return Err(refused);
+        }
         self.fake.register_identity(outpoint, index, permit).await
     }
 
@@ -1063,6 +1085,10 @@ fn review_r6_stale_absence_must_not_settle_duplicate_profile() {
 
 /// "Finish transfers" once under a fresh grant.
 fn finish_once(f: &Fixture, lib: &Fake) -> registration::FinishReport {
+    finish_over(f, lib)
+}
+
+fn finish_over(f: &Fixture, lib: &impl RegistrationLib) -> registration::FinishReport {
     f.engine
         .block_on(registration::finish(
             &f.session,
@@ -1448,6 +1474,10 @@ fn a_discard_after_wallet_close_does_not_restart_the_run() {
             .running()
     );
 }
+
+/// "Finish transfers" and a listed registration over the real library's
+/// check of the lock.
+mod library;
 
 /// DP1-02 §11.2: the r8 regressions on the ledger.
 mod r8;
