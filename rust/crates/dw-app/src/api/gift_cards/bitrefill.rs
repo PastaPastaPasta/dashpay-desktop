@@ -1479,8 +1479,10 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
         complete &= collect_extras(value, &mut vec![key], &mut out.extras, 0);
     }
     if !complete {
-        // For support, without saying of what.
-        tracing::warn!(target: "dw_app", rows = out.extras.len(), "an answer has more fields than are shown");
+        // For support, once: it is read again and again.
+        static SAID: std::sync::Once = std::sync::Once::new();
+        let rows = out.extras.len();
+        SAID.call_once(|| tracing::warn!(target: "dw_app", rows, "an answer has more fields than are shown"));
     }
     let unknown: Vec<&str> = map
         .keys()

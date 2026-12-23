@@ -587,8 +587,13 @@ pub(crate) async fn payment_body(
         Ok(info) => (info.address.parse::<dashcore::Address<_>>().ok())
             .and_then(|a| a.require_network(open.network).ok()),
         Err(e) => {
-            // For support, without saying that a payment was made.
-            tracing::warn!(target: "dw_app", code = e.code(), "no new receive address: what asked goes on without one");
+            // An ordinary refusal once enough addresses are unused: it would
+            // come with every payment then.
+            if e.code() == "gap_limit" {
+                tracing::debug!("no refund address for a payment request: {e}");
+            } else {
+                tracing::warn!(target: "dw_app", code = e.code(), "no new receive address: what asked goes on without one");
+            }
             None
         }
     };
