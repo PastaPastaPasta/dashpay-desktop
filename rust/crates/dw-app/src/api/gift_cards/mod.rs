@@ -93,8 +93,9 @@ pub(crate) struct GiftCards {
     #[cfg(test)]
     cardsrelay_test: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
     pub(super) cardsrelay_logos: logo::Logos,
-    /// Where each listing of the last CardsRelay catalogue works.
-    pub(super) cardsrelay_countries: Mutex<HashMap<String, Vec<String>>>,
+    /// What the last CardsRelay catalogue says of each listing; its details
+    /// don't repeat it.
+    pub(super) cardsrelay_notes: Mutex<HashMap<String, cardsrelay_commands::CatalogNotes>>,
     pub(super) cardsrelay_serial: tokio::sync::Mutex<()>,
     /// Invoice keys of CardsRelay drafts, so a prepare is checked against CardsRelay.
     cardsrelay_keys: Mutex<HashSet<[u8; 32]>>,
@@ -149,7 +150,7 @@ impl Default for GiftCards {
             #[cfg(test)]
             cardsrelay_test: OnceLock::new(),
             cardsrelay_logos: logo::Logos::new(logo::CARDSRELAY),
-            cardsrelay_countries: Mutex::default(),
+            cardsrelay_notes: Mutex::default(),
             cardsrelay_serial: tokio::sync::Mutex::new(()),
             cardsrelay_keys: Mutex::new(HashSet::new()),
             #[cfg(test)]
@@ -1118,6 +1119,11 @@ pub struct CardsRelayMerchant {
     /// The countries the card works in, as two-letter codes; `GLOBAL` for
     /// any. Empty when CardsRelay doesn't say.
     pub countries: Vec<String>,
+    /// The card's terms, or the address of a page with them; only with a
+    /// merchant's details, as `instructions`.
+    pub terms: Option<String>,
+    /// How to redeem the card.
+    pub instructions: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

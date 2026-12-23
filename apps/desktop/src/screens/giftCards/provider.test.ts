@@ -176,7 +176,7 @@ describe("gift card provider offers", () => {
 
   it("draws a price above face value as a cost, and names none that depends on the amount before one is chosen", () => {
     const relay = (id: string, discountBps: number, value: number) => ({
-      id, name: "Fixture Groceries", values: [value], min: null, max: null, wholeDollarsOnly: false, discountBps, savings: [], hasLogo: false, delayed: false, range: false, countries: ["US"],
+      id, name: "Fixture Groceries", values: [value], min: null, max: null, wholeDollarsOnly: false, discountBps, savings: [], hasLogo: false, delayed: false, range: false, countries: ["US"], terms: null, instructions: null,
     });
     const picker = (cents: number | null, relayed: ReturnType<typeof relay>[]) => {
       const offers = cents === null ? [] : pickOffersForAmount(cents, CTX, null, null, SIGNED_IN, null, relayed);
@@ -235,7 +235,7 @@ describe("gift card provider offers", () => {
 
   it("orders a CardsRelay card at the rate the quote showed for its amount", async () => {
     const backend = { cardsrelayGiftCardPurchase: vi.fn().mockResolvedValue({ id: "cr-order" }) };
-    const listing = { id: "cr-1", name: "Fixture Groceries", values: [], wholeDollarsOnly: false, savings: [], hasLogo: false, delayed: false, range: true, countries: ["US"] };
+    const listing = { id: "cr-1", name: "Fixture Groceries", values: [], wholeDollarsOnly: false, savings: [], hasLogo: false, delayed: false, range: true, countries: ["US"], terms: null, instructions: null };
     const parts = [{ ...listing, min: 500, max: 9_999, discountBps: -150 }, { ...listing, min: 10_000, max: 20_000, discountBps: 400 }];
     const [chosen] = pickOffersForAmount(15_000, null, null, null, SIGNED_IN, null, parts);
     await placeGiftOrder(backend as unknown as Backend, "w1", chosen, 15_000, "Fixture Groceries", "");

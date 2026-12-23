@@ -19,6 +19,7 @@ import { FavoriteStar } from "./FavoriteStar";
 import { comingCovers, coveredWith, useShieldedReach } from "./funding";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
+import { TextRow } from "./RedeemCard";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName, WorksIn } from "./ProviderIdentity";
 import {
   amountProblem,
@@ -380,6 +381,13 @@ export function PurchasePane({
   const chosen = chooseOffer(offers, preferredProvider);
   const pickedProvider =
     chosen?.provider ?? catalogs.find((c) => c.provider === preferredProvider)?.provider ?? catalogs[0]?.provider ?? null;
+  // What the seller says of the card before it is paid: how to use it, its terms.
+  const said =
+    pickedProvider === "cardsrelay"
+      ? cardsrelayOffers.find((o) => (chosen?.provider === "cardsrelay" ? o.id === chosen.merchantId : o.values.length > 0 || o.min !== null))
+      : pickedProvider === "bitrefill" && effectiveBitrefill
+        ? { instructions: effectiveBitrefill.instructions, terms: null }
+        : null;
   const providerName = useProviderName();
   const pickProvider = (provider: ProviderId | null) => {
     setPreferredChoice(provider === null ? null : { key: merchant.key, provider });
@@ -848,6 +856,13 @@ export function PurchasePane({
           {wallet.watchOnly && <p className="field-hint">{t("giftCards.watchOnly")}</p>}
           {short && !busy && <InsufficientNote short={short} network={network} />}
           {error && <p className="form-problem" role="alert">{error}</p>}
+
+          {(said?.instructions || said?.terms) && (
+            <div className="gift-card-texts" data-testid="gift-card-texts">
+              {said.instructions && <TextRow label={t("giftCards.howToUse")} text={said.instructions} testId="gift-buy-how" sheetTestId="gift-buy-how-sheet" />}
+              {said.terms && <TextRow label={t("giftCards.cardTerms")} text={said.terms} testId="gift-buy-terms" sheetTestId="gift-buy-terms-sheet" />}
+            </div>
+          )}
 
           <ActionBar className="action-bar-inline">
           <DashButton

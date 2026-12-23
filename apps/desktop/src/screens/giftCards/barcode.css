@@ -118,6 +118,7 @@
 }
 
 .gift-redeem-rows,
+.gift-card-texts,
 .gift-order-details-body {
   display: flex;
   flex-direction: column;
@@ -168,6 +169,7 @@
 }
 
 .gift-redeem-instructions {
+  overflow-wrap: anywhere;
   white-space: pre-line;
 }
 
@@ -250,6 +252,10 @@
 
 [data-layout="compact"] .gift-redeem-rows > .gift-redeem-row.is-link > .gift-redeem-chevron {
   justify-self: end;
+}
+
+[data-layout="compact"] .gift-card-texts > .gift-redeem-row {
+  min-height: var(--ph-tap);
 }
 
 /* Details continues the card's rows: the divider over it, no gap before it. */

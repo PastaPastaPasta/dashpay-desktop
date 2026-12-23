@@ -117,7 +117,7 @@ describe("a wallet's favorite stores", () => {
   const amazon = { id: "ctx-amz", name: "Amazon", values: [1000], min: null, max: null, wholeDollarsOnly: false, discountBps: 0, hasLogo: false };
   const piggy = { id: "pg-amz", name: "Amazon" };
   const bitrefill = { ...appleStore, id: "amazon-usa", name: "Amazon USA" };
-  const relay = { ...amazon, id: "relay-amz", range: false, delayed: false, countries: ["US"], savings: [] };
+  const relay = { ...amazon, id: "relay-amz", range: false, delayed: false, countries: ["US"], savings: [], terms: null, instructions: null };
   const ctxOnly = mergeMerchants([amazon], [], []);
 
   describe.each(["CTX", "CardsRelay"])("%s with same-name Bitrefill products", (provider) => {

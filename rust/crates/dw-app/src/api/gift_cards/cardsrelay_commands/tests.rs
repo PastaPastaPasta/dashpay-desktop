@@ -719,6 +719,27 @@ fn a_listing_says_where_it_works_and_its_order_keeps_it() {
 }
 
 #[test]
+fn a_merchants_details_carry_the_catalogues_terms_and_instructions() {
+    let catalog = json!([{
+        "id": MERCHANT, "name": "Mock", "enabled": true, "currency": "USD", "countries": ["US"],
+        "terms": "No refunds.", "redeemInstructions": "Show the code.",
+    }]);
+    let (base, server) = mock(vec![listing(500), ok(catalog.to_string()), listing(500)]);
+    let (demo, _wallet, _) = wallet(base, false);
+    let state = demo.state();
+    let read = || block(cardsrelay_merchant(&state, MERCHANT.into(), "Mock".into())).unwrap();
+    let before = read();
+    assert_eq!((before.terms, before.instructions), (None, None), "no catalogue read yet");
+    block(cardsrelay_merchants(&state)).unwrap();
+    let after = read();
+    assert_eq!(after.values, vec![1000, 2500]);
+    assert_eq!(after.countries, vec!["US"]);
+    assert_eq!(after.terms.as_deref(), Some("No refunds."));
+    assert_eq!(after.instructions.as_deref(), Some("Show the code."));
+    server.join().unwrap();
+}
+
+#[test]
 fn a_purchase_needs_cardsrelay_to_say_usd() {
     let (base, _server) = mock(vec![listing(500), (200, format!("{ECHO}{}", json!({ "paymentFiatCurrency": null, "paymentFiatAmount": "9.50" })))]);
     let (demo, wallet, _) = wallet(base, false);

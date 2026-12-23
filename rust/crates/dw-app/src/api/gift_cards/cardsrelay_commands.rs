@@ -578,7 +578,7 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
     let entries = client.catalog().await.map_err(CrError::into_app)?;
     check_cardsrelay_enabled(state, &session)?;
     let mut sources = std::collections::HashMap::new();
-    let mut countries = std::collections::HashMap::new();
+    let mut notes = std::collections::HashMap::new();
     let mut merchants = Vec::new();
     for entry in entries
         .iter()
@@ -589,7 +589,12 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
             sources.insert(entry.id.clone(), url);
         }
         let works_in = entry.countries();
-        countries.insert(entry.id.clone(), works_in.clone());
+        let said = CatalogNotes {
+            countries: works_in.clone(),
+            terms: entry.terms(),
+            instructions: entry.instructions(),
+        };
+        notes.insert(entry.id.clone(), said);
         merchants.push(CardsRelayMerchant {
             id: entry.id.clone(),
             name: entry.name.trim().to_owned(),
@@ -603,18 +608,32 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
             delayed: entry.delayed(),
             range: entry.mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("range")),
             countries: works_in,
+            terms: None,
+            instructions: None,
         });
     }
     state.gift_cards.cardsrelay_logos.set_sources(sources).await;
-    *state.gift_cards.cardsrelay_countries.lock().unwrap_or_else(|p| p.into_inner()) = countries;
+    *state.gift_cards.cardsrelay_notes.lock().unwrap_or_else(|p| p.into_inner()) = notes;
     Ok(merchants)
+}
+
+/// What the catalogue says of a listing beyond its savings.
+#[derive(Clone, Default)]
+pub(super) struct CatalogNotes {
+    countries: Vec<String>,
+    terms: Option<String>,
+    instructions: Option<String>,
+}
+
+fn notes_of(state: &AppState, merchant_id: &str) -> Option<CatalogNotes> {
+    let notes = state.gift_cards.cardsrelay_notes.lock().unwrap_or_else(|p| p.into_inner());
+    notes.get(merchant_id).cloned()
 }
 
 /// The one country a listing works in, or `GLOBAL`; `None` when the
 /// catalogue wasn't read or names no single one.
 fn country_of(state: &AppState, merchant_id: &str) -> Option<String> {
-    let known = state.gift_cards.cardsrelay_countries.lock().unwrap_or_else(|p| p.into_inner());
-    let countries = known.get(merchant_id)?;
+    let countries = notes_of(state, merchant_id)?.countries;
     if countries.iter().any(|c| c == cardsrelay::GLOBAL) {
         return Some(cardsrelay::GLOBAL.to_owned());
     }
@@ -656,7 +675,8 @@ pub(super) async fn cardsrelay_merchant(
     if !details.enabled {
         return Err(fail("This CardsRelay merchant is currently unavailable."));
     }
-    Ok(merchant_of(&details, checked_name(&name)?))
+    let CatalogNotes { countries, terms, instructions } = notes_of(state, &merchant_id).unwrap_or_default();
+    Ok(CardsRelayMerchant { countries, terms, instructions, ..merchant_of(&details, checked_name(&name)?) })
 }
 
 pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -> CardsRelayMerchant {
@@ -712,6 +732,8 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
         delayed: false,
         range,
         countries: Vec::new(),
+        terms: None,
+        instructions: None,
     }
 }
 

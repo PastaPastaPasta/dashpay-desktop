@@ -28,6 +28,8 @@ const listing = (over: Partial<CardsRelayMerchant>): CardsRelayMerchant => ({
   delayed: false,
   range: false,
   countries: ["US"],
+  terms: null,
+  instructions: null,
   ...over,
 });
 
