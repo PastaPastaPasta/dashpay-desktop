@@ -4,7 +4,8 @@
 //! written by an allow-list ([`shown`]): a field it does not name reads
 //! `amount_duffs=…`. Nothing an address, identity, key, hash or transaction id
 //! could be is written either, whatever holds it, a message included: a tag
-//! stands for it ([`tag`]). `DW_LOG` on stderr is not touched.
+//! stands for it ([`tag`]). Nor is the block a payment is in ([`Heights`]).
+//! `DW_LOG` on stderr is not touched.
 
 use std::fmt;
 use std::hash::{BuildHasher as _, RandomState};
@@ -80,6 +81,8 @@ const ID_SURE: usize = 32;
 const AMOUNT_DIGITS: usize = 4;
 /// An error's code and a port have no more; a code sent to somebody has.
 const CODE_DIGITS: usize = 5;
+/// A height has this many on the networks people use; a count seldom.
+const HEIGHT_DIGITS: usize = 6;
 /// And this many are a card's, wherever they stand; a time in milliseconds has 13.
 const CARD_DIGITS: usize = 14;
 /// This many small numbers in brackets, and more, can be a key's bytes.
@@ -238,23 +241,107 @@ fn platform_text(rest: &str, before: &str) -> Option<usize> {
     (lead.ends_with(['[', ',', ':', '(']) && name > 0).then_some(name)
 }
 
-/// Whether the number at the start of `rest`, after `before`, is a height, an
-/// error's code or a port.
+/// Whether `before` ends by naming the number after it as `what`.
+fn names(before: &str, what: &str) -> bool {
+    let name = before.trim_end_matches([' ', '=', ':', '(']);
+    name.len() < before.len() && name.ends_with(what)
+}
+
+/// Whether the number at the start of `rest`, after `before`, is an error's
+/// code or a port.
 fn is_plain(before: &str, rest: &str) -> bool {
     let number = &rest[..run(rest, |b| b.is_ascii_digit() || b".,".contains(b))];
     let digits = number.bytes().filter(u8::is_ascii_digit).count();
-    let name = before.trim_end_matches([' ', '=', ':', '(']);
-    let named = |what: &str| name.len() < before.len() && name.ends_with(what);
     let port = before
         .strip_suffix(':')
         .is_some_and(|host| host.ends_with(|c: char| c.is_ascii_digit() || c == ']'));
-    named("height") || (digits <= CODE_DIGITS && (port || named("code")))
+    digits <= CODE_DIGITS && (port || names(before, "code"))
+}
+
+/// How much of a block's height is written. Which block holds a payment of the
+/// wallet's stays out, and so does where a scan starts, which can be the height
+/// a contact request names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heights {
+    /// The chain's own: headers, ChainLocks, masternode lists.
+    Whole,
+    /// Without the last four digits (`258…`): how far a scan is.
+    Coarse,
+    Hidden,
+}
+
+/// How a text's numbers are written.
+#[derive(Clone, Copy)]
+struct Numbers {
+    /// Its numbers are heights, counts or versions: only an amount with its
+    /// unit goes.
+    digits_stay: bool,
+    /// A number of [`HEIGHT_DIGITS`] and more is a height without its name.
+    long_is_height: bool,
+    heights: Heights,
+}
+
+impl Numbers {
+    const JUDGED: Self = Self {
+        digits_stay: false,
+        long_is_height: false,
+        heights: Heights::Coarse,
+    };
+    const STAY: Self = Self {
+        digits_stay: true,
+        ..Self::JUDGED
+    };
+
+    /// Those of `target`'s events.
+    fn of(target: &str) -> Self {
+        let within = |targets: &[&str]| targets.iter().any(|t| target.starts_with(t));
+        let sync = within(&["dash_spv::sync"]);
+        Self {
+            // The sync's own messages: heights and counts.
+            digits_stay: sync,
+            long_is_height: sync,
+            heights: if within(&[
+                "dash_spv::sync::block_headers",
+                "dash_spv::sync::chainlock",
+                "dash_spv::sync::masternodes",
+            ]) {
+                Heights::Whole
+            } else if within(&[
+                "dash_spv::sync::blocks",
+                "platform_wallet::wallet::asset_lock",
+                "dash_sdk::platform::transition::asset_lock_submission",
+            ]) {
+                Heights::Hidden
+            } else {
+                Heights::Coarse
+            },
+        }
+    }
+
+    /// `number`, which may be a range (`5..10`), its heights as they may be
+    /// written; `named`: the text calls it one.
+    fn write(self, number: &str, named: bool) -> String {
+        let mut out = String::with_capacity(number.len());
+        for part in number.split_inclusive(|c: char| !c.is_ascii_digit()) {
+            let digits = run(part, u8::is_ascii_digit);
+            let height = named || (self.long_is_height && digits >= HEIGHT_DIGITS);
+            if digits == 0 || !height || self.heights == Heights::Whole {
+                out.push_str(part);
+                continue;
+            }
+            if self.heights == Heights::Coarse {
+                out.push_str(&part[..digits.saturating_sub(4)]);
+            }
+            out.push(HIDDEN);
+            out.push_str(&part[digits..]);
+        }
+        out
+    }
 }
 
 /// `text` without a link and all that follows it, an id, a key's bytes, a name
-/// an error quotes or an amount. With `digits_stay`, for heights and versions,
-/// only an amount with its unit goes.
-fn mask(text: &str, digits_stay: bool) -> String {
+/// an error quotes or an amount.
+fn mask(text: &str, numbers: Numbers) -> String {
     // First, as what marks a link may be masked below.
     let text = &*dw_uri::redact::redact_links(text);
     // A gRPC status ends in the server's metadata.
@@ -280,12 +367,14 @@ fn mask(text: &str, digits_stay: bool) -> String {
         } else if let Some(list) = byte_list(rest) {
             (list, format!("[{HIDDEN}]"))
         } else if c.is_ascii_digit() {
-            let (len, amount) = number(rest, before, digits_stay || is_plain(before, rest));
+            let height = names(before, "height");
+            let stays = numbers.digits_stay || height || is_plain(before, rest);
+            let (len, amount) = number(rest, before, stays);
             let len = len.max(1);
             let kept = if amount {
                 HIDDEN.to_string()
             } else {
-                rest[..len].to_owned()
+                numbers.write(&rest[..len], height)
             };
             (len, kept)
         } else {
@@ -300,7 +389,7 @@ fn mask(text: &str, digits_stay: bool) -> String {
 
 /// The value of a field: one quoted whole is a `Debug` text (`code="busy"`),
 /// not a name in one. A path under the user's home does not name the user.
-fn mask_value(value: &str, digits_stay: bool) -> String {
+fn mask_value(value: &str, numbers: Numbers) -> String {
     static HOMES: LazyLock<Vec<String>> = LazyLock::new(|| {
         ["HOME", "USERPROFILE"]
             .into_iter()
@@ -316,9 +405,9 @@ fn mask_value(value: &str, digits_stay: bool) -> String {
     }
     match value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
         Some(inside) if !inside.contains('"') => {
-            format!("\"{}\"", mask(inside, digits_stay))
+            format!("\"{}\"", mask(inside, numbers))
         }
-        _ => mask(&value, digits_stay),
+        _ => mask(&value, numbers),
     }
 }
 
@@ -338,8 +427,7 @@ fn tags(text: &str) -> String {
 
 struct Fields<'w> {
     out: Writer<'w>,
-    /// The sync's own messages: their numbers are heights and counts.
-    digits_stay: bool,
+    numbers: Numbers,
     first: bool,
     result: fmt::Result,
 }
@@ -351,11 +439,19 @@ impl Fields<'_> {
         if self.result.is_err() || name.starts_with("log.") {
             return;
         }
+        let height = name.ends_with("height");
         let value = match shown(name) {
-            _ if name == "message" => mask_value(value, self.digits_stay),
-            Show::Text | Show::Number if number => value.to_owned(),
-            Show::Text => mask_value(value, self.digits_stay),
-            Show::Number => mask(value, true),
+            _ if name == "message" => mask_value(value, self.numbers),
+            Show::Text | Show::Number if number && !height => value.to_owned(),
+            Show::Text => mask_value(value, self.numbers),
+            Show::Number => mask(
+                value,
+                Numbers {
+                    long_is_height: height || name == "phases",
+                    heights: self.numbers.heights,
+                    ..Numbers::STAY
+                },
+            ),
             Show::Id => tags(value),
             Show::Hidden => HIDDEN.to_string(),
         };
@@ -410,7 +506,7 @@ where
         write!(out, " {:>5} {}: ", meta.level(), meta.target())?;
         let mut fields = Fields {
             out: out.by_ref(),
-            digits_stay: meta.target().starts_with("dash_spv::sync"),
+            numbers: Numbers::of(meta.target()),
             first: true,
             result: Ok(()),
         };
@@ -539,9 +635,9 @@ mod tests {
             tracing::error!(target: "dw_app", thread = "dw-engine", file = "crates/dw-engine/src/engine.rs", line = 2062, "panicked: no entry");
         });
         for (line, end) in logged.iter().zip([
-            "Committed batch 2575000-2579999, committed_height now 2580000",
+            "Committed batch 257…-257…, committed_height now 258…",
             "peer disconnected: 203.0.113.7:9999 | 3 peers remaining",
-            "sync network=mainnet running=true tip=Some(2580770) phases=Filters 101000/2580770",
+            "sync network=mainnet running=true tip=Some(2580770) phases=Filters 10…/258…",
             "DashPay started version=1.0.0-dev.5712.g1a2b3c4 os=ios",
             "notice code=\"DapiTimeout\" detail=server 203.0.113.7:1443 answered 503 in 5 s",
             "an earlier run ended exit=reason=crash stack=CoreFoundation+1234567 FrontBoardServices+123456 DashPay+42",
@@ -549,6 +645,51 @@ mod tests {
         ]) {
             assert!(line.ends_with(end), "{line:?} does not end with {end:?}");
         }
+    }
+
+    /// Lines of dash-spv, platform-wallet and the SDK, as those crates write
+    /// them: the block a payment is in, a contact request's own height as a
+    /// scan's start, and the chain's heights.
+    #[test]
+    fn a_height_of_the_wallets_own_stays_out() {
+        const F: &str = "dash_spv::sync::filters::manager";
+        const P: &str = "platform_wallet::wallet::asset_lock::sync::proof";
+        let height = 2_580_770u32;
+        let logged = lines(|| {
+            tracing::warn!(target: "dash_spv::sync::blocks::manager", "Found {} relevant transactions ({} new, {} existing) {} at height {}, new scripts: {}", 1, 1, 0, TXID, height, 12);
+            tracing::info!(target: P, outpoint = %TXID, height, "ChainLock wait: funding tx inclusion verified against the SPV header at height {height}");
+            tracing::info!(target: P, "ChainLock wait for tx {} resolved from the record's own height ({}), checked against the SPV header chain", TXID, height);
+            tracing::warn!(target: "dash_sdk::platform::transition::asset_lock_submission", "Platform rejected ChainLock proof: CL height too low (proof claimed height={}, Platform tip={}, attempt {})", height, height - 1, 2);
+            tracing::info!(target: F, "Batch {}-{}: found {} matching blocks across {} behind wallets", height, height, 1, 1);
+            tracing::info!(target: F, "Starting filter download (scan_start={}, download_start={}, stored_filters_tip={}, target={})", height, height, 0, 2_593_147);
+            tracing::warn!(target: F, "heights {}..{} will never be scanned", height, height + 1);
+            tracing::info!(target: "platform_wallet::manager::accessors", from_height = height, "SPV rescan: rewound wallet synced_height to arm a filter rescan");
+            tracing::warn!(target: "dw_engine::platform", error = %"Asset Lock proof core chain height 2580770 is higher than the current consensus core height 2580769.", "refused");
+            tracing::info!(target: "dash_spv::sync::chainlock::manager", "ChainLock signature verified for height {}", height);
+            tracing::info!(target: "dash_spv::sync::masternodes::manager", cycle_height = height, "Mining window missed");
+        });
+        for (line, end) in logged.iter().zip([
+            &*format!(
+                "Found 1 relevant transactions (1 new, 0 existing) {} at height …, new scripts: 12",
+                tag(TXID)
+            ),
+            &format!(
+                "verified against the SPV header at height … outpoint={} height=…",
+                tag(TXID)
+            ),
+            "resolved from the record's own height (…), checked against the SPV header chain",
+            "(proof claimed height=…, Platform tip=…, attempt 2)",
+            "Batch 258…-258…: found 1 matching blocks across 1 behind wallets",
+            "(scan_start=258…, download_start=258…, stored_filters_tip=0, target=259…)",
+            "heights 258…..258… will never be scanned",
+            "to arm a filter rescan from_height=258…",
+            "core chain height 258… is higher than the current consensus core height 258….",
+            "ChainLock signature verified for height 2580770",
+            "Mining window missed cycle_height=2580770",
+        ]) {
+            assert!(line.ends_with(end), "{line:?} does not end with {end:?}");
+        }
+        assert_eq!(logged.len(), 11);
     }
 
     /// Texts the SDK, the wallet crate and Platform itself put in errors.
@@ -598,14 +739,17 @@ mod tests {
             ),
             (
                 "proof height 2580770, code: 40212, peer 203.0.113.7:9999, left 2580770",
-                "proof height 2580770, code: 40212, peer 203.0.113.7:9999, left …",
+                "proof height 258…, code: 40212, peer 203.0.113.7:9999, left …",
             ),
         ] {
-            assert_eq!(mask(text, false), masked);
+            assert_eq!(mask(text, Numbers::JUDGED), masked);
         }
-        assert_eq!(mask_value("\"busy\"", false), "\"busy\"");
+        assert_eq!(mask_value("\"busy\"", Numbers::JUDGED), "\"busy\"");
         if let Ok(home) = std::env::var("HOME") {
-            assert_eq!(mask_value(&format!("{home}/x.log"), false), "~/x.log");
+            assert_eq!(
+                mask_value(&format!("{home}/x.log"), Numbers::JUDGED),
+                "~/x.log"
+            );
         }
     }
 
@@ -620,12 +764,12 @@ mod tests {
             "6035710012345678901234567",
         ] {
             assert_eq!(
-                mask(&format!("sent to ({id}):0"), true),
+                mask(&format!("sent to ({id}):0"), Numbers::STAY),
                 format!("sent to ({}):0", tag(id))
             );
         }
         assert_eq!(
-            mask(&format!("identity={PAYER} left"), false),
+            mask(&format!("identity={PAYER} left"), Numbers::JUDGED),
             format!("identity={} left", tag(PAYER))
         );
         for (text, masked) in [
@@ -670,13 +814,13 @@ mod tests {
             ("“é 日” — 日本", "“é 日” — 日本"),
             ("", ""),
         ] {
-            assert_eq!(mask(text, false), masked);
+            assert_eq!(mask(text, Numbers::JUDGED), masked);
         }
         assert_eq!(
-            mask("height 2580770 of 1.5 DASH", true),
-            "height 2580770 of … DASH"
+            mask("height 2580770 of 1.5 DASH", Numbers::STAY),
+            "height 258… of … DASH"
         );
-        assert_eq!(mask("card 6035710012345678", true), "card …");
+        assert_eq!(mask("card 6035710012345678", Numbers::STAY), "card …");
         assert_ne!(tag(PAYER), tag(PAYEE));
     }
 }
