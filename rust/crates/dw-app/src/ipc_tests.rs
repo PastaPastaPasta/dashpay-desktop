@@ -818,6 +818,15 @@ fn a_command_of_every_facade_over_ipc() {
         demo.ok("dashpay_status", json!({ "walletId": wallet })),
         json!({ "kind": "noIdentity", "reason": "waitingForSync" })
     );
+    // A lookup that gets no answer ends what an earlier one proved.
+    let names = &demo.state().proved_names;
+    names.note_lookup("bob", Some("their identity"));
+    demo.call(
+        "resolve_user",
+        json!({ "walletId": wallet, "username": "bob" }),
+    )
+    .unwrap_err();
+    assert_eq!(names.of("their identity"), None);
     // The engine's own refusal crosses with its code and typed data.
     let e = demo.err(
         "dashpay_sync_now",

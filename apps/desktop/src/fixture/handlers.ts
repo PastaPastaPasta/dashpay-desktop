@@ -1594,10 +1594,11 @@ export const HANDLERS: Handlers = {
   },
   resolve_user: ({ walletId, username }, ctx) => {
     const dp = dashpay(ctx.world, walletId);
+    const { [username.trim()]: _, ...others } = dp.provedNames ?? {};
+    dp.provedNames = others;
     const hit = lookup(dp, username);
     const take = () => takeName(ctx, walletId, dp, username, hit?.identity ?? null);
-    const { [username.trim()]: _, ...others } = dp.provedNames ?? {};
-    dp.provedNames = hit ? { ...others, [username.trim()]: hit.identity } : others;
+    if (hit) dp.provedNames = { ...others, [username.trim()]: hit.identity };
     if (ctx.whenAnswered) ctx.whenAnswered(take);
     else take();
     return hit;

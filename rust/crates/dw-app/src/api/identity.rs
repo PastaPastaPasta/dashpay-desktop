@@ -340,6 +340,8 @@ commands! {
     /// The user with exactly this username, if any.
     #[facade("DashPay::resolve_user")]
     fn resolve_user(state, wallet_id: String, username: String) -> Option<UserHit> {
+        // An earlier answer stands for nothing while this one is out, or if it fails.
+        state.proved_names.note_lookup(&username, None);
         let hit = state.dashpay(&wallet_id).await?.resolve_user(username.clone()).await?;
         state.proved_names.note_lookup(&username, hit.as_ref().map(|h| h.identity.as_str()));
         Ok(hit.map(Into::into))

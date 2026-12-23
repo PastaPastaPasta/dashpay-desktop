@@ -680,7 +680,7 @@ export function ConfirmSheet({
         return;
       }
       const toContact = isContact(spec.recipient);
-      const o = notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, shownSync(b)?.caughtUp !== true), toContact ? contactPrepareNotSent() : undefined);
+      const o = notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, shownSync(b)?.caughtUp !== true), toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
       attempt.outcome(o);
       return;
     }
