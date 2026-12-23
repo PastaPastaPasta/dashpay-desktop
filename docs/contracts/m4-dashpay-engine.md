@@ -3171,6 +3171,7 @@ pub struct PendingShield {
     pub proved: bool,
     pub #[serde(default)] pending_dispatch: PendingDispatch,
     pub consumption_unknown: bool,
+    pub #[serde(default)] used: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShieldPayee {
