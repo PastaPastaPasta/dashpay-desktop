@@ -9,7 +9,7 @@
 # current result. Each red run in between goes on the issue once; without one, the issue is closed. Not a result:
 #   - a green run that skipped the proof job: a Release run that release-decide.sh deferred to a tag's run, or a CI run
 #     that ran the small suite or nothing;
-#   - a cancelled run, unless one of its jobs had already failed or timed out. The two jobs that sum up shards do not
+#   - a cancelled run, unless one of its jobs had already failed or timed out. The jobs that sum up shards do not
 #     count here: they end red when their shards are cancelled;
 #   - a red run of CI's small suite that a newer small one passed.
 # While a run newer than the last green one is being re-run, or its re-run was cancelled, the issue is not closed: the
@@ -43,7 +43,7 @@ jobs() {
 }
 red='.conclusion == "failure" or .conclusion == "timed_out"'
 
-sums='.name == "Rust tests (Linux)" or .name == "UI tests (Playwright, axe)"'
+sums='.name == "Rust tests (Linux)" or .name == "Playwright / report" or .name == "UI tests (Playwright, axe)"'
 
 reds=() green='' small_green='' rerunning=''
 while read -r run attempt sha conclusion url; do

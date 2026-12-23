@@ -92,6 +92,10 @@ start; run 1 full success; run 2 full cancelled; jq '.jobs[0].conclusion = "fail
 expect "a cancelled run with a failed job is red" "failed runs/2"
 start; run 1 full success; run 2 full cancelled; jq '.jobs[1].conclusion = "failure"' "$F/jobs-2" > "$F/j"; mv "$F/j" "$F/jobs-2"
 expect "a cancelled run whose summary job is red found nothing" "green runs/1"
+start; run 1 full success; run 2 full cancelled
+jq '.jobs[1].conclusion = "failure" | .jobs += [{name: "Playwright / report", conclusion: "failure"}, {name: "UI tests (Playwright, axe)", conclusion: "failure"}]' \
+  "$F/jobs-2" > "$F/j"; mv "$F/j" "$F/jobs-2"
+expect "nor does one whose every summary job is red" "green runs/1"
 start; run 1 full success; run 2 full null 2; run 3 small success; known 2
 expect "a red full run being re-run keeps the issue open" ""
 start; run 1 full success; run 2 full cancelled 2; known 2
