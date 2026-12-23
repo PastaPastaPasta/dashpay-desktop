@@ -68,8 +68,12 @@ pub enum StartupStatus {
 pub struct DashPaySyncStatus {
     pub startup: StartupStatus,
     pub last_pass: Option<SyncPassReport>,
-    /// Contacts waiting for an unlock to finish setting up.
+    /// Contact accounts still to be built. The session goes on building them
+    /// while the vault is unlocked.
     pub pending_contact_crypto: u32,
+    /// The last try at them, or at the pass that finds them, got nowhere, or
+    /// none came for ten minutes. The session tries again by itself.
+    pub contacts_paused: bool,
     pub loops: Vec<SyncLoopStatus>,
     pub quorum_source: QuorumSource,
     /// The session runs with Platform (not `--no-platform`): without it no
@@ -174,6 +178,10 @@ impl DashPay {
             startup: startup.startup,
             last_pass: None,
             pending_contact_crypto: startup.contact_accounts_pending,
+            contacts_paused: s.platform.contact_work_paused(&self.wallet_id)
+                || (startup.contact_accounts_pending > 0
+                    && s.platform
+                        .contact_tries_stopped(&self.wallet_id, startup.finished_at)),
             loops: s.platform_loops()?,
             quorum_source: s.quorum_source()?,
             platform_enabled: s.platform.enabled(),
