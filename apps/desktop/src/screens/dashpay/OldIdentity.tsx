@@ -46,19 +46,18 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
   const unanswered = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const run = async (act: () => Promise<void>, text: (e: unknown) => string) => {
+  /** Runs one call at a time. What it answers shows as the sheet stops being busy, in one render, so
+   * the next step's controls can take focus. */
+  const run = async (act: () => Promise<() => void>, text: (e: unknown) => string) => {
     if (running.current) return;
     running.current = true;
     setBusy(true);
     setProblem(null);
-    try {
-      await act();
-    } catch (e) {
-      if (open.current) setProblem(text(e));
-    } finally {
-      running.current = false;
-      if (open.current) setBusy(false);
-    }
+    const show = await act().catch((e: unknown) => () => setProblem(text(e)));
+    running.current = false;
+    if (!open.current) return;
+    show();
+    setBusy(false);
   };
   const choose = (next: FoundOldIdentity) => {
     setFound(next);
@@ -69,9 +68,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
     if (key.trim() === "") return;
     void run(async () => {
       const check = await b.oldIdentityCheck(walletId, identity, key.trim());
-      if (!open.current) return;
-      if (check.kind === "ready") choose(check);
-      else setProblem(refusalText(check));
+      return () => (check.kind === "ready" ? choose(check) : setProblem(refusalText(check)));
     }, checkErrorText);
   };
   const readNames = () =>
@@ -83,8 +80,8 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
     void run(async () => {
       await b.oldIdentityTransfer(walletId, identity, label, key.trim());
       unanswered.current = false;
-      setMoved(label);
       readNames();
+      return () => setMoved(label);
     }, (e) => {
       unanswered.current = true;
       return moveErrorText(e);
