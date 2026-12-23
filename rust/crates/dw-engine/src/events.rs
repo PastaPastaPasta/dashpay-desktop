@@ -3926,6 +3926,11 @@ impl EventHandler for SessionHub {
 
     fn on_wallet_event(&self, event: &WalletEvent) {
         self.apply_wallet_event(event);
+        if let WalletEvent::BlockProcessed { height, .. } = event
+            && self.tracker().on_block_read(*height)
+        {
+            self.pump.mark_sync();
+        }
     }
 
     fn on_error(&self, error: &str) {
@@ -4670,6 +4675,29 @@ mod tests {
             height: 100,
         });
         assert!(hub.pump.sync_marked());
+    }
+
+    /// A block event of a wallet is sync progress, through the handler
+    /// dash-spv calls.
+    #[test]
+    fn a_wallets_block_event_is_sync_progress() {
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.tracker().set_headers_syncing(100, 200);
+        assert!(!hub.pump.take_sync_mark());
+        hub.on_wallet_event(&WalletEvent::BlockProcessed {
+            locked_outpoints: Vec::new(),
+            wallet_id: W.0,
+            height: 60,
+            chain_lock: None,
+            inserted: Vec::new(),
+            updated: Vec::new(),
+            matured: Vec::new(),
+            balance: WalletCoreBalance::new(1_000, 0, 0, 0),
+            account_balances: BTreeMap::new(),
+            addresses_derived: Vec::new(),
+        });
+        assert!(hub.pump.take_sync_mark());
+        assert_eq!(hub.tracker().blocks_read(), 1);
     }
 
     /// A wallet's block events start its duplicate-coin reconcile (`restore`)

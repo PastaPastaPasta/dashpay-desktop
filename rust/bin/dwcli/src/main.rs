@@ -435,10 +435,16 @@ fn sync(
     let mut last_line = String::new();
     let outcome = loop {
         let snap = session.sync_snapshot()?;
-        let line = format!(
+        let mut line = format!(
             "sync running={} caught_up={} tip={:?} peers={} active={:?}",
             snap.running, snap.caught_up, snap.tip_height, snap.connected_peers, snap.active_phase
         );
+        if let Some(scan) = snap.scan {
+            line += &format!(
+                " scan={}/{} from={} blocks_read={} went_back={}",
+                scan.height, scan.target_height, scan.from_height, scan.blocks_read, scan.went_back
+            );
+        }
         if line != last_line {
             eprintln!("{line}");
             last_line = line;

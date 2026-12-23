@@ -3618,8 +3618,11 @@ check "mobile version code: refuses what would overflow its fields or Google Pla
 check "mobile short version: X.Y.Z" '[[ $("$here/mobile-version.sh" short 1.2.3-rc.4) == 1.2.3 ]]'
 
 # --- release-version.sh
-cd "$here/../.."
-v() { env -i PATH="$PATH" GITHUB_ENV="$work/env" "$@" ci/github/release-version.sh > /dev/null 2>&1 && tail -1 "$work/env"; }
+# In a tree of its own at 1.0.0, so that a version bump leaves these cases as they are.
+mkdir -p "$work/version/ci/github" "$work/version/rust/crates/dw-app"
+cp "$here/release-version.sh" "$work/version/ci/github/"
+printf '{\n  "version": "1.0.0",\n}\n' > "$work/version/rust/crates/dw-app/tauri.conf.json"
+v() { env -i PATH="$PATH" GITHUB_ENV="$work/env" "$@" "$work/version/ci/github/release-version.sh" > /dev/null 2>&1 && tail -1 "$work/env"; }
 : > "$work/env"
 check "version: main push" '[[ $(v GITHUB_REF_TYPE=branch GITHUB_SHA=1234567890 GITHUB_RUN_NUMBER=5) == "VERSION=1.0.0-dev.5.g1234567" ]]'
 check "version: tag v1.0.0" '[[ $(v GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v1.0.0) == "VERSION=1.0.0" ]]'

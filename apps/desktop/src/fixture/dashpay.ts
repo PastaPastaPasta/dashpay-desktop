@@ -79,6 +79,8 @@ export interface DashPayWorld {
   lastPass?: SyncPassReport;
   /** The wallet's last Platform-address pass; absent: done. */
   addresses?: AddressSync;
+  /** The last try at the contacts' accounts got nowhere (`contactsPaused`). */
+  contactsPaused?: boolean;
   /** `dashpay_sync_status` fails (the status bar's read of it). */
   syncStatusFails?: boolean;
   /** H-09: how a contact payment's `prepare` ends for a contact whose data is `unverified`, under
@@ -396,7 +398,7 @@ const ORDERS: Record<ContactSortName, (a: ContactSummaryInfo, b: ContactSummaryI
  * four characters the start of the identity id. */
 function matches(c: ContactSummaryInfo, text: string): boolean {
   const t = text.toLowerCase();
-  return [c.username, c.displayName, c.alias].some((v) => v?.toLowerCase().includes(t)) || (text.length >= 4 && c.contact.startsWith(text));
+  return [c.username, c.displayName, c.alias].some((v) => v?.toLowerCase().includes(t.replace(/^@/, ""))) || (text.length >= 4 && c.contact.startsWith(text));
 }
 
 /** What `dashpay_contacts` answers: the sections asked for (empty = all; each once, in the query's

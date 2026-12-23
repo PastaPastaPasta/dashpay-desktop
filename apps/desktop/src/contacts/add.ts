@@ -10,7 +10,7 @@ import type { EligibilityName, ScannedContactInfo, UserHit, UserRelation } from 
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { bytesToBase64, fileErrorText } from "../app/files";
-import type { ContactsOwner } from "./model";
+import { publicly, shownName, type ContactsOwner } from "./model";
 
 export type AddTab = "search" | "scan" | "myQr";
 
@@ -62,9 +62,9 @@ const hitFields = (h: Pick<UserHit, "identity" | "displayName" | "relation"> & {
   relation: h.relation,
 });
 
-/** The card's name: the display name, else `@username`, else the identity. */
+/** The card's name, as a contact's row shows it. */
 export function candidateName(c: Pick<Candidate, "displayName" | "username" | "identity">): string {
-  return c.displayName || (c.username ? `@${c.username}` : c.identity);
+  return shownName(publicly(c));
 }
 
 /** The identity's unfiltered contact list (D14): its rows and the `nextRead` number its read took

@@ -1408,9 +1408,15 @@ export type DashPayStatus = { "kind": "noIdentity", reason: NoIdentityReason | n
  */
 export type DashPaySyncStatus = { startup: StartupStatus, lastPass: SyncPassReport | null,
 /**
- * Contacts waiting for an unlock to finish setting up.
+ * Contact accounts still to be built. The session goes on building them
+ * while the vault is unlocked.
  */
-pendingContactCrypto: number, loops: Array<SyncLoopStatus>, quorumSource: QuorumSource,
+pendingContactCrypto: number,
+/**
+ * The last try at them, or at the pass that finds them, got nowhere, or
+ * none came for ten minutes. The session tries again by itself.
+ */
+contactsPaused: boolean, loops: Array<SyncLoopStatus>, quorumSource: QuorumSource,
 /**
  * The session runs with Platform (not `--no-platform`): without it no
  * bring-up or pass runs, and none is waited on.
@@ -4656,6 +4662,27 @@ export type Route = "home" | "pay" | "receive" | "contacts" | "activity" | "coin
 export type RowKind = "merchant" | "atm";
 
 /**
+ * The wallets' look through the blocks, while it runs.
+ */
+export type ScanStatus = {
+/**
+ * The last block that needed no look when this scan began.
+ */
+fromHeight: number,
+/**
+ * How far the look has come, ahead of what is stored.
+ */
+height: number, targetHeight: number,
+/**
+ * Blocks read for the wallets since the sync started.
+ */
+blocksRead: number,
+/**
+ * It is below blocks already looked at: a rescan, or a new contact.
+ */
+wentBack: boolean, runningSecs: number, };
+
+/**
  * The kind of a scanned code (m4 §2.4).
  */
 export type ScannedCodeInfo = { "kind": "userLink" } | { "kind": "autoAcceptClaim", scan: string, expiresAt: number, };
@@ -4776,7 +4803,8 @@ spvPeers: Array<string>,
 caCertPath: string | null,
 /**
  * The protocol version the SDK starts at; auto-detection ratchets it
- * up. `null`: the network's floor.
+ * up. `null`: what mainnet and testnet run, the library's floor on a
+ * devnet or regtest.
  */
 initialProtocolVersion: number | null,
 /**
@@ -5793,7 +5821,7 @@ export type SyncStatus = { running: boolean,
 /**
  * One row per phase, in phase order: at most [`MAX_SYNC_PHASES`].
  */
-phases: Array<SyncPhaseStatus>, activePhase: SyncPhaseName | null, tipHeight: number | null,
+phases: Array<SyncPhaseStatus>, scan: ScanStatus | null, activePhase: SyncPhaseName | null, tipHeight: number | null,
 /**
  * UNIX seconds of the best header.
  */
@@ -6408,6 +6436,16 @@ transition: string,
 attempts: number, };
 
 /**
+ * A vote cast in this wallet that no peer took (MG-05 §5).
+ */
+export type UnsentVote = { outcome: VoteOutcomeName,
+/**
+ * The voting deadline passed first, or its key changed: it is not sent
+ * any more. Else it waits for a peer, and is the current vote.
+ */
+missed: boolean, };
+
+/**
  * What an unshield to the wallet's own Platform address did: as
  * `ShieldedSpendOutcome`, plus `record`, the `id` of its `fromShielded`
  * Platform activity row when the wallet recorded one. That row turns
@@ -6688,6 +6726,15 @@ collateralResolved: boolean,
  * This masternode's own current vote on the proposal (MG-02 D49).
  */
 currentVote: VoteOutcomeName | null, voteTime: number | null,
+/**
+ * When the network takes its next vote on the proposal: an hour after it
+ * took the current one, as far as the wallet knows.
+ */
+changeAfter: number | null,
+/**
+ * Its latest vote cast here, when no peer took it.
+ */
+unsentVote: UnsentVote | null,
 /**
  * Masternodes of the tip list holding the voting key, this one included.
  */

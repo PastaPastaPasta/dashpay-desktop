@@ -960,6 +960,22 @@ pub(crate) async fn arm_from_shielded(
     Ok(true)
 }
 
+/// Where the unshield `activity` pays, by its record (bech32m). `None` when
+/// it has none, or one that does not parse.
+pub(crate) async fn from_shielded_to(
+    session: &NetworkSession,
+    wallet: WalletId,
+    activity: [u8; 32],
+) -> Result<Option<String>, PlatformError> {
+    let key = format!("{FROM_SHIELDED_PREFIX}{}", hex::encode(activity));
+    let value = (Store::of(session, wallet)?)
+        .blocking(move |db, scope| db.setting(scope, &key))
+        .await?;
+    Ok(value
+        .and_then(|v| serde_json::from_str::<FromShieldedRecord>(&v).ok())
+        .map(|r| r.to))
+}
+
 /// The height of the wallet's Platform address activity baseline: no rise
 /// above it has been read as anyone's yet. 0 before the first read.
 pub(crate) async fn activity_height(
@@ -2819,8 +2835,8 @@ pub(crate) trait MoveNet: Send + Sync {
     /// The network's protocol version, as the SDK last proved it.
     fn version(&self) -> &'static PlatformVersion;
     /// [`Self::version`], asked of Platform once first when it is below
-    /// address funds: the SDK starts at the network's floor until a proof
-    /// raises it, so a gate read before any proof is not refused on that.
+    /// address funds: the SDK can start below what the network runs until a
+    /// proof raises it, so a gate read before any proof is not refused on that.
     fn sends_version(&self) -> impl Future<Output = &'static PlatformVersion> + Send {
         std::future::ready(self.version())
     }

@@ -989,6 +989,50 @@
   min-height: var(--ph-button-large);
 }
 
+/* With the keyboard up (iOS) or the window short (Android's keyboard), two actions share one row, as every other
+   sheet's do (compact.css), and a box for many keys gives up lines: a field and its label stay in view above them. */
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .mg-sheet-body:has(input:not([type="checkbox"], [type="radio"]), textarea) > .mg-sheet-footer > .mg-actions.ph-footer:not(:has(> :nth-child(3))) {
+  flex-direction: row;
+}
+
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .mg-sheet-body:has(input:not([type="checkbox"], [type="radio"]), textarea) > .mg-sheet-footer > .mg-actions.ph-footer:not(:has(> :nth-child(3))) > .dash-button {
+  order: 0;
+  width: auto;
+  white-space: normal;
+}
+
+/* Its label comes to rest below the fade under the sheet's title. */
+[data-layout="compact"] .sheet-body:has(.mg-secret-lines) {
+  scroll-padding-block-start: var(--ph-edge-fade, 16px);
+}
+
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .sheet .mg-secret-lines {
+  max-height: 24vh;
+}
+
+@media (max-height: 520px) {
+  [data-layout="compact"] .mg-sheet-body:has(input:not([type="checkbox"], [type="radio"]), textarea) > .mg-sheet-footer > .mg-actions.ph-footer:not(:has(> :nth-child(3))) {
+    flex-direction: row;
+  }
+
+  [data-layout="compact"] .mg-sheet-body:has(input:not([type="checkbox"], [type="radio"]), textarea) > .mg-sheet-footer > .mg-actions.ph-footer:not(:has(> :nth-child(3))) > .dash-button {
+    order: 0;
+    width: auto;
+    white-space: normal;
+  }
+
+  [data-layout="compact"] .sheet .mg-secret-lines {
+    max-height: 24vh;
+  }
+}
+
+/* A 640 px Android phone with its keyboard up. */
+@media (max-height: 380px) {
+  [data-layout="compact"] .sheet .mg-secret-lines {
+    max-height: 18vh;
+  }
+}
+
 /* Every option of a masternode radio list is a card with a hairline; the chosen one's ring is the
    accent, so picking one changes its colour, never its shape. */
 [data-layout="compact"] .mg-choice {

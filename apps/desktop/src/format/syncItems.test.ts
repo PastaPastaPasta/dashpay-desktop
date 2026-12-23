@@ -10,6 +10,7 @@ import { percentText } from "./sync";
 const caughtUp: SyncStatus = {
   running: true,
   phases: [{ phase: "headers", currentHeight: 100, targetHeight: 100, done: true }],
+  scan: null,
   activePhase: null,
   tipHeight: 100,
   tipTime: null,
@@ -34,6 +35,7 @@ const platform = (over: Partial<DashPaySyncStatus> = {}): DashPaySyncStatus => (
   startup: "ready",
   lastPass: null,
   pendingContactCrypto: 0,
+  contactsPaused: false,
   loops: [{ syncLoop: "platformAddressSync", running: true, lastRunAt: 10, nextRunAt: 70 }],
   quorumSource: "spv",
   platformEnabled: true,
@@ -94,11 +96,51 @@ describe("the status bar", () => {
   });
 
   it("never says Synced while a Platform bring-up stopped short", () => {
-    for (const startup of ["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "partialAccountsPending", "seedBindingUnverified"] as const) {
+    for (const startup of ["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"] as const) {
       const p = platform({ startup });
       expect(bar(p, shielded())).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
       expect(row(platformItem(p))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
     }
+  });
+
+  // The session goes on building the contacts' accounts: a restart only begins that again.
+  it("counts down the contacts still to set up, and never asks for a restart", () => {
+    const contacts = (pendingContactCrypto: number, contactsPaused = false) => platform({ startup: "partialAccountsPending", pendingContactCrypto, contactsPaused });
+    expect(bar(contacts(56), shielded())).toEqual({ text: "Syncing Platform…", percent: null, button: "syncing" });
+    expect(row(platformItem(contacts(56)))).toBe("Setting up contacts (56 left)");
+    expect(bar(contacts(2, true), shielded())).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
+    expect(row(platformItem(contacts(2, true)))).toBe("2 contacts aren't set up yet. It tries again in a few minutes.");
+    expect(row(platformItem(contacts(1, true)))).toBe("1 contact isn't set up yet. It tries again in a few minutes.");
+    // All built, and the pass that says so runs, or failed.
+    expect(row(platformItem(contacts(0)))).toBe("Syncing…");
+    expect(row(platformItem(contacts(0, true)))).toBe("The last pass failed. It tries again shortly.");
+    expect(platformItem(contacts(56), false, "locked")?.state).toBe("unlock");
+    expect(platformItem(contacts(56), false, "unlockedMixingOnly")?.state).toBe("unlockFully");
+  });
+
+  // The bar reads an item that waits for an unlock as synced.
+  it("never hides the address pass behind contacts that wait for an unlock", () => {
+    for (const lock of ["locked", "unlockedMixingOnly"] as const) {
+      const at = (addresses: DashPaySyncStatus["addresses"]) => platformItem(platform({ startup: "partialAccountsPending", pendingContactCrypto: 3, addresses }), false, lock);
+      const button = (addresses: DashPaySyncStatus["addresses"]) => barSync(caughtUp, [coreItem(caughtUp), at(addresses), shieldedItem(shielded())]);
+      expect(button("failed")).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
+      expect(row(at("failed"))).toBe("The last pass failed. It tries again shortly.");
+      expect(button("pending").button).toBe("syncing");
+      expect(row(at("done"))).toBe(lock === "locked" ? "Unlock to sync" : "Unlock fully to sync");
+    }
+    // While the contacts are counted down, or their try is paused, the bar is not Synced either.
+    const contacts = (contactsPaused: boolean) => bar(platform({ startup: "partialAccountsPending", pendingContactCrypto: 3, contactsPaused, addresses: "failed" }), shielded()).button;
+    expect([contacts(false), contacts(true)]).toEqual(["syncing", "incomplete"]);
+  });
+
+  it("goes on with the contacts when the seed's check only ran out of time", () => {
+    const unverified = (pendingContactCrypto: number, contactsPaused: boolean) => platformItem(platform({ startup: "seedBindingUnverified", pendingContactCrypto, contactsPaused }))!;
+    expect(row(unverified(74, false))).toBe("Setting up contacts (74 left)");
+    for (const lock of ["locked", "unlockedMixingOnly"] as const) {
+      const locked = platformItem(platform({ startup: "seedBindingUnverified", pendingContactCrypto: 74 }), false, lock);
+      expect(locked?.state).toBe("incomplete");
+    }
+    expect(row(unverified(74, true))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
   });
 
   it("never says Synced after an established account's last pass failed, until one succeeds", () => {

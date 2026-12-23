@@ -19,10 +19,11 @@ import { CompactOnly } from "../components/adaptive";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { CopyValue, DetailRow } from "../components/detail";
-import { findContact, subtitle } from "../contacts/model";
+import { findContact } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { sellUnconfirmed } from "../dex/expiry";
-import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
+import { dexOrderRowTitle, dexOrdersByTxid, normalizeDexTxid, orderShown } from "../dex/link";
+import { SwapAmounts } from "../dex/SwapAmounts";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
 import { detailArrived, detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
 import { useShieldLocks } from "../history/shieldLocks";
@@ -38,7 +39,7 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWhatNode, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { contactHandle, contactLetters, contactName, detailDate, detailWhat, detailWhatNode, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
@@ -648,15 +649,15 @@ function ContactFact({
   onView: () => void;
 }) {
   const listed = useListed(walletId, c.identity);
-  const sub = subtitle({ alias: null, displayName: c.displayName, username: c.username, contact: c.identity });
+  const sub = contactHandle(c);
   const letters = contactLetters(c);
   return (
     <DetailRow label={sent ? "Sent to contact" : "Received from contact"} testId="tx-detail-contact">
       <span className="tx-detail-contact">
         {letters !== null && <Avatar letters={letters} identity={c.identity} />}
         <span className="tx-detail-contact-names">
-          <span className="tx-detail-contact-name">{name}</span>
-          {sub && <span className="contact-row-username">{sub}</span>}
+          <span className="tx-detail-contact-name"><bdi>{name}</bdi></span>
+          {sub && <span className="contact-row-username"><bdi>{sub}</bdi></span>}
         </span>
         {listed && (
           <DashButton
@@ -782,7 +783,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
-  const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
+  const display = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  const swap = dexOrders.get(normalizeDexTxid(d.txid));
+  const dexOrder = swap && orderShown(swap, discreet ? display.masked() : null);
   // The icon and sign follow the row's, one per move (A-25).
   const type = named ? figureType({ ...named, platformFund: fund }) : "other";
   const iconKind = txIcon(type, d.status, amount, named?.purpose);
@@ -800,7 +804,6 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const estimatedCredit = ownLock && fund?.state === "done" && fund.estimated;
   const shown = headingAmount(moved, type, held);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
-  const display = useDisplay(network);
   const compact = useCompact();
   const unit = display.name;
   // The DashPay contact of the record whose title and address the sheet shows (DP3-02 D24).
@@ -812,12 +815,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
     ? what
     : dexOrder ? what : named ? detailWhatNode({ ...named, amount }) : what;
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
-  const sub =
-    contact && who === contact && row?.counterparty
-      ? subtitle({ alias: null, displayName: row.counterparty.displayName, username: row.counterparty.username, contact: row.counterparty.identity })
-      : null;
+  const sub = contact && who === contact ? contactHandle(row?.counterparty) : null;
   const fiat = useFiat();
-  const discreet = useUi((s) => s.discreet);
   const now = discreet ? null : fiat.text(shown.duffs);
   // A stamp is history, shown while prices are on, today's price or not; off hides every value.
   const stamp = !discreet && fiat.view && fiat.view.state.kind !== "off" ? row?.fiatThen : undefined;
@@ -838,8 +837,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           {/* A phone's Note row shows the label right below: the hero does not repeat it (A-24). */}
           {who && who !== what && !(compact && d.label && who === d.label) && (
             <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={(counterparty !== null && (who === counterparty || who === shortAddress(counterparty))) || undefined} data-testid="tx-detail-who">
-              <span className="tx-detail-who-name">{who}</span>
-              {sub && <span className="tx-detail-who-user"> {sub}</span>}
+              <bdi className="tx-detail-who-name">{who}</bdi>
+              {sub && <span className="tx-detail-who-user"> <bdi>{sub}</bdi></span>}
             </p>
           )}
         </div>
@@ -891,7 +890,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             <span className="tx-detail-contact">
               <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={24} />
               <span className="tx-detail-contact-names">
-                <span className="tx-detail-contact-name">{dexOrderSummary(dexOrder)}</span>
+                <span className="tx-detail-contact-name"><SwapAmounts order={dexOrder} /></span>
                 <span className="contact-row-username">
                   {sellUnconfirmed(dexOrder) ? t("dex.sent.unknownTitle") : `${dexOrder.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · ${t(`dex.order.status.${dexOrder.status}`)}`}
                 </span>
