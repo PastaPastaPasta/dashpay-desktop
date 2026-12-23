@@ -1,11 +1,14 @@
-// Shown once, before the first swap and the first gift card purchase: the outside services the flow
-// goes through and what each one gets. Closing it leaves the flow; nothing typed was sent yet.
+// Shown once, before the first swap and the first gift card purchase: which outside services the
+// flow goes through and what they see. Closing it leaves the flow; nothing typed was sent yet.
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DashButton } from "../../components/basics";
+import { VectorIcon, type VectorName } from "../../components/icons/vector";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
+import { listed } from "../../network/choice";
 import type { ProviderId } from "../giftCards/model";
+import { useProviderName } from "../giftCards/ProviderIdentity";
 import { servicesSeen, setServicesSeen, type ServiceFlow } from "./seen";
 import "./services.css";
 
@@ -21,72 +24,77 @@ export function useServicesSeen(flow: ServiceFlow): [seen: boolean, accept: () =
   ];
 }
 
-type Row = { id: string; name: string; role?: string; gets: string[] };
+type Point = { icon: VectorName; title: string; text: string };
 
-function ServiceRows({ rows }: { rows: Row[] }) {
+function ServicesSheet({ title, names, points, testId, onContinue, onClose, children }: { title: string; names: string[]; points: Point[]; testId: string; onContinue: () => void; onClose: () => void; children?: ReactNode }) {
+  const t = useT();
   return (
-    <dl className="services-rows">
-      {rows.map((row) => (
-        <div key={row.id} className="services-row" data-testid={`services-row-${row.id}`}>
-          <dt>
-            {row.name}
-            {row.role && <span className="services-role">{row.role}</span>}
-          </dt>
-          <dd>
-            {row.gets.map((what) => (
-              <span key={what}>{what}</span>
-            ))}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <Sheet title={title} width="small" testId={testId} onClose={onClose}>
+      <p className="services-names" data-testid="services-names">
+        {listed(names)}
+      </p>
+      <ul className="services-points" role="list">
+        {points.map((p) => (
+          <li key={p.title}>
+            <span className="services-icon" aria-hidden="true">
+              <VectorIcon name={p.icon} size={22} />
+            </span>
+            <span className="services-point">
+              <strong>{p.title}</strong>
+              <span>{p.text}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="services-actions">
+        <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="services-continue" onClick={onContinue}>
+          {t("services.continue")}
+        </DashButton>
+        {children}
+      </div>
+    </Sheet>
   );
 }
 
 export function SwapServicesSheet({ onContinue, onClose }: { onContinue: () => void; onClose: () => void }) {
   const t = useT();
   return (
-    <Sheet title={t("services.swap.title")} width="medium" testId="swap-services" onClose={onClose}>
-      <p className="sheet-text">{t("services.swap.lead")}</p>
-      <ServiceRows
-        rows={[
-          { id: "near", name: t("dex.route.near"), role: t("services.swap.nearRole"), gets: [t("services.gets.coins"), t("services.gets.dashAddress"), t("services.gets.otherAddress")] },
-          { id: "maya", name: t("dex.route.maya"), role: t("services.swap.mayaRole"), gets: [t("services.gets.coins"), t("services.gets.otherAddress")] },
-          { id: "all", name: t("services.swap.both"), gets: [t("services.gets.ip")] },
-        ]}
-      />
-      <p className="sheet-text">{t("services.swap.compare")}</p>
-      <p className="sheet-text">{t("services.swap.public")}</p>
-      <div className="sheet-actions">
-        <DashButton variant="filledBlue" size="large" data-autofocus data-testid="services-continue" onClick={onContinue}>
-          {t("services.continue")}
-        </DashButton>
-      </div>
-    </Sheet>
+    <ServicesSheet
+      title={t("services.swap.title")}
+      names={[t("dex.route.near"), t("dex.route.maya")]}
+      points={[
+        { icon: "swap", title: t("services.swap.detailsTitle"), text: t("services.swap.details") },
+        { icon: "globe", title: t("services.swap.ipTitle"), text: t("services.swap.ip") },
+        { icon: "eye", title: t("services.swap.publicTitle"), text: t("services.swap.public") },
+      ]}
+      testId="swap-services"
+      onContinue={onContinue}
+      onClose={onClose}
+    />
   );
 }
 
+const SELLERS: ProviderId[] = ["ctx", "piggy", "bitrefill", "cardsrelay"];
+
 export function GiftServicesSheet({ sellers, onContinue, onChoose, onClose }: { sellers: Record<ProviderId, boolean>; onContinue: () => void; onChoose: () => void; onClose: () => void }) {
   const t = useT();
-  const rows: Row[] = [
-    { id: "ctx", name: t("giftCards.ctxName"), gets: [t("services.gets.email"), t("services.gets.refundAddress")] },
-    { id: "piggy", name: t("giftCards.piggyName"), gets: [t("services.gets.name"), t("services.gets.email"), t("services.gets.state")] },
-    { id: "bitrefill", name: t("giftCards.bitrefillName"), gets: [t("services.gets.email"), t("services.gets.country")] },
-    { id: "cardsrelay", name: t("giftCards.cardsrelayName"), gets: [t("services.gets.email"), t("services.gets.refundAddress")] },
-  ];
+  const name = useProviderName();
   return (
-    <Sheet title={t("services.giftCards.title")} width="medium" testId="gift-services" onClose={onClose}>
-      <p className="sheet-text">{t("services.giftCards.lead")}</p>
-      <ServiceRows rows={[...rows.filter((r) => sellers[r.id as ProviderId]), { id: "all", name: t("services.giftCards.all"), gets: [t("services.gets.ipBrowsing")] }]} />
-      <p className="sheet-text">{t("services.giftCards.public")}</p>
-      <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" data-testid="services-choose" onClick={onChoose}>
-          {t("services.giftCards.choose")}
-        </DashButton>
-        <DashButton variant="filledBlue" size="large" data-autofocus data-testid="services-continue" onClick={onContinue}>
-          {t("services.continue")}
-        </DashButton>
-      </div>
-    </Sheet>
+    <ServicesSheet
+      title={t("services.giftCards.title")}
+      names={SELLERS.filter((s) => sellers[s]).map(name)}
+      points={[
+        { icon: "mail", title: t("services.giftCards.emailTitle"), text: t(sellers.piggy ? "services.giftCards.emailPiggy" : "services.giftCards.email") },
+        { icon: "giftCard", title: t("services.giftCards.orderTitle"), text: t("services.giftCards.order") },
+        { icon: "globe", title: t("services.giftCards.ipTitle"), text: t(sellers.bitrefill ? "services.giftCards.ipBitrefill" : "services.giftCards.ip") },
+      ]}
+      testId="gift-services"
+      onContinue={onContinue}
+      onClose={onClose}
+    >
+      <DashButton variant="tintedGray" size="large" fill data-testid="services-choose" onClick={onChoose}>
+        {t("services.giftCards.choose")}
+      </DashButton>
+    </ServicesSheet>
   );
 }
