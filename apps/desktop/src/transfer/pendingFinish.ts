@@ -3,7 +3,8 @@
 // this install signed, only with a grant the vault issues without a credential, never one whose
 // apply may already have run (Checking), and at most `MAX_TRIES` times a session. What it can't
 // finish says why: `needsUser` (the vault asks for a credential: the pending line's Finish asks),
-// `failed` (a refusal or an unknown outcome), `checking` (Check again), `late` (still pending
+// `failed` (a refusal or an unknown outcome), `checking` (Check again), `unconfirmed` (a payment whose
+// Dash was used, with no sign that its recipient got it: only they can say), `late` (still pending
 // `LATE_MS` after this device first saw it, across restarts).
 
 import { isAppError } from "../api/backend";
@@ -14,7 +15,7 @@ import type { QuietFinish } from "../shielded/flow";
 
 export type PendingKind = "shielded" | "platform";
 
-export type PendingState = "pending" | "needsUser" | "checking" | "failed" | "late";
+export type PendingState = "pending" | "needsUser" | "checking" | "unconfirmed" | "failed" | "late";
 
 export interface PendingTransfer {
   kind: PendingKind;
@@ -153,7 +154,7 @@ export class PendingFinisher extends Model {
     const now = this.now();
     const out: PendingTransfer[] = [];
     for (const s of this.#inputs.shields ?? [])
-      out.push({ ...this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, now), recipient: s.recipient ?? null, paymentPlan: s.paymentPlan ?? null, recipientUnavailable: s.recipientUnavailable === true, recipientUser: s.recipientUser ?? null });
+      out.push({ ...this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, now), ...(s.used && { state: "unconfirmed" as const }), recipient: s.recipient ?? null, paymentPlan: s.paymentPlan ?? null, recipientUnavailable: s.recipientUnavailable === true, recipientUser: s.recipientUser ?? null });
     for (const f of finishableFunds(this.#inputs.funds)) out.push(this.#view("platform", f.txid, f.duffs, f.consumptionUnknown, f.proved, now));
     return out;
   }
@@ -219,7 +220,7 @@ export class PendingFinisher extends Model {
     const out: { kind: PendingKind; txid: string }[] = [];
     // A Shielded payment to someone else is never finished quietly: its finish is bound to its plan's
     // grant, which only the user's Finish asks for.
-    if (this.#inputs.shieldReady) for (const s of this.#inputs.shields ?? []) if (s.proved && !s.consumptionUnknown && !s.recipient && !s.recipientUnavailable) out.push({ kind: "shielded", txid: s.txid });
+    if (this.#inputs.shieldReady) for (const s of this.#inputs.shields ?? []) if (s.proved && !s.consumptionUnknown && !s.used && !s.recipient && !s.recipientUnavailable) out.push({ kind: "shielded", txid: s.txid });
     for (const f of this.#inputs.funds ?? []) if (f.state === "ready" && f.proved && !f.consumptionUnknown) out.push({ kind: "platform", txid: f.txid });
     return out.map((c) => ({ ...c, e: this.#entries.get(key(c.kind, c.txid))! }));
   }

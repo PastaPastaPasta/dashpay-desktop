@@ -317,4 +317,10 @@ export const ru: Record<string, Message> = {
   "contacts.pane.moreActions": "Другие действия",
   "activity.list.taxCategory": "Налоговая категория", "activity.list.allCategories": "Все категории", "activity.tax.title": "Налоговая категория", "activity.tax.automatic": "Авто ({category})", "activity.tax.income": "Доход", "activity.tax.expense": "Расход", "activity.tax.transferIn": "Вх. перевод", "activity.tax.transferOut": "Исх. перевод", "activity.tax.internal": "Внутренняя", "activity.tax.failed": "Не удалось сохранить налоговую категорию. Попробуйте ещё раз.",
   "settings.about.license.thirdPartyOpen": "Лицензии сторонних компонентов",
+  "transfer.pending.unconfirmed.line": "Не удаётся подтвердить, что {name} получил(а) ваши {amount}. Dash использован, поэтому не платите ещё раз, пока не спросите у {name}, пришёл ли платёж.",
+  "transfer.pending.unconfirmed.lineAddress": "Не удаётся подтвердить, что ваш платёж на {amount} дошёл. Dash использован, поэтому не платите ещё раз, пока не спросите у получателя.",
+  "transfer.pending.unconfirmed.hide": "Скрыть",
+  "transfer.pending.unconfirmed.status": "Не подтверждено",
+  "transfer.pending.unconfirmed.advice": "Dash использован, поэтому не платите ещё раз, пока не спросите у {name}, пришёл ли платёж.",
+  "transfer.pending.unconfirmed.adviceAddress": "Dash использован, поэтому не платите ещё раз, пока не спросите у получателя, пришёл ли платёж.",
 };

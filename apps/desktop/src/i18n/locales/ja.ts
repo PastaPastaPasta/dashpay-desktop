@@ -317,4 +317,10 @@ export const ja: Record<string, Message> = {
   "contacts.pane.moreActions": "その他の操作",
   "activity.list.taxCategory": "税区分", "activity.list.allCategories": "すべての区分", "activity.tax.title": "税区分", "activity.tax.automatic": "自動（{category}）", "activity.tax.income": "収入", "activity.tax.expense": "支出", "activity.tax.transferIn": "振替入金", "activity.tax.transferOut": "振替出金", "activity.tax.internal": "内部", "activity.tax.failed": "税区分を保存できませんでした。もう一度お試しください。",
   "settings.about.license.thirdPartyOpen": "サードパーティのライセンス",
+  "transfer.pending.unconfirmed.line": "{name} に {amount} が届いたか確認できません。Dash は使用済みです。もう一度支払う前に、届いたかどうかを {name} に確認してください。",
+  "transfer.pending.unconfirmed.lineAddress": "{amount} の支払いが届いたか確認できません。Dash は使用済みです。もう一度支払う前に、受取人に確認してください。",
+  "transfer.pending.unconfirmed.hide": "非表示",
+  "transfer.pending.unconfirmed.status": "未確認",
+  "transfer.pending.unconfirmed.advice": "Dash は使用済みです。もう一度支払う前に、届いたかどうかを {name} に確認してください。",
+  "transfer.pending.unconfirmed.adviceAddress": "Dash は使用済みです。もう一度支払う前に、届いたかどうかを受取人に確認してください。",
 };

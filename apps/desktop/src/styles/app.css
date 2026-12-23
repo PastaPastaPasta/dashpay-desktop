@@ -8823,6 +8823,18 @@ button.bell-row-open:focus-visible {
   word-break: break-all;
 }
 
+/* What to do about a payment nothing confirms: a line of its own under who it pays. */
+.pending-transfer-row[data-state="unconfirmed"] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-xs);
+}
+
+.pending-transfer-unconfirmed {
+  color: var(--dw-role-text-secondary);
+  overflow-wrap: anywhere;
+}
+
 .pending-transfer-row > .dash-button,
 .pending-transfer-actions > .dash-button {
   flex: none;

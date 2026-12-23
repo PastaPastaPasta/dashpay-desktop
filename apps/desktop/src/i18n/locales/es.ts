@@ -317,4 +317,10 @@ export const es: Record<string, Message> = {
   "contacts.pane.moreActions": "Más acciones",
   "activity.list.taxCategory": "Categoría fiscal", "activity.list.allCategories": "Todas las categorías", "activity.tax.title": "Categoría fiscal", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Ingreso", "activity.tax.expense": "Gasto", "activity.tax.transferIn": "Transf. entrante", "activity.tax.transferOut": "Transf. saliente", "activity.tax.internal": "Interna", "activity.tax.failed": "No se pudo guardar la categoría fiscal. Inténtalo de nuevo.",
   "settings.about.license.thirdPartyOpen": "Licencias de terceros",
+  "transfer.pending.unconfirmed.line": "No se puede confirmar que {name} haya recibido tus {amount}. El Dash se usó, así que no pagues de nuevo sin preguntar antes a {name} si llegó.",
+  "transfer.pending.unconfirmed.lineAddress": "No se puede confirmar que tu pago de {amount} haya llegado. El Dash se usó, así que no pagues de nuevo sin preguntar antes al destinatario.",
+  "transfer.pending.unconfirmed.hide": "Ocultar",
+  "transfer.pending.unconfirmed.status": "Sin confirmar",
+  "transfer.pending.unconfirmed.advice": "El Dash se usó, así que no pagues de nuevo sin preguntar antes a {name} si llegó.",
+  "transfer.pending.unconfirmed.adviceAddress": "El Dash se usó, así que no pagues de nuevo sin preguntar antes al destinatario si llegó.",
 };

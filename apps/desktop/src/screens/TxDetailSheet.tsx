@@ -28,6 +28,8 @@ import { useShieldLocks } from "../history/shieldLocks";
 import { usePayoutNames } from "../history/payoutNames";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
+import { tipName } from "../dashpay/tips";
+import { unconfirmedAdvice } from "./UnfinishedTransfersCard";
 import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
 import { defaultTaxClass, TAX_CATEGORIES, taxClassTitle, txNotesKey, useTxNotes } from "../history/taxCategory";
 import { FiatLine, timeText, useFiat } from "../fiat/rates";
@@ -766,7 +768,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const platform = usePlatformActivity(walletId, !!fundId);
   const shieldLock = row?.txType === "assetLock" && row.purpose?.kind === "shield";
   const shieldedLegs = useShieldedHistory(walletId, unnamed || shieldLock);
-  const shieldedStatus = useShieldedStatus(walletId, false, unnamed);
+  const shieldedStatus = useShieldedStatus(walletId, false, unnamed || row?.purpose?.kind === "shieldPayment");
+  const unconfirmed = shieldedStatus.data?.pendingShields.find((p) => p.txid === d.txid && p.used);
   const names = usePayoutNames(walletId, unnamed && row?.txType === "platformTransfer");
   const { row: named, settling } = detailRow(row, { shielded: shieldedLegs, status: shieldedStatus, names });
   // A Shield's figure is the add History pairs with it: it waits, as the name does, for Shielded's history and,
@@ -868,6 +871,11 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             {invalidSourceDetail(d.status.dropped) && recipient && amount < 0
               ? t("activity.invalidSource.detail", { recipient })
               : droppedLine(d.status.dropped)}
+          </p>
+        )}
+        {unconfirmed && (
+          <p className="tx-detail-note" data-testid="tx-detail-unconfirmed">
+            <strong>{t("transfer.pending.unconfirmed.status")}</strong> {unconfirmedAdvice(t, unconfirmed.recipientUser ? tipName(unconfirmed.recipientUser) : undefined)}
           </p>
         )}
         <CoinLines walletId={walletId} txid={d.txid} />

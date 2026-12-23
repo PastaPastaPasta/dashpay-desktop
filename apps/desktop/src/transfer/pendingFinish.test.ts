@@ -46,6 +46,18 @@ function setup(shieldAnswer: (txid: string) => QuietFinish<ShieldOutcome> = () =
   return { finisher, shielded, platform, update, advance: (ms: number) => (now += ms) };
 }
 
+describe("a payment nothing confirms", () => {
+  it("is unconfirmed, whatever else its lock says, and never tried or counted as the wallet's", async () => {
+    const { finisher, shielded } = setup();
+    const used = shield({ used: true, consumptionUnknown: false, recipient: "tdash1z" });
+    finisher.update({ shields: [used], funds: [], shieldReady: true });
+    await Promise.resolve();
+    expect(finisher.transfers.map((p) => p.state)).toEqual(["unconfirmed"]);
+    expect(shielded.calls).toEqual([]);
+    expect(inFlightDuffs(finisher.transfers, [])).toBe(0);
+  });
+});
+
 describe("a pending transfer finishes by itself", () => {
   it("finishes a proved shield once Shielded is ready, with no button", async () => {
     const { shielded, update } = setup();

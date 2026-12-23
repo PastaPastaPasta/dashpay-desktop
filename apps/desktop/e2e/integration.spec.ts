@@ -217,6 +217,28 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
   });
 });
 
+test.describe("a payment whose Dash was used, with no sign that it arrived", () => {
+  test("Home says what is known and whom to ask, and Hide puts away that line alone", async ({ page }) => {
+    await open(page, "shielded-payment-unconfirmed");
+    const lines = page.getByTestId("pending-unconfirmed");
+    await expect(lines).toHaveCount(2);
+    await expect(lines.nth(0)).toContainText(/Can't confirm @bob got your 0\.50\d* tDASH\. The Dash was used, so don't pay again before asking @bob if it arrived\./);
+    await expect(lines.nth(1)).toContainText(/Can't confirm your payment of 0\.25\d* tDASH arrived\..*before asking the recipient\./);
+    const hide = page.getByTestId("pending-unconfirmed-action");
+    await expect(hide).toHaveText(["Hide", "Hide"]);
+    await hide.nth(0).click();
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toContainText("your payment of");
+    await page.getByTestId("breakdown-shielded").click();
+    const rows = page.getByTestId("pending-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Not confirmed");
+    await expect(rows.nth(0)).toContainText("before asking @bob if it arrived");
+    await expect(rows.nth(1)).toContainText("before asking the recipient if it arrived");
+    await expect(page.getByTestId("pending-finish")).toHaveCount(0);
+  });
+});
+
 test.describe("item 10: a wallet with an unrecorded spend asks before it sends (DEC-1057)", () => {
   const toConfirm = async (page: Page, action: "send" | "out") => {
     if (action === "send") {

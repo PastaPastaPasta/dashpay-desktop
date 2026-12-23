@@ -317,4 +317,10 @@ export const tr: Record<string, Message> = {
   "contacts.pane.moreActions": "Diğer işlemler",
   "activity.list.taxCategory": "Vergi kategorisi", "activity.list.allCategories": "Tüm kategoriler", "activity.tax.title": "Vergi kategorisi", "activity.tax.automatic": "Otomatik ({category})", "activity.tax.income": "Gelir", "activity.tax.expense": "Gider", "activity.tax.transferIn": "Gelen transfer", "activity.tax.transferOut": "Giden transfer", "activity.tax.internal": "Dahili", "activity.tax.failed": "Vergi kategorisi kaydedilemedi. Tekrar deneyin.",
   "settings.about.license.thirdPartyOpen": "Üçüncü taraf lisansları",
+  "transfer.pending.unconfirmed.line": "{name} tarafına gönderdiğiniz {amount} tutarının ulaştığı doğrulanamıyor. Dash kullanıldı; ulaşıp ulaşmadığını {name} kişisine sormadan yeniden ödeme yapmayın.",
+  "transfer.pending.unconfirmed.lineAddress": "{amount} tutarındaki ödemenizin ulaştığı doğrulanamıyor. Dash kullanıldı; alıcıya sormadan yeniden ödeme yapmayın.",
+  "transfer.pending.unconfirmed.hide": "Gizle",
+  "transfer.pending.unconfirmed.status": "Doğrulanmadı",
+  "transfer.pending.unconfirmed.advice": "Dash kullanıldı; ulaşıp ulaşmadığını {name} kişisine sormadan yeniden ödeme yapmayın.",
+  "transfer.pending.unconfirmed.adviceAddress": "Dash kullanıldı; ulaşıp ulaşmadığını alıcıya sormadan yeniden ödeme yapmayın.",
 };

@@ -317,4 +317,10 @@ export const ko: Record<string, Message> = {
   "contacts.pane.moreActions": "추가 작업",
   "activity.list.taxCategory": "세금 분류", "activity.list.allCategories": "모든 분류", "activity.tax.title": "세금 분류", "activity.tax.automatic": "자동({category})", "activity.tax.income": "소득", "activity.tax.expense": "지출", "activity.tax.transferIn": "이체 입금", "activity.tax.transferOut": "이체 출금", "activity.tax.internal": "내부", "activity.tax.failed": "세금 분류를 저장할 수 없습니다. 다시 시도하세요.",
   "settings.about.license.thirdPartyOpen": "타사 라이선스",
+  "transfer.pending.unconfirmed.line": "{name} 님이 {amount}을(를) 받았는지 확인할 수 없습니다. Dash는 이미 사용되었으니, 다시 결제하기 전에 {name} 님에게 도착했는지 물어보세요.",
+  "transfer.pending.unconfirmed.lineAddress": "{amount} 결제가 도착했는지 확인할 수 없습니다. Dash는 이미 사용되었으니, 다시 결제하기 전에 받는 사람에게 물어보세요.",
+  "transfer.pending.unconfirmed.hide": "숨기기",
+  "transfer.pending.unconfirmed.status": "확인되지 않음",
+  "transfer.pending.unconfirmed.advice": "Dash는 이미 사용되었으니, 다시 결제하기 전에 {name} 님에게 도착했는지 물어보세요.",
+  "transfer.pending.unconfirmed.adviceAddress": "Dash는 이미 사용되었으니, 다시 결제하기 전에 받는 사람에게 도착했는지 물어보세요.",
 };
