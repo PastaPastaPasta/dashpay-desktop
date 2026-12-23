@@ -4475,6 +4475,59 @@ fn replace_pin(
     )
 }
 
+/// The clean-up of older backups runs while a lost PIN is replaced, on a
+/// wallet whose vault file an earlier version wrote: the backup from before
+/// the PIN keeps every byte.
+#[test]
+fn a_clean_up_while_a_lost_pin_is_replaced_touches_no_backup() {
+    const FIRST: &str = "correct horse battery";
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": FIRST }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    crate::device_unlock_tests::wait_for_a_backup(&demo);
+    demo.ok(
+        "passphrase_to_pin",
+        json!({ "passphrase": FIRST, "newPin": PIN }),
+    );
+    let listed = demo.ok("automatic_backups", json!({ "walletId": null }));
+    let made: std::path::PathBuf = listed[0]["path"].as_str().unwrap().into();
+    let wallet = created["walletId"].as_str().unwrap();
+    let old = made.with_file_name(format!("{wallet}.2020-01-01-00-00.dwbackup"));
+    std::fs::rename(&made, &old).unwrap();
+    let bytes = std::fs::read(&old).unwrap();
+    let vault = {
+        let session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+        session.vault().dir().join("vault.dwv")
+    };
+    demo.ok("close_network", json!({}));
+    let mut file: Value = serde_json::from_slice(&std::fs::read(&vault).unwrap()).unwrap();
+    let slot = file["slot_p"].as_object_mut().unwrap();
+    assert_eq!(slot.remove("copies_follow"), Some(json!(false)));
+    std::fs::write(&vault, serde_json::to_vec(&file).unwrap()).unwrap();
+    demo.open();
+    unlock_pin(&demo, PIN).unwrap();
+    lose_pin_key(&store);
+    assert!(new_pin_due(&demo));
+    let session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+    let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hook = Arc::clone(&ran);
+    *store.after_bound_write.lock().unwrap() = Some((
+        1,
+        Box::new(move || {
+            session.back_up_after_credential_change();
+            // Time for a clean-up that should not run.
+            std::thread::sleep(Duration::from_secs(3));
+            hook.store(true, std::sync::atomic::Ordering::SeqCst);
+        }),
+    ));
+    replace_pin(demo.caller(), NEW_PIN).unwrap();
+    assert!(ran.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(crate::device_unlock_tests::backups(&demo), 1, "no new one");
+    assert_eq!(std::fs::read(&old).unwrap(), bytes);
+    assert!(restores_with(&old, FIRST));
+}
+
 fn new_pin_due(demo: &Demo) -> bool {
     demo.ok("device_unlock_status", json!({}))["newPinDue"] == json!(true)
 }

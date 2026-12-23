@@ -1947,7 +1947,7 @@ fn a_switch_to_a_device_secret_during_an_automatic_backup_writes_no_file() {
     // The phone writes its slot, then the vault's key changes.
     slot.store(true, Ordering::SeqCst);
     engine
-        .block_on(session.change_passphrase(
+        .block_on(session.change_to_device_secret(
             Zeroizing::new(VAULT_PASSPHRASE.to_vec()),
             Zeroizing::new(b"a secret of the device".to_vec()),
         ))
@@ -1958,8 +1958,9 @@ fn a_switch_to_a_device_secret_during_an_automatic_backup_writes_no_file() {
     });
 
     assert_eq!(files(), before);
-    // Before the seal, after it, and once for the change's own run.
-    assert_eq!(*asked.lock().unwrap(), [0, 1, 1]);
+    // Before the seal, after it, and once for the change's own run; each run
+    // asks again before it looks at older copies.
+    assert_eq!(*asked.lock().unwrap(), [0, 1, 1, 1, 1]);
     assert_eq!(notices.backup_failed(), 0);
     assert_eq!(failures(&engine, &session), []);
 }
