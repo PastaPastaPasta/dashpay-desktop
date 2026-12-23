@@ -4,6 +4,7 @@
 // dw-app's (`generated/commands.ts`): lane E2's network choice and Platform addresses (contract
 // m4-dashpay-engine §2.12, §8) and lane E1's shielded funds (§2.13), integrated at m4 v47.
 
+import { Said } from "./errorText";
 import type { ErrorData, FundAmount, ShieldedActivity, ShieldedCode } from "./generated/types";
 import { t } from "../i18n";
 
@@ -111,7 +112,7 @@ export async function orAbsent<T>(call: Promise<T>): Promise<T | null> {
  * funds: the call means nothing without it). */
 export async function orUnavailable<T>(call: Promise<T>): Promise<T> {
   const got = await orAbsent(call);
-  if (got === null) throw new Error(t("app.unavailableInBuild"));
+  if (got === null) throw new Said(t("app.unavailableInBuild"));
   return got;
 }
 
@@ -121,7 +122,7 @@ export async function absentAsUnavailable<T>(call: Promise<T>): Promise<T> {
   try {
     return await call;
   } catch (e) {
-    if (commandAbsent(e)) throw new Error(t("app.unavailableInBuild"));
+    if (commandAbsent(e)) throw new Said(t("app.unavailableInBuild"));
     throw e;
   }
 }

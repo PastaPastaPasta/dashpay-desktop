@@ -87,6 +87,8 @@ export const es: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "El importe mínimo del intercambio es {amount}.",
   "dex.sell.maxAboveMaximum": "El importe máximo del intercambio es {amount}.",
   "dex.sell.maxUnavailable": "No se pudo calcular el máximo. Inténtalo de nuevo.",
+  "dex.sent.unknownTitle": "Es posible que el intercambio se haya enviado",
+  "dex.sent.unknown": "No pudimos confirmar que tu Dash se envió. Revisa la transacción antes de iniciar otro intercambio y no vuelvas a enviar a la dirección de depósito.",
   "lock.mixingContinues": "Bloqueada, la mezcla continúa. La billetera se bloquea por completo cuando la mezcla termina o se detiene.",
   "settings.security.lockedMixingContinues": "Bloqueada automáticamente. La mezcla continúa.",
   "pay.route.moveFirst.toShielded": "Tu {source} no puede enviar directamente a una dirección Shielded. Mueve fondos a tu saldo Shielded y envía desde allí.",

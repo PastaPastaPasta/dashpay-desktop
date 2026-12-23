@@ -11,6 +11,7 @@ import { usePageStack } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
+import { usePhraseOnly } from "../app/useDeviceUnlock";
 import { phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, usePhraseBackupRowState, usePhraseBackups } from "../app/phraseBackup";
 import { keepHomeCardHint, readHomeCardHint, type HomeCardHint } from "../app/homeCardHint";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
@@ -1014,7 +1015,9 @@ function BackupReminder({ walletId }: { walletId: string }) {
   const compact = useCompact();
   // A phone's bar has a Back up tile for a wallet that needs the file to restore its funds (HomeShortcuts);
   // any other wallet's file backup is in Settings ▸ Backups.
-  const due = !compact && !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
+  // No file is a backup of a wallet only this phone opens.
+  const phraseOnly = usePhraseOnly();
+  const due = !compact && phraseOnly === false && !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
   return (
     <section className="home-backup-reminder card-l1" data-testid="home-backup-reminder">
