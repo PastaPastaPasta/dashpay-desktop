@@ -15,9 +15,9 @@ const SIZES = [
   [412, 915],
 ] as const;
 const SHEET = '.sheet[data-testid="pay-confirm"]';
-/** Still frames with the amount's number pad up. The sheet is drawn first above the pad, which covers it there; those
- * frames move with its slide, and a busy browser may draw one or two when the slide is over. More of them would show the
- * sheet at rest and then jump. */
+/** Still frames with the amount's number pad up. The sheet is first laid out in the room above the pad and slides up from
+ * behind it; a busy browser may draw one or two frames after the slide but before the pad goes. More would show the sheet
+ * at rest and then jump. */
 const UNDER_PAD = 2;
 
 for (const [width, height] of SIZES)
@@ -36,14 +36,17 @@ for (const [width, height] of SIZES)
       await page.getByTestId("pay-fee-line").waitFor();
       await settle(page);
       await page.evaluate((sheet) => {
-        const w = window as unknown as { __heights: number[]; __underPad: number; __release: () => void };
+        const w = window as unknown as { __heights: number[]; __underPad: number; __padLate: boolean | null; __release: () => void };
         w.__release = window.__dwFixture!.hold("payment_authentication" as never);
         w.__heights = [];
         w.__underPad = 0;
+        w.__padLate = null;
         const moving = () => document.getAnimations().some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
         let opened = false;
         document.addEventListener("animationstart", (e) => void (opened ||= (e.target as Element).matches(sheet)));
         const typing = () => document.querySelector('[data-testid="amount-keypad"]') !== null;
+        // The pad goes at once with the tap on Review: gone when this later timer runs, whatever was drawn in between.
+        window.addEventListener("click", () => void setTimeout(() => (w.__padLate = typing()), 200), { capture: true, once: true });
         const tick = () => {
           const s = document.querySelector<HTMLElement>('[data-testid="pay-confirm"]');
           if (s && opened && typing() && !moving()) w.__underPad++;
@@ -66,6 +69,7 @@ for (const [width, height] of SIZES)
       await settle(page);
       const heights = await page.evaluate(() => (window as unknown as { __heights: number[] }).__heights);
       expect(await page.evaluate(() => (window as unknown as { __underPad: number }).__underPad), "still frames under the number pad").toBeLessThanOrEqual(UNDER_PAD);
+      expect(await page.evaluate(() => (window as unknown as { __padLate: boolean | null }).__padLate), "the number pad still up 200 ms after the tap on Review").toBe(false);
       expect(heights.length).toBeGreaterThan(10);
       expect([...new Set(heights)], "the review sheet's heights").toHaveLength(1);
     });
@@ -86,14 +90,17 @@ for (const [width, height] of SIZES)
       await page.getByTestId("pay-fee-line").waitFor();
       await settle(page);
       await page.evaluate((sheet) => {
-        const w = window as unknown as { __heights: { height: number; pad: boolean; reading: boolean; pressable: boolean }[]; __underPad: number; __release: () => void };
+        const w = window as unknown as { __heights: { height: number; pad: boolean; reading: boolean; pressable: boolean }[]; __underPad: number; __padLate: boolean | null; __release: () => void };
         w.__release = window.__dwFixture!.hold("payment_authentication" as never);
         w.__heights = [];
         w.__underPad = 0;
+        w.__padLate = null;
         const moving = () => document.getAnimations().some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
         let opened = false;
         document.addEventListener("animationstart", (e) => void (opened ||= (e.target as Element).matches(sheet)));
         const typing = () => document.querySelector('[data-testid="amount-keypad"]') !== null;
+        // The pad goes at once with the tap on Review: gone when this later timer runs, whatever was drawn in between.
+        window.addEventListener("click", () => void setTimeout(() => (w.__padLate = typing()), 200), { capture: true, once: true });
         const tick = () => {
           const s = document.querySelector<HTMLElement>('[data-testid="pay-confirm"]');
           const send = document.querySelector<HTMLButtonElement>('[data-testid="pay-confirm-send"]');
@@ -135,6 +142,7 @@ for (const [width, height] of SIZES)
       await expect.poll(() => page.evaluate(() => (window as unknown as { __heights: { pad: boolean }[] }).__heights.filter((h) => h.pad).length), { timeout: 5_000 }).toBeGreaterThan(5);
       const heights = await page.evaluate(() => (window as unknown as { __heights: { height: number; pad: boolean; reading: boolean; pressable: boolean }[] }).__heights);
       expect(await page.evaluate(() => (window as unknown as { __underPad: number }).__underPad), "still frames under the number pad").toBeLessThanOrEqual(UNDER_PAD);
+      expect(await page.evaluate(() => (window as unknown as { __padLate: boolean | null }).__padLate), "the number pad still up 200 ms after the tap on Review").toBe(false);
       const before = [...new Set(heights.filter((h) => !h.pad).map((h) => h.height))];
       const after = [...new Set(heights.filter((h) => h.pad).map((h) => h.height))];
       expect(before, "one height from opening to the prompt").toHaveLength(1);
