@@ -4050,6 +4050,39 @@ fn a_replay_stored_before_the_hub_hears_of_its_end_ends_with_the_hub() {
     assert!(!replaying(f.guard()));
 }
 
+/// The last height is stored, and heard of by the hub, while the wallet is
+/// still being opened or an abandon of it runs: the record stays, and goes as
+/// soon as that is over, not only with the next block.
+#[test]
+fn a_replay_that_ends_while_the_hub_holds_the_wallet_ends_after_that() {
+    for opening in [true, false] {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        let hub = &f.session.hub;
+        let abandon = (!opening).then(|| hub.abandon_batch(f.wallet));
+        if opening {
+            hub.update_wallet_state(f.wallet, |s| s.loading = true);
+        }
+        f.scan_to(1_001);
+        hub.apply_wallet_event(&platform_wallet::events::WalletEvent::SyncHeightAdvanced {
+            wallet_id: f.wallet.0,
+            height: 1_001,
+        });
+        f.settle();
+        assert!(!hub.rescan().as_ref().unwrap().replaying(&f.wallet));
+        assert!(f.record().is_some(), "held, opening: {opening}");
+        drop(abandon);
+        if opening {
+            hub.note_opened(f.wallet);
+        }
+        eventually("the record's end", || f.record().is_none());
+        assert!(!replaying(f.guard()));
+    }
+}
+
 /// Seams for commits that come faster than the start follows them.
 impl Fixture {
     /// A rescan from 100 whose start has just followed the batch at 200.
@@ -4146,6 +4179,25 @@ fn a_clean_close_waits_for_its_last_batch() {
     });
     assert_eq!(f.reopen().synced(), 500);
     release.join().unwrap();
+}
+
+/// The notes of the last batches take longer than a close waits: it goes on
+/// without them, and no start is written behind its back.
+#[test]
+fn a_close_that_has_waited_long_enough_starts_no_write() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+    f.advance(500);
+    f.commit(500).unwrap();
+    eventually("the commit's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    let (records, manager) = (f.records(), f.session.manager().unwrap());
+    f.engine.block_on(records.close(&manager, &f.session.hub));
+    pause.release.notify_one();
+    f.settle();
+    assert_eq!(f.replay_start(), Some(200));
 }
 
 /// A close counts nothing of a session with a store that failed, or whose

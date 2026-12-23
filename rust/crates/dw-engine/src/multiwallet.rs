@@ -550,7 +550,7 @@ impl NetworkSession {
             if history.is_err() {
                 (this.hub.history).with_wallet(id, |h| h.load_incomplete = true);
             }
-            this.hub.update_wallet_state(id, |s| s.loading = false);
+            this.hub.note_opened(id);
             // The drops that waited for this open go now (#818, S1).
             this.drain_deferred_drops(&live.manager).await;
             this.refresh_wallet_state(&live.manager, id).await;

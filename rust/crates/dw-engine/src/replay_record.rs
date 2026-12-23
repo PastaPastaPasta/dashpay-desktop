@@ -40,7 +40,8 @@ const KEY: &str = "replay";
 /// a scan can commit many batches at once and then none for minutes.
 pub(crate) const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How long a clean close waits for the notes of its last commits.
+/// How long a clean close waits for the notes of its last commits. After
+/// that no start moves any more: it waits only for a write under way.
 const SETTLE_AT_CLOSE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A wallet's unfinished replay.
@@ -173,9 +174,10 @@ pub(crate) enum ReplayNote {
         height: u32,
         from: u32,
     },
-    /// The hub has seen `wallet`'s rescan end. The store that ends its
-    /// record can come first: the hub then still held it.
-    Back(WalletId),
+    /// Something for which the hub held `wallet`'s record ([`ReplayRecords`]'s
+    /// `held`) is over: its rescan, its opening or an abandon. The store that
+    /// ends the record can have come before.
+    Unheld(WalletId),
     /// The app may end soon: the starts follow what is stored now,
     /// however recently they moved ([`FOLLOW_EVERY`]).
     Catchup,
@@ -227,6 +229,8 @@ pub(crate) struct ReplayRecords {
     hub: std::sync::OnceLock<Weak<SessionHub>>,
     /// Whether SPV started this session: no commit is in flight before.
     scanning: std::sync::atomic::AtomicBool,
+    /// Whether a clean close has waited long enough ([`SETTLE_AT_CLOSE`]).
+    closing: std::sync::atomic::AtomicBool,
     /// The start of each record app.sqlite holds, or may hold after a read
     /// or a write that failed: no lower than it.
     starts: std::sync::Mutex<HashMap<WalletId, u32>>,
@@ -338,6 +342,7 @@ impl ReplayRecords {
             scans: Default::default(),
             hub: Default::default(),
             scanning: Default::default(),
+            closing: Default::default(),
             starts: Default::default(),
             commits: Default::default(),
             stale: Default::default(),
@@ -387,7 +392,7 @@ impl ReplayRecords {
                 .entry(wallet)
                 .or_default()
                 .push((height, from)),
-            ReplayNote::Back(_) | ReplayNote::Catchup | ReplayNote::Settled(_) => {}
+            ReplayNote::Unheld(_) | ReplayNote::Catchup | ReplayNote::Settled(_) => {}
         }
         #[cfg(test)]
         let commit = match &note {
@@ -476,6 +481,8 @@ impl ReplayRecords {
         self.note(ReplayNote::Catchup);
         // A quit does not wait long: a start that stays lower is safe.
         let _ = tokio::time::timeout(SETTLE_AT_CLOSE, self.settled()).await;
+        self.closing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let commits = self
             .commits
             .lock()
@@ -581,7 +588,7 @@ impl ReplayRecords {
                         early.extend(again.map(|at| (wallet, (height, number, at))));
                     }
                     ReplayNote::Truncated { wallet, .. } => records.truncated(wallet).await,
-                    ReplayNote::Back(wallet) => {
+                    ReplayNote::Unheld(wallet) => {
                         if let Some(height) = held.remove(&wallet)
                             && records.end(wallet, height, &manager, &hub).await
                         {
@@ -956,6 +963,9 @@ impl ReplayRecords {
             return Some(due.into());
         }
         let mut records = self.records.lock().await;
+        if self.closing.load(std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
         let record = match self.load(&mut records, wallet).await {
             Ok(Some(r)) if !r.cancelled && r.reached < height.min(r.target) => r,
             Ok(_) => return None,
