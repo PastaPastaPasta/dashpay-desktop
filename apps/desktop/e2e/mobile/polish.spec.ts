@@ -84,7 +84,7 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("pay-amount-toggle")).toHaveAttribute("aria-pressed", "true");
       await key(page, "25");
       await expect(page.getByTestId("pay-amount")).toHaveValue("25");
-      await expect(page.getByTestId("pay-amount-other")).toHaveText(/^0\.\d{8} DASH$/);
+      await expect(page.getByTestId("pay-amount-other")).toHaveText(/^0\.\d{2,4} DASH$/);
       const dash = (await page.getByTestId("pay-amount-other").textContent())!.replace(" DASH", "");
       await page.getByTestId("pay-fee-line").waitFor();
       await settle(page);

@@ -48,9 +48,9 @@ const CASES: Case[] = [
   { name: "too small for its fee", amount: "0.000006", line: "Too small to cover the fee", coins: [{ amount: 100_000_000 }], subtractFee: true },
   { name: "past the money supply", amount: "22000000", line: "Not a valid amount", coins: [{ amount: 100_000_000 }] },
   { name: "pending", amount: "30.3", line: /^0\.2[0-9]* tDASH pending$/, hint: "Try again in a few minutes." },
-  { name: "mixed coins left", amount: "0.8", line: "At most 0.50000000 tDASH", hint: MIXED, coins: [{ amount: 50_000_000 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed" },
-  { name: "mixing coins left", amount: "0.8", line: "At most 0.50000000 tDASH", hint: MIXING, coins: [{ amount: 50_000_000 }, { amount: 100_001_000, mixed: 1 }], mix: "mixing" },
-  { name: "mixed and mixing coins left", amount: "0.8", line: "At most 0.50000000 tDASH", hint: `${MIXED} ${MIXING_WITH_MIXED}`, coins: [{ amount: 50_000_000 }, { amount: 100_001_000, mixed: 1 }, { amount: 10_000_100, mixed: 4 }], mix: "both" },
+  { name: "mixed coins left", amount: "0.8", line: "At most 0.50 tDASH", hint: MIXED, coins: [{ amount: 50_000_000 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed" },
+  { name: "mixing coins left", amount: "0.8", line: "At most 0.50 tDASH", hint: MIXING, coins: [{ amount: 50_000_000 }, { amount: 100_001_000, mixed: 1 }], mix: "mixing" },
+  { name: "mixed and mixing coins left", amount: "0.8", line: "At most 0.50 tDASH", hint: `${MIXED} ${MIXING_WITH_MIXED}`, coins: [{ amount: 50_000_000 }, { amount: 100_001_000, mixed: 1 }, { amount: 10_000_100, mixed: 4 }], mix: "both" },
   { name: "a long exact figure", amount: "100000", line: /^At most 99[\s\u00a0\u202f]?999\.12345678 tDASH$/, hint: MIXED, coins: [{ amount: 9_999_912_345_678 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed" },
   { name: "a longer exact figure", amount: "2000000", line: /^At most 1[\s\u00a0\u202f]?234[\s\u00a0\u202f]?567\.12345678 tDASH$/, hint: MIXED, coins: [{ amount: 123_456_712_345_678 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed" },
   { name: "a long exact figure in mDASH", amount: "2000000000", line: /^At most 1[\s\u00a0\u202f]?234[\s\u00a0\u202f]?567[\s\u00a0\u202f]?123\.45678 mtDASH$/, hint: MIXED, coins: [{ amount: 123_456_712_345_678 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed", unit: "milliDash" },
@@ -60,7 +60,7 @@ const CASES: Case[] = [
   { name: "a negative amount", amount: "-1", filled: true, line: "Enter more than 0", coins: [{ amount: 100_000_000 }] },
   { name: "not an amount in the unit", amount: "1.2.3", filled: true, line: "Enter an amount in tDASH", coins: [{ amount: 100_000_000 }] },
   { name: "not an amount in the currency", amount: "1.2.3", filled: true, line: "Enter an amount in USD", fiat: true, scenario: "fiat-testnet-dashpay" },
-  { name: "only mixed coins, too few", amount: "0.8", line: /^Only 0\.10000100 tDASH mixed$/, coins: [{ amount: 50_000_000 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed", mixedOnly: true },
+  { name: "only mixed coins, too few", amount: "0.8", line: /^Only 0\.100001 tDASH mixed$/, coins: [{ amount: 50_000_000 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed", mixedOnly: true },
 ];
 
 async function setUnit(page: Page, unit: "milliDash" | "duffs") {
