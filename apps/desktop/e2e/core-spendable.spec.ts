@@ -5,7 +5,12 @@ const reportBalance = 199_999_810;
 const evm = "0x00000000000000000000000000000000000000ab";
 
 /** Leaves nothing in Shielded, which a swap also counts on. */
-const noShielded = (page: Page) => page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.balance = "0"));
+const noShielded = (page: Page) =>
+  page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.balance = "0";
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+  });
 
 /** Leaves the wallet `confirmed` Dash and `unconfirmed` Dash neither mined nor locked: someone
  * else's payment, or with `own` the wallet's own change (which a normal payment may spend). */

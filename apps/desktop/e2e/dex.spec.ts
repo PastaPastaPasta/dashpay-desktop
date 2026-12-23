@@ -927,7 +927,11 @@ const SELL_DESTINATION = "0x000000000000000000000000000000000000f1c4";
 async function openArbitrumSell(page: Page, scenario = "funded") {
   await page.goto(fixtureUrl(scenario, "light", "&network=mainnet"));
   await page.getByTestId("sidebar-swap").waitFor();
-  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.balance = "0"));
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.balance = "0";
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+  });
   await page.getByTestId("sidebar-swap").click();
   await page.getByTestId("dex-start-sell").click();
   await page.getByTestId(ARB_USDC).click();
