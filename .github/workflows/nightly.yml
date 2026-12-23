@@ -653,8 +653,8 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   # While a scheduled run is red, one open issue labelled nightly-failure names its failed jobs;
-  # the next green run closes it. A cancelled job counts as red: a job that runs out of time may
-  # be reported so.
+  # the next green run closes it. A job somebody cancelled is no failure; one that ran out of time is
+  # (ci/github/nightly-result.sh).
   report:
     name: Report the nightly's result
     if: ${{ always() && github.event_name == 'schedule' }}
@@ -664,6 +664,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read # who cancelled a job
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -692,13 +693,4 @@ jobs:
               exit 0
             fi
           fi
-          what="The nightly run of $(date -u +%F) at ${GITHUB_SHA:0:8}"
-          case " $RESULTS " in
-            *" failure "* | *" cancelled "*)
-              failed=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
-                --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "- [\(.name)](\(.html_url))"') ||
-                failed="(the failed jobs could not be listed)"
-              ci/github/nightly-issue.sh failed "GitHub Actions" "$what failed: $RUN_URL"$'\n\n'"$failed"
-              ;;
-            *) ci/github/nightly-issue.sh green "GitHub Actions" "$what passed: $RUN_URL" ;;
-          esac
+          ci/github/nightly-result.sh

@@ -10,8 +10,9 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 git init -q "$work/repo"
 cd "$work/repo"
 moves=rust/crates/dw-engine/src/platform/platform_moves.rs
-mkdir -p apps/desktop/src/{styles,screens,api/generated,fixture/vectors} rust/crates/{dw-engine/src/platform,dw-units/src} \
-  rust/crates/{dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07} docs/{contracts,release} ci/github .github/workflows
+mkdir -p apps/desktop/src/{styles,screens,api/generated,fixture/vectors} \
+  rust/crates/{dw-engine/src/{platform,masternodes/withdrawal},dw-units/src,dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07} \
+  docs/{contracts,release} ci/github .github/workflows
 printf '{\n  "name": "app",\n  "version": "1.0.0",\n  "dependencies": {\n    "a": "1.0.0"\n  }\n}\n' > apps/desktop/package.json
 printf '[package]\nversion = "1"\n[features]\n# fuzzing\nfee-meter = ["drive/full"]\n' > rust/crates/dw-engine/Cargo.toml
 printf '[package]\n' > rust/crates/dw-units/Cargo.toml
@@ -19,7 +20,10 @@ printf 'platform = { git = "https://github.com/o/platform", rev = "1" }\nserde =
 printf 'fn a() {}\n/// What the fee source keeps: the band.\n    bound: (1, 2),\nfn label() {}\n' > "$moves"
 echo x | tee apps/desktop/src/styles/app.css apps/desktop/src/screens/Home.tsx apps/desktop/src/api/generated/commands.ts docs/ci.md \
   docs/contracts/a.md ci/a.sh ci/github/{release-a,rustc-one-large}.sh .github/workflows/{ci,nightly}.yml \
-  apps/desktop/src/fixture/{handlers.ts,vectors/a.json} docs/release/{NOTES.md,release-key.asc} rust/crates/dw-units/{src/lib.rs,data.md} rust/crates/{dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07}/a rust/crates/dw-engine/src/platform/{credit_costs,withdrawal}.rs > /dev/null
+  apps/desktop/src/fixture/{handlers.ts,vectors/a.json} docs/release/{NOTES.md,release-key.asc} rust/crates/dw-units/{src/lib.rs,data.md} \
+  rust/crates/{dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07}/a \
+  rust/crates/dw-engine/src/platform/{credit_costs,credit_transfer,withdrawal,shielded_pool,dashpay}.rs \
+  rust/crates/dw-engine/src/masternodes/withdrawal/drive.rs > /dev/null
 git add apps rust docs ci .github
 base=$(git commit-tree "$(git write-tree)" -m base)
 
@@ -73,7 +77,11 @@ expect "so does ci.yml" "rust=true crates=" .github/workflows/ci.yml 's/x/y/'
 expect "a release script runs lint, not the Rust tests" "rust=false lint=true renderer=true" ci/github/release-a.sh 's/x/y/'
 expect "so does another workflow" "rust=false lint=true renderer=true" .github/workflows/nightly.yml 's/x/y/'
 expect "a fee bound runs the fee tests" "crates=dw-engine fees=true" $engine/src/platform/credit_costs.rs 's/x/y/'
-expect "another engine file does not" "crates=dw-engine fees=false" $engine/src/platform/withdrawal.rs 's/x/y/'
+expect "the withdrawal's copy of Drive's rule does too" "crates=dw-engine fees=true" $engine/src/masternodes/withdrawal/drive.rs 's/x/y/'
+for file in withdrawal credit_transfer shielded_pool; do
+  expect "so does the reserve in $file.rs" "crates=dw-engine fees=true" "$engine/src/platform/$file.rs" 's/x/y/'
+done
+expect "another engine file does not" "crates=dw-engine fees=false" $engine/src/platform/dashpay.rs 's/x/y/'
 expect "a bound in platform_moves.rs does" "fees=true" "$moves" 's/(1, 2)/(1, 3)/'
 expect "its other code does not" "fees=false" "$moves" 's/fn label/fn name/'
 expect "nor does a comment about a bound" "fees=false" "$moves" 's/the band/a band/'
