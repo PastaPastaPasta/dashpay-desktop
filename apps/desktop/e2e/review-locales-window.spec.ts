@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl } from "./helpers";
+import { authorize, fixtureUrl, openConfirmDetails } from "./helpers";
 import { grows, measure, type Measured } from "./reviewMeasure";
 import { PAYEE } from "./wallet";
 
@@ -27,6 +27,10 @@ async function review(page: Page, lang: string, width: number, height: number, b
   await expect(page.getByTestId("pay-confirm-passphrase")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const measured: Measured = { review: await measure(page, "pay-confirm") };
+  const details = await openConfirmDetails(page);
+  measured.details = await measure(page, "pay-confirm-details-sheet");
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
   await page.getByTestId("pay-confirm-passphrase").fill("demo");
   await page.getByTestId("pay-confirm-send").click();
   await page.getByTestId("pay-result").waitFor();

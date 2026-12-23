@@ -3,10 +3,10 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
-import type { NetworkInfo, TxEstimate } from "../../api/generated/types";
+import type { NetworkInfo, Recipient, TxEstimate } from "../../api/generated/types";
 import { BackendContext, keys } from "../../api/queries";
 import { ConfirmSheet, type ConfirmContact } from "./ConfirmSheet";
-import { confirmedOf, DEFAULT_ADVANCED, feeMode, type Advanced, type Recipient } from "./model";
+import { confirmedOf, DEFAULT_ADVANCED, feeMode, type Advanced } from "./model";
 import type { DraftApi, DraftSpec } from "./useDraft";
 
 // Details open: what a window's review holds back is between these marks, the rest shows with Details closed.
