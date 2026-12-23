@@ -5913,8 +5913,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     when one holds, `binding` only otherwise. `DashPaySyncStatus` gains `platform_enabled` and `addresses`
     (`AddressSync`: `pending` until a Platform-address pass ran for the wallet this session, then `failed` or
     `done` by its last pass); `PlatformChange::Startup` is marked when a wallet's outcome is first known or
-    changes. The session goes on building the contact accounts a bring-up left queued: a drain that ran out of time
-    with work done goes on at once, one that got nowhere waits five minutes (`contacts_paused`). With none left and a
+    changes. The session goes on building the contact accounts a bring-up left queued: a drain that left work queued
+    waits five minutes for the next, and `contacts_paused` says that the last one got nowhere. With none left and a
     contact pass complete, `partial_accounts_pending` becomes `ready` (or `identity_scan_incomplete`) without a restart.
 
 110. **What a Core Max below the floor leaves arriving (version 99).** `CoreMaxShort` gains `arriving_duffs`, as

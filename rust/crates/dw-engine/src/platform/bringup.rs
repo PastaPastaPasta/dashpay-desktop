@@ -1137,8 +1137,6 @@ impl NetworkSession {
             if drain.finished() {
                 let budget = pass_budget(since.elapsed(), drain.progressed());
                 self.settle_contact_accounts(manager, id, budget).await;
-            } else if drain.progressed() {
-                self.platform.contact_accounts_queued(id);
             }
         }
         self.reconcile_rescan(manager, id).await;
@@ -1167,14 +1165,9 @@ impl NetworkSession {
         }
         let since = Instant::now();
         let drain = self.drain_contact_crypto(manager, id, false).await;
-        // A drain that ran out of time with work done goes on at once, behind
-        // the other jobs waiting: a wallet with 200 contacts needs ten.
-        let going_on = !drain.finished() && drain.progressed();
         self.platform
-            .contact_drain_ended(id, drain.finished() || going_on);
-        if going_on {
-            self.platform.contact_accounts_queued(id);
-        } else if drain.finished() {
+            .contact_drain_ended(id, drain.finished(), drain.progressed());
+        if drain.finished() {
             let budget = pass_budget(since.elapsed(), drain.progressed());
             self.settle_contact_accounts(manager, id, budget).await;
         }

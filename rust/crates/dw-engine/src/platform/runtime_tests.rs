@@ -1877,10 +1877,10 @@ fn a_drain_settles_an_unanswered_seed_check_but_no_open_identity_scan() {
     }
 }
 
-/// A drain that built something and left something goes on at once; one that
-/// built nothing waits.
+/// A drain that built something and left something waits out the back-off, as
+/// one that built nothing does, but only the latter reads as paused.
 #[test]
-fn a_drain_with_work_done_goes_on_at_once() {
+fn a_drain_that_left_work_waits_and_reads_as_paused_once_it_builds_nothing() {
     let _serial = serial();
     let dir = dw_testutil::private_tempdir();
     let (engine, s, id) = started_with_identity(dir.path());
@@ -1894,22 +1894,33 @@ fn a_drain_with_work_done_goes_on_at_once() {
         pause.reached.load(Ordering::SeqCst)
     });
     // The contact's identity cannot be fetched: this one stays queued.
-    queue_contact_op(
-        &engine,
-        &s,
-        id,
-        PendingContactCryptoOp::RegisterExternal {
-            encrypted_public_key: vec![1; 96],
-            our_decryption_key_index: 0,
-            contact_encryption_key_index: 0,
-        },
-    );
+    let unbuildable = || PendingContactCryptoOp::RegisterExternal {
+        encrypted_public_key: vec![1; 96],
+        our_decryption_key_index: 0,
+        contact_encryption_key_index: 0,
+    };
+    queue_contact_op(&engine, &s, id, unbuildable());
     pause.release.notify_one();
-    wait_until("the second drain's end", Duration::from_secs(90), || {
+    wait_until("the drain's end", Duration::from_secs(90), || {
         s.platform.contact_drain_backed_off(&id)
     });
-    assert_eq!(queued_contact_work(&engine, &s, id), 1);
-    assert_eq!(drains_run(&s) - before, 2);
+    assert_eq!(queued_contact_work(&engine, &s, id), 1, "one was built");
+    let paused = || s.dashpay(id).sync_status().unwrap().contacts_paused;
+    assert!(!paused(), "it goes on");
+    let manager = s.manager().unwrap();
+    engine.block_on({
+        let s = Arc::clone(&s);
+        async move { s.ask_for_contact_work(&manager).await }
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(drains_run(&s) - before, 1, "not before the back-off");
+    s.platform.contact_drains_unlocked();
+    queue_contact_op(&engine, &s, id, unbuildable());
+    wait_until(
+        "a drain that builds nothing",
+        Duration::from_secs(90),
+        paused,
+    );
     engine.block_on(engine.shutdown()).unwrap();
 }
 

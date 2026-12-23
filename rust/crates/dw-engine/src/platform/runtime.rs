@@ -62,6 +62,8 @@ const CONTACT_PASS_RETRY: Duration = Duration::from_secs(120);
 pub(super) struct ContactDrains {
     /// A drain is asked for and its job has not started.
     requested: HashSet<WalletId>,
+    /// The last queued-account drain left work and built nothing.
+    fruitless: HashSet<WalletId>,
     /// When the last contact-request pass after a drain ended without an
     /// answer.
     unanswered: HashMap<WalletId, Instant>,
@@ -896,9 +898,15 @@ impl PlatformRuntime {
         guard(&self.contact_drains).requested.remove(&id);
     }
 
-    /// The job's drain ended; `drained`: it left nothing queued.
-    pub(super) fn contact_drain_ended(&self, id: WalletId, drained: bool) {
+    /// The job's drain ended; `drained`: it left nothing queued;
+    /// `progressed`: it built something.
+    pub(super) fn contact_drain_ended(&self, id: WalletId, drained: bool, progressed: bool) {
         let mut drains = guard(&self.contact_drains);
+        if drained || progressed {
+            drains.fruitless.remove(&id);
+        } else {
+            drains.fruitless.insert(id);
+        }
         if drained {
             drains.failed.remove(&id);
         } else {
@@ -927,7 +935,7 @@ impl PlatformRuntime {
     /// `id`'s last try at its contacts got nowhere; the next comes later.
     pub(super) fn contact_work_paused(&self, id: &WalletId) -> bool {
         let drains = guard(&self.contact_drains);
-        drains.failed.contains_key(id) || drains.unanswered.contains_key(id)
+        drains.fruitless.contains(id) || drains.unanswered.contains_key(id)
     }
 
     /// Tests: whether `id`'s last queued-account drain left work queued.
@@ -940,6 +948,7 @@ impl PlatformRuntime {
     pub(super) fn contact_drains_unlocked(&self) {
         let mut drains = guard(&self.contact_drains);
         drains.failed.clear();
+        drains.fruitless.clear();
         drains.unanswered.clear();
     }
 
@@ -1299,6 +1308,7 @@ impl PlatformRuntime {
             let mut drains = guard(&self.contact_drains);
             drains.requested.remove(id);
             drains.failed.remove(id);
+            drains.fruitless.remove(id);
             drains.unanswered.remove(id);
         }
         self.recovery.forget(id);
