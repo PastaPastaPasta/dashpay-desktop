@@ -76,7 +76,12 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
           {t("onboarding.startOver.working")}
         </p>
       )}
-      {step === "pin" && !busy && <NewPin testId="start-over-pin" title={t("lock.pin.new")} error={error} busy={busy} onPin={start} />}
+      {step === "pin" && (
+        // Kept while it works: after a refusal the pad is the one it was, a 4-digit one too.
+        <div className="start-over-pad" hidden={busy}>
+          <NewPin testId="start-over-pin" title={t("lock.pin.new")} error={error} busy={busy} onPin={start} />
+        </div>
+      )}
       {step === "done" && (
         <>
           <p className="sheet-text" role="status" data-testid="start-over-done">

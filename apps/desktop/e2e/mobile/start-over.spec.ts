@@ -80,7 +80,7 @@ test("the page says that it is working while the phone asks and the answer is ou
   await lockLost(page, "&prompt=hold");
   await startOver(page);
   await expect(page.getByTestId("start-over-working")).toBeVisible();
-  await expect(page.getByTestId("start-over-pin-keys")).toHaveCount(0);
+  await expect(page.getByTestId("start-over-pin-keys")).toBeHidden();
   await expect(sheet(page).getByRole("button", { name: "Close" })).toBeDisabled();
   await page.evaluate(() => window.__dwFixture!.answerPrompt("ok"));
   await expect(page.getByTestId("start-over-done")).toBeVisible();
@@ -121,6 +121,12 @@ test("a phone without a screen lock is told to set one, and a cancelled prompt c
   await lockLost(page, "&prompt=cancel");
   await startOver(page);
   await expect(sheet(page)).toContainText("Cancelled. Nothing changed.");
+  await expect(page.getByTestId("start-over-pin-keys")).toBeVisible();
+  // The length someone chose stays chosen.
+  await page.getByText("Use a 4-digit PIN").tap();
+  for (let i = 0; i < 2; i++) await enterPin(page, "start-over-pin", "2468");
+  await expect(sheet(page)).toContainText("Cancelled. Nothing changed.");
+  await expect(page.getByText("Use a 6-digit PIN")).toBeVisible();
   expect(await world<number>(page, "lock.walletsWithSecrets.length")).toBeGreaterThan(0);
   await sheet(page).getByRole("button", { name: "Close" }).tap();
   await expect(page.getByTestId("lock-forgot")).toBeVisible();

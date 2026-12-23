@@ -563,3 +563,7 @@ html:not([data-layout="compact"]) .phrase-backup .home-join-dismiss {
   margin: 0;
   padding-inline-start: var(--dw-space-l);
 }
+
+.start-over-pad:not([hidden]) {
+  display: contents;
+}

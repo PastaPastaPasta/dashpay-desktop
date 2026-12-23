@@ -867,7 +867,7 @@ file copied to `vault.dwv.replaced-<time>` (a name in use is never written over)
 into place; the slot committed. The vault file changes only at that rename. What stops before it leaves
 the file and the old slot as they were; a write in doubt is settled at the next start, as a restore's is.
 The answer then waits for a Shielded sync pass under way, as after every change of the vault: minutes on a
-poor connection. The page says that it is working. Closing the app meanwhile loses nothing: the new PIN
+poor connection. The page says that it is working, and so do a restore's and the new PIN's. Closing the app meanwhile loses nothing: the new PIN
 opens it.
 
 **What comes back.** Gift card codes and orders, the sellers' sign-ins, swap orders and WalletConnect

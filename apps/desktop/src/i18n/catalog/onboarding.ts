@@ -273,14 +273,14 @@ export const onboarding = {
     /** A phone whose build makes PIN wallets resets to a new PIN. */
     titlePin: "Reset PIN",
     resetPin: "Your PIN was reset.",
-    resettingPin: "Resetting the PIN…",
+    resettingPin: "Resetting the PIN. This can take a few minutes on a poor connection.",
     prompt: "Enter the recovery phrase of one of your wallets.",
     reset: "Your passphrase was reset.",
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
     walletsWithoutSecrets: "These wallets are watch-only until you import their recovery phrases again: {names}.",
     /** A wallet the locked window has no name for, by its id's first digits. */
     unnamedWallet: "Wallet {id}",
-    resetting: "Resetting the passphrase…",
+    resetting: "Resetting the passphrase. This can take a few minutes on a poor connection.",
     unavailable: "There's no wallet here to recover.",
     "unavailable@mobile": "There's no wallet here to recover. To set a new PIN, delete the app and its data, install it again and add your wallet. This removes every wallet, masternode key, backup and gift card in the app.",
     whichWallet: "Which wallet's recovery phrase do you have?",

@@ -194,6 +194,24 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   await expect(sheet(page)).toHaveCount(0);
 });
 
+test("while the new PIN is being set the sheet says so, and nothing in it moves", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1&prompt=hold");
+  await expect(sheet(page)).toBeVisible();
+  const key = page.getByTestId("lost-pin-new").getByRole("button", { name: "5", exact: true });
+  await expect(async () => {
+    const at = await key.boundingBox();
+    await page.waitForTimeout(150);
+    expect(await key.boundingBox()).toEqual(at);
+  }).toPass();
+  const before = await key.boundingBox();
+  await setNewPin(page);
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("Setting the new PIN. This can take a few minutes on a poor connection.");
+  expect(await key.boundingBox()).toEqual(before);
+  await page.evaluate(() => window.__dwFixture!.answerPrompt("cancel"));
+  await expect(page.getByTestId("lost-pin-why")).toContainText("write down your recovery phrase");
+  expect(await key.boundingBox()).toEqual(before);
+});
+
 test("with no network the written-down phrase and the new PIN are still said at once", async ({ page, context }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();

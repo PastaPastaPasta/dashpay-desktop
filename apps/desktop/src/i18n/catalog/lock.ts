@@ -93,6 +93,8 @@ export const lock = {
     lostKeysOnly: "This wallet won't open again without one. Keep the file or keys you added it with.",
     /** The same once no phrase is left to write down. */
     lostBackedUp: "Without one, this phone can't open the wallet again after it locks.",
+    /** While it is being set: the answer waits for a sync under way. */
+    setting: "Setting the new PIN. This can take a few minutes on a poor connection.",
     unsaved: "The new PIN wasn't saved. Try again. If it fails again, free up space on this phone.",
     /** Then, in place of any prompt for the old PIN: its button is `setNew`. */
     lostFirst: "The phone lost this wallet's key. Set a new PIN first.",
