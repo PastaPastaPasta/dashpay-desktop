@@ -45,7 +45,7 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Sheet title={t("onboarding.startOver.title")} width="medium" testId="start-over" focusKey={step} closable={!busy} onClose={onClose}>
+    <Sheet title={t("onboarding.startOver.title")} width="medium" testId="start-over" focusKey={`${step} ${busy}`} closable={!busy} onClose={onClose}>
       {step === "what" && cannot && (
         <p className="sheet-text" data-testid="start-over-cannot">
           {t("onboarding.startOver.cannot")}
@@ -70,7 +70,13 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
           </DashButton>
         </>
       )}
-      {step === "pin" && <NewPin testId="start-over-pin" title={t("lock.pin.new")} error={error} busy={busy} onPin={start} />}
+      {/* The new vault is in place at once, but the answer waits for a sync under way: minutes on a poor connection. */}
+      {step === "pin" && busy && (
+        <p className="sheet-text" role="status" data-testid="start-over-working">
+          {t("onboarding.startOver.working")}
+        </p>
+      )}
+      {step === "pin" && !busy && <NewPin testId="start-over-pin" title={t("lock.pin.new")} error={error} busy={busy} onPin={start} />}
       {step === "done" && (
         <>
           <p className="sheet-text" role="status" data-testid="start-over-done">

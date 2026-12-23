@@ -301,6 +301,7 @@ export const onboarding = {
     notNow: "This phone's lock can't be checked right now. Close this and try again later.",
     /** A phone whose lock this app can't ask, whatever its owner sets (Android 10). */
     cannot: "This phone can't start over in the app. If you have your wallet's file or keys outside DashPay, delete the app and its data, install it again and add the wallet. This removes every wallet, masternode key, backup and gift card in the app.",
+    working: "Starting over. This can take a few minutes on a poor connection.",
     done: "Your new PIN is set. Add your wallet's file, keys or recovery phrase to pay again.",
     later: "Later",
     add: "Add wallet",

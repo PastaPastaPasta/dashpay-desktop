@@ -76,6 +76,17 @@ test("without a recovery phrase a new PIN opens the app, and the wallet waits fo
   expect(errors).toEqual([]);
 });
 
+test("the page says that it is working while the phone asks and the answer is out", async ({ page }) => {
+  await lockLost(page, "&prompt=hold");
+  await startOver(page);
+  await expect(page.getByTestId("start-over-working")).toBeVisible();
+  await expect(page.getByTestId("start-over-pin-keys")).toHaveCount(0);
+  await expect(sheet(page).getByRole("button", { name: "Close" })).toBeDisabled();
+  await page.evaluate(() => window.__dwFixture!.answerPrompt("ok"));
+  await expect(page.getByTestId("start-over-done")).toBeVisible();
+  await expect(page.getByTestId("start-over-working")).toHaveCount(0);
+});
+
 test("Add wallet opens the ways to add one", async ({ page }) => {
   await lockLost(page);
   await startOver(page);

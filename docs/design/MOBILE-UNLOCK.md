@@ -866,6 +866,9 @@ PIN limit's lock. All of it must hold, and whatever can't be read means the reco
 file copied to `vault.dwv.replaced-<time>` (a name in use is never written over); the new file renamed
 into place; the slot committed. The vault file changes only at that rename. What stops before it leaves
 the file and the old slot as they were; a write in doubt is settled at the next start, as a restore's is.
+The answer then waits for a Shielded sync pass under way, as after every change of the vault: minutes on a
+poor connection. The page says that it is working. Closing the app meanwhile loses nothing: the new PIN
+opens it.
 
 **What comes back.** Gift card codes and orders, the sellers' sign-ins, swap orders and WalletConnect
 sessions are sealed to the wallet's seed (`seal_wallet_data`), so they open again with it. Only the old
