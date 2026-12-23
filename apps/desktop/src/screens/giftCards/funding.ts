@@ -63,6 +63,8 @@ export interface FundingPlan {
   arrives: number;
   /** What the move costs: what leaves Shielded beyond what reaches the Dash wallet, in duffs. */
   cost: number;
+  /** What the moves already made for this purchase bring in all, arrived or not, in duffs. */
+  made: number;
   grant: { maxDuffs: number; maxCredits: string } | null;
 }
 
@@ -146,8 +148,8 @@ export async function sizeMove(api: Pick<Backend, "shieldedMoveQuote">, walletId
  * is left beyond it. `coming`: what is on its way already, in duffs. More left than a small change (a card
  * that costs less than the one the Dash was moved for) comes back as change, less at most a small change:
  * which coins pay is the engine's choice, and the fee shown is the most any of them makes. `mixed`: the Dash wallet holds fully mixed coins, which a payment that takes all it
- * can spend also spends. The signed payment never costs more, and spends nothing the review did not say. */
-export function fundedEstimate(amount: number, short: Shortfall, move: SizedMove | null, mixed: boolean, coming = 0): FundedEstimate {
+ * can spend also spends. `made`: `FundingPlan.made`. The signed payment never costs more, and spends nothing the review did not say. */
+export function fundedEstimate(amount: number, short: Shortfall, move: SizedMove | null, mixed: boolean, coming = 0, made = 0): FundedEstimate {
   const arrives = move ? (move.quote.expectedDuffs ?? move.duffs) : 0;
   const cost = move ? Number((BigInt(move.quote.totalCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF) - arrives : 0;
   // Dash that lands as several coins may be spent with the small one the Dash wallet holds.
@@ -163,7 +165,7 @@ export function fundedEstimate(amount: number, short: Shortfall, move: SizedMove
     leftOver: 0,
     waitsForIncoming: false,
     spendsFullyMixed: mixed,
-    fundedBy: move ? { credits: move.quote.credits, arrives, cost, grant: move.quote.grant } : { credits: null, arrives, cost, grant: null },
+    fundedBy: move ? { credits: move.quote.credits, arrives, cost, made, grant: move.quote.grant } : { credits: null, arrives, cost, made, grant: null },
   };
 }
 
@@ -192,11 +194,11 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   if (made === null) return null;
   const onWay = Math.max(arriving(walletId, short.available), coming(made));
   const rest = lacks(short) - BigInt(onWay);
-  if (rest <= 0n) return fundedEstimate(amount, short, null, mixed, onWay);
+  if (rest <= 0n) return fundedEstimate(amount, short, null, mixed, onWay, brings(made));
   const status = await api.shieldedStatus(walletId).catch(() => null);
   if (!spendsFrom(status) || BigInt(status.balance) < rest * CREDITS_PER_DUFF) return null;
   const move = await sizeMove(api, walletId, rest).catch(() => null);
-  return move && fundedEstimate(amount, short, move, mixed, onWay);
+  return move && fundedEstimate(amount, short, move, mixed, onWay, brings(made));
 }
 
 /** Runs `plan`'s move for `purchase` under `grantId`, then waits until the Dash wallet can pay `spec` (its own
@@ -229,8 +231,7 @@ export async function runFunding(
     }
   };
   // Read before the Dash wallet is: Dash that lands between the two is counted twice, never missed.
-  const made = await madeFor(api, walletId, purchase);
-  const own = coming(made);
+  const own = coming(await madeFor(api, walletId, purchase));
   const first = await ask();
   if ("paid" in first) return { estimate: first.paid, cost: 0 };
   // The app closed on this purchase's own move: this payment goes on with it.
@@ -241,10 +242,10 @@ export async function runFunding(
   if (plan.credits !== null && grantId !== null && BigInt(arriving(walletId, first.short.available)) < lacks(first.short)) {
     const credits = plan.credits;
     // A move cut off part way is finished on its own once the app is open again: this payment moves what is
-    // left of it, so that finish is given up first. One that ran meanwhile was not in the review, whether or
+    // left of it, so that finish is given up first. One that ran since was not in the review, whether or
     // not the Dash of either is in by now.
     await api.stopPurchaseMoves(walletId, purchase.provider, purchase.order);
-    if (brings(await madeFor(api, walletId, purchase)) !== brings(made)) throw new PayFundingRefused(t("pay.error.changed"));
+    if (brings(await madeFor(api, walletId, purchase)) !== plan.made) throw new PayFundingRefused(t("pay.error.changed"));
     try {
       moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, purchase)));
     } catch (e) {

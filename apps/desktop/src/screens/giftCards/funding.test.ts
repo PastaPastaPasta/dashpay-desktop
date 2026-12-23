@@ -126,7 +126,7 @@ describe("the review of a payment the Shielded balance funds", () => {
     // The move: 275,001 duffs of fee (rounded up) and the 190 that never arrive; then 226, and 2,000.
     expect(shown.fee).toBe(275_001 + 190 + 226 + FEE_ROOM);
     expect(shown.totalSent).toBe(INVOICE);
-    expect(shown.fundedBy).toEqual({ credits: "7348094000", arrives: 7_347_904, cost: 275_001 + 190, grant: move.quote.grant });
+    expect(shown.fundedBy).toEqual({ credits: "7348094000", arrives: 7_347_904, cost: 275_001 + 190, made: 0, grant: move.quote.grant });
     expect([shown.waitsForIncoming, shown.spendsFullyMixed, shown.change]).toEqual([false, false, null]);
   });
 
@@ -200,7 +200,7 @@ describe("what a funded payment's review says of the Dash wallet's own coins", (
 });
 
 describe("funding a payment", () => {
-  const plan = { credits: "12347868000", arrives: 12_347_678, cost: 275_191, grant: { maxDuffs: 0, maxCredits: "12622868500" } };
+  const plan = { credits: "12347868000", arrives: 12_347_678, cost: 275_191, made: 0, grant: { maxDuffs: 0, maxCredits: "12622868500" } };
   const went = { estimate: paid, cost: 275_191 };
   const said = (e: unknown) => `refused: ${(e as { code?: string }).code ?? "?"}`;
   const noWait = () => Promise.resolve();
@@ -295,7 +295,7 @@ describe("funding a payment", () => {
     it("the next one waits for that Dash and moves nothing again: no move's cost in its fee, no move's grant", async () => {
       const a = await leftWaiting();
       const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
-      expect(again?.fundedBy).toEqual({ credits: null, arrives: 0, cost: 0, grant: null });
+      expect(again?.fundedBy).toEqual({ credits: null, arrives: 0, cost: 0, made: 0, grant: null });
       expect(again?.fee).toBe(FEE_ROOM);
       expect(a.shieldedMoveQuote).not.toHaveBeenCalled();
       expect(comingCovers(WALLET_A, short(INVOICE, 0))).toBe(true);
@@ -339,7 +339,7 @@ describe("funding a payment", () => {
 });
 
 describe("a payment whose app closed while its Dash moved", () => {
-  const plan = { credits: "12347868000", arrives: 12_347_678, cost: 275_191, grant: { maxDuffs: 0, maxCredits: "12622868500" } };
+  const plan = { credits: "12347868000", arrives: 12_347_678, cost: 275_191, made: 0, grant: { maxDuffs: 0, maxCredits: "12622868500" } };
   const said = (e: unknown) => `refused: ${(e as { code?: string }).code ?? "?"}`;
   const noWait = () => Promise.resolve();
   const soon = () => Date.now() + 600_000;
@@ -367,7 +367,7 @@ describe("a payment whose app closed while its Dash moved", () => {
   it("goes on with the move it made: nothing leaves Shielded again, at the review or at Send", async () => {
     const { a } = await closedOnItsMove();
     const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
-    expect(again?.fundedBy).toEqual({ credits: null, arrives: 0, cost: 0, grant: null });
+    expect(again?.fundedBy).toEqual({ credits: null, arrives: 0, cost: 0, made: 12_347_678, grant: null });
     const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockResolvedValue(paid);
     await expect(runFunding(a, WALLET_A, estimate, spec(), again!.fundedBy!, null, soon(), said, ORDER, noWait)).resolves.toEqual({ estimate: paid, cost: 0 });
     expect(a.shieldedMove).toHaveBeenCalledOnce();
@@ -429,6 +429,17 @@ describe("a payment whose app closed while its Dash moved", () => {
     const finished = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", Date.now() + 1_000, said, ORDER, noWait);
     await expect(finished).rejects.toMatchObject({ text: "The payment changed. Review it again." });
     expect(a.shieldedMove).toHaveBeenCalledOnce();
+  });
+
+  it("asks for a new review where another part of the cut off move was made after the review, and a third is still missing", async () => {
+    const { a, kept } = await closedOnItsMove();
+    kept[0].brings = 5_000_000;
+    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    kept.push({ ...ORDER, brings: 4_000_000, arriving: true });
+    const stale = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", Date.now() + 1_000, said, ORDER, noWait);
+    await expect(stale).rejects.toMatchObject({ text: "The payment changed. Review it again." });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+    expect((await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.arrives).toBe(INVOICE + FEE_ROOM - 9_000_000);
   });
 
   it("moves again once Platform refused the move for good, or its Dash was spent elsewhere", async () => {
