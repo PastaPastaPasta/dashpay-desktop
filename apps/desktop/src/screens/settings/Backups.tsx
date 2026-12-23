@@ -8,7 +8,7 @@ import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
-import { ui, useSecretScreen } from "../../app/ui";
+import { CaptureGuard, ui, useSecretScreen } from "../../app/ui";
 import { useKeysAreItsBackup, usePhraseOnly } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, RowIcon } from "../../components/adaptive";
@@ -522,6 +522,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             <>
               {plan.passphrase && (
                 <div className="form-field">
+                  <CaptureGuard />
                   <label htmlFor={`${id}-pass`}>{plan.passphrase}</label>
                   <input
                     id={`${id}-pass`}

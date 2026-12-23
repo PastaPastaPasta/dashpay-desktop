@@ -221,7 +221,7 @@ describe("PSBT (QT-076…079)", () => {
     await vi.waitFor(() => expect(grants.pending).not.toBeNull());
     await grants.submit("pw");
     await signing;
-    expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "spend", maxDuffs: 150_000_226 }, walletId: WALLET_A, credential: { kind: "passphrase" } });
+    expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "payment", maxDuffs: 150_000_226, to: { kind: "psbt", psbt: UNSIGNED } }, walletId: WALLET_A, credential: { kind: "passphrase" } });
     expect(api.signPsbt).toHaveBeenCalledWith(WALLET_A, UNSIGNED, "grant-1");
     expect(m.psbt).toBe(SIGNED);
     expect(m.message).toBe(PsbtText.signedComplete);

@@ -1438,6 +1438,27 @@ pub(crate) fn publish_new_private(dest: &Path, bytes: &[u8], tag: &str) -> std::
     publish_staged(&staging_path(dest, tag)?, dest, bytes)
 }
 
+/// Puts `bytes` in place of the file `dest`, whole or not at all: staged and
+/// synced beside it as [`publish_new_private`] does, read back, then renamed
+/// over it.
+pub(crate) fn replace_private(dest: &Path, bytes: &[u8], tag: &str) -> std::io::Result<()> {
+    let staging = staging_path(dest, tag)?;
+    write_new_private_io(&staging, bytes)?;
+    let replaced = std::fs::read(&staging).and_then(|written| {
+        if written != bytes {
+            return Err(std::io::Error::other(
+                "read back differs from what was written",
+            ));
+        }
+        std::fs::rename(&staging, dest)
+    });
+    if let Err(e) = replaced {
+        let _ = std::fs::remove_file(&staging);
+        return Err(e);
+    }
+    sync_dir(dest.parent().unwrap_or(Path::new(".")))
+}
+
 /// The staging file of `dest`: `.<tag>.tmp-<pid>-<16 hex digits>` in its
 /// folder, short whatever `dest`'s name.
 pub(crate) fn staging_path(dest: &Path, tag: &str) -> std::io::Result<PathBuf> {

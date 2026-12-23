@@ -277,6 +277,10 @@ export const onboarding = {
     prompt: "Enter the recovery phrase of one of your wallets.",
     reset: "Your passphrase was reset.",
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
+    keepsOldVault: { one: "Its keys stay in the old vault on this computer, locked as before.", other: "Their keys stay in the old vault on this computer, locked as before." },
+    "keepsOldVault@mobile": { one: "Its keys stay in the old vault on this device, locked as before.", other: "Their keys stay in the old vault on this device, locked as before." },
+    /** After a reset of the only wallet to a PIN or the phone's lock. */
+    oldVaultStays: "The old vault stays on this device, locked as before.",
     walletsWithoutSecrets: "These wallets are watch-only until you import their recovery phrases again: {names}.",
     /** A wallet the locked window has no name for, by its id's first digits. */
     unnamedWallet: "Wallet {id}",
@@ -376,6 +380,8 @@ export const onboarding = {
       pin_invalidated: "This phone's security changed, so the PIN no longer opens this wallet.",
       /** Adding a wallet after the phone dropped the key: the open wallet comes first. */
       new_pin_needed: "Set a new PIN in Security first, then add the wallet.",
+      /** Its write failed, and only the open app still has the key: never say to close it. */
+      new_pin_unsaved: "The new PIN wasn't saved. Set it again in Security before the wallet locks.",
       restore_needed: "This phone can no longer open your wallet once it locks. Restore it with its recovery phrase first.",
       pin_biometric_changed: "Enter your PIN.",
       pin_biometric_unavailable: "Enter your PIN.",
