@@ -5,19 +5,22 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0
+export FUNDS_FULL_SUITE=false
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 git init -q "$work/repo"
 cd "$work/repo"
 moves=rust/crates/dw-engine/src/platform/platform_moves.rs
-mkdir -p apps/desktop/src/{styles,screens,api/generated} rust/crates/{dw-engine/src/platform,dw-units/src} docs/contracts ci
+mkdir -p apps/desktop/src/{styles,screens,api/generated,fixture/vectors} rust/crates/{dw-engine/src/platform,dw-units/src} \
+  docs/{contracts,release} ci/github .github/workflows
 printf '{\n  "name": "app",\n  "version": "1.0.0",\n  "dependencies": {\n    "a": "1.0.0"\n  }\n}\n' > apps/desktop/package.json
 printf '[package]\nversion = "1"\n[features]\n# fuzzing\nfee-meter = ["drive/full"]\n' > rust/crates/dw-engine/Cargo.toml
 printf '[package]\n' > rust/crates/dw-units/Cargo.toml
 printf 'platform = { git = "https://github.com/o/platform", rev = "1" }\nserde = "1"\n' > rust/Cargo.toml
 printf 'fn a() {}\n/// What the fee source keeps: the band.\n    bound: (1, 2),\nfn label() {}\n' > "$moves"
 echo x | tee apps/desktop/src/styles/app.css apps/desktop/src/screens/Home.tsx apps/desktop/src/api/generated/commands.ts docs/ci.md \
-  docs/contracts/a.md ci/a.sh rust/crates/dw-units/src/lib.rs rust/crates/dw-engine/src/platform/{credit_costs,withdrawal}.rs > /dev/null
-git add apps rust docs ci
+  docs/contracts/a.md ci/a.sh ci/github/{release-a,rustc-one-large}.sh .github/workflows/{ci,nightly}.yml \
+  apps/desktop/src/fixture/{handlers.ts,vectors/a.json} docs/release/{NOTES.md,release-key.asc} rust/crates/dw-units/{src/lib.rs,data.md} rust/crates/dw-engine/src/platform/{credit_costs,withdrawal}.rs > /dev/null
+git add apps rust docs ci .github
 base=$(git commit-tree "$(git write-tree)" -m base)
 
 # expect NAME "key=value ..." FILE SED: the outputs for a pull request that edits FILE with SED, or removes it (SED `-`).
@@ -46,9 +49,13 @@ expect() {
 
 css=apps/desktop/src/styles/app.css pkg=apps/desktop/package.json engine=rust/crates/dw-engine
 expect "a document runs nothing" "rust=false lint=false renderer=false ui=false fees=false" docs/ci.md 's/x/y/'
-expect "a contract runs everything but the UI tests" "rust=true lint=true renderer=true ui=false crates=" docs/contracts/a.md 's/x/y/'
+expect "a contract runs everything but the UI tests, for its reader" "rust=true lint=true renderer=true ui=false crates=dw-engine" docs/contracts/a.md 's/x/y/'
 expect "a screen runs the renderer job only" "rust=false renderer=true ui=false" apps/desktop/src/screens/Home.tsx 's/x/y/'
-expect "a generated binding runs the Rust jobs too" "rust=true renderer=true ui=false" apps/desktop/src/api/generated/commands.ts 's/x/y/'
+expect "a generated binding tests dw-app too" "rust=true renderer=true ui=false crates=dw-app" apps/desktop/src/api/generated/commands.ts 's/x/y/'
+expect "so do the fixture's handlers" "rust=true crates=dw-app" apps/desktop/src/fixture/handlers.ts 's/x/y/'
+expect "a vector tests both packages that read it" "rust=true lint=true" apps/desktop/src/fixture/vectors/a.json 's/x/y/'
+expect "a pinned release key runs the Rust jobs" "rust=true lint=true" docs/release/release-key.asc 's/x/y/'
+expect "the release notes do not" "rust=false lint=false" docs/release/NOTES.md 's/x/y/'
 expect "a stylesheet runs the UI tests" "rust=false renderer=true ui=true" "$css" 's/x/y/'
 expect "a removed stylesheet does too" "renderer=true ui=true" "$css" -
 expect "a version bump in package.json does not" "renderer=true ui=false" "$pkg" 's/"version": "1.0.0"/"version": "1.0.1"/'
@@ -56,7 +63,12 @@ expect "a dependency in package.json does" "ui=true" "$pkg" 's/"a": "1.0.0"/"a":
 expect "so does a version bump with a dependency" "ui=true" "$pkg" 's/1\.0\.0/1.0.1/'
 expect "so does a nested version key" "ui=true" "$pkg" 's/    "a": "1.0.0"/    "version": "1.0.1"/'
 expect "a crate tests that crate" "rust=true crates=dw-units fees=false" rust/crates/dw-units/src/lib.rs 's/x/y/'
-expect "a script tests the whole workspace" "rust=true crates=" ci/a.sh 's/x/y/'
+expect "so does a document in it, which it may compile in" "rust=true lint=true crates=dw-units" rust/crates/dw-units/data.md 's/x/y/'
+expect "a new script tests the whole workspace" "rust=true crates=" ci/a.sh 's/x/y/'
+expect "so does one the Rust jobs run" "rust=true crates=" ci/github/rustc-one-large.sh 's/x/y/'
+expect "so does ci.yml" "rust=true crates=" .github/workflows/ci.yml 's/x/y/'
+expect "a release script runs lint, not the Rust tests" "rust=false lint=true renderer=true" ci/github/release-a.sh 's/x/y/'
+expect "so does another workflow" "rust=false lint=true renderer=true" .github/workflows/nightly.yml 's/x/y/'
 expect "a fee bound runs the fee tests" "crates=dw-engine fees=true" $engine/src/platform/credit_costs.rs 's/x/y/'
 expect "another engine file does not" "crates=dw-engine fees=false" $engine/src/platform/withdrawal.rs 's/x/y/'
 expect "a bound in platform_moves.rs does" "fees=true" "$moves" 's/(1, 2)/(1, 3)/'
@@ -67,4 +79,29 @@ expect "the rest of that manifest does not" "fees=false" $engine/Cargo.toml 's/f
 expect "a new Platform revision does" "fees=true crates=" rust/Cargo.toml 's/rev = "1"/rev = "2"/'
 expect "another dependency does not" "fees=false crates=" rust/Cargo.toml 's/serde = "1"/serde = "2"/'
 FUNDS_FULL_SUITE=true expect "the funds switch runs everything on a funds path" "rust=true ui=true crates=" rust/crates/dw-units/src/lib.rs 's/x/y/'
+
+# Every file outside rust/ that Rust code names runs the tests of the package that names it. Left out: testdata/, which
+# runs the whole workspace, and two of the scans that the Rust jobs run whichever packages changed (`scans` in rust-tests.sh).
+repo=$(git -C "$here" rev-parse --show-toplevel)
+named=$(git -C "$repo" grep -oE '"(\{[^}]*\})?/?(\.\./)*(apps/desktop|docs|ci|packaging|\.github|scripts|tools|probes)/[^" ]+' -- 'rust/**/*.rs' \
+  ':!rust/crates/dw-protx/tests/no_operator_signing.rs' ':!rust/crates/dw-engine/tests/shielded_keyset_in_process.rs' |
+  sed -E 's#^rust/(crates|bin)/([^/]+)/[^:]*:"(\{[^}]*\})?/?(\.\./)*#\2 #' | sort -u)
+checked=0 empty=$(git commit-tree "$(git mktree < /dev/null)" -m empty) blob=$(echo x | git hash-object -w --stdin)
+while read -r crate path; do
+  # A directory stands for its code, data and keys: not its documents, pictures or certificates.
+  while IFS= read -r file; do
+    git read-tree --empty
+    git update-index --add --cacheinfo "100644,$blob,$file"
+    git update-ref HEAD "$(git commit-tree "$(git write-tree)" -p "$empty" -m merge)"
+    got=$("$here/pr-jobs.sh" 2> /dev/null)
+    crates=$(sed -n 's/^crates=//p' <<< "$got")
+    checked=$((checked + 1))
+    if ! grep -qx 'rust=true' <<< "$got" || [[ -n $crates && " $crates " != *" $crate "* ]]; then
+      echo "FAIL: $crate reads $file, which does not run its tests: add it to readers() in ci/github/pr-jobs.sh"
+      fail=1
+    fi
+  done < <(git -C "$repo" ls-files -- "$path" | if [[ -d $repo/$path ]]; then grep -E '\.(rs|tsx?|js|mjs|json|toml|ya?ml|sh|py|asc)$'; else cat; fi)
+done <<< "$named"
+[[ $checked -ge 10 ]] || { echo "FAIL: found only $checked files outside rust/ that Rust code reads"; fail=1; }
+echo "ok: the packages that read $checked files outside rust/"
 exit "$fail"
