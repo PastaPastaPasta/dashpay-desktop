@@ -10,6 +10,7 @@ import type { Backend } from "../api/backend";
 import type { AppEvent } from "../api/generated/commands";
 import type { ContactSummaryInfo, DashPayStatus, NotificationPermission } from "../api/generated/types";
 import { device, type DeviceInfo } from "../app/device";
+import { fullName } from "../contacts/model";
 import { onNotificationAnswer } from "../app/notifyPermission";
 import { messageTable, t } from "../i18n";
 
@@ -99,11 +100,15 @@ export function useRegistrationAlert(walletId: string | undefined, status: DashP
 
 type DashPayNews = Extract<AppEvent, { kind: "dashPayNews" }>;
 
-/** How a notification names someone: their public name, never the user's private alias (an OS
- * notification can show on a locked screen). */
-export function publicName(c: Pick<ContactSummaryInfo, "displayName" | "username">): string | null {
-  return c.displayName?.trim() || (c.username ? `@${c.username}` : null);
+/** How a notification names someone: their public name with who they are beside it, never the
+ * user's private alias (an OS notification can show on a locked screen). */
+export function publicName(c: Pick<ContactSummaryInfo, "displayName" | "username" | "contact">): string {
+  return fullName({ ...c, alias: null });
 }
+
+/** How long an alert waits for a new requester's username, which the engine asks for on the first read. */
+const NAME_READS = 8;
+const NAME_READ_EVERY_MS = 500;
 
 /** The alert for the contact requests in `event`, named from the identity's waiting requests;
  * `null` when it holds none. */
@@ -119,10 +124,21 @@ export function requestAlert(event: Pick<DashPayNews, "events">, nameOf: (contac
 export async function alertDashPayNews(backend: Pick<Backend, "dashpayContacts">, event: DashPayNews): Promise<void> {
   if (!device.info.capabilities.notifications) return;
   if (!event.events.some((e) => e.kind === "requestReceived")) return;
-  const waiting = await backend
-    .dashpayContacts(event.walletId, event.identity, { sections: ["requests"], sort: "dateAdded", text: null })
-    .then((l) => l.sections.flatMap((s) => s.contacts))
-    .catch(() => []);
+  const from = new Set(event.events.filter((e) => e.kind === "requestReceived").map((e) => e.contact));
+  const read = () =>
+    backend
+      .dashpayContacts(event.walletId, event.identity, { sections: ["requests"], sort: "dateAdded", text: null })
+      .then((l) => l.sections.flatMap((s) => s.contacts))
+      .catch(() => null);
+  let waiting = (await read()) ?? [];
+  // Several requests are counted, not named.
+  for (let i = 0; i < NAME_READS && from.size === 1 && waiting.some((c) => from.has(c.contact) && !c.username); i++) {
+    await new Promise((r) => setTimeout(r, NAME_READ_EVERY_MS));
+    const now = await read();
+    // Answered meanwhile: nothing left to announce.
+    if (now && !now.some((c) => from.has(c.contact))) return;
+    waiting = now ?? waiting;
+  }
   const alert = requestAlert(event, (id) => {
     const c = waiting.find((w) => w.contact === id);
     return c ? publicName(c) : null;

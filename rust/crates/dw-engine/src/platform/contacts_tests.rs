@@ -594,6 +594,14 @@ fn profiles_join_from_the_cache() {
     assert_eq!((carol.profile, carol.summary.username), (None, None));
     let dave = j.detail(&me.contacts(), DAVE).unwrap();
     assert_eq!(dave.summary.display_name.as_deref(), Some("Dave"));
+
+    // Another user's texts show as `dw_uri::text` leaves them.
+    me.cache_profile(DAVE, Some("@da\u{200B}ve\u{202E}"));
+    let dave = j.detail(&me.contacts(), DAVE).unwrap();
+    assert_eq!(dave.summary.display_name.as_deref(), Some("dave"));
+    me.cache_profile(DAVE, Some("\u{3164}"));
+    let dave = j.detail(&me.contacts(), DAVE).unwrap();
+    assert_eq!(dave.summary.display_name, None);
 }
 
 // ---------------------------------------------------------------------------
@@ -720,6 +728,7 @@ fn sections_and_search() {
     };
     assert_eq!(found("zE"), names(&[BOB]));
     assert_eq!(found("BOB"), names(&[BOB]));
+    assert_eq!(found("@bob"), names(&[BOB]));
     assert_eq!(found("caro"), names(&[CAROL]));
     assert_eq!(found("dav"), names(&[DAVE]));
     assert_eq!(found(&b58(ERIN)[..6]), names(&[ERIN]));
@@ -1543,6 +1552,67 @@ fn usernames_land_in_the_background_and_signal_contacts() {
     assert_eq!(contact_marks(), 2);
 }
 
+/// A name fetched once shows on the next start before any fetch answers, and
+/// goes from app.sqlite when the contact no longer holds it.
+#[test]
+fn a_fetched_username_shows_on_the_next_start() {
+    let f = Fixture::new(false);
+    f.give_me();
+    f.with_me(|m, _| m.apply_established_contact(established_contact(BOB, 1_000, 2_000)));
+    let names = &f.s.platform.contacts.names;
+    let answer = |bob: Option<Vec<&'static str>>| {
+        let fake = FakeNames {
+            names: bob.map(|n| (id(BOB), n)).into_iter().collect(),
+            ..Default::default()
+        };
+        *guard(&names.source) = Some(Arc::new(fake) as Arc<dyn NameSource>);
+        names.expire(&id(BOB));
+    };
+    let bob = || {
+        let contact = f.dp().contact(b58(ME), b58(BOB)).unwrap().unwrap();
+        contact.summary.username
+    };
+    let read = || {
+        f.page();
+        wait_for("the contact name reads", Duration::from_secs(10), || {
+            f.s.platform.contacts.idle()
+        });
+    };
+    let kept = || {
+        let scope = dw_appdb::local_scope(&f.wallet.to_string());
+        (f.engine)
+            .block_on(f.s.appdb_op(move |db| {
+                db.settings_with_prefix(&scope, super::contact_names::KEPT_PREFIX)
+            }))
+            .unwrap()
+    };
+    // What a start knows: nothing in memory.
+    let start = || {
+        names.forget(&f.wallet);
+        names.hide(id(BOB));
+        answer(None);
+    };
+
+    answer(Some(vec!["bob", "a-bob"]));
+    read();
+    assert_eq!(bob().as_deref(), Some("a-bob"));
+    let rows: Vec<String> = kept().into_iter().map(|(_, value)| value).collect();
+    assert_eq!(rows, ["a-bob\nbob"]);
+
+    start();
+    read();
+    assert!(names.failed(&id(BOB)));
+    assert_eq!(bob().as_deref(), Some("a-bob"));
+
+    answer(Some(vec![]));
+    read();
+    assert_eq!(bob(), None);
+    assert_eq!(kept(), Vec::<(String, String)>::new());
+    start();
+    read();
+    assert_eq!(bob(), None);
+}
+
 /// Session close cancels a name fetch in flight: it never answers or lands,
 /// and the name is no longer owed.
 #[test]
@@ -1950,7 +2020,7 @@ fn a_refused_send_keeps_no_chosen_name() {
         "{pending:?}"
     );
 
-    let me = send(ME, "me-2").unwrap_err();
+    let me = send(ME, "me--2").unwrap_err();
     assert!(
         matches!(
             me,
