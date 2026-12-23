@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DexAsset, DexOrder } from "../api/generated/types";
 import { LINK_TOKENS } from "./address";
-import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid, resolveCatalogAsset } from "./link";
+import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSides, normalizeDexTxid, resolveCatalogAsset } from "./link";
 
 const ORDER: DexOrder = {
   id: "ord-1",
@@ -42,13 +42,13 @@ describe("dex history linking", () => {
 
   it("formats Swap row titles and summaries for Buy and Sell orders", () => {
     expect(dexOrderRowTitle(ORDER)).toBe("Swapped 25 USDC → DASH");
-    expect(dexOrderSummary(ORDER)).toBe("25 USDC → 0.81451535 DASH");
+    expect(dexOrderSides(ORDER)).toEqual(["25 USDC", "0.81451535 DASH"]);
     const sell: DexOrder = { ...ORDER, direction: "sell", symbol: "BTC", fromAmount: "1.5", actualToAmount: "0.00051" };
     expect(dexOrderRowTitle(sell)).toBe("Swapped DASH → 0.00051 BTC");
     expect(dexOrderRowTitle({ ...sell, status: "swapping" })).toBe("Swapping DASH → 0.00051 BTC");
     expect(dexOrderRowTitle({ ...sell, status: "refunded" })).toBe("Swap DASH → 0.00051 BTC");
     expect(dexOrderRowTitle({ ...sell, status: "awaitingDeposit" }), "not known to be sent").toBe("Swap DASH → 0.00051 BTC");
-    expect(dexOrderSummary(sell)).toBe("1.5 DASH → 0.00051 BTC");
+    expect(dexOrderSides(sell)).toEqual(["1.5 DASH", "0.00051 BTC"]);
   });
 
   it("resolves catalog assets by exact id, rejects conflicting contracts, and falls back only on unique contract-less matches", () => {

@@ -21,7 +21,11 @@ use crate::WalletId;
 /// Local wallet scope: [`encode`]'s value.
 pub(crate) const KEY: &str = "contacts.covered";
 
-const VERSION: &str = "1";
+/// Raise it to have every wallet with contacts scanned once more from its
+/// oldest one: a record of another version covers nobody. Version 1 vouched
+/// for scans that could miss a payment when they started over while applied
+/// blocks were not reported yet.
+const VERSION: &str = "2";
 
 pub(crate) fn encode(record: &DashPayBackfillRecord) -> String {
     let covered = hex::encode(record.covered_bytes());
@@ -92,11 +96,11 @@ mod tests {
         assert_eq!(decode(&encode(&empty)), Some(empty));
         for bad in [
             "",
-            "1 300 1000",
-            "1 300 x ",
+            "2 300 1000",
+            "2 300 x ",
             &value[..value.len() - 1],
             &value[..value.len() - 2],
-            &value.replacen('1', "2", 1),
+            &value.replacen('2', "1", 1),
             &format!("{value} "),
         ] {
             assert_eq!(decode(bad), None, "{bad}");

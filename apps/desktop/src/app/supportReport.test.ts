@@ -73,6 +73,12 @@ describe("the support report", () => {
     for (const value of [SECRETS.home, SECRETS.coreAddress, SECRETS.txid, SECRETS.username, SECRETS.email]) expect(report).not.toContain(value);
   });
 
+  it("says how far a look through past blocks is, and how long it has run", () => {
+    const scan = { fromHeight: 2_167_092, height: 2_249_405, targetHeight: 2_593_147, blocksRead: 20_805, wentBack: false, runningSecs: 2_122 };
+    const sync = { running: true, activePhase: "filters", tipHeight: 2_593_147, connectedPeers: 8, caughtUp: false, secondsSinceProgress: 2, phases: [], scan } as SupportFacts["sync"];
+    expect(supportReport({ ...facts, sync })).toContain("Sync: syncing (filters), scan 2167092 to 2249405 for 2122 s, 20805 blocks read, 8 peers, tip 2593147");
+  });
+
   it("says where the logs are, and that a phone keeps none", () => {
     expect(supportReport(facts)).toContain("Logs: dashpay.log in the logs folder");
     const phone = supportReport({ ...facts, mobile: true, layout: "compact" });

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isAppError, type Backend } from "../../api/backend";
-import type { DexAsset, DexOrder, DexQuote, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { DexAsset, DexOrder, DexQuote, NetworkInfo, OutPoint, WalletSummary } from "../../api/generated/types";
 import { lockGeneration } from "../../api/lockGate";
 import { BackendContext, keys, useBackend, useDexAssets, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
@@ -23,7 +23,8 @@ import { chainUsesMemo, validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput, receiveInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
 import { ACTIVE_STATUSES, buyDepositStatus, buyRefreshOffered, quoteLive, sellUnconfirmed } from "../../dex/expiry";
-import { resolveCatalogAsset } from "../../dex/link";
+import { orderShown, resolveCatalogAsset } from "../../dex/link";
+import { SwapAmounts } from "../../dex/SwapAmounts";
 import { quoteSellMax, sellMaxError } from "../../dex/max";
 import { acknowledgeSell, modeAfterResult, pinReviewed, SellDeposit, sellDepositPending, sellKey, sentOrder, subscribeSellDeposits, SWAP_DRAFT_CLOSED, unsettledSell, withSent, type ReviewedSell, type SellMode } from "../../dex/sell";
 import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
@@ -41,6 +42,9 @@ import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { ExternalAmountFields, useDenominationSwitch, useExternalUnits } from "../pay/ExternalAmountFields";
 import { buildExternalPricing, duffsToUnitInput, fiatAmountToDuffs, formatExternalSecondary, type ExternalUnit } from "../pay/externalAmount";
 import { draftSpec, FormField, useEstimate, usePaySheets } from "../pay/form";
+import { FromStep } from "../pay/PayFromBalance";
+import { sourceLabel } from "../pay/fromBalance";
+import { fundsRows, useChosenFunds, usePayFunds, type FundsChoice } from "../pay/payFunds";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import type { DraftSpec } from "../pay/useDraft";
@@ -248,6 +252,11 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     [b],
   );
 
+  const spendOnly = useCallback(
+    (coins: OutPoint[] | null) => withDraft(async (d) => void (await b.draftSetSource(d, coins ? { kind: "outpoints", outpoints: coins } : { kind: "any" }))),
+    [b, withDraft],
+  );
+
   return useMemo(() => ({
     dexSwap: true,
     dexExpiresAt: expiresAt,
@@ -257,6 +266,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     broadcast,
     abandon,
     close,
+    spendOnly,
     beginPayment: () => {
       if (!attempt?.deposit.beginPayment()) return false;
       attempt.grantGeneration = lockGeneration();
@@ -270,7 +280,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     },
     dismissPayment: () => { if (attempt) attempt.dismissed = true; },
     finishPayment,
-  }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
+  }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, spendOnly, attempt, finishPayment, walletId]);
 }
 
 /** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */
@@ -321,6 +331,8 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   const b = useBackend();
   const client = useQueryClient();
   const { walletId } = wallet;
+  const amounts = useDisplay(network);
+  const amountMask = useUi((s) => s.discreet) ? amounts.masked() : null;
   const dexPrefill = useUi((s) => s.dexPrefill);
   const dexOrderId = useUi((s) => s.dexOrderId);
 
@@ -485,6 +497,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
         key={mode.orderId}
         walletId={walletId}
         order={order ?? null}
+        amountMask={amountMask}
         loading={ordersQuery.isFetching}
         asset={asset}
         onRefreshOrder={refreshSingleOrder}
@@ -556,6 +569,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
     return (
       <BuyFlow
         walletId={walletId}
+        amountMask={amountMask}
         preview={preview}
         assets={assets}
         catalogPending={catalog.isLoading}
@@ -687,9 +701,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
                   <AssetIcon symbol={order.symbol} chain={order.chain} size={36} />
                   <span className="dex-order-main">
                     <span className="dex-order-title">
-                      {order.direction === "buy"
-                        ? `${order.fromAmount} ${order.symbol} → ${order.actualToAmount ?? order.expectedToAmount} DASH`
-                        : `${order.fromAmount} DASH → ${order.actualToAmount ?? order.expectedToAmount} ${order.symbol}`}
+                      <SwapAmounts order={orderShown(order, amountMask)} />
                     </span>
                     <span className="dex-order-sub">
                       {sellUnconfirmed(order) ? t("dex.sent.unknownTitle") : `${order.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · ${order.chain}`}
@@ -925,6 +937,12 @@ export function SellFlow({
   const locked = useLockStatus().data?.state === "locked";
   const client = useQueryClient();
   const spendable = usePlainSpendable(walletId).data;
+  const [choice, setChoice] = useState<FundsChoice>(prefillBanner?.funds ?? "auto");
+  // Send's, while CoinJoin holds the Dash wallet to a budget: the two balances never pay together.
+  const joined = prefillBanner?.maxBudget == null;
+  const funds = usePayFunds(walletId, choice, spendable, !wallet.watchOnly, joined);
+  // Where the two never pay together, Max is the larger one's.
+  const maxOf: FundsChoice = joined || funds.choice !== "auto" ? funds.choice : (funds.reach ?? 0) > (funds.own ?? 0) ? "shielded" : "core";
   const pending = usePaymentPending(walletId).confirming;
   const [unit, setUnit] = useState<ExternalUnit>(prefillBanner?.externalAmount ? "asset" : "dash");
   const exactOutput = unit === "asset";
@@ -946,7 +964,9 @@ export function SellFlow({
   // Typed and parsed in DASH to the duff (`dash`); the captions under the field in the short form.
   const decimalDigits = useUi((s) => s.prefs.decimalDigits);
   const caption = useMemo(() => display({ unit: "dash", decimalDigits }, network), [decimalDigits, network]);
-  const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: spendable, pending, discreet, catalogPending, isMainnet: true });
+  const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: funds.available, pending, discreet, catalogPending, isMainnet: true });
+  /** A balance as From shows it: nothing while balances are hidden. */
+  const held = (balance: number) => (discreet ? null : shown.phone ? `${shown.brief(balance)} ${shown.name}` : shown.withUnit(balance));
   const duffs = exactOutput ? null : dashStringToDuffs(amountText);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const isMaxInput = !exactOutput && maxInput?.text === amountText;
@@ -964,8 +984,8 @@ export function SellFlow({
     : exactOutput && !assetReady ? t("dex.sell.inputOnly")
     : exactOutput && asset ? amountProblemText(t, amountText, asset.symbol, asset.decimals)
     : amountProblemText(t, amountText, "DASH", 8);
-  const balanceProblem = (deposit: number | null) => deposit !== null && spendable !== undefined && deposit > spendable
-    ? pendingShortfall(deposit, spendable, pending, shown.withUnit) ?? t("dex.sell.exceedsBalance")
+  const balanceProblem = (deposit: number | null) => deposit !== null && funds.available !== undefined && funds.short(deposit)
+    ? pendingShortfall(deposit, funds.available, pending, shown.withUnit) ?? t("dex.sell.exceedsBalance")
     : null;
   const shortfall = balanceProblem(duffs);
 
@@ -998,7 +1018,7 @@ export function SellFlow({
   const liveQuote = useQuery({
     queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destination, exactOutput, reviewIdentity],
     queryFn: () => isMaxInput && shortfall === null
-      ? quoteSellMax(b, walletId, asset!, destination, duffs, maxInput.budget)
+      ? quoteSellMax(b, walletId, asset!, destination, duffs, maxInput.budget, maxOf)
       : b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
@@ -1029,7 +1049,7 @@ export function SellFlow({
     sentRef.current = txid;
     setSent(txid);
   }, []);
-  const draft = useDexSellDraft(walletId, locked, pinned, onDepositSent);
+  const draft = useChosenFunds(walletId, useDexSellDraft(walletId, locked, pinned, onDepositSent), network, pinned?.expiresAt ?? 0, t("dex.sell.fundedMoved"), funds.choice, joined);
   const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
   const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${reviewIdentity}`, walletId, draft, () => {
@@ -1070,7 +1090,7 @@ export function SellFlow({
     DEFAULT_ADVANCED,
     locked || sheets.held || !pinned || sent !== null,
     shown,
-    `dex:${reviewIdentity}:${pinned ? sellKey(pinned) : ""}`,
+    `dex:${reviewIdentity}:${funds.choice}:${pinned ? sellKey(pinned) : ""}`,
   );
 
   const reviewShortfall = exactOutput ? balanceProblem(pinned?.amountDuffs ?? null) : shortfall;
@@ -1080,7 +1100,7 @@ export function SellFlow({
     ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : errText(liveQuote.error, t("dex.sell.quoteError"))
     : liveQuote.isSuccess ? (liveQuote.data === null ? noMax : t("dex.sell.quoteError")) : null);
   const max = useMutation({
-    mutationFn: (selected: DexAsset) => b.dexSellMax(walletId, selected.id, dryAddress, null),
+    mutationFn: (selected: DexAsset) => quoteSellMax(b, walletId, selected, dryAddress, null, null, maxOf),
   });
   const { reset: resetMaxResult } = max;
   const maxRequest = useRef(0);
@@ -1229,6 +1249,19 @@ export function SellFlow({
               />
             </div>
 
+            {funds.offered && (
+              <FromStep
+                rows={fundsRows(funds, { label: sourceLabel("core"), balance: funds.own === undefined ? null : held(funds.own), reason: null }, held, estimatedDuffs)}
+                source={funds.choice}
+                onChange={(next) => {
+                  resetMax();
+                  // Max was the last choice's: the amount stays, as one typed.
+                  setMaxInput(null);
+                  setChoice(next);
+                }}
+              />
+            )}
+
             <div
               className={`dex-quote-box${dryQuoting ? " is-loading" : ""}${!dryEstimate && !dryQuote.isError ? " is-empty" : ""}`}
               data-testid={dryEstimate ? "dex-sell-dry-quote" : "dex-sell-quote-slot"}
@@ -1349,6 +1382,9 @@ export function SellFlow({
                     <span data-testid="dex-sell-requested-from-pay">{requested} {asset.symbol}</span>
                   </DetailRow>
                 )}
+                {!preview && funds.offered && estimate.data && (
+                  <DetailRow label={t("pay.contact.from.title")} testId="dex-sell-from">{draft.paidFrom(estimate.data)}</DetailRow>
+                )}
                 <DetailRow label={t("dex.sell.provider")}>
                   {quote.provider === "near" ? t("dex.route.near") : t("dex.route.maya")}
                 </DetailRow>
@@ -1459,6 +1495,7 @@ export function SellFlow({
 
 export function BuyFlow({
   walletId,
+  amountMask,
   assets,
   catalogPending,
   nearError,
@@ -1479,6 +1516,8 @@ export function BuyFlow({
   preview = false,
 }: {
   walletId: string;
+  /** What stands in for each amount while balances are hidden; `null` while they show. */
+  amountMask: string | null;
   /** Swaps don't run on this network: the deposit address is never asked for. */
   preview?: boolean;
   assets: DexAsset[];
@@ -1732,6 +1771,7 @@ export function BuyFlow({
       {step === "deposit" && asset && (
         <BuyProgressCard
           walletId={walletId}
+          amountMask={amountMask}
           asset={asset}
           order={activeOrder}
           fallbackDepositAddress={createdQuote?.depositAddress ?? ""}
@@ -1758,6 +1798,7 @@ export function BuyFlow({
 
 function BuyProgressCard({
   walletId,
+  amountMask,
   asset,
   order,
   fallbackDepositAddress,
@@ -1771,6 +1812,7 @@ function BuyProgressCard({
   assetKnown = true,
 }: {
   walletId: string;
+  amountMask: string | null;
   asset: Pick<DexAsset, "id" | "symbol" | "chain" | "chainName" | "decimals">;
   order: DexOrder | null;
   fallbackDepositAddress: string;
@@ -1787,8 +1829,6 @@ function BuyProgressCard({
   const b = useBackend();
   const depositAddress = order?.depositAddress ?? fallbackDepositAddress;
   const depositMemo = order?.depositMemo ?? fallbackDepositMemo;
-  const fromAmount = order?.fromAmount ?? fallbackFromAmount;
-  const receivedDash = order?.actualToAmount ?? order?.expectedToAmount ?? fallbackExpectedDash;
   const expiresAt = order?.expiresAt ?? fallbackExpiresAt;
   const orderStatus = order?.status ?? "awaitingDeposit";
 
@@ -1803,6 +1843,10 @@ function BuyProgressCard({
 
   const countdown = status === "awaitingDeposit" ? fmtCountdown(expiresAt, nowSec) : null;
   const isAwaiting = status === "awaitingDeposit";
+  // With balances hidden too, a deposit still to be made says how much to send.
+  const depositAmount = order?.fromAmount ?? fallbackFromAmount;
+  const fromAmount = isAwaiting ? depositAmount : amountMask ?? depositAmount;
+  const receivedDash = amountMask ?? order?.actualToAmount ?? order?.expectedToAmount ?? fallbackExpectedDash;
   const isSwapping = status === "pending" || status === "swapping";
   const isCompleted = status === "completed";
   const isProblem = status === "incomplete" || status === "expired" || status === "refunded" || status === "failed";
@@ -1810,8 +1854,8 @@ function BuyProgressCard({
   const isShort = status === "incomplete" || (status === "refunded" && order?.refundReason === SHORT_DEPOSIT);
 
   const depositUri = useMemo(
-    () => (assetKnown ? buildDepositUri(asset, depositAddress, fromAmount, depositMemo) : depositAddress),
-    [assetKnown, asset, depositAddress, fromAmount, depositMemo],
+    () => (assetKnown ? buildDepositUri(asset, depositAddress, depositAmount, depositMemo) : depositAddress),
+    [assetKnown, asset, depositAddress, depositAmount, depositMemo],
   );
   const qr = useQuery({
     queryKey: ["dex", walletId, "qr", depositUri],
@@ -2076,6 +2120,7 @@ function SentUnknownView({ txid, inFlight = false, onBack }: { txid: string; inF
 function OrderDetailView({
   walletId,
   order,
+  amountMask,
   loading = false,
   asset,
   onRefreshOrder,
@@ -2084,6 +2129,7 @@ function OrderDetailView({
 }: {
   walletId: string;
   order: DexOrder | null;
+  amountMask: string | null;
   loading?: boolean;
   asset: DexAsset | null;
   onRefreshOrder: (orderId: string) => Promise<void>;
@@ -2128,6 +2174,7 @@ function OrderDetailView({
     return (
       <BuyProgressCard
         walletId={walletId}
+        amountMask={amountMask}
         asset={buyAsset}
         assetKnown={Boolean(asset && asset.supportsBuy && asset.nearAssetId !== null)}
         order={order}
@@ -2153,7 +2200,7 @@ function OrderDetailView({
 
   return (
     <SellProgressCard
-      order={order}
+      order={orderShown(order, amountMask)}
       asset={sellAsset}
       refreshing={refreshing}
       refreshError={error}

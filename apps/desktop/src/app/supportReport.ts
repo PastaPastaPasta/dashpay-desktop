@@ -20,7 +20,7 @@ export interface SupportFacts {
   layout: "compact" | "regular";
   language: string;
   userAgent: string | null;
-  sync: Pick<SyncStatus, "running" | "activePhase" | "tipHeight" | "connectedPeers" | "caughtUp" | "secondsSinceProgress" | "phases"> | null;
+  sync: Pick<SyncStatus, "running" | "activePhase" | "tipHeight" | "connectedPeers" | "caughtUp" | "secondsSinceProgress" | "phases" | "scan"> | null;
 }
 
 const REDACTED = "[redacted]";
@@ -62,7 +62,8 @@ function syncLine(sync: NonNullable<SupportFacts["sync"]>): string {
   const progress = phase && phase.targetHeight ? ` ${Math.floor(((phase.currentHeight ?? 0) / phase.targetHeight) * 100)}%` : "";
   const state = sync.caughtUp ? "caught up" : sync.running ? `syncing (${sync.activePhase ?? "starting"}${progress})` : "stopped";
   const stalled = sync.secondsSinceProgress !== null && sync.secondsSinceProgress > 60 ? `, no progress for ${sync.secondsSinceProgress} s` : "";
-  return `${state}, ${sync.connectedPeers} peers, tip ${sync.tipHeight ?? "unknown"}${stalled}`;
+  const scan = sync.scan ? `, scan ${sync.scan.fromHeight} to ${sync.scan.height} for ${sync.scan.runningSecs} s, ${sync.scan.blocksRead} blocks read` : "";
+  return `${state}${scan}, ${sync.connectedPeers} peers, tip ${sync.tipHeight ?? "unknown"}${stalled}`;
 }
 
 /** The report, in English (it is read by the people who answer it), every line redacted. */

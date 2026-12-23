@@ -7,7 +7,7 @@
 // notifications: it decides whether a payment found "while catching up" is a new block's.
 
 import { useSyncExternalStore } from "react";
-import { isSyncing, NEWS_MS, NOT_SETTLED, SETTLE_MS, settleSync, syncPercent, type Settled, type ShownSync } from "../format/sync";
+import { isSyncing, NEWS_MS, NOT_SETTLED, SETTLE_BLOCKS, SETTLE_MS, settleSync, syncPercent, type Settled, type ShownSync } from "../format/sync";
 import type { SyncStatus } from "./generated/types";
 
 interface Entry {
@@ -85,14 +85,16 @@ export function showSyncForWallet(owner: object, walletId: string) {
   e.walletId = walletId;
 }
 
-const filtersHeight = (s: SyncStatus | null) => s?.phases?.find((p) => p.phase === "filters")?.currentHeight ?? null;
+const filters = (s: SyncStatus | null) => s?.phases?.find((p) => p.phase === "filters");
 
-/** The filters' height falls only when the scan restarts lower: a rescan, a new birth height, or a
- * wallet added or given keys behind the scan. That is a new sync whatever started it. */
-function rewound(prev: SyncStatus | null, next: SyncStatus): boolean {
-  const before = filtersHeight(prev);
-  const after = filtersHeight(next);
-  return before !== null && after !== null && after < before;
+/** A reading that is no part of the sync the percentage was counting. The filters' height falls only when
+ * the scan restarts lower: a rescan, a new birth height, or a wallet added or given keys behind the scan.
+ * A target that jumps is the first peer's: until then the wallet's own last block stood in for it. */
+function newSync(prev: SyncStatus | null, next: SyncStatus): boolean {
+  const [before, after] = [filters(prev), filters(next)];
+  if (before?.currentHeight != null && after?.currentHeight != null && after.currentHeight < before.currentHeight) return true;
+  if (before?.targetHeight != null && after?.targetHeight != null && after.targetHeight - before.targetHeight > SETTLE_BLOCKS) return true;
+  return next.scan != null && next.scan.fromHeight !== (prev?.scan ?? next.scan).fromHeight;
 }
 
 /** Starts a read of `sync_status`: its reply is a reading as of now, and is dropped if an event or a
@@ -109,7 +111,7 @@ export function feedSync(owner: object, raw: SyncStatus, now: number = Date.now(
   const mine = ticket ?? ++e.issued;
   if (mine <= e.applied) return false;
   e.applied = mine;
-  if (rewound(e.raw, raw)) e.peak = null;
+  if (newSync(e.raw, raw)) e.peak = null;
   e.raw = raw;
   e.news = settleSync(e.news, raw, now, NEWS_MS).settled;
   recompute(e, now);
