@@ -25,6 +25,10 @@ scripts/sign-stable-release*.sh
 ci/github/fee-bounds.sh
 ci/github/main-*.sh
 ci/github/pr-jobs*.sh
+ci/github/build-pool*.sh
+ci/github/pool-runner.sh
+ci/github/workflow-lint*
+.github/actions/pool-runner/**
 .github/workflows/playwright.yml
 .github/workflows/ui.yml
 
