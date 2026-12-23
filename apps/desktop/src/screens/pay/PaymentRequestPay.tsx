@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
 import type { Bip70Ack, Bip70Open, Bip70Payment, Bip70Request, NetworkInfo, PaymentRequestLink } from "../../api/generated/types";
 import { useBackend, useLockStatus, useWallets } from "../../api/queries";
+import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { closeSendDraft } from "../../api/send";
 import { openPayForm } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
@@ -369,6 +370,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
     queryKey,
     queryFn: () => b.bip70Open(link.uri),
     retry: false,
+    ...WAITS_FOR_NETWORK,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
   });
