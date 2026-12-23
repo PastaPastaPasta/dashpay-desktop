@@ -92,8 +92,8 @@ export interface FromInputs {
   compact?: boolean;
 }
 
-export interface FromRow {
-  source: PaySource;
+export interface FromRow<S extends string = PaySource> {
+  source: S;
   label: string;
   /** The balance with its unit; `null` while unread or in discreet mode. */
   balance: string | null;
@@ -206,9 +206,18 @@ const ownName = (name: string) => createElement("span", { className: "verbatim" 
 /** What leaves the balance in all: the amount and the quoted Platform fee (the engine takes the fee
  * on top, D-C5). `credit` formats credits with the unit. */
 export function totalText(quote: ContactPayQuoteInfo, contact: string, credit: (credits: string) => string): ReactNode {
-  const total = String(BigInt(quote.credits) + BigInt(quote.feeCredits));
-  return t.rich("pay.contact.from.total", { total: credit(total), source: sourceLabel(quote.source), amount: credit(quote.credits), contact: ownName(contact), fee: credit(quote.feeCredits) });
+  return t.rich("pay.contact.from.total", { ...totalParts(quote, credit), contact: ownName(contact) });
 }
+
+/** `totalText` as plain words. */
+export const totalWords = (quote: ContactPayQuoteInfo, contact: string, credit: (credits: string) => string): string => t("pay.contact.from.total", { ...totalParts(quote, credit), contact });
+
+const totalParts = (quote: ContactPayQuoteInfo, credit: (credits: string) => string) => ({
+  total: credit(String(BigInt(quote.credits) + BigInt(quote.feeCredits))),
+  source: sourceLabel(quote.source),
+  amount: credit(quote.credits),
+  fee: credit(quote.feeCredits),
+});
 
 /** Whether a Shielded refusal for too little is the hold's: what is held would cover the shortfall. */
 const heldShort = (e: AppError, hold: ShieldedHold | null): boolean =>

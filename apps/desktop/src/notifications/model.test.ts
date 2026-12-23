@@ -53,6 +53,11 @@ describe("event lines", () => {
     expect(eventText(ev(1, { kind: "paymentReceived", contact: null, reference: "b0" }), names)).toBe("Someone sent you a payment");
   });
 
+  it("says who each contact is beside the name", () => {
+    expect(names(BOB)).toEqual({ name: "Bob Builder", sub: "@bob", letters: "BB" });
+    expect(names(UNKNOWN)).toEqual({ name: "MALLoR…Hbnm", sub: null, letters: "?" });
+  });
+
   it("follows the chosen language", () => {
     ui.set({ prefs: { ...DEFAULT_PREFS, language: "en-XA" } });
     expect(eventText(ev(1, { kind: "paymentReceived", reference: "b0" }), names)).toMatch(/^⟦Bob Builder .+⟧$/);

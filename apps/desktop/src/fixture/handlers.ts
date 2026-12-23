@@ -64,6 +64,8 @@ export interface Ctx {
   moveStage?: (stage: import("../api/generated/types").MoveStage) => void;
   world: World;
   emit(event: AppEvent): void;
+  /** Runs `then` as the call answers: at once, or when a held call is released. */
+  whenAnswered?(then: () => void): void;
   /** Quits and relaunches the page as `FixtureHandle.relaunch` does (absent outside a page). */
   relaunch?(): void;
 }
@@ -539,8 +541,27 @@ function isIdentityId(s: string): boolean {
 function lookup(dp: DashPayWorld, username: string): UserHit | null {
   if (dp.searchOffline) throw fail("platform.unavailable", "DAPI did not answer");
   const label = username.trim().replace(/\.dash$/i, "").toLowerCase();
-  const hit = dp.directory.find((u) => u.username === label);
+  const hit = dp.directory.find((u) => u.username === label) ?? ownedByContact(dp, label);
   return hit ? { ...hit, relation: relationOf(dp, hit.identity) } : null;
+}
+
+/** A contact's own name, which the directory need not list. */
+function ownedByContact(dp: DashPayWorld, label: string): UserHit | undefined {
+  const c = dp.contacts.find((x) => x.summary.username === label)?.summary;
+  return c && { identity: c.contact, username: label, displayName: c.displayName, avatarUrl: null, relation: c.relation, unverified: false };
+}
+
+/** A name looked up and found with `owner` (`null`: no one) leaves every other contact who showed it
+ * (contact_names.rs `name_belongs_to`). */
+function takeName(ctx: Ctx, walletId: string, dp: DashPayWorld, username: string, owner: string | null) {
+  const label = username.trim().replace(/\.dash$/i, "").toLowerCase();
+  const lost = dp.contacts.filter((c) => c.summary.username === label && c.summary.contact !== owner);
+  if (lost.length === 0) return;
+  for (const c of lost) {
+    c.usernames = c.usernames.filter((n) => n !== label);
+    c.summary = { ...c.summary, username: c.usernames[0] ?? null };
+  }
+  ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "contacts", identity: dp.identities.find((i) => i.isMain)?.identity ?? "" } });
 }
 
 /** `verify_scanned`'s answer for the user `hit`, verified by `code`. */
@@ -1498,6 +1519,7 @@ export const HANDLERS: Handlers = {
       startup: d.startup.startup,
       lastPass: d.lastPass ?? null,
       pendingContactCrypto: d.startup.contactAccountsPending,
+      contactsPaused: d.contactsPaused ?? false,
       loops: fixtureLoops(world.sync.running),
       quorumSource: world.trust.source,
       platformEnabled: true,
@@ -1567,7 +1589,14 @@ export const HANDLERS: Handlers = {
       .slice(0, limit)
       .map((u) => ({ ...u, relation: relationOf(dp, u.identity) }));
   },
-  resolve_user: ({ walletId, username }, { world }) => lookup(dashpay(world, walletId), username),
+  resolve_user: ({ walletId, username }, ctx) => {
+    const dp = dashpay(ctx.world, walletId);
+    const hit = lookup(dp, username);
+    const take = () => takeName(ctx, walletId, dp, username, hit?.identity ?? null);
+    if (ctx.whenAnswered) ctx.whenAnswered(take);
+    else take();
+    return hit;
+  },
 
   // DashPay: contacts
   dashpay_contacts: ({ walletId, identity, query }, { world }) => contactList(dashpay(world, walletId, identity), query),

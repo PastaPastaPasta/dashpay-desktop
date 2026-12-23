@@ -25,9 +25,12 @@ import { useCompact } from "../../app/layout";
 import { CoinJoinFree } from "../../components/CoinJoinFree";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { FormField, PhoneAmountRow, type usePayAmount } from "./form";
-import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
+import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, totalWords, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
 import { contactsUpdatingNotice, type AmountLine } from "./model";
 import { platformHoldText } from "../../api/platformHold";
+import { shortId } from "../../contacts/model";
+import type { Payee } from "./contact";
+import { KeepsRoom, useSaidPayee, type ReviewedPayee } from "./payeeName";
 import { nextMoveText } from "./sendMatrix";
 
 /** The sources as one row of tiles, each a radio with its name and, quieter under it, its balance
@@ -37,10 +40,10 @@ import { nextMoveText } from "./sendMatrix";
  * on it (`chosenForYou`), so the choice is never a silent one. A tile that is not picked keeps its
  * reason for a screen reader and as its tooltip. `disabled`: a payment from the form is still under way,
  * so its source stays. */
-export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false, onFreeCoinJoin }: {
-  rows: readonly FromRow[];
-  source: PaySource;
-  onChange: (s: PaySource) => void;
+export function FromStep<S extends string = PaySource>({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false, onFreeCoinJoin }: {
+  rows: readonly FromRow<S>[];
+  source: S;
+  onChange: (s: S) => void;
   chosenForYou?: boolean;
   onNext?: (move: NonNullable<FromRow["next"]>) => void;
   /** What part of the picked Shielded balance waits on an earlier payment. */
@@ -160,7 +163,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
 /** The chosen source on a phone's From row: its name, its figure and, for the Dash wallet, what of Home's figure
  * that leaves out. The row keeps that third line's room whatever is chosen, so nothing moves as it comes, goes
  * or changes (compact-money.css). */
-function FromValue({ row, id }: { row: FromRow; id: string }) {
+function FromValue({ row, id }: { row: FromRow<string>; id: string }) {
   const detail = row.detail && (row.reason === null || row.source === "core") ? row.detail : null;
   return (
     <span className="pay-from-value" data-testid="pay-from-value">
@@ -308,12 +311,18 @@ export function useBalancePay({
   };
 }
 
+/** What tells two contacts of one name apart, under the name: the `@username`, or the identity's short
+ * id; nothing when that is the name. */
+const secondLine = (p: Payee): string => {
+  const line = p.sub ?? shortId(p.contact);
+  return line === p.name ? "" : line;
+};
+
 /** Confirm, then how the payment ended (the D-C5 Outcomes and Copy tables). */
 export function BalancePaySheet({
   flow,
   quote,
-  name,
-  sub,
+  payee,
   note,
   shown,
   onClose,
@@ -322,9 +331,7 @@ export function BalancePaySheet({
 }: {
   flow: ContactPayFlow;
   quote: ContactPayQuoteInfo | null;
-  name: string;
-  /** What tells two contacts of one name apart: the `@username`, or the identity's short id. */
-  sub: string;
+  payee: ReviewedPayee;
   note: string | null;
   shown: Shown;
   /** `paid`: the payment went or may have, so the form clears. */
@@ -336,6 +343,9 @@ export function BalancePaySheet({
   const sync = useShownSync(useBackend());
   const { amount, credit } = useMaskedAmounts(shown);
   const { step, outcome, settled } = flow;
+  const name = payee.payee.name;
+  const otherName = payee.other && payee.other.name !== name ? payee.other.name : null;
+  const said = useSaidPayee(payee, flow.running);
   // A prompt still open when the sheet goes (a lock) is cancelled: the flow is not left running.
   useEffect(() => () => flow.grants.cancel(), [flow]);
   // A lost reply shows what the read after it settled, once it has; until then, that it is unknown.
@@ -348,9 +358,12 @@ export function BalancePaySheet({
     if (state === "sent") leaveFinishedFlow();
   };
   const text = state ? outcomeText(state, name) : null;
+  const otherText = state === "sent" && otherName !== null ? t("pay.contact.from.sent", { name: otherName }) : null;
   // A lost reply's result holds the room of the longest words it can come to (unknown, sent, not sent) from its
-  // first frame, so settling changes only the words.
-  const kept = lost ? (["pending", "sent", "notSent"] as const).filter((s) => s !== state).map((s) => outcomeText(s, name)) : [];
+  // first frame, by either name, so settling changes only the words.
+  const kept = lost
+    ? (["pending", "sent", "notSent"] as const).flatMap((s) => [name, otherName].filter((n) => n !== null && (s !== state || n !== name)).map((n) => outcomeText(s, n!)))
+    : [];
   const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, sync?.caughtUp !== true) : null;
   // A Shielded payment refused because one from before a restart may still go through: the user
   // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).
@@ -358,29 +371,31 @@ export function BalancePaySheet({
   // What a payment of `q` approves, as its review says it; Send anyway, asked from the refusal, says it too.
   const payeeWords = (q: ContactPayQuoteInfo) => ({
     head: t("components.pinStep.action.send", { amount: credit(q.credits) }),
-    tail: sub && sub !== name ? t("components.pinStep.tail.sendContact", { name, sub }) : t("components.pinStep.tail.send", { who: name }),
+    tail: secondLine(said) ? t("components.pinStep.tail.sendContact", { name: said.name, sub: secondLine(said) }) : t("components.pinStep.tail.send", { who: said.name }),
+  });
+  const confirmParts = (q: ContactPayQuoteInfo) => ({
+    amount: credit(q.credits),
+    source: sourceLabel(q.source),
+    received: amount(q.expectedDuffs),
+    fee: credit(q.feeCredits),
   });
   return (
     <>
-      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" stepKey={step === "lost" ? undefined : step} stepHolds={step === "running"} grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
+      <Sheet title={<KeepsRoom other={otherName && t("pay.contact.pay", { name: otherName })}>{t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })}</KeepsRoom>} width="small" testId="pay-balance-sheet" stepKey={step === "lost" ? undefined : step} stepHolds={step === "running"} grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
               <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(payeeWords(quote).head, payeeWords(quote).tail)}>
-                <span className="pay-payee-name">{name}</span>
-                <span className="contact-row-username">{sub}</span>
+                <span className="pay-payee-name"><KeepsRoom other={otherName}><bdi>{name}</bdi></KeepsRoom></span>
+                <span className="contact-row-username"><KeepsRoom other={payee.other && secondLine(payee.other)}><bdi>{secondLine(payee.payee)}</bdi></KeepsRoom></span>
               </p>
               <p className="sheet-text" data-testid="pay-balance-confirm">
-                {t.rich("pay.contact.from.confirm", {
-                  name: <span className="verbatim">{name}</span>,
-                  amount: credit(quote.credits),
-                  source: sourceLabel(quote.source),
-                  received: amount(quote.expectedDuffs),
-                  fee: credit(quote.feeCredits),
-                })}
+                <KeepsRoom other={otherName && t("pay.contact.from.confirm", { ...confirmParts(quote), name: otherName })}>
+                  {t.rich("pay.contact.from.confirm", { ...confirmParts(quote), name: <span className="verbatim">{name}</span> })}
+                </KeepsRoom>
               </p>
               <p className="sheet-text" data-testid="pay-balance-total">
-                {totalText(quote, name, credit)}
+                <KeepsRoom other={otherName && totalWords(quote, otherName, credit)}>{totalText(quote, name, credit)}</KeepsRoom>
               </p>
               <div className="sheet-actions">
                 <DashButton variant="tintedGray" size="large" data-testid="pay-balance-cancel" disabled={flow.running} onClick={() => onClose(false)}>
@@ -408,7 +423,7 @@ export function BalancePaySheet({
                     {text.title}
                   </p>
                   <p className="sheet-text" data-testid="pay-balance-outcome-text">
-                    {text.text}
+                    <KeepsRoom other={otherText}>{text.text}</KeepsRoom>
                   </p>
                 </div>
                 {kept.map((k, i) => (

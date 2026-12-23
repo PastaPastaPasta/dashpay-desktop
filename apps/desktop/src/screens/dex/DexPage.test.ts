@@ -55,6 +55,7 @@ describe("Swap step 1", () => {
     const html = render(
       createElement(BuyFlow, {
         walletId,
+        amountMask: null,
         assets,
         catalogPending: false,
         nearError: null,
@@ -162,6 +163,7 @@ describe("Swap step 1", () => {
     const html = render(
       createElement(BuyFlow, {
         walletId,
+        amountMask: null,
         assets,
         catalogPending: false,
         nearError: null,

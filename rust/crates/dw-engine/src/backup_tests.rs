@@ -1227,6 +1227,59 @@ fn a_lock_during_the_first_unlocks_backups_lets_the_next_unlock_finish_them() {
     assert_eq!(notices.backup_failed(), 0);
 }
 
+/// A vault that gets a secret only the device keeps, as a phone's PIN sets
+/// one, while its automatic backup is on the way: no file is sealed under that
+/// secret, and the ones its passphrase opens stay.
+#[test]
+fn a_switch_to_a_device_secret_during_an_automatic_backup_writes_no_file() {
+    let dir = dw_testutil::private_tempdir();
+    let notices = Arc::new(Notices::default());
+    let (engine, session, ids) = relaunched_locked(dir.path(), &[PHRASE], 1, notices.clone());
+    let files = || {
+        let mut names = file_names(&session.backup_directory());
+        names.retain(|n| n.ends_with(EXTENSION));
+        names
+    };
+    let before = files();
+    assert_eq!(before.len(), 1, "{before:?}");
+    let slot = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let written = Arc::clone(&slot);
+    // How many backups had been sealed at each time the slot was asked for.
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (times, of) = (Arc::clone(&asked), Arc::downgrade(&session));
+    session.set_device_bound(Arc::new(move |_| {
+        if let Some(session) = of.upgrade() {
+            let sealed = session.backups.sealed.load(Ordering::SeqCst);
+            times.lock().unwrap().push(sealed);
+        }
+        written.load(Ordering::SeqCst)
+    }));
+    record_failure_at(&session, ids[0], "1");
+    let pause = Arc::new(TestPause::default());
+    *session.backups.pause.lock().unwrap() = Some(pause.clone());
+    unlock(&engine, &session);
+    assert!(pause.wait_reached(Duration::from_secs(60)));
+
+    // The phone writes its slot, then the vault's key changes.
+    slot.store(true, Ordering::SeqCst);
+    engine
+        .block_on(session.change_passphrase(
+            Zeroizing::new(VAULT_PASSPHRASE.to_vec()),
+            Zeroizing::new(b"a secret of the device".to_vec()),
+        ))
+        .unwrap();
+    pause.release.notify_one();
+    wait_until("both runs end", || {
+        session.backups.runs_done.load(Ordering::SeqCst) == 2
+    });
+
+    assert_eq!(files(), before);
+    // Before the seal, after it, and once for the change's own run.
+    assert_eq!(*asked.lock().unwrap(), [0, 1, 1]);
+    assert_eq!(notices.backup_failed(), 0);
+    assert_eq!(failures(&engine, &session), []);
+}
+
 /// An unlock that comes while a run that found the vault locked is ending
 /// still gets every wallet backed up.
 #[test]

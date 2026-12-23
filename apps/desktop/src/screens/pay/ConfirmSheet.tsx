@@ -41,7 +41,8 @@ import { expiryText, paymentRequestRefused, requestErrorText, requestLive, reque
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
-import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
+import { KeepsRoom, reviewStands, type ReviewedPayee } from "./payeeName";
+import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText } from "./contact";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee } from "./WalletPayeeView";
 import { identityShortfall } from "../../dashpay/topup";
@@ -59,6 +60,7 @@ import {
   fundedPromise,
   GRANT_LIFE_MS,
   GRANT_MARGIN_MS,
+  movedNote,
   notSentOutcome,
   orderNotSent,
   PayFundingRefused,
@@ -86,9 +88,8 @@ import { monotonicMs } from "../../app/monotonic";
 const USING: Readonly<Record<Advanced["coins"], string>> = messageTable("pay.confirm.using", ["any", "mixed", "selected"]);
 
 /** The contact a payment pays (DP3-06): who it is, and whether Send accepts their request too. */
-export interface ConfirmContact {
+export interface ConfirmContact extends ReviewedPayee {
   identity: string;
-  payee: Payee;
   acceptsToo: boolean;
   /** The accept went through (D11): the form pays without it from now on. */
   onAccepted: () => void;
@@ -540,6 +541,15 @@ export function ConfirmSheet({
       return !pinRefused.current;
     },
   });
+  // Digits typed for a payee the review names otherwise now are typed again; a username that is only
+  // confirmed keeps them.
+  const typedFor = useRef(contact);
+  const { reset: retype, busy: checking } = pinEntry;
+  useLayoutEffect(() => {
+    const before = typedFor.current;
+    typedFor.current = contact;
+    if (before && contact && !checking && !reviewStands(before.payee, contact)) retype();
+  }, [contact, checking, retype]);
   const biometricKey = useBiometricKey(() => {
     pinSecret.current = null;
     void send();
@@ -764,11 +774,14 @@ export function ConfirmSheet({
     // the Dash wallet's estimate of the same payment (`fundedPromise`).
     let promised = confirmed;
     let moveCost = 0;
+    /** Dash moved for a payment that is then not sent: its result says where the Dash is. */
+    let moved = "";
     if (funding && grant) {
       setFunded(true);
       try {
         const fresh = await funding.run(moveGrant?.id ?? null);
         moveCost = fresh.cost;
+        moved = funding.moved;
         const kept = fundedPromise(confirmed, fresh.estimate, funding.cost);
         if (!kept) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
         promised = kept;
@@ -783,6 +796,7 @@ export function ConfirmSheet({
           authId = grant.id;
         }
       } catch (e) {
+        funding.giveUp?.();
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
         if (e instanceof PayFundingRefused) notSent(e.text);
         else {
@@ -810,7 +824,7 @@ export function ConfirmSheet({
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
         const said = () => failureText(e, chain, amountUnit, toContact, syncing);
         const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
-        notSent(o.text, o.error);
+        notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error);
       }
       return;
     } finally {
@@ -820,7 +834,7 @@ export function ConfirmSheet({
     if (!keepsPromise(promised, prepared.summary)) {
       await draft.abandon(d, prepared.handle);
       endLease();
-      const changed = t("pay.result.changed");
+      const changed = `${t("pay.result.changed")}${movedNote(null, moved)}`;
       attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true });
       return;
     }
@@ -841,7 +855,7 @@ export function ConfirmSheet({
       const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
-        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));
+        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error));
       } else attempt.outcome(accepted && o.kind === "unknown" ? { ...o, text: `${accepted} ${o.text}` } : o);
     } finally {
       // The lease ends with the first broadcast (dwcli's point): a retry needs none.
@@ -902,7 +916,7 @@ export function ConfirmSheet({
           ? targetTitle(spec.fee.targetBlocks)
           : t("pay.confirm.feeRateValue", { rate: full(spec.fee.duffsPerKb, false), unit: network.unitName })}
       </DetailRow>
-      <DetailRow label={t("pay.confirm.usingLabel")}>{coinsText(coins)}</DetailRow>
+      <DetailRow label={t("pay.confirm.usingLabel")} testId="pay-confirm-using">{draft.paidFrom?.(estimate) ?? coinsText(coins)}</DetailRow>
     </>
   );
 
@@ -922,7 +936,11 @@ export function ConfirmSheet({
           {watchOnlyNote === null && (
             <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
               {contact?.acceptsToo
-                ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
+                ? (
+                  <KeepsRoom other={contact.other && t("pay.confirm.acceptQuestion", { name: contact.other.name })}>
+                    {t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })}
+                  </KeepsRoom>
+                )
                 : hardware ? t("pay.confirm.trezor.review")
                 : actions.unsignedFirst
                 ? t("pay.confirm.unsignedQuestion")
@@ -938,8 +956,8 @@ export function ConfirmSheet({
                 <span className="pay-payee">
                   <Avatar letters={contact.payee.letters} identity={contact.payee.contact} />
                   <span className="pay-payee-names">
-                    <span className="confirm-label verbatim">{contact.payee.name}</span>
-                    {contact.payee.sub && <span className="contact-row-username">{contact.payee.sub}</span>}
+                    <span className="confirm-label verbatim"><KeepsRoom other={contact.other?.name ?? null}><bdi>{contact.payee.name}</bdi></KeepsRoom></span>
+                    {contact.payee.sub && <span className="contact-row-username"><KeepsRoom other={contact.other?.sub ?? null}><bdi>{contact.payee.sub}</bdi></KeepsRoom></span>}
                   </span>
                 </span>
               )}

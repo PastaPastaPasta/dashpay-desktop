@@ -13,7 +13,7 @@ const PLATFORM_PAYEE = "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
 const ADDRESSES = [/^[Xy][1-9A-HJ-NP-Za-km-z]{25,34}$/, /^[Xy][1-9A-HJ-NP-Za-km-z]+…[1-9A-HJ-NP-Za-km-z]+$/, /^tdash1[0-9a-z]+$/, /^[0-9a-f]{64}$/, /^[\p{Nd}.,]+ t?DASH$/u, /^Payroll$/];
 
 /** The fixture's contacts. */
-const CONTACTS = [/^(Carol|Grace Hopper|Bob Builder|Dave|dave|Erin|heidi)$/, /^\p{L}{1,2}$/u];
+const CONTACTS = [/^(Carol|Grace Hopper|Bob Builder|Dave|@dave|Erin|@heidi)$/, /^\p{L}{1,2}$/u];
 
 /** Still English: a contact's payment note comes from contacts/pane.ts. */
 

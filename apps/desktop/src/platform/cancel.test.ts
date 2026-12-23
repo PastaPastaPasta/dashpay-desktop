@@ -71,7 +71,7 @@ describe("which way out a held item offers", () => {
 
   it("names the recipient as its row does: the contact, else the shortened address", () => {
     expect(recipientOf(held("ps-1", "send", { to: PAYEE }))).toBe("tdash1kq7r3m…8p0s2a4d6f8h");
-    expect(recipientOf(held("cp-1", "contactPayment", { contact: { identity: "x", username: "alice", displayName: "Alice", avatarUrl: null } }))).toBe("Alice");
+    expect(recipientOf(held("cp-1", "contactPayment", { contact: { identity: "x", username: "alice", displayName: "Alice", avatarUrl: null } }))).toBe("Alice (@alice)");
   });
 });
 
@@ -85,7 +85,7 @@ describe("the move out of a held send", () => {
 
   it("says the recipient wasn't paid once it went through, and was paid once the payment did", () => {
     expect(moveOutcomeCopy(outcome, false, credits, amount, moveExit([send], "ps-1"))).toEqual({ title: MOVE_COPY.done.title, text: "Moved to your Dash wallet. tdash1kq7r3m…8p0s2a4d6f8h wasn't paid." });
-    expect(moveOutcomeCopy({ ...outcome, state: "failed" }, true, credits, amount, moveExit([paid], "ps-1"))).toEqual({ title: MOVE_COPY.failed.title, text: "The payment went through first, so Alice was paid. The move wasn't charged." });
+    expect(moveOutcomeCopy({ ...outcome, state: "failed" }, true, credits, amount, moveExit([paid], "ps-1"))).toEqual({ title: MOVE_COPY.failed.title, text: "The payment went through first, so Alice (@alice) was paid. The move wasn't charged." });
   });
 
   it("says nothing of the payment while neither is known", () => {
@@ -99,8 +99,8 @@ describe("the move out of a held send", () => {
   });
 
   it("names the payment, its amount and recipient, on Confirm", () => {
-    expect(MOVE_COPY.exitSend.line("0.01 tDASH", "Alice")).toBe(
-      "This payment of 0.01 tDASH to Alice may still go through. Moving uses the same Platform funds to send to your Dash wallet instead, so only one of the two can go through. If the move goes through, Alice isn't paid, and the amount, less fees, goes to your Dash wallet.",
+    expect(MOVE_COPY.exitSend.line("0.01 tDASH", "Alice (@alice)")).toBe(
+      "This payment of 0.01 tDASH to Alice (@alice) may still go through. Moving uses the same Platform funds to send to your Dash wallet instead, so only one of the two can go through. If the move goes through, Alice (@alice) isn't paid, and the amount, less fees, goes to your Dash wallet.",
     );
   });
 });
@@ -123,28 +123,28 @@ describe("the move out of a held cancel, or of an item too small to cancel", () 
     expect(moveExitLine(moveExit([cancelOfMove, move], "pc-2")!, credits)).toBe(
       "This cancel of 0.4 tDASH, and the move it cancels, may still go through. Moving uses the same Platform funds to send to your Dash wallet instead, so only one of the three can go through. If this move goes through, neither of the others does, and the amount, less fees, goes to your Dash wallet.",
     );
-    expect(moveExitLine(moveExit([cancelOfPayout, payout], "pc-2")!, credits)).toContain("and the payment to Alice it cancels, may still go through");
+    expect(moveExitLine(moveExit([cancelOfPayout, payout], "pc-2")!, credits)).toContain("and the payment to Alice (@alice) it cancels, may still go through");
     expect(moveExitLine(moveExit([move], "pm-1")!, credits)).toBe(
       "This move of 0.00015 tDASH may still go through. Moving again uses the same funds, so only one goes through, and either way the amount, less fees, reaches your Dash wallet.",
     );
-    expect(moveExitLine(moveExit([payout], "cp-1")!, credits)).toContain("This payment of 0.00015 tDASH to Alice may still go through.");
+    expect(moveExitLine(moveExit([payout], "cp-1")!, credits)).toContain("This payment of 0.00015 tDASH to Alice (@alice) may still go through.");
   });
 
   it("says which of them went through once Activity shows it", () => {
     const copy = (failed: boolean, rows: PlatformActivity[], id = "pc-2") => moveOutcomeCopy(failed ? { ...outcome, state: "failed" } : outcome, failed, credits, amount, moveExit(rows, id)).text;
     expect(copy(false, [cancelOfMove, move])).toBe("Moved to Dash wallet. The cancel and the earlier move didn't go through.");
-    expect(copy(false, [cancelOfPayout, payout])).toBe("Moved to your Dash wallet. Alice wasn't paid.");
+    expect(copy(false, [cancelOfPayout, payout])).toBe("Moved to your Dash wallet. Alice (@alice) wasn't paid.");
     const done = { state: "done" as const, mayLand: false };
     const lost = { state: "failed" as const, mayLand: false };
     expect(copy(true, [{ ...cancelOfMove, ...done }, { ...move, ...lost }])).toBe("The cancel went through first, so the amount is in your Platform balance, minus its fee. The move wasn't charged.");
-    expect(copy(true, [{ ...cancelOfPayout, ...done }, { ...payout, ...lost }])).toBe("The cancel went through first, so Alice wasn't paid and the amount is in your Platform balance, minus its fee. The move wasn't charged.");
+    expect(copy(true, [{ ...cancelOfPayout, ...done }, { ...payout, ...lost }])).toBe("The cancel went through first, so Alice (@alice) wasn't paid and the amount is in your Platform balance, minus its fee. The move wasn't charged.");
     expect(copy(true, [{ ...cancelOfMove, ...lost }, { ...move, ...done }])).toBe("The earlier move went through first, so the amount is in your Dash wallet. This move wasn't charged.");
-    expect(copy(true, [{ ...cancelOfPayout, ...lost }, { ...payout, ...done }])).toBe("The payment went through first, so Alice was paid. The move wasn't charged.");
+    expect(copy(true, [{ ...cancelOfPayout, ...lost }, { ...payout, ...done }])).toBe("The payment went through first, so Alice (@alice) was paid. The move wasn't charged.");
     // An item too small to cancel: a move's exit is done as any move; lost, the earlier one went through.
     expect(copy(false, [move], "pm-1")).toBe(moveOutcomeCopy(outcome, false, credits, amount).text);
     expect(copy(true, [{ ...move, ...done }], "pm-1")).toBe("The earlier move went through first, so the amount is in your Dash wallet. This move wasn't charged.");
-    expect(copy(false, [payout], "cp-1")).toBe("Moved to your Dash wallet. Alice wasn't paid.");
-    expect(copy(true, [{ ...payout, ...done }], "cp-1")).toBe("The payment went through first, so Alice was paid. The move wasn't charged.");
+    expect(copy(false, [payout], "cp-1")).toBe("Moved to your Dash wallet. Alice (@alice) wasn't paid.");
+    expect(copy(true, [{ ...payout, ...done }], "cp-1")).toBe("The payment went through first, so Alice (@alice) was paid. The move wasn't charged.");
     // None of them went through: something else spent the funds, as any failed move says.
     for (const [rows, id] of [[[{ ...cancelOfMove, ...lost }, { ...move, ...lost }], "pc-2"], [[{ ...cancelOfPayout, ...lost }, { ...payout, ...lost }], "pc-2"], [[{ ...move, ...lost }], "pm-1"], [[{ ...payout, ...lost }], "cp-1"]] as const) {
       expect(copy(true, [...rows], id)).toBe(MOVE_COPY.failed.text);
@@ -164,7 +164,7 @@ describe("the move out of a held cancel, or of an item too small to cancel", () 
     expect(CANCEL_COPY.tooSmall("move", "0.00015 tDASH", "")).toBe(
       "This move of 0.00015 tDASH is too small to cancel. You can move the same funds to your Dash wallet instead. Only one of the two can go through, and either way the amount, less fees, reaches your Dash wallet.",
     );
-    expect(CANCEL_COPY.tooSmall("payment", "0.00015 tDASH", "Alice")).toContain("if the move does, Alice isn't paid");
+    expect(CANCEL_COPY.tooSmall("payment", "0.00015 tDASH", "Alice (@alice)")).toContain("if the move does, Alice (@alice) isn't paid");
   });
 });
 
@@ -258,7 +258,7 @@ describe("the cancel's outcome", () => {
 
   it("words the move's and the payment's cancel apart", () => {
     expect(CANCEL_COPY.body("move", "0.4 tDASH", "0.0000065 tDASH", "")).toContain("this move of 0.4 tDASH to your Dash wallet");
-    expect(CANCEL_COPY.body("payment", "0.4 tDASH", "0.0000065 tDASH", "Alice")).toContain("If the cancel goes through, Alice isn't paid");
+    expect(CANCEL_COPY.body("payment", "0.4 tDASH", "0.0000065 tDASH", "Alice (@alice)")).toContain("If the cancel goes through, Alice (@alice) isn't paid");
     expect([CANCEL_COPY.confirm("move"), CANCEL_COPY.confirm("payment"), CANCEL_COPY.dismiss]).toEqual(["Cancel move", "Cancel payment", "Keep waiting"]);
   });
 });
