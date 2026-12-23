@@ -1299,6 +1299,16 @@ fn a_change_waits_for_a_running_clean_up() {
     engine.block_on(changing).unwrap().unwrap();
     wait_for_runs(&session, 2);
     assert!(!old_copies_wait(&session), "and it was carried out");
+
+    let running = engine.block_on(session.backups.old_copies.lock());
+    let replacing = session.rt.spawn({
+        let session = Arc::clone(&session);
+        async move { (session.change_lost_passphrase(Zeroizing::new(vec![b'f'; 64]))).await }
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!replacing.is_finished());
+    drop(running);
+    engine.block_on(replacing).unwrap().unwrap();
 }
 
 /// A change to a secret nobody types leaves the earlier backups opening
@@ -1329,6 +1339,13 @@ fn automatic_backups_do_not_follow_a_secret_nobody_types() {
         ))
         .unwrap();
     wait_for_runs(&session, 2);
+    assert_eq!(std::fs::read(&old).unwrap(), bytes);
+
+    // The secret is lost and another one takes its place.
+    engine
+        .block_on(session.change_lost_passphrase(Zeroizing::new(vec![b'g'; 64])))
+        .unwrap();
+    wait_for_runs(&session, 3);
     assert_eq!(std::fs::read(&old).unwrap(), bytes);
 }
 

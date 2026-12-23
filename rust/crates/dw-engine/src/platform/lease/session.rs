@@ -840,17 +840,18 @@ impl NetworkSession {
     }
 
     /// [`Self::change_passphrase`] of an open vault whose passphrase is lost
-    /// (`Vault::check_lost_passphrase_change`). The caller has made sure who
-    /// may ask.
+    /// (`Vault::check_lost_passphrase_change`), to a secret nobody types: the
+    /// earlier automatic backups stay as they are. The caller has made sure
+    /// who may ask.
     pub async fn change_lost_passphrase(
         self: &Arc<Self>,
         new: Zeroizing<Vec<u8>>,
     ) -> Result<VaultStatus, EngineError> {
-        self.checked_revoking_vault_op(
+        self.changing_passphrase(self.checked_revoking_vault_op(
             RevokeCause::PassphraseChange,
             move |v| v.check_lost_passphrase_change(&new),
             |v, change| v.apply_passphrase_change(change),
-        )
+        ))
         .await
     }
 
