@@ -8776,8 +8776,10 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
 }
 
+/* A username it names may run 63 characters with nowhere to break. */
 .transfer-attention-text {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .transfer-attention-line > .dash-button {
