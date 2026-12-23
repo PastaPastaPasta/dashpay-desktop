@@ -19,16 +19,34 @@ die() { echo "::error::stored-formats: $*" >&2; exit 1; }
 has() { [[ -n "$(git ls-tree "$1" -- "$2")" ]]; } # has COMMIT PATH
 
 # definition NAME: the Rust struct or enum NAME from stdin with its serde attributes, without comments and other attributes.
+# Prints nothing when it is not there, and fails when it does not end.
 definition() {
   awk -v name="$1" '
-    { gsub(/[[:space:]]+/, " "); sub(/^ /, "") }
-    /^\/\// || /^#\[(derive|ts|doc|cfg|allow)/ || /^$/ { next }
-    !on && /^#\[serde/ { attributes = attributes $0 "\n"; next }
-    !on && $0 ~ "^(pub(\\([a-z]+\\))? )?(struct|enum) " name "( |<|\\(|;|$)" { printf "%s", attributes; on = 1; first = 1 }
+    function depth(text,   opened, closed) { # brackets of any kind, but not in strings
+      gsub(/"([^"\\]|\\.)*"/, "", text)
+      opened = gsub(/[\[({]/, "", text)
+      closed = gsub(/[])}]/, "", text)
+      return opened - closed
+    }
+    { gsub(/[[:space:]]+/, " "); sub(/^ /, ""); sub(/(^| )\/\/.*/, ""); sub(/ $/, "") }
+    $0 == "" { next }
+    in_attribute || /^#\[/ {
+      attribute = in_attribute ? attribute " " $0 : $0
+      open_in_it = (in_attribute ? open_in_it : 0) + depth($0)
+      in_attribute = open_in_it > 0
+      if (in_attribute) next
+      if (attribute ~ /^#\[serde/) { if (on) print attribute; else attributes = attributes attribute "\n" }
+      next
+    }
+    !on && $0 ~ "^(pub(\\([^)]*\\))? )?(struct|enum) " name "( |<|\\(|;|$)" { printf "%s", attributes; on = 1; level = 0; opened = 0 }
     !on { attributes = ""; next }
-    { sub(/ ?\/\/.*/, ""); print }
-    /^}/ || (first && /;$/) { exit }
-    { first = 0 }'
+    {
+      print
+      level += depth($0)
+      if ($0 ~ /[({]/) opened = 1
+      if (level == 0 && (/;$/ || (opened && /}$/))) { done = 1; exit }
+    }
+    END { if (on && !done) exit 1 }'
 }
 
 # What commit $1 has for the entry PATH ($2) and NAME ($3, may be empty). Nothing when it is not there.
@@ -41,7 +59,7 @@ value() {
   fi
   text=$(git show "$1:$2") || die "cannot read $2 at $1"
   case $3 in
-    type:*) definition "${3#type:}" <<< "$text" ;;
+    type:*) definition "${3#type:}" <<< "$text" || die "cannot read ${3#type:} in $2 at $1 to its end" ;;
     *) grep -E "(^|[^A-Za-z0-9_])const $3: " <<< "$text" || true ;;
   esac
 }
@@ -107,13 +125,17 @@ check)
   # A stored type, and every type of ours inside it.
   while read -r path name; do
     [[ -n "$path" ]] || continue
-    body=$([[ ! -f "$path" ]] || definition "${name#type:}" < "$path")
-    [[ -n "$body" ]] || { echo "::error file=$list::$path has no ${name#type:}" >&2; rc=1; continue; }
+    body=$([[ ! -f "$path" ]] || definition "${name#type:}" < "$path") || body=
+    [[ -n "$body" ]] || { echo "::error file=$list::$path has no ${name#type:} that can be read to its end" >&2; rc=1; continue; }
     for inner in $(sed -E 's/#\[[^]]*\]//' <<< "$body" | tail -n +2 | grep -oE '[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*' | LC_ALL=C sort -u); do
       # A field's type, or what an enum's variant holds; not the variant's own name.
       grep -qE "(:|\\(|<|, ?)[^=]*(^|[^A-Za-z0-9_])$inner([^A-Za-z0-9_]|$)" <<< "$(tail -n +2 <<< "$body")" || continue
-      git grep --untracked -qE "^(pub(\\([a-z]+\\))? )?(struct|enum) $inner( |<|\\(|;|$)" -- "$(cut -d/ -f1-3 <<< "$path")/src/*.rs" || continue
-      grep -qE " type:$inner$" <<< "$all" || { echo "::error file=$list::$path ${name#type:} holds a $inner, which the list does not name" >&2; rc=1; }
+      # Every type of that name in the crate: which of them is meant is for a person to say.
+      while read -r file; do
+        [[ -n "$file" ]] || continue
+        grep -qxF "$file type:$inner" <<< "$all" ||
+          { echo "::error file=$list::$path ${name#type:} holds a $inner, and the list does not name the one in $file" >&2; rc=1; }
+      done < <(git grep --untracked -lE "^(pub(\\([^)]*\\))? )?(struct|enum) $inner( |<|\\(|;|$)" -- "$(cut -d/ -f1-3 <<< "$path")/src/*.rs")
     done
   done < <(awk '$2 ~ /^type:/' <<< "$all")
   exit "$rc"

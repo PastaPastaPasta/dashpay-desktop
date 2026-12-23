@@ -60,24 +60,45 @@ state_of() { # state_of FILE: what the page of the release in FILE says
   jq -r '.body // ""' "$1" | python3 -I "$here/release-page.py" state
 }
 newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$1" ]]; }
-by_hand="somebody made it a full release by hand, and it never passed its gate"
+# is_out FILE: does the full release in FILE count as released? Otherwise the reason goes to `why`. One that is under test or
+# taken back was made a full release by hand; one that the workflow did not publish with the signed update manifest
+# (release-publish.sh, DW_ALLOW_UNSIGNED_STABLE) would leave installed copies without updates.
+is_out() {
+  local state
+  state=$(state_of "$1") || die "cannot tell what the page of $(jq -r .tag_name "$1") says"
+  why=
+  case "$state" in
+    released | promoted) ;;
+    under-test | taken-back) why="its page is '$state': somebody made it a full release by hand, and it never passed its gate"; return 1 ;;
+    *) die "cannot tell what the page of $(jq -r .tag_name "$1") says" ;;
+  esac
+  jq -e '.author.login == "github-actions[bot]" and (["stable-update.json", "stable-update.json.asc"] - [.assets[].name] == [])' "$1" > /dev/null ||
+    { why="the workflow did not publish it with a signed update manifest"; return 1; }
+}
+# What this script has just done itself. GitHub can answer from before a write for a moment, so these win over what it says.
+is_known_out=
+is_known_gone=
 # newest_released [BEFORE]: the newest version that is out, older than BEFORE if that is given, goes to `newest`, and its
-# release to newest.json. Only a full release counts whose page has no notice: one that is under test or taken back was
-# made a full release by hand.
+# release to newest.json.
 newest_released() {
-  local v all
-  newest=
-  all=$(gh api "repos/$repo/releases" --paginate \
-    --jq '.[] | select((.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tag_name') || die "cannot list the releases"
-  while read -r v; do
-    [[ -n "$v" ]] || continue
-    [[ -z "${1:-}" ]] || newer "$1" "$v" || continue
-    release "$v" > "$work/newest.json" || die "cannot read the release $v"
-    case "$(state_of "$work/newest.json")" in
-      released | promoted) newest=$v; return ;;
-      *) echo "::warning::promote: $v does not count: $by_hand. Take it back too" >&2 ;;
-    esac
-  done < <(sort -t. -k1.2,1nr -k2,2nr -k3,3nr <<< "$all")
+  local v all n
+  for n in 1 2 3 4 5; do
+    [[ $n == 1 ]] || sleep "${DW_RETRY_SECONDS:-3}"
+    newest=
+    all=$(gh api "repos/$repo/releases" --paginate \
+      --jq '.[] | select((.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tag_name') || die "cannot list the releases"
+    while read -r v; do
+      [[ -n "$v" && "$v" != "$is_known_gone" ]] || continue
+      [[ -z "${1:-}" ]] || newer "$1" "$v" || continue
+      release "$v" > "$work/newest.json" || die "cannot read the release $v"
+      if is_out "$work/newest.json"; then newest=$v; break; fi
+      [[ "$v" != "$is_known_out" ]] || break # from before this script promoted it
+      echo "::warning::promote: $v does not count: $why. Take it back" >&2
+    done < <(sort -t. -k1.2,1nr -k2,2nr -k3,3nr <<< "$all")
+    [[ -n "$is_known_out" && "$newest" != "$is_known_out" ]] || return 0
+    [[ -z "$newest" ]] || ! newer "$newest" "$is_known_out" || return 0
+  done
+  die "$is_known_out is released, but GitHub's list does not show it yet; run this again in a minute"
 }
 # settle: Latest is the newest version that is out. Two people can work at the same time, and the last write wins, also when
 # it is the older version; and when a version is taken back, GitHub falls back to any other full release. So every change
@@ -113,6 +134,7 @@ if ((back)); then
     edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: true, make_latest: "false", body: $body}'
     echo "promote: $tag is a pre-release again, with a warning on its page"
   fi
+  is_known_gone=$tag
   settle
   exit 0
 fi
@@ -124,12 +146,12 @@ git diff --quiet refs/remotes/origin/main -- ci/release && [[ -z "$(git status -
   die "ci/release differs from main: run this from an up-to-date checkout of main"
 release "$tag" > "$work/release.json" || die "$tag has no published release"
 if [[ "$(jq .prerelease "$work/release.json")" == false ]]; then
-  page=$(state_of "$work/release.json")
-  [[ "$page" =~ ^(released|promoted)$ ]] ||
-    die "$tag is a full release, but its page is '$page': $by_hand. Installed copies may be offered it. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
+  is_out "$work/release.json" ||
+    die "$tag is a full release, but $why. Installed copies may be offered it. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
   echo "promote: $tag is released already"
   read_latest
   [[ "$latest" == "$tag" ]] || require_no_hold
+  is_known_out=$tag
   settle
   exit 0
 fi
@@ -141,4 +163,5 @@ jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" pr
 require_no_hold
 require_newer "$tag"
 edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}'
+is_known_out=$tag
 settle

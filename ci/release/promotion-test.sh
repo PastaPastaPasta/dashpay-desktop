@@ -72,7 +72,7 @@ fresh() { # fresh DIR: a new GitHub in it
   rm -rf "$FAKE" && mkdir -p "$FAKE"
   local v ci='{status: "completed", conclusion: "success", event: "workflow_dispatch", created_at: "2026-01-02T00:00:00Z"}'
   jq -n "{next: 1, latest: 1, writes: 0, issues: {}, runs: {\"ci.yml\": [$ci + {id: 71}], \"nightly.yml\": [$ci + {id: 72}], \"macos-qa.yml\": [], \"rc-smoke.yml\": [], \"linux-smoke.yml\": []},
-    releases: [{id: 1, tag_name: \"v1.0.0\", draft: false, prerelease: false, body: \"\", assets: [], author: {login: \"x\"}, published_at: \"2026-01-01T00:00:00Z\"}]}" > "$FAKE/state.json"
+    releases: [{id: 1, tag_name: \"v1.0.0\", draft: false, prerelease: false, body: \"\", assets: [{name: \"stable-update.json\"}, {name: \"stable-update.json.asc\"}], author: {login: \"github-actions[bot]\"}, published_at: \"2026-01-01T00:00:00Z\"}]}" > "$FAKE/state.json"
   : > "$FAKE/history"
 }
 state() { jq -r "$1" "$FAKE/state.json"; }
@@ -121,7 +121,7 @@ good() {
 bad="It loses the draft of a payment."
 
 # An old version that came out after v1.0.0: without a word from us, GitHub falls back to it.
-late_old() { set_state '.releases += [{id: 99, tag_name: "v0.9.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}]'; }
+late_old() { set_state '.releases += [{id: 99, tag_name: "v0.9.0", draft: false, prerelease: false, body: "", assets: .releases[-1].assets, author: .releases[-1].author}]'; }
 
 publishing() {
   fresh "$work/gh"; publish 1.0.1
@@ -267,7 +267,7 @@ promoting() {
   # Somebody presses the button on GitHub instead.
   good; set_state '(.releases[0].prerelease) = false | .latest = .releases[0].id'; promote v1.0.1
   check "promote: a version made Latest by hand is no success, and the answer says how to take it back" \
-    'refused "v1.0.1 is a full release, but its page is '"'under-test'"'" && grep -q -- "--take-back v1.0.1" "$work/out" && [[ $(state .writes) -eq 14 ]]'
+    'refused "v1.0.1 is a full release, but its page is '"'under-test'"': somebody made it" && grep -q -- "--take-back v1.0.1" "$work/out" && [[ $(state .writes) -eq 14 ]]'
   publish 1.0.1 prepare
   check "publish: nor does publishing again take it for finished" 'refused "published it by hand"'
   promote --take-back v1.0.1 --reason "It was released before its tests."
@@ -330,6 +330,28 @@ two_at_once() {
   check "repair: a released version is made Latest again when an older one is" '[[ $rc -eq 0 && $(latest) == v1.1.0 ]]'
   set_state '.latest = (.releases[] | select(.tag_name == "v1.0.1") | .id) | .issues["release-hold"] = [{number: 5}]'; promote v1.1.0
   check "repair: but not while there is a hold" 'refused "release-hold issues: 5" && [[ $(latest) == v1.0.1 ]]'
+}
+
+old_answers() {
+  # GitHub answers from before a write for a moment.
+  for old in 1 2 3; do
+    good; late_old; STALE=$old promote v1.0.1
+    check "old answers: $old after each write, and a promotion ends right" '[[ $rc -eq 0 && $(latest) == v1.0.1 ]]'
+    STALE=$old promote --take-back v1.0.1 --reason "$bad"
+    check "old answers: $old after each write, and a take-back ends right" '[[ $rc -eq 0 && $(latest) == v1.0.0 && $(rel v1.0.1 .prerelease) == true ]]'
+  done
+  good; STALE=99 promote v1.0.1
+  check "old answers: when they do not stop, it says so and leaves the promoted version" 'refused "does not show it yet" && [[ $(latest) == v1.0.1 ]]'
+}
+
+not_released() {
+  # Full releases that are not to become Latest, and pages that cannot be read.
+  good; promote v1.0.1; set_state '.releases += [{id: 77, tag_name: "v1.0.5", draft: false, prerelease: false, body: "", assets: [{name: "x"}], author: {login: "github-actions[bot]"}}]'; promote v1.0.1
+  check "repair: an unsigned release without an update manifest never becomes Latest" '[[ $rc -eq 0 && $(latest) == v1.0.1 ]] && grep -q "v1.0.5 does not count: the workflow did not publish it with a signed update manifest" "$work/out"'
+  mkdir -p "$work/broken"; printf '#!/bin/sh\ncase "$*" in *" state") exit 1 ;; esac\nexec "%s" "$@"\n' "$(python3 -I -c 'import sys; print(sys.executable)')" > "$work/broken/python3"; chmod +x "$work/broken/python3"
+  n=$(state .writes); PATH="$work/broken:$PATH" promote v1.0.1
+  check "repair: a page that cannot be read is no reason to call for a take-back" 'refused "cannot tell what the page of v1.0.1 says" && ! grep -q -- "--take-back" "$work/out" && [[ $(state .writes) -eq $n ]]'
+
   good; printf '%s\n' '#!/usr/bin/env bash' '"$(dirname "$0")/real-gate.sh" "$@" || exit 1' 'jq ".issues[\"release-hold\"] = [{number: 6}]" "$FAKE/state.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/state.json"' > "$work/gate"
   git mv ci/release/promotion-gate.sh ci/release/real-gate.sh; cp "$work/gate" ci/release/promotion-gate.sh; chmod +x ci/release/promotion-gate.sh; git add ci/release; git commit -q -m gate; git push -q origin main
   promote v1.0.1
@@ -351,13 +373,14 @@ done
 wait
 group() { # group NAME: its cases in a copy of the repository
   work=$base/$1
-  mkdir "$work" && cp -R "$base/repo" "$work/repo" && ln -s "$base/1.0.1" "$base/1.1.0" "$work/"
+  mkdir "$work" && cp -R "$base/repo" "$work/repo" && cp -R "$base/origin" "$work/origin" && ln -s "$base/1.0.1" "$base/1.1.0" "$work/"
   cd "$work/repo"
+  git remote set-url origin "$work/origin"
   "$1"
   exit "$fail"
 }
 pids=()
-groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once taking_back_pages)
+groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once old_answers not_released taking_back_pages)
 for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)
@@ -406,6 +429,7 @@ git -C "$base/repo" tag -f v1.0.1 "$approved" > /dev/null # the steps fetched th
 # --- a format of the phone apps alone holds no desktop release
 phone_change() { # in a copy of the repository, so that the groups above are done with it
   cd "$base/repo"
+  vault 1
   mkdir -p rust/crates/dw-app/src
   echo 'const SEAL_VERSION: u8 = 1;' > rust/crates/dw-app/src/pin_unlock.rs && save four
   echo 'const SEAL_VERSION: u8 = 2;' > rust/crates/dw-app/src/pin_unlock.rs && save five
@@ -436,6 +460,24 @@ check "stored formats: a name that only main knows does not stop an older versio
 (cd "$base/repo" && git add ci/release && git commit -q -m "a wrong list"); run formats v1.0.0 main
 check "stored formats: but a name in the version's own list must exist" 'refused "the list names rust/crates/dw-vault/src/gone.rs FORMAT, but neither"'
 (cd "$base/repo" && cp "$base/list" ci/release/stored-formats.txt && echo 'phone rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION' >> ci/release/stored-formats.txt)
+# definition: what it reads of a type, in every shape
+shape() { # shape TEXT: that text as the stored file of two commits, the second with `last` renamed to `other`
+  (cd "$base/repo" && printf '%s\n' 'const FORMAT: u32 = 1;' "$1" > rust/crates/dw-vault/src/file.rs && save shape && sed -i.bak 's/last/other/' rust/crates/dw-vault/src/file.rs && rm rust/crates/dw-vault/src/file.rs.bak && save renamed) > /dev/null
+  run formats main~1 main
+}
+seen() { [[ $rc -eq 0 && "$(cat "$work/out")" == "rust/crates/dw-vault/src/file.rs type:Stored" ]]; }
+shape $'enum Stored {\n    Paid {\n        at: u64,\n    },\n    last,\n}'
+check "stored types: a variant after one with fields of its own" seen
+shape $'#[serde(\n    rename_all = "last",\n    default\n)]\npub struct Stored {\n    a: u8,\n}'
+check "stored types: an attribute over several lines" seen
+shape $'pub(in crate::api) struct Stored(\n    u8,\n    last,\n);\nfn x() {}'
+check "stored types: a tuple struct over several lines" seen
+shape $'pub struct Stored<T> {\n    #[serde(rename = "{")]\n    a: T, // }\n    last: u8,\n}'
+check "stored types: brackets in strings and comments do not end it" seen
+shape $'pub struct Stored {\n    a: u8,\n}\n\nfn last() {}'
+check "stored types: what follows it does not count" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
+shape $'pub struct Stored {\n    a: u8, // last'
+check "stored types: one that does not end is refused" 'refused "cannot read Stored in rust/crates/dw-vault/src/file.rs"'
 run phone_change
 check "stored formats: a phone-only change does not count for a desktop release" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
 run phone_change --phones
