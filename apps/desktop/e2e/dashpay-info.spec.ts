@@ -61,7 +61,7 @@ test("F23: Running lists the scan verdict, the last pass, the queue, the loops a
   await expect(rows).toContainText("2 new requests, 1 new contact");
   const pending = rows.locator(".detail-row", { hasText: "Contact accounts waiting to be built" });
   await expect(pending).toContainText("2");
-  await expect(pending).toContainText("They're built after an unlock or the DIP-15 contact rescan.");
+  await expect(pending).toContainText("They're built in the background while the wallet is unlocked.");
   await expect(rows.locator(".detail-row", { hasText: "Contacts and payments loop" })).toContainText("Running · last run 11:59:55 · next 12:00:10");
   await expect(rows).toContainText("SPV (verified masternode list)");
   await expect(c.getByTestId("information-dashpay-sync-now")).toBeEnabled();
