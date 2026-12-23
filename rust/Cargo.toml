@@ -16,7 +16,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-# ---- platform: feat/desktop-retain-filters, with PastaPastaPasta/platform#1 and #2 merged (DESIGN.md R3, DEC-18, DEC-168) ----
+# ---- platform: fix/desktop-pin-late-reports, feat/desktop-retain-filters with a newer rust-dashcore pin (DESIGN.md R3, DEC-18, DEC-168) ----
 # Carries the desktop wallet patches on v5.2-dev with the v5.1.1 release merged in.
 # `shielded`: the Orchard pool (halo2, orchard, the commitment tree), on since
 # 0.1 ships shielded funds (RELEASE-PLAN §1; cost in docs/research/shielded-cost.md).
