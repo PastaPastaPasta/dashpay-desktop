@@ -112,7 +112,7 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "the device's own functions, Scan to pay's camera among them, which know nothing of a wallet",
+        "the device's own functions, Scan to pay's camera among them, which answer nothing of a wallet: a shared log goes to the phone's share sheet",
         &[
             "device_info",
             "device_haptic",

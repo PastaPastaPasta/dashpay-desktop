@@ -799,7 +799,7 @@ recorded as not backed up, both read before the phone's lock is asked and again 
 limit's lock. The phone's lock is asked each time, right before; a phone that has none is held to the
 rule of a new PIN (below), no looser. In every other state the phrase stays behind the PIN. The view is
 the usual one: capture protection first, no copy on a phone, dropped from the page when it closes or
-goes to its check, and nothing logged.
+goes to its check, and no word of it logged.
 
 Its check passed, the wallet counts as backed up, also when the disk is full: the fact then lives in
 memory until a later save takes it along (`phrase_backup::UNSAVED`), and the sheet says that it was not
