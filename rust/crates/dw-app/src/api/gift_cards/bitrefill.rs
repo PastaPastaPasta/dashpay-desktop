@@ -1371,7 +1371,7 @@ struct Redemption {
 }
 
 /// `redemption_info` keys Bitrefill documents; any other key is still shown,
-/// and its name is logged.
+/// and its name is logged at debug.
 const DOCUMENTED_REDEMPTION_KEYS: &[&str] = &[
     "code",
     "pin",
@@ -1479,10 +1479,10 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
         complete &= collect_extras(value, &mut vec![key], &mut out.extras, 0);
     }
     if !complete {
-        tracing::debug!(
-            rows = out.extras.len(),
-            "Bitrefill redemption fields past the display limit"
-        );
+        // For support, once: it is read again and again.
+        static SAID: std::sync::Once = std::sync::Once::new();
+        let rows = out.extras.len();
+        SAID.call_once(|| tracing::warn!(target: "dw_app", rows, "an answer has more fields than are shown"));
     }
     let unknown: Vec<&str> = map
         .keys()

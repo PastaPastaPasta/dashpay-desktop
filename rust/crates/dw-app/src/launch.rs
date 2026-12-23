@@ -136,7 +136,7 @@ pub const LINK_TRACE_ENV: &str = "DW_SELFTEST_LINK_TRACE";
 const ENV_USAGE: &str = "
 environment:
   DW_LOG=<filter>        log to stderr too, and add <filter> to what the log
-                         file keeps (<datadir>/logs/dashpay.log), where it can
+                         file keeps (<datadir>/logs/app.log), where it can
                          then show single payments; the file's own entry for a
                          longer name wins, and lines it never writes stay out;
                          EnvFilter syntax (e.g. info,dw_engine=debug)";

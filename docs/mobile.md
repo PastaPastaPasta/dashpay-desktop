@@ -517,7 +517,7 @@ clipboard history, while a backup's chooser is unchanged.
 
 ### Logs
 
-A phone keeps the desktop's log file (`<data root>/logs/dashpay.log`, set aside
+A phone keeps the desktop's log file (`<data root>/logs/app.log`, set aside
 three times, 1 MiB each), owner-only, in the data root and so out of every
 backup. Nothing is sent by itself: Help & support, Report a problem puts it under
 the short report as one text file for the share sheet (`device_share` with
@@ -543,13 +543,13 @@ the short report as one text file for the share sheet (`device_share` with
 - A block's height loses its last four digits, except the chain's own: headers,
   ChainLocks, masternode lists, the tip.
 - **What the file still shows:** when the app ran; what failed and when, a payment that
-  failed included; how the sync went. Of a scan it has the start, a line every ten
-  minutes, each full batch of 5,000 blocks (about nine days of the chain) with its time,
-  and when the app was first caught up; where it had fewer blocks than that to catch up
-  with, at least a minute later than it was. A batch takes longer where the wallets have more
-  payments, so it can show in which weeks there were many. A scan that starts again
-  further back can mean a new contact. A caught-up wallet that takes in a new block leaves
-  no line, unless it stalls there.
+  failed included, or a fault beside one that went well; how the sync went. Of a scan it
+  has the start, a line every ten minutes, each full batch of 5,000 blocks (about nine
+  days of the chain) with its time, and when the app was first caught up; where it had
+  fewer blocks than that to catch up with, at least a minute later than it was. A batch
+  takes longer where the wallets have more payments, so it can show in which weeks there
+  were many. A scan that starts again further back can mean a new contact. A caught-up
+  wallet that takes in a new block leaves no line, unless it stalls there.
 - A panic is logged with its thread, place and message. What the app cannot log
   itself is read at a later start and logged then: Android 11+ says how the last
   run ended (`ApplicationExitInfo`: a native crash, no memory, not responding),

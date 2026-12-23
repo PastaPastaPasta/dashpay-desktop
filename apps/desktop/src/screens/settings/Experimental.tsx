@@ -10,7 +10,6 @@ import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import {
   EXPERIMENTAL_FEATURES,
-  anyExperimentTurnedOn,
   experimentalOverride,
   featureDefault,
   isExperimentalEnabled,
@@ -122,8 +121,9 @@ export function ExperimentalCard({ network }: { network: NetworkInfo }) {
     });
   };
 
-  // Turning the last one off never takes the card from under the finger: it goes with the page.
-  const offered = !!device.info.capabilities.experiments || anyExperimentTurnedOn(prefs, network.dirName);
+  // A build that leaves the card out shows it while a feature is not at its default, on or off: it is the only
+  // way back. The last one changed never takes the card from under the finger: it goes with the page.
+  const offered = !!device.info.capabilities.experiments || overrides > 0;
   const [shown, setShown] = useState(offered);
   if (offered && !shown) setShown(true);
   if (!shown) return null;

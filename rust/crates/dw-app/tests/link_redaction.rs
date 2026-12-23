@@ -100,7 +100,7 @@ fn no_log_sink_carries_a_link() {
         dw_uri::redact::redact_links(&stderr)
     );
     let trace = std::fs::read_to_string(dir.path().join("trace")).unwrap();
-    let log_file = dw_app::logfile::dir(&dir.path().join("logroot")).join("dashpay.log");
+    let log_file = dw_app::logfile::dir(&dir.path().join("logroot")).join("app.log");
     let log = std::fs::read_to_string(log_file).unwrap();
     for (sink, text) in [
         ("stderr", &*stderr),
@@ -196,7 +196,7 @@ fn a_phones_log_file_holds_no_id_and_keeps_a_panic() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    let file = dw_app::logfile::dir(dir.path()).join("dashpay.log");
+    let file = dw_app::logfile::dir(dir.path()).join("app.log");
     let log = std::fs::read_to_string(file).unwrap();
     let unnamed = "a source nobody named";
     for whole in [ADDRESS, &txid, AMOUNT, &ADDRESS[..4], &txid[..8], unnamed] {
