@@ -92,6 +92,10 @@ git diff --quiet refs/remotes/origin/main -- ci/release && [[ -z "$(git status -
   die "ci/release differs from main: run this from an up-to-date checkout of main"
 read_latest
 if [[ "$latest" == "$tag" ]]; then
+  release "$tag" > "$work/release.json" || die "cannot read the release $tag"
+  page=$(jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" state)
+  [[ "$page" == released ]] ||
+    die "$tag is Latest, but never passed its gate: its page is '$page', so somebody made it Latest by hand. Installed copies are offered it. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
   echo "promote: $tag is Latest already"
   exit 0
 fi

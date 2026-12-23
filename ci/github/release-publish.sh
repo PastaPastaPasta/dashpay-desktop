@@ -557,6 +557,9 @@ find_under_test() {
     "true true github-actions[bot]") UNDER_TEST=$id ;;
     "false "*)
       differs_from_manifest "$id" >&2 || die "$tag is published with other files than signed-manifest.json (above); ship the next version instead"
+      [[ "$info" == "false true "* ]] ||
+        [[ "$(gh api "repos/$repo/releases/$id" --jq '.body // ""' | python3 -I "$here/../release/release-page.py" state)" == released ]] ||
+        die "$tag is a full release, but its page says that it is not released: somebody published it by hand. Take it back: ci/release/promote.sh --take-back $tag"
       UNDER_TEST=published ;;
     *) die "$tag has a draft release this workflow did not make ($id: $info); delete it by hand first" ;;
   esac

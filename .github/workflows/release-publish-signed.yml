@@ -250,11 +250,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SIGN_RUN: ${{ inputs.sign_run_id }}
+          BUILD_RUN: ${{ inputs.release_run_id }}
         run: |
           got=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SIGN_RUN" \
             --jq '[.path, .event, .head_branch, .conclusion, .display_title, .head_sha] | @tsv')
-          want=$(printf '%s\t' .github/workflows/release-sign-stable.yml workflow_dispatch main success "Sign $TAG for a pre-release")
-          [[ "$got" == "$want"* ]] || { echo "::error::run $SIGN_RUN is not a green signing run of $TAG with route=prerelease (got: $got)" >&2; exit 1; }
+          want=$(printf '%s\t' .github/workflows/release-sign-stable.yml workflow_dispatch main success)
+          want+="Sign $TAG at $TAG_SHA for a pre-release, build $BUILD_RUN, Windows signature "
+          [[ "$got" == "$want"* ]] || { echo "::error::run $SIGN_RUN is not a green signing run of $TAG at $TAG_SHA from build $BUILD_RUN with route=prerelease (got: $got)" >&2; exit 1; }
           git merge-base --is-ancestor "${got##*$'\t'}" refs/remotes/origin/main || { echo "::error::run $SIGN_RUN did not run on a commit of main" >&2; exit 1; }
       - name: Download the signatures from the signing run
         if: ${{ inputs.sign_run_id }}

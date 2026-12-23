@@ -49,8 +49,15 @@ only when all of these hold, and otherwise rejects the run and says why:
    `git log <last stable tag>..<the run's commit> -- .github/workflows ci/release ci/github scripts docs/release/*.asc
    docs/release/signing-identities.json`.
 3. The tag, the commit and, if there is one, the candidate are the ones that were announced, and `stable-gate.sh` passes
-   from its own checkout: with `--route prerelease` for a run called "Sign vX.Y.Z for a pre-release", which has no summary
-   before the approval.
+   from its own checkout. A run called "Sign vX.Y.Z at <commit> for a pre-release, …" has no summary before the approval, only
+   its title:
+   - The title's commit is the announced one and the one the tag names (`git rev-parse "vX.Y.Z^{commit}"`). The job signs
+     no other, even if the tag moves later. Run the gate with `--route prerelease --sha <that commit>`.
+   - The title also names the build and the Windows signature's commit. They are the ones that were announced. The job
+     checks them itself: the build's attestations, and the signature against the pinned publisher.
+   - Nobody has tested the app from these files yet, and this is the last decision of the second account. After it, the
+     gate for Latest decides by the app tests alone. So if something about the version should wait, reject the run or open
+     a `release-hold` now.
 4. The tag is annotated and signed by a known key: `git verify-tag vX.Y.Z`.
 5. An expedite reason, if there is one, is true.
 6. If the gate names earlier Nightly runs that were not green, they are accounted for: open each and know why.
@@ -73,7 +80,7 @@ Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that 
 3. **Sign the release.** The approver's list is above.
 
    ```sh
-   gh workflow run release-sign-stable.yml -R "$R" --ref main -f tag="$TAG" -f release_run_id="$RUN" -f windows_sig_ref="$WIN" -f route=prerelease
+   gh workflow run release-sign-stable.yml -R "$R" --ref main -f tag="$TAG" -f release_run_id="$RUN" -f windows_sig_ref="$WIN" -f route=prerelease -f tag_sha="$SHA"
    ```
 
 4. **Publish the pre-release** with that run's ID. There is no rehearsal: every check that can refuse runs before
@@ -93,6 +100,10 @@ Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that 
    checksum and every run the decision rests on.
 7. **Verify** as in [`CHECKLIST.md`](CHECKLIST.md) section 7, the update from the version before included: before the
    promotion no installed copy can be offered it, so the app tests cannot cover that.
+
+**Never by hand on GitHub:** do not publish, finish or edit the draft or the pre-release, and do not press "Set as the
+latest release". A draft continues by dispatching step 4 again. A version that somebody made Latest by hand never passed
+its gate; `promote.sh` says so, and the way out is to take it back.
 
 **A day's wait when the wallet's data changed.** If a stored format changed since the Latest version, or since one that
 was taken back after it and may still be installed, the gate wants 24 hours as a pre-release, because users may not be

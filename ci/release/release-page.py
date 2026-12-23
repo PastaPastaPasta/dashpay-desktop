@@ -84,12 +84,12 @@ def main():
         for old in find("taken-back", page) + find("under-test", page):
             page = page.replace(old, "", 1)
         use = f" Use [{args.use}]({RELEASES}/tag/{args.use}) instead." if args.use else ""
-        page = shorten(page, LIMIT - ROOM)
-        page = block("taken-back", (
+        warning = block("taken-back", (
             "> [!CAUTION]\n"
             f"> **Do not use {args.tag}: it was taken back.** {quote(args.reason[:1500])}\n"
             f"> Installed copies are no longer offered it.{use} If you already run it, stay on it until the next version is out: an\n"
-            "> older app may not open the wallet it wrote.")) + page
+            "> older app may not open the wallet it wrote."))
+        page = warning + shorten(page, LIMIT - 1_000 - len(warning))
     limit = LIMIT - ROOM if args.do == "under-test" else LIMIT
     if len(page) > limit:
         sys.exit(f"release-page: the page would have {len(page)} characters, over {limit} (GitHub takes {LIMIT}"
