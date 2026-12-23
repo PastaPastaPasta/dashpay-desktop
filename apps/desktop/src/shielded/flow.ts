@@ -6,7 +6,7 @@
 // applied is finished with `resume`. One flow per wallet, kept while the app runs, so the sheet can
 // close while the call runs and reopen to its result (as withdraw does).
 
-import { openPaymentTo, verifyNoEarlier, verifyTip, TipChanged, TipPending, type TipRecipient } from "../dashpay/tips";
+import { earlierText, openPaymentTo, verifyNoEarlier, verifyTip, TipChanged, TipPending, type TipRecipient } from "../dashpay/tips";
 import { isAppError, type Backend } from "../api/backend";
 import type { AuthGrant, GrantRequest, ShieldedMoveOutcome, ShieldedPendingReason, ShieldedSpendOutcome, ShieldOutcome, MoveStage } from "../api/generated/types";
 import { coreMaxRefusal, CREDITS_PER_DUFF, creditsToDuffs, fundAmount, SHIELDED_CODES } from "../api/pending";
@@ -426,7 +426,7 @@ function willBeSentText(data: Record<string, unknown> | null): string {
  * one move takes say only what to do. */
 export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false, brief = false): string {
   if (e instanceof TipChanged) return t("dashpay.tips.changed");
-  if (e instanceof TipPending) return t("dashpay.tips.spendPending");
+  if (e instanceof TipPending) return earlierText(e.used);
   if (e instanceof ShieldedMoveStopped) return BigInt(e.left) > 0n ? t("transfer.shielded.error.movedPart", { moved: credits(e.moved), left: credits(e.left) }) : t("transfer.shielded.error.movedOnly", { moved: credits(e.moved) });
   const held = platformHoldText(e);
   if (held) return held;

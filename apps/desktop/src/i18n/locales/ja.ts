@@ -332,6 +332,7 @@ export const ja: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "未確認",
   "transfer.pending.unconfirmed.advice": "Dash は使用済みです。もう一度支払う前に、届いたかどうかを {name} さんに確認してください。",
   "transfer.pending.unconfirmed.adviceAddress": "Dash は使用済みです。もう一度支払う前に、届いたかどうかを受取人に確認してください。",
+  "dashpay.tips.paymentUnconfirmed": "このユーザー名への前回の支払いが確認されていないため、今回の支払いは送信できません。届いたかどうかを相手に確認してください。",
   "pay.request.fundedMoved": "支払いは行われていません。Shielded の残高から移動した分は、Dashウォレットに入っているか、移動中です。送金するには、もう一度支払いを確認してください。",
   "dex.sell.fundedMoved": "スワップは行われていません。Shielded の残高から移動した分は、Dashウォレットに入っているか、移動中です。送金するには、もう一度スワップを確認してください。",
   "pay.funds.any": "いずれかの残高",

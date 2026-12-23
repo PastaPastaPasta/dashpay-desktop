@@ -332,6 +332,7 @@ export const pt: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "Não confirmado",
   "transfer.pending.unconfirmed.advice": "O Dash foi usado, então não pague de novo antes de perguntar a {name} se chegou.",
   "transfer.pending.unconfirmed.adviceAddress": "O Dash foi usado, então não pague de novo antes de perguntar ao destinatário se chegou.",
+  "dashpay.tips.paymentUnconfirmed": "Seu pagamento anterior para este nome de usuário não foi confirmado, então este não pode ser enviado. Pergunte se ele chegou.",
   "pay.request.fundedMoved": "Nada foi pago. O que saiu do seu saldo Shielded já está na sua carteira Dash ou a caminho. Revise o pagamento novamente para enviá-lo.",
   "dex.sell.fundedMoved": "Nada foi trocado. O que saiu do seu saldo Shielded já está na sua carteira Dash ou a caminho. Revise a troca novamente para enviá-la.",
   "pay.funds.any": "Qualquer saldo",
