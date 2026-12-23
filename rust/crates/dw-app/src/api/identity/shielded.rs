@@ -414,7 +414,7 @@ pub enum ShieldState {
     NotApplied { error: String },
     /// The apply may have executed, unproved (Platform said the lock is
     /// already consumed, or the apply failed after signing): it stays
-    /// pending (`consumptionUnknown`, "Checking") until a proved apply
+    /// pending (`consumptionUnknown`, "Checking") until Platform's proof
     /// (`resumeShield`, "Check again"); it blocks no new shield.
     ConsumptionUnknown,
 }

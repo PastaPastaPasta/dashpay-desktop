@@ -478,7 +478,9 @@ pub(super) async fn check_next(
             SpentRead::Unspent | SpentRead::Unread => false,
         };
         tracing::info!(%at, ?read, settled, "an open shield was checked");
-        if checks.note(at, read) {
+        if scan == Scan::Later {
+            checks.note_put_off(at);
+        } else if checks.note(at, read) {
             checks.hold_due(&due);
         }
     }
@@ -487,7 +489,8 @@ pub(super) async fn check_next(
 
 /// Starts the background check of the wallet's open shields, unless one runs
 /// or waits. It takes no lease and signs nothing. While one stays open it
-/// looks again after [`super::unfinished_auto::RECHECK_AFTER`].
+/// looks again after [`super::unfinished_auto::RECHECK_AFTER`], and sooner
+/// where its scan could not run ([`super::unfinished_auto::PUT_OFF`]).
 pub(super) fn start(session: &Arc<NetworkSession>, wallet: WalletId) {
     let own = &session.platform.own_shield_checks;
     let checks = own.checks.of(wallet, LockKindId::Shielded);

@@ -4604,6 +4604,39 @@ fn the_check_of_a_used_payment_scans_once_and_holds_nothing_up() {
     assert!(pending_of(&fx, &lib).is_empty(), "a later pass found it");
 }
 
+/// While another pass runs, the check can't scan: it says nothing of the
+/// payment yet, and looks again soon, not after its usual ten minutes.
+#[test]
+fn a_used_payment_is_looked_at_soon_again_where_the_scan_could_not_run() {
+    use crate::platform::unfinished_auto::{KindChecks, PUT_OFF};
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let at = used_payment(&fx, &lib);
+    let checks = Arc::new(KindChecks::default());
+    let used = || {
+        let wallet = fx.wallet;
+        run(&fx, &lib, move |s, _| async move {
+            crate::platform::shield_used::is_used(&s, wallet, at.txid).await
+        })
+    };
+    let syncs = || lib.syncs.load(Ordering::SeqCst);
+    let first = syncs();
+    lib.sync_success.store(false, Ordering::SeqCst);
+    checked_open(&fx, &lib, &checks);
+    assert!(!used());
+    assert!(checks.next_wakeup() <= PUT_OFF);
+    checked_open(&fx, &lib, &checks);
+    assert_eq!(syncs(), first + 1, "not at once");
+    checks.age(PUT_OFF);
+    checked_open(&fx, &lib, &checks);
+    assert_eq!(syncs(), first + 2);
+    assert!(checks.next_wakeup() > PUT_OFF, "then less often");
+    lib.sync_success.store(true, Ordering::SeqCst);
+    checks.age(PUT_OFF * 2);
+    checked_open(&fx, &lib, &checks);
+    assert!(used());
+}
+
 /// A stop between Platform's taking a payment and the wallet's noting it
 /// leaves the lock as one never applied. Once the check finds it used, it
 /// blocks no new shield.
