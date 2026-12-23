@@ -2037,13 +2037,18 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             this.manager()?;
-            this.appdb_op(|db| {
-                Ok(db
-                    .setting(GLOBAL_SCOPE, SPEND_UNCONFIRMED_CHANGE_KEY)?
-                    .as_deref()
-                    != Some("0"))
-            })
-            .await
+            this.spends_unconfirmed().await
+        })
+        .await
+    }
+
+    /// [`Self::spend_unconfirmed_change`] for a call already admitted.
+    pub(crate) async fn spends_unconfirmed(&self) -> Result<bool, EngineError> {
+        self.appdb_op(|db| {
+            Ok(db
+                .setting(GLOBAL_SCOPE, SPEND_UNCONFIRMED_CHANGE_KEY)?
+                .as_deref()
+                != Some("0"))
         })
         .await
     }

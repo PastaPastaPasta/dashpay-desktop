@@ -632,7 +632,7 @@ async fn read_purchase(
     .await
     .map_err(PlatformError::from)?;
     // Off, the wallet's own unlock is not spent before its block either.
-    let own = if (session.spend_unconfirmed_change().await).map_err(PlatformError::from)? {
+    let own = if (session.spends_unconfirmed().await).map_err(PlatformError::from)? {
         let own: Vec<Awaited> = (shielded_kept::own_payouts(session, wallet_id).await)
             .into_iter()
             .map(|(awaited, _)| awaited)
