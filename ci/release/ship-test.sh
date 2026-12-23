@@ -176,6 +176,67 @@ others() {
   check "--wait ends where a person is needed" 'says 11 "windows-signature.sh"'
 }
 
+no_answer() {
+  # A list that cannot be read is not an empty one. It fails three times, so ship.sh gives up on it, and then works again.
+  unread() { # unread PATH WORKFLOW WHAT
+    local n
+    n=$(count "$2"); rm -f "$FAKE/failed"; FAIL_READ=$1 FAIL_TIMES=3 ship
+    check "no answer about $3: it stops, and starts and asks nothing" \
+      'says 1 "GitHub does not answer" && [[ $(count "'"$2"'") -eq '"$n"' ]] && ! grep -qE "started|is missing|to start" "$work/out"'
+  }
+  to_windows; unread release.yml/runs release.yml "the build"
+  windows; unread git/trees release-sign-stable.yml "the Windows signature"
+  to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting"'; unread release-sign-stable.yml/runs release-sign-stable.yml "a signing run that waits for approval"
+  ended release-sign-stable.yml failure; unread release-sign-stable.yml/runs release-sign-stable.yml "a rejected signing run"
+  to_sign; ended release-sign-stable.yml success; ship; unread release-publish-signed.yml/runs release-publish-signed.yml "the publication"
+  to_apps; ended rc-smoke.yml failure; unread rc-smoke.yml/runs rc-smoke.yml "a red app test"
+  to_released; ended linux-smoke.yml failure; unread linux-smoke.yml/runs linux-smoke.yml "a red update test"
+}
+
+somebody_else() {
+  fresh; ship --commit "$new"; build completed '"cancelled"'; ship
+  check "a build that somebody cancelled is not re-run" "says 1 \"the build ended 'cancelled'\" && [[ \$(last release.yml .run_attempt) == 1 ]]"
+  to_sign; ended release-sign-stable.yml success; ship; ended release-publish-signed.yml cancelled; ship
+  check "nor is a cancelled publication" "says 1 \"the publication ended 'cancelled'\" && [[ \$(count release-publish-signed.yml) == 1 ]]"
+  ship --again publish
+  check "--again publish goes on with it" 'says 10 "waiting for the publication" && [[ $(count release-publish-signed.yml) == 2 ]]'
+  to_sign; ended release-sign-stable.yml success
+  gh workflow run release-publish-signed.yml --ref v1.0.1 -f tag=v1.0.1 -f release_run_id=50 -f sign_run_id="$(last release-sign-stable.yml .id)" -f dry_run=true; ended release-publish-signed.yml success; ship
+  check "a dry run is not taken for the publication" 'says 10 "waiting for the publication" && [[ $(count release-publish-signed.yml) == 2 ]]'
+  ended release-publish-signed.yml success; cp "$FAKE/state.json" "$FAKE/before-it"; published; mv "$FAKE/state.json" "$FAKE/after-it"; mv "$FAKE/before-it" "$FAKE/state.json"
+  echo "mv '$FAKE/after-it' '$FAKE/state.json'" > "$FAKE/meanwhile"; MEANWHILE_CALL=4 ship
+  check "a publication that ends while it looks is no error" 'says 10 "was published just now" && [[ -e "$FAKE/meanwhile-done" ]]'
+
+  fresh; git tag -s -m x v1.0.1 "$new"; ship --commit "$new"
+  check "stopped between tagging and pushing, it goes on" 'says 10 "waiting for" && [[ $(git ls-remote origin "refs/tags/v1.0.1^{}" | cut -f1) == "$new" ]]'
+  fresh; git tag -s -m x v1.0.1 "$bare"; ship --commit "$new"
+  check "but not with a tag of another commit" 'says 1 "never pushed, and it names $bare" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
+  fresh; git remote set-url origin "$work/nowhere"; ship --commit "$new"; git remote set-url origin "$work/origin"
+  check "a remote that does not answer is not one without the tag" '[[ $rc -ne 0 ]] && ! grep -q "does not exist yet" "$work/out"'
+
+  to_released; ended macos-qa.yml success; set_state '.runs["linux-smoke.yml"] |= .[:-1]'
+  gh workflow run linux-smoke.yml --ref main -f tag=v1.0.0 -f sha=x -f update_to=1.0.1 -f only=update-first-start; ended linux-smoke.yml success; ship
+  check "a run of some steps is not taken for the update test" 'says 10 "started the Linux update test"'
+  to_apps; set_state '.releases[0] |= (.prerelease = false | .body = "What is new.") | .latest = 2'; ended macos-qa.yml success; ended rc-smoke.yml failure; ended linux-smoke.yml success; ship
+  check "a version made Latest by hand, without its notice, is not released either" 'says 1 "--again windows"'
+  to_released; set_state '.releases = [{id: 9, tag_name: "v1.1.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}] + .releases | .latest = 9'; n=$(count linux-smoke.yml); ship
+  check "with a newer version out, a released one needs nothing more" 'says 0 "v1.1.0 came after it" && [[ $(count linux-smoke.yml) -eq $n ]]'
+  to_sign; set_state '.releases = [{id: 9, tag_name: "v1.1.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}] + .releases | .latest = 9'; ship
+  check "and one that is not out yet cannot be released any more" 'says 1 "cannot be released any more"'
+}
+
+signature_step() {
+  # windows-signature.sh with every tool it calls replaced: only its own order and ends are tested.
+  git tag -s -m x v1.0.1 "$new"; git push -q origin v1.0.1; git config gpg.ssh.allowedSignersFile "$work/signers"; echo "t@example.invalid $(cat "$base/key.pub")" > "$work/signers"
+  mkdir "$work/tools"; printf '#!/bin/sh\necho /x\n' > "$work/tools/brew"; chmod +x "$work/tools/brew"
+  for f in fetch-unsigned sign-windows; do printf '#!/bin/sh\nexit 0\n' > "ci/release/$f.sh"; done
+  signs() { rc=0; PATH="$work/tools:$PATH" ci/release/windows-signature.sh v1.0.1 --run-id 50 --repo o/r > "$work/out" 2>&1 || rc=$?; }
+  printf '#!/bin/sh\necho abc\n' > ci/release/push-detached-sigs.sh; signs
+  check "windows-signature.sh names the commit it pushed" '[[ $rc -eq 0 && "$(tail -n 1 "$work/out")" == "Windows signature: abc" ]]'
+  printf '#!/bin/sh\nexit 1\n' > ci/release/push-detached-sigs.sh; signs
+  check "and fails when the push failed" '[[ $rc -ne 0 ]] && ! grep -q "Windows signature:" "$work/out"'
+}
+
 group() { # group NAME
   work=$base/$1
   mkdir "$work" && cp -R "$base/repo" "$work/repo" && cp -R "$base/origin" "$work/origin"
@@ -185,10 +246,11 @@ group() { # group NAME
   exit "$fail"
 }
 pids=()
-for g in way before_release after_publishing others; do
+groups=(way before_release after_publishing others no_answer somebody_else signature_step)
+for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)
 done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
-cat "$base"/{way,before_release,after_publishing,others}.out
+for g in "${groups[@]}"; do cat "$base/$g.out"; done
 exit "$fail"

@@ -9,7 +9,8 @@
 #
 #   tag           needs --commit: checks version and notes, then signs and pushes the tag, which starts the build
 #   build, tests  the tag's Release run, full CI and Nightly on its commit; starts what is missing. A failed build is
-#                 re-run once: its downloads fail now and then. Failed tests are for a person to look at
+#                 re-run once: its downloads fail now and then. Failed tests are for a person to look at, and so is
+#                 whatever somebody cancelled
 #   windows       STOP: the Windows signature, by whoever holds the key (windows-signature.sh)
 #   sign          starts the signing run. STOP: the second account's approval
 #   publish       the pre-release under test; started again up to twice, since it continues where it stopped
@@ -18,7 +19,7 @@
 #   update        the version before is offered this one, installs it and restarts, on macOS and Linux. If that fails, the
 #                 command to take the version back is printed: nothing is taken back by itself
 #
-# --again sign|macos|windows|linux|update starts a failed step anew, once somebody knows why it failed.
+# --again sign|publish|macos|windows|linux|update starts a failed step anew, once somebody knows why it failed.
 #
 # Exit codes: 0 released and the updates tested, 10 waiting for a run, 11 a person is needed, 1 something failed.
 set -euo pipefail
@@ -40,7 +41,7 @@ die() { echo "::error::ship: $*" >&2; exit 1; }
 source "$here/gate-lib.sh"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "name a stable version vX.Y.Z (got '$tag')"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be owner/name"
-[[ -z "$again" || "$again" =~ ^(sign|macos|windows|linux|update)$ ]] || die "--again takes sign, macos, windows, linux or update"
+[[ -z "$again" || "$again" =~ ^(sign|publish|macos|windows|linux|update)$ ]] || die "--again takes sign, publish, macos, windows, linux or update"
 version=${tag#v}
 cd "$here/../.."
 
@@ -73,7 +74,8 @@ api() {
   rm -f "$err"
   die "GitHub does not answer: gh api $1"
 }
-# newest WORKFLOW QUERY JQ-CONDITION: the newest such run as "status conclusion id attempt", or nothing.
+# newest WORKFLOW QUERY JQ-CONDITION: the newest such run as "status conclusion id attempt", or nothing. Always assigned to a
+# variable first: bash ignores a failure inside <<< "$(...)" or [[ $(...) ]], and no answer would pass for no run.
 newest() {
   api "repos/$repo/actions/workflows/$1/runs?per_page=100&$2" \
     --jq "[.workflow_runs[] | select($3)] | sort_by(.created_at) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.run_attempt)\"" ||
@@ -103,14 +105,18 @@ git diff --quiet refs/remotes/origin/main -- ci/release && [[ -z "$(git status -
   die "ci/release differs from main: run this from an up-to-date checkout of main"
 
 # --- tag
-if [[ -z "$(git ls-remote origin "refs/tags/$tag")" ]]; then
+there=$(git ls-remote origin "refs/tags/$tag") || die "cannot read the tags of the remote"
+if [[ -z "$there" ]]; then
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || stop 11 "$tag does not exist yet. Choose a commit of main and name it: --commit <full SHA>"
   git merge-base --is-ancestor "$commit" refs/remotes/origin/main || die "$commit is not on main"
   require_newer "$tag"
   require_no_hold
   [[ "$(git show "$commit:rust/crates/dw-app/tauri.conf.json" | jq -r .version)" == "$version" ]] || die "the app's version at $commit is not $version"
   git cat-file -e "$commit:docs/release/$version-notes.md" 2> /dev/null || die "there is no docs/release/$version-notes.md at $commit"
-  git tag -s -m "DashPay Desktop $version" "$tag" "$commit"
+  # One that is only here is from a call that stopped before the push, or a mistake.
+  mine=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || mine=
+  [[ -z "$mine" || "$mine" == "$commit" ]] || die "there is a tag $tag here that was never pushed, and it names $mine. If it is a mistake: git tag -d $tag"
+  git tag ${mine:+-f} -s -m "DashPay Desktop $version" "$tag" "$commit" > /dev/null
   git push --quiet origin "refs/tags/$tag"
   say "tagged $commit as $tag"
 fi
@@ -123,15 +129,23 @@ page=$(jq -r '.body // ""' <<< "${release:-null}" | python3 -I "$here/release-pa
 [[ "$page" != taken-back ]] || stop 1 "$tag was taken back and is not released again. Ship the fix as the next version"
 latest=
 read_latest
+if [[ -n "$latest" ]] && newer "$latest" "$tag"; then
+  [[ -z "$release" || "$(jq .prerelease <<< "$release")" == true ]] ||
+    stop 0 "$tag was released, and $latest came after it. Nothing is left to do for $tag"
+  stop 1 "$latest is Latest already, so $tag cannot be released any more. Ship the next version"
+fi
 
 # --- build, sign, publish: until the pre-release is there
 if [[ -z "$release" ]]; then
-  read -r status conclusion build attempt <<< "$(newest release.yml "branch=$tag&event=push" "true")"
+  line=$(newest release.yml "branch=$tag&event=push" "true")
+  read -r status conclusion build attempt <<< "$line"
   if [[ -z "${build:-}" ]]; then
     waiting+=("the build of $tag to start")
   elif [[ "$status" != completed ]]; then
     waiting+=("the build: $(url "$build")")
   elif [[ "$conclusion" != success ]]; then
+    [[ "$conclusion" =~ ^(failure|timed_out)$ ]] ||
+      stop 1 "the build ended '$conclusion': $(url "$build"). Somebody may have meant that. If not, re-run it there and call this again"
     ((attempt == 1)) || stop 1 "the build failed twice: $(url "$build")"
     api -X POST "repos/$repo/actions/runs/$build/rerun-failed-jobs" --silent || die "cannot re-run the build's failed jobs"
     say "the build failed, and its failed jobs run once more: $(url "$build")"
@@ -155,7 +169,8 @@ if [[ -z "$release" ]]; then
   exe=win/dashpay-desktop-$version-windows-x64-setup.exe.pem
   win=$(api "repos/$repo/git/ref/heads/detached-sigs/$tag" --jq .object.sha) || { [[ $? -eq 44 ]] || exit 1; win=; }
   if [[ -n "$win" ]]; then
-    [[ "$(api "repos/$repo/git/trees/$win?recursive=1" --jq "[.tree[].path | select(. == \"$tag/$exe\" or . == \"$exe\")] | length")" == 1 ]] || win=
+    found=$(api "repos/$repo/git/trees/$win?recursive=1" --jq "[.tree[].path | select(. == \"$tag/$exe\" or . == \"$exe\")] | length")
+    [[ "$found" == 1 ]] || win=
   fi
   if ((built)) && [[ -z "$win" ]]; then
     ((!${#waiting[@]})) || say "waiting for ${waiting[*]}"
@@ -166,7 +181,8 @@ if [[ -z "$release" ]]; then
 
   title="Sign $tag at $sha for a pre-release, build $build, Windows signature $win"
   signing=".display_title == \"$title\""
-  read -r status conclusion signed _ <<< "$(newest release-sign-stable.yml "event=workflow_dispatch&branch=main" "$signing")"
+  line=$(newest release-sign-stable.yml "event=workflow_dispatch&branch=main" "$signing")
+  read -r status conclusion signed _ <<< "$line"
   if [[ -z "${signed:-}" || "$again" == sign && "$status" == completed ]]; then
     start "the signing run" release-sign-stable.yml main "event=workflow_dispatch&branch=main" "$signing" \
       -f tag="$tag" -f tag_sha="$sha" -f release_run_id="$build" -f windows_sig_ref="$win" -f route=prerelease
@@ -182,10 +198,20 @@ if [[ -z "$release" ]]; then
   publishing=".display_title == \"Publish $tag from signing run $signed\""
   runs=$(api "repos/$repo/actions/workflows/release-publish-signed.yml/runs?per_page=100&branch=$tag&event=workflow_dispatch" \
     --jq "[.workflow_runs[] | select($publishing)] | length")
-  read -r status conclusion published _ <<< "$(newest release-publish-signed.yml "branch=$tag&event=workflow_dispatch" "$publishing")"
+  line=$(newest release-publish-signed.yml "branch=$tag&event=workflow_dispatch" "$publishing")
+  read -r status conclusion published _ <<< "$line"
+  [[ "${status:-}" != waiting ]] || stop 11 "the publication waits for an approval: $(url "$published")"
   [[ -z "${published:-}" || "$status" == completed ]] || stop 10 "waiting for the publication: $(url "$published")"
-  [[ "${conclusion:-}" != success ]] || die "the publishing run succeeded, but there is no release $tag: $(url "$published")"
-  ((runs < 3)) || stop 1 "publishing failed $runs times: $(url "$published")"
+  if [[ "${conclusion:-}" == success ]]; then
+    # It can have ended since the release was looked for above.
+    api "repos/$repo/releases/tags/$tag" --silent || { [[ $? -eq 44 ]] || exit 1; die "the publishing run succeeded, but there is no release $tag: $(url "$published")"; }
+    stop 10 "$tag was published just now; its app tests start with the next call"
+  fi
+  if [[ -n "${published:-}" && "$again" != publish ]]; then
+    [[ "$conclusion" =~ ^(failure|timed_out)$ ]] ||
+      stop 1 "the publication ended '$conclusion': $(url "$published"). Somebody may have meant that. To go on with it: --again publish"
+    ((runs < 3)) || stop 1 "publishing failed $runs times: $(url "$published"). To try once more: --again publish"
+  fi
   [[ -z "${published:-}" ]] || say "publishing failed and starts again where it stopped; the failed run: $(url "$published")"
   start "the publication" release-publish-signed.yml "$tag" "branch=$tag&event=workflow_dispatch" "$publishing" \
     -f tag="$tag" -f release_run_id="$build" -f sign_run_id="$signed"
@@ -193,13 +219,14 @@ if [[ -z "$release" ]]; then
 fi
 
 # --- the app tests of the published files, and the promotion
-if [[ "$latest" != "$tag" || ! "$page" =~ ^(released|promoted)$ ]]; then
+if [[ "$latest" != "$tag" || "$page" != promoted ]]; then
   sums=$(jq -r '.assets[] | select(.name == "SHA256SUMS") | .digest | ltrimstr("sha256:")' <<< "$release")
   failed=()
   for test in "${app_tests[@]}"; do
     IFS='|' read -r workflow name word <<< "$test"
     same=".display_title == \"$name of $tag, SHA256SUMS $sums\""
-    read -r status conclusion id _ <<< "$(newest "$workflow" "event=workflow_dispatch&branch=main" "$same")"
+    line=$(newest "$workflow" "event=workflow_dispatch&branch=main" "$same")
+    read -r status conclusion id _ <<< "$line"
     if [[ -z "${id:-}" || "$again" == "$word" && "$status" == completed ]]; then
       start "the $name" "$workflow" main "event=workflow_dispatch&branch=main" "$same" -f tag="$tag" -f sha="$sha" -f sums="$sums"
     elif [[ "$status" != completed ]]; then
@@ -231,7 +258,8 @@ waiting=() failed=()
 for test in "macos-qa.yml|macOS" "linux-smoke.yml|Linux"; do
   IFS='|' read -r workflow name <<< "$test"
   same=".display_title == \"$name update test from $before to $tag\""
-  read -r status conclusion id _ <<< "$(newest "$workflow" "event=workflow_dispatch&branch=main" "$same")"
+  line=$(newest "$workflow" "event=workflow_dispatch&branch=main" "$same")
+  read -r status conclusion id _ <<< "$line"
   if [[ -z "${id:-}" || "$again" == update && "$status" == completed && "$conclusion" != success ]]; then
     start "the $name update test" "$workflow" main "event=workflow_dispatch&branch=main" "$same" -f tag="$before" -f sha="$old" -f update_to="$version"
   elif [[ "$status" != completed ]]; then

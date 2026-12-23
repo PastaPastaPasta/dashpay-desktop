@@ -79,12 +79,13 @@ Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that 
 ci/release/ship.sh vX.Y.Z --repo dashpay/dashpay-desktop --commit <full SHA on main>   # then without --commit, as often as you like
 ```
 
-Each call reads the state from GitHub, does every step that is ready, and says what it waits for. It keeps no notes of its
-own, so it can be stopped at any time and continued from another machine. `--wait` goes on by itself until a person is
-needed. It stops for two things: the Windows signature (it prints the command) and the approval of the second account. A
-failed build is re-run once, a stopped publication up to twice. Any other failure is for a person to look at, and
-`--again <step>` then starts that step anew. After the promotion it has the version before update to the new one on macOS
-and Linux. If that fails, it prints the command that takes the version back, and does not run it.
+Each call reads the state from GitHub, does every step that is ready, and says what it waits for. It keeps no notes of
+its own, so it can be stopped at any time and continued from another machine. `--wait` goes on by itself until a person
+is needed. It stops for two things: the Windows signature (it prints the command) and the approval of the second
+account. A failed build is re-run once, a stopped publication up to twice. Any other failure, and a run that somebody
+cancelled, is for a person to look at, and `--again <step>` then starts that step anew. After the promotion it has the
+version before update to the new one on macOS and Linux. If that fails, it prints the command that takes the version
+back, and does not run it.
 
 What it does, step by step, for when one has to be done by hand:
 
@@ -129,6 +130,7 @@ its gate; `promote.sh` says so, and the way out is to take it back.
 was taken back after it and may still be installed, the gate wants 24 hours as a pre-release, because users may not be
 able to go back. `ci/release/stored-formats.sh` decides, by the
 migrations, version constants and stored types listed in `ci/release/stored-formats.txt`, in both versions and on `main`.
+Where these lists disagree, the strictest entry counts, and the script prints which one.
 The Rust lint job fails when a version constant, or a type inside a listed one, is missing from the list. It does not see
 a type that is stored without being listed, a changed encoding whose version nobody raised, nor changes to
 `shielded.sqlite`, whose tables the pinned library changes without a version.

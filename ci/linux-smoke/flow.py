@@ -182,16 +182,28 @@ class App:
         if not self.pid():
             raise Failed("the app was not running any more")
         begin = time.monotonic()
+        said = os.path.getsize(self.log.name)
         self.run(["xdotool", "search", "--onlyvisible", "--name", "DashPay Desktop", "windowfocus", "--sync", "key", "--delay",
                   "60", "ctrl+q"], timeout=20)
         self.run(["xdotool", "keyup", "q", "keyup", "Control_L", "keyup", "ctrl"])
         until("the app to end after Ctrl+Q", seconds, lambda: not self.pid())
+        with open(self.log.name, "rb") as log:
+            log.seek(said)
+            crash = re.search(rb"[^\n]*(panicked at|Segmentation fault|SIGSEGV|SIGABRT)[^\n]*", log.read())
+        if crash:
+            raise Failed(f"the app crashed after Ctrl+Q: {crash.group(0).decode(errors='replace')[:300]}")
         self.session = None
         return time.monotonic() - begin
 
     def shot(self, step):
         self.shots += 1
         self.run(["import", "-window", "root", str(self.out / f"{self.name}-{self.shots:02}-{step}.png")])
+
+
+def age(version):
+    """1.0.1-rc.2 as (1, 0, 1, 2), and 1.0.1 after all of its candidates."""
+    numbers, _, candidate = version.partition("-rc.")
+    return (*map(int, numbers.split(".")), int(candidate) if candidate else float("inf"))
 
 
 class Flow:
@@ -420,6 +432,8 @@ class Flow:
             if "update server" in answer:
                 raise Failed(answer)
             found = re.search(r"DashPay Desktop (\S+) is available", answer)
+            if found and age(found.group(1)) <= age(self.args.version):
+                raise Failed(f"{self.args.version} is offered {found.group(1)}, which is not newer")
             return f"finds {found.group(1)}" if found else "says that it is up to date"
 
         def again():
@@ -462,7 +476,7 @@ class Flow:
         def install():
             app.click("settings-updates-install", 30)
             until("the download and installation", 900, lambda: app.has("settings-updates-restart")
-                  or "couldn't" in app.text("settings-updates"), every=1)
+                  or re.search(r"could(n't| not) |did not pass|on offer changed", app.text("settings-updates")), every=1)
             if not app.has("settings-updates-restart"):
                 raise Failed(app.text("settings-updates"))
             if self.args.update_file and pathlib.Path(app.binary).read_bytes() != self.args.update_file.read_bytes():

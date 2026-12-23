@@ -6,7 +6,7 @@
 #   gh workflow run linux-smoke.yml -f tag=v1.0.0 -f sha=<commit the tag points at> [-f sums=<SHA-256 of its SHA256SUMS>]
 name: Linux release smoke
 # promotion-gate.sh and ship.sh find the run by this title. A run of only some steps gets another one.
-run-name: ${{ inputs.sums && format('Linux app test{0} of {1}, SHA256SUMS {2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.sums) || inputs.update_to && format('Linux update test from {0} to v{1}', inputs.tag, inputs.update_to) || format('Linux release smoke of {0}', inputs.tag) }}
+run-name: ${{ inputs.sums && format('Linux app test{0} of {1}, SHA256SUMS {2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.sums) || inputs.update_to && format('Linux update test{0} from {1} to v{2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.update_to) || format('Linux release smoke of {0}', inputs.tag) }}
 
 on:
   workflow_dispatch:
@@ -51,6 +51,7 @@ env:
   TAG: ${{ inputs.tag }}
   EXPECTED_SHA: ${{ inputs.sha }}
   EXPECTED_SUMS: ${{ inputs.sums }}
+  UPDATE_TO: ${{ inputs.update_to }}
   REPO: ${{ github.repository }}
 
 jobs:
@@ -69,6 +70,7 @@ jobs:
         run: |
           out=$RUNNER_TEMP/linux-smoke; mkdir -p "$out" "$RUNNER_TEMP/assets"
           echo "OUT=$out" >> "$GITHUB_ENV"
+          [[ -z "$EXPECTED_SUMS" || -z "$UPDATE_TO" ]] || { echo "::error::a run with update_to tests only the update, so it is no app test of sums"; exit 1; }
           tag_sha=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
           [[ "$tag_sha" == "$EXPECTED_SHA" ]] || { echo "::error::$TAG points at $tag_sha, not $EXPECTED_SHA"; exit 1; }
           cd "$RUNNER_TEMP/assets"

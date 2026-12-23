@@ -29,4 +29,5 @@ ci/release/sign-windows.sh --version "${tag#v}" --unsigned-dir "$work/unsigned" 
   --pkcs11-module "$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib" \
   --pkcs11-cert "pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert" --pkcs11-key "pkcs11:id=%01;type=private" \
   --chain docs/release/windows-chain.pem --tsa http://timestamp.digicert.com
-echo "Windows signature: $(ci/release/push-detached-sigs.sh --tag "$tag" --sigs-dir "$work/sigs")"
+pushed=$(ci/release/push-detached-sigs.sh --tag "$tag" --sigs-dir "$work/sigs")
+echo "Windows signature: $pushed"
