@@ -2,17 +2,16 @@
 // the Dash wallet, or leaves it to the wallet: one balance that pays all of it, Shielded first, and both only
 // where neither does.
 
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../../api/backend";
 import type { NetworkInfo, TxEstimate } from "../../api/generated/types";
 import { keys, useBackend, useShieldedStatus } from "../../api/queries";
 import { t } from "../../i18n";
 import { listed } from "../../network/choice";
-import { shieldedErrorText } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
 import { useFormats } from "../ShieldedSheet";
-import { comingCovers, FEE_ROOM, fundableAmount, paymentShortfall, useShieldedFunding, useShieldedReach, type FundedEstimate } from "../giftCards/funding";
+import { comingCovers, FEE_ROOM, fundableAmount, fundingWords, paymentShortfall, useShieldedFunding, useShieldedReach, type FundedEstimate, type FundingWords } from "../giftCards/funding";
 import { sourceLabel, type FromRow } from "./fromBalance";
 import type { PayFunding } from "./model";
 import { asideCovers, estimateAlone, runAlone } from "./shieldedAlone";
@@ -109,19 +108,11 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
   live.current = { draft, both, expiresAt, fmt, moved };
   /** The draft holds to the coins of a move until its next estimate. */
   const held = useRef(false);
-  /** What this payment waited for, no other payment's until it is signed or given up. */
+  /** What this payment waited for, no other payment's until it is signed or given up, whether its page still shows or not. */
   const claim = useRef<{ release(): void; spent(): void } | null>(null);
-  const gone = useRef(false);
-  useEffect(() => {
-    gone.current = false;
-    return () => {
-      gone.current = true;
-      claim.current?.release();
-    };
-  }, []);
   const { estimate, prepare, broadcast } = draft;
   const chosen = useMemo(() => {
-    const said = (e: unknown) => shieldedErrorText(e, live.current.fmt.credits, live.current.fmt.duffs, "out");
+    const said: FundingWords = (e, ofPayment) => fundingWords(live.current.fmt)(e, ofPayment);
     const anyCoins = async () => {
       claim.current?.release();
       claim.current = null;
@@ -160,6 +151,7 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
           grant: plan.grant,
           cost: plan.cost,
           moved: live.current.moved,
+          giveUp: () => claim.current?.release(),
           run: (grantId) => {
             claim.current?.release();
             return runAlone(
@@ -174,7 +166,6 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
               spec, plan, grantId, until, said, live.current.moved,
             ).then((ran) => {
               claim.current = ran;
-              if (gone.current) ran.release();
               return ran;
             }, (e: unknown) => {
               void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });

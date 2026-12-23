@@ -4,7 +4,7 @@
 // DashPay contact (DP3-06) shares all of it; its own parts are in contact.ts.
 
 import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../../api/backend";
-import { errorMessage, saysWhy } from "../../api/errorText";
+import { alreadyPaid, errorMessage, Said, saysWhy } from "../../api/errorText";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
@@ -570,6 +570,8 @@ export interface PayFunding {
   cost: number;
   /** Where the Dash is, and what to do, for a payment not sent after `run`. */
   moved: string;
+  /** The payment stops after `run` without being signed: the Dash is free for the next one. */
+  giveUp?(): void;
   /** Moves the Dash under `grantId` and waits for it in the Dash wallet: the estimate the payment is then
    * signed against, and what a move made here cost. Rejects with a `PayFundingRefused` once Dash moved or
    * was refused the move. */
@@ -577,7 +579,7 @@ export interface PayFunding {
 }
 
 /** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is. */
-export class PayFundingRefused extends Error {
+export class PayFundingRefused extends Said {
   constructor(readonly text: string) {
     super(text);
   }
@@ -587,7 +589,7 @@ export class PayFundingRefused extends Error {
  * payment already took it, or may have, since "nothing was paid" and "review again" would then be wrong; `said`, the
  * refusal's own words, may be that an order is to be checked first (`orderNotSent`). */
 export const movedNote = (e: unknown, moved: string, said?: string): string =>
-  moved === "" || said === orderNotSent() || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
+  moved === "" || said === orderNotSent() || alreadyPaid(e) || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
 
 /** How long a `spend` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
 export const GRANT_LIFE_MS = 120_000;

@@ -787,6 +787,7 @@ export function ConfirmSheet({
           authId = grant.id;
         }
       } catch (e) {
+        funding.giveUp?.();
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
         if (e instanceof PayFundingRefused) notSent(e.text);
         else {

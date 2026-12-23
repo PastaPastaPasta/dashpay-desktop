@@ -10,7 +10,7 @@ import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import {
   ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, ON_THE_WAY_MS, paymentShortfall, sizeLanding, spendsFrom,
-  type FundedEstimate, type FundingApi, type FundingPlan,
+  type FundedEstimate, type FundingApi, type FundingPlan, type FundingWords,
 } from "../giftCards/funding";
 import { movedNote, PayFundingRefused } from "./model";
 import type { DraftSpec } from "./useDraft";
@@ -121,7 +121,7 @@ export async function estimateAlone(api: AloneApi, walletId: string, spec: Draft
 }
 
 /** Moves `plan`'s Dash and keeps it for the payment that asked. */
-async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, credits: string, grantId: string, said: (e: unknown) => string, moved: string): Promise<Aside> {
+async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, credits: string, grantId: string, said: FundingWords, moved: string): Promise<Aside> {
   // Unread, nothing moves: a move whose answer is lost could not be found again.
   const known = new Set((await withdrawals(api, walletId)).keys());
   const keep = (address: string | null, duffs: number, busy: boolean, lost = ""): Aside => {
@@ -150,7 +150,7 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
 /** Runs `plan`'s move under `grantId`, or takes Dash an earlier one left, and waits for its coins until `until`
  * (ms): `spendOnly` holds the payment to them. The answer is its estimate then, what a move made here cost,
  * `release`, for when the payment is signed (its coins are the engine's to hold then) or given up, and `spent`, for
- * when it went out. `said`: a refusal of the move in words; `moved`: where the Dash is once it
+ * when it went out. `said`: a refusal in words; `moved`: where the Dash is once it
  * moved and the payment was not sent. */
 export async function runAlone(
   api: AloneApi,
@@ -160,7 +160,7 @@ export async function runAlone(
   plan: FundingPlan,
   grantId: string | null,
   until: number,
-  said: (e: unknown) => string,
+  said: FundingWords,
   moved: string,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
 ): Promise<{ estimate: TxEstimate; cost: number; release: () => void; spent: () => void }> {
@@ -193,7 +193,7 @@ export async function runAlone(
           return { estimate, cost: left ? 0 : plan.cost, release, spent: () => drop(walletId, aside) };
         } catch (e) {
           // Short of the fee: a later transition's coin is still to land.
-          if (paymentShortfall(e, amount) === null) throw new PayFundingRefused(`${said(e)}${movedNote(e, moved)}`);
+          if (paymentShortfall(e, amount) === null) throw new PayFundingRefused(`${said(e, true)}${movedNote(e, moved)}`);
         }
       }
       if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`);
