@@ -38,6 +38,8 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
   useEffect(() => void lock.load(), [lock]);
   const unlock = useDeviceUnlock();
   const gone = unlock?.keyLost === true || lock.disabled;
+  // The phone's lock no longer proves anything either: the lost key's own sheet sets the new PIN.
+  const lost = mode === "fromDevice" && unlock?.newPinDue === true;
   // The PIN's wait as the phone reports it, before this sheet's first attempt.
   const pinWaitUntil = usePinWaitUntil();
   const { rechecking, recheck } = usePinRecheck();
@@ -155,8 +157,8 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
   const padTitle = step === "currentPin" ? t("lock.pin.current") : step === "newPin" ? (mode === "change" ? t("lock.pin.new") : t("lock.pin.set")) : t("lock.pin.confirm");
   return (
     <Sheet title={title} width="small" testId="settings-pin-sheet" focusKey={step} closable={!working && !lock.working} onClose={() => onClose(null)}>
-      {gone && step === "currentPin" ? (
-        <PinGone testId="settings-pin" />
+      {lost || (gone && step === "currentPin") ? (
+        <PinGone testId="settings-pin" closes={lost} />
       ) : step === "currentPassphrase" ? (
         <PassphrasePrompt
           testId="settings-pin-current"

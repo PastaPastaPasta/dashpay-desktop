@@ -509,6 +509,9 @@ export type AuthRefusal =
 
 const DEVICE_FINAL: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.device_unlock_not_protected"]);
 
+/** The attempt found that the phone lost the wallet's key: its status is read again, as a new PIN may be due. */
+export const foundKeyLost = (e: unknown): boolean => isAppError(e) && (e.code === "app.device_unlock_key_lost" || e.code === "app.pin_invalidated");
+
 /** A PIN wallet's refusals (docs/design/MOBILE-UNLOCK.md "App PIN (contract)") read as the pad's:
  * the tries left from the first wrong one, a wait as its seconds (the pad counts it down), and a
  * biometric that cannot answer leaves the pad. */

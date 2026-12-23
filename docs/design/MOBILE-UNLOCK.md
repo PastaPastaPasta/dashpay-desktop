@@ -771,6 +771,15 @@ can't ask (Android 10), an index that can't be read.
 The offer reaches only a wallet that is still open: the user has to come back before Auto-Lock (a
 minute by default, at once with "Immediately"). The phone's own prompt does not count as leaving.
 
+While a new PIN is due, neither the old PIN nor the phone's lock proves anything. Every place that asks
+for one of them says so, asks the phone nothing and offers the new PIN instead; none leads to Forgot,
+as a restore replaces the whole vault and keeps only the wallet whose phrase is typed. The new PIN's
+sheet (`lostPin`) opens over the sheet that asked, which then goes on with the new PIN: a payment, a
+vote, wiping the wallet. An attempt that itself finds the key gone reads the status again and stays on
+its review. The places are named in `e2e/mobile/credentialPlaces.ts`: `credentialPlaces.test.ts` holds
+that list to the code, so a prompt added later fails it until it is named, and
+`e2e/mobile/new-pin-places.spec.ts` walks through each on both kinds of wallet.
+
 The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
 it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,
 whatever its write said. If it did not land the wallet stays open, the new PIN stays due and no wallet

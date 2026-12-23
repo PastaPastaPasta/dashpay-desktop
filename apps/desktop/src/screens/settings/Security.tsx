@@ -17,7 +17,7 @@ import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePhraseOnly, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adaptive";
-import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
+import { NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { useT } from "../../i18n";
@@ -645,6 +645,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   useEffect(() => {
     if (model.done) onClose(true);
   }, [model.done, onClose]);
+  const lost = useDeviceUnlock()?.newPinDue === true && device;
   const id = useId();
   const [current, setCurrent] = useState("");
   const [text, setText] = useState("");
@@ -662,6 +663,12 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
     model.edited();
   };
   const error = model.message;
+  if (lost)
+    return (
+      <Sheet title={t("settings.security.addPassphraseTitle")} width="medium" testId="settings-change-sheet" onClose={() => onClose(false)}>
+        <PinGone testId="settings-change" closes />
+      </Sheet>
+    );
   return (
     <Sheet title={device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeTitle")} width="medium" testId="settings-change-sheet" closable={!model.lock.working} onClose={() => onClose(false)}>
       {device && (
