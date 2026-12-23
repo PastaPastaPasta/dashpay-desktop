@@ -1,0 +1,24 @@
+# Throwaway: base-change.yml's job on `pull_request`, because `pull_request_target` runs from main only.
+name: Base branch change (proof)
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions: {}
+
+jobs:
+  base-change:
+    name: Mark the checks of the old base branch
+    if: ${{ github.event.changes.base.ref.from }}
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent -f state=failure -f context="What this pull request changes" \
+            -f description="The base branch changed: push to this branch to run the checks against the new one"
