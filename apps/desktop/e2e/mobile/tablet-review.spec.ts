@@ -5,6 +5,9 @@ import { PAYEE } from "../wallet";
 // A tablet draws the regular layout, but its review's field takes no focus by itself: a review too long for its screen
 // opens at its top, who is paid and how much first, and is read down to the PIN pad or the passphrase.
 
+// A WebKit just started takes most of 30 s to get to a review.
+test.slow();
+
 for (const [name, extra, credential] of [
   ["PIN", "&unlock=pin-nobio", "pay-confirm-pin-key-1"],
   ["passphrase", "&unlock=passphrase", "pay-confirm-passphrase"],
