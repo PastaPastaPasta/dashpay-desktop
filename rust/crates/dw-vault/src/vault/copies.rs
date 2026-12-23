@@ -296,6 +296,31 @@ mod tests {
         assert!(v.old_copies_follow(true).is_some_and(|salt| salt != first));
     }
 
+    /// A start over sets a secret nobody types, so nothing follows it. The vault it kept aside is
+    /// the only copy of the wallets' keys: once the user sets a passphrase, it stays until every
+    /// wallet is back.
+    #[test]
+    fn a_vault_a_start_over_kept_stays_until_every_wallet_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v, id) = two_wallets(dir.path());
+        let secret = mnemonic::derive_secret(PHRASE, b"", false).unwrap();
+        v.lock();
+        assert_eq!(v.start_over(b"a secret").unwrap().len(), 2);
+        assert_eq!(v.old_copies_follow(true), None);
+        v.apply_passphrase_change(
+            v.check_passphrase_change(b"a secret", NEW)
+                .unwrap()
+                .copies_follow(),
+        )
+        .unwrap();
+        assert!(v.old_copies_follow(true).is_some());
+        assert_eq!(v.retire_replaced_copies(&[]).unwrap(), 1);
+        v.store_wallet_secret(&id, &secret).unwrap();
+        assert_eq!(v.retire_replaced_copies(&[]).unwrap(), 1);
+        v.store_wallet_secret(&[2; 32], &secret).unwrap();
+        assert_eq!(v.retire_replaced_copies(&[]).unwrap(), 0);
+    }
+
     /// A vault file from before the mark does not say whether its passphrase
     /// is one the user types: the caller does. Other writes keep it unsaid;
     /// the next passphrase says.
