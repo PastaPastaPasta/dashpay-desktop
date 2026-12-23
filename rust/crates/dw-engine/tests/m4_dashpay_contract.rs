@@ -418,6 +418,7 @@ const NOT_FACADE: &[&str] = &[
     "shielded_paid_from_core_tests.rs",
     "shielded_payout.rs",
     "shielded_pool.rs",
+    "shielded_quit_tests.rs",
     "shielded_release.rs",
     "shielded_restored.rs",
     "shielded_restored_tests.rs",

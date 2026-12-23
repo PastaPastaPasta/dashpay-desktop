@@ -234,6 +234,31 @@ fn a_row_put_back_confirmed_is_kept_confirmed() {
     assert_eq!(to_keep(&rows, &kept), [recorded()[0].clone()]);
 }
 
+/// A payment of this device's that failed, or that nothing proved yet, hides
+/// no payment the scan found: another device of the same wallet may have
+/// spent the note it took.
+#[test]
+fn a_payment_not_proved_hides_none_that_spent_its_note() {
+    let other = ShieldedActivityEntry {
+        id: [0xb2; 32],
+        note_cmxs: vec![[8; 32]],
+        ..scanned_merge()
+    };
+    for status in [Status::Failed, Status::Pending] {
+        let ours = ShieldedActivityEntry {
+            status,
+            ..recorded()[0].clone()
+        };
+        let rows = merge(
+            vec![ours.clone(), other.clone()],
+            vec![ours],
+            &HashSet::new(),
+        );
+        let ids: HashSet<_> = ids(&rows).into_iter().collect();
+        assert_eq!(ids, HashSet::from([[0xa1; 32], [0xb2; 32]]), "{status:?}");
+    }
+}
+
 /// A kept pending row comes back only once its spend executed, confirmed;
 /// one the journal has not settled is the open spend's (the engine rebuilds
 /// that row itself), and a failed or unknown one never comes back.
@@ -396,6 +421,50 @@ fn shielded_metadata_wrong_vault_or_tampering_hides_only_private_fields() {
     db.set_setting_durable(&scope, &key, Some(&value.to_string()))
         .unwrap();
     assert_eq!(read(&db, &vault, wallet).unwrap(), [generic]);
+}
+
+/// A vault that cannot open a value now, locked or its OS store away, is told
+/// from a value that never opens: only the second is given up on.
+#[test]
+fn shielded_metadata_that_may_open_later_is_an_error() {
+    use std::sync::Arc;
+
+    use super::shielded_metadata::{seal, test_vault, try_open};
+    use dw_vault::{MemoryOsStore, OsSecretStore, UnlockScope, Vault, VaultError};
+
+    let open = |vault: &Vault, value: &str| try_open::<u64>(vault, "wallet", "row", value);
+    let dir = dw_testutil::private_tempdir();
+    let vault = test_vault(dir.path());
+    let value = seal(&vault, "wallet", "row", &7u64).unwrap();
+    vault.lock();
+    assert_eq!(open(&vault, &value), Err(VaultError::Locked));
+    (vault.unlock(b"shielded metadata fixture", UnlockScope::MixingOnly)).unwrap();
+    assert_eq!(open(&vault, &value), Err(VaultError::MixingOnly));
+    (vault.unlock(b"shielded metadata fixture", UnlockScope::Full)).unwrap();
+    assert_eq!(open(&vault, &value), Ok(Some(7)));
+
+    let other = dw_testutil::private_tempdir();
+    let keyring: Arc<dyn OsSecretStore> = Arc::new(MemoryOsStore::new());
+    let no_passphrase = |os_store: Arc<dyn OsSecretStore>| {
+        let config = dw_vault::VaultConfig {
+            os_store,
+            ..Default::default()
+        };
+        Vault::open(other.path(), dashcore::Network::Regtest, "regtest", config).unwrap()
+    };
+    let vault = no_passphrase(Arc::clone(&keyring));
+    vault.create(None).unwrap();
+    assert_eq!(open(&vault, &value), Ok(None), "another vault's");
+    assert_eq!(open(&vault, "{}"), Ok(None), "not sealed");
+    let value = seal(&vault, "wallet", "row", &8u64).unwrap();
+    drop(vault);
+    let away = no_passphrase(Arc::new(MemoryOsStore::unavailable()));
+    assert!(matches!(
+        open(&away, &value),
+        Err(VaultError::OsStoreUnavailable(_))
+    ));
+    drop(away);
+    assert_eq!(open(&no_passphrase(keyring), &value), Ok(Some(8)));
 }
 
 #[test]

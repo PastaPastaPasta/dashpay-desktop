@@ -423,7 +423,8 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       const asked = promptFor(world, cmd, (payload ?? {}) as Record<string, unknown>);
       if (asked && world.phone) await systemPrompt(world.phone, asked.prompt, asked.biometricOnly);
       const stages: MoveStage[] = ["checkTransfer"];
-      const callContext: Ctx = progress ? { ...ctx, moveStage: (stage) => stages.push(stage) } : ctx;
+      const answered: (() => void)[] = [];
+      const callContext: Ctx = { ...ctx, whenAnswered: (then) => void answered.push(then), ...(progress ? { moveStage: (stage) => stages.push(stage) } : {}) };
       let answer: FixtureAnswer;
       try {
         if (cls === "artifact" && progress) {
@@ -447,6 +448,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
         for (const stage of stages.splice(0, Math.max(1, pause + 1))) progress?.(stage, { kind: "running" });
         await release.promise;
       }
+      for (const then of answered) then();
       if (cmd === "app_connect_approve" && walletId) {
         const { linkId } = (payload ?? {}) as { linkId?: string };
         const link = linkId ? world.connect?.[linkId] : undefined;
@@ -619,6 +621,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     pinLengthUnread: p.has("pinLengthUnread") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinLengthUnread"))) || 0)) : undefined,
     pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     pinInvalidated: p.get("pinInvalidated") === "1" || undefined,
+    keyGone: p.get("keyGone") === "1" || undefined,
     noHardware: oneOf(p, "pin", PIN_OPTIONS) === "noHardware" || undefined,
     pinUnknownReads: p.has("pinUnknown") ? Math.max(0, Math.min(20, Math.trunc(Number(p.get("pinUnknown"))) || 0)) : undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,

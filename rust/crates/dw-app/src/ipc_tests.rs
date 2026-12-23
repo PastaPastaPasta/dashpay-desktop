@@ -240,6 +240,20 @@ impl Demo {
         }
     }
 
+    /// A mainnet demo on `dir`, offline: its vault takes no test KDF.
+    pub(crate) fn mainnet_in(dir: tempfile::TempDir) -> Self {
+        let edit = |launch: &mut LaunchOptions, _: &std::path::Path| {
+            launch.network = DashNetwork::Mainnet;
+            launch.sync = Some(false);
+        };
+        Self::start(dir, edit, true, KdfParams::FLOOR)
+    }
+
+    /// Quits the app and hands over its data root, for the next launch.
+    pub(crate) fn quit(mut self) -> tempfile::TempDir {
+        std::mem::replace(&mut self._dir, dw_testutil::private_tempdir())
+    }
+
     /// Invokes `cmd` with `args` (a JSON object, camelCase keys).
     pub(crate) fn call(&self, cmd: &str, args: Value) -> Result<Value, Value> {
         invoke(&self.webview, self.app.invoke_key(), cmd, args)
@@ -4528,6 +4542,46 @@ fn choose_file_path_passes_open_dialog_hint_and_accepts_trailing_space_name() {
             )["kind"],
             "unknown"
         );
+    }
+}
+
+/// What a payment's form is answered while it is filled in goes unlogged;
+/// what it then sends does not.
+#[test]
+fn a_forms_refusals_are_not_logged() {
+    use crate::ipc::is_a_forms_answer;
+    for form in [
+        "draft_set_recipients",
+        "draft_estimate",
+        "max_spendable",
+        "parse_payment_uri",
+        "classify_address",
+        "send_route_quote",
+        "shielded_most",
+        "dex_preview_quote",
+        "resolve_user",
+    ] {
+        assert!(is_a_forms_answer(form, "internal"), "{form}");
+    }
+    for mistyped in [
+        "vault.wrong_passphrase",
+        "app.pin_wrong",
+        "app.device_unlock_cancelled",
+    ] {
+        assert!(is_a_forms_answer("authorize_set", mistyped), "{mistyped}");
+        assert!(!is_a_forms_answer("unlock", mistyped), "{mistyped}");
+    }
+    assert!(!is_a_forms_answer("authorize", "storage"));
+    for sent in [
+        "draft_prepare",
+        "draft_broadcast",
+        "send_route_start",
+        "shielded_send",
+        "open_network",
+        "check_for_update",
+        "create_wallet",
+    ] {
+        assert!(!is_a_forms_answer(sent, "internal"), "{sent}");
     }
 }
 

@@ -70,6 +70,8 @@ const node = (patch: Partial<VotingMasternode> = {}): VotingMasternode => ({
   collateralResolved: true,
   currentVote: null,
   voteTime: null,
+  changeAfter: patch.voteTime ? patch.voteTime + 3600 : null,
+  unsentVote: null,
   keyHolders: 1,
   keyLastVote: null,
   keyLastVoteTime: null,
@@ -290,6 +292,29 @@ describe("the vote sheet", () => {
     expect(presetOutcome([node()])).toBeNull();
   });
 
+  it("tells a vote no peer has yet from one its deadline overtook", () => {
+    const waiting = node({ currentVote: "yes", voteTime: NOW - 40 * 60, unsentVote: { outcome: "yes", missed: false } });
+    expect(lastVoteLine(waiting, NOW, L)).toBe("Yes · not sent yet");
+    expect(youSummary([waiting])).toBe("You: Yes (not sent yet)");
+    expect(voteRows([waiting], NOW, L)[0].sub).toMatch(/^Voted Yes 40 min ago, not sent yet · can change after /);
+    expect(voteRows([{ ...waiting, changeAfter: NOW }], NOW, L)[0].sub).toBe("voting key 1 · Yes not sent yet");
+    expect(youSummary([waiting, node()])).toBe("You: 1 of 2 not sent yet");
+    const missed = { unsentVote: { outcome: "no", missed: true } } as const;
+    expect(lastVoteLine(node(missed), NOW, L)).toBe("Your No vote wasn't sent in time");
+    expect(lastVoteLine(node({ ...missed, currentVote: "yes", voteTime: NOW - 40 * 60 }), NOW, L)).toBe("Your No vote wasn't sent in time · Yes · last vote seen 40 min ago");
+    expect(voteRows([node(missed)], NOW, L)[0].eligible).toBe(true);
+    const a = node({ proTxHash: "a".repeat(64) });
+    const cast = voteResult([{ proTxHash: a.proTxHash, hash: "f".repeat(64), peers: 0, rejected: null }], [a], "no");
+    expect(cast.title).toBe("1 of 1 vote waiting to be sent");
+    expect(cast.rows[0].state).toBe("waiting");
+  });
+
+  it("counts the hour to a vote's next change from when the network took it", () => {
+    const late = node({ currentVote: "yes", voteTime: NOW - 9 * 3600, changeAfter: NOW + 20 * 60 });
+    expect(voteRows([late], NOW, L)[0].eligible).toBe(false);
+    expect(voteRows([{ ...late, changeAfter: NOW }], NOW, L)[0].eligible).toBe(true);
+  });
+
   it("lists each cast: sent with its peers, or the refusal as a sentence (D12, D13)", () => {
     const a = node({ proTxHash: "a".repeat(64), weight: 4, kind: "evonode" });
     const b = node({ proTxHash: "b".repeat(64) });
@@ -305,7 +330,7 @@ describe("the vote sheet", () => {
     expect(v.rows[0].sub).toBe("weight 4 · to 8 peers");
     expect(v.rows[1].sub).toBe("Its voting key changed, so the key in this wallet no longer matches.");
     expect(voteResult([{ proTxHash: a.proTxHash, hash: "f".repeat(64), peers: 0, rejected: null }], [a], "no").rows[0].sub).toBe(
-      "weight 4 · sent when the wallet reconnects",
+      "weight 4 · sent when the wallet reconnects, if voting is still open",
     );
     expect(rejectedText("something_new")).toBe("The network refused the vote.");
   });

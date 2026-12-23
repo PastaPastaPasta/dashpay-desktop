@@ -1,5 +1,6 @@
+import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { expect, test, type Page } from "./base";
-import { openPhone, settle } from "./phone";
+import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // A phone's Home while the wallet has a backup to make: a Back up tile takes Send's place in the user's bar
@@ -62,6 +63,12 @@ async function relaunchWith(page: Page, change: { summary?: Record<string, boole
     (window as unknown as { b?: true }).b = true;
     window.__dwFixture!.relaunch();
   }, change);
+  // A wallet with a typed passphrase opens at its lock screen.
+  await page.waitForFunction(() => !(window as unknown as { b?: true }).b && !!document.querySelector('[data-testid="hero"], [data-testid="lock-field"]'));
+  if (await page.getByTestId("lock-field").count()) {
+    await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+    await page.getByTestId("lock-submit").tap();
+  }
   await page.waitForFunction(() => !(window as unknown as { b?: true }).b && !!document.querySelector('[data-testid="hero"]'));
 }
 
@@ -70,7 +77,7 @@ const FILE_KINDS = { "no phrase": { hasMnemonic: false }, "Dash Core address ran
 for (const kind of ["phrase", "file"] as const)
   test(`the ${kind} Back up tile's title is one line in the tile's box at 360×640 and text ×1.3`, async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 640 });
-    await openPhone(page, "funded", "light", `${kind === "phrase" ? "&backup=pending" : ""}&textScale=1.3`, os(info.project.name));
+    await openPhone(page, "funded", "light", `${kind === "phrase" ? "&backup=pending" : "&unlock=passphrase"}&textScale=1.3`, os(info.project.name));
     if (kind === "file") await relaunchWith(page, { summary: FILE_KINDS["no phrase"] });
     await page.getByTestId(`shortcut-${kind}-backup`).waitFor();
     await settle(page);
@@ -177,6 +184,7 @@ test("the editor shows the tile in Send's slot and changes only the others; Send
   await page.getByTestId("shortcut-editor-done").tap();
   await expect(page.getByTestId("shortcut-editor")).toHaveCount(0);
   await backUp(page);
+  await expect(tile(page)).toHaveCount(0);
   expect(await ids(page)).toEqual(["shortcut-activity", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
 });
 
@@ -205,7 +213,7 @@ test("a wallet with an extra word: the phrase says the word is needed too, and t
 
 for (const [kind, summary] of Object.entries(FILE_KINDS))
   test(`a wallet whose funds a phrase does not restore (${kind}): a Back up tile in Send's place opens Settings ▸ Backups, until a backup file is made`, async ({ page }) => {
-    await openPhone(page, "funded");
+    await openPhone(page, "funded", "light", "&unlock=passphrase");
     await relaunchWith(page, { summary });
     const file = page.getByTestId("shortcut-file-backup");
     await expect(file).toHaveText("Back up");
@@ -225,6 +233,16 @@ for (const [kind, summary] of Object.entries(FILE_KINDS))
     await expect(file).toHaveCount(0);
     expect(await ids(page)).toEqual(["shortcut-receive", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
   });
+
+test("a PIN wallet whose funds a phrase does not restore gets no Back up tile: a file would open on this phone only", async ({ page }) => {
+  await openPhone(page, "funded");
+  await relaunchWith(page, { summary: FILE_KINDS["no phrase"] });
+  await page.getByTestId("shortcut-card").waitFor();
+  await expect(page.getByTestId("shortcut-file-backup")).toHaveCount(0);
+  await fromMore(page, "settings-backups");
+  await expect(page.getByTestId("settings-phrase-card")).toContainText("the file or keys you added it with, or an export for Dash Core");
+  await expect(page.getByTestId("settings-backups-phrase")).toHaveCount(0);
+});
 
 /** Opens the editor from the bar's Edit button, by keyboard (it opens at the first slot). */
 async function openEditor(page: Page) {

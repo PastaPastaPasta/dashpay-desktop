@@ -16,9 +16,8 @@ const exploreKeys = {
   logo: (net: string, id: string) => ["explore", net, "logo", id] as const,
 };
 
-// These are local IPC calls; the sync reports "offline" itself. React Query's default pauses them
-// while the browser reports no network, which would leave the screen waiting.
-const LOCAL = { networkMode: "always" } as const;
+// The sync reports "offline" itself, and starts these again: the network's return alone reads nothing.
+const LOCAL = { refetchOnReconnect: false } as const;
 
 /** Paged lists: the next page starts after the last row read, until `total`. */
 const PAGED = {
@@ -44,7 +43,6 @@ function directoryChanged(client: QueryClient, net: string, status: ExploreStatu
 export function useExploreSync(net: string) {
   const client = useQueryClient();
   return useMutation({
-    ...LOCAL,
     mutationKey: ["explore", net, "sync"],
     mutationFn: (force: boolean) => cmd.exploreSync(force),
     onSuccess: (status) => directoryChanged(client, net, status),
@@ -54,7 +52,6 @@ export function useExploreSync(net: string) {
 export function useExploreConsent(net: string) {
   const client = useQueryClient();
   return useMutation({
-    ...LOCAL,
     mutationFn: (agreed: boolean) => cmd.exploreConsent(agreed),
     onSuccess: (status) => directoryChanged(client, net, status),
   });

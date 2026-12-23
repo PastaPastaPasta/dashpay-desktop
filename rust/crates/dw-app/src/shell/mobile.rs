@@ -42,16 +42,14 @@ pub fn run() {
     super::ios::forward_stdio();
     // A panic message may quote a link: printed redacted (DP5-01 D14).
     dw_uri::redact::redact_panics();
-    // No environment to set on a phone: debug builds log at info.
-    let filter = std::env::var("DW_LOG")
-        .ok()
-        .or_else(|| cfg!(debug_assertions).then(|| "info".to_owned()));
-    // A phone has no folder to show: no log file is kept there.
-    if let Some(filter) = filter
-        && let Err(e) = crate::install_logging(Some(&filter), None)
-    {
-        eprintln!("DW_LOG ignored: {e}");
+    // No environment to set on a phone: debug builds print at info.
+    // The log file is what Help & support shares ([`crate::logfile::report`]).
+    let dw_log = std::env::var("DW_LOG").ok();
+    let (filter, file) = crate::phone_log_filters(dw_log, cfg!(debug_assertions));
+    if let Err(e) = crate::install_logging(filter.as_deref(), Some(&file)) {
+        eprintln!("logging is off: {e}");
     }
+    crate::log_panics();
     let base = tauri::Builder::<Wry>::new()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -87,6 +85,12 @@ pub fn run() {
         super::notices::follow_discreet(&shell);
         let loaded = handle.clone();
         shell.on_page_loaded(Box::new(move || page_loaded(&loaded)));
+    }
+    if let Err(e) = handle
+        .dw_device()
+        .on_exit_report(|text| tracing::warn!(exit = %text, "an earlier run ended"))
+    {
+        eprintln!("dw-device: exit reports not followed: {e}");
     }
     links(&handle);
     notification_taps(&handle);
@@ -846,6 +850,8 @@ impl NativeDevice for Phone {
                 app_settings: Some(true),
                 // iOS has no public way to its Location Services page.
                 location_settings: cfg!(target_os = "android").then_some(true),
+                support_log: Some(true),
+                experiments: cfg!(debug_assertions).then_some(true),
                 screen_bright: Some(true),
                 locate: Some(true),
                 ..DeviceCapabilities::default()

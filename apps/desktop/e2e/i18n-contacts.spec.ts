@@ -33,7 +33,7 @@ async function pickMallory(page: Page, theme: Theme, lang: string) {
 
 /** The fixture's people, their usernames, initials and identity ids. */
 const PEOPLE = [
-  /^(Alice Liddell|heidi|Grace Hopper|Bob Builder|Carol|dave|Erin|Frank|Ivan|Judy \(work\)|Mallory|mallory|Marta|mateo|Maxine|Mayumi|Priya Nair|Tom Ruiz)$/,
+  /^(Alice Liddell|@heidi|Grace Hopper|Bob Builder|Carol|@dave|Erin|Frank|Ivan|Judy \(work\)|Mallory|@mallory|Marta|@mateo|Maxine|Mayumi|Priya Nair|Tom Ruiz)$/,
   /^\p{Lu}{2}$/u,
   /^[1-9A-HJ-NP-Za-km-z]{32,}$/,
 ];

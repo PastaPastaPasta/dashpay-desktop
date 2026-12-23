@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { device } from "../../app/device";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { ContactDetailInfo, ContactRecipient, NetworkInfo, TipKindName } from "../../api/generated/types";
 import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePaymentPending, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWalletDashPayInfoMap, useWallets } from "../../api/queries";
 import { txNotesKey } from "../../history/taxCategory";
@@ -17,7 +17,7 @@ import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
-import { shortId } from "../../contacts/model";
+import { publicly } from "../../contacts/model";
 import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
 import type { PoolReading } from "../../format/homeBalance";
 import { fieldAmount, useDisplay } from "../../format/display";
@@ -44,11 +44,13 @@ import { PayBanner } from "./PayBanner";
 import { BalanceAmount, BalancePaySheet, FromStep, useBalancePay } from "./PayFromBalance";
 import { HeldPlatformSend, PayFromPlatform, platformSendMayLand } from "./PayFromPlatform";
 import { ShieldedMemo, useShieldedPay } from "./PayFromShielded";
+import { fundsRows, usePayFunds, type FundsChoice } from "./payFunds";
 import { RecipientField } from "./RecipientField";
 import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
 import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type Payee } from "./contact";
 import { useResolveLock } from "./contactQueries";
+import { useNameStillTheirs, useReviewedPayee } from "./payeeName";
 import { AmountFields, amountLineOf, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type FromRow, type PaySource } from "./fromBalance";
@@ -240,6 +242,8 @@ export function Pay({
   const restoreAmountFocus = useRef(false);
   // Opened with its recipient already chosen (a contact's or a wallet's Pay): the amount is next, as after a pick here.
   const focusAmountFirst = useRef(selection !== null || targetWalletId !== null || !!prefill?.user);
+  /** Where the amount stands: a Platform payment puts its own there. */
+  const [amountSlot, setAmountSlot] = useState<HTMLElement | null>(null);
   const bindAmountField = useCallback((input: HTMLInputElement | null) => {
     if (input === null) restoreAmountFocus.current = document.activeElement === amountField.current;
     else {
@@ -310,6 +314,7 @@ export function Pay({
     setSubtractFee(subtractFeeByDefault());
     setAdvanced(DEFAULT_ADVANCED);
     resetSource();
+    setExternalFunds("auto");
     focusRecipient();
   };
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
@@ -345,7 +350,7 @@ export function Pay({
     }
     if (hit.relation === "contact") {
       pickContact({
-        payee: payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username }),
+        payee: payeeOf(publicly(hit)),
       });
     } else {
       lastSearch.current = input !== undefined ? "" : entryNow.current.text;
@@ -462,8 +467,8 @@ export function Pay({
     : userAddress ?? entry.address;
   const addressNow = useRef(address);
   addressNow.current = address;
-  // Picking a balance can end the card sooner (a balance that pays through another has no amount
-  // and no Review). The room the card took stays until the recipient changes, so a page scrolled
+  // Picking a balance can end the card sooner (a balance that pays through another has no
+  // Review). The room the card took stays until the recipient changes, so a page scrolled
   // to its end does not scroll back and move the balances under the pointer.
   const pageKeep = useRef<HTMLDivElement>(null);
   const keepHeight = () => {
@@ -482,10 +487,11 @@ export function Pay({
   const accepted = acceptedContact !== null && acceptedContact === contact;
   const accepts = acceptsToo(detail.data, accepted);
   const summary = detail.data?.summary;
+  const nameCheck = useNameStillTheirs(walletId, contact === null ? null : (summary ?? null));
   const payee = contact === null ? null : summary
-    ? { payee: payeeOf(summary) }
+    ? { payee: payeeOf(nameCheck.theirs === false ? { ...summary, username: null } : summary) }
     : shownAs?.payee.contact === contact ? shownAs
-    : { payee: payeeOf({ contact, alias: null, displayName: null, username: null }) };
+    : { payee: payeeOf(publicly({ identity: contact, displayName: null, username: null })) };
   const banner = contact === null ? null : payBanner({
     detail: detail.data,
     readError: detail.data === undefined && detail.isError ? errorMessage(detail.error) : null,
@@ -687,6 +693,25 @@ export function Pay({
     else transferFor(b, walletId).start(move);
   };
   const coreForm = !platform && !external && !shieldedActive && !moveFirst && !routed;
+  // The line under the amount can take two rows in a narrow window, and which it takes changes with the recipient and
+  // the balance: the amount keeps the most room it had, so From stays where it is, until its width changes.
+  const amountRoom = useRef({ width: 0, height: 0 });
+  const keepAmountRoom = () => {
+    if (!amountSlot || rescanHeld) return void amountSlot?.style.removeProperty("min-height");
+    const width = amountSlot.getBoundingClientRect().width;
+    if (width === 0) return;
+    if (width !== amountRoom.current.width) {
+      amountSlot.style.minHeight = "";
+      amountRoom.current = { width, height: 0 };
+    }
+    amountRoom.current.height = Math.max(amountRoom.current.height, amountSlot.getBoundingClientRect().height);
+    amountSlot.style.minHeight = `${amountRoom.current.height}px`;
+  };
+  useLayoutEffect(keepAmountRoom);
+  useEffect(() => {
+    window.addEventListener("resize", keepAmountRoom);
+    return () => window.removeEventListener("resize", keepAmountRoom);
+  });
   // A send that went out, or may have (a pending result is toasted and dropped at once), clears the form
   // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
   const shieldedSentTo = useRef<string | null>(null);
@@ -716,6 +741,7 @@ export function Pay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentKind, sentStep, sentOpen, sentRequest, sentError]);
   const balanceOpen = flow !== null && (balance.confirmed !== null || flow.step !== "confirm" || flow.running);
+  const reviewed = useReviewedPayee(summary ?? publicly({ identity: contact ?? "", displayName: null, username: null }), nameCheck.theirs === true, phase.kind === "confirm" || balanceOpen);
   // A lost reply's result is open: it says how the reply settles, so the form's line says nothing behind it.
   const lostOpen = balanceOpen && flow?.step === "lost";
   const lost = !!flow?.unresolved;
@@ -810,6 +836,11 @@ export function Pay({
   };
   // Who the payment under review pays, for the sent state.
   const paidTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (contact !== null && phase.kind === "confirm") paidTo.current = reviewed.payee.name;
+  }, [contact, phase.kind, reviewed.payee.name]);
+  // A username lost since the payment went is on its result no more.
+  const paidName = contact !== null && !reviewed.named && paidTo.current === reviewed.other?.name ? reviewed.payee.name : paidTo.current;
   // Leaving a payment shown as sent: one to a username who is no contact yet offers the request first.
   const finished = (paid: FoundHit | null) => {
     if (paid && owner.kind === "identity" && paid.relation === "stranger") setContactOffer(paid);
@@ -827,11 +858,12 @@ export function Pay({
     setReviewedTip(tip);
     // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
-      ? (payee?.payee.name ?? null)
+      ? null // Named as the review does, below.
       : walletReviewed !== null
         ? walletReviewed.wallet.name
         : tip ? tipName(tip)
         : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : middleTruncate(spec.recipient.address, 8);
+    nameCheck.recheck();
     sheets.dismissNotice();
     sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || unsignedOnly));
   };
@@ -894,8 +926,12 @@ export function Pay({
     () => (externalChoice ? resolveCatalogAsset(dexCatalog.data?.assets ?? [], externalChoice.assetId, externalChoice) : null),
     [dexCatalog.data?.assets, externalChoice],
   );
-  const externalAvailable = plainOffer(externalRawAvailable, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state);
+  const externalOwn = plainOffer(externalRawAvailable, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state);
   const externalMaxBudget = coinjoin && coinjoin.state !== "idle" ? core?.core ?? null : null;
+  // While CoinJoin runs, a swap is held to what it leaves of the Dash wallet: the two balances never pay together then.
+  const [externalPick, setExternalFunds] = useState<FundsChoice>("auto");
+  const externalFunds = usePayFunds(walletId, externalPick, externalOwn ?? undefined, external !== null && network.kind === "mainnet" && !watchOnly && !trezor, externalMaxBudget === null);
+  const externalAvailable = externalFunds.available;
   const externalAmount = useExternalPayAmount({
     walletId,
     externalKey: external ? `${external.address}:${external.externalAmount ?? ""}` : null,
@@ -911,6 +947,7 @@ export function Pay({
     discreet,
     available: externalAvailable,
     maxBudget: externalMaxBudget,
+    choice: externalFunds.choice,
     address: external?.address ?? null,
     pending: pendingCore,
   });
@@ -920,7 +957,7 @@ export function Pay({
     : watchOnly ? t("pay.external.watchOnly")
     : externalAmount.waitingForPrice ? externalAmount.unit === "asset" ? t("dex.sell.quoting") : t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
     : null;
-  const externalOver = externalAmount.duffs !== null && externalAvailable != null && externalAmount.duffs > externalAvailable;
+  const externalOver = externalAmount.duffs !== null && externalFunds.short(externalAmount.duffs);
   const externalPending = externalOver ? pendingShortfall(externalAmount.duffs!, externalAvailable!, pendingCore, shown.withUnit) : null;
   const externalBlocked = !external ? null
     : externalHold ?? externalAmount.shownError ?? externalAmount.maxError
@@ -933,10 +970,11 @@ export function Pay({
     ?? (externalPending !== null ? pendingLine(pendingCore, shown.withUnit) : externalOver ? { line: t("pay.amountLine.moreThanCanSend") } : null);
   const phoneForm = compact && shown.phone;
   const externalQuiet = phoneForm && externalHold === null && (externalLine !== null || externalAmount.shownError === null);
+  const externalHeld = (duffs: number) => (discreet ? null : shown.phone ? `${shown.brief(duffs)} ${shown.name}` : shown.withUnit(duffs));
   const externalRow: FromRow = {
     ...rows[0],
     ...(advanced.coins !== DEFAULT_ADVANCED.coins && {
-      balance: externalAvailable === undefined || discreet ? null : shown.phone ? `${shown.brief(externalAvailable)} ${shown.name}` : shown.withUnit(externalAvailable),
+      balance: externalOwn == null ? null : externalHeld(externalOwn),
       detail: undefined,
     }),
   };
@@ -952,6 +990,7 @@ export function Pay({
         dashDuffs: externalAmount.duffs,
         max: externalAmount.max,
         maxBudget: externalMaxBudget,
+        funds: externalFunds.choice,
         externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });
@@ -987,30 +1026,24 @@ export function Pay({
   );
   const externalNote = !externalChoice ? undefined : phoneForm ? externalAsks : <>{t("pay.recipient.kind.external", { chain: externalChoice.chainName })} · {t("pay.external.subtitle", { symbol: externalChoice.symbol })} {externalAsks}</>;
   const phoneLine = external ? (phoneForm ? externalLine : null) : amountLine;
-  // To a username From comes first whatever it pays: picking a balance never moves the balances.
-  const amountUnderFrom = address?.route === "shielded" || !!tip;
+  // The amount, then From, whatever the recipient and the balance: neither moves as an address is read or a balance is picked.
   const amountFields = (
     <>
-      {moveFirst || platformPay ? null : external ? (
-        <section className="pay-section pay-amount-main">
+      {external ? (
+        <section key="external" className="pay-section pay-amount-main">
           {phoneForm
             ? <ExternalPhoneAmount shown={shown} amount={externalAmount} discreet={discreet} line={externalLine} inputRef={bindAmountField} />
             : <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />}
           {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
         </section>
       ) : (
-        <section className="pay-section pay-amount-main">
-          {shieldedActive ? (
+        <section key="wallet" ref={setAmountSlot} className="pay-section pay-amount-main">
+          {platformPay ? null : shieldedActive ? (
             <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} line={amountLine} noticeId="pay-amount-notice" />
-          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (
+          ) : balance.active || routed || moveFirst ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (
             <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={maxOn} line={amountLine} noticeId="pay-amount-notice" />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
-        </section>
-      )}
-      {shieldedTo && (shieldedActive || (routeSource === "core" && memo !== "")) && (
-        <section className="pay-section">
-          <ShieldedMemo memo={memo} onChange={setMemo} />
         </section>
       )}
     </>
@@ -1031,7 +1064,10 @@ export function Pay({
         } else if (shieldedActive) {
           if (shielded.ready) shielded.review();
         } else if (balance.active) {
-          if (!held && balance.ready) balance.review();
+          if (!held && balance.ready) {
+            nameCheck.recheck();
+            balance.review();
+          }
         } else if (!platform) review("review");
       }}>
         <section className="pay-section">
@@ -1095,7 +1131,7 @@ export function Pay({
         )}
         {!held && !card && (
           <>
-            {!amountUnderFrom && amountFields}
+            {amountFields}
             {!external && multi && more.map((row, i) => (
               <div key={row.id} hidden={platform}>
                 <MoreRecipient
@@ -1117,7 +1153,7 @@ export function Pay({
             {external && (
               <>
                 <section className="pay-section">
-                  <FromStep rows={[externalRow]} source="core" onChange={() => undefined} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={freeCoinJoin.run} />
                 </section>
                 {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} assetLabel={externalChoice?.label} onAsset={setExternalAssetId} /> : external.isEvm && (
                   <section className="pay-section">
@@ -1152,10 +1188,14 @@ export function Pay({
                 )}
               </section>
             )}
-            {amountUnderFrom && amountFields}
+            {shieldedTo && (shieldedActive || (routeSource === "core" && memo !== "")) && (
+              <section className="pay-section">
+                <ShieldedMemo memo={memo} onChange={setMemo} />
+              </section>
+            )}
             {platformPay && (
-              <section className="pay-section pay-amount-main">
-                <PayFromPlatform tip={tip} key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} onLeave={(paid) => finished(paid && found?.identity === paid.identity ? found : null)} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
+              <section className="pay-section">
+                <PayFromPlatform amountSlot={amountSlot} amountLine={amountLine} tip={tip} key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} onLeave={(paid) => finished(paid && found?.identity === paid.identity ? found : null)} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
               </section>
             )}
             {(coinsChosen || (routeSource === "core" && routeCoinsShown)) && (
@@ -1414,7 +1454,7 @@ export function Pay({
           onSend={sheets.begin}
           wallet={reviewedWallet?.wallet}
           contact={identity !== null && payee ? {
-            identity, payee: payee.payee, acceptsToo: accepts,
+            identity, ...reviewed, acceptsToo: accepts,
             onAccepted: () => {
               setAcceptedContact(contact);
               refreshAfter(client, walletId, identity, ["contacts"]);
@@ -1426,8 +1466,7 @@ export function Pay({
         <BalancePaySheet
           flow={flow}
           quote={balance.confirmed}
-          name={payee.payee.name}
-          sub={payee.payee.sub ?? shortId(contact)}
+          payee={reviewed}
           note={note.trim() || null}
           shown={shown}
           retrying={balance.retrying}
@@ -1452,7 +1491,7 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={payDraft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
+        <ResultSheet outcome={phase.outcome} network={network} draft={payDraft} to={paidName} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
           const sent = phase.outcome.kind === "sent";
           const paid = sent ? reviewedUser.current : null;
           reviewedUser.current = null;

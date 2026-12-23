@@ -25,7 +25,16 @@ use crate::error::{AppCode, AppError};
 use crate::ipc::commands;
 use crate::state::parse_wallet_id;
 
-pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
+pub(crate) const EXCLUDED: &[(&str, &str)] = &[
+    (
+        "NetworkSession::back_up_after_credential_change",
+        "internal: the credential commands call it once the old slots are gone",
+    ),
+    (
+        "NetworkSession::set_device_bound",
+        "internal: `open_network` tells the engine which vaults only this device opens",
+    ),
+];
 
 /// A `.dwbackup` file: the wallet it holds and when it was written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -563,6 +572,9 @@ commands! {
         let passphrase = secret_bytes(backup_passphrase);
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
+        // Until the file is written: a PIN set meanwhile would seal it to a
+        // secret only this phone keeps.
+        let changes = state.device.changes().await;
         if crate::api::vault::device_protected(&state, &session).await {
             return Err(AppError::app(
                 AppCode::DeviceProtectedBackup,
@@ -576,6 +588,7 @@ commands! {
             .backup_wallet(id, dest.clone(), passphrase)
             .await?
             .into();
+        drop(changes);
         state.chosen_files.record_listed_backup(dest);
         #[cfg(mobile)]
         {

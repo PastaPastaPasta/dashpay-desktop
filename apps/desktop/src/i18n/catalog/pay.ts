@@ -101,6 +101,11 @@ export const pay = {
     unlockAndRetry: "Unlock the wallet and try again.",
     storage: "The payment could not be recorded in this wallet.",
     noRetryHere: "The payment may have been sent, and it can no longer be retried here.",
+    orderStarted: "A payment for this order was already started. Check Activity before you pay again.",
+    swapSent: "This swap was already sent. Don't pay its deposit address again.",
+    /** A gift card's price in Dash is far over its value: refused before anything is signed. */
+    farOver: "This price is far more than the card is worth. Get a new price.",
+    waitsForIncoming: "This payment has to arrive within minutes. Choose coins that aren't waiting for an incoming payment to confirm.",
   },
   /** Notices on the Pay form: the payment waits on the wallet, nothing went wrong. */
   notice: {
@@ -367,6 +372,14 @@ export const pay = {
     send: "Send",
   },
   /** A payment request (BIP70): a `dash:` link whose request the merchant serves and signs. */
+  /** From on a swap and on a payment request (payFunds.ts). */
+  funds: {
+    /** The wallet picks the balance; one of the next three says which it takes. */
+    any: "Any balance",
+    shielded: "Comes from your Shielded balance.",
+    core: "Comes from your Dash wallet.",
+    both: "Comes from your Shielded balance and Dash wallet.",
+  },
   request: {
     title: "Payment request",
     /** `host`: where the request is fetched from. */
@@ -400,6 +413,8 @@ export const pay = {
     fallbackSent: "You already sent to this address. Check your history before you send again.",
     back: "Back to Send",
     watchOnly: "This watch-only wallet cannot sign payments.",
+    /** After Dash moved from Shielded for the request, when the payment was not sent. */
+    fundedMoved: "Nothing was paid. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the payment again to send it.",
     /** The Send form, for a pasted or scanned payment request link. */
     offer: "This is a payment request from {host}.",
     offerNoHost: "This is a payment request.",
@@ -480,6 +495,8 @@ export const pay = {
       requestPaid: "A payment for this request was already started from this wallet. Check Activity.",
       requestChanged: "The payment request is no longer open. Open its link again.",
       general: "Go back and try again.",
+      /** A gift card order, with no sentence of its own: it may have been paid before. */
+      order: "Check the order before you pay again.",
       /** A contact payment's prepare step failed, with no sentence of its own (an Accept and pay's accept may have gone out). */
       contactPrepare: "No money was sent. Try again.",
     },
