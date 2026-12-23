@@ -64,20 +64,15 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = Object.defineProperty(messag
   get: () => t("lock.wrongPassphrase"),
 });
 
-/** The words the catalog has for the failure `e`; `null` for a code without any. */
-export function knownFailureText(e: unknown): string | null {
-  if (!isAppError(e)) return null;
+export function failureText(e: unknown): string {
+  if (!isAppError(e)) return t("onboarding.error.generic");
   if (e.data?.kind === "hardware") return t(`onboarding.hardware.errors.${e.data.reason}`);
   if (e.code === "vault.throttled") return tryAgainIn(retryAfterSecs(e));
   if (e.code === "wallet") {
     const opening = e.data?.kind === "networkCloseRefused" ? e.data.reason === "walletOpening" : !e.data && /still opening/i.test(e.message);
     if (opening) return t("onboarding.error.walletOpening");
   }
-  return BY_CODE[e.code] ?? null;
-}
-
-export function failureText(e: unknown): string {
-  return knownFailureText(e) ?? (isAppError(e) ? t("onboarding.error.withCode", { code: e.code }) : t("onboarding.error.generic"));
+  return BY_CODE[e.code] ?? t("onboarding.error.withCode", { code: e.code });
 }
 
 /** "6 minutes", "4 hours": minutes below two hours (rounded up), hours above. */

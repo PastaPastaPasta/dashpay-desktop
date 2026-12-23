@@ -5,7 +5,7 @@
 
 import { summaryMark } from "../../components/stepSummary";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { ContestedName, ContestedNames, NameChoice, NameVoteCast, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";

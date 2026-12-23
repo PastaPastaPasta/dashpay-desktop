@@ -330,7 +330,7 @@ describe("Activity and errors", () => {
     expect(activityChip("Home node", true)).toBe("Payments to Home node's payout address");
   });
 
-  it("turns masternode codes into §3.8's sentences and keeps unknown messages", () => {
+  it("turns masternode codes into §3.8's sentences and never shows the engine's words", () => {
     const e = (code: string, message = "engine text") => ({ code, message, data: null });
     expect(mnErrorText(e("masternodes.update_pending"))).toMatch(/^An earlier change hasn't reached/);
     expect(mnErrorText(e("masternodes.update_abandoned_pending"))).toBe(
@@ -339,8 +339,8 @@ describe("Activity and errors", () => {
     expect(mnErrorText(e("masternodes.in_flight"))).toBe("Another step on this masternode is still running.");
     expect(mnErrorText(e("masternodes.no_owner_key"))).toBe("This wallet doesn't hold this masternode's owner key.");
     expect(mnErrorText(e("masternodes.shared_registration_unknown"))).toBe("This wallet's history doesn't hold this masternode's registration.");
-    expect(mnErrorText(e("internal", "fixture: the masternode list read failed"))).toBe("fixture: the masternode list read failed");
-    expect(mnErrorText(new Error("boom"))).toBe("boom");
+    expect(mnErrorText(e("internal", "fixture: the masternode list read failed"))).toBe("Something went wrong (internal).");
+    expect(mnErrorText(new Error("boom"))).toBe("Something went wrong.");
   });
 });
 

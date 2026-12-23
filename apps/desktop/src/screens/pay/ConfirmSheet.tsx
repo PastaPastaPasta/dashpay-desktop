@@ -8,6 +8,7 @@
 // and "Accept and pay" accepts the contact's request and pays it under one credential and one
 // lease, ended once the first broadcast returned.
 
+import { errorMessage } from "../../api/errorText";
 import { AddressLine } from "../../components/AddressLine";
 import { saysKeyLost, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -59,7 +60,6 @@ import {
   fundedPromise,
   GRANT_LIFE_MS,
   GRANT_MARGIN_MS,
-  knownFailureText,
   notSentOutcome,
   orderNotSent,
   PayFundingRefused,
@@ -151,9 +151,7 @@ export function ConfirmSheet({
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
   const request = draft.paymentRequest;
-  const forOrder = draft.giftOrderId !== undefined || draft.dexSwap === true;
-  const invoice = forOrder || request !== undefined;
-  const notSentOtherwise = forOrder ? orderNotSent() : undefined;
+  const invoice = draft.giftOrderId !== undefined || draft.dexSwap === true || request !== undefined;
   const canCreateUnsigned = !contact && !invoice;
   const watchOnlyNote = !canCreateUnsigned && watchOnlyKnown === true
     ? t(contact ? "pay.contact.watchOnly" : "pay.request.watchOnly")
@@ -596,7 +594,7 @@ export function ConfirmSheet({
     const refused = (e: unknown) => {
       setBusy(false);
       if (!mounted.current) {
-        attempt.outcome(notSentOutcome(e, () => knownFailureText(e, chain, amountUnit), notSentOtherwise));
+        attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
@@ -637,7 +635,7 @@ export function ConfirmSheet({
         setError(refusal.text);
         // The vault refuses every attempt until then: Send waits too (Sol r1).
         if (refusal.waitSecs > 0) setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
-      } else attempt.outcome(notSentOutcome(e, () => knownFailureText(e, chain, amountUnit), notSentOtherwise));
+      } else attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
     };
 
     // Accept and pay (DP3-06 D10): the accept runs first, under the lease the prepare takes.
@@ -789,7 +787,7 @@ export function ConfirmSheet({
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
         if (e instanceof PayFundingRefused) notSent(e.text);
         else {
-          const o = notSentOutcome(e, () => knownFailureText(e, chain, amountUnit), notSentOtherwise);
+          const o = notSentOutcome(e, () => failureText(e, chain, amountUnit));
           notSent(o.text, o.error);
         }
         return;
@@ -811,7 +809,11 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const o = notSentOutcome(e, () => knownFailureText(e, chain, amountUnit, toContact, syncing), toContact ? contactPrepareNotSent() : notSentOtherwise);
+        const said = () => {
+          const text = failureText(e, chain, amountUnit, toContact, syncing);
+          return toContact && isAppError(e) && text === errorMessage(e) ? null : text;
+        };
+        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
         notSent(o.text, o.error);
       }
       return;
@@ -840,7 +842,7 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? notSentOutcome(e, () => knownFailureText(e, chain, amountUnit), notSentOtherwise) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
         await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));

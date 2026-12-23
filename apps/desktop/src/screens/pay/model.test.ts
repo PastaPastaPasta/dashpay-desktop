@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { errorMessage } from "../../api/errorText";
 import { ERROR_CODES } from "../../api/generated/commands";
 import type { AppError, CoinJoinStatus, Utxo, LockStatus, PreparedTxSummary, PsbtAnalysis } from "../../api/generated/types";
 import {
@@ -48,9 +47,7 @@ import {
   multiRecipientPay,
   receivedAmounts,
   withSubtractFee,
-  knownFailureText,
   orderNotSent,
-  PROSE_REFUSALS,
 } from "./model";
 import { t } from "../../i18n";
 import { productName } from "../../i18n/deviceCopy";
@@ -256,7 +253,7 @@ describe("the engine's refusals", () => {
     expect(notSentOutcome(new Error("x"))).toEqual({ kind: "failed", text: general });
     // A contact payment's prepare that failed with no words of its own: no money was sent; a code with its
     // own sentence keeps it (an earlier payment to the contact may have gone), and a broadcast never reads so.
-    const contactSaid = (e: AppError) => () => knownFailureText(e, "test", "DASH", true);
+    const contactSaid = (e: AppError) => () => (failureText(e, "test", "DASH", true) === errorMessage(e) ? null : failureText(e, "test", "DASH", true));
     expect(notSentOutcome(err("internal"), contactSaid(err("internal")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
     expect(notSentOutcome(err("invalid_argument"), contactSaid(err("invalid_argument")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
     expect(notSentOutcome(err("contact.payment_locked"), contactSaid(err("contact.payment_locked")), contactPrepareNotSent()).text).toBe(
@@ -265,15 +262,13 @@ describe("the engine's refusals", () => {
     expect(broadcastFailure(err("send.broadcast_unknown"), "test", held, true, "DASH", true)).toMatchObject({ kind: "unknown", text: "The payment may have been sent: the network did not answer in time." });
     // An internal error never headlines its engine message, even where the caller has words for others.
     const internal = { ...err("internal"), message: "internal error: Invalid identity data: No DashpayExternalAccount found for contact abc" };
-    expect(notSentOutcome(internal, () => knownFailureText(internal, "test", "DASH", true))).toEqual({ kind: "failed", text: general, error: `internal: ${internal.message}` });
-    // An order's payment that was started before says so; one refused with no sentence of its own is never told to try again.
+    expect(notSentOutcome(internal, () => failureText(internal, "test", "DASH", true))).toEqual({ kind: "failed", text: general, error: `internal: ${internal.message}` });
+    // A gift card's or a swap's refusal says why, in the app's words; one that says nothing reads the general sentence.
     const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
-    expect(notSentOutcome(started, () => knownFailureText(started, "test"), orderNotSent())).toEqual({
-      kind: "failed",
-      text: "A payment for this order was already started from this wallet. Check Activity.",
-      error: "invalid_argument",
-    });
-    expect(notSentOutcome(err("invalid_argument"), () => knownFailureText(err("invalid_argument"), "test"), orderNotSent()).text).toBe("Check the order before you pay again.");
+    expect(notSentOutcome(started, () => failureText(started, "test"))).toEqual({ kind: "failed", text: "A payment for this order was already started. Check Activity before you pay again.", error: "invalid_argument" });
+    expect(notSentOutcome(err("wallet"), () => failureText(err("wallet"), "test"))).toEqual({ kind: "failed", text: general, error: "wallet" });
+    // An order with no sentence of its own may have been paid before: never "try again".
+    expect(notSentOutcome(err("invalid_argument"), () => failureText(err("invalid_argument"), "test"), orderNotSent()).text).toBe("Check the order before you pay again.");
     expect(notSentOutcome(err("uri.payment_request_expired"), () => "unused").text).toBe("This payment request has expired.");
     // A phone names the app as it is called there.
     expect(productName(notSentOutcome(err("send.held_until_restart")).text, "en", true)).toBe(
@@ -285,30 +280,15 @@ describe("the engine's refusals", () => {
 
   it("never shows the engine's own words, whatever the code", () => {
     const held = { txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 5, fee: 1 };
-    const words = "raw engine words: anyhow::Error at src/lib.rs";
     for (const code of ERROR_CODES) {
-      const e = { code, message: words, data: null } as AppError;
-      for (const contact of [false, true]) {
-        expect(failureText(e, "test", "DASH", contact), code).not.toContain("raw engine");
-        expect(failureText(e, "test", "DASH", contact), code).toMatch(/^[A-Z]/);
-        expect(estimateRefusal(e, contact, null).general ?? "", code).not.toContain("raw engine");
-      }
-      expect(notSentOutcome(e, () => knownFailureText(e, "test")).text, code).not.toContain("raw engine");
-      expect(broadcastFailure(e, "test", held, true), code).toMatchObject({ text: expect.not.stringContaining("raw engine") });
+      const e = { code, message: "raw engine words", data: null } as AppError;
+      const said = [false, true].flatMap((contact) => [failureText(e, "test", "DASH", contact), estimateRefusal(e, contact, null).general ?? ""]);
+      said.push(errorMessage(e), notSentOutcome(e, () => failureText(e, "test")).text, (broadcastFailure(e, "test", held, true) as { text: string }).text);
+      for (const text of said) expect(text, code).not.toContain("raw engine");
+      expect(failureText(e, "test"), code).toMatch(/^[A-Z]/);
     }
-    expect(failureText(new Error(words), "test")).toBe("Something went wrong.");
+    expect(failureText(new Error("raw engine words"), "test")).toBe("Something went wrong.");
     expect(failureText(err("app.device_unlock_key_lost"), "test")).toBe("Restore this wallet with its recovery phrase to open it again.");
-  });
-
-  it("finds the refusals it knows by their words, as the engine writes them", () => {
-    const rust = (f: string) => readFileSync(fileURLToPath(new URL(`../../../../../rust/crates/${f}`, import.meta.url)), "utf8");
-    const engine = ["dw-app/src/api/gift_cards/mod.rs", "dw-app/src/api/gift_cards/ctx_commands.rs", "dw-app/src/api/gift_cards/bitrefill_commands.rs", "dw-app/src/api/gift_cards/cardsrelay_commands.rs", "dw-app/src/api/dex/mod.rs", "dw-engine/src/send/mod.rs"].map(rust);
-    for (const [words] of PROSE_REFUSALS) {
-      expect(engine.some((s) => s.includes(`"${words}`)), words).toBe(true);
-      const e = { ...err("invalid_argument"), message: `invalid argument: ${words}` };
-      expect(knownFailureText(e, "test"), words).not.toBeNull();
-    }
-    for (const s of engine.slice(0, 4)) expect(s).toContain(`"${PROSE_REFUSALS[0][0]}`);
   });
 
   it("reports a payment not sent even when its abandon is refused", async () => {

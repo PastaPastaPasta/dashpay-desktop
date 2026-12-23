@@ -101,10 +101,11 @@ export const pay = {
     unlockAndRetry: "Unlock the wallet and try again.",
     storage: "The payment could not be recorded in this wallet.",
     noRetryHere: "The payment may have been sent, and it can no longer be retried here.",
-    /** A gift card order or a swap this wallet already started to pay. */
-    orderStarted: "A payment for this order was already started from this wallet. Check Activity.",
-    /** A swap or an instant payment that would spend a coin still waiting to confirm. */
-    waitsForIncoming: "This payment has to arrive within minutes. Choose coins that aren't waiting to confirm.",
+    orderStarted: "A payment for this order was already started. Check Activity before you pay again.",
+    swapSent: "This swap was already sent. Don't pay its deposit address again.",
+    /** A gift card's price in Dash is far over its value: refused before anything is signed. */
+    farOver: "This price is far more than the card is worth. Get a new price.",
+    waitsForIncoming: "This payment has to arrive within minutes. Choose coins that aren't waiting for an incoming payment to confirm.",
   },
   /** Notices on the Pay form: the payment waits on the wallet, nothing went wrong. */
   notice: {
@@ -484,7 +485,7 @@ export const pay = {
       requestPaid: "A payment for this request was already started from this wallet. Check Activity.",
       requestChanged: "The payment request is no longer open. Open its link again.",
       general: "Go back and try again.",
-      /** A gift card order or a swap, with no sentence of its own. */
+      /** A gift card order, with no sentence of its own: it may have been paid before. */
       order: "Check the order before you pay again.",
       /** A contact payment's prepare step failed, with no sentence of its own (an Accept and pay's accept may have gone out). */
       contactPrepare: "No money was sent. Try again.",
