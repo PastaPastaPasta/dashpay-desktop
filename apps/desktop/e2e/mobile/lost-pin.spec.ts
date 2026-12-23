@@ -79,7 +79,7 @@ async function showPhrase(page: Page) {
   await page.getByTestId("lost-pin-new-phrase").tap();
   await expect(phraseSheet(page)).toBeVisible();
   // The PIN opens nothing any more: no pad.
-  await expect(phraseSheet(page).getByTestId("recovery-passphrase")).toHaveCount(0);
+  await expect(phraseSheet(page).getByTestId("recovery-passphrase-form")).toHaveCount(0);
   await page.getByTestId("recovery-reveal").tap();
   await expect(page.getByTestId("recovery-words")).toBeVisible();
   return page.getByTestId("recovery-words").locator(".phrase-word").allInnerTexts();
@@ -220,7 +220,7 @@ test("Security shows an unwritten phrase the same way, and a wallet whose PIN wo
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-security-recovery-phrase").tap();
-  await expect(phraseSheet(page).getByTestId("recovery-passphrase")).toBeVisible();
+  await expect(phraseSheet(page).getByTestId("recovery-passphrase-form")).toBeVisible();
   await expect(page.getByTestId("recovery-reveal")).toHaveCount(0);
 });
 
