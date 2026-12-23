@@ -184,30 +184,39 @@ function FromValue({ row, id }: { row: FromRow<string>; id: string }) {
 
 /** The amount from a balance: what leaves it (P13), with no "subtract fee". A contact's payment has
  * no Max; a send from Shielded passes its `max` (PayFromShielded.tsx) and its refusal as `error`. */
-export function BalanceAmount({ shown, amount, inputRef, max, error = null, line = null, noticeId }: {
+export function BalanceAmount({ shown, amount: typed, inputRef, max, error = null, hint, line: typedLine = null, noticeId, disabled }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
   inputRef?: Ref<HTMLInputElement>;
-  /** `why`: the tooltip while it waits (the footer says why too). */
-  max?: { run: () => void; disabled: boolean; busy: boolean; why: string | null };
+  /** `why`: the tooltip while it waits (the footer says why too). `on`: Max is what the field holds.
+   * `everything`: the amount is all there is, whatever that comes to; the field is empty and says Max. */
+  max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null; on?: boolean; everything?: boolean };
   error?: string | null;
+  /** A window's line under the field, over the other currency's figure. */
+  hint?: string | null;
   /** A phone's short line for the refusal (`amountLineOf`), its hint under Options (`noticeId`). */
   line?: AmountLine | null;
   noticeId?: string;
+  disabled?: boolean;
 }) {
   const t = useT();
-  const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
+  // Everything asked for: what was typed waits unseen, its value, its refusal and the other currency's switch with it.
+  // The unit stays the one a key typed over it is read in.
+  const amount = max?.everything ? { ...typed, duffs: null, error: null, fiat: { ...typed.fiat, dash: null, fiat: { ...typed.fiat.fiat, shown: false }, error: null, note: null, toggle: { ...typed.fiat.toggle, shown: false } } } : typed;
+  const line = max?.everything ? null : typedLine;
+  const all = max?.everything ? { value: "", placeholder: t("pay.form.max") } : {};
+  const { fiat } = amount;
   // A phone: Send's one amount row, whatever the source, so changing it moves nothing.
-  if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={line?.line ?? fiat.error ?? amount.error ?? error} describedBy={line?.hint ? noticeId : undefined} max={max} />;
+  if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={line?.line ?? fiat.error ?? amount.error ?? error} describedBy={line?.hint ? noticeId : undefined} max={max} field={{ ...all, disabled }} />;
   return (
-    <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
+    <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={hint ?? (fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined)}>
       {(p) => (
         <span className="amount-entry">
-          <AmountInput {...p} inputRef={inputRef} data-testid="pay-amount" value={fiat.value} autoComplete="off" placeholder={fiat.placeholder} onValue={fiat.onChange} />
+          <AmountInput {...p} inputRef={inputRef} data-testid="pay-amount" value={fiat.value} autoComplete="off" placeholder={fiat.placeholder} disabled={disabled} {...all} onValue={fiat.onChange} />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
           {max && (
-            <DashButton {...keepsKeypad} variant="tintedBlue" size="small" className="amount-max" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+            <DashButton {...keepsKeypad} variant={max.everything ? "filledBlue" : "tintedBlue"} size="small" className="amount-max" data-testid="pay-max" aria-pressed={max.everything} aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
               <span className="amount-max-label">{t("pay.form.max")}</span>
               {max.busy && <span className="spinner" aria-hidden="true" />}
             </DashButton>
