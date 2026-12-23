@@ -11,6 +11,7 @@ failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and `
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main` (a small suite, or the full one: see "Main"), every four hours, and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe; not on pull requests), `e2e-tauri-linux` |
 | [`ui.yml`](../.github/workflows/ui.yml) | pull requests: opened, pushed, reopened, marked ready for review | the Chromium UI tests when the changed files need them, never on a draft (see "Drafts") |
+| [`base-change.yml`](../.github/workflows/base-change.yml) | a pull request's base branch changes | turns a required check red until a push tests the new base (see "Changing the base branch") |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; MG-04b/mix-shield/invite-create release checks; the Platform fee bounds (#2687); fuzzing (H-02); kill -9 matrix (H-03) and the shielded prover warm-up; Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
 | [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
@@ -142,8 +143,9 @@ Renderer files the Rust tests read, and the tests that read them:
 
 A new Rust test that reads a renderer path adds it to `read_by_rust` in `ci/github/pr-jobs.sh` and to this table.
 
-`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`) or the desktop dependency manifest, lockfile, or pnpm
-workspace configuration, unless the app's version is all that changed in `package.json`. Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is
+`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), the desktop dependency manifest, lockfile, or pnpm
+workspace configuration (unless the app's version is all that changed in `package.json`), or the UI tests themselves (`apps/desktop/e2e/` and
+`playwright.config.ts`, but not the phone specs, `e2e/mobile/*.spec.ts`, or the screenshot baselines, which this suite does not read). Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is
 `"true"` and a funds path changed: any `.rs` file, `rust/`, any renderer file but i18n catalogs, or a path whose lower-cased
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
@@ -154,12 +156,16 @@ cancelling a run while `changes` is pending skips the other `ci.yml` jobs, so `c
 changes") is itself a required check: cancelled or failed, it blocks the merge.
 
 **Drafts.** Open a pull request as a draft while you still push to it, and mark it ready (`gh pr ready <N>`) when it is
-finished: a change to styles or dependencies runs its UI tests then, and again on every later push. All other checks run
+finished: a change that needs the UI tests runs them then, and again on every later push. All other checks run
 on a draft as usual. GitHub counts a skipped required check as passed, so on a draft that needs the UI tests the required
 check "UI tests (Playwright, axe)" is missing, not skipped, and "UI tests wait for Ready for review" stands in its place.
 A draft's result can therefore never count for a merge. Neither can a dispatch of `ci.yml` on the branch, whose job is
-called "Playwright on a branch". Changing a pull request's base branch starts no run: push to it, or close and reopen it,
-so that the checks see its new set of changes.
+called "Playwright on a branch".
+
+**Changing the base branch.** The checks on a pull request tested its merge with the old base, and may have skipped what
+only the new one needs. So `base-change.yml` turns the required check "What this pull request changes" red when the base
+changes, until a push (merge the new base in) starts the checks again. `ci.yml` itself must not run on `edited`: a changed
+title starts that event too, and the jobs such a run skips would count as passed.
 
 **A red main is a stop.** The full Linux suite runs on `main` about every four hours and a small one on the other
 merges (see "Main"). Cross-OS engine tests (macOS, Windows), 3-OS deep links, Playwright WebKit, and visual baselines run daily in `nightly.yml`.

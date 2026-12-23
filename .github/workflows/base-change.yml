@@ -1,0 +1,28 @@
+# A pull request whose base branch changes keeps the checks that tested it against the old one (docs/ci.md, "Changing the
+# base branch"). This turns one required check red until a push starts them again.
+#
+# ci.yml and ui.yml must not run on `edited` themselves: a changed title or description starts that event too, and GitHub
+# counts the required jobs such a run would skip as passed. This job has the required name only when it runs: GitHub shows
+# a skipped job under its unevaluated name.
+name: Base branch change
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions: {}
+
+jobs:
+  base-change:
+    name: ${{ github.event.changes.base.ref.from && 'What this pull request changes' || 'The base branch is the same' }}
+    if: ${{ github.event.changes.base.ref.from }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    steps:
+      - name: The checks have not seen the new base branch
+        env:
+          OLD: ${{ github.event.changes.base.ref.from }}
+          NEW: ${{ github.event.pull_request.base.ref }}
+        run: |
+          echo "::error::The base branch changed from $OLD to $NEW, and the checks above ran against $OLD. Push to this branch (merge $NEW in, for example) to run them again. Re-running this job does not help."
+          exit 1
