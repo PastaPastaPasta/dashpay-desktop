@@ -737,6 +737,38 @@ fn a_device_protected_wallet_writes_no_backup_file() {
     );
 }
 
+/// A backup made by hand is checked and written in one step for every change of
+/// what opens the wallet: none can set a PIN between the two.
+#[test]
+fn a_backup_made_by_hand_waits_for_a_change_of_the_wallets_lock() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let store = FakeStore::new();
+    let demo = phone(&store);
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let handle = demo.handle().clone();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let changed = std::sync::Arc::new(AtomicBool::new(false));
+    let done = std::sync::Arc::clone(&changed);
+    let holder = std::thread::spawn(move || {
+        tauri::async_runtime::block_on(async {
+            let state = handle.state::<AppState>();
+            let changes = state.device.changes().await;
+            held_tx.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            done.store(true, Ordering::SeqCst);
+            drop(changes);
+        })
+    });
+    held_rx.recv().unwrap();
+    demo.ok(
+        "backup_wallet",
+        json!({ "walletId": created["walletId"], "fileName": "w.dwbackup" }),
+    );
+    assert!(changed.load(Ordering::SeqCst), "written during the change");
+    holder.join().unwrap();
+}
+
 pub(crate) fn backups(demo: &Demo) -> usize {
     let listed = demo.ok("automatic_backups", json!({ "walletId": null }));
     listed.as_array().unwrap().len()
