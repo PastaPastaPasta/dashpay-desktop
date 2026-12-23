@@ -26,7 +26,6 @@ export function useSyncItems(walletId: string | null): (SyncItem | null)[] {
   const shielded = useShieldedSyncInfo(walletId ?? "", walletId !== null);
   useShieldedBind(walletId ?? "", shielded.data, walletId !== null);
   const lock = useLockStatus(walletId !== null).data?.state;
-  const core = coreItem(sync);
-  if (walletId === null || coreOnly) return [core];
-  return [core, besideNetwork(core, platformItem(platform.data, platform.isError, lock)), besideNetwork(core, shieldedItem(shielded.data, shielded.isError))];
+  if (walletId === null || coreOnly) return [coreItem(sync)];
+  return [coreItem(sync), besideNetwork(sync, platformItem(platform.data, platform.isError, lock)), besideNetwork(sync, shieldedItem(shielded.data, shielded.isError))];
 }

@@ -13,7 +13,7 @@ import { t } from "../i18n";
 export type SyncItemName = "core" | "platform" | "shielded";
 
 /** `done`; `syncing` (with a percent when known; also a status not read yet); `network`: it stopped
- * short while the Dash network, which it needs, still syncs; `incomplete`: it stopped short and
+ * short before the Dash network had synced far enough for it; `incomplete`: it stopped short and
  * tries again later; `unread`: its status could not be read; `unlock`: it waits
  * for an unlock; `unlockFully`: for a full unlock, the wallet being unlocked for mixing only;
  * `watchOnly`: this wallet cannot run it; `offline` and `waiting`: the network's own (not running,
@@ -39,11 +39,17 @@ export function coreItem(sync: SyncStatus | undefined): SyncItem {
   return isSyncing(sync) ? item("core", "syncing") : item("core", "done");
 }
 
-/** `i` beside the network's own item. Platform's and Shielded's answers verify only against the Dash
- * network's masternode list, so one that stopped short before the network is done waits for it. A
- * reason of its own, and the contacts left to set up, say more. */
-export function besideNetwork(core: SyncItem, i: SyncItem | null): SyncItem | null {
-  if (i?.state !== "incomplete" || core.state === "done" || i.reason !== undefined || i.contacts !== undefined) return i;
+/** Platform's and Shielded's answers verify only against the masternode list, which needs the headers
+ * (the engine's `masternodes_synced`). The look through the wallet's blocks after it holds neither. */
+function awaitsMasternodes(sync: SyncStatus | undefined): boolean {
+  if (!sync?.running) return true;
+  return isSyncing(sync) && !(["headers", "masternodes"] as const).every((name) => sync.phases.some((p) => p.phase === name && p.done));
+}
+
+/** A Platform or Shielded item that stopped short before the network could verify it waits for the
+ * network. A reason of its own, and the contacts left to set up, say more. */
+export function besideNetwork(sync: SyncStatus | undefined, i: SyncItem | null): SyncItem | null {
+  if (i?.state !== "incomplete" || i.reason !== undefined || i.contacts !== undefined || !awaitsMasternodes(sync)) return i;
   return item(i.name, "network");
 }
 

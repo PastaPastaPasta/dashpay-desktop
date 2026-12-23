@@ -265,20 +265,35 @@ describe("a sync the bar does not wait on", () => {
 
 // Owner, 12-23: "didn't finish" beside a network at 82% reads as a fault, though Platform only waits for it.
 describe("a sync that stopped short while the Dash network still syncs", () => {
-  const behind = { ...caughtUp, caughtUp: false };
-  const beside = (i: SyncItem | null, sync: SyncStatus | undefined = behind) => besideNetwork(coreItem(sync), i);
+  const at = (headers: boolean, masternodes: boolean): SyncStatus => ({
+    ...caughtUp,
+    caughtUp: false,
+    phases: [
+      { phase: "headers", currentHeight: 100, targetHeight: 100, done: headers },
+      { phase: "masternodes", currentHeight: 100, targetHeight: 100, done: masternodes },
+      { phase: "filters", currentHeight: 50, targetHeight: 100, done: false },
+    ],
+  });
+  const beside = (i: SyncItem | null, sync: SyncStatus = at(true, false)) => besideNetwork(sync, i);
   const short = [
     ...(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"] as const).map((startup) => platformItem(platform({ startup }))),
     platformItem(platform({ addresses: "failed" })),
     shieldedItem(shielded({ lastPassFailed: true })),
   ];
 
-  it("waits for the network until it is done, then says that it tries again", () => {
+  it("waits for the network's headers and masternode list", () => {
     for (const i of short) {
-      expect(row(beside(i))).toBe("Waiting for the Dash network");
-      expect(row(beside(i, { ...caughtUp, running: false }))).toBe("Waiting for the Dash network");
-      expect(beside(i, caughtUp)).toBe(i);
-      expect(row(beside(i, caughtUp))).toMatch(/^Not synced yet\. It tries again/);
+      for (const sync of [at(true, false), at(false, true), { ...caughtUp, running: false }]) expect(row(beside(i, sync))).toBe("Waiting for the Dash network");
+      expect(row(besideNetwork(undefined, i))).toBe("Waiting for the Dash network");
+    }
+  });
+
+  // The look through the wallet's blocks can take hours, and Platform is tried again meanwhile. The
+  // phases of a synced wallet are short for a moment at each new block.
+  it("says that it tries again once those are in, while the wallet's blocks are looked through and after", () => {
+    for (const i of short) for (const sync of [at(true, true), caughtUp, { ...at(false, false), caughtUp: true }]) {
+      expect(beside(i, sync)).toBe(i);
+      expect(row(beside(i, sync))).toMatch(/^Not synced yet\. It tries again/);
     }
   });
 

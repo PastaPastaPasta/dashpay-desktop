@@ -154,7 +154,7 @@ export const shell = {
       unlock: "Unlock to sync",
       unlockFully: "Unlock fully to sync",
       watchOnly: "Not available in a watch-only wallet",
-      /** Platform or Shielded while the Dash network, which both need, still syncs. */
+      /** Platform or Shielded until the Dash network has synced far enough for them. */
       network: "Waiting for the Dash network",
       platformIncomplete: "Not synced yet. It tries again the next time you start DashPay Desktop.",
       /** The contacts' payment accounts, built one by one after Platform answered. */
