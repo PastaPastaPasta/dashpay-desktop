@@ -9,6 +9,16 @@
 //! replay back and stored; a session that opens with a record rewinds the
 //! wallet to it again and refuses its spends until the replay is back
 //! (`NetworkSession::resume_replay`).
+//!
+//! The record's start follows the replay ([`ReplayRecords::follow`]), so an
+//! app closed again and again gets through a long one. It moves up only to
+//! a committed checkpoint of the scan since the last rewind ([`Scan`]), and
+//! no coin is stored credited at or below it ([`ReplayRecords::before_store`]):
+//! every coin the store holds unspent then has its spends up to the start
+//! stored too. The wallet store commits without waiting for the disk, and
+//! app.sqlite does wait: the store is synced before a start goes up or a
+//! record goes ([`ReplayRecords::write`]), or a power loss could keep that
+//! and lose the spends below it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -25,16 +35,19 @@ use crate::{EngineError, WalletId};
 
 const KEY: &str = "replay";
 
+/// How often a record's start follows its replay at most: each time waits
+/// for the disk. A quit repeats what was scanned since.
+pub(crate) const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// A wallet's unfinished replay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ReplayRecord {
     /// The highest checkpoint the wallet had when it was rewound: the
     /// replay is done once a store above it is committed.
     pub target: u32,
-    /// The lowest checkpoint a rewind lowered it to, where a resume starts.
-    /// It does not follow the replay: a committed checkpoint at or below
-    /// the target may be one a batch made before the rewind (the
-    /// persister's event channel lags the wallet).
+    /// Where a resume starts: the lowest checkpoint a rewind lowered it to,
+    /// or the highest one the replay has stored since
+    /// ([`ReplayRecords::follow`]).
     pub reached: u32,
     /// The user cancelled the replay: it is not resumed, and spends are
     /// refused until a rewind to `reached` or below.
@@ -161,14 +174,52 @@ pub(crate) enum ReplayNote {
     Settled(tokio::sync::oneshot::Sender<()>),
 }
 
+/// What tells a commit of the scan since a wallet's last rewind from one a
+/// batch made before it, whose event the persistence adapter still held.
+/// key-wallet's account generation goes up with every lowering of the
+/// checkpoint, whoever makes it. The library marks the events in flight at
+/// its own (`RewindBarrier`) and the adapter drops them; at ours nothing
+/// marks them, so ours counts only with none in flight.
+#[derive(Debug, Default, Clone, Copy)]
+struct Scan {
+    /// The wallet's commits this session.
+    commits: u64,
+    /// A generation, and the number of commits above which each is of the
+    /// scan since the lowering that began it.
+    since: Option<(u64, u64)>,
+    /// The generation and checkpoint up to which all the scan reported is
+    /// stored.
+    stored: Option<(u64, u32)>,
+    /// The lowest rewind an abandon recorded and has not made yet: the
+    /// record starts there, and the scan goes on above it. `pending` holds
+    /// the other rewinds stored ahead, and also keeps their records from
+    /// ending.
+    ahead: Option<u32>,
+    /// One of our rewinds ran with commits in flight: none of this session
+    /// can be placed any more.
+    lost: bool,
+    /// When the record's start last followed the replay this session
+    /// ([`FOLLOW_EVERY`]).
+    followed: Option<std::time::Instant>,
+}
+
 /// The session's replay records: every read and write of one goes through
 /// `records`, so each wallet has one writer.
 pub(crate) struct ReplayRecords {
     appdb: Arc<AppDb>,
+    /// wallet.sqlite.
+    wallet_db: std::path::PathBuf,
     /// What app.sqlite holds, for the wallets read so far (`None`: none).
     records: Mutex<HashMap<WalletId, Option<ReplayRecord>>>,
-    notes: mpsc::UnboundedSender<ReplayNote>,
-    receiver: std::sync::Mutex<Option<mpsc::UnboundedReceiver<ReplayNote>>>,
+    /// Each note, a commit's with its number ([`Scan::commits`]).
+    notes: mpsc::UnboundedSender<(ReplayNote, u64)>,
+    receiver: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(ReplayNote, u64)>>>,
+    scans: std::sync::Mutex<HashMap<WalletId, Scan>>,
+    /// Whether SPV started this session: no commit is in flight before.
+    scanning: std::sync::atomic::AtomicBool,
+    /// The start of each record app.sqlite holds, or may hold after a read
+    /// or a write that failed: no lower than it.
+    starts: std::sync::Mutex<HashMap<WalletId, u32>>,
     /// This session's commits: each wallet's highest committed checkpoint,
     /// and whether a store of its Core changes failed (the persistence
     /// adapter then holds its stored checkpoint back for the session).
@@ -197,6 +248,9 @@ pub(crate) struct ReplayRecords {
     /// target is no sign the replay ran, so no record of such a wallet
     /// ends (#1234).
     pending: std::sync::Mutex<HashMap<WalletId, u32>>,
+    /// Tests: each wallet's last committed checkpoint.
+    #[cfg(test)]
+    last_commits: std::sync::Mutex<HashMap<WalletId, u32>>,
     /// Tests: holds the next commit's note before it is applied.
     #[cfg(test)]
     pub(crate) pause_commit: std::sync::Mutex<Option<Arc<crate::coins::TestPause>>>,
@@ -216,6 +270,37 @@ pub(crate) struct ReplayRecords {
     /// Tests: every read fails.
     #[cfg(test)]
     pub(crate) fail_reads: std::sync::atomic::AtomicBool,
+    /// Tests: [`FOLLOW_EVERY`], none by default.
+    #[cfg(test)]
+    pub(crate) follow_every: std::sync::Mutex<std::time::Duration>,
+    /// Tests: runs once the wallet store is synced; its failure is the
+    /// sync's.
+    #[cfg(test)]
+    pub(crate) on_sync: std::sync::Mutex<Option<SyncHook>>,
+}
+
+#[cfg(test)]
+pub(crate) type SyncHook = Box<dyn Fn() -> std::io::Result<()> + Send>;
+
+/// Waits until all `wallet_db` has committed is on disk. In WAL mode with
+/// `synchronous=NORMAL` SQLite syncs the log only at a checkpoint, and the
+/// database after it, before the log starts over: what is not in the synced
+/// database is in the log. Without a log there is nothing to wait for.
+fn sync_wallet_store(wallet_db: &std::path::Path) -> std::io::Result<()> {
+    let mut log = wallet_db.as_os_str().to_owned();
+    log.push("-wal");
+    // Windows syncs only what is open for writing.
+    match std::fs::OpenOptions::new().write(true).open(log) {
+        // As SQLite does where the volume has no `F_FULLFSYNC`.
+        #[cfg(target_vendor = "apple")]
+        Ok(log) => log
+            .sync_all()
+            .or_else(|_| rustix::fs::fsync(&log).map_err(Into::into)),
+        #[cfg(not(target_vendor = "apple"))]
+        Ok(log) => log.sync_all(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Whether `wallet` has a replay record stored, read from `appdb` alone
@@ -225,19 +310,25 @@ pub(crate) fn stored_in(appdb: &AppDb, wallet: WalletId) -> Result<bool, dw_appd
 }
 
 impl ReplayRecords {
-    pub(crate) fn new(appdb: Arc<AppDb>) -> Arc<Self> {
+    pub(crate) fn new(appdb: Arc<AppDb>, wallet_db: std::path::PathBuf) -> Arc<Self> {
         let (notes, receiver) = mpsc::unbounded_channel();
         Arc::new(Self {
             appdb,
+            wallet_db,
             records: Mutex::new(HashMap::new()),
             notes,
             receiver: std::sync::Mutex::new(Some(receiver)),
+            scans: Default::default(),
+            scanning: Default::default(),
+            starts: Default::default(),
             commits: Default::default(),
             stale: Default::default(),
             truncations: Default::default(),
             forked: Default::default(),
             lifts: Default::default(),
             pending: Default::default(),
+            #[cfg(test)]
+            last_commits: Default::default(),
             #[cfg(test)]
             pause_commit: Default::default(),
             #[cfg(test)]
@@ -250,16 +341,25 @@ impl ReplayRecords {
             fail_writes: Default::default(),
             #[cfg(test)]
             fail_reads: Default::default(),
+            #[cfg(test)]
+            follow_every: Default::default(),
+            #[cfg(test)]
+            on_sync: Default::default(),
         })
     }
 
     /// Queues `note` for the task [`Self::start`] runs.
     pub(crate) fn note(&self, note: ReplayNote) {
+        let mut number = 0;
         match note {
             ReplayNote::Committed { wallet, height } => {
                 let mut commits = self.commits.lock().unwrap_or_else(|p| p.into_inner());
                 let entry = commits.entry(wallet).or_default();
                 entry.0 = entry.0.max(height);
+                number = self.scan(wallet, |s| {
+                    s.commits += 1;
+                    s.commits
+                });
             }
             ReplayNote::Truncated {
                 wallet,
@@ -272,7 +372,17 @@ impl ReplayRecords {
             #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
             ReplayNote::Settled(_) => {}
         }
-        let _ = self.notes.send(note);
+        #[cfg(test)]
+        let commit = match &note {
+            ReplayNote::Committed { wallet, height } => Some((*wallet, *height)),
+            _ => None,
+        };
+        let _ = self.notes.send((note, number));
+        // Seen only once its note is ahead of a later `settled`.
+        #[cfg(test)]
+        if let Some((wallet, height)) = commit {
+            (self.last_commits.lock().unwrap_or_else(|p| p.into_inner())).insert(wallet, height);
+        }
     }
 
     /// A store of `wallet`'s Core changes failed.
@@ -301,6 +411,7 @@ impl ReplayRecords {
     /// recorded to it or above have taken effect. The caller holds the
     /// manager's write lock.
     pub(crate) fn note_rewound(&self, wallet: WalletId, checkpoint: u32) {
+        self.scan(wallet, |s| s.ahead = s.ahead.filter(|a| *a < checkpoint));
         let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
         if pending.get(&wallet).is_some_and(|p| *p >= checkpoint) {
             pending.remove(&wallet);
@@ -404,13 +515,14 @@ impl ReplayRecords {
         };
         let records = Arc::downgrade(self);
         tokio::spawn(async move {
-            while let Some(note) = receiver.recv().await {
+            while let Some((note, number)) = receiver.recv().await {
                 let Some(records) = records.upgrade() else {
                     break;
                 };
                 match note {
                     ReplayNote::Committed { wallet, height } => {
-                        records.committed(wallet, height, &manager, &hub).await
+                        records.committed(wallet, height, &manager, &hub).await;
+                        (records.follow(wallet, height, number, &manager, &hub)).await
                     }
                     ReplayNote::Truncated { wallet, .. } => records.truncated(wallet).await,
                     #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
@@ -420,6 +532,14 @@ impl ReplayRecords {
                 }
             }
         });
+    }
+
+    /// Tests: the checkpoint of `wallet`'s last committed store.
+    #[cfg(test)]
+    pub(crate) fn last_commit(&self, wallet: WalletId) -> Option<u32> {
+        (self.last_commits.lock().unwrap_or_else(|p| p.into_inner()))
+            .get(&wallet)
+            .copied()
     }
 
     /// Tests: waits until the notes queued so far are applied.
@@ -480,26 +600,62 @@ impl ReplayRecords {
         wallet: WalletId,
     ) -> Result<Option<ReplayRecord>, EngineError> {
         #[cfg(test)]
-        if self.fail_reads.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(EngineError::Storage("replay record read failed".into()));
-        }
-        if let Some(record) = records.get(&wallet) {
+        let fails = self.fail_reads.load(std::sync::atomic::Ordering::SeqCst);
+        #[cfg(not(test))]
+        let fails = false;
+        if !fails && let Some(record) = records.get(&wallet) {
             return Ok(*record);
         }
         let (db, scope) = (Arc::clone(&self.appdb), wallet.to_string());
-        let record = appdb_job(db, move |db| db.setting(&scope, KEY))
-            .await?
-            .map(|value| ReplayRecord::decode(&value));
-        records.insert(wallet, record);
+        let read = match fails {
+            true => Err(EngineError::Storage("replay record read failed".into())),
+            false => appdb_job(db, move |db| db.setting(&scope, KEY)).await,
+        };
+        if read.is_err() {
+            // It may start anywhere: `before_store` reads it.
+            (self.starts.lock().unwrap_or_else(|p| p.into_inner())).insert(wallet, u32::MAX);
+        }
+        let record = read?.map(|value| ReplayRecord::decode(&value));
+        self.cache(records, wallet, record);
         Ok(record)
     }
 
+    /// Keeps `record`, which app.sqlite holds.
+    fn cache(
+        &self,
+        records: &mut HashMap<WalletId, Option<ReplayRecord>>,
+        wallet: WalletId,
+        record: Option<ReplayRecord>,
+    ) {
+        records.insert(wallet, record);
+        let mut starts = self.starts.lock().unwrap_or_else(|p| p.into_inner());
+        match record {
+            Some(r) => starts.insert(wallet, r.reached),
+            None => starts.remove(&wallet),
+        };
+    }
+
+    /// Stores `record`, durably. One that leaves out part of the replay the
+    /// stored one names waits for the wallet store to be on disk first.
     async fn write(
         &self,
         records: &mut HashMap<WalletId, Option<ReplayRecord>>,
         wallet: WalletId,
         record: Option<ReplayRecord>,
     ) -> Result<(), EngineError> {
+        let shorter = match (records.get(&wallet), record) {
+            (Some(Some(old)), Some(new)) => new.reached > old.reached,
+            (Some(None), _) => false,
+            (Some(Some(_)), None) | (None, _) => true,
+        };
+        if shorter {
+            let wallet_db = self.wallet_db.clone();
+            tokio::task::spawn_blocking(move || sync_wallet_store(&wallet_db)).await??;
+            #[cfg(test)]
+            if let Some(hook) = &*self.on_sync.lock().unwrap() {
+                hook()?;
+            }
+        }
         let (db, scope) = (Arc::clone(&self.appdb), wallet.to_string());
         let value = record.map(|r| r.encode());
         #[cfg(test)]
@@ -518,7 +674,7 @@ impl ReplayRecords {
         .await;
         match written {
             Ok(()) => {
-                records.insert(wallet, record);
+                self.cache(records, wallet, record);
                 if let Some(r) = record {
                     self.lift_stored(wallet, r.forked_from);
                 }
@@ -527,6 +683,11 @@ impl ReplayRecords {
             Err(e) => {
                 // Read again next time: the write may or may not have landed.
                 records.remove(&wallet);
+                if let Some(r) = record {
+                    let mut starts = self.starts.lock().unwrap_or_else(|p| p.into_inner());
+                    let start = starts.entry(wallet).or_insert(r.reached);
+                    *start = (*start).max(r.reached);
+                }
                 Err(e)
             }
         }
@@ -577,6 +738,237 @@ impl ReplayRecords {
             self.write(&mut records, wallet, Some(record)).await?;
         }
         Ok(record)
+    }
+
+    fn scan<T>(&self, wallet: WalletId, f: impl FnOnce(&mut Scan) -> T) -> T {
+        let mut scans = self.scans.lock().unwrap_or_else(|p| p.into_inner());
+        f(scans.entry(wallet).or_default())
+    }
+
+    /// SPV is about to start: what each wallet holds is what is stored, and
+    /// no commit is in flight, when it is the session's first start.
+    pub(crate) async fn scan_starts(&self, manager: &Manager) {
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
+        if (self.scanning).swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        for (id, info) in wm.get_all_wallet_infos() {
+            let core = &info.core_wallet;
+            let (generation, synced) = (core.account_generation(), core.synced_height());
+            self.scan(WalletId(*id), |s| {
+                s.since = Some((generation, s.commits));
+                s.stored = Some((generation, synced));
+            });
+        }
+    }
+
+    /// An abandon recorded a rewind of `wallet` to `checkpoint` and makes it
+    /// later. The caller holds the manager's write lock.
+    pub(crate) fn note_ahead(&self, wallet: WalletId, checkpoint: u32) {
+        self.scan(wallet, |s| {
+            s.ahead = Some(s.ahead.map_or(checkpoint, |a| a.min(checkpoint)));
+        });
+    }
+
+    /// `wallet` is about to be opened in a running session: its record is
+    /// read before SPV can store a coin of it ([`Self::before_store`]).
+    pub(crate) async fn wallet_opens(&self, wallet: WalletId) {
+        let mut records = self.records.lock().await;
+        if let Err(e) = self.load_stored(&mut records, wallet).await {
+            tracing::warn!(error = %e, wallet = %wallet, "could not read the replay record");
+        }
+    }
+
+    /// `wallet` was opened in a running session, with checkpoint `loaded`:
+    /// its generation started over, and the library drops what it had in
+    /// flight when it was closed, but for the commit under way. With the
+    /// scan still at `loaded`, nothing was reported since.
+    pub(crate) async fn wallet_opened(
+        &self,
+        manager: &Manager,
+        wallet: WalletId,
+        loaded: Option<u32>,
+    ) {
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
+        let at = (wm.get_wallet_info(&wallet.0))
+            .map(|i| {
+                (
+                    i.core_wallet.account_generation(),
+                    i.core_wallet.synced_height(),
+                )
+            })
+            .filter(|(_, synced)| loaded == Some(*synced));
+        self.scan(wallet, |s| {
+            *s = Scan {
+                commits: s.commits,
+                since: at.map(|(generation, _)| (generation, s.commits + 1)),
+                stored: at,
+                ..Scan::default()
+            }
+        });
+    }
+
+    /// Tests: a rewind of `wallet` ran with a batch in flight.
+    #[cfg(test)]
+    pub(crate) fn lose_scan(&self, wallet: WalletId) {
+        self.scan(wallet, |s| s.lost = true);
+    }
+
+    /// The engine lowered `wallet`'s checkpoint: its generation and height
+    /// `before` and `after`. The caller holds the manager's write lock.
+    pub(crate) fn note_lowered(&self, wallet: WalletId, before: (u64, u32), after: (u64, u32)) {
+        let scanning = self.scanning.load(std::sync::atomic::Ordering::SeqCst);
+        self.scan(wallet, |s| {
+            let idle = !scanning || s.stored == Some(before);
+            s.lost |= !idle;
+            // A commit still under way at `before` is no less so now.
+            let past = (s.since)
+                .filter(|(g, _)| *g == before.0)
+                .map_or(0, |(_, n)| n);
+            s.since = idle.then_some((after.0, past.max(s.commits)));
+            s.stored = idle.then_some(after);
+        });
+    }
+
+    /// Commit `number` of `wallet`, at `height`: the record's start moves up
+    /// to it when it is of the scan since the last lowering. A lowering we
+    /// did not make shows as a new generation: one commit may have been
+    /// under way at it, and the adapter dropped what else it held. The
+    /// record is written under the manager's lock, which every lowering
+    /// takes, so none comes in between.
+    async fn follow(
+        &self,
+        wallet: WalletId,
+        height: u32,
+        number: u64,
+        manager: &Weak<Manager>,
+        hub: &Weak<SessionHub>,
+    ) {
+        let (Some(manager), Some(hub)) = (manager.upgrade(), hub.upgrade()) else {
+            return;
+        };
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
+        let Some(core) = (wm.get_wallet_info(&wallet.0)).map(|i| &i.core_wallet) else {
+            return;
+        };
+        let (generation, live) = (core.account_generation(), core.synced_height());
+        let placed = self.scan(wallet, |s| {
+            if s.lost {
+                return false;
+            }
+            if s.since.is_none_or(|(g, _)| g != generation) {
+                s.since = Some((generation, s.commits + 1));
+            }
+            let placed = height <= live && s.since.is_some_and(|(_, after)| number > after);
+            if placed {
+                s.stored = Some((generation, height));
+            }
+            placed && s.ahead.is_none()
+        });
+        #[cfg(not(test))]
+        let every = FOLLOW_EVERY;
+        #[cfg(test)]
+        let every = *self.follow_every.lock().unwrap();
+        let due = self.scan(wallet, |s| s.followed.is_none_or(|t| t.elapsed() >= every));
+        let placed = placed && due && !self.rewind_pending(wallet);
+        let failed = (self.commits.lock().unwrap_or_else(|p| p.into_inner()))
+            .get(&wallet)
+            .is_some_and(|c| c.1);
+        let refused =
+            (hub.wallet_state(&wallet)).is_none_or(|s| s.loading || s.replay_cancelled.is_some());
+        if !placed || failed || refused {
+            return;
+        }
+        let mut records = self.records.lock().await;
+        let record = match self.load(&mut records, wallet).await {
+            Ok(Some(r)) if !r.cancelled && r.reached < height.min(r.target) => r,
+            Ok(_) => return,
+            Err(e) => {
+                tracing::warn!(error = %e, wallet = %wallet, "could not read the replay record");
+                return;
+            }
+        };
+        let raised = ReplayRecord {
+            reached: height.min(record.target),
+            ..record
+        };
+        self.scan(wallet, |s| s.followed = Some(std::time::Instant::now()));
+        if let Err(e) = self.write(&mut records, wallet, Some(raised)).await {
+            tracing::warn!(error = %e, wallet = %wallet, "could not store the replay's progress");
+        }
+    }
+
+    /// Before `core` is stored for `wallet`: a coin it credits at or below
+    /// the record's start, or a fork below it, shows that the library
+    /// lowered the checkpoint there (its contacts' backfill). The start goes
+    /// below it first, as the coin's spends may not be stored again before a
+    /// quit. `Err` when that cannot be stored: the store must not run.
+    pub(crate) fn before_store(
+        &self,
+        wallet: WalletId,
+        core: &platform_wallet::changeset::CoreChangeSet,
+    ) -> Result<(), EngineError> {
+        let below = (core.new_utxos.iter().chain(&core.rescan_utxos))
+            .filter(|u| u.height > 0)
+            .map(|u| u.height - 1)
+            .chain(core.block_spends_truncated_above)
+            .min();
+        let start = || {
+            (self.starts.lock().unwrap_or_else(|p| p.into_inner()))
+                .get(&wallet)
+                .copied()
+        };
+        let Some(below) = below.filter(|b| start().is_some_and(|s| *b < s)) else {
+            return Ok(());
+        };
+        let mut records = self.lock_from_a_store();
+        let scope = wallet.to_string();
+        let record = match records.get(&wallet) {
+            Some(record) => *record,
+            None => (self.appdb.setting(&scope, KEY)?).map(|value| ReplayRecord::decode(&value)),
+        };
+        let Some(record) = record.filter(|r| r.reached > below) else {
+            self.cache(&mut records, wallet, record);
+            return Ok(());
+        };
+        let lowered = ReplayRecord {
+            reached: below,
+            ..record
+        };
+        let stored = (self.appdb).set_setting_durable(&scope, KEY, Some(&lowered.encode()));
+        #[cfg(test)]
+        let stored = match self.fail_writes.load(std::sync::atomic::Ordering::SeqCst) {
+            true => Err(EngineError::Storage("replay record write failed".into())),
+            false => stored.map_err(EngineError::from),
+        };
+        stored?;
+        self.cache(&mut records, wallet, Some(lowered));
+        Ok(())
+    }
+
+    /// `records` for a store. The adapter stores on a blocking thread, which
+    /// may wait for the lock; an async caller lends its worker's tasks, the
+    /// lock's holder among them, to another.
+    fn lock_from_a_store(
+        &self,
+    ) -> tokio::sync::MutexGuard<'_, HashMap<WalletId, Option<ReplayRecord>>> {
+        let wait = || {
+            loop {
+                match self.records.try_lock() {
+                    Ok(records) => return records,
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(1)),
+                }
+            }
+        };
+        let workers = tokio::runtime::Handle::try_current()
+            .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+        match workers {
+            true => tokio::task::block_in_place(wait),
+            false => wait(),
+        }
     }
 
     /// A read of checkpoint `live` below the highest seen, `target`: a
@@ -645,14 +1037,19 @@ impl ReplayRecords {
     }
 
     /// Puts back `wallet`'s record as it was before a cancel that did not
-    /// happen.
+    /// happen, but for a start lowered since ([`Self::before_store`]).
     pub(crate) async fn restore(
         &self,
         wallet: WalletId,
         record: Option<ReplayRecord>,
     ) -> Result<(), EngineError> {
         let mut records = self.records.lock().await;
-        if self.load(&mut records, wallet).await? != record {
+        let now = self.load(&mut records, wallet).await?;
+        let record = record.map(|r| ReplayRecord {
+            reached: now.map_or(r.reached, |n| n.reached.min(r.reached)),
+            ..r
+        });
+        if now != record {
             self.write(&mut records, wallet, record).await?;
         }
         Ok(())
@@ -685,6 +1082,8 @@ impl ReplayRecords {
     /// Forgets a removed wallet (its app.sqlite rows are deleted with it).
     pub(crate) async fn forget(&self, wallet: WalletId) {
         self.records.lock().await.remove(&wallet);
+        (self.starts.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
+        (self.scans.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.lifts.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.truncations.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.forked.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);

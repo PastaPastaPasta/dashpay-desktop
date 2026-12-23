@@ -31,7 +31,9 @@ use super::lease::mode_b::{TrackedRow, TrackedStatus, index_trusted};
 use super::lease::{CallPermit, FundingKey, Lease, StoredLock};
 use super::registration::{FinishReport, RegistrationWait};
 use super::registration_flow::{FundError, LockInfo, LockStatus, PwLib, Spendable, fund_error};
+use super::restored_locks;
 use super::topup::{self, Applied, TopUpLib, top_up_step};
+use super::unfinished_locks::SpentRead;
 use crate::{DashNetwork, Engine, EngineConfig, ImportOptions, NetworkSession, WalletId};
 
 pub(super) const PHRASE: &str =
@@ -358,7 +360,7 @@ impl Fixture {
 
     /// A restart: the session closes and opens again over `journal` (the
     /// dispatch journal as a crash left it).
-    fn reopen(&mut self, journal: Option<&std::path::Path>) {
+    pub(super) fn reopen(&mut self, journal: Option<&std::path::Path>) {
         self.engine
             .block_on(self.engine.close_network(DashNetwork::Regtest))
             .unwrap();
@@ -462,6 +464,8 @@ struct World {
     /// Right after the next listing of the locks, another apply takes
     /// every proved one (a concurrent resume).
     applied_after_list: bool,
+    /// Platform proves which locks it took.
+    proves_spent: bool,
 }
 
 impl World {
@@ -611,6 +615,26 @@ impl Fake {
         self.session()
             .rt
             .block_on(self.set_status(outpoint, status));
+    }
+
+    /// The library's check of a lock before it tops `identity` up from it:
+    /// a top-up's, of that identity's index.
+    /// `the_double_refuses_the_top_ups_the_library_refuses` holds it to that.
+    fn library_takes(&self, lock: &LockInfo, identity: Identifier) -> Result<(), PlatformError> {
+        let index = (self.w().identities.iter())
+            .find(|(_, id)| *id == b58(identity))
+            .map_or(0, |(index, _)| *index);
+        if lock.identity_index == index {
+            return Ok(());
+        }
+        Err(PlatformWalletError::AssetLockFundingMismatch {
+            out_point: lock.outpoint,
+            expected_funding_type: AssetLockFundingType::IdentityTopUp,
+            expected_identity_index: index,
+            actual_funding_type: AssetLockFundingType::IdentityTopUp,
+            actual_identity_index: lock.identity_index,
+        }
+        .into())
     }
 
     fn balance(&self) -> u64 {
@@ -879,6 +903,15 @@ impl TopUpLib for Fake {
         Ok(self.w().balances.get(&identity).copied())
     }
 
+    async fn spent(&self, outpoint: OutPoint) -> SpentRead {
+        let w = self.w();
+        match (w.proves_spent, w.consumed.contains(&outpoint)) {
+            (false, _) => SpentRead::Unread,
+            (true, true) => SpentRead::Consumed,
+            (true, false) => SpentRead::Unspent,
+        }
+    }
+
     async fn apply(
         &self,
         identity: Identifier,
@@ -896,6 +929,7 @@ impl TopUpLib for Fake {
         let lock = (self.locks().await.into_iter()).find(|l| l.outpoint == outpoint);
         let lock = lock.expect("a tracked lock");
         assert!(lock.status.has_proof(), "applied without a proof");
+        self.library_takes(&lock, identity)?;
         let taken = {
             let w = self.w();
             w.consumed.contains(&outpoint) || w.false_taken
@@ -1460,6 +1494,292 @@ fn a_historical_recovered_lock_neither_pends_nor_blocks() {
     let out = f.top_up(&lib, DUFFS).unwrap();
     assert!(matches!(out.state, TopUpState::Applied { .. }));
     assert_eq!(lib.counts(), (1, 4));
+}
+
+/// A top-up lock no step of this install signed, as a restore tracks one.
+fn restored_lock(lib: &Fake, n: u8) -> OutPoint {
+    restored_as(lib, (n, 0), DUFFS, LockStatus::RecoveredFromChain)
+}
+
+fn restored_as(lib: &Fake, (n, vout): (u8, u32), amount: u64, status: LockStatus) -> OutPoint {
+    let outpoint = OutPoint::new(Txid::from_byte_array([n; 32]), vout);
+    lib.w().locks.push(LockInfo {
+        outpoint,
+        registration: false,
+        identity_index: 0,
+        account: 0,
+        amount,
+        status,
+    });
+    lib.sync_rows();
+    outpoint
+}
+
+impl Fixture {
+    /// The background check of the restored locks, until every one is
+    /// answered: whether each read changed what is known.
+    fn check(&self, lib: &Fake) -> Vec<bool> {
+        let (s, w) = (&self.session, self.wallet);
+        self.engine.block_on(async {
+            let mut reads = Vec::new();
+            loop {
+                let locks = topup::restored(s, w, lib).await;
+                match restored_locks::check_next(s, w, lib, &locks.proved).await {
+                    Some(changed) => reads.push(changed),
+                    None => return reads,
+                }
+            }
+        })
+    }
+}
+
+/// An earlier install's top-up that Platform never took: once its proved
+/// state says so, the lock pends on its identity and holds a new top-up
+/// back, and a resume applies it, once.
+#[test]
+fn a_restored_top_up_platform_never_took_pends_and_is_applied_once() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().proves_spent = true;
+    let lock = restored_lock(&lib, 0xab);
+    assert!(f.pending(&lib).is_empty(), "not known to be unused yet");
+
+    assert_eq!(f.check(&lib), [true]);
+    let pending = f.pending(&lib);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].txid, lock.txid.to_string());
+    assert_eq!(pending[0].identity, Some(b58(identity())));
+    assert_eq!(pending[0].duffs, DUFFS);
+    assert!(pending[0].proved && !pending[0].consumption_unknown);
+    let refused = f.top_up(&lib, DUFFS).unwrap_err();
+    assert_eq!(refused.code(), "credits.top_up_pending");
+    assert_eq!(lib.counts(), (0, 0), "nothing funded, nothing submitted");
+
+    let out = f.resume(&lib, &pending[0].txid).unwrap();
+    let balance = START_BALANCE + credited(DUFFS);
+    assert_eq!(out.state, applied(Some(credited(DUFFS)), balance));
+    assert!(f.pending(&lib).is_empty());
+    assert_eq!(counted(f.finish(&lib)), (0, 0, 0));
+    assert_eq!(lib.counts(), (0, 1), "submitted once");
+    f.top_up(&lib, DUFFS).unwrap();
+}
+
+/// An earlier install's top-up Platform took long ago is recorded used: it
+/// is never listed, submitted, read again or in the way, after a restart
+/// too.
+#[test]
+fn a_restored_top_up_platform_took_is_left_alone_for_good() {
+    let mut f = fixture(false);
+    let lib = f.fake();
+    lib.w().proves_spent = true;
+    let lock = restored_lock(&lib, 0xab);
+    lib.w().consumed.insert(lock);
+
+    assert_eq!(f.check(&lib), [true]);
+    assert!(f.pending(&lib).is_empty());
+    assert_eq!(counted(f.finish(&lib)), (0, 0, 0));
+    assert_eq!(lib.counts(), (0, 0), "not submitted");
+    let world = Arc::clone(&lib.w);
+    f.reopen(None);
+    let lib = f.fake_over(world);
+    assert!(f.check(&lib).is_empty(), "not read again");
+    f.top_up(&lib, DUFFS).unwrap();
+}
+
+/// No proved answer: the lock is neither listed nor in the way, and
+/// "Finish transfers" still offers it to Platform.
+#[test]
+fn a_restored_top_up_platform_does_not_answer_for_blocks_nothing() {
+    let f = fixture(false);
+    let lib = f.fake();
+    restored_lock(&lib, 0xab);
+    assert_eq!(f.check(&lib), [false]);
+    assert!(f.pending(&lib).is_empty());
+    assert_eq!(counted(f.finish(&lib)), (1, 1, 0));
+    f.top_up(&lib, DUFFS).unwrap();
+}
+
+/// A listed lock stays listed, and in the way of a second payment, while
+/// Platform does not answer again, however long that takes.
+#[test]
+fn a_restored_top_up_stays_pending_while_platform_is_out_of_reach() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().proves_spent = true;
+    let lock = restored_lock(&lib, 0xab);
+    f.check(&lib);
+    for (proves, consumed, listed) in [(false, false, 1), (true, false, 1), (true, true, 0)] {
+        let hour = Duration::from_secs(3600);
+        (f.session.platform.identity_checks).age(f.wallet, hour);
+        assert_eq!(f.pending(&lib).len(), 1, "until it is read again");
+        lib.w().proves_spent = proves;
+        if consumed {
+            lib.w().consumed.insert(lock);
+        }
+        assert_eq!(f.check(&lib), [consumed], "news only once it is used");
+        assert_eq!(f.pending(&lib).len(), listed);
+        assert_eq!(f.top_up(&lib, DUFFS).is_err(), listed == 1);
+    }
+}
+
+/// After three reads in a row with no answer the rest wait too, unread.
+#[test]
+fn an_unreachable_platform_ends_the_check_of_restored_top_ups() {
+    let f = fixture(false);
+    let lib = f.fake();
+    for n in 1..=9 {
+        restored_lock(&lib, n);
+    }
+    assert_eq!(f.check(&lib), [false; 3]);
+}
+
+/// A restore's lock whose proof the catch-up fetched is no longer
+/// `RecoveredFromChain`: it is asked about all the same, listed when unused
+/// and out of the way when used.
+#[test]
+fn a_restored_top_up_with_its_own_proof_is_asked_about() {
+    for status in [LockStatus::ChainLocked, LockStatus::InstantSendLocked] {
+        let f = fixture(false);
+        let lib = f.fake();
+        lib.w().proves_spent = true;
+        let used = restored_as(&lib, (1, 0), DUFFS, status);
+        lib.w().consumed.insert(used);
+        assert!(f.pending(&lib).is_empty(), "{status:?}");
+        f.check(&lib);
+        assert!(f.pending(&lib).is_empty(), "{status:?}");
+        f.quote(&lib, DUFFS).unwrap();
+        let unused = restored_as(&lib, (2, 0), DUFFS, status);
+        f.check(&lib);
+        let pending = f.pending(&lib);
+        assert_eq!(pending.len(), 1, "{status:?}");
+        assert_eq!(pending[0].txid, unused.txid.to_string());
+    }
+}
+
+/// A lock no apply can take, one below Platform's minimum or not its
+/// transaction's first credit output, is not listed, submitted or in the way.
+#[test]
+fn a_restored_lock_no_top_up_can_use_blocks_nothing() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().proves_spent = true;
+    // Platform's floor, below the least this app offers for a new one.
+    let table = f.session.cost_table().unwrap();
+    let least = table.top_up_fee.div_ceil(table.credits_per_duff);
+    assert!(least < table.top_up_min_duffs);
+    let recovered = LockStatus::RecoveredFromChain;
+    restored_as(&lib, (1, 0), least - 1, recovered);
+    let second = restored_as(&lib, (2, 1), DUFFS, recovered);
+    assert!(f.check(&lib).is_empty());
+    assert!(f.pending(&lib).is_empty());
+    assert_eq!(counted(f.finish(&lib)), (0, 0, 0));
+    assert!(f.resume(&lib, &second.txid.to_string()).is_err());
+    assert_eq!(lib.counts(), (0, 0));
+    f.top_up(&lib, DUFFS).unwrap();
+    restored_as(&lib, (3, 0), least, recovered);
+    f.check(&lib);
+    assert_eq!(f.pending(&lib).len(), 1, "the floor itself can be used");
+}
+
+/// This install's own top-up whose answer was lost: Platform refuses the
+/// resume, its proof settles the lock, and it stays settled when the wallet
+/// is removed and restored.
+#[test]
+fn an_own_top_up_settled_by_proof_stays_settled_after_a_restore() {
+    let f = fixture(false);
+    let lib = f.stored_fake(None);
+    lib.w().false_taken = true;
+    let out = f.top_up(&lib, DUFFS).unwrap();
+    assert_eq!(out.state, consumption_unknown(START_BALANCE));
+    lib.w().proves_spent = true;
+    lib.w().consumed.insert(lib.lock(&out.txid).outpoint);
+    let again = f.resume(&lib, &out.txid).unwrap();
+    assert_eq!(again.state, already_applied(START_BALANCE));
+    assert!(f.pending(&lib).is_empty());
+    let lock = lib.tracked(&out.txid);
+
+    f.remove_and_import_again();
+    let lib = f.stored_fake(Some(&lib));
+    lib.recover(&[lock]);
+    assert_eq!(lib.rt_locks().len(), 1);
+    assert!(f.pending(&lib).is_empty());
+}
+
+/// Another device finishes a listed lock first: Platform refuses the
+/// resume, and its proved state settles the lock with no word from the user.
+#[test]
+fn a_restored_top_up_finished_elsewhere_meanwhile_is_settled_by_proof() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().proves_spent = true;
+    let lock = restored_lock(&lib, 0xab);
+    f.check(&lib);
+    lib.w().consumed.insert(lock);
+    let out = f.resume(&lib, &lock.txid.to_string()).unwrap();
+    assert_eq!(out.state, already_applied(START_BALANCE));
+    assert!(f.pending(&lib).is_empty());
+    f.top_up(&lib, DUFFS).unwrap();
+}
+
+/// The real library takes a lock for a top-up when it is one of that
+/// identity's, or one no identity owns, and the test double answers as it
+/// does.
+#[test]
+fn the_double_refuses_the_top_ups_the_library_refuses() {
+    use super::unfinished_conformance::{on_engine_stack, tracked, transaction};
+    use AssetLockFundingType::{IdentityRegistration, IdentityTopUp, IdentityTopUpNotBound};
+    let f = fixture(false);
+    let lib = f.fake();
+    let grant = f.grant(1_000);
+    let lease = (f.engine)
+        .block_on((f.session).begin_lease(f.wallet, FlowKind::TopUp, &[grant]))
+        .unwrap();
+    let signer = lease.uncounted_funding_signer().unwrap();
+    let script = dashcore::ScriptBuf::new();
+    let mut taken = Vec::new();
+    for (n, (funding, index)) in [
+        (IdentityTopUp, 0),
+        (IdentityTopUp, 1),
+        (IdentityTopUpNotBound, 0),
+        (IdentityRegistration, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let recovered = AssetLockStatus::RecoveredFromChain;
+        let mut lock = tracked(
+            &transaction(n as u8 + 1, 1, DUFFS, &script),
+            0,
+            funding,
+            recovered,
+            true,
+        );
+        lock.identity_index = index;
+        let at = lock.out_point;
+        let apply = async {
+            let (_, library) = PwLib::open(&f.session, f.wallet).await.unwrap();
+            (library.wallet.state_mut().await.tracked_asset_locks).insert(at, lock);
+            let apply = TopUpLib::apply(&library, identity(), at, &signer);
+            // Past the check, an offline call ends otherwise or runs on.
+            (tokio::time::timeout(Duration::from_secs(3), apply).await)
+                .map_or(None, Result::err)
+                .filter(|e| format!("{e:?}").contains("is ineligible for"))
+        };
+        let error = on_engine_stack(|| f.engine.block_on(apply));
+        taken.push(error.is_none());
+        if funding == IdentityTopUp {
+            let lock = LockInfo {
+                outpoint: at,
+                registration: false,
+                identity_index: index,
+                account: 0,
+                amount: DUFFS,
+                status: LockStatus::RecoveredFromChain,
+            };
+            assert_eq!(lib.library_takes(&lock, identity()).err(), error);
+        }
+    }
+    assert_eq!(taken, [true, false, true, false]);
 }
 
 /// A crash before the funding permit wrote the step's marker: after the
