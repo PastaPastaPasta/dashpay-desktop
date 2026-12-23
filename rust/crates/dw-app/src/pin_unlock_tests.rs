@@ -2715,6 +2715,32 @@ fn a_wallet_made_after_the_earlier_list_was_taken_is_never_adopted_as_backed_up(
     }
 }
 
+/// A phrase check that was passed and never saved lets no wrong PIN destroy the PIN; saved, by the
+/// next attempt, it does.
+#[test]
+fn a_phrase_backup_that_is_not_saved_lets_no_wrong_pin_destroy() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    let wrong = || {
+        clock.advance_secs(10 * 86_400 * 40);
+        unlock_pin(&demo, OTHER).unwrap_err()
+    };
+    with_record_failing(&demo, || {
+        unlock_pin(&demo, PIN).unwrap();
+        back_up(&demo, &wallet, &mnemonic);
+        assert_eq!(backup_state(&demo), json!("verified"));
+        demo.ok("lock", json!({}));
+        for n in 1..PIN_MAX_ATTEMPTS + 2 {
+            let e = wrong();
+            assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
+        }
+    });
+    let saved = || std::fs::read_to_string(backup_record(&demo)).unwrap();
+    assert!(!saved().contains("verified"));
+    assert_eq!(code(&wrong()), "app.pin_destroyed");
+    assert!(saved().contains("verified"));
+}
+
 /// Where `demo` keeps the record of what was backed up.
 fn backup_record(demo: &Demo) -> std::path::PathBuf {
     let state = demo.handle().state::<AppState>();

@@ -1147,7 +1147,15 @@ async fn pin_secret(
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
     }
-    let cap = pin_cap(session);
+    let mut cap = pin_cap(session);
+    // What a destroyed PIN goes by must outlive this process: a restart would take the PIN for one
+    // the phone lost.
+    if cap == crate::pin_unlock::Cap::Destroys
+        && let Err(e) = crate::phrase_backup::save_unsaved(session.data_dir(), turn.limit())
+    {
+        tracing::warn!(error = %e, "a phrase backup is not saved: this attempt destroys nothing");
+        cap = crate::pin_unlock::Cap::Waits;
+    }
     match state.device.pin_attempt(&turn, &slot, pin, cap).await {
         Ok(secret) => {
             state.device.release_new_pin();
