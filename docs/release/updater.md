@@ -3,17 +3,18 @@
 DashPay Desktop can update itself from a signed feed on this repository's GitHub Releases. It is off unless all three of
 these allow it:
 
-1. **The build.** Only a stable release build has the stable feed enabled. On a pushed stable tag `vX.Y.Z` on
-   `main` (`decide` job's `signed_stable`), `release.yml` passes `DW_ENABLE_UPDATER=1` to `ci/github/tauri-build.sh`,
-   which merges `rust/crates/dw-app/tauri.updater.conf.json` (the stable update manifest URL) with
-   `bundle.createUpdaterArtifacts: false`, so CI builds with zero private keys. The stable track trusts only the
-   owner's release key and backup key, OpenPGP keys pinned into the build from `docs/release/` (the stable update
-   manifest, [`STABLE-UPDATES.md`](STABLE-UPDATES.md)). CI holds the release key in `stable-signing`; the owner holds the backup. It has no minisign key: `plugins.updater.pubkey` in
-   `tauri.conf.json` is empty, and `tauri-build.sh` refuses a stable build with any.
-   A release candidate (`vX.Y.Z-rc.N`, and its rehearsal `vX.Y.Z-signcheck.N`) built by `release.yml` embeds the
-   candidate feed instead ([the release-candidate track](#the-release-candidate-track)). Every other build (main,
-   pull requests, dry runs, dev, local) has no feed: no updater plugin at all, and Settings ▸ About says that this
-   build does not update itself and links to the releases page.
+1. **The build.** Only release builds read a feed. On a pushed stable tag `vX.Y.Z` on `main` (`decide` job's
+   `signed_stable`), `release.yml` passes `DW_ENABLE_UPDATER=1` to `ci/github/tauri-build.sh`, which merges
+   `rust/crates/dw-app/tauri.updater.conf.json` (the stable update manifest URL) with `bundle.createUpdaterArtifacts:
+   false`, so CI builds with zero private keys. The stable track trusts only the owner's release key and backup key,
+   OpenPGP keys pinned into the build from `docs/release/` (the stable update manifest,
+   [`STABLE-UPDATES.md`](STABLE-UPDATES.md)). CI holds the release key in `stable-signing`; the owner holds the
+   backup. It has no minisign key: `plugins.updater.pubkey` in `tauri.conf.json` is empty, and `tauri-build.sh`
+   refuses a stable build with any. A release candidate (`vX.Y.Z-rc.N`, and its rehearsal `vX.Y.Z-signcheck.N`) built
+   by `release.yml` embeds the candidate feed and the stable manifest URL ([the release-candidate
+   track](#the-release-candidate-track)). Every other build (main, pull requests, dry runs, dev, local) has no feed:
+   no updater plugin at all, and Settings ▸ About says that this build does not update itself and links to the
+   releases page.
 2. **The install.** The Flatpak bundle has no update source and a .deb or .rpm installed from a file has no package
    repository, so the user installs the next one by hand from the releases page, which Settings links to. A macOS app
    run from the disk image or from a translocated path cannot replace itself: Settings asks the user to move it to
@@ -53,18 +54,19 @@ that installs this version still restarts the old way: its restart is the previo
 
 What is checked (`rust/crates/dw-app/src/updates.rs`):
 
-- On the stable track, the manifest's OpenPGP signature against the two keys built into the app, then each download's
-  size and SHA-256 against the manifest ([`STABLE-UPDATES.md`](STABLE-UPDATES.md) lists every refusal).
-- On the release-candidate track, each artifact's minisign signature against the pinned candidate key. The signature
-  names the version it was signed for (`requireSignedVersion`). A feed that pairs a newer version number with an older
-  signed build is refused, and so is a signature that names no version.
-- On the stable track only a stable version newer than the running one is offered; on the release-candidate track
+- For a stable release, on either track, the manifest's OpenPGP signature against the two keys built into the app,
+  then each download's size and SHA-256 against the manifest ([`STABLE-UPDATES.md`](STABLE-UPDATES.md) lists every
+  refusal).
+- For a release from the candidate feed, each artifact's minisign signature against the pinned candidate key. The
+  signature names the version it was signed for (`requireSignedVersion`). A feed that pairs a newer version number
+  with an older signed build is refused, and so is a signature that names no version.
+- From the stable manifest only a stable version newer than the running one is offered; from the candidate feed
   only a release candidate `X.Y.Z-rc.N` newer than the running one, never a stable version: the candidate key is
   CI's, so it must not be able to mint what looks like a stable release (#1929, L1). Any other pre-release, a version
   with build metadata, or an older or equal version is not offered, and nothing can downgrade the app.
 - Every package must come from its own release on this repository,
-  `https://github.com/dashpay/dashpay-desktop/releases/download/v<version>/<file>`. On the stable track the
-  signed manifest names that URL; on the release-candidate track the feed's URLs are not signed, so a check that names
+  `https://github.com/dashpay/dashpay-desktop/releases/download/v<version>/<file>`. For a stable release the
+  signed manifest names that URL; the candidate feed's URLs are not signed, so a check that names
   any other host, tag or path fails (`app.update_check`). A candidate download that announces or sends more than
   512 MiB (`MAX_DOWNLOAD`, about four times the largest bundle) is given up (`app.update_download`): the package is
   held in memory until it is verified. A stable download stops at the manifest's signed size. The running version is the version `release.yml` stamped
@@ -78,6 +80,10 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
   one), the app says that no update information is published. Any other failed answer (a 403, a 5xx,
   a proxy's refusal) says that the update server could not be reached. The plugin reports both the same way, so the
   app asks the feed URL once more for its status in that case only.
+- On the release-candidate track one check reads both feeds at once, and the newer of what they offer is shown: a
+  stable release `X.Y.Z` once it replaces its candidates, a candidate of a later version otherwise. A feed that fails
+  or stalls does not hide the other's offer. When neither offers anything and one failed, the check fails: it does not
+  say "up to date".
 - The check gives up after 30 s and a download after 60 s without data, so a stalled connection never blocks the
   next check.
 - The request carries no wallet data and no identifier: it is the static URL, the updater's user agent and an
@@ -118,16 +124,18 @@ stable key is reachable only from `main`, after an approval.
   was kept outside GitHub. That key's last signature is the former feed's offer of rc.64.
 - **The build.** On a candidate tag whose macOS dmg CI signs (`decide`'s `rc_feed`), `release.yml` passes
   `DW_RC_UPDATER=1` to `tauri-build.sh`, which merges `rust/crates/dw-app/tauri.candidate.conf.json`: the candidate
-  feed as the only endpoint, with no private key in the build. The app sees from that endpoint that it is a
-  candidate, and verifies whatever the track serves with the pinned candidate key, never with the stable keys.
+  feed and the stable manifest URL as the endpoints, with no private key in the build. The app sees from the candidate
+  endpoint that it is a candidate. It verifies whatever the candidate feed serves with the pinned candidate key only,
+  and a stable release with the two stable keys only.
   `gh variable set DW_RC_UPDATER --body 0 --repo dashpay/dashpay-desktop` turns this off: candidates are
   built without a feed again.
-- **The choice.** A candidate's Settings ▸ About ▸ Updates has "Get release candidates", off by default and saved
-  in the UI settings (`updateChannel`, `stable` unless set). While it is off the candidate checks nothing: its build
-  has no stable feed, so the card says so and links to the releases page. Turned on, checks read the candidate feed.
-  Turned off again, the found candidate is dropped and nothing older is offered: the copy stays on its candidate
-  until the user installs the stable release by hand. A stable build ignores the choice: it reads only the stable
-  manifest, with only the two stable keys. The card doesn't let the choice change while an update downloads or
+- **The choice.** A candidate's Settings ▸ About ▸ Updates has "Get release candidates", off by default and saved in
+  the UI settings (`updateChannel`, `stable` unless set). While it is off, checks read the stable manifest alone, and
+  the candidate is offered the first stable release newer than itself. Turned on, checks read the candidate feed too.
+  Turned off again, a found update is dropped and nothing older is offered: the copy stays on its candidate until a
+  newer stable release is out. Once a candidate updates to a stable release it is a stable build, which has no
+  candidate track: to test candidates again, install one by hand. A stable build ignores the choice: it reads only the
+  stable manifest, with only the two stable keys. The card doesn't let the choice change while an update downloads or
   installs; dw-app installs only an update found on the track that is chosen at the click.
 - **The feed.** `https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json`
   (`CANDIDATE_FEED_URL` in `updates.rs`): a file on the branch `update-feed`, which holds nothing else. It is not a
@@ -152,7 +160,9 @@ stable key is reachable only from `main`, after an approval.
   kept. Candidates with a feed publish one at a time (one concurrency group; GitHub cancels a pending one when a third
   arrives, and that tag's run is then re-run by hand). The write names the file version it replaces, so a feed that changed meanwhile is refused. A candidate signed on the detached path (`DW_SIGN_RC=1`), a signed dispatch and a rehearsal publish
   no feed; a rehearsal still signs with the candidate key, and no copy is ever offered a `-signcheck.N` version.
-- **Later.** A candidate build reads no stable manifest, so a candidate installs 1.0 by hand.
+- **Candidates up to 1.0.1-rc.1** have no stable manifest URL. They are never offered a stable release: with "Get
+  release candidates" off the card says so and links to the releases page, and with it on they are offered candidates
+  only. They take a stable release by hand, or through a later candidate.
 
 ## Trying it locally
 
