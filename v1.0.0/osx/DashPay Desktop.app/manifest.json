@@ -1,0 +1,68 @@
+{
+  "bundle_sig_files": [
+    {
+      "path": "Contents/CodeResources",
+      "sha256": "1b853dbfc411f80e2a2c7c72e72e97c0c8a6326696941588f942c2f02ad670cf"
+    },
+    {
+      "path": "Contents/_CodeSignature/CodeResources",
+      "sha256": "037fc307ea0d67a3c901040851d8a4689e4b15d6e769d3ed6360b743b73eebb4"
+    }
+  ],
+  "macho_binaries": [
+    {
+      "format": "fat32",
+      "path": "Contents/MacOS/dashpay-desktop",
+      "signed_sha256": "c41570f075990ca66bff37058041ef7f7406d869a265199082a82ed29ff034c7",
+      "slices": [
+        {
+          "arch": "x86_64",
+          "codesig_cmd_off": 5984,
+          "codesig_dataoff": 217188608,
+          "codesig_datasize": 1715712,
+          "cpusubtype": 3,
+          "cputype": 16777223,
+          "cs_file": "Contents/MacOS/dashpay-desktop.x86_64.cs",
+          "cs_sha256": "cd9d88d5155b907e7c61d58f33ff2947b482caf8505330a62e7d8c87454fb2af",
+          "fat_align": 14,
+          "fat_offset": 16384,
+          "fat_size": 218904320,
+          "linkedit_cmd_off": 2728,
+          "linkedit_fileoff": 155394048,
+          "linkedit_filesize": 63510272,
+          "linkedit_vmsize": 63520768,
+          "non_sig_sha256": "77ee49c53c162d141e6b47b318293586d3cd5a85bec2ee68325f131511a706f1",
+          "slice_size": 218904320,
+          "trailing_zeros": 0
+        },
+        {
+          "arch": "arm64",
+          "codesig_cmd_off": 6176,
+          "codesig_dataoff": 202907040,
+          "codesig_datasize": 1604128,
+          "cpusubtype": 0,
+          "cputype": 16777228,
+          "cs_file": "Contents/MacOS/dashpay-desktop.arm64.cs",
+          "cs_sha256": "344c9b47284794dba8595ec9c0ac3983b60ff6d58a07be4438c4e1301ae13c8f",
+          "fat_align": 14,
+          "fat_offset": 218923008,
+          "fat_size": 204511168,
+          "linkedit_cmd_off": 2800,
+          "linkedit_fileoff": 141688832,
+          "linkedit_filesize": 62822336,
+          "linkedit_vmsize": 62832640,
+          "non_sig_sha256": "2eef36b39077ced7fd5d8809284cde1aa52b417028fd3d5ae47730f362c2ebfa",
+          "slice_size": 204511168,
+          "trailing_zeros": 0
+        }
+      ],
+      "unsigned_sha256": "91f86a9c87b266141a76146424bc9b868cd8e3677787cab7003a3a5c6cf18f84"
+    }
+  ],
+  "schema": 1,
+  "unchanged_files": {
+    "Contents/Info.plist": "1a6bcbc1b8fc1c130dc9cd42b6bc20ff6af3d028d35992f8b55cf04618413771",
+    "Contents/Resources/THIRD-PARTY-LICENSES.txt": "43ba35736e736ac082b020447ed11d5e9997badb864741d237e14d0e040bc4d7",
+    "Contents/Resources/icon.icns": "d7b70737b84b48f7f429ec872712249cd5146c0209be8ba107fb2edf1a65d86e"
+  }
+}
