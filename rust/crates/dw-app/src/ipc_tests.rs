@@ -4580,6 +4580,7 @@ fn a_forms_refusals_are_not_logged() {
         "open_network",
         "check_for_update",
         "create_wallet",
+        "dex_order_save",
     ] {
         assert!(!is_a_forms_answer(sent, "internal"), "{sent}");
     }
