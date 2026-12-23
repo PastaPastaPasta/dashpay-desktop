@@ -4,7 +4,7 @@
 set -euo pipefail
 
 # What the phone builds compile. Tests, the CLI and the fuzz targets are not in the phone app.
-phone='^rust/|^ci/android/|^ci/github/(android-(sdk|gradle-setup|compile-check)|phone-changes|rust-toolchain-only|install-protoc|tenderdash-sources)\.sh$|^\.github/actions/pinned-sources/|^apps/desktop/scripts/android-check\.sh$|^\.github/workflows/ci\.yml$'
+phone='^rust/|^ci/android/|^ci/github/(android-(sdk|gradle-setup|compile-check)|phone-changes|pool-runner|rust-toolchain-only|install-protoc|tenderdash-sources)\.sh$|^\.github/actions/(pinned-sources|pool-runner)/|^apps/desktop/scripts/android-check\.sh$|^\.github/workflows/ci\.yml$'
 not_phone='^rust/(bin|fuzz)/|/tests/|_tests\.rs$|\.md$'
 apple='\.swift$|^rust/Cargo\.lock$|^rust/crates/dw-app/gen/apple/|^rust/crates/tauri-plugin-dw-device/ios/|^ci/github/ios-(compile-check\.sh|swift-)'
 # What runs the phone suite, which no other pull request job would try. Its specs and the renderer wait for main.

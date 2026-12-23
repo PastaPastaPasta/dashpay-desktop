@@ -528,6 +528,24 @@ impl SyncTracker {
         self.running = true;
     }
 
+    /// Headers synced below a `target` a peer claimed (tests only).
+    #[cfg(test)]
+    pub(crate) fn set_claimed_target(&mut self, target: u32) {
+        self.readings.headers.as_mut().expect("headers").target = target;
+    }
+
+    /// The filters at `current`, still syncing (tests only).
+    #[cfg(test)]
+    pub(crate) fn set_filters_syncing(&mut self, current: u32) {
+        self.readings.filters = Some(PhaseReading {
+            state: SyncState::Syncing,
+            current,
+            target: 1_000_000,
+            missing_below: 0,
+        });
+        self.readings.overall = SyncState::Syncing;
+    }
+
     /// Headers at `current` of the peers' `target`, still syncing, as a
     /// progress report during catch-up would say (tests only).
     #[cfg(test)]
@@ -626,6 +644,13 @@ impl SyncTracker {
 
     pub(crate) fn caught_up(&self) -> bool {
         self.running && caught_up(&self.readings)
+    }
+
+    /// Whether the headers are synced, whatever the filters do. Not whether
+    /// they reached the best height a peer claimed: dash-spv keeps the highest
+    /// claim for good, a wrong peer's too.
+    pub(crate) fn headers_synced(&self) -> bool {
+        self.running && (self.readings.headers).is_some_and(|h| h.missing_below == 0 && h.done())
     }
 
     /// The height the filter scan has committed, once caught up. A wallet

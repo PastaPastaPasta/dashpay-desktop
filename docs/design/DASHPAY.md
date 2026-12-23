@@ -1002,7 +1002,8 @@ Notices: `PlatformTrustMismatch`, `DashPayStartupIncomplete`, and the existing `
   - decoded with `image` size limits, then re-encoded to PNG;
   - checked against the profile's `avatarHash`, or, for bytes its host re-encoded, a dHash within 4 bits of an
     informative `avatarFingerprint` (DP4-02 D32, D42); a mismatch shows the initials avatar;
-  - "Load contact pictures" is on by default and can be turned off;
+  - "Load contact pictures" is on by default and can be turned off; it loads the pictures of accepted contacts who
+    are not hidden, and everyone else shows initials (DP4-02 D44);
   - DP4-02 writes thumbnails through descriptors, never by path: `avatars_dir()` was checked once, at session open, and
     a user-chosen symlink may stand in for the directory. Open the directory `O_NOFOLLOW|O_DIRECTORY` (or through
     dw-fs) and create files with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600. A symlink target keeps its own mode.

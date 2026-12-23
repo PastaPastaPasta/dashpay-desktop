@@ -1035,6 +1035,7 @@ mod tests {
                     mixing_continues: false,
                     os_key_retirement_pending: false,
                     replaced_vault_copies: 0,
+                    backup_key: false,
                 },
                 flows: vec![],
             }),
@@ -1137,6 +1138,7 @@ mod tests {
                     mixing_continues: false,
                     os_key_retirement_pending: false,
                     replaced_vault_copies: 0,
+                    backup_key: false,
                 },
                 flows: (0..20)
                     .map(|_| FlowReport {
@@ -1437,6 +1439,7 @@ mod tests {
                 mixing_continues: false,
                 os_key_retirement_pending: false,
                 replaced_vault_copies: 0,
+                backup_key: false,
             },
             flows: outcomes
                 .iter()
@@ -1664,6 +1667,7 @@ mod tests {
                     mixing_continues: false,
                     os_key_retirement_pending: false,
                     replaced_vault_copies: 0,
+                    backup_key: false,
                 },
                 flows: outcomes
                     .iter()

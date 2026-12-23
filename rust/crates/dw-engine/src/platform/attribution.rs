@@ -167,7 +167,8 @@ impl Payees {
                 if let (Some(party), Some(profile)) =
                     (payees.parties.get_mut(contact), &cached.profile)
                 {
-                    party.display_name = profile.display_name.clone();
+                    party.display_name =
+                        (profile.display_name.as_deref()).and_then(dw_uri::text::profile_name);
                     party.avatar_url = profile.avatar_url.clone();
                 }
             }
