@@ -71,9 +71,9 @@ function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDe
     ...live,
     ...d.providers.filter((p) => gift.piggySignIn && sellerId(p.provider) === "piggy" && !live.some((l) => sellerId(l.provider) === "piggy")).map((p) => ({ ...p, discountBps: 0, signIn: true })),
   ];
-  // Before the user agrees no live offer is known: the directory says a card is sold.
-  const ask = !offer && (m.payment === "giftCard" || d.providers.length > 0) ? gift.ask : null;
   const piggySignIn = !offer && d.providers.some((p) => sellerId(p.provider) === "piggy") ? gift.piggySignIn : null;
+  // Before the user agrees no live offer is known: the directory says a card is sold.
+  const ask = !offer && !gift.loading && !piggySignIn && (m.payment === "giftCard" || d.providers.length > 0) ? gift.ask : null;
   const kindLine =
     m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
   return (
@@ -115,13 +115,13 @@ function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDe
             <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-buy-gift-card" onClick={() => gift.onBuy(offer)}>
               {t("explore.merchant.buyGiftCard")}
             </DashButton>
-          ) : ask ? (
-            <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-buy-gift-card" onClick={ask}>
-              {t("explore.merchant.buyGiftCard")}
-            </DashButton>
           ) : piggySignIn ? (
             <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-piggy-sign-in" onClick={piggySignIn}>
               {t("giftCards.piggySignIn")}
+            </DashButton>
+          ) : ask ? (
+            <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-buy-gift-card" onClick={ask}>
+              {t("explore.merchant.buyGiftCard")}
             </DashButton>
           ) : (
             !dash &&

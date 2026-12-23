@@ -9,7 +9,7 @@ import type { AppError } from "../api/generated/types";
 export type Service = "swap" | "ctx" | "piggy" | "bitrefill" | "cardsrelay";
 
 const key = (service: Service) => `dw.services.agreed.${service}`;
-const REFUSED = "dw.services.refused.giftCards";
+const refusedKey = (net: string) => `dw.services.refused.${net}`;
 /** What this run knows, whether or not storage keeps it. */
 const kept = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -35,10 +35,10 @@ function write(name: string, value: string) {
 export const serviceAgreed = (service: Service) => read(key(service)) === "1";
 export const agreeToServices = (services: readonly Service[]) => services.forEach((s) => write(key(s), "1"));
 
-/** Whether Stores asked about exactly these sellers by itself and got a no: then only pressing
- * something asks again. Other sellers are a new question. */
-export const sellersRefused = (sellers: readonly Service[]) => read(REFUSED) === sellers.join();
-export const refuseSellers = (sellers: readonly Service[]) => write(REFUSED, sellers.join());
+/** Whether Stores asked by itself on `net` and got a no: then only pressing something asks again,
+ * until the sellers are changed in Settings. */
+export const sellersRefused = (net: string) => read(refusedKey(net)) === "1";
+export const setSellersRefused = (net: string, refused: boolean) => write(refusedKey(net), refused ? "1" : "0");
 
 export function useServiceAgreed(service: Service): boolean {
   return useSyncExternalStore(

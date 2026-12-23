@@ -444,7 +444,8 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
   const [accounts, setAccounts] = useState(false);
   const [again, setAgain] = useState<UnifiedMerchant | null>(null);
   const accountsButton = useRef<HTMLButtonElement>(null);
-  const { sellers, none } = useGiftSellers(network);
+  const { sellers, ask, none } = useGiftSellers(network);
+  const [refused, setRefused] = useState(false);
   const compact = useCompact();
   const { walletId } = wallet;
   const c = catalog;
@@ -462,7 +463,9 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
       </div>
     );
 
-  if (none) return <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={onBack} />;
+  // A card bought from a seller not agreed to can't be read: it asks rather than leave the card out.
+  const asking = ask && !refused && <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={none ? onBack : () => setRefused(true)} />;
+  if (none) return asking;
 
   const anySignedIn = c.piggySignedIn || c.ctxSignedIn || c.bitrefillSignedIn || c.cardsrelaySignedIn;
   if (again)
@@ -496,6 +499,7 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
           <div className="gift-toolbar-controls">{accountsToggle}</div>
         </div>
       )}
+      {asking}
       {accounts && <GiftAccountsSheet wallet={wallet} catalog={c} onClose={() => setAccounts(false)} returnFocus={() => accountsButton.current} />}
       <div className={`gift-body${active ? " has-detail" : ""}`}>
         <div className="gift-list-pane">

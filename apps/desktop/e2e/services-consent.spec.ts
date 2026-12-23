@@ -136,9 +136,15 @@ test("agreeing to one seller does not let in another turned on later", async ({ 
   const made = await contacts(page);
   expect(made).toContain("ctx_gift_card_merchants");
   expect(made.filter((c) => !c.startsWith("ctx_"))).toEqual([]);
-  // CTX's cards stay within reach.
+  // My gift cards asks too, and a no still leaves CTX's cards; changing the sellers makes Stores ask again.
   await page.getByTestId("explore-my-cards").click();
+  await close(page, "gift-services");
   await expect(page.getByTestId("gift-cards")).toBeVisible();
+  await page.getByTestId("explore-my-cards-back").click();
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-gift-cards-cardsrelay").check();
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("services-names")).toHaveText("CTX, Bitrefill and CardsRelay");
 });
 
 test("a payment link's own coin amount waits for the agreement without a false error", async ({ page }) => {

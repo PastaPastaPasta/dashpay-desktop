@@ -1,5 +1,6 @@
 import { LANGUAGES } from "../../src/i18n";
 import { expect, test, type Page } from "./base";
+import { stubMapTiles } from "../helpers";
 import { openPhone } from "./phone";
 
 const contacts = (page: Page) =>
@@ -14,6 +15,7 @@ test("a phone's Swap and Stores contact nobody until the user agrees", async ({ 
   await page.getByTestId("swap-services").getByRole("button", { name: "Close", exact: true }).tap();
   await expect(page.getByTestId("swap-services")).toHaveCount(0);
   await expect(page.getByTestId("dex-portal-rows")).toBeVisible();
+  await page.getByTestId("compact-back").tap();
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-stores").tap();
   await page.getByTestId("gift-services").getByRole("button", { name: "Close", exact: true }).tap();
@@ -27,6 +29,19 @@ test("a phone's Swap and Stores contact nobody until the user agrees", async ({ 
   await page.getByTestId("services-continue").tap();
   await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key="hudson market"]')).toHaveCount(1);
   expect(await contacts(page)).toContain("ctx_gift_card_merchants");
+});
+
+test("the sheet and the OS's location prompt never show together", async ({ page }, info) => {
+  await stubMapTiles(page);
+  await openPhone(page, "funded", "light", "&network=mainnet&services=ask&locate=prompt&locateAnswer=approximate", os(info.project.name));
+  const located = () => page.evaluate(() => ((window as { __dwLocate?: unknown[] }).__dwLocate ?? []).length);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-stores").tap();
+  await expect(page.getByTestId("gift-services")).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await located()).toBe(0);
+  await page.getByTestId("services-continue").tap();
+  await expect.poll(located).toBe(1);
 });
 
 for (const { tag } of LANGUAGES)
@@ -55,6 +70,8 @@ for (const { tag } of LANGUAGES)
     await page.getByTestId("dex-start-sell").tap();
     await fits("swap-services");
     await page.getByTestId("swap-services").locator(".sheet-close").tap();
+    await expect(page.getByTestId("swap-services")).toHaveCount(0);
+    await page.getByTestId("compact-back").tap();
     await page.getByTestId("tab-money").tap();
     await page.getByTestId("money-stores").tap();
     await fits("gift-services");

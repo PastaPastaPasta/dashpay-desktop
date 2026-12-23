@@ -5298,7 +5298,8 @@ export function exploreTerritories(): Promise<Array<string>> {
 }
 
 /**
- * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
+ * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads. One on a gift
+ * card seller's host is fetched only with `ctx` or `piggy`: that seller is on and agreed to.
  */
 export function exploreLogo(merchantId: string, ctx: boolean, piggy: boolean): Promise<string | null> {
   return invoke<string | null>("explore_logo", { merchantId, ctx, piggy });

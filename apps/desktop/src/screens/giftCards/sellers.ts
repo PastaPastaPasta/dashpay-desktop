@@ -30,5 +30,5 @@ export function useGiftSellers(network: NetworkInfo): { sellers: ProviderId[]; a
   const works = available(network.kind);
   const chosen = giftCardsDecided(dir) || prefs.ctxGiftCardsNetworks.includes(dir) || prefs.giftCardsNetworks.includes(dir) || prefs.bitrefillGiftCardsNetworks.includes(dir);
   const sellers = chosen ? works.filter((id) => lists[id].includes(dir)) : works;
-  return { sellers, ask: sellers.some((id) => !agreed[id]), none: sellers.length > 0 && sellers.every((id) => !agreed[id]) };
+  return { sellers, ask: sellers.some((id) => !agreed[id]), none: sellers.every((id) => !agreed[id]) };
 }
