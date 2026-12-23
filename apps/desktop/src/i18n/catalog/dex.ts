@@ -23,6 +23,7 @@ export const dex = {
     sellOnly: "Sell only",
   },
   picker: {
+    choose: "Choose a coin",
     unverified: "Unverified",
     unverifiedHint: "This token may be a fake. Check its contract before you swap.",
     showUnpriced: { one: "Show {count} more without a price", other: "Show {count} more without a price" },
@@ -30,6 +31,7 @@ export const dex = {
     unverifiedContract: "Unknown token contract {contract}. Make sure it's the token you mean.",
   },
   amount: {
+    enter: "Enter an amount to get a quote.",
     notNumber: "Enter a number.",
     comma: "Use a dot (.) for decimals.",
     tooManyDecimals: { one: "{symbol} has at most {count} decimal place.", other: "{symbol} has at most {count} decimal places." },

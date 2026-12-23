@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, OutPoint, WalletSummary } from "../../api/generated/types";
 import { lockGeneration } from "../../api/lockGate";
@@ -17,7 +17,10 @@ import { AmountInput } from "../../components/AmountInput";
 import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
+import { VectorIcon } from "../../components/icons/vector";
 import { QrCode, QrPlaceholder } from "../../components/qr";
+import { focusIsLost } from "../../components/sheet";
+import { useDismiss } from "../../components/sheetPopover";
 import { showToast } from "../../components/toast";
 import { chainUsesMemo, validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput, receiveInput } from "../../dex/amount";
@@ -720,125 +723,275 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   );
 }
 
+/** The coin as one row. In a window it opens the list under itself and a pick collapses it to the coin and moves on
+ * to the amount (`next`); a phone opens the list in a sheet. */
 function AssetPicker({
   label,
   assets,
   selectedId,
   onSelect,
+  next,
   buyOnly = false,
 }: {
   label: string;
   assets: DexAsset[];
   selectedId: string;
   onSelect: (id: string) => void;
+  next: RefObject<HTMLInputElement | null>;
   buyOnly?: boolean;
 }) {
   const t = useT();
-  const [search, setSearch] = useState("");
-  const [showAll, setShowAll] = useState(false);
+  const compact = useCompact();
+  const labelId = useId();
+  const valueId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLButtonElement>(null);
+  const picked = useRef(false);
+  const wasOpen = useRef(false);
+  const [open, setOpen] = useState(false);
   const eligible = useMemo(() => assets.filter((a) => !buyOnly || a.supportsBuy), [assets, buyOnly]);
   const selected = useMemo(() => eligible.find((a) => sameAssetId(a.id, selectedId)) ?? null, [eligible, selectedId]);
-  const { rows: filtered, hidden } = useMemo(
-    () => pickerRows(eligible, { search, showAll, selectedId }),
-    [eligible, search, showAll, selectedId],
-  );
+  useDismiss(open, setOpen, root, row);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open) {
+      if (picked.current) next.current?.focus();
+      else if (focusIsLost()) row.current?.focus();
+    }
+    wasOpen.current = open;
+    picked.current = false;
+  }, [open, next]);
+
+  if (compact) {
+    return (
+      <div className="dex-picker-wrap">
+        <FoldOnPhone
+          title={label}
+          testId="dex-asset-fold"
+          value={
+            selected && (
+              <span className="dex-fold-asset">
+                <AssetIcon symbol={selected.symbol} chain={selected.chain} size={24} showNetwork={false} />
+                <span>{selected.symbol} · {selected.chainName}</span>
+              </span>
+            )
+          }
+        >
+          {(close) => (
+            <AssetList
+              label={label}
+              assets={eligible}
+              selectedId={selectedId}
+              buyOnly={buyOnly}
+              onPick={(id) => {
+                onSelect(id);
+                close();
+              }}
+            />
+          )}
+        </FoldOnPhone>
+      </div>
+    );
+  }
 
   return (
-    <div className="dex-picker-wrap">
-      <div className="dex-panel-head">
-        <span className="dex-field-label">{label}</span>
-        {selected && (
-          <span className="dex-selected-pill" data-testid="dex-selected-asset">
-            <AssetIcon symbol={selected.symbol} chain={selected.chain} size={18} showNetwork={false} />
-            <span>{selected.symbol} · {selected.chainName}</span>
-            {!isCanonicalAsset(selected) && <UnverifiedTag />}
-          </span>
+    <div className="dex-picker-wrap" ref={root}>
+      <span id={labelId} className="dex-field-label">{label}</span>
+      <div className="dex-picker-entry">
+        {open ? (
+          <AssetList
+            dropdown
+            label={label}
+            assets={eligible}
+            selectedId={selectedId}
+            buyOnly={buyOnly}
+            onPick={(id) => {
+              picked.current = true;
+              onSelect(id);
+              setOpen(false);
+            }}
+          />
+        ) : (
+          <button
+            ref={row}
+            type="button"
+            className={`dex-asset-select${selected ? " is-picked" : ""}`}
+            data-testid="dex-asset-fold"
+            aria-haspopup="listbox"
+            aria-expanded={false}
+            aria-labelledby={`${labelId} ${valueId}`}
+            disabled={eligible.length === 0}
+            onClick={() => setOpen(true)}
+          >
+            {selected ? (
+              <span id={valueId} className="dex-asset-select-value" data-testid="dex-selected-asset">
+                <AssetIcon symbol={selected.symbol} chain={selected.chain} size={24} />
+                <span className="dex-asset-sym">{selected.symbol}</span>
+                <span className="dex-asset-chain">{selected.chainName}</span>
+                {!isCanonicalAsset(selected) && <UnverifiedTag />}
+              </span>
+            ) : (
+              <span id={valueId} className="dex-asset-select-value is-placeholder">{t("dex.picker.choose")}</span>
+            )}
+            <VectorIcon name="chevronDown" size={20} />
+          </button>
         )}
       </div>
-
-      {/* A phone folds the list under one row that opens it in a sheet: no list scrolling inside the page. */}
-      <FoldOnPhone
-        title={label}
-        testId="dex-asset-fold"
-        value={
-          selected && (
-            <span className="dex-fold-asset">
-              <AssetIcon symbol={selected.symbol} chain={selected.chain} size={24} showNetwork={false} />
-              <span>{selected.symbol} · {selected.chainName}</span>
-            </span>
-          )
-        }
-      >
-        {(close) => (
-          <>
-            <label className="search-field">
-              <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-              <input
-                type="search"
-                aria-label={t("dex.sell.searchAssets")}
-                placeholder={t("dex.sell.searchAssets")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </label>
-
-            {filtered.length === 0 ? (
-              <p className="field-hint">{t("dex.sell.noAssets")}</p>
-            ) : (
-              <ul className="dex-asset-list" role="listbox" aria-label={label}>
-                {filtered.map((a) => {
-                  const isSelected = sameAssetId(a.id, selectedId);
-                  const canonical = isCanonicalAsset(a);
-                  const contract = canonical ? null : assetContract(a.id);
-                  return (
-                    <li key={a.id}>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        disabled={a.halted}
-                        className={`dex-asset-btn${isSelected ? " is-selected" : ""}`}
-                        data-testid={`dex-asset-${a.id}`}
-                        data-canonical={canonical}
-                        onClick={() => {
-                          onSelect(a.id);
-                          close();
-                        }}
-                      >
-                        <AssetIcon symbol={a.symbol} chain={a.chain} size={36} />
-                        <span className="dex-asset-meta">
-                          <span className="dex-asset-sym-row">
-                            <span className="dex-asset-sym">{a.symbol}</span>
-                            <span className="dex-asset-chain">{a.chainName}</span>
-                            {!canonical && <UnverifiedTag />}
-                          </span>
-                          {contract && <span className="dex-asset-contract dex-mono">{shortContract(contract)}</span>}
-                        </span>
-                        <span className="dex-asset-right">
-                          <span>{fmtUsd(a.priceUsd)}</span>
-                          {a.halted && <span className="dex-route-tag is-halted">{t("dex.route.halted")}</span>}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {(hidden > 0 || showAll || buyOnly) && (
-              <div className="dex-picker-foot">
-                {(hidden > 0 || showAll) && (
-                  <DashButton variant="tintedBlue" size="small" data-testid="dex-picker-show-all" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
-                    {showAll ? t("dex.picker.hideUnpriced") : t("dex.picker.showUnpriced", { count: hidden })}
-                  </DashButton>
-                )}
-                {buyOnly && <p className="field-hint">{t("dex.buy.mayaExcludedNote")}</p>}
-              </div>
-            )}
-          </>
-        )}
-      </FoldOnPhone>
     </div>
   );
+}
+
+/** The search field and the coins it finds: in a phone's sheet as they are, `dropdown` as a field with its list
+ * floating under it, moved through with the arrow keys. */
+export function AssetList({
+  label,
+  assets,
+  selectedId,
+  onPick,
+  buyOnly = false,
+  dropdown = false,
+}: {
+  label: string;
+  assets: DexAsset[];
+  selectedId: string;
+  onPick: (id: string) => void;
+  buyOnly?: boolean;
+  dropdown?: boolean;
+}) {
+  const t = useT();
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [active, setActive] = useState<string | null>(null);
+  const { rows, hidden } = useMemo(() => pickerRows(assets, { search, showAll, selectedId }), [assets, search, showAll, selectedId]);
+  const optionId = (assetId: string) => `${id}-option-${assetId}`;
+  const activeRow = rows.find((a) => a.id === active && !a.halted);
+  useLayoutEffect(() => {
+    if (dropdown) field.current?.focus();
+  }, [dropdown]);
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    const open = rows.filter((a) => !a.halted);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (open.length === 0) return;
+      const at = activeRow ? open.indexOf(activeRow) : -1;
+      const to = e.key === "ArrowDown" ? Math.min(at + 1, open.length - 1) : at < 0 ? open.length - 1 : Math.max(at - 1, 0);
+      setActive(open[to].id);
+      document.getElementById(optionId(open[to].id))?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const pick = activeRow ?? (open.length === 1 ? open[0] : null);
+      if (pick) onPick(pick.id);
+    }
+  };
+
+  const searchInput = (
+    <input
+      ref={field}
+      type="search"
+      aria-label={t("dex.sell.searchAssets")}
+      placeholder={t("dex.sell.searchAssets")}
+      value={search}
+      onChange={(e) => {
+        setSearch(e.target.value);
+        setActive(null);
+      }}
+      {...(dropdown && {
+        role: "combobox",
+        autoComplete: "off",
+        spellCheck: false,
+        "aria-autocomplete": "list",
+        "aria-expanded": true,
+        "aria-controls": rows.length > 0 ? `${id}-options` : undefined,
+        "aria-activedescendant": activeRow ? optionId(activeRow.id) : undefined,
+        onKeyDown: onKey,
+      })}
+    />
+  );
+  const list = (
+    <>
+      {rows.length === 0 ? (
+        <p className="field-hint dex-asset-none">{t("dex.sell.noAssets")}</p>
+      ) : (
+        <ul id={`${id}-options`} className="dex-asset-list" role="listbox" aria-label={label}>
+          {rows.map((a) => {
+            const isSelected = sameAssetId(a.id, selectedId);
+            const canonical = isCanonicalAsset(a);
+            const contract = canonical ? null : assetContract(a.id);
+            return (
+              <li key={a.id}>
+                <button
+                  type="button"
+                  role="option"
+                  id={optionId(a.id)}
+                  tabIndex={dropdown ? -1 : undefined}
+                  aria-selected={isSelected}
+                  disabled={a.halted}
+                  className={`dex-asset-btn${isSelected ? " is-selected" : ""}${activeRow === a ? " is-active" : ""}`}
+                  data-testid={`dex-asset-${a.id}`}
+                  data-canonical={canonical}
+                  onClick={() => onPick(a.id)}
+                >
+                  <AssetIcon symbol={a.symbol} chain={a.chain} size={36} />
+                  <span className="dex-asset-meta">
+                    <span className="dex-asset-sym-row">
+                      <span className="dex-asset-sym">{a.symbol}</span>
+                      <span className="dex-asset-chain">{a.chainName}</span>
+                      {!canonical && <UnverifiedTag />}
+                    </span>
+                    {contract && <span className="dex-asset-contract dex-mono">{shortContract(contract)}</span>}
+                  </span>
+                  <span className="dex-asset-right">
+                    <span>{fmtUsd(a.priceUsd)}</span>
+                    {a.halted && <span className="dex-route-tag is-halted">{t("dex.route.halted")}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {(hidden > 0 || showAll || buyOnly) && (
+        <div className="dex-picker-foot">
+          {(hidden > 0 || showAll) && (
+            <DashButton variant="tintedBlue" size="small" data-testid="dex-picker-show-all" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
+              {showAll ? t("dex.picker.hideUnpriced") : t("dex.picker.showUnpriced", { count: hidden })}
+            </DashButton>
+          )}
+          {buyOnly && <p className="field-hint">{t("dex.buy.mayaExcludedNote")}</p>}
+        </div>
+      )}
+    </>
+  );
+
+  if (dropdown) {
+    return (
+      <>
+        <label className="dex-asset-search">
+          <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
+          {searchInput}
+        </label>
+        {/* A press on a coin or the foot keeps focus in the field. */}
+        <div className="dex-asset-popover" data-testid="dex-asset-popover" onMouseDown={(e) => e.preventDefault()}>{list}</div>
+      </>
+    );
+  }
+  return (
+    <>
+      <label className="search-field">
+        <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
+        {searchInput}
+      </label>
+      {list}
+    </>
+  );
+}
+
+function nextStepText(t: Translate, assets: DexAsset[], asset: DexAsset | null, amount: string): string | null {
+  if (!asset) return assets.length > 0 ? t("dex.picker.choose") : null;
+  return amount.trim() ? null : t("dex.amount.enter");
 }
 
 function UnverifiedTag() {
@@ -1004,6 +1157,9 @@ export function SellFlow({
 
   // Only opening Review or pressing Refresh asks for a live quote.
   const sellVisitId = useId();
+  const nextStepId = useId();
+  const amountInput = useRef<HTMLInputElement>(null);
+  const nextStep = nextStepText(t, assets, asset, unit === "fiat" ? fiatText : amountText);
   const noMemoId = useId();
   const [quoteNonce, setQuoteNonce] = useState(0);
   const reviewIdentity = `${sellVisitId}:${quoteNonce}`;
@@ -1227,11 +1383,13 @@ export function SellFlow({
               assets={assets}
               selectedId={asset?.id ?? assetId}
               onSelect={selectAsset}
+              next={amountInput}
             />
 
             <div className="dex-amount-part">
               <ExternalAmountFields
                 prefix="dex-sell"
+                inputRef={amountInput}
                 amountRow
                 shown={dash}
                 maxPending={max.isPending}
@@ -1284,8 +1442,8 @@ export function SellFlow({
               ) : (
                 <>
                   <span className="dex-quote-big is-placeholder">— {exactOutput ? "DASH" : asset?.symbol ?? ""}</span>
-                  <span className="field-hint" role="status">
-                    {dryQuoting ? t("dex.sell.quoting") : asset && !asset.nearAssetId ? t("dex.sell.inputOnly") : null}
+                  <span id={nextStepId} className="field-hint" role="status">
+                    {dryQuoting ? t("dex.sell.quoting") : nextStep ?? (asset && !asset.nearAssetId ? t("dex.sell.inputOnly") : null)}
                   </span>
                 </>
               )}
@@ -1297,6 +1455,8 @@ export function SellFlow({
                 variant="filledBlue"
                 data-testid="dex-sell-next-dest"
                 disabled={!canEstimate || estimatedDuffs === null || amountProblem !== null || max.isPending || dryQuote.isError || wallet.watchOnly}
+                why={nextStep}
+                whyId={nextStepId}
                 onClick={() => goStep("destination")}
               >
                 {t("dex.sell.continueToAddress")}
@@ -1554,6 +1714,9 @@ export function BuyFlow({
   const debouncedProblem = asset ? dexAmountProblem(debouncedAmount, asset.decimals) : null;
   const validAmount = normalizedBuyAmount !== null && amountProblem === null;
   const refundError = asset ? validateDexAddress(asset.chain, refundAddress) : null;
+  const nextStepId = useId();
+  const amountInput = useRef<HTMLInputElement>(null);
+  const nextStep = nextStepText(t, buyAssets, asset, amountText);
 
   const [creating, setCreating] = useState(false);
   useBackHandler(true, () => {
@@ -1620,6 +1783,7 @@ export function BuyFlow({
       id={amountId}
       className="dex-input"
       data-testid="dex-buy-amount"
+      inputRef={amountInput}
       unit={compact ? asset?.symbol : undefined}
       placeholder="0.00"
       aria-invalid={!!amountProblem}
@@ -1660,6 +1824,7 @@ export function BuyFlow({
               assets={assets}
               selectedId={asset?.id ?? assetId}
               onSelect={selectAsset}
+              next={amountInput}
               buyOnly
             />
 
@@ -1706,8 +1871,8 @@ export function BuyFlow({
               ) : (
                 <>
                   <span className="dex-quote-big is-placeholder">— DASH</span>
-                  <span className="field-hint" role="status">
-                    {dryQuote.isFetching && t("dex.sell.quoting")}
+                  <span id={nextStepId} className="field-hint" role="status">
+                    {dryQuote.isFetching ? t("dex.sell.quoting") : nextStep}
                   </span>
                 </>
               )}
@@ -1719,6 +1884,8 @@ export function BuyFlow({
                 variant="filledBlue"
                 data-testid="dex-buy-next-refund"
                 disabled={!asset || !validAmount || dryQuote.isError}
+                why={nextStep}
+                whyId={nextStepId}
                 onClick={() => setStep("refund")}
               >
                 {t("dex.buy.continueToRefund")}

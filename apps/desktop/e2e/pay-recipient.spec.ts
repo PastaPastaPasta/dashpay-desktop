@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { MARKER_SCRIPT } from "../e2e-tauri/atspi-marker";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, openPaySection } from "./helpers";
+import { artifactPath, fixtureUrl, openPaySection } from "./helpers";
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 
@@ -483,4 +483,54 @@ test("AT-SPI Pay contacts walk finds a marker while waitingForSync", async ({ pa
     [MARKER_SCRIPT, '[data-testid="pay-contact-none"]'] as const,
   );
   expect(marker).toEqual(["PARAGRAPH", "You can join DashPay once the wallet has synced."]);
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`a click in the empty Send to field lists contacts and wallets, and a pick collapses to the recipient (${theme})`, async ({ page }, info) => {
+    await page.goto(fixtureUrl("dashpay-two-wallets", theme));
+    await page.getByTestId("sidebar-pay").click();
+    const field = page.getByRole("combobox", { name: "Send to" });
+    const list = page.getByTestId("pay-recipient-popover");
+    const amount = page.getByTestId("pay-amount");
+    const before = await amount.boundingBox();
+    await field.focus();
+    await expect(list).toHaveCount(0);
+
+    await field.click();
+    await expect(list).toBeVisible();
+    await expect(field).toBeFocused();
+    expect(await amount.boundingBox()).toEqual(before);
+    const groups = list.getByRole("group");
+    expect(await groups.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).toEqual(["Recent contacts", "My wallets", "My contacts", "Contact requests"]);
+    await expect(list).not.toContainText("Address book");
+    // A contact is listed once.
+    const contacts = await list.locator("[data-contact]").evaluateAll((els) => els.map((e) => e.getAttribute("data-contact")));
+    expect(new Set(contacts).size).toBe(contacts.length);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await page.screenshot({ path: artifactPath(info, `send-to-open-${theme}.png`) });
+
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(field).toBeFocused();
+    await field.press("ArrowDown");
+    await expect(list).toBeVisible();
+    await field.fill("Bob");
+    await expect(list.getByRole("option").first()).toContainText("Bob Builder");
+    await field.fill("");
+    await field.click();
+    await list.getByTestId("pay-wallet-row").first().click();
+    await expect(list).toHaveCount(0);
+    await expect(page.getByTestId("pay-wallet-payee")).toBeVisible();
+    await expect(amount).toBeFocused();
+    expect(await amount.boundingBox()).toEqual(before);
+    await page.screenshot({ path: artifactPath(info, `send-to-picked-${theme}.png`) });
+  });
+}
+
+test("a click in Send to opens nothing when there is no one to list", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByRole("combobox", { name: "Send to" }).click();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("pay-recipient-popover")).toHaveCount(0);
 });
