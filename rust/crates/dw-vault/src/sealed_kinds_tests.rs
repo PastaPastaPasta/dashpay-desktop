@@ -13,16 +13,31 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+use crate::{ALL_LINK_KINDS, StashedLinkKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum After {
     /// Comes back when the wallet's file, keys or phrase is added.
     WithTheWallet,
     /// The new vault makes its own, or it seals nothing by itself.
     New,
-    /// Gone, and the start-over page says so.
-    Named,
+    /// Gone, and the start-over page says so in these words.
+    Named(&'static str),
 }
 use After::{Named, New, WithTheWallet};
+
+const SHIELDED: &str = "who your Shielded payments went to, with their messages";
+
+/// The kinds of link kept for later. A payment or contact link only opens a
+/// page and goes within days; an invitation is money.
+const LINKS: &[(StashedLinkKind, After)] = &[
+    (StashedLinkKind::Payment, New),
+    (StashedLinkKind::Contact, New),
+    (
+        StashedLinkKind::Invitation,
+        Named("unused invitation links"),
+    ),
+];
 
 /// The kinds of record in the vault file.
 const RECORDS: &[(&str, After)] = &[
@@ -30,7 +45,7 @@ const RECORDS: &[(&str, After)] = &[
     ("REC_PASSPHRASE", WithTheWallet),
     ("REC_SEED", WithTheWallet),
     // Masternode keys added by hand.
-    ("MN_KEY_PREFIX", Named),
+    ("MN_KEY_PREFIX", Named("masternode keys you added by hand")),
 ];
 
 /// Every function that seals, by file.
@@ -48,8 +63,8 @@ const SEALS: &[(&str, &str, After)] = &[
     // A backup file has its own password, or the old passphrase.
     ("dw-vault/src/vault/compat.rs", "backup_bundle", New),
     ("dw-vault/src/vault/device.rs", "seal_device_backup", New),
-    // Links kept for later, invitations among them.
-    ("dw-vault/src/vault/links.rs", "seal_into", Named),
+    // Links kept for later: see `LINKS`.
+    ("dw-vault/src/vault/links.rs", "seal_into", New),
     // See the users below.
     ("dw-vault/src/vault/links.rs", "seal_shielded_metadata", New),
     (
@@ -58,22 +73,26 @@ const SEALS: &[(&str, &str, After)] = &[
         WithTheWallet,
     ),
     // Who a Shielded payment was for, and its message.
-    ("dw-engine/src/platform/shielded_kept.rs", "seal", Named),
+    (
+        "dw-engine/src/platform/shielded_kept.rs",
+        "seal",
+        Named(SHIELDED),
+    ),
     (
         "dw-engine/src/platform/shielded_pool.rs",
         "keep_payee",
-        Named,
+        Named(SHIELDED),
     ),
     // The amount and fee an unfinished Shielded payment shows until it settles.
     (
         "dw-engine/src/platform/shielded_pool.rs",
         "record_dispatch_activity",
-        Named,
+        Named(SHIELDED),
     ),
     (
         "dw-engine/src/platform/shielded_pool.rs",
         "migrate_dispatch_activity",
-        Named,
+        Named(SHIELDED),
     ),
     ("dw-engine/src/platform/shielded_metadata.rs", "seal", New),
 ];
@@ -178,18 +197,26 @@ fn every_place_that_seals_has_a_decision_for_a_start_over() {
     assert_eq!(found, decided);
 }
 
-/// The kinds the page has to name.
 #[test]
-fn the_start_over_page_names_what_does_not_come_back() {
+fn every_kind_of_link_has_a_decision_for_a_start_over() {
+    let decided: Vec<_> = LINKS.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(decided, ALL_LINK_KINDS);
+}
+
+#[test]
+fn the_start_over_page_names_all_that_does_not_come_back() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let catalog = crates.join("../../apps/desktop/src/i18n/catalog/onboarding.ts");
     let text = std::fs::read_to_string(catalog).unwrap();
     let page = text.split("  startOver: {").nth(1).unwrap();
-    let page = page.split("\n  },").next().unwrap();
-    let named = (RECORDS.iter().map(|(_, after)| *after))
-        .chain(SEALS.iter().map(|(.., after)| *after))
-        .any(|after| after == Named);
-    for word in ["asternode keys", "nvitation links", "Shielded payments"] {
-        assert_eq!(page.contains(word), named, "{word}");
+    let gone = page.split("gone: \"").nth(1).unwrap();
+    let gone = gone.split('"').next().unwrap();
+    let all = (RECORDS.iter().map(|(_, after)| after))
+        .chain(SEALS.iter().map(|(.., after)| after))
+        .chain(LINKS.iter().map(|(_, after)| after));
+    for after in all {
+        if let Named(words) = after {
+            assert!(gone.contains(words), "the page does not say: {words}");
+        }
     }
 }

@@ -857,6 +857,8 @@ PIN limit's lock. All of it must hold, and whatever can't be read means the reco
   is backed up restores with it, which does the same.
 - No last attempt was made in this process (`may_be_spent`).
 - The install mark is there. A phone backup leaves it out, so data without it came from another phone.
+  A PIN attempt or a restore makes the mark, also when it then fails, so on data without one each sets
+  `phraseOnly` first.
 - The phone has a lock of its own this app can ask. Whoever starts over sees the balances, so a phone
   without one is told to set it first.
 
@@ -875,8 +877,9 @@ and fails when one is added without a decision.
 masternode key added by hand is one). A forgotten PIN on it has no phrase to restore with: the app says
 to install it again.
 
-**Wipe** on a phone deletes the kept copies too: their keys were the phone's. A computer keeps its copies,
-which open with their old passphrase.
+**Wipe** on a phone deletes the kept copies too, before the vault and once its credential is right; one that
+can't be deleted stops the wipe, which can be tried again. The app has no way to open a copy on a phone. A
+computer keeps its copies, which open with their old passphrase.
 
 ### Flows
 

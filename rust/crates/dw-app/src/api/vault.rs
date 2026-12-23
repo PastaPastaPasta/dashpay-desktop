@@ -1090,6 +1090,17 @@ async fn start_over_allowed(state: &AppState, session: &NetworkSession) -> Resul
     if certain { Ok(()) } else { Err(restore_needed()) }
 }
 
+/// Before a PIN item is read or made on data that has no install mark, which makes one: such data came
+/// out of a phone backup, and its record may be older than a phrase check ([`start_over_allowed`]).
+/// `phraseOnly` keeps that, until the PIN is given.
+fn keep_missing_mark(session: &NetworkSession, limit: &PinLimit<'_>) -> Result<(), AppError> {
+    let dir = session.data_dir();
+    if crate::device_unlock::has_install_mark(dir) || session.vault().holds_nothing() {
+        return Ok(());
+    }
+    crate::phrase_backup::set_phrase_only(dir, true, limit).map_err(|e| EngineError::Storage(e).into())
+}
+
 /// Whether the record says of a wallet in the vault that its recovery phrase
 /// was never backed up. A record that can't be read says nothing, nor does one
 /// that is `phrase_only` for a `pin` wallet. `or`: such a record is enough.
@@ -1201,6 +1212,7 @@ async fn pin_secret(
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
     }
+    keep_missing_mark(session, turn.limit())?;
     let mut cap = pin_cap(session);
     // What a destroyed PIN goes by must outlive this process: a restart would take the PIN for one
     // the phone lost.
@@ -2541,18 +2553,20 @@ commands! {
     /// Deletes the vault once it holds no secrets (`vault.not_empty`): the
     /// last step of "Delete All" after every wallet was removed. The
     /// credential must be the passphrase on an encrypted vault. Idempotent.
-    /// On a phone the kept copies of earlier vaults go too.
-    #[facade("NetworkSession::revoking_vault_op", "Vault::destroy", "Vault::remove_replaced_copies")]
+    /// On a phone the kept copies of earlier vaults go too: the app has no way
+    /// to open one there.
+    #[facade("NetworkSession::revoking_vault_op", "Vault::destroy", "Vault::destroy_with_copies")]
     fn destroy_vault(state, credential: CredentialSpec) -> LockStatus {
         let credential = CredentialInput::from(credential);
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         let credential = credential.resolve(&state, &session, &[GrantPurpose::Wipe]).await?;
         let device = credential.device_slot().cloned();
+        let on_phone = state.device.on_phone().await;
         let status = session
             .revoking_vault_op(RevokeCause::Lock, move |v| {
                 credential.check_vault(v)?;
-                v.destroy(credential.as_credential())
+                if on_phone { v.destroy_with_copies(credential.as_credential()) } else { v.destroy(credential.as_credential()) }
             })
             .await;
         let status = match (status, device) {
@@ -2561,17 +2575,6 @@ commands! {
             (Err(e), None) => return Err(e.into()),
         };
         forget_every_slot(&state, &session).await;
-        // On a phone nothing opens the copies a start over or a restore kept: their keys were the
-        // phone's. A computer's copy opens with its old passphrase, and stays.
-        if state.device.on_phone().await && status.replaced_vault_copies > 0 {
-            return match session.vault_op(|v| v.remove_replaced_copies()).await {
-                Ok(status) => Ok(status.into()),
-                Err(e) => {
-                    tracing::warn!(error = %e, "a kept copy of an earlier vault was not deleted");
-                    Ok(session.vault().status().into())
-                }
-            };
-        }
         Ok(status.into())
     }
 
@@ -3261,6 +3264,9 @@ commands! {
             Err(e) => return Err(e),
         };
         let before = session.vault().vault_id();
+        let limit = state.device.pin_limit().await;
+        keep_missing_mark(&session, &limit)?;
+        drop(limit);
         let secret = DeviceSecret::generate()?;
         let label = match state
             .device

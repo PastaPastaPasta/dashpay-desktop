@@ -1215,10 +1215,12 @@ export const HANDLERS: Handlers = {
     const phone = world.phone;
     if (!startOverDue(world)) throw fail(wayBackIn(world) === "open" ? "app.pin_required" : "app.restore_needed", "fixture: only the recovery phrase opens this wallet");
     if (!phone || phone.lock === "none") throw noScreenLock();
+    if (phone.osTooOld) throw fail("app.device_unlock_unsupported", "fixture: this phone's lock can't be asked");
     if (!isWellFormedPin(pin)) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
     const walletsWithoutSecrets = world.lock.walletsWithSecrets;
     for (const w of world.wallets)
       if (walletsWithoutSecrets.includes(w.summary.walletId)) w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
+    world.phrases = Object.fromEntries(Object.entries(world.phrases).filter(([id]) => !walletsWithoutSecrets.includes(id)));
     world.passphrase = pinCredential(pin);
     Object.assign(phone, { pinInvalidated: false, pinFailed: 0, pinWaitUntil: null });
     revokeGrants(world);

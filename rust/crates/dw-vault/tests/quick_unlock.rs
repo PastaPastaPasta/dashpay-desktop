@@ -1052,10 +1052,29 @@ fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
     reopened.unlock(PASS, UnlockScope::Full).unwrap();
     assert_eq!(reopened.status().replaced_vault_copies, 2);
 
-    let status = reopened.remove_replaced_copies().unwrap();
+    // Only a wipe that asks for them deletes them, and only behind its credential.
+    assert!(
+        reopened
+            .destroy_with_copies(Credential::Passphrase(OTHER))
+            .is_err()
+    );
+    assert_eq!(replaced_copies(&fx).len(), 2);
+    // A copy that can't be deleted stops it, with the vault still there to try again.
+    let stuck = fx.vault_dir().join("vault.dwv.replaced-stuck");
+    std::fs::create_dir(&stuck).unwrap();
+    assert!(
+        reopened
+            .destroy_with_copies(Credential::Passphrase(PASS))
+            .is_err()
+    );
+    assert_eq!(reopened.status().state, LockState::Unlocked);
+    std::fs::remove_dir(&stuck).unwrap();
+    let status = reopened
+        .destroy_with_copies(Credential::Passphrase(PASS))
+        .unwrap();
     assert_eq!(
         (status.replaced_vault_copies, status.state),
-        (0, LockState::Unlocked)
+        (0, LockState::NoVault)
     );
     assert!(replaced_copies(&fx).is_empty());
 }

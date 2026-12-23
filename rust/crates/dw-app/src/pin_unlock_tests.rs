@@ -5339,7 +5339,7 @@ fn a_start_over_keeps_the_wallet_and_the_old_vault_until_a_wipe() {
 #[test]
 fn a_start_over_is_refused_unless_the_phone_surely_lost_the_key() {
     type Change = fn(&Demo, &FakeStore, &FakeClock, &str, &str);
-    let cases: [(&str, bool, Change); 6] = [
+    let cases: [(&str, bool, Change); 8] = [
         ("backed up", true, |_, store, _, _, _| lose_pin_key(store)),
         ("wrong PINs", true, |demo, _, clock, _, _| {
             for _ in 0..PIN_MAX_ATTEMPTS {
@@ -5356,6 +5356,31 @@ fn a_start_over_is_refused_unless_the_phone_surely_lost_the_key() {
             std::fs::write(backup_record(demo), "{").unwrap();
             lose_pin_key(store);
         }),
+        (
+            "wrong PINs, and a record that says otherwise since",
+            true,
+            |demo, _, clock, wallet, _| {
+                for _ in 0..PIN_MAX_ATTEMPTS {
+                    clock.advance_secs(10 * 86_400 * 40);
+                    unlock_pin(demo, OTHER).unwrap_err();
+                }
+                let state = demo.handle().state::<AppState>();
+                let limit = tauri::async_runtime::block_on(state.device.pin_limit());
+                let pending = crate::phrase_backup::PhraseBackup::Pending;
+                crate::phrase_backup::record(&session_dir(demo), wallet, pending, &limit).unwrap();
+            },
+        ),
+        (
+            "a restored backup, and a restore with a wrong phrase",
+            false,
+            |demo, store, _, wallet, _| {
+                std::fs::remove_file(session_dir(demo).join("pin-install-mark")).unwrap();
+                lose_pin_key(store);
+                let restore = json!({ "walletId": wallet, "mnemonic": TYPED, "bip39Passphrase": "", "pin": SHORT });
+                demo.err("recover_with_pin", restore, "vault.recovery_mismatch");
+                assert!(session_dir(demo).join("pin-install-mark").exists());
+            },
+        ),
         ("a restored backup", false, |demo, store, _, _, _| {
             std::fs::remove_file(session_dir(demo).join("pin-install-mark")).unwrap();
             lose_pin_key(store);
@@ -5416,11 +5441,7 @@ fn a_start_over_needs_the_phones_lock_and_a_store_that_answers() {
     store.set_unavailable(None);
     *store.state_error.lock().unwrap() = Some(DeviceStoreError::Failed("busy".into()));
     let e = start_over(demo.caller(), SHORT).unwrap_err();
-    assert!(
-        !["app.restore_needed", "app.pin_required"].contains(&code(&e)),
-        "{e}"
-    );
-    assert!(demo.call("device_unlock_status", json!({})).is_err() || !start_over_due(&demo));
+    assert_eq!(code(&e), "app.device_unlock_failed", "{e}");
     *store.state_error.lock().unwrap() = None;
     assert_eq!(vault_file(&demo), before);
     assert!(start_over_due(&demo));
@@ -5439,7 +5460,7 @@ fn a_start_over_that_stops_leaves_the_vault_as_it_was() {
             .join(dw_vault::VAULT_DIR)
             .join("vault.dwv.tmp")
     };
-    let cases: [(&str, Break, Mend, bool); 6] = [
+    let cases: [(&str, Break, Mend, bool); 8] = [
         (
             "cancelled",
             |_, s| s.script.lock().unwrap().push_back(Outcome::Cancel),
@@ -5473,6 +5494,28 @@ fn a_start_over_that_stops_leaves_the_vault_as_it_was() {
             |demo| std::fs::remove_dir(backup_record(demo).with_extension("json.tmp")).unwrap(),
             false,
         ),
+        (
+            "the old file is not copied",
+            |demo, _| {
+                let vault = session_dir(demo).join(dw_vault::VAULT_DIR);
+                dw_vault::fault::arm(&vault, dw_vault::fault::Fault::KeepCopy);
+            },
+            |demo| {
+                assert!(kept_vaults(demo).is_empty());
+                demo.ok("close_network", json!({}));
+                demo.open();
+            },
+            false,
+        ),
+        (
+            "the app ends before the seal",
+            |_, s| *s.stop_at_bound_write.lock().unwrap() = Some(2),
+            |demo| {
+                demo.ok("close_network", json!({}));
+                demo.open();
+            },
+            false,
+        ),
         ("the vault is not written", |_, _| (), |_| (), true),
         (
             "the vault is written and says it is not",
@@ -5485,7 +5528,7 @@ fn a_start_over_that_stops_leaves_the_vault_as_it_was() {
         let (store, clock) = (FakeStore::new(), FakeClock::new());
         let (demo, wallet, _) = locked_with_a_lost_key(&store, &clock);
         demo.behind_lock_gate();
-        let landed = at == 5;
+        let landed = at == 7;
         let before = (vault_file(&demo), pin_entries(&store).len());
         stop(&demo, &store);
         if landed {
@@ -5563,4 +5606,23 @@ fn an_empty_open_vault_takes_a_new_pin() {
     assert_eq!(code(&e), "app.new_pin_needed", "{e}");
     replace_pin(demo.caller(), OTHER).unwrap();
     import(&demo, &mnemonic).unwrap();
+}
+
+/// While the biometric item still opens the wallet, nothing is lost.
+#[test]
+fn a_start_over_is_refused_while_the_biometric_opens_the_wallet() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet_backed_up(&store, &clock, false);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    demo.ok("lock", json!({}));
+    lose_pin_key(&store);
+    let before = vault_file(&demo);
+    assert!(!start_over_due(&demo));
+    let e = start_over(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.pin_required", "{e}");
+    assert_eq!(vault_file(&demo), before);
 }

@@ -424,7 +424,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   const unlockLabel = t("lock.device.unlockWith", { method });
   const startOver = deviceUnlock?.startOverDue ? onStartOver : undefined;
   // A vault left empty by a start over: there is no phrase to restore it with.
-  const emptyVault = !!startOver && !model.canRecover;
+  const emptyVault = !!startOver && model.empty;
   if (compact && device.info.mobile) {
     const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
     return (

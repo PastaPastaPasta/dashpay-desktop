@@ -89,6 +89,8 @@ export interface PhoneWorld {
   keyLost: boolean;
   /** No secure hardware: no app PIN and no device lock can be kept (`pin=noHardware`). */
   noHardware?: boolean;
+  /** Android 10: PIN wallets, but the phone's lock can't be asked. */
+  osTooOld?: boolean;
   /** PIN probe requests left that find the probe still out (`pinUnknown=<n>`). */
   pinUnknownReads?: number;
   /** Statuses left that can't say the PIN's length (`pinLengthUnread=<n>`). */
@@ -179,11 +181,12 @@ export function wayBackIn(world: World): "open" | "newPin" | "phrase" {
   return world.lock.state === "unlocked" && !phone.pinDestroyed && (phone.newPinStays || !pinLastDestroys(world)) ? "newPin" : "phrase";
 }
 
-/** dw-app `start_over_allowed`: the phone lost a locked PIN wallet's key, and no phrase is backed up. */
+/** dw-app `start_over_allowed`: the phone lost a locked PIN wallet's key, and no phrase is backed up
+ * (the fixture has no `phraseOnly`, install mark or attempt of an earlier process). */
 export function startOverDue(world: World): boolean {
   const { phone, lock } = world;
   if (!phone?.pin || lock.state === "unlocked" || phone.pinDestroyed || phone.pinInvalidated !== true || lock.quickUnlockEnrolled) return false;
-  return lock.walletsWithSecrets.every((id) => (world.phraseBackups?.[id] ?? "pending") === "pending");
+  return lock.walletsWithSecrets.every((id) => (world.phraseBackups?.[id] ?? (world.phraseBackupsMigrated ? "pending" : null)) === "pending");
 }
 
 const newPinDue = (world: World) => wayBackIn(world) === "newPin";
@@ -200,13 +203,13 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const phone = world.phone;
   const biometricUnlock = world.lock.encrypted && world.lock.quickUnlockEnrolled;
   if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
-  const secure = phone.lock !== "none" && !phone.noHardware;
+  const secure = phone.lock !== "none" && !phone.noHardware && !phone.osTooOld;
   const pin = phone.pin && world.lock.encrypted;
   // `protected` stays true for a PIN wallet (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"); the
   // fixture reads a destroyed PIN as `keyLost`, as nothing else in the status says so.
   return {
     available: secure,
-    reason: phone.noHardware ? "noHardware" : secure ? null : "noSecureLockScreen",
+    reason: phone.noHardware ? "noHardware" : phone.osTooOld ? "osTooOld" : secure ? null : "noSecureLockScreen",
     biometrics: phone.lock === "biometric",
     protected: (phone.protected || pin) && world.lock.encrypted,
     keyLost: (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock))),

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
 import { seriousAxeViolations } from "../axe";
-import { trackPageErrors } from "../helpers";
+import { fixtureUrl, trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, leaveAndReturn, openPhone } from "./phone";
 import { enterPin } from "./pin";
 
@@ -68,6 +68,8 @@ test("without a recovery phrase a new PIN opens the app, and the wallet waits fo
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
   // Wipe says that the old wallet data goes too.
   await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-change-pin")).toBeVisible();
+  await expect(page.locator("[data-testid=settings-backup-phrase], [data-testid=settings-security-recovery-phrase]")).toHaveCount(0);
   await page.getByTestId("settings-wipe").tap();
   await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveText("An earlier copy of your wallet data, kept by a restore or a start over, is deleted too.");
   expect(errors).toEqual([]);
@@ -146,4 +148,58 @@ test("every line is readable on a small phone with large text", async ({ page })
   await next.scrollIntoViewIfNeeded();
   await expect(next).toBeInViewport({ ratio: 1 });
   expect(await horizontalOverflow(page)).toEqual([]);
+});
+
+test("Android 10 can't ask the phone's lock: the page says how to do it by hand", async ({ page }) => {
+  await lockLost(page);
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.osTooOld = true));
+  await entry(page).tap();
+  await leaveAndReturn(page);
+  await expect(page.getByTestId("start-over-cannot")).toContainText("install it again and add the wallet");
+  await expect(page.getByTestId("start-over-continue")).toHaveCount(0);
+  await expect(page.getByTestId("start-over-lock-first")).toHaveCount(0);
+});
+
+test("the page stays through an app switch, and a lock at its last step holds Add wallet back", async ({ page }) => {
+  await lockLost(page);
+  await entry(page).tap();
+  await leaveAndReturn(page);
+  await expect(page.getByTestId("start-over-facts")).toBeVisible();
+  await sheet(page).getByRole("button", { name: "Close" }).tap();
+  await startOver(page);
+  await expect(page.getByTestId("start-over-add")).toBeEnabled();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await expect(page.getByTestId("start-over-add")).toBeDisabled();
+  await page.getByTestId("start-over-later").tap();
+  await enterPin(page, "lock-pin", NEW);
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+});
+
+test("with no wallet left, adding one takes the page's place, and it does not come back", async ({ page }) => {
+  await lockLost(page);
+  await page.evaluate(() => {
+    const { world: w } = window.__dwFixture!;
+    w.wallets = [];
+    w.lock = { ...w.lock, walletsWithSecrets: [] };
+  });
+  await startOver(page);
+  await expect(page.getByTestId("onboarding")).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test("a tablet offers the same under its restore button", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.goto(fixtureUrl("funded", "light", "&device=android&unlock=pin-nobio"));
+  await expect(page.getByTestId("page-home")).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => {
+    const { world: w } = window.__dwFixture!;
+    w.phone!.pinInvalidated = true;
+    w.phraseBackups = Object.fromEntries(w.lock.walletsWithSecrets.map((id) => [id, "pending" as const]));
+    window.__dwFixture!.shellCommand({ kind: "lock" });
+  });
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+  await startOver(page);
+  await page.getByTestId("start-over-later").tap();
+  await expect(page.getByTestId("page-home")).toBeVisible();
 });

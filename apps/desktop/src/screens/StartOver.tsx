@@ -5,7 +5,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useBackend } from "../api/queries";
+import { useBackend, useLockStatus } from "../api/queries";
 import { device } from "../app/device";
 import { ui } from "../app/ui";
 import { credentialChanged, useDeviceUnlock } from "../app/useDeviceUnlock";
@@ -24,6 +24,9 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const phoneLock = unlock?.available === true;
+  const cannot = unlock?.available === false && unlock.reason !== "noSecureLockScreen";
+  // The wallet may lock again before the last step is answered: adding one waits for the PIN.
+  const open = useLockStatus().data?.state === "unlocked";
   const start = async (pin: string) => {
     setBusy(true);
     setError(null);
@@ -42,7 +45,12 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
   };
   return (
     <Sheet title={t("onboarding.startOver.title")} width="medium" testId="start-over" focusKey={step} closable={!busy} onClose={onClose}>
-      {step === "what" && (
+      {step === "what" && cannot && (
+        <p className="sheet-text" data-testid="start-over-cannot">
+          {t("onboarding.startOver.cannot")}
+        </p>
+      )}
+      {step === "what" && !cannot && (
         <>
           <p className="sheet-text">{t("onboarding.startOver.lead")}</p>
           <ul className="sheet-text start-over-facts" data-testid="start-over-facts">
@@ -74,6 +82,7 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
             <DashButton
               variant="filledBlue"
               data-autofocus
+              disabled={!open}
               data-testid="start-over-add"
               onClick={() => {
                 onClose();

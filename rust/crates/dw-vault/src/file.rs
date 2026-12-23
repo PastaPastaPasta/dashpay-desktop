@@ -270,6 +270,10 @@ pub(crate) const REPLACED_PREFIX: &str = "vault.dwv.replaced-";
 /// `-<now>-<n>` when that name is taken, so no earlier copy is replaced)
 /// and returns the copy's path.
 pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultError> {
+    #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+    if crate::fault::take(dir, crate::fault::Fault::KeepCopy) {
+        return Err(std::io::Error::other("injected copy failure").into());
+    }
     let source = std::fs::read(file_path(dir))?;
     let mut n = 0u32;
     let copy = loop {

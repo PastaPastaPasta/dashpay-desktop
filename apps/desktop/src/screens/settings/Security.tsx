@@ -252,7 +252,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
             <ActionOnPhone icon="key" variant="filledBlue" data-testid="settings-backup-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true })}>
               {t("settings.security.backUpPhrase")}
             </ActionOnPhone>
-          ) : (
+          ) : status?.walletsWithSecrets.length === 0 ? null : (
             <ActionOnPhone icon="key" variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false })}>
               {t("settings.security.showPhrase")}
             </ActionOnPhone>

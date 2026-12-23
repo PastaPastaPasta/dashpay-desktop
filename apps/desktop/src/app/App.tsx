@@ -651,7 +651,8 @@ function Shell() {
     return () => window.clearTimeout(t);
   }, [openingAt]);
   useEffect(() => {
-    if (noWallet) ui.set({ onboarding: true });
+    // Onboarding takes the place of a start over that left no wallet: nothing is left to say after it.
+    if (noWallet) ui.set({ onboarding: true, startOver: false });
     else if (locked && addWallet) ui.set({ onboarding: false });
   }, [noWallet, locked, addWallet]);
   // The new wallet is listed before onboarding closes: a list still empty would open it again

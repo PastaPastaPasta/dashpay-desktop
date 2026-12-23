@@ -4011,18 +4011,6 @@ impl Vault {
         }
     }
 
-    /// Deletes the copies kept of replaced vault files
-    /// ([`VaultStatus::replaced_vault_copies`]). Each may hold the only copy
-    /// of a wallet's seed: only a wipe on a phone asks for this.
-    pub fn remove_replaced_copies(&self) -> Result<VaultStatus, VaultError> {
-        let writer = self.writer();
-        let removed = file::remove_replaced_copies(&self.shared.dir);
-        self.inner().replaced_copies = file::replaced_copies(&self.shared.dir);
-        drop(writer);
-        removed?;
-        Ok(self.status())
-    }
-
     /// Deletes the vault (IOS-009 "Delete All", IOS-109 wipe): the vault
     /// file and the slot O key in the OS store. Replaced copies are kept:
     /// they hold other wallets' seeds under an older passphrase. The
@@ -4032,8 +4020,37 @@ impl Vault {
     /// attempts are throttled); an unencrypted one needs none. Idempotent:
     /// without a vault it returns the `NoVault` status.
     pub fn destroy(&self, credential: Credential<'_>) -> Result<VaultStatus, VaultError> {
+        self.destroy_and(credential, false)
+    }
+
+    /// [`Self::destroy`] with the copies kept of replaced vault files
+    /// ([`VaultStatus::replaced_vault_copies`]). Each may hold the only copy
+    /// of a wallet's seed: only a wipe on a phone asks for this. They go
+    /// first, once the credential is right: a copy that can't be deleted
+    /// leaves the vault, so the wipe can be tried again.
+    pub fn destroy_with_copies(
+        &self,
+        credential: Credential<'_>,
+    ) -> Result<VaultStatus, VaultError> {
+        self.destroy_and(credential, true)
+    }
+
+    fn destroy_and(
+        &self,
+        credential: Credential<'_>,
+        copies: bool,
+    ) -> Result<VaultStatus, VaultError> {
         let writer = self.writer();
+        let remove_copies = || {
+            if !copies {
+                return Ok(());
+            }
+            let removed = file::remove_replaced_copies(&self.shared.dir);
+            self.inner().replaced_copies = file::replaced_copies(&self.shared.dir);
+            removed
+        };
         let Some(current) = self.inner().file.clone() else {
+            remove_copies()?;
             // Links kept before any vault go too ("Delete All").
             let mut links = self.links_guard();
             self.remove_links(&mut links)?;
@@ -4054,6 +4071,7 @@ impl Vault {
                 }
             }
         }
+        remove_copies()?;
         // The links first: a failure leaves the vault, not sealed links of
         // a vault that is gone (review r1 #4).
         let mut links = self.links_guard();
