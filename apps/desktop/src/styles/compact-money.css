@@ -2166,6 +2166,18 @@
   min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
 }
 
+/* There a long name ("Abgeschirmt", "Экранированный") passes the row's centre: a smaller circle keeps off it, its
+   press as wide as before. */
+[data-layout="compact"]:is(:lang(de), :lang(ru), :lang(uk)) [data-testid="transfer-sheet"][data-tight] .transfer-swap {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(ru), :lang(uk)) [data-testid="transfer-sheet"][data-tight] .transfer-swap::before {
+  inset: -9px;
+}
+
 /* Scrolled so the header's edge is on the line between From and To, the swap would show half a button under it:
    it steps out of sight until From is scrolled back (TransferSheet's `useWholeRows`). */
 [data-layout="compact"] .transfer-ends[data-swap-covered] > .transfer-swap {
@@ -2246,7 +2258,11 @@
   line-height: var(--dw-type-body-line);
 }
 
-/* Max looks as Send's (above). */
+/* Max looks as Send's (above); a longer word keeps off the amount. */
+[data-layout="compact"]:is(:lang(pl), :lang(ru), :lang(tr), :lang(uk)) .transfer-amount-row > [data-testid="mix-amount-max"].dash-button.dash-button {
+  padding-inline: var(--dw-space-xs);
+}
+
 [data-layout="compact"] .transfer-amount-row > :is([data-testid="transfer-max"], [data-testid="mix-amount-max"]).dash-button {
   margin: 0;
 }

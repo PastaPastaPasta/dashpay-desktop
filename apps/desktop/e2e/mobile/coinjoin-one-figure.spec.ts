@@ -157,3 +157,52 @@ for (const scale of [1, 1.3])
     await measure("Transfer", '[data-testid="transfer-coinjoin-free"] .coinjoin-free-figure', '[data-testid="transfer-coinjoin-free"] .coinjoin-free-label');
     expect(cut).toEqual([]);
   });
+
+test("on a 360-wide phone at text size 1.3 the swap covers no balance's name and Max no amount, in any language", async ({ page }, info) => {
+  test.slow();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openPhone(page, "coinjoin-held", "light", "&coinjoin=on&textScale=1.3", info.project.name.startsWith("android") ? "android" : "ios");
+  await page.getByTestId("hero").waitFor();
+  const covered: string[] = [];
+  const each = async (check: () => Promise<string | null>) => {
+    for (const lang of ["en", ...LANGS]) {
+      await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      await settle(page);
+      const said = await check();
+      if (said) covered.push(`${lang}: ${said}`);
+    }
+    await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
+  };
+  await fromMore(page, "coinJoin");
+  await expect(page.getByTestId("mix-amount-max")).toBeVisible();
+  await each(() =>
+    page.evaluate(() => {
+      const max = document.querySelector('[data-testid="mix-amount-max"]')!.getBoundingClientRect();
+      const drawn = [...document.querySelectorAll(".transfer-amount-row .amount-display *")].filter((el) => el.children.length === 0 && getComputedStyle(el).visibility !== "hidden").map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+      const rtl = document.documentElement.dir === "rtl";
+      const gap = Math.min(...drawn.map((r) => (rtl ? r.left - max.right : max.left - r.right)));
+      return gap >= 0 ? null : `Max over the amount by ${(-gap).toFixed(1)} px`;
+    }),
+  );
+  await tab(page, "home");
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("transfer-coinjoin-free")).toBeVisible();
+  await each(() =>
+    page.evaluate(() => {
+      const swap = document.querySelector(".transfer-swap")!.getBoundingClientRect();
+      const [x, y, radius] = [swap.left + swap.width / 2, swap.top + swap.height / 2, swap.width / 2];
+      for (const name of document.querySelectorAll('.transfer-end:is([data-testid="transfer-from"], [data-testid="transfer-to"]) > .transfer-end-pool')) {
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        const box = range.getBoundingClientRect();
+        // The letters, without the line's room over and under them.
+        const letters = { left: box.left, right: box.right, top: box.top + box.height * 0.22, bottom: box.bottom - box.height * 0.22 };
+        const apart = Math.hypot(x - Math.min(Math.max(x, letters.left), letters.right), y - Math.min(Math.max(y, letters.top), letters.bottom)) - radius;
+        if (apart < 0) return `the swap over “${name.textContent}” by ${(-apart).toFixed(1)} px`;
+      }
+      return null;
+    }),
+  );
+  expect(covered).toEqual([]);
+});
