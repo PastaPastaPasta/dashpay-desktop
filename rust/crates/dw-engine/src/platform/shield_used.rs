@@ -207,8 +207,10 @@ async fn payment(
             open += 1;
         }
     }
+    let (rows, spent) = lib.known_history().await?;
     let notes = Notes {
-        rows: lib.activity(0, u32::MAX).await?,
+        rows,
+        spent,
         linked: linked.into_iter().map(|(_, row)| row).collect(),
         own: lib.all_notes().await?,
         sent: lib.sent_notes().await?,
@@ -225,6 +227,8 @@ async fn payment(
 /// What the wallet's scan of the pool found.
 pub(super) struct Notes {
     pub(super) rows: Vec<ShieldedActivityEntry>,
+    /// The notes of the spends from the Shielded balance this install made.
+    pub(super) spent: HashSet<[u8; 32]>,
     /// The rows of payments already settled, by their id.
     pub(super) linked: HashSet<[u8; 32]>,
     pub(super) own: Vec<ShieldedNote>,
@@ -262,9 +266,11 @@ impl Notes {
                 .flat_map(|row| row.note_cmxs.iter().copied())
                 .collect()
         };
-        let accounted = notes_of(&|row| self.linked.contains(&row.id) || spends(row));
-        let explained =
+        let mut accounted = notes_of(&|row| self.linked.contains(&row.id) || spends(row));
+        let mut explained =
             notes_of(&|row| spends(row) || (row.created_at_ms != 0 && from_a_lock(row)));
+        accounted.extend(&self.spent);
+        explained.extend(&self.spent);
         let came_back = (self.own.iter()).any(|note| {
             !explained.contains(&note.cmx)
                 && note.value < lock

@@ -566,6 +566,13 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn sent_notes(
         &self,
     ) -> impl Future<Output = Result<Vec<ShieldedOutgoingNote>, PlatformError>> + Send;
+    /// The history as this install knows it, kept rows included, and every
+    /// note the pool holds of a spend its journal has: whatever became of the
+    /// spend's row.
+    fn known_history(
+        &self,
+    ) -> impl Future<Output = Result<(Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>), PlatformError>>
+    + Send;
     /// The payments from the Dash wallet whose row in the history is known,
     /// by lock, with the row's id.
     fn linked_payments(
@@ -6708,6 +6715,29 @@ impl ShieldedLib for PwShielded {
     async fn sent_notes(&self) -> Result<Vec<ShieldedOutgoingNote>, PlatformError> {
         let store = self.coordinator.store().read().await;
         (store.get_outgoing_notes(self.subwallet())).map_err(store_error)
+    }
+
+    async fn known_history(
+        &self,
+    ) -> Result<(Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>), PlatformError> {
+        let wallet = self.pw.wallet_id;
+        let vault = self.pw.session.vault().clone();
+        let kept = self
+            .on_appdb(move |db| super::shielded_kept::read(db, &vault, wallet))
+            .await?;
+        let artifacts = (self.pw.session.leases.shielded_artifacts(wallet).await)
+            .map_err(|detail| PlatformError::Storage { detail })?;
+        let executed = super::shielded_kept::executed(&artifacts);
+        let live = self.activity(0, u32::MAX).await?;
+        let rows = super::shielded_kept::merge(live, kept, &executed);
+        let mut spent = HashSet::new();
+        let store = self.coordinator.store().read().await;
+        for artifact in &artifacts {
+            let account = SubwalletId::new(wallet.0, artifact.source_account);
+            let outputs = scanned_outputs(&*store, account, artifact).map_err(store_error)?;
+            spent.extend(outputs.into_iter().flat_map(|(cmxs, _)| cmxs));
+        }
+        Ok((rows, spent))
     }
 
     async fn linked_payments(&self) -> Result<Vec<(Txid, [u8; 32])>, PlatformError> {

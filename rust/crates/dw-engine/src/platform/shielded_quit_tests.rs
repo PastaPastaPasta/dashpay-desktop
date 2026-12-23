@@ -962,3 +962,26 @@ fn a_spend_whose_row_is_not_saved_is_not_sent() {
     let artifact = engine.block_on(session.leases.shielded_artifact(wallet, Route::Send.id()));
     assert_eq!(artifact, Ok(None));
 }
+
+/// Whatever became of its row, the journal tells the note a payment from the
+/// Shielded balance sent, so it is never taken for the one that a payment
+/// from the Dash wallet sent (`shield_used.rs`).
+#[test]
+fn a_payments_note_is_known_by_the_journal_alone() {
+    for landed in [Landed::Together, Landed::Alone] {
+        let app = Relaunched::after_with("proved quit", no_kept_rows).unlocked();
+        let (s, wallet) = (Arc::clone(&app.session), app.wallet);
+        let known = || {
+            let s = Arc::clone(&s);
+            app.engine.block_on(async move {
+                let lib = pool::PwShielded::open(&s, wallet).await.unwrap();
+                pool::ShieldedLib::known_history(&lib).await.unwrap().1
+            })
+        };
+        assert!(known().is_empty(), "{landed:?}: nothing scanned yet");
+        (app.engine).block_on(scan(&app.session, wallet, landed));
+        let outputs: std::collections::HashSet<_> =
+            ROUTES.iter().flat_map(|r| r.outputs()).collect();
+        assert_eq!(known(), outputs, "{landed:?}");
+    }
+}

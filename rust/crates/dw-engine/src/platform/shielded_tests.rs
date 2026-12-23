@@ -1763,6 +1763,12 @@ impl ShieldedLib for FakeShielded {
         Ok(self.sent.lock().unwrap().clone())
     }
 
+    async fn known_history(
+        &self,
+    ) -> Result<(Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>), PlatformError> {
+        Ok((self.activity(0, u32::MAX).await?, HashSet::new()))
+    }
+
     async fn linked_payments(&self) -> Result<Vec<(Txid, [u8; 32])>, PlatformError> {
         if self.real_rows {
             return self.real().await.linked_payments().await;
@@ -4221,6 +4227,7 @@ fn a_used_payment_is_paid_only_when_a_note_shows_it() {
     };
     let notes = |sent: Vec<ShieldedOutgoingNote>, rows: Vec<ShieldedActivityEntry>| Notes {
         rows,
+        spent: HashSet::new(),
         linked: HashSet::new(),
         own: Vec::new(),
         sent,
@@ -4281,6 +4288,14 @@ fn a_used_payment_is_paid_only_when_a_note_shows_it() {
     };
     let from_balance = notes(vec![sent(1, to, 950)], vec![recorded.clone()]);
     assert_eq!(paid(from_balance, 1), None, "recorded as it was sent");
+    // Its row forgot, after a restart, that the Shielded balance paid it: the
+    // journal has not.
+    let mut spend = one();
+    spend.spent = HashSet::from([[1; 32]]);
+    assert_eq!(paid(spend, 1), None, "a payment from the Shielded balance");
+    let mut spend = two();
+    spend.spent = HashSet::from([[1; 32]]);
+    assert_eq!(paid(spend, 1), Some(2));
     let landed = ShieldedActivityEntry {
         kind: Kind::ShieldFromAssetLock,
         ..recorded

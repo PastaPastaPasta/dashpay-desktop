@@ -959,8 +959,8 @@ credit key alone can. That settles the wallet's own move into Shielded (`shield_
 It does not settle a payment to someone: the transition names the recipient, not the lock, so another device of the
 phrase may have finished the lock to itself. A payment is settled only when, after a whole scan made once the lock was
 used, the wallet's sent notes hold one to that recipient of exactly what the payment delivers that no other payment
-accounts for (settled ones, those from the Shielded balance, those from before the payment), one for each open payment
-like it, and the wallet itself holds no note the lock could have made. The note's row then names the payment. Without
+accounts for (settled ones, those from before the payment, and every spend of the Shielded balance in this install's
+journal, whose own notes its activity id proves whatever became of its row), one for each open payment like it, and the wallet itself holds no note the lock could have made. The note's row then names the payment. Without
 that it stays pending with `used: true`, which says only that nothing shows its arrival. The proved state is read before
 "Check again" signs (a used lock is never signed for), after an apply with no proved answer, and by a background check
 of this install's open shields, which signs nothing and reads each at most every 10 minutes. A pending lock blocks no
