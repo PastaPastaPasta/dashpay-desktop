@@ -165,7 +165,7 @@ pub use send::route::{
 pub use send::{
     BroadcastOutcome, ChangePolicy, CoinSource, ContactRecipient, FeeMode, MAX_TX_FEE,
     PaymentPayee, PaymentTerms, PreparedInput, PreparedOutput, PreparedSummary, PreparedTx,
-    Recipient, SMALL_CHANGE, SendFailure, TxDraft, TxEstimate,
+    RECOMMENDED_FEE_PER_KB, Recipient, SMALL_CHANGE, SendFailure, TxDraft, TxEstimate,
 };
 pub use session::{CreatedWallet, NetworkSession, SessionOptions, WalletBalances, WalletId};
 pub use sync::{PeerInfo, RescanFrom, ScanProgress, SyncPhase, SyncPhaseProgress, SyncSnapshot};

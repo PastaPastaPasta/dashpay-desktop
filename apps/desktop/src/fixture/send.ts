@@ -22,6 +22,7 @@ const fail = (code: AppError["code"], message: string, data: AppError["data"] = 
 
 // dw-engine send/mod.rs and fees.rs.
 const MIN_FEE_PER_KB = 1_000;
+const RECOMMENDED_FEE_PER_KB = 100_000;
 const MAX_FEE_PER_KB = 10_000_000;
 const MAX_TX_FEE = 10_000_000;
 const MAX_BROADCAST_RATE_PER_KB = 10_000_000;
@@ -29,7 +30,7 @@ const FEE_TARGETS = [2, 4, 6, 12, 24, 48, 144, 504, 1008];
 /** dw-engine `send::WAITS_FOR_INCOMING`. */
 const WAITS_FOR_INCOMING = "This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.";
 /** dw-engine `send::SMALL_CHANGE`: the most change a `smallChangeToFee` draft gives to the fee. */
-const SMALL_CHANGE = 10_000;
+export const SMALL_CHANGE = 200_000;
 /** The P2PKH dust threshold (Recipient.amount). */
 const DUST = 546;
 const MAX_MONEY = 21_000_000 * 100_000_000;
@@ -334,7 +335,7 @@ export function qrMatrix(text: string): QrMatrix {
 
 const sizeOf = (inputs: number, outputs: number) => 10 + 148 * inputs + 34 * outputs;
 const feeFor = (bytes: number, perKb: number) => Math.ceil((bytes * perKb) / 1000);
-const rateOf = (fee: FeeMode) => (fee.kind === "perKb" ? fee.duffsPerKb : MIN_FEE_PER_KB);
+const rateOf = (fee: FeeMode) => (fee.kind === "perKb" ? fee.duffsPerKb : RECOMMENDED_FEE_PER_KB);
 const sameOutpoint = (a: OutPoint, b: OutPoint) => a.txid === b.txid && a.vout === b.vout;
 
 export function feePolicy(): FeePolicy {
@@ -344,7 +345,7 @@ export function feePolicy(): FeePolicy {
     maxCustomPerKb: MAX_FEE_PER_KB,
     maxTxFee: MAX_TX_FEE,
     maxBroadcastRatePerKb: MAX_BROADCAST_RATE_PER_KB,
-    targets: FEE_TARGETS.map((targetBlocks) => ({ targetBlocks, duffsPerKb: MIN_FEE_PER_KB })),
+    targets: FEE_TARGETS.map((targetBlocks) => ({ targetBlocks, duffsPerKb: RECOMMENDED_FEE_PER_KB })),
   };
 }
 

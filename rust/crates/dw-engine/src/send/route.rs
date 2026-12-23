@@ -89,18 +89,15 @@ use dw_vault::{Credential, GrantPurpose, LockState, VaultError};
 /// Settings key prefix of a route record in its wallet's scope.
 pub(crate) const ROUTE_PREFIX: &str = "send-route:";
 
-/// The fee policy of step 2: on SPV every target pays the minimum relay fee.
-pub const ROUTE_FEE: FeeMode = FeeMode::Recommended { target_blocks: 6 };
+/// What step 2's fee is quoted at before its coins exist: a payment of two
+/// inputs, where step 1 pays one coin.
+pub const ROUTE_STEP2_FEE_BYTES: u64 = 400;
 
-/// What step 2's fee is quoted at before its coins exist: one kilobyte at
-/// the policy's rate covers a payment of several inputs.
-pub const ROUTE_STEP2_FEE_BYTES: u64 = 1000;
-
-/// Step 2's quoted fee: [`ROUTE_STEP2_FEE_BYTES`] at the policy's rate.
+/// Step 2's quoted fee: [`ROUTE_STEP2_FEE_BYTES`] at the recommended rate.
 /// Step 1 moves it on top of the amount, and step 2 pays all of it when it
 /// spends step 1's coin whole.
 pub fn route_step2_fee() -> u64 {
-    super::MIN_FEE_PER_KB * ROUTE_STEP2_FEE_BYTES / 1000
+    super::RECOMMENDED_FEE_PER_KB * ROUTE_STEP2_FEE_BYTES / 1000
 }
 
 /// Which balance step 1 moves from.
@@ -381,7 +378,7 @@ fn waits(e: &EngineError) -> bool {
     )
 }
 
-/// The `Spend` cap of step 2: the route's amount and room for its network
+/// The `Payment` cap of step 2: the route's amount and room for its network
 /// fee (the renderer's Finish asks for the same).
 pub fn route_finish_cap(record: &RouteRecord) -> u64 {
     record.amount_duffs + (record.step2_fee_duffs * 10).max(FINISH_FEE_ROOM)
@@ -671,7 +668,7 @@ impl NetworkSession {
     }
 
     /// Replaces the record, only if it still reads as `before`.
-    async fn route_replace(
+    pub(super) async fn route_replace(
         &self,
         wallet: WalletId,
         before: &RouteRecord,
@@ -811,7 +808,7 @@ impl NetworkSession {
     fn route_needed(&self, record: &RouteRecord, inputs: usize) -> Option<u64> {
         let recipient = super::l1_address(&record.recipient, self.network.core_network()).ok()?;
         let fee = super::plan::whole_fee(
-            ROUTE_FEE.rate().ok()?,
+            FeeMode::PerKb(record.fee_per_kb).rate().ok()?,
             &[recipient.script_pubkey().len()],
             inputs,
         )?;
@@ -1135,7 +1132,7 @@ impl NetworkSession {
         if plan.step1_expected_duffs == 0 {
             return Err(refused("notReady"));
         }
-        let fee_per_kb = super::MIN_FEE_PER_KB;
+        let fee_per_kb = super::RECOMMENDED_FEE_PER_KB;
         let payment = if let Some(grant) = plan.spend_grant {
             let lease = self
                 .begin_lease(wallet, FlowKind::ContactPayment, &[grant])
@@ -1350,7 +1347,9 @@ impl NetworkSession {
             label: None,
             message: None,
         }])?;
-        draft.set_fee(ROUTE_FEE)?;
+        // The rate step 1 moved the fee for: a route begun before an update
+        // finishes at its own.
+        draft.set_fee(FeeMode::PerKb(record.fee_per_kb))?;
         Ok(draft)
     }
 

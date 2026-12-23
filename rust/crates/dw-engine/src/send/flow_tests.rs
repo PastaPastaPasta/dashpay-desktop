@@ -317,7 +317,7 @@ fn other_foreign() -> String {
 
 /// Room for the fee in a grant whose test is not about the cap: a few
 /// inputs at the default rate cost well under this.
-const FEE_ROOM: u64 = 10_000;
+const FEE_ROOM: u64 = 1_000_000;
 
 #[test]
 fn prepare_signs_reserves_and_abandon_releases() {
@@ -329,7 +329,7 @@ fn prepare_signs_reserves_and_abandon_releases() {
     let estimate = f.engine.block_on(draft.estimate()).unwrap();
     assert_eq!(estimate.input_count, 1);
     assert_eq!(estimate.total_sent, 30_000_000);
-    assert_eq!(estimate.fee, 226);
+    assert_eq!(estimate.fee, 22_600);
 
     let prepared = f
         .engine
@@ -445,6 +445,7 @@ fn coins_spent_whole_make_no_change_and_only_when_chosen() {
     // What the coin holds beyond the amount is the fee: no change output,
     // though the remainder would be change otherwise.
     let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    draft.set_fee(FeeMode::PerKb(MIN_FEE_PER_KB)).unwrap();
     draft.set_source(CoinSource::Outpoints(vec![a])).unwrap();
     let with_change = f.engine.block_on(draft.estimate()).unwrap();
     assert!(with_change.change.is_some(), "{with_change:?}");
@@ -496,13 +497,13 @@ fn small_change_is_fee_where_the_draft_says_so() {
     const AMOUNT: u64 = 18_549_900;
     let f = fixture(false);
     f.credit(1, 1_774);
-    let prev = f.credit_with_prev(2, AMOUNT + 2_000);
+    let prev = f.credit_with_prev(2, AMOUNT + 200_000);
     f.remember_previous(prev.clone());
     let moved = OutPoint::new(prev.txid(), 0);
     // As any payment: what the fee leaves of the coin comes back.
     let draft = f.draft(vec![pay(FOREIGN, AMOUNT)]);
     let plain = f.engine.block_on(draft.estimate()).unwrap();
-    assert_eq!((plain.fee, plain.change), (226, Some(1_774)));
+    assert_eq!((plain.fee, plain.change), (22_600, Some(177_400)));
 
     draft.small_change_to_fee();
     // Choosing automatic change again, as each write of a draft does, keeps it.
@@ -510,13 +511,13 @@ fn small_change_is_fee_where_the_draft_says_so() {
     let estimate = f.engine.block_on(draft.estimate()).unwrap();
     assert_eq!(
         (estimate.fee, estimate.change, estimate.input_count),
-        (2_000, None, 1)
+        (200_000, None, 1)
     );
     let unsigned = f.engine.block_on(draft.create_unsigned()).unwrap();
     assert_eq!(unsigned.unsigned_tx.output.len(), 1);
     let p = f
         .engine
-        .block_on(draft.prepare(f.spend_grant(AMOUNT + 2_000)))
+        .block_on(draft.prepare(f.spend_grant(AMOUNT + 200_000)))
         .unwrap();
     let summary = p.summary();
     assert_eq!(
@@ -524,19 +525,22 @@ fn small_change_is_fee_where_the_draft_says_so() {
         vec![moved]
     );
     assert_eq!(summary.outputs.len(), 1, "{summary:?}");
-    assert_eq!((summary.total_sent, summary.fee), (AMOUNT, 2_000));
+    assert_eq!((summary.total_sent, summary.fee), (AMOUNT, 200_000));
     f.engine.block_on(draft.abandon(p)).unwrap();
 
     // Change worth a coin comes back, and so does any to a chosen address.
     let less = f.draft(vec![pay(FOREIGN, AMOUNT - SMALL_CHANGE)]);
     less.small_change_to_fee();
     let kept = f.engine.block_on(less.estimate()).unwrap();
-    assert_eq!((kept.fee, kept.change), (226, Some(1_774 + SMALL_CHANGE)));
+    assert_eq!(
+        (kept.fee, kept.change),
+        (22_600, Some(177_400 + SMALL_CHANGE))
+    );
     draft
         .set_change(ChangePolicy::Address(other_foreign()))
         .unwrap();
     let custom = f.engine.block_on(draft.estimate()).unwrap();
-    assert_eq!(custom.change, Some(1_774));
+    assert_eq!(custom.change, Some(177_400));
 }
 
 #[test]
@@ -1219,34 +1223,76 @@ fn unknown_outcome_stays_reserved_and_rebroadcastable() {
     assert!(f.session.spends.snapshot(&f.wallet).is_empty());
 }
 
+/// Coin control spends every chosen coin, also one worth less than its own
+/// input at the rate.
 #[test]
-fn coin_control_choice_the_builder_would_drop_fails_before_the_grant() {
+fn coin_control_keeps_a_coin_worth_less_than_its_input() {
     let f = fixture(false);
     let big = f.credit(1, COIN);
-    // At 10 duff/byte an input costs 1,480 duffs × 1000 / 1000 = 1.48M
-    // duffs; this coin is worth less, so key-wallet's selector covers the
-    // payment without it.
     let tiny = f.credit(2, 1_000_000);
     let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
     draft
         .set_source(CoinSource::Outpoints(vec![big, tiny]))
         .unwrap();
+    // An input costs 1.48M duffs at this rate.
     draft.set_fee(FeeMode::PerKb(MAX_FEE_PER_KB)).unwrap();
-    assert_eq!(
-        send_failure(f.engine.block_on(draft.estimate())),
-        SendFailure::OutpointUnavailable(tiny)
-    );
-    // At this rate the fee can be up to the fee bound.
+    let estimate = f.engine.block_on(draft.estimate()).unwrap();
     let grant = f.spend_grant(10_000_000 + MAX_TX_FEE);
-    assert_eq!(
-        send_failure(f.engine.block_on(draft.prepare(grant.clone()))),
-        SendFailure::OutpointUnavailable(tiny)
-    );
-    assert!(f.reserved().is_empty());
-    // The grant was not redeemed: it pays for the payment without the coin.
-    draft.set_source(CoinSource::Outpoints(vec![big])).unwrap();
     let p = f.engine.block_on(draft.prepare(grant)).unwrap();
-    assert_eq!(p.summary().inputs.len(), 1);
+    let spent: std::collections::HashSet<_> =
+        p.summary().inputs.iter().map(|i| i.outpoint).collect();
+    assert_eq!(spent, std::collections::HashSet::from([big, tiny]));
+    assert_eq!(p.summary().fee, estimate.fee);
+}
+
+/// Chosen coins that each barely pay for their own input: the builder covers
+/// the payment with one fewer, and what is left over is too small for a
+/// change output. Refused before the grant is used.
+#[test]
+fn a_choice_the_builder_would_not_spend_whole_fails_before_the_grant() {
+    let f = fixture(false);
+    let coins: Vec<_> = (1..=20).map(|n| f.credit(n, 15_100)).collect();
+    let draft = f.draft(vec![pay(FOREIGN, 1_250)]);
+    draft.set_source(CoinSource::Outpoints(coins)).unwrap();
+    let grant = f.spend_grant(COIN / 10);
+    assert!(matches!(
+        send_failure(f.engine.block_on(draft.prepare(grant.clone()))),
+        SendFailure::OutpointUnavailable(_)
+    ));
+    assert!(f.reserved().is_empty());
+    // The grant was not redeemed: it pays from another coin.
+    let big = f.credit(21, COIN);
+    draft.set_source(CoinSource::Outpoints(vec![big])).unwrap();
+    f.engine.block_on(draft.prepare(grant)).unwrap();
+}
+
+/// Max spends every coin at the recommended rate, one worth less than its
+/// own input included.
+#[test]
+fn max_spends_a_wallet_with_a_coin_worth_less_than_its_input() {
+    let f = fixture(false);
+    let big = f.credit(1, COIN);
+    let tiny = f.credit(2, 10_000);
+    let max = (f.engine)
+        .block_on(f.session.max_spendable(
+            f.wallet,
+            CoinSource::Any,
+            FeeMode::Recommended { target_blocks: 6 },
+        ))
+        .unwrap();
+    assert_eq!(max, COIN + 10_000);
+    let draft = f.draft(vec![Recipient {
+        subtract_fee_from_amount: true,
+        ..pay(FOREIGN, max)
+    }]);
+    let p = (f.engine)
+        .block_on(draft.prepare(f.spend_grant(max)))
+        .unwrap();
+    let s = p.summary();
+    let spent: std::collections::HashSet<_> = s.inputs.iter().map(|i| i.outpoint).collect();
+    assert_eq!(spent, std::collections::HashSet::from([big, tiny]));
+    assert_eq!((s.fee, s.total_sent), (34_000, max - 34_000));
+    assert_eq!(s.outputs.len(), 1);
 }
 
 #[test]
@@ -6317,8 +6363,8 @@ mod normal_payment_beside_mixing {
     const MIXING: u64 = 100_001_000;
     const MIXED: u64 = 10_000_100;
     const RECOMMENDED: FeeMode = FeeMode::Recommended { target_blocks: 6 };
-    /// One P2PKH input, one P2PKH output, no change, at 1000 duff/kB.
-    const FEE: u64 = 192;
+    /// One P2PKH input, one P2PKH output, no change, at the recommended rate.
+    const FEE: u64 = 19_200;
 
     /// A denomination `rounds` mixing transactions deep, as the wallet holds
     /// it: the chain in the history, the last output in the CoinJoin account.
@@ -6442,6 +6488,40 @@ mod normal_payment_beside_mixing {
         assert!(says(&all), "every coin pays");
     }
 
+    /// Small amounts at the recommended rate: Max of a small coin delivers
+    /// what the fee leaves of it, a coin the fee would take whole is
+    /// refused, and a payment far below its own fee keeps its change to the
+    /// duff.
+    #[test]
+    fn small_payments_pay_the_recommended_fee_exactly() {
+        let f = fixture(false);
+        let coin = f.credit(1, 30_000);
+        let e = f.engine.block_on(draft(&f, 30_000).estimate()).unwrap();
+        assert_eq!((e.fee, e.total_sent, e.change), (FEE, 30_000 - FEE, None));
+        f.spend_coin(coin);
+        let coin = f.credit(2, FEE + 300);
+        assert_eq!(
+            send_failure(f.engine.block_on(draft(&f, FEE + 300).estimate())),
+            SendFailure::AmountTooSmallAfterFee { index: 0 }
+        );
+        f.spend_coin(coin);
+        f.credit(3, UNMIXED);
+        let d = draft(&f, 1_000);
+        d.set_recipients(vec![Recipient {
+            address: FOREIGN.into(),
+            amount: 1_000,
+            subtract_fee_from_amount: false,
+            label: None,
+            message: None,
+        }])
+        .unwrap();
+        let e = f.engine.block_on(d.estimate()).unwrap();
+        assert_eq!(
+            (e.fee, e.total_sent, e.change),
+            (22_600, 1_000, Some(UNMIXED - 1_000 - 22_600))
+        );
+    }
+
     #[test]
     fn a_full_balance_subtract_fee_payment_spends_only_the_unmixed_coin() {
         let f = fixture(false);
@@ -6462,7 +6542,7 @@ mod normal_payment_beside_mixing {
             .unwrap();
         assert_eq!(
             (half.input_count, half.change, half.fee, half.total_sent),
-            (1, Some(UNMIXED - UNMIXED / 2), 226, UNMIXED / 2 - 226)
+            (1, Some(UNMIXED - UNMIXED / 2), 22_600, UNMIXED / 2 - 22_600)
         );
 
         let all = draft(&f, UNMIXED);
@@ -6486,7 +6566,7 @@ mod normal_payment_beside_mixing {
         );
         // The signed transaction pays that fee (inputs − outputs). The fee
         // budgets the largest signature (148-byte input), so the signed size
-        // is at most the estimate and the rate it pays at least 1000 duff/kB.
+        // is at most the estimate and the rate it pays at least the recommended.
         let tx: Transaction = dashcore::consensus::deserialize(&prepared.raw().unwrap()).unwrap();
         assert_eq!(
             tx.input
@@ -6501,7 +6581,7 @@ mod normal_payment_beside_mixing {
         assert_eq!(size, u64::from(s.size_bytes));
         assert!((190..=192).contains(&size), "signed size {size}");
         assert_eq!(s.fee_rate_per_kb, FEE * 1000 / size);
-        assert!(s.fee_rate_per_kb >= 1_000);
+        assert!(s.fee_rate_per_kb >= 100_000);
 
         // Normal funds read 0 once it is signed, and once the wallet sees it
         // spent; the same payment is then refused for them, which is what the

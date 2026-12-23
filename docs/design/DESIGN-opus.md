@@ -446,7 +446,7 @@ public final class SendViewModel {
 | Mempool stats, credit pool (QT-144) | "—" with tooltip "Requires full-node data source" | filled from `getmempoolinfo`, `getcreditpoolinfo` |
 | MN PoSe score, last paid, next payment (QT-119/122) | Status valid/banned from the SML. Owner/payout addresses and shares by replaying ProRegTx/ProUp* found in our wallet plus `protx` from Platform evonode data where available. Other columns "—". | `protx info` / `masternode winners` |
 | Governance list, tallies, funded status, budget, clock (QT-26, 128–134) | **SPV-native via `dw-governance` govsync**, with votes verified against SML voting keys. Superblock budget computed from height. "Funded" derived from trigger objects. | Cross-check option |
-| Fee estimation (QT-057) | Recommended = 1000 duff/kB (min relay). The target dropdown is kept for parity, with honest text: "Dash blocks are rarely full; all targets use the minimum relay fee." | `estimatesmartfee` |
+| Fee estimation (QT-057) | Recommended = 100,000 duff/kB, for every target: a full mempool drops a payment at the relay minimum. The target dropdown is kept for parity. | `estimatesmartfee` |
 | Rebuild index (QT-148) | "Reset chain data and resync" (deletes `spv/`, keeps wallets) | n/a |
 | Node options: prune, dbcache, par, RPC server, UPnP/NAT-PMP, listen (QT-136/138) | Not shown. A "Not applicable to this wallet (SPV)" footnote lists them. | n/a |
 

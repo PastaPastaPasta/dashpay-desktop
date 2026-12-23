@@ -119,10 +119,10 @@ describe("fixture two-step payment", () => {
     const [v] = (await backend.sendRoutes(W))!;
     expect(v.state).toEqual({ kind: "ready" });
     await expect(backend.sendRouteDismiss(W, v.id)).rejects.toEqual(refusal("open"));
-    const spend = await backend.authorize({ kind: "payment", maxDuffs: v.amountDuffs + 10_000, to: { kind: "address", address: v.recipient, amountDuffs: v.amountDuffs, subtractFee: false } }, W, passphrase);
+    const spend = await backend.authorize({ kind: "payment", maxDuffs: v.amountDuffs + ROUTE_STEP2_FEE, to: { kind: "address", address: v.recipient, amountDuffs: v.amountDuffs, subtractFee: false } }, W, passphrase);
     const sent = await backend.sendRouteFinish(W, v.id, spend.id);
     expect(sent.state.kind).toBe("sent");
-    const second = await backend.authorize({ kind: "payment", maxDuffs: v.amountDuffs + 10_000, to: { kind: "address", address: v.recipient, amountDuffs: v.amountDuffs, subtractFee: false } }, W, passphrase);
+    const second = await backend.authorize({ kind: "payment", maxDuffs: v.amountDuffs + ROUTE_STEP2_FEE, to: { kind: "address", address: v.recipient, amountDuffs: v.amountDuffs, subtractFee: false } }, W, passphrase);
     await expect(backend.sendRouteFinish(W, v.id, second.id)).rejects.toEqual(refusal("sent"));
     await expect(backend.sendRouteCancel(W, v.id)).rejects.toEqual(refusal("sent"));
     await backend.sendRouteDismiss(W, v.id);

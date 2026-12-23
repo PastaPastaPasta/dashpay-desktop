@@ -8,11 +8,11 @@ use std::collections::HashMap;
 use super::*;
 use crate::send::route::{
     RouteAuto, RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1, RouteView,
-    Step1Evidence, Step1Running, route_key,
+    Step1Evidence, Step1Running, route_finish_cap, route_key,
 };
 
 const AMOUNT: u64 = 20_000_000;
-const EXPECTED: u64 = AMOUNT + 1_000;
+const EXPECTED: u64 = AMOUNT + 40_000;
 
 struct AcceptBroadcast;
 
@@ -192,7 +192,12 @@ impl Fixture {
             .engine
             .block_on(self.session.route_draft(self.wallet, id))?;
         *draft.broadcaster.lock().unwrap() = Some(Arc::new(AcceptBroadcast));
-        let grant = self.step2_grant();
+        // As Finish asks for it.
+        let views = (self.engine)
+            .block_on(self.session.route_views(self.wallet, &HashMap::new()))
+            .unwrap();
+        let record = &views.iter().find(|v| v.record.id == id).unwrap().record;
+        let grant = self.payment_grant(FOREIGN, AMOUNT, route_finish_cap(record));
         self.engine.block_on(self.session.route_send(
             self.wallet,
             id,
@@ -2336,6 +2341,33 @@ fn step2_leaves_no_change_of_the_fee_step1_moved_for_it() {
     assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
 }
 
+/// A route an earlier build started, whose step 1 moved the fee of the
+/// lowest rate: step 2 pays at that rate, from step 1's coin, which today's
+/// rate would leave short.
+#[test]
+fn a_route_started_at_the_earlier_rate_finishes_at_it() {
+    let f = fixture(false);
+    let own = f.own_address();
+    let (before, running) = f.begin(&own).unwrap();
+    let record = RouteRecord {
+        fee_per_kb: 1_000,
+        step2_fee_duffs: 1_000,
+        step1_expected_duffs: AMOUNT + 1_000,
+        ..before.clone()
+    };
+    f.engine
+        .block_on(f.session.route_replace(f.wallet, &before, Some(&record)))
+        .unwrap();
+    f.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    let coin = f.credit_at(&own, 43, AMOUNT + 1_000, true);
+
+    let paid = f.finish(&record.id).unwrap();
+
+    assert_eq!(spent(&paid), vec![coin]);
+    assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
+}
+
 #[test]
 fn funds_beyond_the_fee_step1_moved_come_back_as_change() {
     let f = fixture(false);
@@ -2351,9 +2383,5 @@ fn funds_beyond_the_fee_step1_moved_come_back_as_change() {
     assert_eq!(paid.output.len(), 2, "{paid:?}");
     assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
     let out: u64 = paid.output.iter().map(|o| o.value).sum();
-    assert!(
-        EXPECTED + 50_000 - out < 1_000,
-        "fee {}",
-        EXPECTED + 50_000 - out
-    );
+    assert_eq!(EXPECTED + 50_000 - out, 22_600, "the payment's own fee");
 }

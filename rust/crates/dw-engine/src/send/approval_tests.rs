@@ -322,3 +322,41 @@ fn an_address_payments_terms_are_its_drafts() {
         SendFailure::InvalidAddress { index: 0 }
     ));
 }
+
+/// The limit a review asks for, its total, is within what the approval may
+/// allow and exactly what the payment takes at the recommended rate: with
+/// change, with small change given to the fee, and with the fee out of the
+/// whole balance. One duff less refuses it.
+#[test]
+fn an_approval_of_the_reviews_total_covers_the_recommended_fee() {
+    let max = Recipient {
+        subtract_fee_from_amount: true,
+        ..pay(FOREIGN, COIN)
+    };
+    for (to, small_change, fee) in [
+        (pay(FOREIGN, AMOUNT), false, 22_600),
+        (pay(FOREIGN, COIN - SMALL_CHANGE), true, SMALL_CHANGE),
+        (max, false, 19_200),
+    ] {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        let d = f.draft(vec![to]);
+        if small_change {
+            d.small_change_to_fee();
+        }
+        let shown = f.engine.block_on(d.estimate()).unwrap();
+        assert_eq!(shown.fee, fee);
+        let total = shown.total_sent + shown.fee;
+        let approved = terms(&f, &d);
+        assert!(approved.most.unwrap() >= total);
+
+        let short = f.terms_grant(&approved, total - 1);
+        assert!(matches!(
+            send_failure(prepare(&f, &d, &short)),
+            SendFailure::GrantExceeded { .. }
+        ));
+        let grant = f.terms_grant(&approved, total);
+        let paid = prepare(&f, &d, &grant).unwrap();
+        assert_eq!(paid.summary().total_debit, total);
+    }
+}
