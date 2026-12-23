@@ -1537,8 +1537,8 @@ impl Vault {
     }
 
     /// For the app's quit, right before its lock: an unlock that is still deriving its key ends
-    /// `Locked`, as does any later one, for as long as this process has the vault open. An unencrypted
-    /// vault has nothing to unlock and works on.
+    /// `Locked`, as does any later one, for as long as this process has the vault open. No grant is
+    /// issued any more either. An unencrypted vault has nothing to unlock and works on.
     pub fn end_unlocks(&self) {
         self.inner().ended = true;
     }
@@ -2092,7 +2092,9 @@ impl Vault {
     /// Stores one new grant per purpose, dropping expired ones; each gets
     /// its own copy of `key`. `from_window` marks the credential-free
     /// payment grants of the set, so closing the window drops them; another
-    /// purpose in the same set is not the window's.
+    /// purpose in the same set is not the window's. `Locked` once an
+    /// encrypted vault ended ([`Self::end_unlocks`]): a grant issued after
+    /// that lock would keep a copy of the key until the process ends.
     fn issue(
         &self,
         inner: &mut Inner,
@@ -2101,6 +2103,9 @@ impl Vault {
         key: Option<&Key32>,
         from_window: bool,
     ) -> Result<Vec<AuthGrant>, VaultError> {
+        if inner.ended && inner.file.as_ref().is_some_and(|f| f.slot_p.is_some()) {
+            return Err(VaultError::Locked);
+        }
         let now = self.now();
         inner.drop_expired_grants(now);
         let expires_at = now.saturating_add(self.shared.config.grant_ttl_secs);
@@ -4374,6 +4379,55 @@ mod tests {
         assert_eq!(status.state, LockState::Locked);
         assert!(!inner_holds(&v, &key), "no copy of the key stays");
         assert!(v.inner().backup_kek.is_none());
+    }
+
+    /// The quit's lock while an approval's passphrase is being checked: no grant is issued, by the
+    /// passphrase or by a quick unlock, so none keeps a copy of the key. The next start approves again.
+    #[test]
+    fn an_approval_under_way_at_the_quits_lock_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let pw: &[u8] = b"correct horse";
+        let os_store = Arc::new(crate::MemoryOsStore::new());
+        let v = vault_with_wallet_in(dir.path(), &os_store, Some(pw), 3);
+        let change = v
+            .authorize(
+                GrantPurpose::ChangeCredential,
+                None,
+                Credential::Passphrase(pw),
+            )
+            .unwrap();
+        let quick = v.enroll_quick_unlock(&change.id).unwrap();
+        v.lock();
+        let spend = |v: &Vault, credential: Credential<'_>| {
+            v.authorize(
+                GrantPurpose::Spend { max_duffs: 1 },
+                Some(&[1; 32]),
+                credential,
+            )
+            .map(drop)
+        };
+        let ran = std::rc::Rc::new(std::cell::Cell::new(false));
+        let hook = std::rc::Rc::clone(&ran);
+        PERSIST_HOOK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |v: &Vault| {
+                v.end_unlocks();
+                v.lock();
+                hook.set(true);
+            }))
+        });
+        assert_eq!(
+            spend(&v, Credential::Passphrase(pw)),
+            Err(VaultError::Locked)
+        );
+        assert!(ran.get(), "the lock came while the passphrase was checked");
+        assert_eq!(
+            spend(&v, Credential::QuickUnlock(&quick)),
+            Err(VaultError::Locked)
+        );
+        assert!(v.inner().grants.is_empty());
+        drop(v);
+        let again = open_in(dir.path(), &os_store);
+        assert_eq!(spend(&again, Credential::Passphrase(pw)), Ok(()));
     }
 
     /// App Connect needs the passphrase even with a valid quick unlock in
