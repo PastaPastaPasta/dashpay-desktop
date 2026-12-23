@@ -5548,6 +5548,101 @@ fn a_wallet_born_below_the_stored_headers_is_reported_until_the_chain_data_is_re
     );
 }
 
+/// The folders a reset has set aside or given up in `data`.
+fn set_aside(data: &std::path::Path) -> Vec<String> {
+    (std::fs::read_dir(data).unwrap())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("spv-"))
+        .collect()
+}
+
+/// A reset whose replays cannot be stored deletes nothing, and the same one
+/// works once they can.
+#[test]
+fn a_reset_that_cannot_store_its_replays_keeps_the_chain_data() {
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, HEIGHT + 100);
+    store_header_anchor(&engine, &session, HEIGHT);
+    let data = session.data_dir().to_path_buf();
+    let start = || crate::tools::stored_header_start(&data.join("spv")).unwrap();
+
+    fail_replay_writes(&session, true);
+    engine.block_on(session.reset_chain_data()).unwrap_err();
+    assert_eq!(start(), Some(HEIGHT));
+    assert_eq!(set_aside(&data), [""; 0]);
+    fail_replay_writes(&session, false);
+    engine.block_on(session.reset_chain_data()).unwrap();
+    assert_eq!(start(), None);
+}
+
+/// An SPV start in the same session ends a reset that was cut short too,
+/// although dash-spv's config makes an empty chain folder before it.
+#[test]
+fn an_spv_start_puts_back_the_chain_data_set_aside() {
+    let (_dir, engine, session, _) = engine_wallet();
+    let data = session.data_dir().to_path_buf();
+    // dash-spv leaves this folder in its own alone.
+    std::fs::create_dir_all(data.join("spv-resetting/logs")).unwrap();
+    std::fs::write(data.join("spv-resetting/logs/mine"), b"x").unwrap();
+    std::fs::create_dir(data.join("spv-deleted-3")).unwrap();
+
+    start_offline_spv(&engine, &session);
+    engine.block_on(session.stop_spv()).unwrap();
+    assert!(data.join("spv/logs/mine").exists());
+    assert_eq!(set_aside(&data), [""; 0]);
+}
+
+/// "Reset chain data and resync" that the system refuses, or that ends
+/// halfway with the process. What the next open finds is the chain data as it
+/// was, or none; none only with the wallet's replay from its birth stored.
+#[test]
+fn a_reset_cut_short_leaves_the_chain_data_whole_or_gone() {
+    use dw_appdb::fault::{Stage, arm};
+    for (point, kept, recorded) in [
+        ("chain_reset.refused", true, false),
+        ("chain_reset.aside", true, false),
+        ("chain_reset.stored", true, true),
+        ("chain_reset.gone", false, true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, session) = open_spv_engine(dir.path().join("data"));
+        create_vault(&engine, &session);
+        let id = import_from_genesis(&engine, &session);
+        store_checkpoint(&engine, &session, id, HEIGHT + 100);
+        store_header_anchor(&engine, &session, HEIGHT);
+        let data = session.data_dir().to_path_buf();
+        let filters = |folder: &str| data.join(folder).join("filters");
+        std::fs::create_dir_all(filters("spv")).unwrap();
+        for file in ["a", "b"] {
+            std::fs::write(filters("spv").join(file), b"x").unwrap();
+        }
+
+        arm(&data, point, Stage::After);
+        let reset = engine.block_on(session.reset_chain_data());
+        assert_eq!(reset.is_err(), kept, "{point}: {reset:?}");
+        if point == "chain_reset.refused" {
+            assert!(filters("spv").join("a").exists());
+        }
+        if !kept {
+            // As far as the deletion came.
+            std::fs::remove_file(filters("spv-deleted-0").join("a")).unwrap();
+        }
+        let session = reopen(&engine, session);
+
+        assert_eq!(data.join("spv").exists(), kept, "{point}");
+        for file in ["a", "b"] {
+            assert_eq!(filters("spv").join(file).exists(), kept, "{point}");
+        }
+        assert_eq!(set_aside(&data), [""; 0], "{point}");
+        let birth = birth_height(&engine, &session, id).saturating_sub(1);
+        assert_eq!(
+            replay_record(&engine, &session, id),
+            recorded.then_some((birth, HEIGHT + 100)),
+            "{point}"
+        );
+    }
+}
+
 #[test]
 fn a_wallet_born_at_the_first_stored_header_is_not_reported() {
     let (_dir, engine, session, _) = engine_wallet();

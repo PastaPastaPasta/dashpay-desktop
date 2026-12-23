@@ -2502,22 +2502,23 @@ PY
   check "windows_signer: nothing is left attached from the refused signature" \
     '[[ ! -e "$e2e/attached-signer-planted/signed-manifest.json" ]]'
 
-  # unpack-signatures.py: what release-sign.yml's signing job hands to the publish job
+  # unpack-signatures.py: what release-sign.yml's signing job hands to the publish job. Without COPYFILE_DISABLE, macOS
+  # tar adds a `._` member for each file with extended attributes.
   up=$e2e/unpack
   mkdir -p "$up/src/sigs/osx/DashPay Desktop.app" "$up/src/sigs/win" "$up/out-ok" "$up/out-link" "$up/out-outside" "$up/out-dotdot" "$up/src-outside/other"
   echo sums > "$up/src/sigs/unsigned.SHA256SUMS"
   echo m > "$up/src/sigs/osx/DashPay Desktop.app/manifest.json"
   echo p > "$up/src/sigs/win/setup.exe.pem"
-  tar -cf "$up/ok.tar" -C "$up/src" sigs
+  COPYFILE_DISABLE=1 tar -cf "$up/ok.tar" -C "$up/src" sigs
   up_rc=0
   python3 "$here/unpack-signatures.py" "$up/ok.tar" "$up/out-ok" > "$up/ok.out" 2>&1 || up_rc=$?
   check "unpack-signatures: unpacks the signature tree as packed" \
     '[[ $up_rc -eq 0 ]] && diff -r "$up/src/sigs" "$up/out-ok/sigs" >/dev/null'
   ln -s /etc/hosts "$up/src/sigs/win/link"
-  tar -cf "$up/link.tar" -C "$up/src" sigs
+  COPYFILE_DISABLE=1 tar -cf "$up/link.tar" -C "$up/src" sigs
   rm "$up/src/sigs/win/link"
   echo x > "$up/src-outside/other/file"
-  tar -cf "$up/outside.tar" -C "$up/src-outside" other
+  COPYFILE_DISABLE=1 tar -cf "$up/outside.tar" -C "$up/src-outside" other
   python3 - "$up/dotdot.tar" <<'PY'
 import io, sys, tarfile
 with tarfile.open(sys.argv[1], "w") as tar:

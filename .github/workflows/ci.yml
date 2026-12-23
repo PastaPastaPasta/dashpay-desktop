@@ -139,7 +139,8 @@ jobs:
         run: ci/github/phone-changes.sh | tee -a "$GITHUB_OUTPUT"
       - id: diff
         env:
-          GH_TOKEN: ${{ github.token }}
+          # For ci/github/main-suite.sh, which a pull request does not run.
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             jobs=$(ci/github/pr-jobs.sh)
