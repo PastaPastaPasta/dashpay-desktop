@@ -67,7 +67,7 @@ use super::payment_locks::Pair;
 use super::private_details;
 use super::profile::Profile;
 use super::provenance::{Entity, Provenance};
-use super::recovery::profile_of;
+use super::recovery::contact_profile_of;
 use super::reverify::{Held, ShownProfile};
 use super::runtime::guard;
 use crate::gate::OpGuard;
@@ -231,7 +231,7 @@ pub(super) fn owner_contacts(
             outgoing: sent.map(Request::from),
             incoming: received.map(Request::from),
             private: PrivateDetails::default(),
-            profile: cached.map(profile_of),
+            profile: cached.map(contact_profile_of),
             profile_entity: cached.map(|p| {
                 Held::Profile {
                     id: contact,
@@ -421,9 +421,10 @@ fn compare(sort: ContactSort, a: &ContactSummary, b: &ContactSummary) -> Orderin
 }
 
 /// `text` folded, against the username, display name and alias, or as the
-/// start of the contact's id once it is `ID_PREFIX_MIN` characters long.
+/// start of the contact's id once it is `ID_PREFIX_MIN` characters long. An
+/// `@` in front is how a username is written, not part of it.
 fn matches(s: &ContactSummary, text: &str) -> bool {
-    let folded = text.to_lowercase();
+    let folded = text.strip_prefix('@').unwrap_or(text).to_lowercase();
     (text.chars().count() >= ID_PREFIX_MIN && s.contact.starts_with(text))
         || [&s.username, &s.display_name, &s.alias]
             .into_iter()

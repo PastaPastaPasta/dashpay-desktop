@@ -41,7 +41,8 @@ import { expiryText, paymentRequestRefused, requestErrorText, requestLive, reque
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
-import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
+import { KeepsRoom, reviewStands, type ReviewedPayee } from "./payeeName";
+import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText } from "./contact";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee } from "./WalletPayeeView";
 import { identityShortfall } from "../../dashpay/topup";
@@ -86,9 +87,8 @@ import { monotonicMs } from "../../app/monotonic";
 const USING: Readonly<Record<Advanced["coins"], string>> = messageTable("pay.confirm.using", ["any", "mixed", "selected"]);
 
 /** The contact a payment pays (DP3-06): who it is, and whether Send accepts their request too. */
-export interface ConfirmContact {
+export interface ConfirmContact extends ReviewedPayee {
   identity: string;
-  payee: Payee;
   acceptsToo: boolean;
   /** The accept went through (D11): the form pays without it from now on. */
   onAccepted: () => void;
@@ -540,6 +540,15 @@ export function ConfirmSheet({
       return !pinRefused.current;
     },
   });
+  // Digits typed for a payee the review names otherwise now are typed again; a username that is only
+  // confirmed keeps them.
+  const typedFor = useRef(contact);
+  const { reset: retype, busy: checking } = pinEntry;
+  useLayoutEffect(() => {
+    const before = typedFor.current;
+    typedFor.current = contact;
+    if (before && contact && !checking && !reviewStands(before.payee, contact)) retype();
+  }, [contact, checking, retype]);
   const biometricKey = useBiometricKey(() => {
     pinSecret.current = null;
     void send();
@@ -922,7 +931,11 @@ export function ConfirmSheet({
           {watchOnlyNote === null && (
             <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
               {contact?.acceptsToo
-                ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
+                ? (
+                  <KeepsRoom other={contact.other && t("pay.confirm.acceptQuestion", { name: contact.other.name })}>
+                    {t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })}
+                  </KeepsRoom>
+                )
                 : hardware ? t("pay.confirm.trezor.review")
                 : actions.unsignedFirst
                 ? t("pay.confirm.unsignedQuestion")
@@ -938,8 +951,8 @@ export function ConfirmSheet({
                 <span className="pay-payee">
                   <Avatar letters={contact.payee.letters} identity={contact.payee.contact} />
                   <span className="pay-payee-names">
-                    <span className="confirm-label verbatim">{contact.payee.name}</span>
-                    {contact.payee.sub && <span className="contact-row-username">{contact.payee.sub}</span>}
+                    <span className="confirm-label verbatim"><KeepsRoom other={contact.other?.name ?? null}><bdi>{contact.payee.name}</bdi></KeepsRoom></span>
+                    {contact.payee.sub && <span className="contact-row-username"><KeepsRoom other={contact.other?.sub ?? null}><bdi>{contact.payee.sub}</bdi></KeepsRoom></span>}
                   </span>
                 </span>
               )}

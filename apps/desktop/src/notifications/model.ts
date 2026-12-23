@@ -4,24 +4,25 @@
 // screens/notifications.
 
 import type { ContactList, ContactSummaryInfo, DashPayEventInfo, DashPayEventPage } from "../api/generated/types";
-import { shortId, shownName } from "../contacts/model";
+import { avatarLetters, publicly, shownName, subtitle } from "../contacts/model";
 import { t } from "../i18n";
 
-/** A contact id's name as the identity's contact list shows it, else its shortened id (D13). */
-export type NameOf = (contact: string) => string;
+/** A contact id as the identity's contact list names it, else its shortened id (D13): `sub` is what
+ * a row shows under the name. */
+export type NameOf = (contact: string) => { name: string; sub: string | null; letters: string };
 
 export function namesFrom(list: ContactList | undefined): NameOf {
   const byId = new Map<string, ContactSummaryInfo>();
   for (const s of list?.sections ?? []) for (const c of s.contacts) byId.set(c.contact, c);
   return (id) => {
-    const c = byId.get(id);
-    return c ? shownName(c) : shortId(id);
+    const c = byId.get(id) ?? publicly({ identity: id, displayName: null, username: null });
+    return { name: shownName(c), sub: subtitle(c), letters: avatarLetters(c) };
   };
 }
 
 /** D13: an event's line. */
 export function eventText(e: Pick<DashPayEventInfo, "kind" | "contact" | "reference">, nameOf: NameOf): string {
-  const who = e.contact ? nameOf(e.contact) : t("notifications.event.someone");
+  const who = e.contact ? nameOf(e.contact).name : t("notifications.event.someone");
   const username = `@${e.reference ?? ""}`;
   switch (e.kind) {
     case "requestReceived":
