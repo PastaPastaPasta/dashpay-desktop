@@ -1237,11 +1237,9 @@ impl NetworkSession {
             } else {
                 earlier.into_iter().chain(owed).min().unwrap_or(birth)
             };
-            let stays = match lookahead {
-                Some(gap) => Some(gap),
-                None => self.stored_lookahead(wallet_id).await.ok().flatten(),
-            };
-            let whole = stays == Some(CORE_COMPAT_LOOKAHEAD);
+            // As stored now: the attach can end before it stores its own.
+            let gap = self.stored_lookahead(wallet_id).await.ok().flatten();
+            let whole = gap == Some(CORE_COMPAT_LOOKAHEAD);
             let (from, replaced) =
                 (self.note_narrow_below(&manager, wallet_id, requested, whole)).await?;
             undo = (previous_gap, None, replaced);
@@ -2012,9 +2010,9 @@ impl NetworkSession {
 
     /// Notes that wallet `id`'s blocks above `from` may be matched with
     /// narrow pools, unless its marker already names a start at or below it,
-    /// even one below the wallet's birth. Unless `whole` (the wallet will have
-    /// the whole lookahead), it is a marker whose next open raises the
-    /// lookahead too ([`WideScan::Legacy`]). Returns where a replay starts and
+    /// even one below the wallet's birth. Unless `whole` (the whole lookahead
+    /// is stored), it is a marker whose next open raises the lookahead too
+    /// ([`WideScan::Legacy`]). Returns where a replay starts and
     /// the marker replaced, if any. `Err` when the marker cannot be read or
     /// stored.
     async fn note_narrow_below(

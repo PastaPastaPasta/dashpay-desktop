@@ -5202,6 +5202,8 @@ const PUT_BACK_PHRASE: &[u8] =
     b"turtle front uncle idea crush write shrug there lottery flower risk shell";
 const LATER_BIRTH_PHRASE: &[u8] =
     b"mammal actual flee path apple leaf mechanic right feed strategy trust sugar";
+const CUT_OFF_PHRASE: &[u8] =
+    b"scheme spot photo card baby mountain device kick cradle pact join borrow";
 const UNREADABLE_MARKER_PHRASE: &[u8] =
     b"surface boost boring system put where shoot duty coconut wine can square";
 
@@ -5996,6 +5998,67 @@ fn an_attach_cut_off_with_a_smaller_window_stored_leaves_the_full_scan_owed() {
         assert_eq!(
             replay_record(&engine, &session, id),
             Some((HEIGHT - 1, HEIGHT + 100)),
+            "{before:?}"
+        );
+        assert_eq!(
+            wide_scan(&engine, &session, id),
+            Some(WideScan::Done),
+            "{before:?}"
+        );
+    }
+}
+
+/// The same for an attach with the whole window that ends before it stores
+/// it, over the marker of a wallet an older build scanned.
+#[test]
+fn an_attach_cut_off_before_its_window_is_stored_leaves_the_full_scan_owed() {
+    use crate::keys::WideScan;
+    for before in [None, Some(WideScan::Legacy(HEIGHT - 1))] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, session) = open_engine(dir.path().join("data"));
+        create_vault(&engine, &session);
+        let import = |birth, lookahead| {
+            engine.block_on(session.import_wallet(
+                zeroize::Zeroizing::new(CUT_OFF_PHRASE.to_vec()),
+                zeroize::Zeroizing::new(Vec::new()),
+                crate::ImportOptions {
+                    birth_height: Some(birth),
+                    lookahead: Some(lookahead),
+                    ..Default::default()
+                },
+            ))
+        };
+        let id = import(HEIGHT, 30).unwrap();
+        assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+        store_checkpoint(&engine, &session, id, HEIGHT + 100);
+        set_wide_scan(&engine, &session, id, before);
+
+        // Fails where the app would end; the second fault leaves the marker.
+        let cut_off = failing_in(
+            &crate::keys::FAIL_BIRTH_PUT_BACK,
+            session.data_dir(),
+            id,
+            || {
+                failing_in(
+                    &crate::keys::FAIL_LOOKAHEAD_WRITE,
+                    session.data_dir(),
+                    id,
+                    || import(HEIGHT - 500, 1_000),
+                )
+            },
+        );
+
+        assert!(cut_off.is_err(), "{before:?}");
+        assert_eq!(
+            engine.block_on(session.stored_lookahead(id)).unwrap(),
+            Some(30),
+            "{before:?}"
+        );
+        let session = reopen(&engine, session);
+        assert_eq!(gap(&engine, &session, id, bip44()), 1_000, "{before:?}");
+        assert_eq!(
+            replay_record(&engine, &session, id),
+            Some((HEIGHT - 501, HEIGHT + 100)),
             "{before:?}"
         );
         assert_eq!(
