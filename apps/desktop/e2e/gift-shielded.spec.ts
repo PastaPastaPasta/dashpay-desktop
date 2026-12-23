@@ -429,6 +429,30 @@ test("the app closed between the parts of a move: the payment moves the rest, an
   expect(moved.duffs).toBe(12_347_678);
 });
 
+/** A card an earlier version funded at the old network fee: its Dash is in the Dash wallet, 2,000 duffs above
+ * the price, and nothing says what it was moved for. A payment costs more than that now. */
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`a card funded before the update asks before anything more moves, and does not repeat that when the app closes on it (${theme})`, async ({ page }) => {
+    await ctxOrder(page, theme, 12_347_678);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00");
+    expect(await movesMade(page)).toBe(0);
+    await confirm(page);
+    await expect.poll(() => movesMade(page)).toBe(1);
+    const more = await page.evaluate(() => Math.floor(Number(window.__dwFixture!.world.pending.shielded!.activity.find((a) => a.kind === "withdrawal")!.credits) / 1000));
+    expect(more).toBeLessThan(1_000_000);
+
+    await reopenOrder(page);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
+    expect(await movesMade(page)).toBe(1);
+    await reaches(page, more);
+    await expect.poll(async () => (await made(page, ["ctx_gift_card_broadcast"])).length, { timeout: 15_000 }).toBe(1);
+    expect(await movesMade(page)).toBe(1);
+  });
+}
+
 test("an order never moved for says nothing of a move once it expired", async ({ page }) => {
   await page.clock.install();
   await ctxOrder(page, "light", 50_000_000);

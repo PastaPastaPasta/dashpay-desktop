@@ -6,7 +6,7 @@ import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
 import { PayFundingRefused } from "../pay/model";
 import type { DraftSpec } from "../pay/useDraft";
-import { comingCovers, coveredWith, estimateFunded, FEE_ROOM, feeBeyondRoom, fundedEstimate, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
+import { comingCovers, coveredWith, estimateFunded, estimateWithShielded, FEE_ROOM, feeBeyondRoom, fundedEstimate, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
 
 const short = (needed: number, available: number) => ({ needed: BigInt(needed), available: BigInt(available), quoted: true });
 
@@ -39,7 +39,7 @@ const coins = (n: number) => Array.from({ length: n }, () => ({ spendable: true 
 const moved = (state: "done" | "pending" | "stopped", movedCredits = "0") =>
   ({ view: { id: null, to: "core", address: "yOwn", credits: "1", feeCredits: "1", movedCredits, leftCredits: "5", remainingCredits: "0", state }, balance: "1", stopped: state === "stopped" ? "shielded.spend_refused" : null, unresolved: null, pendingReason: null, record: null }) as unknown as ShieldedMoveOutcome;
 
-function api(over: Partial<Parameters<typeof estimateFunded>[0]> = {}) {
+function api(over: Partial<Parameters<typeof runFunding>[0]> = {}) {
   return {
     shieldedStatus: vi.fn(async () => status()),
     shieldedMoveQuote: vi.fn(async (_w: string, _to: string, credits: string) => quoteOf(credits, 190)),
@@ -465,15 +465,18 @@ describe("a payment whose app closed while its Dash moved", () => {
   const said = (e: unknown) => `refused: ${(e as { code?: string }).code ?? "?"}`;
   const noWait = () => Promise.resolve();
   const soon = () => Date.now() + 600_000;
+  /** The review of the order's payment while the Dash wallet refuses it with `refusal`. */
+  const review = (a: ReturnType<typeof api>, refusal: unknown, order = ORDER) => estimateWithShielded(a, WALLET_A, vi.fn().mockRejectedValue(refusal), spec(), order).catch(() => null);
   /** The engine: it keeps each move with its order, whatever the app does. `arriving`: whether the Dash wallet still waits for them. */
   const engine = () => {
     const kept: (PurchaseMove & Pick<PurchaseIntent, "provider" | "order">)[] = [];
+    const of = (provider: string, order: string) => kept.filter((m) => m.provider === provider && m.order === order).map(({ duffs, brings, arriving }) => ({ duffs, brings, arriving }));
     const a = api({
       shieldedMove: vi.fn(async (_w: string, _to: string, credits: string, _g: string, _c: boolean, _p?: number, purchase?: PurchaseIntent) => {
         if (purchase) kept.push({ ...purchase, brings: Number(BigInt(credits) / 1000n) - 190, arriving: true });
         return moved("done");
       }) as never,
-      purchaseMoves: vi.fn(async (_w: string, provider: string, order: string) => kept.filter((m) => m.provider === provider && m.order === order).map(({ duffs, brings, arriving }) => ({ duffs, brings, arriving }))),
+      purchaseMoves: vi.fn(async (_w: string, provider: string, order: string) => of(provider, order)),
     });
     return { a, kept };
   };
@@ -488,8 +491,8 @@ describe("a payment whose app closed while its Dash moved", () => {
 
   it("goes on with the move it made: nothing leaves Shielded again, at the review or at Send", async () => {
     const { a } = await closedOnItsMove();
-    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
-    expect(again?.fundedBy).toEqual({ credits: null, arrives: 0, cost: 0, made: 12_545_678, grant: null });
+    const again = await review(a, noCoins, ORDER);
+    expect(again?.fundedBy).toEqual({ credits: null, arrives: 0, cost: 0, made: 12_545_678, counts: 12_545_678, grant: null });
     const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockResolvedValue(paid);
     await expect(runFunding(a, WALLET_A, estimate, spec(), again!.fundedBy!, null, soon(), said, noWait, undefined, ORDER)).resolves.toEqual({ estimate: paid, cost: 0 });
     expect(a.shieldedMove).toHaveBeenCalledOnce();
@@ -505,19 +508,19 @@ describe("a payment whose app closed while its Dash moved", () => {
   it("is still found once a quarter of an hour passed", async () => {
     const { a } = await closedOnItsMove();
     vi.useFakeTimers({ now: Date.now() + 60 * 60_000 });
-    expect((await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.credits).toBeNull();
+    expect((await review(a, noCoins, ORDER))?.fundedBy?.credits).toBeNull();
   });
 
   it("takes no other purchase's move: not another order's or seller's of the same amount, nor this order's at another price", async () => {
     const { a } = await closedOnItsMove();
     for (const other of [{ ...ORDER, order: "43" }, { ...ORDER, provider: "ctx" }, { ...ORDER, duffs: INVOICE - 1 }])
-      expect((await estimateFunded(a, WALLET_A, spec(), noCoins, other))?.fundedBy?.credits).toBe("12545868000");
+      expect((await review(a, noCoins, other))?.fundedBy?.credits).toBe("12545868000");
   });
 
   it("moves only the rest where the move was cut off part way", async () => {
     const { a, kept } = await closedOnItsMove();
     kept[0].brings = 9_000_000;
-    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    const again = await review(a, noCoins, ORDER);
     expect(again?.fundedBy?.arrives).toBe(INVOICE + FEE_ROOM - 9_000_000);
     const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(feeShort(9_000_000)).mockResolvedValue(paid);
     // What came first is not all of it: the payment waits for the rest too.
@@ -531,12 +534,12 @@ describe("a payment whose app closed while its Dash moved", () => {
   it("asks for a new review where the cut off move was finished on its own meanwhile", async () => {
     const { a, kept } = await closedOnItsMove();
     kept[0].brings = 9_000_000;
-    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    const again = await review(a, noCoins, ORDER);
     vi.mocked(a.stopPurchaseMoves).mockImplementationOnce(async () => (kept.push({ ...ORDER, brings: 3_545_678, arriving: true }), null));
     const finished = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", Date.now() + 1_000, said, noWait, undefined, ORDER);
     await expect(finished).rejects.toMatchObject({ text: "The payment changed. Review it again." });
     expect(a.shieldedMove).toHaveBeenCalledOnce();
-    expect((await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.credits).toBeNull();
+    expect((await review(a, noCoins, ORDER))?.fundedBy?.credits).toBeNull();
   });
 
   it.each([
@@ -545,7 +548,7 @@ describe("a payment whose app closed while its Dash moved", () => {
   ])("asks for a new review where %s and the second was made on its own meanwhile", async (_, first) => {
     const { a, kept } = await closedOnItsMove();
     kept[0].brings = 9_000_000;
-    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    const again = await review(a, noCoins, ORDER);
     expect(again?.fundedBy?.credits).toBe(String((INVOICE + FEE_ROOM - 9_000_000 + 190) * 1000));
     vi.mocked(a.stopPurchaseMoves).mockImplementationOnce(async () => (kept.splice(0, 1, ...first, { ...ORDER, brings: 3_545_678, arriving: true }), null));
     const finished = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", Date.now() + 1_000, said, noWait, undefined, ORDER);
@@ -556,26 +559,26 @@ describe("a payment whose app closed while its Dash moved", () => {
   it("asks for a new review where another part of the cut off move was made after the review, and a third is still missing", async () => {
     const { a, kept } = await closedOnItsMove();
     kept[0].brings = 5_000_000;
-    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    const again = await review(a, noCoins, ORDER);
     kept.push({ ...ORDER, brings: 4_000_000, arriving: true });
     const stale = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, "g2", Date.now() + 1_000, said, noWait, undefined, ORDER);
     await expect(stale).rejects.toMatchObject({ text: "The payment changed. Review it again." });
     expect(a.shieldedMove).toHaveBeenCalledOnce();
-    expect((await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.arrives).toBe(INVOICE + FEE_ROOM - 9_000_000);
+    expect((await review(a, noCoins, ORDER))?.fundedBy?.arrives).toBe(INVOICE + FEE_ROOM - 9_000_000);
   });
 
   it("moves again once Platform refused the move for good, or its Dash was spent elsewhere", async () => {
     const refused = await closedOnItsMove();
     refused.kept.length = 0;
-    expect((await estimateFunded(refused.a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.credits).toBe("12545868000");
+    expect((await review(refused.a, noCoins, ORDER))?.fundedBy?.credits).toBe("12545868000");
     const spent = await closedOnItsMove();
     spent.kept[0].arriving = false;
-    expect((await estimateFunded(spent.a, WALLET_A, spec(), noCoins, ORDER))?.fundedBy?.credits).toBe("12545868000");
+    expect((await review(spent.a, noCoins, ORDER))?.fundedBy?.credits).toBe("12545868000");
   });
 
   it("asks for a new review where the move the review counted on was refused since", async () => {
     const { a, kept } = await closedOnItsMove();
-    const again = await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER);
+    const again = await review(a, noCoins, ORDER);
     expect(again?.fundedBy?.credits).toBeNull();
     kept.length = 0;
     const gone = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again!.fundedBy!, null, soon(), said, noWait, undefined, ORDER);
@@ -585,8 +588,129 @@ describe("a payment whose app closed while its Dash moved", () => {
 
   it("moves nothing while the engine's moves can't be read", async () => {
     const a = api({ purchaseMoves: vi.fn().mockRejectedValue(new Error("offline")) });
-    expect(await estimateFunded(a, WALLET_A, spec(), noCoins, ORDER)).toBeNull();
+    expect(await review(a, noCoins, ORDER)).toBeNull();
     await expect(runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", soon(), said, noWait, undefined, ORDER)).rejects.toThrow("offline");
     expect(a.shieldedMove).not.toHaveBeenCalled();
+  });
+
+  it("still pays from a Dash wallet that can while the engine's moves can't be read", async () => {
+    const a = api({ purchaseMoves: vi.fn().mockRejectedValue(new Error("offline")) });
+    await expect(estimateWithShielded(a, WALLET_A, vi.fn().mockResolvedValue(paid), spec(), ORDER)).resolves.toEqual(paid);
+    await expect(estimateWithShielded(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), ORDER)).rejects.toBe(noCoins);
+  });
+
+  /** A Dash wallet that pays once it holds the invoice and the fee, and refuses as the engine does. */
+  const FEE = 22_600;
+  const wallet = (holds: number) => {
+    const w = {
+      holds,
+      estimate: vi.fn(async (_s: DraftSpec): Promise<TxEstimate> => {
+        const available = w.holds;
+        if (available < INVOICE) throw appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available });
+        if (available < INVOICE + FEE) throw appError("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: FEE, available });
+        return paid;
+      }),
+    };
+    return w;
+  };
+  type Kept = Awaited<ReturnType<typeof closedOnItsMove>>["kept"][number];
+  const lands = (w: { holds: number }, m: Kept) => {
+    if (m.arriving) w.holds += m.brings;
+    m.arriving = false;
+  };
+  const send = (a: ReturnType<typeof api>, w: ReturnType<typeof wallet>, reviewed: { fundedBy?: Parameters<typeof runFunding>[4] }, until = soon(), wait = noWait) =>
+    runFunding(a, WALLET_A, w.estimate, spec(), reviewed.fundedBy!, "g2", until, said, wait, undefined, ORDER);
+
+  describe("whose first part lands while the payment is looked at", () => {
+    const cutOff = async () => {
+      const e = await closedOnItsMove();
+      e.kept[0].brings = 9_000_000;
+      return { ...e, w: wallet(0) };
+    };
+    /** The part lands right after the next read of the order's moves. */
+    const landsAfterRead = ({ a, kept: [part], w }: Awaited<ReturnType<typeof cutOff>>) =>
+      vi.mocked(a.purchaseMoves).mockImplementationOnce(async () => {
+        const { duffs, brings } = part;
+        lands(w, part);
+        return [{ duffs, brings, arriving: true }];
+      });
+
+    it("counts that part once in the review, whichever of the two reads it lands before", async () => {
+      const rest = INVOICE + FEE_ROOM - 9_000_000;
+      const refusing = await cutOff();
+      refusing.w.estimate.mockImplementationOnce(async () => {
+        lands(refusing.w, refusing.kept[0]);
+        throw noCoins;
+      });
+      expect((await estimateWithShielded(refusing.a, WALLET_A, refusing.w.estimate, spec(), ORDER)).fundedBy?.arrives).toBe(rest);
+      const reading = await cutOff();
+      landsAfterRead(reading);
+      expect((await estimateWithShielded(reading.a, WALLET_A, reading.w.estimate, spec(), ORDER)).fundedBy?.arrives).toBe(rest);
+    });
+
+    it("does not wait at Send for a part that is in: the rest moves, once", async () => {
+      const { a, kept, w } = await cutOff();
+      const reviewed = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);
+      landsAfterRead({ a, kept, w });
+      await expect(send(a, w, reviewed, soon(), async () => lands(w, kept[1]))).resolves.toEqual({ estimate: paid, cost: reviewed.fundedBy!.cost });
+      expect(a.shieldedMove).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("asks for no small move more where what is on its way pays the fee, though not all of the room", async () => {
+    // The first part is in and the refusal names the fee now, 22,600 the first review did not know of.
+    const { a, kept } = await closedOnItsMove();
+    Object.assign(kept[0], { brings: INVOICE + 10_000, arriving: false });
+    kept.push({ ...ORDER, brings: FEE_ROOM - 10_000, arriving: true });
+    const w = wallet(INVOICE + 10_000);
+    expect((await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER)).fundedBy).toMatchObject({ credits: null, cost: 0 });
+    // The engine counts 190 duffs less than an older protocol pays out.
+    const less = await closedOnItsMove();
+    less.kept[0].brings -= 190;
+    expect((await review(less.a, noCoins))?.fundedBy?.credits).toBeNull();
+    // Less than the fee: the rest is moved.
+    less.kept[0].brings = INVOICE + 20_000;
+    expect((await review(less.a, noCoins))?.fundedBy?.arrives).toBe(FEE_ROOM - 20_000);
+  });
+
+  describe("by a version that kept no order with its move, at the old fee", () => {
+    // Its room for the fee was 2,000 duffs, less than a payment costs now.
+    const OLD = INVOICE + 2_000;
+
+    it("asks before a second move, of what the fee lacks alone, and does not make it again when closed on it", async () => {
+      const { a, kept } = engine();
+      const w = wallet(OLD);
+      const reviewed = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);
+      expect(reviewed.fundedBy?.arrives).toBe(FEE + FEE_ROOM - 2_000);
+      expect(reviewed.fundedBy?.cost).toBeGreaterThan(0);
+      expect(reviewed.fee).toBeGreaterThanOrEqual(reviewed.fundedBy!.cost + FEE);
+      expect(a.shieldedMove).not.toHaveBeenCalled();
+
+      await expect(send(a, w, reviewed, Date.now() + 1_000)).rejects.toBeInstanceOf(PayFundingRefused);
+      expect(a.shieldedMove).toHaveBeenCalledOnce();
+      resetFunding();
+      const again = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);
+      expect(again.fundedBy).toMatchObject({ credits: null, cost: 0, grant: null });
+      await expect(send(a, w, again, soon(), async () => lands(w, kept[0]))).resolves.toEqual({ estimate: paid, cost: 0 });
+      expect(a.shieldedMove).toHaveBeenCalledOnce();
+    });
+
+    it("asks for a new review where the old Dash landed after one that moves all of it again", async () => {
+      const { a, kept } = engine();
+      const w = wallet(0);
+      const all = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);
+      expect(all.fundedBy?.arrives).toBe(INVOICE + FEE_ROOM);
+      w.holds = OLD;
+      await expect(send(a, w, all, Date.now() + 1_000)).rejects.toMatchObject({ text: "The payment changed. Review it again." });
+      expect([a.shieldedMove, a.stopPurchaseMoves].map((f) => vi.mocked(f).mock.calls.length)).toEqual([0, 0]);
+      const small = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);
+      expect(small.fundedBy?.arrives).toBe(FEE + FEE_ROOM - 2_000);
+      await expect(send(a, w, small, soon(), async () => lands(w, kept[0]))).resolves.toEqual({ estimate: paid, cost: small.fundedBy!.cost });
+    });
+
+    it("pays from the Dash wallet alone where the old Dash covers the fee", async () => {
+      const { a } = engine();
+      await expect(estimateWithShielded(a, WALLET_A, wallet(INVOICE + FEE).estimate, spec(), ORDER)).resolves.toEqual(paid);
+    });
   });
 });
