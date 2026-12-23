@@ -30,10 +30,11 @@ use crate::shell::Shell;
 #[cfg(debug_assertions)]
 pub const DEBUG_QUIT_DELAY: &str = "DW_DEBUG_QUIT_DELAY_MS";
 
-/// How long a quit waits for the engine to close ([`AppState::shutdown_engine`]). Longer than a lease's
-/// drain (H = 10 s) and a payment's wait for the network's echo (65 s) together, so a payment going out
-/// at the quit still gets its note. What runs longer ends as a crash would end it (E0-04 §8.5).
-pub const QUIT_LIMIT: Duration = Duration::from_secs(80);
+/// How long a quit waits for the engine to close: the library's shutdown budgets together (about 86 s),
+/// and more than a lease's drain (H = 10 s) and a payment's wait for the network's echo (65 s), so a
+/// payment going out at the quit still gets its note. The engine's own waits (a Shielded pass, an
+/// operation in flight) have no limit; what runs longer ends as a crash would end it (E0-04 §8.5).
+pub const QUIT_LIMIT: Duration = Duration::from_secs(90);
 
 #[cfg(test)]
 thread_local! {
@@ -959,7 +960,9 @@ impl AppState {
         }
     }
 
-    async fn close_engine(&self) -> Result<(), AppError> {
+    /// [`Self::shutdown_engine`] without the lock and the limit, for a desktop's quit, which sets both
+    /// itself (`shell::quit::close_engine`).
+    pub(crate) async fn close_engine(&self) -> Result<(), AppError> {
         #[cfg(test)]
         let delay = (self.quit_for_test.lock().unwrap()).map(|(_, delay)| delay);
         #[cfg(test)]

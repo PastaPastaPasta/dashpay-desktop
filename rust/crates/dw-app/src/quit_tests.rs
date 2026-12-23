@@ -8,6 +8,7 @@ use serde_json::json;
 use tauri::Manager;
 
 use crate::ipc_tests::Demo;
+use crate::shell::quit::close_engine;
 use crate::state::{AppState, QUIT_LIMIT};
 
 const LIMIT: Duration = Duration::from_millis(400);
@@ -29,9 +30,29 @@ fn unlocked(demo: &Demo, close: Duration) {
 /// Quits on this thread as `RunEvent::Exit` does; how long it took. The app's own teardown closes
 /// normally again.
 fn quit(demo: &Demo) -> Duration {
+    let limit = (demo
+        .handle()
+        .state::<AppState>()
+        .quit_for_test
+        .lock()
+        .unwrap())
+    .unwrap()
+    .0;
+    quit_with(demo, || drop(close_engine(demo.handle(), limit)))
+}
+
+/// As the Windows updater and the phones do.
+fn shut_down(demo: &Demo) -> Duration {
+    let state = demo.handle().state::<AppState>();
+    quit_with(demo, || {
+        tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())).unwrap()
+    })
+}
+
+fn quit_with(demo: &Demo, close: impl FnOnce()) -> Duration {
     let state = demo.handle().state::<AppState>();
     let at = Instant::now();
-    tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())).unwrap();
+    close();
     let took = at.elapsed();
     *state.quit_for_test.lock().unwrap() = None;
     took
@@ -44,19 +65,21 @@ fn vault_state(demo: &Demo) -> dw_vault::LockState {
 
 #[test]
 fn a_quit_locks_the_wallet_while_its_close_hangs_and_gives_up_at_its_limit() {
-    let demo = Demo::new();
-    unlocked(&demo, HUNG);
-    let took = quit(&demo);
-    assert!(took >= LIMIT, "{took:?}");
-    assert!(took < Duration::from_secs(20), "{took:?}");
-    // The hung close locked nothing: the quit did.
-    assert_eq!(vault_state(&demo), dw_vault::LockState::Locked);
-    let unlock = demo.call("unlock", json!({ "passphrase": "typed" }));
-    assert_eq!(
-        vault_state(&demo),
-        dw_vault::LockState::Locked,
-        "{unlock:?}"
-    );
+    for close in [quit, shut_down] {
+        let demo = Demo::new();
+        unlocked(&demo, HUNG);
+        let took = close(&demo);
+        assert!(took >= LIMIT, "{took:?}");
+        assert!(took < Duration::from_secs(20), "{took:?}");
+        // The hung close locked nothing: the quit did.
+        assert_eq!(vault_state(&demo), dw_vault::LockState::Locked);
+        let unlock = demo.call("unlock", json!({ "passphrase": "typed" }));
+        assert_eq!(
+            vault_state(&demo),
+            dw_vault::LockState::Locked,
+            "{unlock:?}"
+        );
+    }
 }
 
 /// A command that never lets go of the session does not hold up the lock.

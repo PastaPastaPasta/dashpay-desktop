@@ -566,14 +566,15 @@ fn run_desktop() {
             #[cfg(desktop)]
             shell::quit::end_if_stuck();
             shell::quit::hide_for_exit(handle);
+            // First: neither the clipboard nor the claim, which may wait for others, holds it up.
             state.lock_for_quit();
             #[cfg(desktop)]
             shell::device::clear_secret();
-            // Flush and release every wallet database before the process ends.
-            // Boxed: this is the main thread (#2094).
-            if let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())) {
-                eprintln!("dashpay-desktop: engine shutdown: {e}");
-            }
+            // Before the wait: a launch during it would hand itself to this
+            // process and end, showing nothing. Without the claim it waits
+            // for the instance lock, or says why it can't open.
+            shell::native::release_single_instance(handle);
+            shell::quit::close_engine(handle, shell::quit::ENGINE_LIMIT);
         }
         // An AppImage restarts off its old mount; elsewhere Tauri restarts.
         #[cfg(target_os = "linux")]
