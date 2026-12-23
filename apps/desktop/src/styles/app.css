@@ -8513,9 +8513,12 @@ button.bell-row-open:focus-visible {
   content: "✗";
 }
 
-/* No taller than the text line it sits on. */
+/* It adds no height to the text line it sits on. */
 :where(.registration) .info-sheet-tip {
-  margin-block: calc((32px - var(--dw-type-footnote-line)) / -2);
+  min-width: 24px;
+  min-height: 24px;
+  margin-block: calc((24px - var(--dw-type-footnote-line)) / -2);
+  margin-inline-start: var(--dw-space-xxs);
 }
 
 /* The name a Confirm is about. */
