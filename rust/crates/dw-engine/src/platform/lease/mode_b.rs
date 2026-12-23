@@ -91,8 +91,12 @@
 //! of it ([`FundingBlock::Step`]). Such a row is never attributed to another
 //! step's standing marker instead: a rolled-back journal can keep one
 //! draft's marker and lose another's. Liveness: a new registration waits
-//! until the row is attributed (the identity it created is adopted, which
-//! re-keys it).
+//! until the row is attributed: the identity it created is adopted, which
+//! re-keys it, or the registration that holds the lock creates from it, which
+//! tracks it at that registration's index first, whether or not the create
+//! then succeeds (`RegistrationLib::take_index`; a draft the lock matches is
+//! offered it before a new one). A step whose own marker stands keeps reading
+//! `MaybeSent` either way.
 //!
 //! **The funding gate** (§2a.3, in the J step that would take a funding
 //! call's permit): the wallet's rows must be known; the step must have no

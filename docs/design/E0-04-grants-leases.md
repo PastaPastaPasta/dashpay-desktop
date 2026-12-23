@@ -2384,8 +2384,8 @@ steps.
 1. every encrypted vault locks before the first close and stays locked, also when an unlock is under way
    (`Vault::end_unlocks`). It is `lock_vault`'s gate and freeze (§8.1): a call admitted before it keeps its permit
    and ends in the drain, and one that needs another signature then fails `Locked`, as at any lock;
-2. the sessions close as above. The app waits 80 s for that (`QUIT_LIMIT`): longer than H and dash-spv's 65 s
-   acceptance wait together, so a payment going out at the quit still gets its message and address-book entry;
+2. the sessions close as above. The app waits 90 s for that (`QUIT_LIMIT`): the library's own shutdown
+   budgets together (about 86 s), and longer than H and dash-spv's 65 s acceptance wait together, so a payment going out at the quit still gets its message and address-book entry;
 3. on the desktop the process ends itself five seconds later, should the rest of the exit be stuck.
 
 What is still running at the limit ends as a crash would end it (the `kill9` tests). A payment, an asset lock or a

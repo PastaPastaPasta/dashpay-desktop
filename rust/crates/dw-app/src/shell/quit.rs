@@ -4,15 +4,21 @@
 //! on screen, frozen, until the process ends. [`hide_for_exit`] takes every
 //! window and the tray icon off the screen first.
 //!
-//! What is gone from the screen may not live on: the open wallet locks
-//! next, the wait has a limit (`AppState::shutdown_engine`), and
-//! [`end_if_stuck`] ends the process when even that does not come to its end
-//! (issue 426). A process left behind would hold the data folder, and every
-//! launch would say that the app is still closing.
+//! What is gone from the screen may not live on (issue 426): the open wallet
+//! locks next, [`close_engine`] bounds the wait, and [`end_if_stuck`] ends the
+//! process when even that does not come to its end. A process left behind,
+//! which nobody can see, would hold the data root's lock against every
+//! relaunch.
 
+use std::sync::mpsc;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime};
+
+use crate::state::AppState;
+
+/// How long a quit waits for the engine.
+pub const ENGINE_LIMIT: Duration = crate::state::QUIT_LIMIT;
 
 /// How much longer than the engine's close the rest of the exit may take.
 #[cfg(desktop)]
@@ -23,7 +29,42 @@ const EXIT_GRACE: Duration = Duration::from_secs(5);
 /// does not start.
 #[cfg(desktop)]
 pub fn end_if_stuck() {
-    dw_desktop::process::end_within(crate::state::QUIT_LIMIT + EXIT_GRACE);
+    dw_desktop::process::end_within(ENGINE_LIMIT + EXIT_GRACE);
+}
+
+/// Locks the open wallet, then flushes and releases every wallet database,
+/// for up to `limit`; whether the engine's shutdown ended. After `false` the
+/// caller ends the process with the shutdown still running, which the stores
+/// survive as they do a crash. The shutdown has its own thread, so no busy
+/// runtime worker can hold up the limit.
+pub fn close_engine<R: Runtime>(app: &AppHandle<R>, limit: Duration) -> bool {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.lock_for_quit();
+    }
+    let (ended_tx, ended_rx) = mpsc::channel();
+    let handle = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("dw-quit".into())
+        .spawn(move || {
+            if let Some(state) = handle.try_state::<AppState>()
+                && let Err(e) = tauri::async_runtime::block_on(Box::pin(state.close_engine()))
+            {
+                eprintln!("dashpay-desktop: engine shutdown: {e}");
+            }
+            let _ = ended_tx.send(());
+        });
+    // Without its thread the sender is gone too: the wait ends at once.
+    if let Err(e) = spawned {
+        eprintln!("dashpay-desktop: engine shutdown: {e}");
+    }
+    match ended_rx.recv_timeout(limit) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::error!(limit_secs = limit.as_secs(), reason = %e, "quit: the engine's shutdown did not end; exiting without it");
+            eprintln!("dashpay-desktop: the engine's shutdown did not end; exiting without it");
+            false
+        }
+    }
 }
 
 /// Hides every window and the tray icon now, on the event loop's thread,
@@ -47,5 +88,94 @@ pub fn hide_for_exit<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(target_os = "linux")]
     if let Some(display) = gtk::gdk::Display::default() {
         display.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::time::Instant;
+
+    use super::*;
+    use crate::error::AppCode;
+    use crate::instance::InstanceLock;
+    use crate::launch::LaunchOptions;
+
+    /// Set to a data root: `quit_probe` opens it and quits.
+    const PROBE: &str = "DW_QUIT_PROBE";
+    const PROBE_LIMIT: Duration = Duration::from_secs(1);
+
+    fn open(root: &Path) -> tauri::App<tauri::test::MockRuntime> {
+        let app = tauri::test::mock_app();
+        let opts = LaunchOptions {
+            data_dir: Some(root.to_path_buf()),
+            ..LaunchOptions::default()
+        };
+        let state = AppState::new(
+            app.handle(),
+            opts,
+            Instant::now(),
+            Default::default(),
+            || unreachable!("--datadir given"),
+        )
+        .unwrap();
+        app.manage(state);
+        app
+    }
+
+    #[test]
+    fn a_quit_waits_for_an_engine_that_closes() {
+        let dir = dw_testutil::private_tempdir();
+        let app = open(&dir.path().join("data"));
+        assert!(close_engine(app.handle(), ENGINE_LIMIT));
+    }
+
+    /// Another process, so that its end is what frees the root, as for a
+    /// relaunch after a quit.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_quit_ends_though_the_engines_shutdown_hangs() {
+        let dir = dw_testutil::private_tempdir();
+        let root = dir.path().join("data");
+        let mut quitting = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "shell::quit::tests::quit_probe",
+                "--test-threads=1",
+            ])
+            .env(PROBE, &root)
+            .env(crate::state::DEBUG_QUIT_DELAY, "3600000")
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(120);
+        let status = loop {
+            if let Some(status) = quitting.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                quitting.kill().unwrap();
+                quitting.wait().unwrap();
+                panic!("the quit still waits for the engine");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(status.code(), Some(3), "the limit did not end the wait");
+        InstanceLock::acquire(&root, dw_fs::instance::BUSY_WAIT)
+            .expect("a relaunch takes the root's lock");
+    }
+
+    /// The other process of `a_quit_ends_though_the_engines_shutdown_hangs`:
+    /// exits 3 when the limit ended the wait. A no-op otherwise.
+    #[test]
+    fn quit_probe() {
+        let Some(root) = std::env::var_os(PROBE) else {
+            return;
+        };
+        let root = Path::new(&root);
+        let app = open(root);
+        let held = InstanceLock::acquire(root, Duration::ZERO).unwrap_err();
+        assert_eq!(held.code_str(), AppCode::AlreadyRunning.as_str());
+        let ended = close_engine(app.handle(), PROBE_LIMIT);
+        std::process::exit(if ended { 0 } else { 3 });
     }
 }
