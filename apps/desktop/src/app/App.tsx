@@ -695,7 +695,9 @@ function Shell() {
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
   // About reads nothing of a wallet: it opens over onboarding and the lock screen too.
   const overScreens = dialog === "about" && !(forgot && !onboarding);
-  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectWallet || signWallet ? null : dialog;
+  // A new PIN for a lost key opens over the sheet whose prompt asked for it, which then takes the new PIN.
+  const overSheets = dialog === "lostPin";
+  const shown = notice || ((locked || onboarding) && !overScreens) || (!overSheets && (sheet || layered || connectWallet || signWallet)) ? null : dialog;
   useEffect(() => {
     if (dialog !== shown) closeDialog();
   }, [dialog, shown]);

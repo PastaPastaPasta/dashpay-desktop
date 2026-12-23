@@ -110,7 +110,7 @@ for (const u of UNITS)
     // What the payment's draft pays and the spend it asks to authorise, in duffs.
     const paid = await page.waitForFunction(() => {
       const drafts = Object.values(window.__dwFixture!.world.send.drafts) as { recipients: { amount: number }[] }[];
-      const spend = window.__dwFixture!.world.grants.map((g) => g.grant.purpose as { kind: string; maxDuffs?: number }).find((p) => p.kind === "spend");
+      const spend = window.__dwFixture!.world.grants.map((g) => g.grant.purpose as { kind: string; maxDuffs?: number }).find((p) => p.kind === "payment");
       return drafts.length > 0 && spend ? { amount: drafts[drafts.length - 1].recipients[0].amount, cap: spend.maxDuffs } : null;
     });
     const { amount, cap } = (await paid.jsonValue())!;

@@ -7,7 +7,7 @@
 // and dw-uri's, tested in Rust; this models their answers and refusals for the screens.
 // `World.send.broadcast` picks what the next broadcast does.
 
-import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty, TxNote, TxNoteImportOutcome, HomePools } from "../api/generated/types";
+import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty, TxNote, TxNoteImportOutcome, HomePools, PaymentTarget } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { mainUsername } from "./dashpay";
@@ -37,6 +37,20 @@ const MAX_MONEY = 21_000_000 * 100_000_000;
 const GAP_LIMIT = 20;
 /** dw-uri's QR limit (QT-084). */
 const QR_MAX_CHARS = 255;
+
+/** What a payment pays, as its approval names it (dw-engine `PaymentTerms`): payees, amounts, whose
+ * the fee is, the change address and a swap's memo; never the coins, the fee rate or a label. */
+export function paymentTerms(w: World, walletId: string, to: PaymentTarget): string {
+  if (to.kind === "psbt") return `psbt ${to.psbt}`;
+  if (to.kind === "address") return termsOf({ recipients: [{ address: to.address, amount: to.amountDuffs, subtractFeeFromAmount: to.subtractFee, label: null, message: null }], contact: null, change: { kind: "auto" } });
+  const d = w.send.drafts[to.draft];
+  if (!d) throw fail("app.unknown_handle", `no handle ${to.draft}`);
+  if (d.walletId !== walletId) throw fail("invalid_argument", "one payment of this wallet at a time");
+  return termsOf(d);
+}
+
+const termsOf = (d: Pick<Draft, "recipients" | "contact" | "change" | "swapMemo">): string =>
+  JSON.stringify([d.recipients.map((r) => [d.contact ? [d.contact.identity, d.contact.contact] : r.address, r.amount, r.subtractFeeFromAmount]), d.change, d.swapMemo ?? null]);
 
 /** What the next `draft_broadcast` does. */
 export type BroadcastMode = "ok" | "unknown" | "rejected" | "noPeers";
@@ -566,8 +580,8 @@ export const refused = (refusal: TxActionRefusalName, walletId: string | null = 
 
 export interface SendDeps {
   wallet(w: World, walletId: string): FixtureWallet;
-  /** An unused `spend` grant of the wallet that a key can use, or `null`. */
-  spendGrant(w: World, grantId: string, walletId: string): FixtureGrant | null;
+  /** An unused `payment` grant of the wallet that a key can use, or `null`. */
+  paymentGrant(w: World, grantId: string, walletId: string): FixtureGrant | null;
   /** Redeems (or revokes) a grant. */
   useGrant(w: World, grantId: string): void;
   /** DP3-01's contact checks of `r` (D2 for a draft, D4 for `prepare`), in the engine's order;
@@ -576,7 +590,7 @@ export interface SendDeps {
   checkContact(w: World, walletId: string, r: Pair, stage: "draft" | "prepare", amount?: () => void): void;
   /** For a `begin_flow` lease id: charges `outflow` to the lease's Spend budget, or throws the
    * engine's refusal; `false` when `id` is not a lease id (a vault grant). */
-  chargeLease(ctx: Ctx, walletId: string, id: string, outflow: number): boolean;
+  chargeLease(ctx: Ctx, walletId: string, id: string, outflow: number, pays: string): boolean;
   /** The pair's payment lock (DP3-01 D8); `null` when none. */
   paymentLock(w: World, walletId: string, r: Pair): PaymentLockInfo | null;
   /** Sets or (`null`) clears the pair's payment lock, signalled. */
@@ -695,7 +709,7 @@ function moveBalance(wallet: FixtureWallet, delta: number, bucket: "confirmed" |
   wallet.summary = { ...wallet.summary, balances: { ...b, [bucket]: b[bucket] + delta, total: b.total + delta } };
 }
 
-export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, chargeLease, paymentLock, setPaymentLock, contactPaid }: SendDeps): Handlers {
+export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, chargeLease, paymentLock, setPaymentLock, contactPaid }: SendDeps): Handlers {
   const draftOf = (w: World, h: number) => {
     const found = w.send.drafts[h];
     if (!found) throw unknownHandle(h);
@@ -951,7 +965,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       return psbt;
     },
 
-    // The `spend` grant caps what leaves the wallet: the outputs it does not own (recipients, a
+    // The `payment` grant is for this draft's payment and caps what leaves the wallet: the outputs it does not own (recipients, a
     // foreign change address) plus the fee. The plan is checked before the grant, as the engine.
     // A contact payment (DP3-01 D4) checks the contact again first, takes a lease id too, and
     // only once the grant is charged reserves the contact's address (reused until handed out).
@@ -974,11 +988,11 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       const externalSent = outputs.filter((o) => !o.isMine).reduce((n, o) => n + o.amount, 0);
       const debit = externalSent + built.fee;
       // A lease is charged here (its refusal thrown); a vault grant is checked below.
-      const leased = d.contact !== null && chargeLease(ctx, d.walletId, grantId, debit);
+      const leased = d.contact !== null && chargeLease(ctx, d.walletId, grantId, debit, termsOf(d));
       if (!leased) {
-        const grant = spendGrant(world, grantId, d.walletId);
-        if (!grant) throw fail("send.grant_invalid", "grant invalid");
-        const cap = grant.grant.purpose.kind === "spend" ? grant.grant.purpose.maxDuffs : 0;
+        const grant = paymentGrant(world, grantId, d.walletId);
+        if (!grant || grant.pays !== termsOf(d)) throw fail("send.grant_invalid", "grant invalid");
+        const cap = grant.grant.purpose.kind === "payment" ? grant.grant.purpose.maxDuffs : 0;
         useGrant(world, grantId);
         if (debit > cap) throw fail("send.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: cap, outflow: debit });
       }

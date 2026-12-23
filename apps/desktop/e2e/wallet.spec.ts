@@ -282,8 +282,8 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
     const txid = await world(page, (w) => w.wallets[0].rows[0].txid);
     await expect(page.getByTestId("pay-result-txid").locator("bdi[title]")).toHaveAttribute("title", txid);
-    // The spend grant was capped at the confirmed total.
-    expect(await world(page, (w) => w.grants.map((g) => [g.grant.purpose, g.used]))).toEqual([[{ kind: "spend", maxDuffs: 50_022_600 }, true]]);
+    // The grant was for this payment, capped at the confirmed total.
+    expect(await world(page, (w) => w.grants.map((g) => [g.grant.purpose, g.used]))).toMatchObject([[{ kind: "payment", maxDuffs: 50_022_600, to: { kind: "draft" } }, true]]);
 
     await page.getByTestId("pay-result-details-toggle").click();
     await page.getByTestId("pay-result-show").click();
@@ -532,7 +532,7 @@ test.describe("Pay", () => {
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
     const [cap, debit] = await world(page, (w) => [w.grants[0].grant.purpose, -w.wallets[0].rows[0].amount]);
-    expect(cap).toEqual({ kind: "spend", maxDuffs: debit });
+    expect(cap).toMatchObject({ kind: "payment", maxDuffs: debit });
   });
 
   test("a fully mixed payment refused as an absurd fee offers Subtract fee (MX-FEE)", async ({ page }) => {

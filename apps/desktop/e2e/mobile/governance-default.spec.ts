@@ -1,5 +1,6 @@
 import { expect, test } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // Governance data on a phone: on by default (Masternodes turns it on with no question), and
 // Settings ▸ Advanced's switch turns it off for good. A desktop asks (e2e/governance.spec.ts).
@@ -68,3 +69,22 @@ for (const [width, height] of [[360, 740], [320, 720]]) {
     expect(labelBounds.lines, "the Payments label stays on one line").toBe(1);
   });
 }
+
+test("a vote cast offline: each masternode's result takes the row beside its Waiting chip", async ({ page }) => {
+  await openPhone(page, "governance", "light", "&unlock=pin-nobio");
+  await page.evaluate(() => void (window.__dwFixture!.world.governance.sync.peers = 0));
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("proposal-row-dashcon-2027-venue").tap();
+  await page.getByTestId("proposal-vote").tap();
+  await page.getByTestId("vote-outcome-yes").tap();
+  await page.getByTestId("vote-send").tap();
+  await expect(page.getByTestId("vote-pin-key-1")).toBeEnabled();
+  await enterPin(page, "vote-pin", PIN);
+  await expect(page.getByTestId("vote-result-title")).toHaveText("2 of 2 votes waiting to be sent", { timeout: 15_000 });
+  await settle(page);
+  const row = page.getByTestId("vote-result-b2b2b2b2");
+  await expect(row).toContainText("Waiting");
+  const [all, text] = await Promise.all([row.boundingBox(), row.locator("> span").first().boundingBox()]);
+  expect(text!.width).toBeGreaterThan(all!.width / 2);
+});

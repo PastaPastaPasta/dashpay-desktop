@@ -60,6 +60,40 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 }
 
+/** The proposal pane's lines of the wallet's masternodes. */
+const paneVotes = (page: Page) => page.getByTestId("proposal-pane-masternodes");
+
+test("a vote cast offline says it waits, and one its deadline overtook that it wasn't sent", async ({ page }) => {
+  const errors = await open(page, "governance");
+  await page.evaluate(() => void (window.__dwFixture!.world.governance.sync.peers = 0));
+  await page.getByTestId("proposal-row-dashcon-2027-venue").click();
+  await page.getByTestId("proposal-vote").click();
+  await page.getByTestId("vote-outcome-yes").click();
+  await page.getByTestId("vote-passphrase").fill("demo");
+  await page.getByTestId("vote-send").click();
+  await expect(page.getByTestId("vote-result-title")).toHaveText("2 of 2 votes waiting to be sent");
+  const row = page.getByTestId("vote-result-b2b2b2b2");
+  await expect(row).toContainText("sent when the wallet reconnects, if voting is still open");
+  await expect(row).toContainText("Waiting");
+  await fontsReady(page);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await page.getByTestId("vote-done").click();
+  await expect(paneVotes(page)).toContainText("Yes · not sent yet");
+
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    for (const [proposal, votes] of Object.entries(world.governance.unsent))
+      for (const [node, vote] of Object.entries(votes)) {
+        vote.missed = true;
+        delete world.governance.votes[proposal][node];
+      }
+    emit({ kind: "governance", network: world.launch.network.dirName });
+  });
+  await expect(paneVotes(page)).toContainText("Your Yes vote wasn't sent in time");
+  await expect(paneVotes(page)).not.toContainText("not sent yet");
+  expect(errors).toEqual([]);
+});
+
 const calls = (page: Page, cmd: string) => page.evaluate((c) => window.__dwFixture!.calls.filter((x) => x === c).length, cmd);
 
 test("two clicks on Vote in one task send one batch, and the result stays (MG-11 review m3)", async ({ page }) => {

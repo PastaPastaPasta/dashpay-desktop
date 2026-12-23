@@ -172,6 +172,6 @@ for (const c of CASES)
     await fromMore(page, "settings-wallets");
     await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
     const funded = page.getByTestId("settings-remove-sheet").getByTestId("settings-remove-funded");
-    await expect(funded).toContainText("Only its recovery phrase (and extra recovery word, if you added one) or a backup can bring it back.");
+    await expect(funded).toContainText("Only its recovery phrase (and extra recovery word, if you added one) can bring it back.");
     await expect(page.getByTestId("settings-remove-sheet")).not.toContainText("BIP39");
   });

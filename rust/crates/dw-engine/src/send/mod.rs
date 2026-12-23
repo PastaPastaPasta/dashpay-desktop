@@ -3,7 +3,7 @@
 //!
 //! Flow: [`NetworkSession::new_tx_draft`] → setters (offline validation) →
 //! [`TxDraft::estimate`] (plan only) → [`TxDraft::prepare`] (plan, redeem the
-//! `Spend` grant, build and sign through the vault's `VaultSigner`, reserve
+//! `Payment` or `Spend` grant, build and sign through the vault's `VaultSigner`, reserve
 //! the inputs) → [`TxDraft::broadcast`] or [`TxDraft::abandon`].
 //!
 //! Funds and reservations go through platform-wallet's
@@ -18,6 +18,7 @@
 //! spending limit means the same in both. The fee alone is also bounded by
 //! [`MAX_TX_FEE`] (`send.absurd_fee`).
 
+mod approval;
 pub(crate) mod chain;
 mod contact;
 #[cfg(test)]
@@ -60,6 +61,7 @@ use crate::platform::lease::{
 use crate::platform::payment_locks::Pair;
 use crate::{EngineError, NetworkSession, WalletId};
 
+pub use self::approval::{PaymentPayee, PaymentTerms};
 pub use self::contact::ContactRecipient;
 pub(crate) use self::contact::check_payee;
 
@@ -409,7 +411,7 @@ pub struct PreparedSummary {
     /// Paid to scripts the wallet does not own.
     pub external_sent: u64,
     /// `external_sent + fee`: inputs minus outputs back to the wallet; the
-    /// figure the `Spend` grant caps.
+    /// figure the grant caps.
     pub total_debit: u64,
     /// It spends a coin someone else sent that is neither locked nor
     /// confirmed (coin control's choice): it waits for that payment to
@@ -1945,7 +1947,7 @@ impl TxDraft {
             .await
     }
 
-    /// Plans, signs through the vault with a `Spend` grant and reserves the
+    /// Plans, signs through the vault with a `Payment` or `Spend` grant and reserves the
     /// inputs. Never broadcasts. The grant is redeemed only after the plan
     /// and an unsigned dry-run build of it succeeded, so a balance error or
     /// an unbuildable coin-control choice does not consume it.
@@ -2023,14 +2025,22 @@ impl TxDraft {
         // does not carry its own key) fails before the plan. A grant that is
         // unknown, expired, of another purpose or for another wallet fails
         // after it, when it is redeemed, so plan errors are reported first.
+        let named = session.named_payment(&wallet_id, &grant_id);
+        let kind = if named.is_some() {
+            GrantKind::Payment
+        } else {
+            GrantKind::Spend
+        };
         if let Err(e @ (VaultError::NoVault | VaultError::Locked | VaultError::MixingOnly)) =
             session
                 .vault
-                .check_grant(&grant_id, GrantKind::Spend, Some(&wallet_id.0))
+                .check_grant(&grant_id, kind, Some(&wallet_id.0))
         {
             return Err(vault_failure(e));
         }
         let r = self.resolve(&fence).await?;
+        r.check_address()?;
+        self.check_named(named, &r)?;
         let wallet = session.wallet(&wallet_id).await?;
         let (recipient_mine, change_mine, external_sent) = self.outflow_of(&r, &wallet).await?;
 
@@ -2044,7 +2054,7 @@ impl TxDraft {
             if invoice.is_some_and(|(_, _, deadline)| tokio::time::Instant::now() >= deadline) {
                 return Ok(Err(SendFailure::Cancelled));
             }
-            let token = vault.redeem_grant(&grant_id, GrantKind::Spend, Some(&wallet_id.0))?;
+            let token = vault.redeem_grant(&grant_id, kind, Some(&wallet_id.0))?;
             let max_duffs = token.max_duffs().unwrap_or(0);
             if outflow > max_duffs {
                 return Ok(Err(SendFailure::GrantExceeded { max_duffs, outflow }));
@@ -2082,6 +2092,8 @@ impl TxDraft {
         invoice: Option<&(String, u64, tokio::time::Instant)>,
     ) -> Result<Arc<PreparedTx>, EngineError> {
         let r = self.resolve(&fence).await?;
+        r.check_address()?;
+        self.check_named(lease.payment(), &r)?;
         let wallet = self.session.wallet(&self.wallet_id).await?;
         let (recipient_mine, change_mine, external_sent) = self.outflow_of(&r, &wallet).await?;
         let outflow = external_sent.saturating_add(r.plan.fee);

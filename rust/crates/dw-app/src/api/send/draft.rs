@@ -279,7 +279,7 @@ pub struct PreparedTxSummary {
     /// What the recipients receive.
     pub total_sent: u64,
     /// Inputs minus outputs back to the wallet: what leaves the wallet, fee
-    /// included; the figure a `Spend` grant caps.
+    /// included; the figure a `Payment` grant caps.
     pub total_debit: u64,
     /// Paid to scripts the wallet does not own (recipients and a foreign
     /// change address), fee excluded.
@@ -402,7 +402,7 @@ pub struct PsbtAnalysis {
     pub outputs: Vec<PsbtOutput>,
     /// `null` while an input's value is missing or unverified.
     pub fee: Option<u64>,
-    /// What leaves the wallet; `null` like `fee`. A signing `Spend` grant
+    /// What leaves the wallet; `null` like `fee`. A signing `Payment` grant
     /// must cover it.
     pub total: Option<u64>,
     pub unsigned_inputs: u32,

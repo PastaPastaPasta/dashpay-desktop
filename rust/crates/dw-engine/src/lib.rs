@@ -27,6 +27,7 @@ mod bounded_read;
 pub mod coinjoin;
 mod coins;
 pub mod compat;
+mod contact_coverage;
 mod context;
 pub mod csv_export;
 #[cfg(test)]
@@ -161,8 +162,8 @@ pub use send::route::{
 };
 pub use send::{
     BroadcastOutcome, ChangePolicy, CoinSource, ContactRecipient, FeeMode, MAX_TX_FEE,
-    PreparedInput, PreparedOutput, PreparedSummary, PreparedTx, RECOMMENDED_FEE_PER_KB, Recipient,
-    SMALL_CHANGE, SendFailure, TxDraft, TxEstimate,
+    PaymentPayee, PaymentTerms, PreparedInput, PreparedOutput, PreparedSummary, PreparedTx,
+    RECOMMENDED_FEE_PER_KB, Recipient, SMALL_CHANGE, SendFailure, TxDraft, TxEstimate,
 };
 pub use session::{CreatedWallet, NetworkSession, SessionOptions, WalletBalances, WalletId};
 pub use sync::{PeerInfo, RescanFrom, SyncPhase, SyncPhaseProgress, SyncSnapshot};

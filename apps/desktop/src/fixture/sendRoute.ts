@@ -9,6 +9,7 @@
 // step 2 pays it: its record reads sent and `historyChanged` names its transaction.
 
 import type { AppError, MoveToCoreQuote, SendRouteQuote, SendRouteSource, SendRouteView, ShieldedSpendQuote } from "../api/generated/types";
+import { paymentTerms } from "./send";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import { pendingHandlers } from "./pending";
@@ -75,6 +76,8 @@ function quote(ctx: Ctx, walletId: string, source: SendRouteSource, recipient: s
   };
 }
 
+const step2Terms = (ctx: Ctx, walletId: string, address: string, amountDuffs: number) => paymentTerms(ctx.world, walletId, { kind: "address", address, amountDuffs, subtractFee: false });
+
 export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
   send_route_quote: ({ walletId, source, recipient, amountDuffs }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number }, ctx: Ctx) =>
     quote(ctx, walletId, source, recipient, amountDuffs),
@@ -86,8 +89,8 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     if (routes.some(open)) throw refused("open");
     const q = quote(ctx, walletId, source, recipient, amountDuffs);
     if (BigInt(q.step1Credits) > BigInt(step1Credits)) throw refused("changed");
-    const spend = checkGrant(ctx.world, spendGrant, walletId, ["spend"]);
-    if (spend?.grant.purpose.kind !== "spend" || spend.grant.purpose.maxDuffs !== amountDuffs + ROUTE_STEP2_FEE) throw fail("send.grant_invalid", "grant invalid");
+    const spend = checkGrant(ctx.world, spendGrant, walletId, ["payment"]);
+    if (spend?.grant.purpose.kind !== "payment" || spend.pays !== step2Terms(ctx, walletId, recipient, amountDuffs) || spend.grant.purpose.maxDuffs !== amountDuffs + ROUTE_STEP2_FEE) throw fail("send.grant_invalid", "grant invalid");
     useGrant(ctx.world, spendGrant);
     const withdraw = String(BigInt(amountDuffs + ROUTE_STEP2_FEE) * CREDITS_PER_DUFF);
     let own: string;
@@ -127,8 +130,8 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     const v = routesOf(ctx, walletId).find((r) => r.id === id);
     if (!v) throw refused("notFound");
     if (v.state.kind !== "ready") throw refused(v.state.kind);
-    const g = checkGrant(ctx.world, grant, walletId, ["spend"]);
-    if (g?.grant.purpose.kind !== "spend") throw fail("send.grant_invalid", "grant invalid");
+    const g = checkGrant(ctx.world, grant, walletId, ["payment"]);
+    if (g?.pays !== step2Terms(ctx, walletId, v.recipient, v.amountDuffs)) throw fail("send.grant_invalid", "grant invalid");
     const refusal = ctx.world.sendRouteFinishRefusal;
     if (refusal) throw refusal;
     useGrant(ctx.world, grant);

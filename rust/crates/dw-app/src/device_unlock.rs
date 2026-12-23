@@ -193,9 +193,25 @@ pub struct DevicePrompt {
     pub subtitle: Option<String>,
     /// The cancel button (Android; iOS names it itself).
     pub cancel: String,
+    /// The language of the words above (a BCP 47 tag): a payment's prompt is
+    /// worded here in it ([`Self::for_payment`]).
+    #[ts(optional, as = "Option<String>")]
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 impl DevicePrompt {
+    /// The prompt of a payment's approval: its lines are the payment's,
+    /// whatever the window asked them to be.
+    pub(crate) fn for_payment(self, words: &crate::payment_words::PaymentWords) -> Self {
+        let (title, subtitle) = words.lines(self.language.as_deref());
+        Self {
+            title,
+            subtitle,
+            ..self
+        }
+    }
+
     fn checked(self) -> Result<Self, AppError> {
         let fits = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max;
         if !fits(&self.title, 120)
@@ -732,7 +748,7 @@ impl<'a> PinTurn<'a> {
 
 /// The app's device store and the lock that keeps its prompts one at a time.
 pub struct DeviceUnlock {
-    store: RwLock<Arc<dyn DeviceSecretStore>>,
+    store: Store,
     /// The clock PIN waits run on (src/pin_unlock.rs).
     clock: RwLock<Arc<dyn BootClock>>,
     /// One store call at a time: prompts, and PIN attempts, so no two read
@@ -758,7 +774,7 @@ pub struct DeviceUnlock {
 impl Default for DeviceUnlock {
     fn default() -> Self {
         Self {
-            store: RwLock::new(Arc::new(NoDeviceStore)),
+            store: Arc::new(RwLock::new(Arc::new(NoDeviceStore))),
             clock: RwLock::new(Arc::new(SystemBootClock)),
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
@@ -772,6 +788,33 @@ impl Default for DeviceUnlock {
             forget_fails: Mutex::new(None),
         }
     }
+}
+
+type Store = Arc<RwLock<Arc<dyn DeviceSecretStore>>>;
+
+/// Whether a secret this phone's store keeps opens `vault_id`, as
+/// [`DeviceUnlock::slot`] and [`DeviceUnlock::pin_slot`] read the indexes in
+/// `dir`. One that can't be read counts, as for
+/// `api::vault::device_protected`. Blocks.
+fn opens_vault(store: &dyn DeviceSecretStore, dir: &Path, vault_id: &[u8]) -> bool {
+    let id = hex::encode(vault_id);
+    [SlotKind::Device, SlotKind::Pin].into_iter().any(|kind| {
+        let index = match read_index(dir, kind) {
+            Ok(index) => index,
+            Err(_) => return true,
+        };
+        index.is_some_and(|i| {
+            i.slot_of(&id).is_some_and(|label| {
+                let marked = i.superseding && label == i.slot;
+                !marked
+                    || match store.key_state(label) {
+                        Ok(state) => state == DeviceKeyState::Present,
+                        Err(DeviceStoreError::KeyLost(_)) => kind == SlotKind::Device,
+                        Err(_) => true,
+                    }
+            })
+        })
+    })
 }
 
 /// `deviceUnlockPinProbe`: whether this device can keep a new app PIN, as far as is known.
@@ -1052,6 +1095,16 @@ impl DeviceUnlock {
             ));
         }
         Ok(())
+    }
+
+    /// For the engine's automatic backups of the vault in `dir`
+    /// ([`opens_vault`]); reads the store installed by then.
+    pub(crate) fn bound(&self, dir: PathBuf) -> dw_engine::backup::DeviceBound {
+        let store = Arc::clone(&self.store);
+        Arc::new(move |vault_id| {
+            let store = Arc::clone(&store.read().unwrap_or_else(|p| p.into_inner()));
+            opens_vault(&*store, &dir, vault_id)
+        })
     }
 
     fn store(&self) -> Arc<dyn DeviceSecretStore> {
@@ -2472,6 +2525,7 @@ pub(crate) mod fake {
         pub invalidated: Mutex<Vec<String>>,
         pub script: Mutex<VecDeque<Outcome>>,
         pub prompts: Mutex<Vec<String>>,
+        pub last_prompt: Mutex<Option<DevicePrompt>>,
         pub reason: Mutex<Option<DeviceUnavailableReason>>,
         pub no_biometrics: Mutex<bool>,
         pub state_error: Mutex<Option<DeviceStoreError>>,
@@ -2709,6 +2763,7 @@ pub(crate) mod fake {
                 return Err(DeviceStoreError::Unavailable(reason));
             }
             self.prompts.lock().unwrap().push(prompt.title.clone());
+            *self.last_prompt.lock().unwrap() = Some(prompt.clone());
             let gate = self.prompt_gate.lock().unwrap().take();
             if let Some(gate) = gate {
                 let _ = gate.recv_timeout(HELD);
@@ -3099,6 +3154,7 @@ mod tests {
             title: "Unlock".into(),
             subtitle: None,
             cancel: "Cancel".into(),
+            language: None,
         };
         assert!(ok.clone().checked().is_ok());
         assert!(
@@ -3138,6 +3194,7 @@ mod tests {
             title: "t".into(),
             subtitle: None,
             cancel: "c".into(),
+            language: None,
         };
         assert!(matches!(
             s.get(&label(1), &prompt),

@@ -41,11 +41,15 @@ fn fixture(encrypted: bool) -> Fixture {
 }
 
 fn fixture_on(network: DashNetwork, encrypted: bool) -> Fixture {
+    fixture_with(network, encrypted, 2)
+}
+
+fn fixture_with(network: DashNetwork, encrypted: bool, worker_threads: usize) -> Fixture {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
             data_root: dir.path().join("data"),
-            worker_threads: Some(2),
+            worker_threads: Some(worker_threads),
             vault: VaultConfig {
                 kdf: KdfPolicy::Fixed(KdfParams::TEST),
                 os_store: Arc::new(MemoryOsStore::new()),
@@ -254,6 +258,25 @@ impl Fixture {
                 Some(&self.wallet.0),
                 Credential::None,
             )
+            .unwrap()
+            .id
+    }
+
+    /// A grant for the one payment of `amount` to `address`.
+    fn payment_grant(&self, address: &str, amount: u64, max_duffs: u64) -> String {
+        let terms = (self.session)
+            .address_terms(self.wallet, address, amount, false)
+            .unwrap();
+        self.terms_grant(&terms, max_duffs)
+    }
+
+    fn terms_grant(&self, terms: &crate::PaymentTerms, max_duffs: u64) -> String {
+        let purpose = GrantPurpose::Payment {
+            max_duffs,
+            payment: terms.id,
+        };
+        (self.session.vault())
+            .authorize(purpose, Some(&self.wallet.0), Credential::None)
             .unwrap()
             .id
     }
@@ -4339,8 +4362,416 @@ fn a_followed_record_keeps_its_stored_form() {
     );
 }
 
+/// Seams for the contacts' coverage.
+impl Fixture {
+    /// The wallet watches the receiving addresses of the contact
+    /// [`Self::cover_a_contact`] covers. Without that account the library
+    /// drops its coverage at a load.
+    fn add_the_contacts_account(&self) {
+        use key_wallet::account::AccountType;
+        use key_wallet::bip32::{ExtendedPrivKey, ExtendedPubKey};
+        let network = dashcore::Network::Regtest;
+        let seed = key_wallet::Mnemonic::from_phrase(PHRASE)
+            .unwrap()
+            .to_seed("");
+        let path = AccountType::DashpayReceivingFunds {
+            index: 0,
+            user_identity_id: [1; 32],
+            friend_identity_id: [2; 32],
+        }
+        .derivation_path(network)
+        .unwrap();
+        let master = ExtendedPrivKey::new_master(network, &seed[..]).unwrap();
+        let xpub = ExtendedPubKey::from_priv(&master.derive_priv(&path).unwrap());
+        let (s, id) = (Arc::clone(&self.session), self.wallet);
+        self.engine
+            .block_on(self.session.on_runtime(async move {
+                let wallet = s.wallet(&id).await?;
+                let (me, contact) = ([1; 32].into(), [2; 32].into());
+                (wallet.identity().dashpay())
+                    .register_contact_account(&me, &contact, 0, xpub)
+                    .await?;
+                Ok(())
+            }))
+            .unwrap();
+    }
+
+    /// The round platform-wallet stores for a contact scanned for from
+    /// `covered_from`, with the checkpoint it lowered the scan to.
+    fn cover_a_contact(
+        &self,
+        covered_from: u32,
+        rewind: Option<u32>,
+    ) -> Result<(), platform_wallet::changeset::PersistenceError> {
+        self.cover_a_contact_seen_at(covered_from, rewind, 1_000)
+    }
+
+    /// The same, the scan lowered from `rewound_from`.
+    fn cover_a_contact_seen_at(
+        &self,
+        covered_from: u32,
+        rewind: Option<u32>,
+        rewound_from: u32,
+    ) -> Result<(), platform_wallet::changeset::PersistenceError> {
+        use platform_wallet::changeset::{
+            CoreChangeSet, DashPayBackfillCoveredContact, DashPayBackfillRecord,
+            PlatformWalletChangeSet, PlatformWalletPersistence,
+        };
+        let contact = DashPayBackfillCoveredContact {
+            owner: dpp::prelude::Identifier::from([1; 32]),
+            contact: dpp::prelude::Identifier::from([2; 32]),
+            account_index: 0,
+            covered_from,
+        };
+        let changeset = PlatformWalletChangeSet {
+            core: rewind.map(|height| CoreChangeSet {
+                synced_height: Some(height),
+                synced_height_is_rewind: true,
+                ..Default::default()
+            }),
+            dashpay_backfill: Some(DashPayBackfillRecord::from_entries(
+                covered_from,
+                rewound_from,
+                vec![contact],
+            )),
+            ..Default::default()
+        };
+        let (store, id) = (Arc::clone(&self.session.live().unwrap().store), self.wallet);
+        // As the library calls it: in an async task, under the manager's lock.
+        self.engine
+            .block_on(
+                self.session
+                    .on_runtime(async move { Ok(store.store(id.0, changeset)) }),
+            )
+            .unwrap()
+    }
+
+    /// The height the store hands back as the contact's coverage at a load.
+    fn covered_from(&self) -> Option<u32> {
+        let live = self.session.live().unwrap();
+        let record = crate::contact_coverage::load(&live.appdb, self.wallet);
+        record.covered().first().map(|c| c.covered_from)
+    }
+}
+
+/// The library needs a store that keeps the coverage durably, in the write
+/// that carries its rewind; ours says it does.
+#[test]
+fn the_wallet_store_keeps_the_contacts_coverage() {
+    let f = fixture(false);
+    let live = f.session.live().unwrap();
+    assert!(platform_wallet::changeset::persists_backfill_coverage(
+        &*live.store
+    ));
+}
+
+/// The scan is lowered for a contact and the app is closed before it is
+/// back: the relaunch goes on from what is stored and refuses spends until
+/// then, and the contact stays covered, so nothing lowers it again.
+#[test]
+fn a_contacts_scan_cut_short_goes_on_at_the_next_launch() {
+    use platform_wallet::changeset::PlatformWalletPersistence;
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.add_the_contacts_account();
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.checkpoint(300);
+    f.cover_a_contact(300, Some(300)).unwrap();
+    let record = f.record().unwrap();
+    assert_eq!(
+        (record.target, record.reached, record.cancelled),
+        (1_000, 300, false)
+    );
+    let (f, start) = f.relaunch_after_a_crash();
+    assert_eq!((start, f.covered_from()), (300, Some(300)));
+    assert!(replaying(f.guard()));
+    let loaded = f.session.live().unwrap().store.load().unwrap();
+    let handed_back = &loaded.wallets[&f.wallet.0].dashpay_backfill;
+    assert_eq!(handed_back.covered().len(), 1, "at each load");
+
+    f.spv_starts();
+    f.scan_to(600);
+    let (f, start) = f.relaunch_after_a_crash();
+    assert_eq!((start, f.covered_from()), (600, Some(300)));
+    f.scan_to(1_001);
+    assert_eq!((f.record(), f.guard().unwrap()), (None, 1_001));
+    let (f, start) = f.relaunch_after_a_crash();
+    assert_eq!(
+        (start, f.record(), f.covered_from()),
+        (1_001, None, Some(300))
+    );
+}
+
+/// Coverage of a contact whose account the wallet does not hold vouches for
+/// addresses nothing watched: a load drops it, and the contact is scanned
+/// for once its account is back.
+#[test]
+fn a_covered_contact_without_its_account_is_scanned_for_again() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.cover_a_contact(300, Some(300)).unwrap();
+    assert_eq!(f.covered_from(), Some(300));
+    let (f, start) = f.relaunch_after_a_crash();
+    assert_eq!((start, f.covered_from()), (300, None));
+}
+
+/// A contact the scan covers from here on is recorded without a replay.
+#[test]
+fn a_contact_the_scan_has_ahead_of_it_stores_no_replay() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.cover_a_contact(1_000, None).unwrap();
+    assert_eq!((f.covered_from(), f.record()), (Some(1_000), None));
+    assert_eq!(f.relaunch_after_a_crash().1, 1_000);
+}
+
+/// The coverage and the replay it vouches for are stored together or not at
+/// all, and neither while a cancelled replay would leave the contact's
+/// blocks out: the next launch then scans for the contact again.
+#[test]
+fn a_contacts_coverage_is_never_stored_without_its_replay() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    let records = f.records();
+    let fail = |on| (records.fail_writes).store(on, std::sync::atomic::Ordering::SeqCst);
+    fail(true);
+    let refused = f.cover_a_contact(300, Some(300)).unwrap_err();
+    assert!(
+        !refused.is_transient(),
+        "the library would rewind each pass"
+    );
+    fail(false);
+    assert_eq!((f.covered_from(), f.record()), (None, None));
+
+    f.rescan(100).unwrap();
+    f.scan_to(500);
+    assert!(f.engine.block_on(f.session.cancel_rescan()).unwrap());
+    let held = f.record();
+    assert!(held.is_some_and(|r| r.cancelled));
+    // A refused round still tells the hub where the wallet was.
+    let hub = &f.session.hub;
+    hub.update_wallet_state(f.wallet, |s| s.scan_target = 600);
+    // Without a rewind when the last checkpoint stored is below it already.
+    for rewind in [Some(700), None] {
+        assert!(f.cover_a_contact(700, rewind).is_err());
+        assert_eq!((f.covered_from(), f.record()), (None, held));
+        assert_eq!(hub.wallet_state(&f.wallet).unwrap().scan_target, 1_000);
+    }
+}
+
+/// A cancel leaves out blocks a contact's scan was to cover: a load covers
+/// nobody then, so the contact is scanned for again at each launch, until a
+/// rescan from the hold brings those blocks. A round that covers no more
+/// than before is stored meanwhile, as a load may need it.
+#[test]
+fn a_cancelled_scan_covers_no_contact_until_a_rescan_from_the_hold() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.add_the_contacts_account();
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.cover_a_contact(300, Some(300)).unwrap();
+    // The user can cancel it once a launch has resumed it.
+    let (f, _) = f.relaunch_after_a_crash();
+    assert_eq!(f.covered_from(), Some(300));
+    f.spv_starts();
+    f.scan_to(500);
+    assert!(f.engine.block_on(f.session.cancel_rescan()).unwrap());
+    let held = f.record().unwrap();
+    assert!(held.cancelled);
+    assert_eq!(f.covered_from(), None);
+    f.cover_a_contact(300, None).unwrap();
+    assert!(f.cover_a_contact(200, None).is_err());
+    f.rescan(held.reached).unwrap();
+    assert_eq!(f.covered_from(), Some(300));
+}
+
+/// The hub hears of a checkpoint late, and of none while a wallet is being
+/// opened. A contact's rewind then still names the highest checkpoint the
+/// wallet had, whichever of the three tells it: the record is not done
+/// before the scan is back there, spends wait for it, and a relaunch goes on
+/// from what was scanned.
+#[test]
+fn a_contacts_replay_ends_where_the_wallet_was_and_not_where_the_hub_was() {
+    for told_by in ["the rewind", "a commit", "the load"] {
+        let mut f = fixture(false);
+        f.credit(1, COIN);
+        f.add_the_contacts_account();
+        f.spv_starts();
+        f.scan_to(1_000);
+        if told_by != "a commit" {
+            f = f.relaunch_after_a_crash().0;
+            f.spv_starts();
+        }
+        let hub = &f.session.hub;
+        hub.update_wallet_state(f.wallet, |s| s.scan_target = 0);
+        f.checkpoint(300);
+        let from = match told_by {
+            "the rewind" => 1_100,
+            _ => 0,
+        };
+        f.cover_a_contact_seen_at(300, Some(300), from).unwrap();
+        let target = from.max(1_000);
+        let record = f.record().unwrap();
+        assert_eq!((record.target, record.reached), (target, 300), "{told_by}");
+        assert_eq!(hub.wallet_state(&f.wallet).unwrap().scan_target, target);
+        assert!(replaying(f.guard()), "{told_by}");
+        for height in [600, 650, 700] {
+            f.scan_to(height);
+        }
+        assert!(f.record().is_some(), "{told_by}: done too early");
+        let (f, start) = f.relaunch_after_a_crash();
+        assert_eq!((start, f.covered_from()), (700, Some(300)), "{told_by}");
+        assert!(replaying(f.guard()), "{told_by}");
+    }
+}
+
+/// After a fork the hub's target is the new chain's, which the replay can
+/// reach, and the record keeps the old chain's checkpoint.
+#[test]
+fn a_contacts_rewind_after_a_fork_keeps_both_chains_heights() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.truncate(900);
+    f.settle();
+    f.checkpoint(300);
+    f.cover_a_contact(300, Some(300)).unwrap();
+    let shape = |r: Option<crate::replay_record::ReplayRecord>| {
+        r.map(|r| (r.target, r.reached, r.forked_from))
+    };
+    assert_eq!(shape(f.record()), Some((900, 300, 1_000)));
+}
+
+/// Once the new chain is above the old one's checkpoint, a height the hub
+/// has not heard of is the new chain's: the replay goes there too, also when
+/// the app is closed before.
+#[test]
+fn a_contacts_rewind_above_a_forks_old_chain_replays_to_where_the_wallet_was() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.add_the_contacts_account();
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.truncate(900);
+    f.settle();
+    f.scan_to(1_100);
+    let hub = &f.session.hub;
+    hub.update_wallet_state(f.wallet, |s| s.scan_target = 1_050);
+    f.checkpoint(300);
+    f.cover_a_contact_seen_at(300, Some(300), 0).unwrap();
+    assert_eq!(
+        f.record().map(|r| (r.target, r.reached)),
+        Some((1_100, 300))
+    );
+    for height in [600, 1_040, 1_060] {
+        f.scan_to(height);
+    }
+    assert!(replaying(f.guard()));
+    let f = f.reopen();
+    assert_eq!((f.synced(), f.covered_from()), (1_060, Some(300)));
+    assert!(replaying(f.guard()));
+}
+
+/// The library stores a contact's coverage from an async task, while another
+/// holds the replay records and needs the engine's only worker to go on. The
+/// store lends it the worker and gets through; so does the task.
+#[test]
+fn a_contacts_coverage_waits_for_the_records_with_one_worker() {
+    let f = fixture_with(DashNetwork::Regtest, false, 1);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    let (records, held) = (f.records(), Arc::new(tokio::sync::Notify::new()));
+    let holds = Arc::clone(&held);
+    let holder = f.engine.block_on(f.session.on_runtime(async move {
+        Ok(tokio::spawn(async move {
+            let _records = records.hold().await;
+            holds.notify_one();
+            for _ in 0..20 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            std::time::Instant::now()
+        }))
+    }));
+    f.engine.block_on(held.notified());
+    f.cover_a_contact(300, Some(300)).unwrap();
+    let stored = std::time::Instant::now();
+    let let_go = f.engine.block_on(holder.unwrap()).unwrap();
+    assert!(
+        stored > let_go,
+        "stored while another task held the records"
+    );
+    assert_eq!(f.record().map(|r| r.reached), Some(300));
+}
+
+/// The checkpoint a rewind stores is no commit of the scan: it neither ends
+/// a replay nor moves its start.
+#[test]
+fn a_contacts_rewind_is_no_commit_of_the_scan() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.cover_a_contact(300, Some(300)).unwrap();
+    assert_eq!(f.records().last_commit(f.wallet), Some(1_000));
+}
+
+/// A replay already under way keeps its start and target: the lower start
+/// and the higher target of the two.
+#[test]
+fn a_contacts_rewind_during_a_replay_merges_with_it() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.rescan(100).unwrap();
+    f.scan_to(700);
+    f.checkpoint(400);
+    f.cover_a_contact(400, Some(400)).unwrap();
+    let shape = |f: &Fixture| f.record().map(|r| (r.target, r.reached));
+    assert_eq!(shape(&f), Some((1_000, 400)));
+    f.checkpoint(350);
+    f.cover_a_contact(350, Some(600)).unwrap();
+    assert_eq!(shape(&f), Some((1_000, 400)));
+    assert_eq!(f.relaunch_after_a_crash().1, 400);
+}
+
+/// The coverage describes this install's scan, so a `.dwbackup`, which
+/// carries the wallet's own scope, leaves it out, and removing the wallet
+/// deletes it.
+#[test]
+fn a_contacts_coverage_stays_on_this_install() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.scan_to(1_000);
+    f.cover_a_contact(300, Some(300)).unwrap();
+    let appdb = Arc::clone(&f.session.live().unwrap().appdb);
+    let id = f.wallet.to_string();
+    let key = crate::contact_coverage::KEY;
+    assert_eq!(appdb.setting(&id, key).unwrap(), None);
+    let local = dw_appdb::local_scope(&id);
+    assert!(appdb.setting(&local, key).unwrap().is_some());
+    let wipe = (f.session.vault)
+        .authorize(GrantPurpose::Wipe, Some(&f.wallet.0), Credential::None)
+        .unwrap()
+        .id;
+    f.engine
+        .block_on(f.session.remove_wallet(f.wallet, wipe))
+        .unwrap();
+    assert_eq!(appdb.setting(&local, key).unwrap(), None);
+}
+
 /// A cancel's hold is kept by a later rewind that starts above it, a
-/// rescan or a hidden one (the DashPay backfill on each launch), whatever
+/// rescan or a hidden one (the DashPay backfill), whatever
 /// the guard reads meanwhile, across restarts and a replay past the
 /// target; a rescan from the hold ends it.
 #[test]
@@ -9998,3 +10429,6 @@ fn trezor_psbt_refuses_a_coin_held_for_a_masternode() {
 
 #[path = "route_tests.rs"]
 mod route_tests;
+
+#[path = "approval_tests.rs"]
+mod approval_tests;

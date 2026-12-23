@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use super::*;
 use crate::send::route::{
     RouteAuto, RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1, RouteView,
-    Step1Evidence, Step1Running, route_key,
+    Step1Evidence, Step1Running, route_finish_cap, route_key,
 };
 
 const AMOUNT: u64 = 20_000_000;
@@ -181,13 +181,23 @@ impl Fixture {
             .unwrap();
     }
 
+    /// An approval of the step 2 every route here has.
+    fn step2_grant(&self) -> String {
+        self.payment_grant(FOREIGN, AMOUNT, AMOUNT + FEE_ROOM)
+    }
+
     /// Step 2 with a network that accepts it: the transaction sent.
     fn finish(&self, id: &str) -> Result<Transaction, EngineError> {
         let draft = self
             .engine
             .block_on(self.session.route_draft(self.wallet, id))?;
         *draft.broadcaster.lock().unwrap() = Some(Arc::new(AcceptBroadcast));
-        let grant = self.spend_grant(AMOUNT + FEE_ROOM);
+        // As Finish asks for it.
+        let views = (self.engine)
+            .block_on(self.session.route_views(self.wallet, &HashMap::new()))
+            .unwrap();
+        let record = &views.iter().find(|v| v.record.id == id).unwrap().record;
+        let grant = self.payment_grant(FOREIGN, AMOUNT, route_finish_cap(record));
         self.engine.block_on(self.session.route_send(
             self.wallet,
             id,
@@ -866,12 +876,16 @@ fn authorized_route(fixture: &Fixture, every_payment: bool) -> RouteRecord {
 
 fn route_with_approval(fixture: &Fixture, credential: Credential<'_>) -> RouteRecord {
     let own = fixture.own_address();
+    let terms = (fixture.session)
+        .route_terms(fixture.wallet, FOREIGN, AMOUNT)
+        .unwrap();
     let grant = fixture
         .session
         .vault()
         .authorize(
-            GrantPurpose::Spend {
+            GrantPurpose::Payment {
                 max_duffs: EXPECTED,
+                payment: terms.id,
             },
             Some(&fixture.wallet.0),
             credential,
@@ -1960,7 +1974,7 @@ fn a_read_during_a_hand_off_that_is_refused_notes_nothing_of_the_payout() {
         poll: std::sync::Mutex::new(None),
     });
     *draft.broadcaster.lock().unwrap() = Some(Arc::clone(&polled) as _);
-    let grant = f.spend_grant(AMOUNT + FEE_ROOM);
+    let grant = f.step2_grant();
     let refused =
         f.engine.block_on(
             f.session

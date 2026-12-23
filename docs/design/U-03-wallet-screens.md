@@ -35,7 +35,7 @@ editing ──Review──▶ confirm ──Send──▶ authorize ─▶ draft
    under the form, a recipient's one at its field.
 2. Review opens the confirm sheet from that estimate. It names the full address, the amount, the
    network fee and the total that leaves the wallet (`totalSent + fee`).
-3. Send asks the vault for a `spend` grant capped at that total (`authorize`), signs
+3. Send asks the vault for a `payment` grant naming the draft, capped at that total (`authorize`), signs
    (`draftPrepare`), checks the prepared transaction against what the sheet showed (same address
    and amount, total within the cap), and broadcasts it (`draftBroadcast`). The engine refuses a
    prepare that would take more than the grant (`send.grant_exceeded`), so the confirmed total is

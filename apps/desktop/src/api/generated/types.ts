@@ -1537,7 +1537,12 @@ export type DevicePrompt = { title: string, subtitle?: string,
 /**
  * The cancel button (Android; iOS names it itself).
  */
-cancel: string, };
+cancel: string,
+/**
+ * The language of the words above (a BCP 47 tag): a payment's prompt is
+ * worded here in it ([`Self::for_payment`]).
+ */
+language?: string, };
 
 /**
  * Why a device can't protect a wallet.
@@ -2122,7 +2127,7 @@ export type GrantAction = { "kind": "sendRequest" } | { "kind": "acceptRequest" 
 /**
  * What a grant authorizes (E0-04 design §3.1).
  */
-export type GrantPurposeSpec = { "kind": "shieldPayment", maxDuffs: number, plan: string, } | { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "masternodeWithdraw", proTxHash: string, maxCredits: string, destinationHash: string | null, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, } | { "kind": "appSign", identity: string, transitionHash: string, keyId: number, };
+export type GrantPurposeSpec = { "kind": "shieldPayment", maxDuffs: number, plan: string, } | { "kind": "spend", maxDuffs: number, } | { "kind": "payment", maxDuffs: number, to: PaymentTarget, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "masternodeWithdraw", proTxHash: string, maxCredits: string, destinationHash: string | null, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, } | { "kind": "appSign", identity: string, transitionHash: string, keyId: number, };
 
 /**
  * The caps of the `PlatformOp` grant an action needs: what to ask the
@@ -3392,6 +3397,13 @@ host: string | null, };
 export type PaymentSourceName = "core" | "shielded" | "platform";
 
 /**
+ * The payment a `payment` purpose is for. The engine reads whom it pays and
+ * how much from here, binds the grant to that (`dw_engine::PaymentTerms`),
+ * and words the phone's own prompt with it.
+ */
+export type PaymentTarget = { "kind": "draft", draft: number, } | { "kind": "psbt", psbt: string, } | { "kind": "address", address: string, amountDuffs: number, subtractFee: boolean, };
+
+/**
  * A `dash:` URI as dash-qt reads it, extended to Platform and Shielded addresses.
  */
 export type PaymentUri = {
@@ -3951,7 +3963,7 @@ export type PreparedTxSummary = { txid: string, fee: number, feeRatePerKb: numbe
 totalSent: number,
 /**
  * Inputs minus outputs back to the wallet: what leaves the wallet, fee
- * included; the figure a `Spend` grant caps.
+ * included; the figure a `Payment` grant caps.
  */
 totalDebit: number,
 /**
@@ -4155,7 +4167,7 @@ export type PsbtAnalysis = { outputs: Array<PsbtOutput>,
  */
 fee: number | null,
 /**
- * What leaves the wallet; `null` like `fee`. A signing `Spend` grant
+ * What leaves the wallet; `null` like `fee`. A signing `Payment` grant
  * must cover it.
  */
 total: number | null, unsignedInputs: number, status: PsbtStatus, signability: PsbtSignability,
@@ -6390,6 +6402,16 @@ transition: string,
 attempts: number, };
 
 /**
+ * A vote cast in this wallet that no peer took (MG-05 §5).
+ */
+export type UnsentVote = { outcome: VoteOutcomeName,
+/**
+ * The voting deadline passed first, or its key changed: it is not sent
+ * any more. Else it waits for a peer, and is the current vote.
+ */
+missed: boolean, };
+
+/**
  * What an unshield to the wallet's own Platform address did: as
  * `ShieldedSpendOutcome`, plus `record`, the `id` of its `fromShielded`
  * Platform activity row when the wallet recorded one. That row turns
@@ -6670,6 +6692,15 @@ collateralResolved: boolean,
  * This masternode's own current vote on the proposal (MG-02 D49).
  */
 currentVote: VoteOutcomeName | null, voteTime: number | null,
+/**
+ * When the network takes its next vote on the proposal: an hour after it
+ * took the current one, as far as the wallet knows.
+ */
+changeAfter: number | null,
+/**
+ * Its latest vote cast here, when no peer took it.
+ */
+unsentVote: UnsentVote | null,
 /**
  * Masternodes of the tip list holding the voting key, this one included.
  */
