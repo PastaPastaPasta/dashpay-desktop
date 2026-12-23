@@ -94,6 +94,7 @@ import { useModel } from "../onboarding/model";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
 import { navigate, switchWallet, ui, useCapturesOff, useUi, type Route } from "./ui";
+import { LostPinSheet } from "../screens/settings/LostPinSheet";
 import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
@@ -532,7 +533,7 @@ function Shell() {
   // Whether the open wallet is device-protected, read as the vault's state changes, so a passphrase
   // prompt knows it as it opens: it shows the passphrase field or the device's button, never the
   // one and then the other (components/passphrase.tsx).
-  useDeviceUnlock();
+  const deviceUnlock = useDeviceUnlock();
   // Unlocked at launch on a page other than Home (a link): its frame is ready once it has drawn.
   // Home says so itself (Overview).
   const atHome = useUi((s) => s.route === "home");
@@ -676,16 +677,27 @@ function Shell() {
     if (!connect || !connectOrphaned) return;
     void backend.appConnectDeny(connect.linkId).catch(() => undefined).finally(closeConnect);
   }, [backend, connect, connectOrphaned]);
-  const savedLinks = useSavedLinksOffer(backend, {
-    hasWallet: !!wallet,
-    locked,
-    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null || signWallet !== null || opening !== null,
-  });
+  const covered = onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null || signWallet !== null || opening !== null;
+  const savedLinks = useSavedLinksOffer(backend, { hasWallet: !!wallet, locked, covered });
+  // Offered by itself until the user closes it once in this app start, whenever nothing is in front of
+  // the wallet: a link or a notification that took its place only puts it off, as after the next lock
+  // nothing opens the wallet. Security offers it again.
+  const lostPinClosed = useRef(false);
+  const closeLostPin = () => {
+    lostPinClosed.current = true;
+    closeDialog();
+  };
+  const lostPinDue = deviceUnlock?.newPinDue === true && !!wallet && !locked && !covered && !notice;
+  useEffect(() => {
+    if (lostPinDue && !lostPinClosed.current) ui.set({ dialog: "lostPin" });
+  }, [lostPinDue]);
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
   // About reads nothing of a wallet: it opens over onboarding and the lock screen too.
   const overScreens = dialog === "about" && !(forgot && !onboarding);
-  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectWallet || signWallet ? null : dialog;
+  // A new PIN for a lost key opens over the sheet whose prompt asked for it, which then takes the new PIN.
+  const overSheets = dialog === "lostPin";
+  const shown = notice || ((locked || onboarding) && !overScreens) || (!overSheets && (sheet || layered || connectWallet || signWallet)) ? null : dialog;
   useEffect(() => {
     if (dialog !== shown) closeDialog();
   }, [dialog, shown]);
@@ -737,6 +749,11 @@ function Shell() {
       {drawnDialog === "openUri" && (
         <SheetErrorBoundary scope="sheet:openUri" onClose={closeDialog}>
           <OpenUriSheet network={network.dirName} />
+        </SheetErrorBoundary>
+      )}
+      {drawnDialog === "lostPin" && (
+        <SheetErrorBoundary scope="sheet:lostPin" onClose={closeLostPin}>
+          <LostPinSheet onClose={closeLostPin} />
         </SheetErrorBoundary>
       )}
       {drawnDialog === "recoveryPhrase" && (

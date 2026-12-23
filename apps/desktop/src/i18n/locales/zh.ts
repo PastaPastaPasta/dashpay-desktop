@@ -86,6 +86,8 @@ export const zh: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "最低兑换金额为 {amount}。",
   "dex.sell.maxAboveMaximum": "最高兑换金额为 {amount}。",
   "dex.sell.maxUnavailable": "无法计算最大金额。请重试。",
+  "dex.sent.unknownTitle": "兑换可能已发送",
+  "dex.sent.unknown": "我们无法确认您的 Dash 是否已发送。开始新的兑换前请先查看该交易，并且不要再次向存入地址付款。",
   "lock.mixingContinues": "已锁定，混币继续进行。混币完成或停止后，钱包将完全锁定。",
   "settings.security.lockedMixingContinues": "已自动锁定。混币继续进行。",
   "pay.route.moveFirst.toShielded": "{source} 无法直接向 Shielded 地址发送。请先将资金转入你的 Shielded 余额，再从那里发送。",

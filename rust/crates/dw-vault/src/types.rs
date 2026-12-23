@@ -75,6 +75,10 @@ pub struct VaultStatus {
     /// hold the replaced vault's secrets under its passphrase, and deleting
     /// the vault keeps them.
     pub replaced_vault_copies: u32,
+    /// Fully unlocked with the key a backup is sealed with
+    /// ([`crate::Vault::backup_bundle`]). [`crate::Vault::unlock_quick`]
+    /// does not bring it; the passphrase does, also to an open vault.
+    pub backup_key: bool,
 }
 
 /// Credential presented to [`crate::Vault::authorize`].

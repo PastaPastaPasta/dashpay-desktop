@@ -55,6 +55,7 @@ import {
   contactsUpdatingNotice,
   credentialPrompt,
   failureText,
+  foundKeyLost,
   fundedPromise,
   GRANT_LIFE_MS,
   GRANT_MARGIN_MS,
@@ -182,13 +183,19 @@ export function ConfirmSheet({
   const pinLength = pinLengthOf(unlockStatus);
   const pinBiometric = pinWallet && unlockStatus?.biometricUnlock === true && (host.info.capabilities.biometrics || unlockStatus.biometrics);
   const [padAsked, setPadAsked] = useState(false);
-  /** The last attempt took the PIN: only the recovery phrase opens the wallet now. */
+  /** The last attempt took the PIN: only the recovery phrase opens the wallet now. Or the phone lost
+   * the key, a PIN's or its lock's, and a new PIN is due: nothing is asked before it is set. */
   const [pinLost, setPinLost] = useState(false);
-  const pinGone = pinWallet && (pinLost || unlockStatus?.keyLost === true);
+  const newPinDue = unlockStatus?.newPinDue === true;
+  const pinGone = newPinDue || (pinWallet && (pinLost || unlockStatus?.keyLost === true));
   /** The PIN's credential marker, from the pad's last digit to the authorize call. */
   const pinSecret = useRef<string | null>(null);
   const pinRefused = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // What an attempt said of the lost key goes once the new PIN is set.
+  useLayoutEffect(() => {
+    if (!newPinDue) setError(null);
+  }, [newPinDue]);
   const [busy, setBusy] = useState(false);
   /** Another balance funds this send first: it takes longer, and its status line says so. */
   const [funded, setFunded] = useState(false);
@@ -594,7 +601,13 @@ export function ConfirmSheet({
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
-      if (withDevice && (hasCode(e, "vault.quick_unlock_unavailable") || hasCode(e, "vault.passphrase_stale"))) {
+      if (foundKeyLost(e)) {
+        // Nothing was authorised: the review stays, and its prompt says what opens the wallet now.
+        attempt.release();
+        pinRefused.current = true;
+        setAskAnyway(true);
+        void recheck().finally(() => setError(failureText(e, chain, amountUnit)));
+      } else if (withDevice && (hasCode(e, "vault.quick_unlock_unavailable") || hasCode(e, "vault.passphrase_stale"))) {
         attempt.release();
         setAskAnyway(true);
         setError(t(hasCode(e, "vault.passphrase_stale") ? "settings.security.deviceStale" : "settings.security.deviceFailed"));
@@ -1122,8 +1135,8 @@ export function ConfirmSheet({
             </div>
           )
         )}
-        <p id={`${fieldId}-error`} className="form-problem" role="alert" data-testid="pay-confirm-error" hidden={pinPad || undefined}>
-          {pinPad ? null : error}
+        <p id={`${fieldId}-error`} className="form-problem" role="alert" data-testid="pay-confirm-error" hidden={pinPad || pinGone || undefined}>
+          {pinPad || pinGone ? null : error}
         </p>
         {/* Outside the alert: a screen reader announces the refusal once, not every second. */}
         {waitSecs > 0 && !pinPad && (

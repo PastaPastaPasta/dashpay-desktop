@@ -652,7 +652,7 @@ deletes. Adding or importing a wallet holds it too (`adding_wallet`), as does ev
 backup record, so a wallet is there before the limit is read or waits until the attempt is over. A
 recovery takes it for its record only: its new vault holds just the wallet whose phrase was typed. A
 PIN or biometric unlock waits in turn for an import under way. A wallet that waited for an attempt
-that destroyed the PIN is refused (`app.pin_destroyed`): no one could open it again after the next
+that destroyed the PIN is refused (`app.restore_needed`): no one could open it again after the next
 lock. The locks are taken in one order: a vault change (`changes`), the prompt, the limit. No prompt
 is shown under the limit, so adding a wallet never waits for one. `pin_unlock::attempt`:
 
@@ -744,7 +744,8 @@ up: `phrase-backup.json` in the network's data directory (owner-only, written wh
 `import_wallet` saves its wallet as `pending` before it adds it, and does not add it when that save
 fails; what the phrase turns out to be is recorded once the wallet is there. An import that is refused
 puts the earlier record back. At the next save a damaged file is set aside
-(`phrase-backup.json.damaged`) and every wallet is `pending` again.
+(`phrase-backup.json.damaged`) and every wallet is `pending` again, with `phraseOnly` set
+("The phone lost the key while the wallet is open").
 
 A generated phrase imported before its check is `pending` ("Later"); generated phrases are known for
 the process's life (the latest 32), so one imported hours later is never mistaken for a restore.
@@ -763,6 +764,57 @@ keeps no fact of its own, only Home's row state: the row for a `pending` wallet 
 be put off for a day; an empty wallet's can be dismissed until it holds funds. Watch-only wallets
 have none.
 
+### The phone lost the key while the wallet is open
+
+The PIN's key, or the device lock's, can go while the vault is open (Android drops the device lock's
+key with the screen lock). Nothing shows it: the wallet works until it locks, and then only the
+recovery phrase opens it. The status read says it without a prompt (`key_state`), and
+`api::vault::way_back_in` decides, once no biometric item opens the vault either:
+
+- **No wallet is added** on any path (create, import, restore): it would go with the vault at the next
+  lock. Nothing is deleted, no attempt is counted.
+- **A phrase in the vault was never backed up** (`app.new_pin_needed`, `newPinDue` in the status): the
+  app offers a new PIN now, behind the phone's own lock where it has one. Without it that wallet is
+  lost for certain.
+- **Every phrase is backed up** (`app.restore_needed`): the phrase is the way back. A new PIN would
+  carry every PIN-only grant, the phrase itself among them, and an open app proves too little for that:
+  on such a wallet a key the phone lost looks the same as a PIN whose ten tries were used up.
+
+Both are read again under the PIN limit's lock right before the new PIN is written, and held until it
+is in force. Two things of the open app itself never make a new PIN due. A last attempt on the PIN is
+remembered before it is tried (`may_be_spent`; a vault that is open was opened by this process), so a
+backup record damaged since changes nothing. And a wallet added while no phrase was known to be
+missing a backup sets `phraseOnly` in the backup record until the PIN is given again: its own
+unwritten phrase says nothing of the others. An owner who only ever uses the biometric after adding
+such a wallet, and never types the PIN or backs the phrase up, is not offered a new PIN for it.
+Whatever is not certain takes the phrase: a record that can't be read, a phone whose lock the store
+can't ask (Android 10), an index that can't be read.
+
+The offer reaches only a wallet that is still open: the user has to come back before Auto-Lock (a
+minute by default, at once with "Immediately"). The phone's own prompt does not count as leaving.
+
+While a new PIN is due, neither the old PIN nor the phone's lock proves anything. Every place that asks
+for one of them says so, asks the phone nothing and offers the new PIN instead; none leads to Forgot,
+as a restore replaces the whole vault and keeps only the wallet whose phrase is typed. The new PIN's
+sheet (`lostPin`) opens over the sheet that asked, which then goes on with the new PIN: a payment, a
+vote, wiping the wallet. The recovery phrase and the masternode keys are dialogs like it, so it takes
+their place, and the sheets that change the credential close: these are opened again. An attempt that
+itself finds the key gone reads the status again and stays where it was. The places are named, prompt
+by prompt, in `e2e/mobile/credentialPlaces.ts`: `credentialPlaces.test.ts` holds that list to the code,
+so a prompt added later fails it until it is named, and `e2e/mobile/new-pin-places.spec.ts` walks
+through them. The reviews and tools that ask by the one grant step (`GrantSheet`) are walked by seven
+of their sheets and pages, not by each.
+
+The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
+it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,
+whatever its write said. If it did not land the wallet stays open, the new PIN stays due and no wallet
+is added; the next try makes it good, and until then that PIN is not tried on the vault
+(`app.device_unlock_restart`). A crash between the seal and the vault write loses nothing that was not
+lost already: the old key is gone.
+
+Accepted: on a phone that has no lock left to ask, the open wallet is the only proof of who sets the new
+PIN. Only a wallet that would otherwise be lost for certain takes it.
+
 ### Flows
 
 | Command | What it does |
@@ -774,6 +826,7 @@ have none.
 | `CredentialSpec::Pin` / `::Biometric` | grants, `destroy_vault`; the biometric one is refused before any prompt for `revealSecret`, `changeCredential` and `wipe` (`app.pin_required`) |
 | `change_pin(old, new)` | one attempt with the old PIN, then S re-sealed under the new one in place; the vault does not change. Once the store has replaced the seal the new PIN is in force and the change is reported done: a status that can't be read after it answers `null`, never a failure (`device_to_pin` the same). It proves the PIN, not that the vault opens with S, so it leaves a conversion's mark |
 | `reset_pin_with_biometric(newPin, prompt)` | only for a PIN that can no longer open the wallet (`app.pin_invalidated`; any other PIN wallet gets `app.pin_required`): the PIN's biometric item releases S behind its prompt, S is checked against the vault, then sealed under `newPin` in a new PIN slot that replaces the dead one. The biometric already releases S (the vault's passphrase), but the new PIN carries every PIN-only grant (the phrase, Wipe, credential changes) and resets the count. That is sound only on this premise: no one holding the biometric alone can make the seal dead while its biometric item lives (Android: the seal's key has no user authentication and outlives lock-screen changes from API 35, and below that removing the lock also invalidates the biometric key; iOS: the seal is `WhenUnlockedThisDeviceOnly`, the item `biometryCurrentSet` + `WhenPasscodeSet`). A store change that splits them must be reviewed against it |
+| `replace_lost_pin(newPin, prompt)` | a new PIN for an open wallet whose key the phone lost ("The phone lost the key while the wallet is open"): the phone's own lock (one prompt, where it has one), then a new S sealed in a new marked PIN slot, the vault's passphrase changed to hex(S) with the key in memory in place of the old passphrase, the slot committed, every slot of the lost secret deleted |
 | `pin_to_passphrase(pin, new)` | attempt; forget any device slot (a PIN wallet keeps none; one a "Set a PIN" left holds S, and the PIN still opens the vault), aborting if that fails; mark the PIN slot superseding (keeping where its mark came from); change the vault passphrase hex(S) → new; forget every PIN and biometric item (and slot B). A change refused without a write leaves the mark as it was |
 | `passphrase_to_pin(passphrase, pin)` | the typed passphrase checked first (one vault attempt; a wrong one writes nothing), then a new S in a PIN slot written already marked superseding, then the vault passphrase typed → hex(S), slot B off, commit. Cut short before its seal: a marked slot without a seal is no PIN slot, and the wallet takes its passphrase. Cut short after the seal, before the change: an unlock with the PIN finds the vault refusing S, removes the marked slot and answers `app.device_unlock_not_protected` (the wallet asks for its passphrase) |
 | `device_to_pin(pin, prompt)` | the device secret (one prompt), checked to open the vault (a stale one is handled as on unlock and nothing is written), sealed under the PIN in a new PIN slot written marked as coming from the device lock (`superseding`, `fromDevice`), then committed (which clears the mark), then the device slot goes; the vault does not change. Stopped before its seal, the marked slot reads as no PIN (its seal is missing) and the device slot still opens the wallet. With the seal written but not committed (stopped, or a commit that failed, which keeps the device slot), the PIN wins: any unlock the PIN's secret opens (the PIN or its biometric item) clears the mark, and only once that clear is written does the device slot go. The attempt that may destroy the seal (the tenth on a backed-up wallet) runs only once that mark is cleared, under the same one-at-a-time lock as the attempt (a clear that fails tries nothing and counts nothing), and the device slot goes after the destroy: the wallet reads as a destroyed PIN wallet (restore with the phrase), never as the device lock it replaced. A device slot left by a failed forget after that is refused while the wallet reads as a PIN wallet. Change PIN and turning the PIN's biometric item on prove the PIN alone, not that the vault opens with its secret, so they leave the mark. A PIN slot wins over a leftover device slot, and the next PIN unlock removes it |
@@ -867,10 +920,17 @@ a backup. So:
 - Back up refuses with `app.device_protected_backup`, and the copy explains
   that the recovery phrase is the backup, or that the user can add a
   passphrase first.
-- Automatic backups the engine writes on the phone are sealed the same way. On
-  the phone they are harmless: they are encrypted under a 256-bit random
-  secret. They are also only useful while the store has the key. The engine is
-  unchanged; this note is the decision.
+- No automatic backup is made of a device-protected or PIN wallet
+  (`NetworkSession::set_device_bound`, set by dw-app from the index files). It
+  would be sealed the same way, so it would open on no other phone, and on this
+  one nothing reads it back: starting over after a damaged database makes a new
+  vault, which can't open it, and a wipe deletes the key. They start again once
+  the wallet has a typed passphrase.
+- Settings, Backups shows the recovery phrase in the place of the backup files,
+  Home offers no file backup, and Remove and Wipe name the phrase as the only way
+  back; for a wallet a phrase doesn't restore whole, the file or keys it was added
+  with, or an export for Dash Core. Remove offers the phrase first while it was
+  never backed up.
 
 ## Threat model
 

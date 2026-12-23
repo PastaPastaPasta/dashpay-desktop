@@ -566,6 +566,38 @@ pub fn hang_broadcasts(draft: &crate::TxDraft, before_mark: bool) {
     *draft.broadcaster.lock().unwrap() = Some(std::sync::Arc::new(Hang(before_mark)));
 }
 
+/// Makes `draft`'s broadcast wait at the hand-off, after the mark, until the
+/// returned semaphore has a permit; then the network takes it.
+pub fn hold_broadcasts(draft: &crate::TxDraft) -> std::sync::Arc<tokio::sync::Semaphore> {
+    struct Hold(std::sync::Arc<tokio::sync::Semaphore>);
+    impl crate::send::TestBroadcaster for Hold {
+        fn before_entry(&self) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+            Box::pin(async {})
+        }
+
+        fn broadcast(
+            &self,
+            tx: &dashcore::Transaction,
+            _: bool,
+        ) -> std::pin::Pin<
+            Box<
+                dyn Future<Output = Result<dashcore::Txid, platform_wallet::PlatformWalletError>>
+                    + Send,
+            >,
+        > {
+            let (gate, txid) = (std::sync::Arc::clone(&self.0), tx.txid());
+            Box::pin(async move {
+                let _ = gate.acquire().await;
+                Ok(txid)
+            })
+        }
+    }
+    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    *draft.broadcaster.lock().unwrap() =
+        Some(std::sync::Arc::new(Hold(std::sync::Arc::clone(&gate))));
+    gate
+}
+
 /// Makes `draft`'s broadcast hand-off succeed without SPV: the library's
 /// network call is stood in for and accepts the transaction; everything the
 /// engine does before and after it (the order binding, the send record)
@@ -596,4 +628,54 @@ pub fn accept_broadcasts(draft: &crate::TxDraft) -> std::sync::Arc<std::sync::at
     *draft.broadcaster.lock().unwrap() =
         Some(std::sync::Arc::new(Accept(std::sync::Arc::clone(&entered))));
     entered
+}
+
+/// Shows the wallets the signed transaction `raw`, InstantSend-locked, as the
+/// network would.
+pub async fn see_locked(
+    session: &std::sync::Arc<NetworkSession>,
+    raw: &[u8],
+) -> Result<(), EngineError> {
+    use dash_spv::EventHandler;
+    use platform_wallet::key_wallet_manager::WalletInterface;
+    let tx: dashcore::Transaction = dashcore::consensus::deserialize(raw)
+        .map_err(|e| EngineError::InvalidArgument(e.to_string()))?;
+    let inner = std::sync::Arc::clone(session);
+    session
+        .on_runtime(async move {
+            let wallets = inner.manager()?.wallet_manager_arc();
+            let mut wallets = wallets.write().await;
+            let mut events = wallets.subscribe_events();
+            let _ = wallets.process_mempool_transaction(&tx, None).await;
+            let lock = dashcore::ephemerealdata::instant_lock::InstantLock {
+                txid: tx.txid(),
+                ..Default::default()
+            };
+            wallets.process_mempool_instant_send_lock(&tx, lock).await;
+            drop(wallets);
+            while let Ok(event) = events.try_recv() {
+                inner.hub.on_wallet_event(&event);
+            }
+            Ok(())
+        })
+        .await
+}
+
+/// Makes every write of a swap order fail, as on a full disk, until called
+/// with `false`. Reads go on.
+pub fn refuse_dex_writes(session: &NetworkSession, refuse: bool) {
+    let db = rusqlite::Connection::open(session.data_dir().join(dw_appdb::APP_DB_FILE))
+        .expect("the session's app database");
+    for change in ["INSERT", "UPDATE", "DELETE"] {
+        let row = if change == "DELETE" { "OLD" } else { "NEW" };
+        db.execute_batch(&match refuse {
+            true => format!(
+                "CREATE TRIGGER full_{change} BEFORE {change} ON settings_kv \
+                 WHEN {row}.key LIKE 'dex.%' \
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;"
+            ),
+            false => format!("DROP TRIGGER full_{change};"),
+        })
+        .expect("the write trigger");
+    }
 }

@@ -216,10 +216,11 @@ test("A2-02: across a resize the first frame at the new width already has the bu
   for (const width of [320, 412]) {
     await page.setViewportSize({ width, height: 800 });
     await page.waitForTimeout(400);
-    const frames = await page.evaluate(() => (window as unknown as { frames_: { width: number; stacked: boolean }[] }).frames_);
-    const at = frames.filter((f) => f.width === width);
-    expect(at.length, `frames at ${width}`).toBeGreaterThan(2);
-    expect(at[0].stacked, `the first frame at ${width}`).toBe(at[at.length - 1].stacked);
+    // WebKit paints no more once nothing changes, so the first frame is held against where the page came to rest.
+    const drawnAt = async () => (await page.evaluate(() => (window as unknown as { frames_: { width: number; stacked: boolean }[] }).frames_)).filter((f) => f.width === width);
+    await expect.poll(async () => (await drawnAt()).length, `frames at ${width}`).toBeGreaterThan(0);
+    const atRest = await row.locator(".home-join-open").evaluate((e) => e.hasAttribute("data-stacked"));
+    expect((await drawnAt())[0].stacked, `the first frame at ${width}`).toBe(atRest);
   }
   const frames = await page.evaluate(() => (window as unknown as { frames_: { width: number; stacked: boolean }[] }).frames_);
   expect(frames.find((f) => f.width === 320)?.stacked).toBe(true);

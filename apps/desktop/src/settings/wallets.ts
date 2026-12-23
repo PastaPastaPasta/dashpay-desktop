@@ -46,23 +46,35 @@ export const WalletsText = withTable(
   },
 );
 
-/** The Remove wallet question that fits the wallet: watch-only, restorable from its phrase, or only from a backup. */
-export function removeQuestionKey({ watchOnly, trezor, hasMnemonic, legacyIssued }: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued"> & { trezor?: boolean }) {
+/** The Remove wallet question that fits the wallet: watch-only, restorable from its phrase, or only from a backup.
+ * `phraseOnly`: no backup file of it opens anywhere but on this phone, which forgets it. */
+export function removeQuestionKey({ watchOnly, trezor, hasMnemonic, legacyIssued }: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued"> & { trezor?: boolean }, phraseOnly = false) {
   if (trezor) return "settings.wallets.removeTrezorQuestion" as const;
   if (watchOnly) return "settings.wallets.removeWatchOnlyQuestion" as const;
+  if (phraseOnly) {
+    if (hasMnemonic === null || legacyIssued === null) return "settings.wallets.removeUnknownOnlyQuestion" as const;
+    return hasMnemonic && !legacyIssued ? ("settings.wallets.removePhraseOnlyQuestion" as const) : ("settings.wallets.removeKeysOnlyQuestion" as const);
+  }
   if (hasMnemonic && legacyIssued === false) return "settings.wallets.removeQuestion" as const;
   return "settings.wallets.removeBackupQuestion" as const;
 }
+
+/** Whether a recovery phrase does not bring all of it back: keys were added, or addresses came from an old Dash Core file. */
+export const needsItsKeys = (w: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">): boolean => !w.watchOnly && (w.hasMnemonic === false || w.legacyIssued === true);
 
 const FUNDED_KEY = {
   "settings.wallets.removeTrezorQuestion": "settings.wallets.removeFundedTrezor",
   "settings.wallets.removeQuestion": "settings.wallets.removeFunded",
   "settings.wallets.removeBackupQuestion": "settings.wallets.removeFundedBackup",
   "settings.wallets.removeWatchOnlyQuestion": "settings.wallets.removeFundedWatchOnly",
+  "settings.wallets.removePhraseOnlyQuestion": "settings.wallets.removeFundedPhraseOnly",
+  "settings.wallets.removeKeysOnlyQuestion": "settings.wallets.removeFundedKeysOnly",
+  // Only a loaded wallet's funds are read, and a loaded wallet's phrase is known.
+  "settings.wallets.removeUnknownOnlyQuestion": "settings.wallets.removeFundedPhraseOnly",
 } as const;
 
 /** The line that says what a funded wallet holds, worded like its Remove question. */
-export const removeFundedKey = (row: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">) => FUNDED_KEY[removeQuestionKey(row)];
+export const removeFundedKey = (row: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">, phraseOnly = false) => FUNDED_KEY[removeQuestionKey(row, phraseOnly)];
 
 export interface WalletRow {
   walletId: string;

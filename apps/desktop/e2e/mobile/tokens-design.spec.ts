@@ -348,6 +348,7 @@ async function pickerTappable(page: Page) {
 
 for (const scale of ["1", "1.3"])
   test(`at text size ${scale} a long watch list leaves the identity picker whole and tappable from Send, and Receive offers none; a long history keeps its title`, async ({ page }, info) => {
+    test.slow(); // Three starts of the app, over lists of fifty.
     const errors = trackPageErrors(page);
     const os = info.project.name.startsWith("android") ? "android" : "ios";
     const extra = `&textScale=${scale}`;
