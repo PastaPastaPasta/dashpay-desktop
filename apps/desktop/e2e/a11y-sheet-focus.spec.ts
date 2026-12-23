@@ -122,9 +122,13 @@ for (const [scenario, wallet] of [["watch-only", "a watch-only wallet"], ["funde
       return window.__dwFixture!.hold("draft_create_unsigned");
     });
     await page.keyboard.press("Enter");
-    if (watchOnly) await expect(create).toBeDisabled();
-    else await expect(page.getByTestId("pay-confirm-details-sheet")).toHaveCount(0);
-    await expect.poll(() => focusIn(sheet)).toBe(watchOnly ? "dialog" : "pay-confirm-details");
+    if (watchOnly) {
+      await expect(create).toBeDisabled();
+      await expect.poll(() => focusIn(sheet)).toBe("dialog");
+    } else {
+      await expect(page.getByTestId("pay-confirm-details-sheet")).toHaveCount(0);
+      await expect(from).toBeFocused();
+    }
     await release.evaluate((r) => r());
     await expect(page.getByTestId("pay-confirm-error")).not.toBeEmpty();
     await expect(from).toBeEnabled();

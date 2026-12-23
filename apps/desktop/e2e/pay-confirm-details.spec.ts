@@ -94,7 +94,7 @@ test("Escape closes Details first, then the review", async ({ page }) => {
   const details = await openConfirmDetails(page);
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);
-  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-details")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
 });
