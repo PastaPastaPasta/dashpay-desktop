@@ -5298,7 +5298,7 @@ fn keys_attached_whose_birth_cannot_be_put_back_leave_the_replay_owed_for_a_retr
         assert_eq!(birth_height(&engine, &session, id), HEIGHT - 500, "{case}");
         assert_eq!(
             wide_scan(&engine, &session, id),
-            Some(crate::keys::WideScan::From(HEIGHT - 501)),
+            Some(crate::keys::WideScan::Legacy(HEIGHT - 501)),
             "{case}"
         );
         let session = if reopened {
@@ -5320,7 +5320,9 @@ fn keys_attached_whose_birth_cannot_be_put_back_leave_the_replay_owed_for_a_retr
             "{case}"
         );
         if let Some(lookahead) = retry_lookahead {
-            assert_eq!(gap(&engine, &session, id, bip44()), lookahead, "{case}");
+            // The reopen raised it to the whole window.
+            let kept = if reopened { 1_000 } else { lookahead };
+            assert_eq!(gap(&engine, &session, id, bip44()), kept, "{case}");
         }
     }
 }
@@ -5946,6 +5948,62 @@ fn keys_attached_over_a_smaller_stored_lookahead_leave_the_replay_owed() {
         replay_record(&engine, &session, id),
         Some((0, HEIGHT + 300))
     );
+}
+
+/// An app that ends during an attach with less than the whole window, once
+/// that window is stored, still owes the full scan, whatever the wallet's
+/// marker said before: the next open raises the window and replays.
+#[test]
+fn an_attach_cut_off_with_a_smaller_window_stored_leaves_the_full_scan_owed() {
+    use crate::keys::WideScan;
+    for before in [WideScan::Done, WideScan::From(HEIGHT - 1), WideScan::Birth] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, session) = open_engine(dir.path().join("data"));
+        create_vault(&engine, &session);
+        let import = |lookahead| {
+            engine.block_on(session.import_wallet(
+                zeroize::Zeroizing::new(PHRASE.to_vec()),
+                zeroize::Zeroizing::new(Vec::new()),
+                crate::ImportOptions {
+                    birth_height: Some(HEIGHT),
+                    lookahead,
+                    ..Default::default()
+                },
+            ))
+        };
+        let id = import(Some(30)).unwrap();
+        assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+        commit_batch(&engine, &session, id, HEIGHT + 100);
+        set_wide_scan(&engine, &session, id, Some(before));
+        let appdb = session.data_dir().join(dw_appdb::APP_DB_FILE);
+        // Fails where the app would end, and puts nothing back.
+        dw_appdb::fault::arm(
+            &appdb,
+            crate::keys::IMPORT_ROWS,
+            dw_appdb::fault::Stage::After,
+        );
+
+        assert!(import(Some(200)).is_err(), "{before:?}");
+
+        dw_appdb::fault::disarm(&appdb);
+        assert_eq!(
+            engine.block_on(session.stored_lookahead(id)).unwrap(),
+            Some(200),
+            "{before:?}"
+        );
+        let session = reopen(&engine, session);
+        assert_eq!(gap(&engine, &session, id, bip44()), 1_000, "{before:?}");
+        assert_eq!(
+            replay_record(&engine, &session, id),
+            Some((HEIGHT - 1, HEIGHT + 100)),
+            "{before:?}"
+        );
+        assert_eq!(
+            wide_scan(&engine, &session, id),
+            Some(WideScan::Done),
+            "{before:?}"
+        );
+    }
 }
 
 /// Keys attached with the whole window, when one account's pools could not

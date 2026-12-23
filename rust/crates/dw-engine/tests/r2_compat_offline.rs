@@ -1441,39 +1441,56 @@ fn a_failed_restore_puts_back_the_settings_of_a_wallet_already_there() {
     let multi = dir.path().join("multi.dwbackup");
     craft_backup(&s, &multi, &[(a, rows), (a, again)]);
 
-    let e2 = engine(&dir.path().join("dst"));
-    let s2 = open(&e2, None);
-    assert_eq!(import(&e2, &s2, PHRASE_A, "A"), a);
-    app_db(&s2)
-        .execute(
-            "INSERT INTO settings_kv (scope, key, value) VALUES (?1, 'bip44.legacy_issued', '3,2')",
-            [a.to_string()],
-        )
-        .unwrap();
-    assert_eq!(stored_setting(&s2, a, "coinjoin.salt"), None);
-    assert!(s2.vault().delete_wallet_secret(&a.0).unwrap());
+    for window in [1000, 30] {
+        let e2 = engine(&dir.path().join(format!("dst{window}")));
+        let s2 = open(&e2, None);
+        let there = e2.block_on(s2.import_wallet(
+            Zeroizing::new(PHRASE_A.as_bytes().to_vec()),
+            Zeroizing::new(Vec::new()),
+            ImportOptions {
+                birth_height: Some(3),
+                name: Some("A".into()),
+                lookahead: Some(window),
+                ..ImportOptions::default()
+            },
+        ));
+        assert_eq!(there.unwrap(), a);
+        app_db(&s2)
+            .execute(
+                "INSERT INTO settings_kv (scope, key, value) VALUES (?1, 'bip44.legacy_issued', '3,2')",
+                [a.to_string()],
+            )
+            .unwrap();
+        assert_eq!(stored_setting(&s2, a, "coinjoin.salt"), None);
+        assert!(s2.vault().delete_wallet_secret(&a.0).unwrap());
 
-    let r = e2.block_on(s2.restore_backup(multi, Some(Zeroizing::new(b"bk".to_vec()))));
-    assert!(
-        matches!(r, Err(EngineError::Backup(BackupFailure::AlreadyExists(id))) if id == a),
-        "{r:?}"
-    );
-    assert!(!s2.vault().has_wallet_secret(&a.0));
-    let as_before = |s: &Arc<NetworkSession>| {
-        assert_eq!(
-            stored_setting(s, a, "bip44.legacy_issued").as_deref(),
-            Some("3,2")
+        let r = e2.block_on(s2.restore_backup(multi.clone(), Some(Zeroizing::new(b"bk".to_vec()))));
+        assert!(
+            matches!(r, Err(EngineError::Backup(BackupFailure::AlreadyExists(id))) if id == a),
+            "{r:?}"
         );
-        assert_eq!(stored_setting(s, a, "coinjoin.salt"), None);
-    };
-    as_before(&s2);
-    drop(s2);
-    e2.block_on(e2.close_network(DashNetwork::Regtest)).unwrap();
-    let s2 = session(&e2, DashNetwork::Regtest);
-    as_before(&s2);
-    // 1000 past its own counter of 2, not past the bundle's 2600.
-    let change = chain_addresses(&e2, &s2, a, AddressChain::Change, usize::MAX);
-    assert_eq!(change.len(), 1002);
+        assert!(!s2.vault().has_wallet_secret(&a.0));
+        let as_before = |s: &Arc<NetworkSession>| {
+            assert_eq!(
+                stored_setting(s, a, "bip44.legacy_issued").as_deref(),
+                Some("3,2")
+            );
+            assert_eq!(stored_setting(s, a, "coinjoin.salt"), None);
+        };
+        as_before(&s2);
+        assert_eq!(
+            stored_setting(&s2, a, "bip44.lookahead"),
+            Some(window.to_string())
+        );
+        drop(s2);
+        e2.block_on(e2.close_network(DashNetwork::Regtest)).unwrap();
+        let s2 = session(&e2, DashNetwork::Regtest);
+        as_before(&s2);
+        // 1000 past its own counter of 2, not past the bundle's 2600: the open
+        // raises a smaller window.
+        let change = chain_addresses(&e2, &s2, a, AddressChain::Change, usize::MAX);
+        assert_eq!(change.len(), 1002);
+    }
 }
 
 /// Fix-review L1: a restore schedules the automatic backups only after
