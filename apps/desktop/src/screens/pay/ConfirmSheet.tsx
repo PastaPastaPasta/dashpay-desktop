@@ -402,7 +402,8 @@ export function ConfirmSheet({
         const stop = stops.sort((x, y) => x - y).find((at) => at >= need);
         const room = stop === undefined ? 0 : stop - need;
         if (room > 0) block.style.paddingBottom = `${room}px`;
-        body.scrollTop = need + room;
+        // A scroll is whole pixels: WebKit cuts the rest off, and what should have gone under the facts would show.
+        body.scrollTop = Math.round(need + room);
         // A sheet the room made taller rather than longer: the stop is out of reach (a scroll is whole pixels), so
         // the pad alone is scrolled in.
         if (body.scrollTop < need + room - 1) {
@@ -448,14 +449,27 @@ export function ConfirmSheet({
     // before the new size is painted (the scrim covers the screen, so it is resized with it and by nothing the fit
     // does). Only then: the sheet settling and what lies above the pad changing size keep the decision.
     let viewport = `${window.innerWidth} ${window.innerHeight}`;
+    // The window can tell its new size before the page is laid out for it: decided once more when the scrim has it.
+    let ahead = false;
+    const decide = () => {
+      whole = null;
+      fit();
+    };
     const resized = () => {
       const now = `${window.innerWidth} ${window.innerHeight}`;
       if (now !== viewport) {
         viewport = now;
-        whole = null;
-        fit();
+        ahead = true;
+        decide();
       }
       wake();
+    };
+    const laid = () => {
+      if (ahead) {
+        ahead = false;
+        decide();
+      }
+      resized();
     };
     window.addEventListener("resize", resized);
     const userScroll = () => {
@@ -469,7 +483,7 @@ export function ConfirmSheet({
     const intents = ["pointerdown", "touchstart", "wheel", "keydown"] as const;
     for (const type of intents) body.addEventListener(type, userScroll, { passive: true });
     body.addEventListener("scroll", scrolled, { passive: true });
-    const screen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
+    const screen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(laid);
     const scrim = body.closest(".sheet-scrim");
     if (scrim) screen?.observe(scrim);
     // What lies above the pad changing size (a note arriving): fitted again, then watched while it settles. The
