@@ -1085,11 +1085,13 @@ async fn settled(state: &AppState, session: &NetworkSession) -> Result<(), AppEr
     })
 }
 
-/// [`settled`] for a restore: where only the phrase opens the vault again, a restart is what lets
-/// one through.
+/// [`settled`] for a restore: where only the phrases open the vault again and every one is backed up,
+/// a restart is what lets one through.
 async fn settled_for_restore(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
     match settled(state, session).await {
-        Err(e) if e.code_str() == AppCode::RestoreNeeded.as_str() => state.device.settled(session),
+        Err(e) if e.code_str() == AppCode::RestoreNeeded.as_str() && pin_cap(session) == crate::pin_unlock::Cap::Destroys => {
+            state.device.settled(session)
+        }
         settled => settled,
     }
 }
@@ -1222,7 +1224,10 @@ async fn pin_biometric_secret(
         .await?
         .ok_or_else(|| AppError::app(AppCode::PinBiometricUnavailable, "no biometric item"))?;
     match state.device.read_pin_biometric(&slot, prompt).await {
-        Ok(secret) => Ok((secret, slot)),
+        Ok(secret) => {
+            state.device.release_new_pin();
+            Ok((secret, slot))
+        }
         Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
             // Believed only when the store's state agrees the item is gone.
             match state.device.key_state(&slot).await {
@@ -1356,6 +1361,7 @@ async fn device_passphrase(
     }
     let slot = device_slot(state, session).await?.ok_or_else(not_protected)?;
     let secret = state.device.read(&slot, prompt).await?;
+    state.device.release_new_pin();
     Ok((secret.passphrase(), slot))
 }
 

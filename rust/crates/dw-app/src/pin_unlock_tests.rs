@@ -4644,31 +4644,77 @@ fn a_new_pin_whose_entry_the_store_does_not_keep_says_it_was_not_saved() {
     }
 }
 
-/// A restore in the open wallet whose vault write failed leaves no dead end: a wallet that was never
-/// backed up takes a new PIN, which keeps every wallet in the open vault; a backed-up one is told of
-/// the restart that lets the restore through.
+/// A restore in the open wallet whose vault write failed, or landed and said it failed, leaves no dead
+/// end: a wallet never backed up takes a new PIN, which keeps every wallet of the open vault.
 #[test]
-fn a_restore_that_failed_in_the_open_wallet_leaves_a_way_on() {
+fn a_restore_that_failed_in_the_open_wallet_leaves_a_new_pin() {
+    for (command, landed) in [
+        ("recover_with_pin", false),
+        ("recover_with_pin", true),
+        ("recover_with_device", false),
+        ("recover_with_device", true),
+    ] {
+        let why = format!("{command}, landed: {landed}");
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+        unlock_pin(&demo, PIN).unwrap();
+        demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        lose_pin_key(&store);
+        let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
+        let blocker = vault.join("vault.dwv.tmp");
+        if landed {
+            dw_vault::fault::arm(&vault, dw_vault::fault::Fault::DirSync);
+        } else {
+            std::fs::create_dir(&blocker).unwrap();
+        }
+        let restore = json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "pin": NEW_PIN, "prompt": prompt() });
+        demo.caller()(command, restore.clone()).expect_err(&why);
+        if !landed {
+            std::fs::remove_dir(&blocker).unwrap();
+        }
+        demo.err(command, restore, "app.new_pin_unsaved");
+        assert!(new_pin_due(&demo), "{why}");
+        replace_pin(demo.caller(), SHORT).expect(&why);
+        assert_eq!(
+            store.entries.lock().unwrap().len(),
+            2,
+            "{why}: a seal and its record"
+        );
+        demo.ok("close_network", json!({}));
+        demo.open();
+        let status = unlock_pin(&demo, SHORT).expect(&why);
+        assert_eq!(status["state"], "unlocked", "{why}");
+        assert_eq!(
+            status["walletsWithSecrets"].as_array().unwrap().len(),
+            2,
+            "{why}"
+        );
+    }
+}
+
+/// Every phrase is backed up: only then does such a restore ask for the restart that lets it through.
+/// While the phone can't say, a wallet nobody wrote down may still get its new PIN.
+#[test]
+fn a_restore_that_failed_names_a_restart_only_once_every_phrase_is_backed_up() {
     for backed_up in [false, true] {
         let (store, clock) = (FakeStore::new(), FakeClock::new());
         let (demo, wallet, mnemonic) = open_with_a_lost_key(&store, &clock, backed_up);
-        let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
-        let blocker = vault.join("vault.dwv.tmp");
+        let blocker = session_dir(&demo)
+            .join(dw_vault::VAULT_DIR)
+            .join("vault.dwv.tmp");
         std::fs::create_dir(&blocker).unwrap();
         let restore = json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "pin": NEW_PIN });
         demo.caller()("recover_with_pin", restore.clone()).unwrap_err();
         std::fs::remove_dir(&blocker).unwrap();
-        if backed_up {
-            demo.err("recover_with_pin", restore, "app.device_unlock_restart");
-            continue;
-        }
-        demo.err("recover_with_pin", restore, "app.new_pin_unsaved");
-        assert!(new_pin_due(&demo));
-        replace_pin(demo.caller(), SHORT).unwrap();
-        assert_eq!(pin_entries(&store).len(), 2, "a seal and its record");
-        demo.ok("close_network", json!({}));
-        demo.open();
-        assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
+        store.set_unavailable(Some(DeviceUnavailableReason::NoHardware));
+        let refusal = if backed_up {
+            "app.device_unlock_restart"
+        } else {
+            "app.restore_needed"
+        };
+        demo.err("recover_with_pin", restore, refusal);
+        store.set_unavailable(None);
+        assert_eq!(new_pin_due(&demo), !backed_up);
     }
 }
 
