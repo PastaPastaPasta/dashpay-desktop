@@ -114,7 +114,7 @@ packages, and the ones that read the listed files, as `crates`, and `rust-linux`
 workspace, because that is the build `main`'s Rust cache holds: `-p <pkg>` resolves other features and compiles Platform's
 crates again. It also still runs the doc tests, the Tauri bindings check and the tests that scan other packages' sources (`scans` in
 `ci/github/rust-tests.sh`): dw-protx's `no_operator_signing` (MG-01), dw-engine's `engine_only_vault_calls`, `shielded_keyset_in_process`
-and `mg04b_release_check`, and dw-app's `phone_reachable_clients_take_the_app_tls`.
+and `mg04b_release_check`, and dw-app's `phone_reachable_clients_take_the_app_tls` and `facades_are_covered`.
 The debug-feature step runs only when `dw-app`, `dwcli` or `dw-engine` is among the packages. Any
 other such file (`rust/Cargo.toml`, `Cargo.lock`, the scripts of the Rust jobs, a new file in `ci/`, `scripts/`, `testdata/`, a
 deleted package) runs the whole workspace, as `main`, nightly and a dispatch always do. `lint`'s
@@ -141,15 +141,16 @@ Three more jobs are picked by path, beside the table above:
 | `apps/desktop/src/dashpay/editProfile.ts` | `dw-engine` `platform/avatar_tests.rs` | `rust-linux` for dw-engine |
 | `apps/desktop/src/fixture/handlers.ts` | `dw-app` `api/app.rs` (project URL parity) | `rust-linux` for dw-app |
 | `docs/design/E0-13-facade-coverage.md` | `dw-app` `coverage` (the table is current) | `rust-linux` for dw-app |
-| `docs/contracts/*.md` | `dw-engine`'s contract tests, and vitest | `rust-linux` for dw-engine; `desktop-renderer` |
+| `docs/contracts/` | `dw-engine`'s contract tests, and vitest | `rust-linux` for dw-engine; `desktop-renderer` |
 | `docs/release/*.asc`, `signing-identities.json` | `dw-app` `updates.rs` compiles the release keys in; `dw-update-manifest` checks them | `rust-linux` for both |
 | `rust/crates/dw-store-upgrade/data/`, `rust/crates/dw-uri/testdata/app_connect/` | `dw-engine` `store_repair_legacy_tests`, `app_connect_tests` | `rust-linux` for dw-engine and the package that holds them |
 | `rust/crates/dw-uri/testdata/link-corpus/` | `dw-fuzz` `seeds.rs` | `rust-linux` for dw-fuzz and dw-uri |
 | `rust/crates/dw-update-manifest/testdata/`, `rust/crates/dw-engine/tests/fixtures/mg07/` | `dw-app` `updates_tests`, `governance_vectors_tests` | `rust-linux` for dw-app and the package that holds them |
-| `rust/crates/dw-engine/tests/fixtures/main-store-*` | `dw-store-upgrade` `tests/restore.rs` | `rust-linux` for dw-store-upgrade and dw-engine |
+| `rust/crates/dw-engine/tests/fixtures/main-store-*` | `dw-store-upgrade` `src/tests/restore.rs` | `rust-linux` for dw-store-upgrade and dw-engine |
 
 A new Rust test that reads another path adds it to `readers()` in `ci/github/pr-jobs.sh` and to this table. `pr-jobs-test.sh`,
-in `lint`, fails when Rust code names a file outside its package that would not run its tests.
+in `lint`, fails when Rust code names a file outside its package, as one string, that would not run its tests. It does not see
+a path put together from several strings.
 
 `ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), the desktop dependency manifest, lockfile, or pnpm
 workspace configuration (unless the app's version is all that changed in `package.json`), or the UI tests themselves (`apps/desktop/e2e/` and

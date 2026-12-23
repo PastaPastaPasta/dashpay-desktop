@@ -104,19 +104,23 @@ FUNDS_FULL_SUITE=true expect "the funds switch runs everything on a funds path" 
 # but for its documents, which runs the whole workspace, and the scans that the Rust jobs run whichever packages changed
 # (rust-tests.sh).
 repo=$(git -C "$here" rev-parse --show-toplevel)
+packages=$(git -C "$repo" ls-files -- 'rust/crates/*/Cargo.toml' 'rust/bin/*/Cargo.toml')
+names=$(cut -d/ -f3 <<< "$packages" | paste -sd'|')
+bins=$(sed -n 's#^rust/bin/\([^/]*\)/.*#\1#p' <<< "$packages" | paste -sd'|')
 named=$(git -C "$repo" grep -oE \
   -e '"(\{[^}]*\})?/?(\.\./)*(apps/desktop|docs|ci|packaging|\.github|scripts|tools|probes|rust/(crates|bin)/[^/" ]+)/[^" ]+' \
-  -e '"(\{[^}]*\})?/?(\.\./){3,}(testdata/[^" ]+|[^/" ]+)\.md' \
-  -e '"(\{[^}]*\})?/?(\.\./)+(dw-[a-z-]+|dwcli)/[^" ]+' -- 'rust/**/*.rs' \
-  ':!rust/crates/dw-protx/tests/no_operator_signing.rs' ':!rust/crates/dw-engine/tests/shielded_keyset_in_process.rs' |
+  -e '"(\{[^}]*\})?/?((\.\./)+testdata/[^" ]+|(\.\./){3,}[^/" ]+)\.md' \
+  -e '"(\{[^}]*\})?/?(\.\./)+((crates|bin)/)?('"$names"')/[^" ]+' -- 'rust/**/*.rs' \
+  ':!rust/crates/dw-protx/tests/no_operator_signing.rs' ':!rust/crates/dw-engine/tests/shielded_keyset_in_process.rs' \
+  ':!rust/crates/dw-engine/tests/engine_only_vault_calls.rs' |
   sed -E 's#^rust/fuzz/#rust/crates/dw-fuzz/#; s#^rust/(crates|bin)/([^/]+)/[^:]*:"(\{[^}]*\})?/?(\.\./)*#\2 #
-    s# (dw-[a-z-]+/)# rust/crates/\1#; s# dwcli/# rust/bin/dwcli/#' | sort -u)
+    s# ((crates|bin)/)?('"$names"')/# rust/crates/\3/#; s# rust/crates/('"$bins"')/# rust/bin/\1/#' | sort -u)
 checked=0 empty=$(git commit-tree "$(git mktree < /dev/null)" -m empty) blob=$(echo x | git hash-object -w --stdin)
 # The packages as they are: pr-jobs.sh runs the whole workspace for a file of a package without a manifest.
 while IFS= read -r file; do
   mkdir -p "${file%/*}"
   echo x > "$file"
-done < <(git -C "$repo" ls-files -- 'rust/crates/*/Cargo.toml' 'rust/bin/*/Cargo.toml')
+done <<< "$packages"
 while read -r crate path; do
   # A directory outside rust/ stands for its code, data and keys: not its documents, pictures or certificates.
   while IFS= read -r file; do
@@ -141,10 +145,10 @@ scans=$(sed -n "s/^scans='\(.*\)'$/\1/p" "$here/rust-tests.sh" | grep -oE 'binar
 for scan in $scans; do
   compgen -G "$repo/rust/crates/*/tests/$scan.rs" > /dev/null || { echo "FAIL: no test file $scan.rs, which rust-tests.sh runs"; fail=1; }
 done
-scan=$(sed -n "s/^library_scans='package(=dw-app) & test(\/::\([a-z0-9_]*\)\$\/)'$/\1/p" "$here/rust-tests.sh")
-if [[ -z $scan ]] || ! git -C "$repo" grep -qF "fn $scan()" -- rust/crates/dw-app/src; then
-  echo "FAIL: dw-app has no test '$scan', which rust-tests.sh runs"
-  fail=1
-fi
+scans=$(sed -n "s/^library_scans='package(=dw-app) & test(\/::(\([a-z0-9_|]*\))\$\/)'$/\1/p" "$here/rust-tests.sh" | tr '|' '\n')
+[[ $(wc -w <<< "$scans") -ge 2 ]] || { echo "FAIL: found no library scans in rust-tests.sh"; fail=1; }
+for scan in $scans; do
+  git -C "$repo" grep -qF "fn $scan()" -- rust/crates/dw-app/src || { echo "FAIL: dw-app has no test '$scan', which rust-tests.sh runs"; fail=1; }
+done
 echo "ok: the scans that rust-tests.sh names"
 exit "$fail"

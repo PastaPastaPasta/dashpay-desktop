@@ -21,7 +21,7 @@ fi
 # These scan other packages' sources and the renderer for signing, vault, key and network use that must not be there
 # (MG-01, DW-E0-03): they run whichever packages changed.
 scans='binary(=no_operator_signing) | binary(=engine_only_vault_calls) | binary(=shielded_keyset_in_process) | binary(=mg04b_release_check)'
-library_scans='package(=dw-app) & test(/::phone_reachable_clients_take_the_app_tls$/)'
+library_scans='package(=dw-app) & test(/::(phone_reachable_clients_take_the_app_tls|facades_are_covered)$/)'
 
 # Compiles the test targets, and fails when nextest finds other tests in them than Cargo does.
 build() {

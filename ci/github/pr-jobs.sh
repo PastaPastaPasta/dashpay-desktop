@@ -28,7 +28,7 @@ readers() {
   case $1 in
     apps/desktop/src/api/generated/* | apps/desktop/src/fixture/handlers.ts) echo dw-app ;;
     apps/desktop/src/fixture/vectors/*) echo dw-app dw-engine ;;
-    apps/desktop/src/dashpay/editProfile.ts | docs/contracts/*.md) echo dw-engine ;;
+    apps/desktop/src/dashpay/editProfile.ts | docs/contracts/*) echo dw-engine ;;
     docs/design/E0-13-facade-coverage.md) echo dw-app ;;
     docs/release/*.asc | docs/release/signing-identities.json) echo dw-app dw-update-manifest ;;
     rust/crates/dw-store-upgrade/data/* | rust/crates/dw-uri/testdata/app_connect/*) echo dw-engine ;;
@@ -45,7 +45,7 @@ docs='^docs/|\.md$'
 renderer_only='^apps/desktop/'
 # CI files that no Rust job and no Rust test reads: every workflow but ci.yml, and the scripts of the kinds named here.
 # Any other file under ci/ or .github/ runs the Rust tests.
-ci_only='^\.github/workflows/|^\.github/CODEOWNERS$|^ci/release/|^ci/funds-paths\.txt$|^ci/github/(android|appimage|flatpak|funds-gate|ios|linux-(glibc|package|release)|macos|main-(result|suite)|nightly-issue|phone-candidate|release|settings|verify-minisign|workflow-lint)[^/]*$'
+ci_only='^\.github/workflows/|^\.github/CODEOWNERS$|^ci/release/|^ci/funds-paths\.txt$|^ci/github/(android|appimage|flatpak|funds-gate|ios|linux-(glibc|package|release)|macos|main-(result|suite)|nightly-(issue|result)|phone-candidate|release|settings|verify-minisign|workflow-lint)[^/]*$'
 ci_rust='^\.github/workflows/ci\.yml$'
 # Funds paths: send, signing, CoinJoin, keys, wallet storage, fees and coin selection,
 # the engine and the Rust bindings.
