@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { authorize } from "../helpers";
-import { openPhone, tab } from "./phone";
+import { LANGS } from "../languageFit";
+import { fromMore, openPhone, settle, tab } from "./phone";
 
 // Coins mixing left on the CoinJoin account have one name ("in CoinJoin"), one figure (payments/coinJoinMoney:
 // free + held after a round), and one action ("Return to wallet", which frees them over the screen), the same
@@ -106,3 +107,53 @@ test("a wallet with nothing mixed lists no Mixed source: never \"Mixed 0.00\"", 
   await expect(page.getByTestId("pay-from-mixed")).toHaveCount(0);
   await expect(page.getByTestId("pay-from-sheet-coinjoin-free")).toHaveCount(0);
 });
+
+// A translation of "Return to wallet" is up to twice as long: the action goes under the figure, which is never cut.
+for (const scale of [1, 1.3])
+  test(`the figure beside Return to wallet is whole in every language on a 360-wide phone at text size ${scale}`, async ({ page }, info) => {
+    test.slow();
+    await page.setViewportSize({ width: 360, height: 780 });
+    await openPhone(page, "coinjoin-held", "light", `&coinjoin=on&textScale=${scale}`, info.project.name.startsWith("android") ? "android" : "ios");
+    await page.getByTestId("hero").waitFor();
+    const cut: string[] = [];
+    const measure = async (where: string, figure: string, action: string) => {
+      for (const lang of ["en", ...LANGS]) {
+        await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+        await expect(page.locator("html")).toHaveAttribute("lang", lang);
+        await settle(page);
+        const said = await page.evaluate(
+          ([f, a]) => {
+            const visible = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.getClientRects().length > 0)!;
+            const [figure, action] = [visible(f), visible(a)];
+            const range = document.createRange();
+            range.selectNodeContents(figure);
+            const text = range.getBoundingClientRect();
+            const row = figure.closest("button, section")!.getBoundingClientRect();
+            const other = action.getBoundingClientRect();
+            const past = Math.max(row.left - text.left, text.right - row.right, figure.scrollWidth - figure.clientWidth);
+            const over = Math.min(text.right, other.right) - Math.max(text.left, other.left) > 1 && Math.min(text.bottom, other.bottom) - Math.max(text.top, other.top) > 1;
+            return { past: Math.round(past), over, amount: /\d/.test(figure.textContent ?? ""), action: Math.round(Math.max(row.left - other.left, other.right - row.right)) };
+          },
+          [figure, action] as const,
+        );
+        if (said.past > 1 || said.over || said.action > 1 || !said.amount) cut.push(`${where} ${lang}: ${JSON.stringify(said)}`);
+      }
+      await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
+    };
+    await fromMore(page, "coinJoin");
+    await expect(page.getByTestId("coinjoin-in")).toBeVisible();
+    await measure("CoinJoin", ".coinjoin-in-figure", '[data-testid="coinjoin-return-open"]');
+    await tab(page, "home");
+    await send(page);
+    await expect(page.getByTestId("pay-from-coinjoin-free")).toBeVisible();
+    await measure("Send", '[data-testid="pay-from-coinjoin-free"] .coinjoin-free-figure', '[data-testid="pay-from-coinjoin-free"] .coinjoin-free-label');
+    await page.getByTestId("pay-from-fold").tap();
+    await expect(page.getByTestId("pay-from-sheet-coinjoin-free")).toBeVisible();
+    await measure("Send's From list", '[data-testid="pay-from-sheet-coinjoin-free"] .coinjoin-free-figure', '[data-testid="pay-from-sheet-coinjoin-free"] .coinjoin-free-label');
+    await page.getByTestId("pay-from-fold-sheet").getByRole("button", { name: "Close" }).first().tap();
+    await page.getByTestId("compact-back").tap();
+    await page.getByTestId("shortcut-transfer").tap();
+    await expect(page.getByTestId("transfer-coinjoin-free")).toBeVisible();
+    await measure("Transfer", '[data-testid="transfer-coinjoin-free"] .coinjoin-free-figure', '[data-testid="transfer-coinjoin-free"] .coinjoin-free-label');
+    expect(cut).toEqual([]);
+  });

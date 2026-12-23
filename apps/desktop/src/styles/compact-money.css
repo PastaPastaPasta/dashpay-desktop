@@ -813,16 +813,23 @@
   text-align: start;
 }
 
-[data-layout="compact"] .coinjoin-free-figure {
+/* The figure is never cut: where a language's action does not fit beside it, the action goes under it. */
+[data-layout="compact"] .coinjoin-free-words {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--dw-space-s);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+[data-layout="compact"] .coinjoin-free-figure {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 
 [data-layout="compact"] .coinjoin-free-label {
-  flex: none;
+  max-width: 100%;
   color: var(--dw-role-accent);
   font-weight: var(--dw-type-subhead-medium-weight);
 }

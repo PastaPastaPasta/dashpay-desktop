@@ -328,6 +328,7 @@
 /* Dash in CoinJoin, once: its figure with the way back beside it. */
 [data-layout="compact"] .page-coinJoin .coinjoin-in {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-m);
@@ -335,7 +336,7 @@
   padding: var(--dw-space-m) var(--dw-layout-card-padding);
 }
 
-/* The figure on its line, what it is under it. */
+/* The figure on its line, what it is under it; the button under both where a language's does not fit beside them. */
 [data-layout="compact"] .page-coinJoin .coinjoin-in-amount {
   display: flex;
   flex-direction: column;
@@ -344,6 +345,7 @@
 }
 
 [data-layout="compact"] .page-coinJoin .coinjoin-in-figure {
+  white-space: nowrap;
   font-size: var(--dw-type-body-size);
   font-weight: var(--dw-type-headline-weight);
   font-variant-numeric: tabular-nums;
@@ -358,6 +360,7 @@
 
 [data-layout="compact"] .page-coinJoin .coinjoin-in > .dash-button {
   flex: none;
+  max-width: 100%;
   min-height: var(--compact-tap);
 }
 
