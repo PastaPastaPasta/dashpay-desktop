@@ -325,7 +325,8 @@ export function shieldedReadiness(
   };
 }
 
-function shieldedNameCost(label: string, temporaryLabel: string | null) {
+/** What the names take from a new identity paid from a balance: a voted one its contest fund too. */
+function namesFromBalance(label: string, temporaryLabel: string | null = null) {
   const { contested, credits } = costs(label, temporaryLabel);
   return { contested, credits: contested ? credits + CONTEST_FUND : credits };
 }
@@ -337,7 +338,7 @@ function shieldedDenomination(credits: bigint): bigint {
 /** A Shielded-funded quote (registration.rs `shielded_plan`): nothing in duffs; the grant is the
  * denomination, which pays the names too. */
 export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined, temporaryLabel: string | null = null): RegistrationQuote {
-  const { contested, credits } = shieldedNameCost(label, temporaryLabel);
+  const { contested, credits } = namesFromBalance(label, temporaryLabel);
   const readiness = shieldedReadiness(s, shieldedDenomination(credits));
   const denomination = readiness.denomination === null ? 0n : BigInt(readiness.denomination);
   const held = denomination > CREATE_CREDITS ? denomination - CREATE_CREDITS : 0n;
@@ -491,14 +492,14 @@ function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, 
   if (p === null) throw fail("platform.feature_off", "platform", { kind: "feature", feature: "platform" });
   const held = p.activity.find(isHeldOp)?.id ?? dp.registrations.find(creating)?.draft;
   if (held !== undefined) throw fail("credits.move_pending", "a move is pending", { kind: "artifact", artifact: held });
-  return registerPlan(p.addresses, costs(label).credits);
+  return registerPlan(p.addresses, namesFromBalance(label).credits);
 }
 
 /** A Platform-funded quote: nothing in duffs; the grant is the debit (the funding and the fee's
  * cover), which pays the names too. */
 export function platformQuote(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): RegistrationQuote {
   const plan = platformPlan(label, p, mainnet, dp);
-  const { contested, credits } = costs(label);
+  const { contested, credits } = namesFromBalance(label);
   const debit = plan.funding + plan.reserve;
   return {
     contested,
@@ -518,7 +519,7 @@ export function platformQuote(label: string, p: PlatformWorld | null, mainnet: b
  * scenario's row without a stored plan, one input's. */
 function platformDebit(dp: DashPayWorld, row: RegistrationStatus) {
   const stored = dp.platformPlans?.[row.draft];
-  const { credits } = costs(row.label);
+  const { credits } = namesFromBalance(row.label);
   const funding = stored?.funding ?? (credits > MIN_IDENTITY_FUNDING ? credits : MIN_IDENTITY_FUNDING);
   const reserve = stored?.reserve ?? registerBound(1);
   return { funding, reserve, debit: funding + reserve };
@@ -885,7 +886,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       if (row.fromPlatform && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration)) throw platformOff();
       const at = PHASE_ORDER.indexOf(row.phase === "failed" ? row.failure!.phase : row.phase);
       let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit
-        : row.fromShielded ? shieldedDenomination(shieldedNameCost(row.label, row.temporaryLabel).credits) : IDENTITY_CREDITS;
+        : row.fromShielded ? shieldedDenomination(namesFromBalance(row.label, row.temporaryLabel).credits) : IDENTITY_CREDITS;
       // A Platform- or Shielded-funded identity still to be created pays its names out of its funding.
       if (!row.identity && (row.fromPlatform || row.fromShielded)) return { maxDuffs: 0, maxCredits: String(credits) };
       if (!row.identityOnly && at < PHASE_ORDER.indexOf("nameRegistered")) {
@@ -1054,7 +1055,7 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
         row.waiting = "network";
         break;
       }
-      const denomination = shieldedDenomination(shieldedNameCost(row.label, row.temporaryLabel).credits);
+      const denomination = shieldedDenomination(namesFromBalance(row.label, row.temporaryLabel).credits);
       const outcome = dp.shieldedCreates?.shift() ?? "registered";
       // A named create's check spends nothing again.
       if (s && !row.fundsCommitted) {

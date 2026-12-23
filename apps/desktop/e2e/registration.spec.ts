@@ -992,7 +992,7 @@ const SCREENS: { name: string; scenario: string; reach: (page: Page) => Promise<
       await page.getByTestId("join-create").click();
       await payFromDashWallet(page);
       await page.getByTestId("registration-name-field").fill("alice");
-      await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
+      await expect(page.getByTestId("registration-availability")).toHaveText(/^Needs a vote/);
     },
   },
   {
