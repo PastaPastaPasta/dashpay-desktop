@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_unlock_recovery_unfinished" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_unlock_recovery_unfinished" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated" | "app.new_pin_needed" | "app.restore_needed";
 
 /**
  * Error returned by every command.
@@ -1611,7 +1611,13 @@ pinReason?: DeviceUnavailableReason,
  * The PIN probe has not answered yet (or was never asked): neither
  * "can" nor "cannot".
  */
-pinUnknown: boolean, };
+pinUnknown: boolean,
+/**
+ * The wallet is open, the phone lost the key that opens it, and its
+ * recovery phrase was never backed up: a new PIN can be set now
+ * (`replaceLostPin`), and after the next lock nothing opens it.
+ */
+newPinDue?: boolean, };
 
 export type DexAsset = {
 /**
@@ -1660,8 +1666,6 @@ address: string | null,
  * True for indicative pricing only (no live deposit address or order created).
  */
 dry: boolean, };
-
-export type DexRecordSellInput = { provider: DexProvider, assetId: string, symbol: string, chain: string, fromAmount: string, expectedToAmount: string, toAddress: string, depositAddress: string, depositMemo: string | null, dashTxid: string, expiresAt: number | null, };
 
 export type DisconnectDone = { identity: string, keysDisabled: Array<number>, keysRemaining: number,
 /**
@@ -4758,7 +4762,8 @@ spvPeers: Array<string>,
 caCertPath: string | null,
 /**
  * The protocol version the SDK starts at; auto-detection ratchets it
- * up. `null`: the network's floor.
+ * up. `null`: what mainnet and testnet run, the library's floor on a
+ * devnet or regtest.
  */
 initialProtocolVersion: number | null,
 /**

@@ -1110,6 +1110,54 @@ fn a_probe_out_holds_up_no_device_prompt_or_new_device_lock() {
     );
 }
 
+/// The phone's lock was removed while the wallet is open: its key is lost, and a wallet added now
+/// would go with the vault at its next lock. A state the store can't read is no lost key.
+#[test]
+fn no_wallet_is_added_once_the_phone_lost_the_device_key() {
+    let store = FakeStore::new();
+    let (demo, ..) = protected(&store);
+    unlock_device(&demo).unwrap();
+    *store.state_error.lock().unwrap() = Some(DeviceStoreError::Failed("busy".into()));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    *store.state_error.lock().unwrap() = None;
+    let entries = store.entries.lock().unwrap().len();
+    store.remove_screen_lock();
+    demo.err(
+        "create_wallet",
+        json!({ "wordCount": 12 }),
+        "app.new_pin_needed",
+    );
+    assert_eq!(store.entries.lock().unwrap().len(), entries);
+}
+
+/// A wallet the phone's lock opens, never backed up, whose key went with that lock: a PIN takes its
+/// place while the wallet is open.
+#[test]
+fn a_pin_replaces_a_lost_device_key_while_the_wallet_is_open() {
+    let store = FakeStore::new();
+    let (demo, ..) = protected(&store);
+    unlock_device(&demo).unwrap();
+    store.remove_screen_lock();
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["newPinDue"], json!(true), "{status}");
+    let status = demo.ok(
+        "replace_lost_pin",
+        json!({ "newPin": "4829", "prompt": prompt() }),
+    );
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(false)),
+        "{status}"
+    );
+    assert!(index(&demo).is_none(), "no device slot is left");
+    demo.ok("lock", json!({}));
+    let unlocked = demo.ok(
+        "unlock_with_pin",
+        json!({ "pin": "4829", "mixingOnly": false }),
+    );
+    assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
+}
+
 /// The app's credential markers: public text that stands for a prompt, never a passphrase.
 const MARKERS: [&str; 3] = [
     "\u{0}dw:device-lock",

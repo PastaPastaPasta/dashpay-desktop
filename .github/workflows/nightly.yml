@@ -12,6 +12,7 @@
 #   skipped until its fix; then the Orchard prover warm-up in a cold process (E0-12);
 # - ui-playwright-webkit: Playwright WebKit (2 shards) plus Chromium visual baselines (e2e/visual.spec.ts)
 #   and the fixture guard negative control;
+# - phone-ui: the phone layout's Playwright suite, all three projects (phone-ui.yml);
 # - deep-links: on Linux, macOS and Windows, the packaged app registers dash:, pay:, dashwallet:,
 #   dashpay: and dash-key:, and OS-opened links reach the running app and route (ci/github/deep-links.sh);
 # - macos: engine tests (`cargo test --workspace`) on macos-latest;
@@ -256,7 +257,8 @@ jobs:
         run: cargo test -p dwcli --test invite_create_gate --locked -- --ignored
 
   # Blocking: what Platform charges, metered by Drive's own storage, against the highest fee the app shows (#2687).
-  # The feature builds RocksDB, so no other build has it; ci.yml runs it when the pinned Platform revision changes.
+  # The feature builds RocksDB, so no other build has it; ci.yml runs it when the pinned Platform revision
+  # or the fee bounds change.
   fee-bounds:
     name: Platform fee bounds
     runs-on: ubuntu-24.04
@@ -363,7 +365,7 @@ jobs:
         working-directory: rust
         run: cargo run -p dw-engine --example shielded_warmup --locked
 
-  # WebKit Playwright suite (Chromium runs in ci.yml), plus Chromium visual baselines and the
+  # WebKit Playwright suite (Chromium runs in ci.yml and ui.yml), plus Chromium visual baselines and the
   # fixture guard negative control.
   ui-playwright-webkit:
     name: UI tests (Playwright WebKit, visual), shard ${{ matrix.shard }} of 2
@@ -418,6 +420,15 @@ jobs:
           path: apps/desktop/test-results/
           if-no-files-found: warn
           retention-days: 7
+
+  # Every project of the phone suite: WebKit at an iPhone's size, Chromium at both phones'. ci.yml runs
+  # android-chromium on main as well.
+  phone-ui:
+    name: Phone UI tests
+    uses: ./.github/workflows/phone-ui.yml
+    with:
+      projects: iphone-webkit android-chromium iphone-chromium
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]'
 
   deep-links:
     name: Deep links (${{ matrix.os }})
@@ -647,7 +658,7 @@ jobs:
   report:
     name: Report the nightly's result
     if: ${{ always() && github.event_name == 'schedule' }}
-    needs: [regtest, release-check, fee-bounds, fuzz, kill9, ui-playwright-webkit, deep-links, macos, windows]
+    needs: [regtest, release-check, fee-bounds, fuzz, kill9, ui-playwright-webkit, phone-ui, deep-links, macos, windows]
     runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:

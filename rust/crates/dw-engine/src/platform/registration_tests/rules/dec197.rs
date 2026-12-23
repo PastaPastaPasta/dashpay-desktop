@@ -265,6 +265,15 @@ fn dec197_the_earlier_lock_showing_up_is_recovered_by_finish() {
     let holders = held_by(&f, original);
     assert_eq!(holders.len(), 1);
     assert!(holders != [a] && holders != [c], "{holders:?}");
+    // What the user was told before starting C: the earlier payment, found
+    // at the library's stand-in index 0, makes an identity of its own.
+    let recovered = f.row(holders[0]);
+    assert_ne!(recovered.identity_index, Some(0));
+    assert_eq!(phase(&recovered), Phase::Done, "{recovered:?}");
+    assert_eq!(
+        recovered.identity,
+        Some(flow::b58(&flow::identity_for(original)))
+    );
     assert_eq!(f.rows().len(), 3);
     f.settle(c);
     let row = f.row(c);

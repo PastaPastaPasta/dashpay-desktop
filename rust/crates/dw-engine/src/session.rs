@@ -164,7 +164,9 @@ pub struct SessionOptions {
     pub ca_cert_path: Option<PathBuf>,
     /// Protocol version the SDK starts at, used as given (a seed below the
     /// network's floor is not clamped). Auto-detect stays on and ratchets it
-    /// up from what the network reports. `None` = the per-network floor.
+    /// up from what the network reports. `None` = what the public networks
+    /// run (`platform::protocol::public_network_version`), and the library's
+    /// floor on a devnet or regtest.
     pub initial_protocol_version: Option<u32>,
     /// The chain has no Platform (a plain dashd regtest): `start_spv` runs
     /// no DashPay bring-up and no Platform sync loops, and every wallet's
@@ -1018,7 +1020,10 @@ impl NetworkSession {
                 Arc::downgrade(&hub),
             ),
         ));
-        let replay = crate::replay_record::ReplayRecords::new(Arc::clone(&appdb));
+        let replay = crate::replay_record::ReplayRecords::new(
+            Arc::clone(&appdb),
+            data_dir.join(WALLET_DB_FILE),
+        );
         store.install_replay(&replay);
         hub.attach_replay(&replay);
         let listed: Vec<[u8; 32]> = (names.iter())
@@ -1766,6 +1771,7 @@ impl NetworkSession {
         })
         .await??;
         let spv = manager.spv_arc();
+        self.live()?.replay.scan_starts(manager).await;
         if let Some(checkpoint) = CheckpointManager::for_network(config.network)
             .checkpoints()
             .last()
@@ -2322,7 +2328,9 @@ fn build_sdk(
     if let Some(ca) = sdk_options.ca {
         builder = builder.with_ca_certificate(ca);
     }
-    if let Some(version) = sdk_options.initial_version {
+    let initial_version = (sdk_options.initial_version)
+        .or_else(|| crate::platform::protocol::public_network_version(network));
+    if let Some(version) = initial_version {
         builder = builder.with_initial_version(version);
     }
     if let Some(observer) = observer {

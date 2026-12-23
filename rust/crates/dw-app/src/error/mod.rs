@@ -291,6 +291,13 @@ codes! {
         /// the wallet again. Nothing was deleted; a biometric item may still
         /// open it, and the recovery phrase always does. Never a wrong PIN.
         PinInvalidated = "app.pin_invalidated",
+        /// No wallet is added: the phone lost the key that opens this vault
+        /// again. A new PIN can be set now (`replaceLostPin`), then the
+        /// wallet added.
+        NewPinNeeded = "app.new_pin_needed",
+        /// No wallet is added: nothing on this phone opens this vault again
+        /// once it locks. Its recovery phrase restores it.
+        RestoreNeeded = "app.restore_needed",
     }
 }
 
