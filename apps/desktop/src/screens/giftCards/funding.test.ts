@@ -202,21 +202,21 @@ describe("what a funded payment's review says of the Dash wallet's own coins", (
 });
 
 describe("a Dash wallet of many coins", () => {
-  // 50 coins and the one that lands cost 7,726 duffs, more than the 2,000 a move brings for the fee.
+  // 50 coins and the one that lands cost 772,600 duffs, more than the 200,000 a move brings for the fee.
   const held = appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 5_000_000 });
 
   it("moves the fee of all its coins too, where the refusal names none, and shows it", async () => {
     const whole = vi.fn(async (_w: string, _to: string, credits: string) => quoteOf(credits));
     const few = await estimateFunded(api({ shieldedMoveQuote: whole }), WALLET_A, spec(), held);
     const many = await estimateFunded(api({ shieldedMoveQuote: whole, utxos: vi.fn(async () => coins(50)) }), WALLET_A, spec(), held);
-    expect(feeBeyondRoom(51)).toBe(5_726);
+    expect([feeBeyondRoom(12), feeBeyondRoom(13), feeBeyondRoom(51)]).toEqual([0, 10_200, 572_600]);
     expect(few?.fundedBy?.arrives).toBe(INVOICE - 5_000_000 + FEE_ROOM);
-    expect(many?.fundedBy?.arrives).toBe(INVOICE - 5_000_000 + FEE_ROOM + 5_726);
-    expect(many!.fee - few!.fee).toBe(5_726);
+    expect(many?.fundedBy?.arrives).toBe(INVOICE - 5_000_000 + FEE_ROOM + 572_600);
+    expect(many!.fee - few!.fee).toBe(572_600);
   });
 
   it("moves the fee of every coin the move lands as, and of every recipient", async () => {
-    // A transition carries 3,000,000 duffs here, so 7,347,678 land as three coins.
+    // A transition carries 3,000,000 duffs here, so 7,545,678 land as three coins.
     const parts = vi.fn(async (_w: string, _to: string, credits: string) => ({ ...quoteOf(credits), transitions: Math.ceil(Number(credits) / 3_000_000_000) }));
     const twenty = vi.fn(async () => coins(20));
     const shown = await estimateFunded(api({ shieldedMoveQuote: parts, utxos: twenty }), WALLET_A, spec(), held);
@@ -267,7 +267,7 @@ describe("a swap's deposit", () => {
     const most = (whole: string) => vi.fn(async () => ({ whole }) as unknown as Awaited<ReturnType<Backend["shieldedMost"]>>);
     const of = (over: object) => shieldedAdds({ ...api(), shieldedMost: most("100000000000"), ...over }, WALLET_A);
     expect(await of({})).toBe(100_000_000 - 190 - 1 - FEE_ROOM);
-    expect(await of({ utxos: vi.fn(async () => coins(50)) })).toBe(100_000_000 - 190 - 1 - FEE_ROOM - 5_726);
+    expect(await of({ utxos: vi.fn(async () => coins(50)) })).toBe(100_000_000 - 190 - 1 - FEE_ROOM - 572_600);
     expect(await of({ shieldedMost: most("999") })).toBe(0);
     expect(await of({ shieldedMost: most("1500000") })).toBe(0);
     expect(await of({ shieldedStatus: vi.fn(async () => status({ spendsAvailable: false })) })).toBe(0);

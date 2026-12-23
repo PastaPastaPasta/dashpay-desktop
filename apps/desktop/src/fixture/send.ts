@@ -22,7 +22,7 @@ const fail = (code: AppError["code"], message: string, data: AppError["data"] = 
 
 // dw-engine send/mod.rs and fees.rs.
 const MIN_FEE_PER_KB = 1_000;
-const RECOMMENDED_FEE_PER_KB = 100_000;
+export const RECOMMENDED_FEE_PER_KB = 100_000;
 const MAX_FEE_PER_KB = 10_000_000;
 const MAX_TX_FEE = 10_000_000;
 const MAX_BROADCAST_RATE_PER_KB = 10_000_000;
