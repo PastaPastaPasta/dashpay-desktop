@@ -464,7 +464,7 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
     );
 
   // A card bought from a seller not agreed to can't be read: it asks rather than leave the card out.
-  const asking = ask && !refused && <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={none ? onBack : () => setRefused(true)} />;
+  const asking = ask && (none || !refused) && <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={none ? onBack : () => setRefused(true)} />;
   if (none) return asking;
 
   const anySignedIn = c.piggySignedIn || c.ctxSignedIn || c.bitrefillSignedIn || c.cardsrelaySignedIn;
