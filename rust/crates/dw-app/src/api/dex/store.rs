@@ -55,6 +55,14 @@ impl DexStore {
         .map_err(|_| storage_error())?
     }
 
+    /// Needs no unlocked vault.
+    pub async fn remove(&self, id: &str) -> Result<(), AppError> {
+        self.session
+            .write_dex_rows(vec![(self.wallet, format!("{ORDER_PREFIX}{id}"), None)])
+            .await
+            .map_err(|_| storage_error())
+    }
+
     pub async fn save(&self, order: &DexOrder) -> Result<(), AppError> {
         let key = format!("{ORDER_PREFIX}{}", order.id);
         let plain = serde_json::to_vec(order).map_err(|_| storage_error())?;

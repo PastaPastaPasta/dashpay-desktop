@@ -330,7 +330,7 @@ test("a phone with the OS share sheet: Share is the primary and Copy the small i
 test("Notifications: requests answered in place, an event opens its contact's page", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await page.getByTestId("compact-bell").tap();
-  await expect(page.getByTestId("notifications-requests").getByRole("button", { name: "Accept heidi" })).toBeVisible();
+  await expect(page.getByTestId("notifications-requests").getByRole("button", { name: "Accept @heidi" })).toBeVisible();
   await expect(page.getByTestId("notifications-new").locator(".bell-row.is-new").first()).toBeVisible();
   await noOverflow(page);
   await page.getByTestId("notifications-earlier").getByTestId("bell-event").filter({ hasText: "Carol" }).first().locator("button").tap();

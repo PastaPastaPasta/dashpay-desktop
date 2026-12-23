@@ -1,9 +1,10 @@
 // OS notifications for DashPay news (dashpay/alerts.ts): what the progress screen's button offers,
 // and what a registration's end and an incoming contact request post.
 
-import { describe, expect, it } from "vitest";
-import type { DashPayEventInfo, DashPayStatus } from "../api/generated/types";
-import { progressOffer, publicName, registrationAlert, requestAlert } from "./alerts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ContactList, DashPayEventInfo, DashPayStatus } from "../api/generated/types";
+import { device } from "../app/device";
+import { alertDashPayNews, progressOffer, publicName, registrationAlert, requestAlert } from "./alerts";
 
 const caps = (notifications: boolean) => ({
   haptics: false,
@@ -79,9 +80,55 @@ describe("a contact request's alert", () => {
     expect(requestAlert({ events: [event("paymentReceived", "c"), event("requestAccepted", "d")] }, names)).toBeNull();
   });
 
+  describe("a new person's username", () => {
+    const notified = vi.fn();
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      notified.mockReset();
+    });
+    const contact = "GrAC3eQhZmKGwKu4R7PDuBkaxWDcXuspNwGM8RHm9ZsZ";
+    const waiting = (username: string | null) =>
+      ({ sections: [{ section: "requests", contacts: [{ contact, displayName: "Grace", username }] }], updating: false }) as unknown as ContactList;
+    /** The alert posted when the contact list first knows the username on read `known`. */
+    const post = async (known: number, answer = (list: ContactList, _read: number): ContactList => list) => {
+      vi.useFakeTimers();
+      vi.spyOn(device, "info", "get").mockReturnValue({ ...device.info, ...phone });
+      vi.spyOn(device, "notify").mockImplementation(notified);
+      let reads = 0;
+      const dashpayContacts = async () => answer(waiting(++reads >= known ? "grace" : null), reads);
+      const done = alertDashPayNews({ dashpayContacts }, { kind: "dashPayNews", network: "testnet", walletId: "w", identity: "i", events: [event("requestReceived", contact)] } as Parameters<typeof alertDashPayNews>[1]);
+      await vi.runAllTimersAsync();
+      await done;
+      return { body: notified.mock.lastCall?.[1], reads };
+    };
+
+    it("is waited for while the wallet does not know it yet", async () => {
+      expect(await post(1)).toEqual({ body: "Grace (@grace) wants to add you as a contact.", reads: 1 });
+      expect(await post(3)).toEqual({ body: "Grace (@grace) wants to add you as a contact.", reads: 3 });
+    });
+
+    it("keeps the name read first through a failed read, and says nothing of a request answered meanwhile", async () => {
+      const failing = (list: ContactList, read: number) => {
+        if (read > 1) throw new Error("offline");
+        return list;
+      };
+      expect((await post(Infinity, failing)).body).toBe("Grace (GrAC3e…9ZsZ) wants to add you as a contact.");
+      notified.mockClear();
+      const answered = (list: ContactList, read: number) => (read > 1 ? ({ sections: [], updating: false } as ContactList) : list);
+      expect(await post(Infinity, answered)).toEqual({ body: undefined, reads: 2 });
+    });
+
+    it("gives way to the short identity id once it does not come", async () => {
+      expect((await post(Infinity)).body).toBe("Grace (GrAC3e…9ZsZ) wants to add you as a contact.");
+    });
+  });
+
   it("names people publicly, never by the user's private alias", () => {
-    expect(publicName({ displayName: "Grace Hopper", username: "grace" })).toBe("Grace Hopper");
-    expect(publicName({ displayName: " ", username: "heidi" })).toBe("@heidi");
-    expect(publicName({ displayName: null, username: null })).toBeNull();
+    const contact = "GrAC3eQhZmKGwKu4R7PDuBkaxWDcXuspNwGM8RHm9ZsZ";
+    expect(publicName({ displayName: "Grace Hopper", username: "grace", contact })).toBe("Grace Hopper (@grace)");
+    expect(publicName({ displayName: "grace", username: null, contact })).toBe("grace (GrAC3e…9ZsZ)");
+    expect(publicName({ displayName: " ", username: "heidi", contact })).toBe("@heidi");
+    expect(publicName({ displayName: null, username: null, contact })).toBe("GrAC3e…9ZsZ");
   });
 });

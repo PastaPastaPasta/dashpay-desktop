@@ -3054,6 +3054,20 @@ select.verbatim,
   white-space: nowrap;
 }
 
+/* The name gives way before who it is. */
+.tx-row-party {
+  flex-shrink: 100;
+}
+
+.tx-row-handle {
+  flex-shrink: 1;
+}
+
+.tx-row-sep ~ .tx-row-time {
+  flex: none;
+  white-space: nowrap;
+}
+
 .tx-row-party,
 .tx-row-note,
 .tx-row-sep,
@@ -5061,6 +5075,10 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
+:where(:root:not([data-layout="compact"])) .pay-frequent-chips {
+  align-items: center;
+}
+
 :where(:root:not([data-layout="compact"])) .pay-frequent-chip {
   gap: var(--dw-space-s);
   max-width: 180px;
@@ -5101,6 +5119,34 @@ select.verbatim,
   }
 }
 
+.pay-frequent-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}
+
+:where(:root[data-layout="compact"]) .pay-frequent-names {
+  text-align: center;
+}
+
+/* Two lines in the avatar's height, so a chip is one height with or without the second. */
+:where(:root:not([data-layout="compact"])) .pay-frequent-names,
+:where(:root:not([data-layout="compact"])) .pay-frequent-names > .contact-row-username {
+  line-height: 1.2;
+}
+
+.pay-frequent-names > .contact-row-username {
+  font-weight: var(--dw-type-footnote-weight);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-frequent-names > .contact-row-username {
+  font-size: inherit;
+  line-height: inherit;
+}
+
 .pay-frequent-name {
   max-width: 100%;
   overflow: hidden;
@@ -5126,6 +5172,25 @@ select.verbatim,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What goes with a wallet that has an unfinished swap, and the button that copies it (Remove wallet, Wipe). */
+.unfinished-swaps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-xs);
+}
+
+/* A swap's amounts are never cut: they wrap, each with its unit. */
+[data-testid="tx-detail-swap"] .tx-detail-contact-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="tx-detail-swap"] .tx-detail-contact-name span {
+  display: inline-block;
 }
 
 /* Home's frequent strip (DP3-07 D7): DP3-06's strip in a card above History. */
@@ -10425,6 +10490,25 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+/* Words that may change while they are read (a payee's username, once it is known to be theirs) hold the
+   room of the longer of the two ways they can read. */
+.keeps-room {
+  display: grid;
+}
+
+.keeps-room > *,
+.keeps-room::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.keeps-room[data-room]::after {
+  content: attr(data-room);
+  content: attr(data-room) / "";
+  visibility: hidden;
+  overflow-wrap: anywhere;
+}
+
 /* A lost payment reply's result settles in place: its words keep the room the unknown ones took. */
 .pay-balance-outcome-words {
   display: grid;
@@ -11810,7 +11894,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* A selected row's tint under its "Ends in" chip keeps the text at AA, as a contact row's (axe). */
-.mg-row .chip-warning {
+.mg-row .chip-warning,
+.mg-node-result-row .chip-warning {
   background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
 }
 

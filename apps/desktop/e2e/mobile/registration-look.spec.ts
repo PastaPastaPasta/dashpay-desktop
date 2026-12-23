@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { artifactPath, authorize, fontsReady, trackPageErrors } from "../helpers";
+import { artifactPath, authorize, fontsReady, network, trackPageErrors } from "../helpers";
 import { foundElsewhere } from "../dashpay";
 import { horizontalOverflow, openPhone, settle, tab } from "./phone";
 
@@ -57,3 +57,23 @@ for (const theme of ["light", "dark"] as const)
     await expect(page.getByTestId("page-profile")).toContainText("alice-phone");
     expect(errors).toEqual([]);
   });
+
+test("a registration confirmed with no network fails then, and does not start when the network is back", async ({ page }) => {
+  const starts = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "start_registration").length);
+  await openPhone(page, "dashpay-no-identity");
+  await page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.elsewhere = "unreachable";
+  });
+  await network(page, false);
+  await payFor(page, "satoshi42");
+  await expect(page.getByTestId("registration-error")).toContainText("Nothing was paid. Try again.");
+  expect(await starts()).toBe(1);
+  await page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.elsewhere = undefined;
+  });
+  await network(page, true);
+  await settle(page);
+  await page.waitForTimeout(500);
+  expect(await starts()).toBe(1);
+  expect(await locks(page)).toBe(0);
+});
