@@ -83,8 +83,8 @@ pub enum WalletDatError {
     TooManyPlainKeys,
     /// Legacy HD seed whose length the importer cannot store.
     SeedLength(usize),
-    /// A legacy wallet with more than [`MAX_LEGACY_CHAIN_KEYS`] keys on one
-    /// chain: read, and refused on purpose.
+    /// A wallet with more than [`MAX_LEGACY_CHAIN_KEYS`] keys on one chain:
+    /// read, and refused on purpose.
     RangeTooLarge,
     /// A legacy wallet with keys on an HD account other than 0.
     ExtraHdAccount(u32),
@@ -418,26 +418,6 @@ impl SqliteWallet {
     pub fn external_descriptor(&self) -> Option<&DescriptorRecord> {
         let id = self.active_external?;
         self.descriptors.iter().find(|d| d.id == id)
-    }
-
-    /// Highest `next_index` of the active descriptors: how many addresses of
-    /// a chain the wallet handed out.
-    pub fn next_index(&self) -> u32 {
-        if self.is_descriptor_wallet() {
-            return self
-                .descriptors
-                .iter()
-                .filter(|d| {
-                    Some(d.id) == self.active_external || Some(d.id) == self.active_internal
-                })
-                .map(|d| d.next_index.max(0) as u32)
-                .max()
-                .unwrap_or(0);
-        }
-        self.legacy
-            .as_ref()
-            .and_then(|c| c.accounts.values().map(|(ext, int)| (*ext).max(*int)).max())
-            .unwrap_or(0)
     }
 
     /// HD accounts as `(account, external counter, internal counter)`, kept
@@ -1423,7 +1403,7 @@ fn valid_pubkey(pubkey: &[u8]) -> bool {
     ) && EcdsaPublicKey::from_bytes(pubkey).is_ok()
 }
 /// Most keys a legacy wallet may have derived on one HD chain, keypool
-/// included. The importer keeps the bound high enough for long-running
+/// included, or a descriptor wallet handed out. The importer keeps the bound high enough for long-running
 /// CoinJoin wallets while avoiding an unbounded address-pool allocation.
 pub const MAX_LEGACY_CHAIN_KEYS: u32 = 100_000;
 
@@ -1445,6 +1425,7 @@ pub struct ExportAddress {
     /// 0 is receive, 1 is change.
     pub chain: u32,
     pub index: u32,
+    /// Paid or handed out: the wallet's next address comes after it.
     pub used: bool,
 }
 
@@ -1507,7 +1488,7 @@ pub fn write_descriptor_wallet(
     let high_water = |chain: u32| -> i32 {
         addresses
             .iter()
-            .filter(|a| a.chain == chain)
+            .filter(|a| a.chain == chain && a.used)
             .map(|a| a.index.saturating_add(1))
             .max()
             .unwrap_or(0) as i32
@@ -2464,7 +2445,7 @@ mod tests {
             let wallet = read_bdb_bytes(&built.bytes).unwrap();
             assert!(!wallet.encrypted(), "swap {swap}");
             assert!(!wallet.is_descriptor_wallet());
-            assert_eq!(wallet.next_index(), 2);
+            assert_eq!(wallet.hd_accounts(), [(0, 2, 1)]);
             assert_eq!(wallet.loose_keys, 2);
             assert_eq!(wallet.scripts, 2);
             assert_eq!(wallet.coinjoin_salt, Some([0xab; 32]));
@@ -2507,7 +2488,7 @@ mod tests {
         let (phrase, pass) = root.mnemonic.unwrap();
         assert_eq!(&phrase[..], PHRASE.as_bytes());
         assert_eq!(&pass[..], b"second");
-        assert_eq!(wallet.next_index(), 3);
+        assert_eq!(wallet.hd_accounts(), [(0, 3, 0)]);
     }
 
     #[test]
@@ -2536,7 +2517,7 @@ mod tests {
         let root = wallet.hd_root(None).unwrap();
         assert!(root.mnemonic.is_none());
         assert_eq!(root.hd_seed.unwrap().as_slice(), &seed);
-        assert_eq!(wallet.next_index(), 4);
+        assert_eq!(wallet.hd_accounts(), [(0, 1, 4)]);
     }
 
     #[test]
@@ -3413,12 +3394,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallet.dat");
         let master = ExtendedPrivKey::new_master(dashcore::Network::Testnet, &[7u8; 64]).unwrap();
-        let addresses = vec![ExportAddress {
-            address: "yXfake".into(),
-            chain: 0,
-            index: 3,
-            used: true,
-        }];
+        let addresses = vec![
+            ExportAddress {
+                address: "yXfake".into(),
+                chain: 0,
+                index: 3,
+                used: true,
+            },
+            ExportAddress {
+                address: "yXunused".into(),
+                chain: 0,
+                index: 1003,
+                used: false,
+            },
+        ];
         let labels = vec![("yXfake".into(), "label".into(), "receive".into())];
         let (bytes, count): (Zeroizing<Vec<u8>>, u32) = write_descriptor_wallet(
             &master,
@@ -3429,12 +3418,12 @@ mod tests {
             &labels,
         )
         .unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
         std::fs::write(&path, bytes.as_slice()).unwrap();
         let wallet = read_sqlite(&path).unwrap();
         assert!(wallet.is_descriptor_wallet());
         assert_eq!(wallet.descriptors.len(), 3);
-        assert_eq!(wallet.next_index(), 4, "receive high-water mark + 1");
+        assert_eq!(wallet.hd_accounts(), [(0, 4, 0)], "used addresses only");
         assert_eq!(wallet.address_book[0].label, "label");
         let root = wallet.hd_root(None).unwrap();
         assert_eq!(

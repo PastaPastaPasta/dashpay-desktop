@@ -40,8 +40,8 @@ use crate::{
 
 /// Largest dumpwallet file read (a wallet with a few hundred thousand keys).
 const MAX_DUMP_BYTES: u64 = 256 * 1024 * 1024;
-/// Most keys one legacy chain may have derived, keypool included. Past this
-/// the pool would be too large to build, so the file is refused.
+/// Most addresses one chain may have derived. Past this the pool would be
+/// too large to build, so the file is refused.
 const MAX_ISSUED: u32 = walletdat::MAX_LEGACY_CHAIN_KEYS;
 /// Bytes read to recognise a file.
 const SNIFF_BYTES: usize = 4096;
@@ -74,11 +74,11 @@ pub enum CompatFailure {
     WatchOnly,
     /// The export file exists or cannot be written.
     DestinationUnwritable(String),
-    /// A legacy `wallet.dat` read and refused on purpose: more keys on one
+    /// A Dash Core wallet read and refused on purpose: more keys on one
     /// chain than the import restores. Its funds move by sending them from
     /// Dash Core.
     WalletTooLarge,
-    /// A legacy `wallet.dat` with keys on an HD account other than 0.
+    /// A Dash Core wallet with keys on an HD account other than 0.
     ExtraHdAccount {
         account: u32,
     },
@@ -381,9 +381,9 @@ fn master_pubkey(seed: &[u8; 64]) -> Option<[u8; 33]> {
     Some(master.private_key.public_key().to_compressed())
 }
 
-/// The state of a wallet whose account 0 Core derived this far. A chain past
-/// the largest lookahead needs its own range.
-fn issued_state(external: u32, internal: u32) -> Result<ImportedState, EngineError> {
+/// The state of a wallet that handed out this many addresses of account 0. A
+/// chain past the largest lookahead needs its own range.
+fn issued_state((external, internal): (u32, u32)) -> Result<ImportedState, EngineError> {
     if external.max(internal) > MAX_ISSUED {
         return Err(CompatFailure::WalletTooLarge.into());
     }
@@ -428,7 +428,6 @@ impl NetworkSession {
             seed,
             master_pubkey: expected,
             labels,
-            ..
         } = root;
         let core_compat_seed = phrase.is_some();
         let make_secret = move || -> Result<WalletSecret, EngineError> {
@@ -553,8 +552,7 @@ impl NetworkSession {
             return Err(CompatFailure::Corrupt("HD seed and master key disagree".into()).into());
         }
         let state = match hd.accounts[..] {
-            [HdAccount::Counters { external, internal }] => issued_state(external, internal)?,
-            [] | [HdAccount::Missing] => ImportedState::default(),
+            [] | [_] => issued_state(dump.issued())?,
             _ => return Err(CompatFailure::ExtraHdAccount { account: 1 }.into()),
         };
         let labels = dump
@@ -720,6 +718,7 @@ impl NetworkSession {
         crate::store_upgrade::refuse_while_restored(self.data_dir())?;
         drop(self.try_enter()?);
         let mut state = ImportedState::default();
+        let mut keys_not_imported = 0;
         let root = match material {
             KeyMaterial::HdSeed(seed) => {
                 if !(16..=64).contains(&seed.len()) {
@@ -774,7 +773,8 @@ impl NetworkSession {
                         "import_key_material.xprv".into(),
                     ));
                 };
-                state = issued_state(listed.issued.0, listed.issued.1)?;
+                state = issued_state(listed.issued)?;
+                keys_not_imported = listed.other_chains;
                 CoreRoot {
                     phrase: Some((
                         Zeroizing::new(phrase.as_bytes().to_vec()),
@@ -786,7 +786,11 @@ impl NetworkSession {
                 }
             }
         };
-        self.import_core_root(root, options, state).await
+        let report = self.import_core_root(root, options, state).await?;
+        Ok(ImportReport {
+            keys_not_imported,
+            ..report
+        })
     }
 
     /// The warning for CoinJoin funds a legacy dash-qt wallet would not see.
@@ -843,7 +847,12 @@ impl NetworkSession {
             return Err(CompatFailure::WatchOnly.into());
         }
         check_destination(&dest)?;
-        let addresses = self.addresses(wallet_id, AddressFilter::default()).await?;
+        let mut addresses = self.addresses(wallet_id, AddressFilter::default()).await?;
+        let handed_out = self.issued_receive_addresses(wallet_id).await?;
+        for a in &mut addresses {
+            a.used |= handed_out.contains(&a.address);
+        }
+        let (external, internal) = self.stored_issued(wallet_id).await?.unwrap_or((0, 0));
         let book = self.address_book(wallet_id, None, None).await?;
         let scan_height = self.wallet_scan_height(&wallet_id);
         let tip_time = self.sync_snapshot().ok().and_then(|s| s.tip_time);
@@ -910,14 +919,17 @@ impl NetworkSession {
                     CoreExportFormat::WalletDat => {
                         let export_addresses = addresses
                             .iter()
-                            .map(|a| dw_compat::walletdat::ExportAddress {
-                                address: a.address.clone(),
-                                chain: match a.chain {
-                                    AddressChain::Receiving => 0,
-                                    AddressChain::Change => 1,
-                                },
-                                index: a.index,
-                                used: a.used,
+                            .map(|a| {
+                                let (chain, issued) = match a.chain {
+                                    AddressChain::Receiving => (0, external),
+                                    AddressChain::Change => (1, internal),
+                                };
+                                dw_compat::walletdat::ExportAddress {
+                                    address: a.address.clone(),
+                                    chain,
+                                    index: a.index,
+                                    used: a.used || a.index < issued,
+                                }
                             })
                             .collect::<Vec<_>>();
                         let export_labels = book
@@ -1000,9 +1012,9 @@ struct WalletDatImport {
     state: ImportedState,
 }
 
-/// dw-appdb setting (wallet scope): `external,internal`, the counters of a
-/// legacy Core wallet's account 0, applied again at every load because
-/// key-wallet keeps its pools in memory.
+/// dw-appdb setting (wallet scope): `external,internal`, how many addresses of
+/// account 0 a Dash Core wallet derived (legacy) or handed out, applied again
+/// at every load because key-wallet keeps its pools in memory.
 pub(crate) const ISSUED_SETTING: &str = "bip44.legacy_issued";
 
 impl NetworkSession {
@@ -1172,6 +1184,13 @@ pub(crate) fn parse_issued(value: &str) -> Option<(u32, u32)> {
     let (external, internal) = value.split_once(',')?;
     let issued = (external.parse().ok()?, internal.parse().ok()?);
     (issued.0 <= MAX_ISSUED && issued.1 <= MAX_ISSUED).then_some(issued)
+}
+
+/// Whether the range setting `value` reaches past what a restore of the
+/// recovery phrase scans, so that the wallet's next addresses would be missed.
+/// One that does not parse counts as such.
+pub(crate) fn issued_past_lookahead(value: &str) -> bool {
+    parse_issued(value).is_none_or(|(e, i)| e.max(i) >= CORE_COMPAT_LOOKAHEAD)
 }
 
 /// The value stored for setting `key` when `stored` is there and `new` is
@@ -1584,7 +1603,7 @@ fn publish_after_fault(_dir: &Path) -> std::io::Result<()> {
 /// Dash Core's dumpwallet of the wallet's BIP44 account 0 keys: the HD
 /// header (phrase, passphrase, seed, master keys, chain counters) and one
 /// line per derived key, labelled as Core labels them (address-book entry →
-/// `label=`, change chain → `change=1`, unused receive key → `reserve=1`).
+/// `label=`, unused key → `reserve=1`, used change key → `change=1`).
 /// Key birth times are written as Core writes keys without metadata
 /// (1970-01-01T00:00:01Z), so `importwallet` rescans from genesis.
 fn dump_of(
@@ -1614,9 +1633,9 @@ fn dump_of(
         child.private_key.zeroize();
         let role = match (a.chain, labels.get(&a.address)) {
             (_, Some(l)) => KeyRole::Label(l.clone()),
+            (_, None) if !a.used => KeyRole::Reserve,
             (AddressChain::Change, None) => KeyRole::Change,
-            (_, None) if a.used => KeyRole::Label(String::new()),
-            (_, None) => KeyRole::Reserve,
+            (_, None) => KeyRole::Label(String::new()),
         };
         match a.chain {
             AddressChain::Change => internal = internal.max(a.index + 1),

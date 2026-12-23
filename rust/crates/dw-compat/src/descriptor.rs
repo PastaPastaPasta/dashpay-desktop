@@ -198,7 +198,7 @@ pub enum HdChain {
 }
 
 impl HdChain {
-    /// The chain `desc` describes under the master public key `root`, if it
+    /// The chain `desc` describes under the master key `root`, if it
     /// is one of them. Core writes them as `pkh`, and `migratewallet` adds
     /// `combo` ones of the same keys. The checksum is not verified.
     pub fn of(desc: &str, root: &str) -> Option<Self> {
@@ -210,7 +210,7 @@ impl HdChain {
             .strip_prefix('/')?
             .strip_suffix("/*)")?
             .replace('\'', "h");
-        let coin = if root.starts_with("xpub") { "5h" } else { "1h" };
+        let coin = if root.starts_with('x') { "5h" } else { "1h" };
         let (purpose, rest) = path.split_once('/')?;
         let rest = rest.strip_prefix(coin)?.strip_prefix('/')?;
         match (purpose, rest) {
@@ -288,6 +288,8 @@ pub struct ListedWallet {
     /// `next_index` of the active receive and change chains (addresses
     /// handed out).
     pub issued: (u32, u32),
+    /// Descriptors of the master key that are none of its [`HdChain`]s.
+    pub other_chains: u32,
 }
 
 impl std::fmt::Debug for ListedWallet {
@@ -296,6 +298,7 @@ impl std::fmt::Debug for ListedWallet {
             .field("external", &self.external)
             .field("has_mnemonic", &self.mnemonic.is_some())
             .field("issued", &self.issued)
+            .field("other_chains", &self.other_chains)
             .finish()
     }
 }
@@ -352,10 +355,15 @@ pub fn parse_listdescriptors(json: &[u8]) -> Result<ListedWallet, DescriptorErro
             "descriptors use more than one master key".into(),
         ));
     }
+    let other_chains = listed
+        .iter()
+        .filter(|d| HdChain::of(d.desc.trim(), &external.key).is_none())
+        .count() as u32;
     Ok(ListedWallet {
         external,
         mnemonic,
         issued,
+        other_chains,
     })
 }
 
@@ -466,6 +474,22 @@ mod tests {
         assert_eq!(p.as_str(), "TREZOR");
         // dashd handed out four receive addresses and one change address.
         assert_eq!(w.issued, (4, 1));
+        assert_eq!(w.other_chains, 0);
+        let foreign = LISTED.replacen("/9h/1h/4h/0h/0/*)", "/44h/1h/1h/0/*)", 1);
+        let foreign: String = foreign
+            .lines()
+            .map(|l| match l.split_once("/44h/1h/1h/0/*)#") {
+                // Without its checksum, which is of the replaced path.
+                Some((head, tail)) => format!("{head}/44h/1h/1h/0/*){}", &tail[8..]),
+                None => l.to_owned(),
+            })
+            .collect();
+        assert_eq!(
+            parse_listdescriptors(foreign.as_bytes())
+                .unwrap()
+                .other_chains,
+            1
+        );
         let v: serde_json::Value = serde_json::from_str(LISTED).unwrap();
         let first = v["descriptors"][0]["desc"].as_str().unwrap();
         assert_eq!(w.external.to_string_with_checksum().as_str(), first);

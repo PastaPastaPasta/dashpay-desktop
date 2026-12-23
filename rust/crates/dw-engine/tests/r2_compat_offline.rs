@@ -401,37 +401,42 @@ fn test_qt_106_descriptor_wallet_reports_other_keys_and_covers_issued_addresses(
         (0, 1)
     );
     let far = import("desc_core24_far.dat");
+    // Only a wallet past the lookahead can't be restored from its phrase.
+    let wallets = s.wallet_infos().unwrap();
+    let past = |id| {
+        let wallet = wallets.iter().find(|w| w.wallet_id == id);
+        wallet.unwrap().legacy_issued
+    };
+    assert!(!past(migrated.wallet_id));
+    assert!(!past(multisig.wallet_id));
+    assert!(past(far.wallet_id));
     assert_eq!((far.keys_not_imported, far.scripts_not_imported), (0, 0));
     let receive = receive_addresses(&e, &s, far.wallet_id, 5000);
     assert_eq!(receive[1002], "ya5LLCdK6BHn5uGX15chNzwF2wkweL2YVt");
     assert!(receive.len() >= 2003, "{}", receive.len());
 }
 
-/// The counters of a `dumpwallet` file reach past the lookahead too.
+/// A `dumpwallet` file's keys outside the keypool reach past the lookahead
+/// too, and its keypool is not taken as handed out.
 #[test]
-fn test_qt_107_dump_counters_past_the_lookahead_are_covered() {
+fn test_qt_107_dump_addresses_past_the_lookahead_are_covered() {
     let dir = dw_testutil::private_tempdir();
     let e = engine(dir.path());
     let s = open(&e, None);
     let dump = std::fs::read_to_string(testdata("dumpwallet/dump_hd_basic.txt")).unwrap();
-    let with_counters = |external: u32, more: &str| {
-        let text: Vec<String> = dump
-            .lines()
-            .map(|l| {
-                if l.starts_with("# external chain counter: ") {
-                    format!("# external chain counter: {external}")
-                } else if l.starts_with("# internal chain counter: ") {
-                    format!("{l}{more}")
-                } else {
-                    l.to_owned()
-                }
-            })
-            .collect();
+    let import = |text: String| {
         let path = dir.path().join("dump.txt");
-        std::fs::write(&path, text.join("\n") + "\n").unwrap();
+        std::fs::write(&path, text).unwrap();
         e.block_on(s.import_dump_wallet(path, ImportOptions::default()))
     };
-    let too_large = with_counters(100_001, "");
+    let key = dump.lines().find(|l| l.contains("hdkeypath=")).unwrap();
+    let wif = key.split(' ').next().unwrap();
+    let with_key = |index: u32| {
+        format!(
+            "{dump}{wif} 1970-01-01T00:00:01Z change=1 # addr=x hdkeypath=m/44'/1'/0'/1/{index}\n"
+        )
+    };
+    let too_large = import(with_key(100_000));
     assert!(
         matches!(
             too_large,
@@ -439,10 +444,11 @@ fn test_qt_107_dump_counters_past_the_lookahead_are_covered() {
         ),
         "{too_large:?}"
     );
-    let second = with_counters(
-        4,
-        "\n# external chain counter: 1\n# internal chain counter: 1",
-    );
+    let second = import(dump.replacen(
+        "# internal chain counter: ",
+        "# internal chain counter: 1\n# external chain counter: 1\n# internal chain counter: ",
+        1,
+    ));
     assert!(
         matches!(
             second,
@@ -452,8 +458,15 @@ fn test_qt_107_dump_counters_past_the_lookahead_are_covered() {
         ),
         "{second:?}"
     );
-    let id = with_counters(1500, "").unwrap().wallet_id;
-    assert!(receive_addresses(&e, &s, id, 5000).len() >= 2500);
+    let parsed = dw_compat::dump::parse(&dump).unwrap();
+    let (external, internal) = parsed.issued();
+    assert_eq!((external, internal), (4, 2));
+    let id = import(with_key(1500)).unwrap().wallet_id;
+    assert_eq!(
+        stored_setting(&s, id, "bip44.legacy_issued").as_deref(),
+        Some("4,1501")
+    );
+    assert!(chain_addresses(&e, &s, id, AddressChain::Change, 5000).len() >= 2501);
 }
 
 /// The counters of `listdescriptors` output reach past the lookahead too.
@@ -1149,6 +1162,9 @@ fn test_qt_109_exports_for_dash_qt_read_back() {
     assert!(dat_report.key_count > 0);
     let dat = dw_compat::walletdat::read_sqlite(&dat_path).unwrap();
     assert!(dat.is_descriptor_wallet());
+    // The lookahead of an unused wallet is not handed out.
+    assert_eq!(dat.hd_accounts(), [(0, 0, 0)]);
+    assert_eq!(dump.issued(), (0, 0));
     assert_eq!(
         dat.hd_root(None).unwrap().master_pubkey,
         hd.xprv

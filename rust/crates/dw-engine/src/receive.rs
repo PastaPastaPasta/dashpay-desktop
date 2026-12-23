@@ -191,7 +191,7 @@ fn request_uri(
 
 impl NetworkSession {
     /// key-wallet still marks an issued address available until it receives a payment.
-    async fn issued_receive_addresses(
+    pub(crate) async fn issued_receive_addresses(
         &self,
         wallet: WalletId,
     ) -> Result<BTreeSet<String>, EngineError> {
