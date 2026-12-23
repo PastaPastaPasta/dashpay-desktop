@@ -26,6 +26,8 @@ const NAME: &str = "dashpay.log";
 pub const MAX_BYTES: u64 = if cfg!(mobile) { 1 } else { 8 } * 1024 * 1024;
 /// Files set aside that are kept: `dashpay.1.log` (newest) to `dashpay.3.log`.
 pub const KEPT: u32 = 3;
+/// In the folder once no file is in it that `log_line` did not judge.
+const JUDGED: &str = ".judged";
 /// Events kept in memory before [`open`]; later ones are dropped.
 const PENDING_MAX: usize = 256 * 1024;
 
@@ -138,7 +140,27 @@ impl Rotating {
 /// writes a root's file. A file that cannot be opened ends the logging to
 /// it; the app runs on.
 pub fn open(root: &Path) -> io::Result<()> {
+    if let Err(e) = delete_unjudged(root) {
+        tracing::warn!(error = %e, "an earlier version's log files stay until the next start");
+    }
     open_with(root, MAX_BYTES)
+}
+
+/// Deletes, once, the log files of a version before `log_line`: they name
+/// payments, and people send the folder's files on.
+fn delete_unjudged(root: &Path) -> io::Result<()> {
+    let dir = dir(root);
+    if dir.join(JUDGED).exists() {
+        return Ok(());
+    }
+    let files = (1..=KEPT).map(|n| set_aside(&dir, n));
+    for file in files.chain([dir.join(NAME)]) {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    dw_fs::create_owned_file(root, &Path::new(DIR).join(JUDGED))
 }
 
 /// The log folder of `root`, with its file: both are made again when they
@@ -228,6 +250,36 @@ pub(crate) fn report(root: &Path, head: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_earlier_versions_files_go_once() {
+        let root = dw_testutil::private_tempdir();
+        let root = root.path();
+        delete_unjudged(root).unwrap();
+        assert!(dir(root).join(JUDGED).exists());
+
+        let root = dw_testutil::private_tempdir();
+        let root = root.path();
+        std::fs::create_dir(dir(root)).unwrap();
+        let put = |name: &str| std::fs::write(dir(root).join(name), name).unwrap();
+        let there = |name: &str| dir(root).join(name).exists();
+        let logs = [NAME, "dashpay.1.log", "dashpay.2.log", "dashpay.3.log"];
+        logs.into_iter().chain(["mine.txt"]).for_each(put);
+        // One that cannot go (a folder has its name) is tried again.
+        std::fs::remove_file(dir(root).join(NAME)).unwrap();
+        std::fs::create_dir(dir(root).join(NAME)).unwrap();
+        assert!(delete_unjudged(root).is_err());
+        assert!(!there(JUDGED));
+        std::fs::remove_dir(dir(root).join(NAME)).unwrap();
+        put(NAME);
+        delete_unjudged(root).unwrap();
+        assert!(!logs.into_iter().any(there));
+        assert!(there("mine.txt"));
+        // What is written from now on stays.
+        logs.into_iter().for_each(put);
+        delete_unjudged(root).unwrap();
+        assert!(logs.into_iter().all(there));
+    }
 
     #[test]
     fn a_report_holds_every_file_oldest_first() {
