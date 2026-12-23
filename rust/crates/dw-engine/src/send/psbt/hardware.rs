@@ -245,7 +245,9 @@ impl NetworkSession {
         Ok(key)
     }
 
-    async fn hardware_address(
+    /// `text` as an address of the wallet, and its path on the device of
+    /// `account`.
+    pub(in crate::send) async fn hardware_address(
         &self,
         id: WalletId,
         account: &Account,

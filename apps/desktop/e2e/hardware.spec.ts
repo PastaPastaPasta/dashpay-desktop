@@ -168,6 +168,10 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("hardware-connect").click();
     await expect(problem).toHaveText("Enter an account number from 1 to 101.");
     expect(await paired()).toBe(0);
+    await page.getByTestId("hardware-advanced").locator("summary").click();
+    await expect(account).toBeHidden();
+    await expect(problem).toBeVisible();
+    await page.getByTestId("hardware-advanced").locator("summary").click();
     await account.fill("3");
     await expect(problem).toBeEmpty();
     await expect(page.getByTestId("hardware-account-path")).toHaveText("m/44'/1'/2'");

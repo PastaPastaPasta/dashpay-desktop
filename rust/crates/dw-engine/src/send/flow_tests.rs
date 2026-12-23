@@ -9433,6 +9433,15 @@ fn trezor_payment_of_a_custom_path_names_the_devices_paths() {
             )
         }))
         .unwrap();
+    // Verify and Sign message go by the same path.
+    let own = f.own_address();
+    let account = f.engine.block_on(f.session.device_account(device)).unwrap();
+    let (address, at) = f
+        .engine
+        .block_on(f.session.hardware_address(device, &account, own.clone()))
+        .unwrap();
+    assert_eq!(address.to_string(), own);
+    assert_eq!(at, format!("{path}/0/0").parse().unwrap());
     f.remember_previous(f.credit_with_prev(110, COIN));
     let draft = f.draft(vec![pay(FOREIGN, COIN / 2)]);
     let payment = f.engine.block_on(draft.create_unsigned()).unwrap();

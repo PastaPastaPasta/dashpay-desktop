@@ -1,6 +1,6 @@
 # Hardware wallets
 
-DashPay works with **Trezor Model One** (T1B1, firmware 1.12.1 through 1.15.x) and **Model T** (T2T1, 2.9.x through 2.13.x) on Dash mainnet and testnet. Both require universal firmware, strict safety checks and a completed backup. The [Trezor firmware support list](https://github.com/trezor/trezor-firmware/blob/main/common/defs/support.json) excludes Dash and Dash Testnet from the Safe series. There is no automatic fallback to a software key. Use current supported firmware from Trezor Suite; do not downgrade or disable protections to connect.
+DashPay works with **Trezor Model One** (T1B1, firmware 1.12.1 through 1.15.x) and **Model T** (T2T1, 2.9.x through 2.13.x) on Dash mainnet and testnet. Both require universal firmware, strict safety checks and a completed backup. The [Trezor firmware support list](https://github.com/trezor/trezor-firmware/blob/main/common/defs/support.json) excludes Dash and Dash Testnet from the Safe series. There is no automatic fallback to a software key. Use current supported firmware from Trezor Suite; do not downgrade or disable protections to connect. The one exception is [a custom path](#other-accounts-and-custom-paths), which needs the safety checks set to Prompt.
 
 ## Add the account
 
@@ -14,7 +14,7 @@ DashPay works with **Trezor Model One** (T1B1, firmware 1.12.1 through 1.15.x) a
 
 If DashPay needs a new data folder after a damaged store, follow the restart prompt and choose **Use a hardware wallet** again. Never enter your hardware wallet’s recovery words. Finish setup within ten minutes of device approval. DashPay assigns a separate wallet number to each new account. Spending remains paused while DashPay loads the history and checks for pending payments. Use a separate software wallet to join DashPay.
 
-DashPay stores the public account key, not a seed. It can follow balances and history while disconnected. Protect this key for privacy: it reveals all addresses in the account. If you added a Trezor in an earlier release or imported its public key, open that wallet and use **Add a wallet → Use a hardware wallet** once. Confirm the same account on your device. DashPay keeps the existing name, history and settings. Using a different hidden wallet changes the account key.
+DashPay stores the public account key, not a seed. It can follow balances and history while disconnected. Protect this key for privacy: it reveals all addresses in the account. If you added a Trezor in an earlier release or imported the public key of its first account, open that wallet and use **Add a wallet → Use a hardware wallet** once. Confirm the same account on your device. DashPay keeps the existing name, history and settings. Using a different hidden wallet changes the account key.
 
 ## Other accounts and custom paths
 
@@ -23,9 +23,9 @@ DashPay adds the first Dash account unless you choose another: `m/44'/5'/0'` on 
 - **Dash account** takes an account number from 1 to 101, as Trezor Suite counts them: account 2 is `m/44'/5'/1'`.
 - **Custom path** takes any path of 1 to 6 steps, such as `m/0'`. Write `'` or `h` after a hardened step. DashPay receives at `<path>/0/<n>` and sends change to `<path>/1/<n>`.
 
-Each account is its own wallet, with its own balance, history and name. Repeat the steps to add another. **Settings → Wallets** shows which account or path a wallet uses, and its extended public key sheet shows the full path. DashPay does not search the device for accounts that have funds: add the ones you used.
+Each account is its own wallet, with its own balance, history and name. Repeat the steps to add another. If you imported the public key of an account other than the first as a watch-only wallet, remove that wallet before you add the account. **Settings → Wallets** shows which account or path a wallet uses, and its extended public key sheet shows the full path. DashPay does not search the device for accounts that have funds: add the ones you used.
 
-With its safety checks set to Strict, a Trezor only opens the Dash accounts. For any other path, set **Safety checks** to **Prompt** in Trezor Suite, close Suite and connect again. The device then warns about the path when you add the account, verify an address, sign a message or pay. Continue only if it shows the path you entered. DashPay requires Strict for the Dash accounts, so set it back before you use one of those. Trezor Suite does not list custom paths, so write yours down: without it, the recovery words alone do not show where the funds are.
+With its safety checks set to Strict, a Trezor only opens the Dash accounts. For any other path, set **Safety checks** to **Prompt** in Trezor Suite, close Suite and connect again. The device then warns about the path when you add the account, verify an address, sign a message or pay. Model T shows the path: continue only if it is the one you entered. Model One only says that the address path is wrong for the coin: continue only for a request you just made in DashPay. Then compare the address, amount and fee as usual. For some short paths the device also warns before it shares the public key, once more after you approve. DashPay requires Strict for the Dash accounts, so set it back before you use one of those. Trezor Suite does not list custom paths, so write yours down: without it, the recovery words alone do not show where the funds are.
 
 ## Sign and send
 

@@ -2229,6 +2229,22 @@ fn trezor_accounts_at_other_paths_are_wallets_of_their_own() {
             (text, id, account)
         })
         .collect();
+    // A watch-only wallet of a later account keeps it in another slot: it
+    // is not paired in place.
+    let steps: key_wallet::bip32::DerivationPath = "m/44'/1'/5'".parse().unwrap();
+    let key = ExtendedPubKey::from_priv(&master.derive_priv(&steps).unwrap());
+    let watched = engine
+        .block_on(session.import_watch_only(key.to_string(), Default::default()))
+        .unwrap();
+    *session.pending_trezor.lock().unwrap() = Some((
+        dw_hw::Account::new("m/44'/1'/5'".parse().unwrap(), key).unwrap(),
+        std::time::Instant::now(),
+    ));
+    assert!(matches!(
+        engine.block_on(session.import_trezor_account(key.to_string())),
+        Err(EngineError::WalletAlreadyExists(_))
+    ));
+    assert!(!session.wallet_info(&watched).unwrap().trezor);
     drop(session);
     assert!(
         engine
@@ -2236,7 +2252,8 @@ fn trezor_accounts_at_other_paths_are_wallets_of_their_own() {
             .unwrap()
     );
     let session = open();
-    let states = session.wallet_load_states().unwrap();
+    let mut states = session.wallet_load_states().unwrap();
+    states.retain(|state| state.wallet_id != watched);
     assert_eq!(states.len(), paired.len());
     for (text, id, account) in paired {
         let state = states.iter().find(|s| s.wallet_id == id).unwrap();
