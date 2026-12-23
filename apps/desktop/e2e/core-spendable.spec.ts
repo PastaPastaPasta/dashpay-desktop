@@ -85,8 +85,19 @@ async function openExternalPayWithMixing(page: Page) {
   await expect(page.getByTestId("pay-recipient-note")).toBeVisible();
 }
 
+test("while CoinJoin runs, external Pay takes one balance or the other, never both together", async ({ page }) => {
+  await openExternalPayWithMixing(page);
+  // 1 DASH of the Dash wallet is free, and Shielded brings 1.24.
+  await expect(page.getByTestId("pay-external-available")).toContainText("1.24724808 DASH");
+  await page.getByTestId("pay-amount").fill("1.2");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await page.getByTestId("pay-amount").fill("2");
+  await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+});
+
 test("Review round: external Pay blocks typed amounts above its mixing budget", async ({ page }) => {
   await openExternalPayWithMixing(page);
+  await page.getByTestId("pay-from-core").click();
   await page.getByTestId("pay-amount").fill("2");
   await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
   await expect(page.getByTestId("pay-external-available")).toContainText("1.00000000 DASH");
@@ -97,6 +108,7 @@ test("Review round: external Pay blocks typed amounts above its mixing budget", 
 
 test("Review round: external Pay Max includes the deposit fee in its mixing budget", async ({ page }) => {
   await openExternalPayWithMixing(page);
+  await page.getByTestId("pay-from-core").click();
   await page.getByTestId("pay-max").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.99999774");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();

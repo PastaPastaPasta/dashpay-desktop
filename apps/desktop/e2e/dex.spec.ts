@@ -270,7 +270,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("pay-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
     await expect(page.getByTestId("pay-recipient-note")).toContainText("delivers BTC to this address");
     await expect(page.getByTestId("pay-from")).toContainText("Dash wallet");
-    await expect(page.getByTestId("pay-from-shielded")).toHaveCount(0);
+    // The wallet's own choice, Shielded or the Dash wallet; Platform can't pay a swap.
+    await expect(page.getByTestId("pay-from").getByRole("radio")).toHaveCount(3);
+    await expect(page.getByTestId("pay-from-platform")).toHaveCount(0);
 
     await page.getByTestId("pay-amount").fill("0.5");
     await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();

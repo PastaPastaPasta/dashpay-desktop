@@ -126,6 +126,25 @@ test("an amount still confirming says so on the row, and when under the card", a
   await expect(page.getByTestId("pay-amount-notice")).toHaveText("Try again in a few minutes.");
 });
 
+test("From is a row that opens the balances: any, Shielded or the Dash wallet", async ({ page }, info) => {
+  await open(page, info.project.name, BTC);
+  await press(page, "0.6");
+  const from = page.getByTestId("pay-from-value");
+  await expect(from).toContainText("Any balance");
+  await expect(from).toContainText("Comes from your Shielded balance.");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await page.getByTestId("pay-from-fold").tap();
+  await page.getByTestId("pay-from-core").tap();
+  // The Dash wallet holds 0.5.
+  await expect(from).toContainText("Dash wallet");
+  await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+  await page.getByTestId("pay-from-fold").tap();
+  await page.getByTestId("pay-from-shielded").tap();
+  await expect(from).toContainText("Shielded balance");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  expect(await horizontalOverflow(page)).toEqual([]);
+});
+
 test("an EVM address: its network and coin are a row of the card", async ({ page }, info) => {
   await open(page, info.project.name, EVM);
   const network = page.getByTestId("pay-external-evm-select");

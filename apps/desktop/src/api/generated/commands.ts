@@ -5356,7 +5356,8 @@ export function dexPreviewQuote(request: DexQuoteRequest): Promise<DexQuote> {
  * Quotes the largest Sell deposit the wallet can fund, including its network fee.
  * Supplying a limit requests a live quote for the actual destination, up to that amount.
  * `moved`: what a move from Shielded can add to the Dash wallet for this deposit, in duffs,
- * less the room for the deposit's fee; `null` where nothing moves.
+ * less the room for the deposit's fee; `null` where nothing moves. `alone`: only that pays,
+ * nothing of the Dash wallet's.
  */
 export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null, moved: number | null, alone: boolean): Promise<DexQuote | null> {
   return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit, moved, alone });
