@@ -3275,14 +3275,14 @@ export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "unclea
 export type NotificationPermission = "granted" | "denied" | "prompt";
 
 /**
- * What a tapped OS notification is about (`shell::notices`), as the bell
- * opens it: a wallet's transaction, or a contact's pane.
- */
-/**
  * What a pasted private key of another identity can do for its usernames.
  */
 export type OldIdentityCheck = { "kind": "notAKey" } | { "kind": "wrongNetwork" } | { "kind": "noIdentity" } | { "kind": "sameIdentity" } | { "kind": "masterKey", identity: string, } | { "kind": "keyCannotSign", identity: string, } | { "kind": "noUsernames", identity: string, } | { "kind": "ready", identity: string, names: Array<string>, };
 
+/**
+ * What a tapped OS notification is about (`shell::notices`), as the bell
+ * opens it: a wallet's transaction, or a contact's pane.
+ */
 export type OpenTarget = { "kind": "transaction", walletId: string, txid: string, } | { "kind": "contact", walletId: string, contact: string, };
 
 /**

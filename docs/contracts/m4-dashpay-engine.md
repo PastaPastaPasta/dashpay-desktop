@@ -2502,6 +2502,25 @@ impl DashPay {
     pub fn unread_count(&self, identity: String) -> Result<u32, PlatformError>;
     pub async fn mark_read(&self, identity: String, up_to: u64) -> Result<(), PlatformError>;
 }
+// src/platform/old_identity.rs
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OldIdentityCheck {
+    NotAKey,
+    WrongNetwork,
+    NoIdentity,
+    SameIdentity,
+    MasterKey { identity: String },
+    KeyCannotSign { identity: String },
+    NoUsernames { identity: String },
+    Ready { identity: String, names: Vec<String> },
+}
+impl std::fmt::Debug for RawKey;
+impl Signer<IdentityPublicKey> for RawKey;
+impl OldIdentityNet for SdkNet;
+impl DashPay {
+    pub async fn old_identity_check(&self, identity: String, key: BearerSecret) -> Result<OldIdentityCheck, NameError>;
+    pub async fn old_identity_transfer(&self, identity: String, name: String, key: BearerSecret) -> Result<(), NameError>;
+}
 // src/platform/payments.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentLock {
