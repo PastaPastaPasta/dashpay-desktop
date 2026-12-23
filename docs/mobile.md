@@ -531,7 +531,7 @@ the short report as one text file for the share sheet (`device_share` with
   failed included; how the sync went. Of a scan it has the start, a line every ten
   minutes, each full batch of 5,000 blocks (about nine days of the chain) with its time,
   and when the app was first caught up; where it had fewer blocks than that to catch up
-  with, not before a minute has passed. A batch takes longer where the wallets have more
+  with, at least a minute later than it was. A batch takes longer where the wallets have more
   payments, so it can show in which weeks there were many. A scan that starts again
   further back can mean a new contact. A caught-up wallet that takes in a new block leaves
   no line, unless it stalls there.

@@ -185,11 +185,13 @@ pub(crate) fn failure_is_news(
 /// filled in, and a passphrase mistyped or a prompt closed. What the form then
 /// sends has a command of its own.
 pub(crate) fn is_a_forms_answer(command: &str, code: &str) -> bool {
-    const TRY_AGAIN: [&str; 8] = [
+    const TRY_AGAIN: [&str; 10] = [
         "biometric",
         "cancelled",
-        "locked_out",
+        "limit_exceeded",
+        "locked",
         "required",
+        "stale",
         "throttled",
         "timeout",
         "wait",

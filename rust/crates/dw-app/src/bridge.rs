@@ -707,21 +707,20 @@ const SYNC_LOG_EVERY: Duration = Duration::from_secs(3600);
 /// and one that takes hours, show.
 const SCAN_LOG_EVERY: Duration = Duration::from_secs(600);
 
-/// A start that has only these blocks to catch up with is one whose length can
-/// tell of a payment in them ([`SHORT_QUIET`]).
+/// How long a sync with fewer blocks left than this takes can tell of a payment
+/// in one of them, so its phases are not logged, and its end only
+/// [`SHORT_QUIET`] after it came.
 const SHORT: u32 = 5_000;
-/// So its end is logged by the first report after this long.
 const SHORT_QUIET: Duration = Duration::from_secs(60);
 
 /// A network's sync, as last logged.
 struct Logged {
     mark: SyncMark,
     at: Instant,
-    /// Since when it is not caught up, and the most blocks it had left.
-    since: Instant,
+    /// The most blocks it had left since it is not caught up.
     left: u32,
-    /// It is caught up, and no line said so yet.
-    reached: bool,
+    /// Since when it is caught up with no line saying so yet.
+    reached: Option<Instant>,
 }
 
 /// The sync line of each network.
@@ -739,28 +738,37 @@ impl SyncLog {
     fn note_at(&self, network: &DashNetwork, snapshot: &SyncSnapshot, now: Instant) -> bool {
         let network = network.dir_name();
         let left = blocks_left(snapshot);
-        let caught_up;
+        let (caught_up, phase);
         {
             let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
             let last = all.get_mut(&network);
-            let reached = (last.as_ref()).is_some_and(|l| l.mark.caught_up || l.reached);
-            caught_up = snapshot.caught_up || (reached && settling(snapshot));
+            let held = |l: &&mut Logged| l.mark.caught_up || l.reached.is_some();
+            caught_up =
+                snapshot.caught_up || (last.as_ref().is_some_and(held) && settling(snapshot));
+            let most = match &last {
+                Some(l) if !l.mark.caught_up && l.mark.running == snapshot.running => {
+                    l.left.max(left)
+                }
+                _ => left,
+            };
+            phase = snapshot
+                .active_phase
+                .filter(|_| !caught_up && most >= SHORT);
             let mark = SyncMark {
                 running: snapshot.running,
                 caught_up,
-                active_phase: snapshot.active_phase.filter(|_| !caught_up),
+                active_phase: phase,
                 has_peers: snapshot.connected_peers > 0,
             };
-            let (mut since, mut most) = (now, left);
             if let Some(last) = last {
-                if !last.mark.caught_up && last.mark.running == mark.running {
-                    (since, most) = (last.since, last.left.max(left));
-                    last.left = most;
-                }
-                let ends_short = caught_up && !last.mark.caught_up && most < SHORT;
-                if ends_short && now.duration_since(since) < SHORT_QUIET {
-                    last.reached = true;
-                    return false;
+                last.left = most;
+                if caught_up && !last.mark.caught_up && most < SHORT {
+                    let reached = *last.reached.get_or_insert(now);
+                    if now.duration_since(reached) < SHORT_QUIET {
+                        return false;
+                    }
+                } else if !caught_up {
+                    last.reached = None;
                 }
                 let every = if caught_up {
                     SYNC_LOG_EVERY
@@ -774,9 +782,8 @@ impl SyncLog {
             let logged = Logged {
                 mark,
                 at: now,
-                since,
                 left: most,
-                reached: false,
+                reached: None,
             };
             all.insert(network.clone(), logged);
         }
@@ -784,7 +791,7 @@ impl SyncLog {
             network = %network,
             running = snapshot.running,
             caught_up,
-            phase = ?snapshot.active_phase.filter(|_| !caught_up),
+            ?phase,
             peers = snapshot.connected_peers,
             tip = ?snapshot.tip_height,
             secs_since_progress = ?snapshot.seconds_since_progress.filter(|_| !caught_up),
@@ -980,10 +987,11 @@ mod tests {
         assert!(log.note(&testnet, &snapshot(false, 8, 50)), "not caught up");
         assert!(!log.note(&testnet, &snapshot(false, 8, 51)), "a height");
         assert!(log.note(&testnet, &snapshot(false, 0, 51)), "no peers");
-        let now = now + 2 * SHORT_QUIET;
+        assert!(!log.note_at(&testnet, &snapshot(true, 8, 103), now));
+        let now = now + SHORT_QUIET;
         assert!(
             log.note_at(&testnet, &snapshot(true, 8, 103), now),
-            "caught up again"
+            "caught up again, a minute ago"
         );
         assert!(
             log.note(&DashNetwork::Mainnet, &snapshot(true, 8, 103)),
@@ -1021,6 +1029,7 @@ mod tests {
         assert_eq!(block(Block::Sent), block(Block::Without));
         let now = Instant::now() + SHORT_QUIET;
         assert!(log.note_at(&testnet, &fetching(45), now), "a stall");
+        assert!(!log.note_at(&testnet, &snapshot(true, 8, 103), now));
         let now = now + SHORT_QUIET;
         assert!(
             log.note_at(&testnet, &snapshot(true, 8, 103), now),
@@ -1047,32 +1056,75 @@ mod tests {
         all
     }
 
-    /// A start with a few blocks to catch up with says that it is caught up
-    /// when a minute has passed, whether a payment's block took its time or not.
+    /// What the log says of a sync with a few blocks to catch up with, does not
+    /// say how long they took: at a start, a slow one, and after its peers were
+    /// gone. `slow`: the seconds until the filters are done.
     #[test]
-    fn a_short_start_does_not_say_how_long_it_took() {
+    fn a_short_sync_does_not_say_how_long_it_took() {
         let testnet = DashNetwork::Testnet;
-        let lines = |with_a_payment| {
+        let lines = |offline: bool, slow: u64, with_a_payment: bool| {
             let log = SyncLog::default();
             let now = Instant::now();
-            let at = |secs| now + Duration::from_secs(secs);
             let mut lines = Vec::new();
-            let start = taking_in(60, with_a_payment);
-            for (sec, one) in start.iter().enumerate() {
-                if log.note_at(&testnet, one, at(sec as u64)) {
-                    lines.push((sec, one.caught_up));
+            let mut note = |sec: u64, one: &SyncSnapshot| {
+                if log.note_at(&testnet, one, now + Duration::from_secs(sec)) {
+                    lines.push((sec, one.caught_up, one.connected_peers > 0));
                 }
+            };
+            let mut sec = 0;
+            if offline {
+                note(sec, &snapshot(true, 8, 103));
+                note(sec + 5, &snapshot(true, 0, 103));
+                sec += 900;
             }
+            note(sec, &snapshot(false, 8, 60));
+            sec += slow;
+            let mut took = 0;
+            if with_a_payment {
+                note(sec, &fetching(0));
+                note(sec + 2, &fetching(2));
+                took = 3;
+            }
+            note(
+                sec + took,
+                &SyncSnapshot {
+                    active_phase: Some(SyncPhase::Masternodes),
+                    ..snapshot(false, 8, 103)
+                },
+            );
+            note(sec + took + 1, &snapshot(true, 8, 103));
             // The next block, and its own snapshots.
-            for (sec, one) in taking_in(102, with_a_payment).iter().enumerate() {
-                if log.note_at(&testnet, one, at(150 + sec as u64)) {
-                    lines.push((150 + sec, true));
-                }
+            for (n, one) in taking_in(102, with_a_payment).iter().enumerate() {
+                note(sec + 150 + n as u64, one);
             }
             lines
         };
-        assert_eq!(lines(false), [(0, false), (150, true)]);
-        assert_eq!(lines(true), lines(false));
+        for (offline, slow) in [(false, 1), (false, 90), (true, 1), (true, 90)] {
+            let without = lines(offline, slow, false);
+            assert_eq!(lines(offline, slow, true), without, "{offline} {slow}");
+            // Its start, and its end with the next block.
+            let ends: Vec<_> = without.iter().rev().take(2).map(|l| l.0).collect();
+            let start = if offline { 900 } else { 0 };
+            assert_eq!(ends, [start + slow + 150, start]);
+        }
+    }
+
+    /// A first scan says its phases and its end at once.
+    #[test]
+    fn a_long_sync_says_its_phases_and_its_end() {
+        let testnet = DashNetwork::Testnet;
+        let log = SyncLog::default();
+        let long = |caught_up, phase| {
+            let mut one = snapshot(caught_up, 8, 103);
+            one.phases[1].target_height = Some(if caught_up { 103 } else { 103 + SHORT });
+            SyncSnapshot {
+                active_phase: phase,
+                ..one
+            }
+        };
+        assert!(log.note(&testnet, &long(false, Some(SyncPhase::Filters))));
+        assert!(log.note(&testnet, &long(false, Some(SyncPhase::Masternodes))));
+        assert!(log.note(&testnet, &long(true, None)));
     }
 
     /// The field report "stuck for 34 minutes": a scan that stands still is
@@ -1081,7 +1133,7 @@ mod tests {
     fn a_scan_that_stands_still_shows_in_the_log() {
         let log = SyncLog::default();
         let now = Instant::now();
-        let at = |minute| now + Duration::from_secs(60 * minute);
+        let at = |minute: u64| now + Duration::from_secs(60 * minute);
         let lines = (0..=34)
             .filter(|m| log.note_at(&DashNetwork::Mainnet, &snapshot(false, 8, 50), at(*m)));
         assert_eq!(lines.collect::<Vec<_>>(), [0, 10, 20, 30]);

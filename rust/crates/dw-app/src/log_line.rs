@@ -528,12 +528,13 @@ const ORDINARY: &[&str] = &[
 ];
 
 /// What only the answer to something sent to Platform holds. The SDK and its
-/// client log it with a try that failed, also where the next one went well.
+/// client log it with a try that failed, also where the next one went well. In
+/// small letters.
 const OF_A_SEND: &[&str] = &[
     "possibly_accepted: true",
-    "AlreadyExists",
+    "alreadyexists",
     "state transition",
-    "StateTransition",
+    "statetransition",
 ];
 
 /// Whether the info `message` of `target` is written. The filters' and the
@@ -588,8 +589,10 @@ impl Raw {
     fn is_written(&self, level: tracing::Level, target: &str) -> bool {
         let platforms = ["dash_sdk", "rs_dapi_client"];
         let of_a_send = || {
-            platforms.iter().any(|p| target.starts_with(p))
-                && OF_A_SEND.iter().any(|w| self.all.contains(w))
+            platforms.iter().any(|p| target.starts_with(p)) && {
+                let all = self.all.to_ascii_lowercase();
+                OF_A_SEND.iter().any(|w| all.contains(w))
+            }
         };
         match level {
             tracing::Level::INFO => told(target, &self.message),
@@ -1001,7 +1004,7 @@ pub(crate) mod tests {
             tracing::warn!(target: "platform_wallet::manager::load", pending = 1, "load: broadcast transport not ready; leaving unconfirmed sends for the next launch");
             tracing::warn!(target: "rs_dapi_client::dapi_client", error = %"ExecutionError { possibly_accepted: true, inner: Transport(Unavailable) }", "retrying error with sleeping 0.5 secs");
             tracing::error!(target: "rs_dapi_client::dapi_client", error = %"Status { code: AlreadyExists }", "request failed");
-            tracing::warn!(target: "dash_sdk::sync", error = %"state transition already in mempool", "retrying request");
+            tracing::warn!(target: "dash_sdk::sync", error = %"State Transition already in mempool", "retrying request");
             tracing::warn!(target: "dash_spv::client::transactions", "Sync event stream lagged by {} while awaiting broadcast result", 3);
             tracing::warn!(target: "key_wallet_manager::process_block", leftover = 1, "mempool tx produced gap-limit derivations not covered by any emitted TransactionDetected record; ignoring");
         });
