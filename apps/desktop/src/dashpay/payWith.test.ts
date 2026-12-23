@@ -260,6 +260,25 @@ describe("Make your username private (F19, mobile parity)", () => {
     expect(tip({ readiness: readiness("synced") }).tip).toMatchObject({ kind: "wait", text: PAY_WITH_COPY.syncing });
   });
 
+  it("with the Dash wallet short too, never suggests shielding: Platform pays, or nothing can", () => {
+    const poor = { core: { availableDuffs: 0, totalDuffs: 3_002_260 }, readiness: readiness("balance"), shieldedDuffs: 0 };
+    const refused = { error: appError("platform.insufficient_credits", { kind: "credits", needed: "1", available: "0" }) };
+    for (const i of [poor, { ...poor, core: { availableDuffs: 1_500_000, totalDuffs: 3_002_260 }, shieldedDuffs: 2_000_000 }, { ...poor, readiness: READINESS_FAILED }, { ...poor, live: MAINNET_SOURCES }]) {
+      const s = step({ ...i, platform: refused });
+      expect(s.kind).toBe("short");
+      expect(privacyHeading(s)).toEqual({ title: "Pay for your username" });
+    }
+    const platform = sources(poor);
+    expect(platform.rows.map((r) => r.source)).toEqual(["platform"]);
+    expect(platform.preselect).toBe("platform");
+    expect(step({ ...poor, platform: undefined }).kind).toBe("loading");
+    expect(step({ ...poor, readiness: null }).kind).toBe("loading");
+    // Enough in Shielded that has to wait: the wait, with nothing to shield or pay from the Dash wallet.
+    for (const check of ["rested", "poolSize", "noUnsettledSpend"] as const) expect(tip({ ...poor, readiness: readiness(check, 1_700_000_000), shieldedDuffs: 2e8, platform: refused }).corePays).toBe(false);
+    expect(tip({ readiness: readiness("balance"), shieldedDuffs: 0 }).corePays).toBe(true);
+    expect(sources({ ...poor, readiness: readiness(null), shieldedDuffs: 2e8 }).preselect).toBe("shielded");
+  });
+
   it("Shield your funds first waits while the funds rest or the pool is too small", () => {
     expect(tip({ readiness: readiness("rested", 1_700_000_000) }).shieldFirst).toBe(false);
     expect(tip({ readiness: readiness("poolSize") }).shieldFirst).toBe(false);

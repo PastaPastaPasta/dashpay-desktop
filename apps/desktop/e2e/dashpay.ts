@@ -86,6 +86,39 @@ export async function setShielded(page: Page, world: Record<string, unknown>) {
   }, world);
 }
 
+/** The Dash wallet holds `duffs` alone, spendable or still `confirming`, as a payment that arrives says it. */
+export async function setDash(page: Page, duffs: number, confirming = false) {
+  await page.evaluate(({ duffs, confirming }) => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    const zero = Object.fromEntries(Object.entries(w.summary.balances!).map(([k, v]) => [k, typeof v === "number" ? 0 : v])) as unknown as NonNullable<typeof w.summary.balances>;
+    w.summary = { ...w.summary, balances: { ...zero, [confirming ? "unconfirmed" : "confirmed"]: duffs, total: duffs } };
+    w.coins = duffs === 0 ? [] : [{
+      outpoint: { txid: "7a".repeat(32), vout: 0 },
+      address: "yXbH3JxbVWgEzq6aZDyEbNQx5PtUfZvvXZ",
+      amount: duffs,
+      confirmations: 0,
+      blockHeight: null,
+      timestamp: null,
+      instantLocked: !confirming,
+      chainLocked: false,
+      userLocked: false,
+      reserved: false,
+      label: null,
+      isChange: false,
+      isCoinbase: false,
+      coinjoinDenominated: false,
+      coinjoinRounds: null,
+      spendable: !confirming,
+      assetLockSpendable: !confirming,
+      excluded: null,
+      pendingUnproven: false,
+      receivedUnconfirmed: confirming,
+    }];
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: w.summary.balances });
+  }, { duffs, confirming });
+}
+
 /** From the Join page: the privacy step with the Shielded world changed by `world`, showing the
  * tip card `kind` (C-funding F16). */
 export async function privacyTip(page: Page, world: Record<string, unknown>, kind: string) {

@@ -225,12 +225,14 @@ export const dashpay = {
       friends: { title: "Add friends and family", },
       profile: { title: "Add a photo and name", },
     },
-    shortfall: "You need at least {amount} to create a username.",
-    /** Neither the Dash wallet nor the Shielded balance can pay. Every placeholder is an amount
-     * with its unit. */
-    shortfallBoth: "You need at least {amount} to create a username. Your Dash wallet has {core}. Your Shielded balance has {shielded}.",
-    /** As `shortfallBoth` in discreet mode, which shows the price but no balance. */
-    shortfallBothDiscreet: "You need at least {amount} to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
+    /** No balance can pay, and the Dash wallet is empty. */
+    shortfall: "Add about {amount} to create a username.",
+    /** The Dash wallet holds some: `amount` is what is missing. */
+    shortfallMore: "Add about {amount} more to create a username.",
+    /** Discreet mode: `amount` is the price, whatever the wallet holds. */
+    shortfallDiscreet: "You need about {amount} to create a username.",
+    /** What is still confirming will be enough. */
+    shortfallArriving: "Your Dash is arriving. You can create a username once it confirms.",
     create: "Create username",
     mixFirst: {
       title: "Mix Dash first",

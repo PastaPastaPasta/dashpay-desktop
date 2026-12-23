@@ -332,4 +332,9 @@ export const zh: Record<string, Message> = {
   "pay.funds.shielded": "来自您的 Shielded 余额。",
   "pay.funds.core": "来自您的 Dash 钱包。",
   "pay.funds.both": "来自您的 Shielded 余额和 Dash 钱包。",
+  "dashpay.join.shortfall": "充入约 {amount} 即可创建用户名。",
+  "dashpay.join.shortfallMore": "再充入约 {amount} 即可创建用户名。",
+  "dashpay.join.shortfallDiscreet": "创建用户名约需 {amount}。",
+  "dashpay.join.shortfallArriving": "您的 Dash 正在到账。确认后即可创建用户名。",
+  "dashpay.topUp.shortfall.receive": "接收 Dash",
 };

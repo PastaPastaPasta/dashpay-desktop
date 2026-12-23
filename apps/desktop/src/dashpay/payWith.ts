@@ -142,8 +142,9 @@ export interface PrivacyTip {
   text: string;
 }
 
-/** What the source step shows: the sources to pick from, or a tip card with "Shield your funds
- * first" and "Continue without privacy". Platform is behind Advanced in both, only when it can pay. */
+/** What the source step shows: the sources to pick from, a tip card with "Shield your funds
+ * first" and "Continue without privacy", or that no balance has enough. Platform is behind Advanced
+ * in the first two, only when it can pay. */
 export type PrivacyStep =
   | {
       kind: "sources";
@@ -153,7 +154,9 @@ export type PrivacyStep =
       preselect: PaySource | null;
       platform: PaySourceRow | null;
     }
-  | { kind: "tip"; tip: PrivacyTip; shieldFirst: boolean; platform: PaySourceRow | null }
+  /** `corePays`: the Dash wallet has enough, to pay with or to shield. */
+  | { kind: "tip"; tip: PrivacyTip; corePays: boolean; shieldFirst: boolean; platform: PaySourceRow | null }
+  | { kind: "short"; platform: PaySourceRow | null }
   | { kind: "loading"; platform: PaySourceRow | null };
 
 const NOTES = (n: number) => new Intl.NumberFormat().format(n);
@@ -190,15 +193,23 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
 /** The source step (C-funding F19, mobile parity): Shielded is offered only when it can pay now,
  * Dash wallet always, Platform behind Advanced only when its quote covers the cost (its quote is
  * refused on mainnet). While Shielded cannot pay, a tip card replaces the sources; "Shield your
- * funds first" waits while the funds rest or the pool is too small. */
+ * funds first" waits while the funds rest or the pool is too small. With neither the Dash wallet
+ * nor Shielded holding enough, Platform is the one source, or nothing can pay. */
 export function privacyStep(i: PayWithInputs): PrivacyStep {
   const live = i.live ?? LIVE_SOURCES;
   const [core, platform, shielded] = payWithRows(i);
   const advanced = live.has("platform") && platform.reason === null ? platform : null;
-  if (!live.has("shielded")) return { kind: "sources", rows: [core], preselect: null, platform: advanced };
-  if (i.readiness === null) return { kind: "loading", platform: advanced };
-  const tip = privacyTip(i);
-  if (tip) return { kind: "tip", tip, shieldFirst: tip.kind !== "resting" && tip.kind !== "pool", platform: advanced };
+  const shieldedLive = live.has("shielded");
+  if (shieldedLive && i.readiness === null) return { kind: "loading", platform: advanced };
+  const tip = shieldedLive ? privacyTip(i) : null;
+  const corePays = core.reason === null;
+  const shieldedWaits = tip !== null && tip.kind !== "nothing" && tip.kind !== "partly";
+  if (!corePays && shielded.reason !== null && !shieldedWaits) {
+    if (live.has("platform") && i.platform === undefined) return { kind: "loading", platform: null };
+    return advanced ? { kind: "sources", rows: [advanced], preselect: "platform", platform: null } : { kind: "short", platform: null };
+  }
+  if (!shieldedLive) return { kind: "sources", rows: [core], preselect: null, platform: advanced };
+  if (tip) return { kind: "tip", tip, corePays, shieldFirst: tip.kind !== "resting" && tip.kind !== "pool", platform: advanced };
   const canPay = shielded.reason === null;
   const rows = canPay ? [shielded, core] : [core];
   return { kind: "sources", rows, preselect: canPay ? "shielded" : null, platform: advanced };
@@ -206,6 +217,6 @@ export function privacyStep(i: PayWithInputs): PrivacyStep {
 
 /** Heading and lead line for `PrivacyStep`: when Shielded is not offered at all, drop the privacy pitch. */
 export function privacyHeading(step: PrivacyStep): { title: string } {
-  const shieldedOffered = step.kind !== "sources" || step.rows.some((r) => r.source === "shielded");
+  const shieldedOffered = step.kind === "sources" ? step.rows.some((r) => r.source === "shielded") : step.kind !== "short";
   return { title: shieldedOffered ? PRIVACY_COPY.title : PRIVACY_COPY.titleNoShielded };
 }

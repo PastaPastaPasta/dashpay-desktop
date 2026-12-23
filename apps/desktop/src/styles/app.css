@@ -8359,8 +8359,8 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
-.join-shortfall {
-  color: var(--dw-role-danger);
+.join-shortfall[aria-hidden="true"] {
+  visibility: hidden;
 }
 
 .join-actions {

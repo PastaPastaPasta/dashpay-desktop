@@ -533,8 +533,11 @@ export const JOIN_COPY = withTable(messageTable("dashpay.join", ["headline", "cr
     return JOIN_FEATURES.map((kind) => ({ kind, title: t(`dashpay.join.features.${kind}.title`) }));
   },
   shortfall: (amount: string) => t("dashpay.join.shortfall", { amount }),
-  shortfallBoth: (amount: string, core: string, shielded: string) => t("dashpay.join.shortfallBoth", { amount, core, shielded }),
-  shortfallBothDiscreet: (amount: string) => t("dashpay.join.shortfallBothDiscreet", { amount }),
+  shortfallMore: (amount: string) => t("dashpay.join.shortfallMore", { amount }),
+  shortfallDiscreet: (amount: string) => t("dashpay.join.shortfallDiscreet", { amount }),
+  get shortfallArriving() {
+    return t("dashpay.join.shortfallArriving");
+  },
   get waiting() {
     return COPY.joinWaiting.note;
   },
@@ -543,7 +546,7 @@ export const JOIN_COPY = withTable(messageTable("dashpay.join", ["headline", "cr
 
 /** What the Join page shows under its intro (J1–J7). */
 export type JoinModel =
-  /** J1, J2, J7: a shortfall, Create username (disabled until synced). The fee shows where it is paid. */
+  /** J1, J2, J7: Create username (disabled until synced), or Receive Dash under a shortfall. The fee shows where it is paid. */
   | { kind: "join"; shortfall: string | null; waiting: boolean }
   /** J3 */
   | { kind: "watchOnly" }
@@ -553,12 +556,9 @@ export type JoinModel =
   | { kind: "joined"; username: string | null };
 
 /** Whether the Shielded balance can pay a username, whether or not it may yet (resting, an
- * unsettled spend), and what it holds: `null` while its quote is unread. */
+ * unsettled spend): `null` while its quote is unread. */
 export interface ShieldedFunds {
-  /** The network takes Shielded registrations (no `notOffered` check fails). */
-  offered: boolean;
   enough: boolean;
-  duffs: number | null;
 }
 
 /** The checks that say the network takes no Shielded registration. */
@@ -570,11 +570,20 @@ export const READINESS_FAILED: ShieldedReadiness = { denomination: null, checks:
 
 /** The Shielded readiness as the Join page's shortfall reads it: enough when a member of the
  * network's set fits and the notes cover it. */
-export function shieldedFunds(readiness: ShieldedReadiness | null, duffs: number | null): ShieldedFunds | null {
+export function shieldedFunds(readiness: ShieldedReadiness | null): ShieldedFunds | null {
   if (readiness === null) return null;
   const ready = (check: string) => readiness.checks.find((c) => c.check === check)?.ready === true;
   const offered = readiness.denomination !== null && readiness.checks.every((c) => c.ready || !NOT_OFFERED.includes(c.check));
-  return { offered, enough: offered && ready("balance"), duffs };
+  return { enough: offered && ready("balance") };
+}
+
+/** What a wallet with no balance that can pay is told: the Dash its Dash wallet lacks, or that what
+ * is arriving will do. Discreet mode shows the price alone. */
+export function shortfallText(i: Pick<StatusInputs, "amount" | "discreet">, costDuffs: number, available: number, pending: number): string {
+  if (available + pending >= costDuffs) return JOIN_COPY.shortfallArriving;
+  if (i.discreet) return JOIN_COPY.shortfallDiscreet(i.amount(roundedCost(costDuffs)));
+  const missing = i.amount(roundedCost(costDuffs - available));
+  return available > 0 ? JOIN_COPY.shortfallMore(missing) : JOIN_COPY.shortfall(missing);
 }
 
 export function joinModel(
@@ -585,25 +594,21 @@ export function joinModel(
    * while unread. */
   available: number | null,
   /** The Shielded balance (C-funding F16): no shortfall while it can pay, or is unread. */
-  shielded: ShieldedFunds | null = { offered: false, enough: false, duffs: null },
+  shielded: ShieldedFunds | null = { enough: false },
+  /** Whether the Platform balance can pay: no shortfall while it can, or is unread (`null`). */
+  platform: boolean | null = false,
+  /** Dash still confirming on its way to the Dash wallet (duffs). */
+  pending = 0,
 ): JoinModel {
   const s = i.status;
   if (!i.statusError && s?.kind === "noIdentity") {
     if (s.reason === "watchOnly") return { kind: "watchOnly" };
     const waiting = s.reason === "waitingForSync";
     if (costDuffs === null) return { kind: "join", shortfall: null, waiting };
-    const price = i.amount(roundedCost(costDuffs));
     // D18, as DP1-09 D5 measures it: the coins a start can spend, and no shortfall while the
-    // balance is still syncing in, nor while the Shielded balance can pay or is unread. Discreet
-    // mode shows the price but no balance.
-    const short = !waiting && available !== null && available < costDuffs && shielded !== null && !shielded.enough;
-    const both = (core: number) =>
-      !shielded?.offered
-        ? JOIN_COPY.shortfall(price)
-        : i.discreet || shielded.duffs === null
-          ? JOIN_COPY.shortfallBothDiscreet(price)
-          : JOIN_COPY.shortfallBoth(price, i.amount(core), i.amount(shielded.duffs));
-    return { kind: "join", shortfall: short ? both(available) : null, waiting };
+    // balance is still syncing in, nor while another balance can pay or is unread.
+    const short = !waiting && available !== null && available < costDuffs && shielded?.enough === false && platform === false;
+    return { kind: "join", shortfall: short ? shortfallText(i, costDuffs, available, pending) : null, waiting };
   }
   // The credits cards are My Profile's business: the Join page says the user has joined.
   const c = homeCard(i);

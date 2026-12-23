@@ -333,4 +333,9 @@ export const pt: Record<string, Message> = {
   "pay.funds.shielded": "Sai do seu saldo Shielded.",
   "pay.funds.core": "Sai da sua carteira Dash.",
   "pay.funds.both": "Sai do seu saldo Shielded e da sua carteira Dash.",
+  "dashpay.join.shortfall": "Adicione cerca de {amount} para criar um nome de usuário.",
+  "dashpay.join.shortfallMore": "Adicione mais cerca de {amount} para criar um nome de usuário.",
+  "dashpay.join.shortfallDiscreet": "Você precisa de cerca de {amount} para criar um nome de usuário.",
+  "dashpay.join.shortfallArriving": "Seu Dash está chegando. Você poderá criar um nome de usuário quando ele for confirmado.",
+  "dashpay.topUp.shortfall.receive": "Receber Dash",
 };

@@ -50,6 +50,7 @@ vi.mock("../api/queries", async (original) => ({
   ...(await original<typeof import("../api/queries")>()),
   useBackend: () => ({ locale: "en-US" }),
   usePoolBalances: () => ({ platform: 0, shielded: 0, shieldedHold: null }),
+  useBalance: () => ({ data: null }),
 }));
 
 vi.mock("../onboarding/model", async (original) => ({

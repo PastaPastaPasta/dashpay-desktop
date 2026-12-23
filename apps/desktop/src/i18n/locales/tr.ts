@@ -333,4 +333,9 @@ export const tr: Record<string, Message> = {
   "pay.funds.shielded": "Shielded bakiyenden gelir.",
   "pay.funds.core": "Dash cüzdanından gelir.",
   "pay.funds.both": "Shielded bakiyenden ve Dash cüzdanından gelir.",
+  "dashpay.join.shortfall": "Kullanıcı adı oluşturmak için yaklaşık {amount} ekle.",
+  "dashpay.join.shortfallMore": "Kullanıcı adı oluşturmak için yaklaşık {amount} daha ekle.",
+  "dashpay.join.shortfallDiscreet": "Kullanıcı adı oluşturmak için yaklaşık {amount} gerekir.",
+  "dashpay.join.shortfallArriving": "Dash yolda. Onaylandığında kullanıcı adı oluşturabilirsin.",
+  "dashpay.topUp.shortfall.receive": "Dash al",
 };

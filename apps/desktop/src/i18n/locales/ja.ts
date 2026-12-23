@@ -333,4 +333,9 @@ export const ja: Record<string, Message> = {
   "pay.funds.shielded": "Shielded の残高から支払われます。",
   "pay.funds.core": "Dashウォレットから支払われます。",
   "pay.funds.both": "Shielded の残高とDashウォレットから支払われます。",
+  "dashpay.join.shortfall": "ユーザー名の作成には、約 {amount} を追加してください。",
+  "dashpay.join.shortfallMore": "ユーザー名の作成には、あと約 {amount} を追加してください。",
+  "dashpay.join.shortfallDiscreet": "ユーザー名の作成には約 {amount} が必要です。",
+  "dashpay.join.shortfallArriving": "Dash が届く途中です。承認されるとユーザー名を作成できます。",
+  "dashpay.topUp.shortfall.receive": "Dash を受け取る",
 };

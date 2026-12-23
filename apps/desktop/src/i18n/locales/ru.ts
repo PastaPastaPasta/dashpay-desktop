@@ -333,4 +333,9 @@ export const ru: Record<string, Message> = {
   "pay.funds.shielded": "Из вашего баланса Shielded.",
   "pay.funds.core": "Из вашего кошелька Dash.",
   "pay.funds.both": "Из вашего баланса Shielded и кошелька Dash.",
+  "dashpay.join.shortfall": "Добавьте около {amount}, чтобы создать имя пользователя.",
+  "dashpay.join.shortfallMore": "Добавьте ещё около {amount}, чтобы создать имя пользователя.",
+  "dashpay.join.shortfallDiscreet": "Чтобы создать имя пользователя, нужно около {amount}.",
+  "dashpay.join.shortfallArriving": "Ваши Dash уже в пути. Имя пользователя можно будет создать после подтверждения.",
+  "dashpay.topUp.shortfall.receive": "Получить Dash",
 };

@@ -333,4 +333,9 @@ export const ko: Record<string, Message> = {
   "pay.funds.shielded": "Shielded 잔액에서 나갑니다.",
   "pay.funds.core": "Dash 지갑에서 나갑니다.",
   "pay.funds.both": "Shielded 잔액과 Dash 지갑에서 나갑니다.",
+  "dashpay.join.shortfall": "사용자 이름을 만들려면 약 {amount}를 추가하세요.",
+  "dashpay.join.shortfallMore": "사용자 이름을 만들려면 약 {amount}를 더 추가하세요.",
+  "dashpay.join.shortfallDiscreet": "사용자 이름을 만들려면 약 {amount}가 필요합니다.",
+  "dashpay.join.shortfallArriving": "Dash가 도착하는 중입니다. 확인되면 사용자 이름을 만들 수 있습니다.",
+  "dashpay.topUp.shortfall.receive": "Dash 받기",
 };

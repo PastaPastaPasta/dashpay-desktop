@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DashPayStatus, IdentitySummary, RegistrationFailure, RegistrationStatus, StartupStatus } from "../api/generated/types";
-import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, roundedCost, shieldedFunds, stepOf, VOTING_INFO, WAITS, type StatusInputs } from "./status";
+import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, roundedCost, shieldedFunds, shortfallText, stepOf, VOTING_INFO, WAITS, type StatusInputs } from "./status";
 import type { ShieldedCheckName, ShieldedReadiness } from "../api/generated/types";
 import { t } from "../i18n";
 import { INSTANT_COPY, VOTE_COPY, type InstantInputs } from "./instantOffer";
@@ -334,12 +334,27 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
       shortfall: null,
       waiting: false,
     });
-    expect(joinModel(inputs(noIdentity()), 3_002_260, 1_000_000)).toMatchObject({ shortfall: JOIN_COPY.shortfall("0.031 tDASH") });
+    expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_259)).toMatchObject({ shortfall: expect.any(String) });
     // Exactly enough is enough.
     expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_260)).toMatchObject({ shortfall: null });
   });
 
-  it("C-funding F16: no shortfall while the Shielded balance can pay or is unread; neither can, both balances, or neither in discreet mode", () => {
+  it("a shortfall says what to add, how much more once the wallet holds some, or that what is arriving will do", () => {
+    const said = (available: number, pending = 0, discreet = false) => shortfallText(inputs(noIdentity(), { discreet }), 3_002_260, available, pending);
+    expect(said(0)).toBe("Add about 0.031 tDASH to create a username.");
+    expect(said(1_500_000)).toBe("Add about 0.016 tDASH more to create a username.");
+    // What it asks for is always enough.
+    for (const have of [0, 1, 2_260, 1_500_000, 3_002_259]) expect(have + roundedCost(3_002_260 - have)).toBeGreaterThanOrEqual(3_002_260);
+    const arriving = "Your Dash is arriving. You can create a username once it confirms.";
+    expect(said(0, 3_100_000)).toBe(arriving);
+    expect(said(1_500_000, 1_600_000)).toBe(arriving);
+    expect(said(0, 1_000_000)).toBe("Add about 0.031 tDASH to create a username.");
+    // Discreet mode: the price, and the same words whatever the wallet holds.
+    for (const have of [0, 1_500_000]) expect(said(have, 0, true)).toBe("You need about 0.031 tDASH to create a username.");
+    expect(said(0, 3_100_000, true)).toBe(arriving);
+  });
+
+  it("C-funding F16: no shortfall while the Shielded or the Platform balance can pay, or is unread", () => {
     const ready = (checks: Partial<Record<ShieldedCheckName, boolean>> = {}, denomination: string | null = "3000000000"): ShieldedReadiness => ({
       denomination,
       checks: (["poolActive", "featureOn", "denomination", "balance", "noUnsettledSpend", "synced", "rested", "poolSize"] as const).map((check) => ({ check, ready: checks[check] ?? true })),
@@ -348,50 +363,22 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
       poolRequired: 250,
       change: null,
     });
-    const short = (r: ShieldedReadiness | null, shielded: number | null, discreet = false) => {
-      const m = joinModel(inputs(noIdentity(), { discreet }), 3_002_260, 1_000_000, shieldedFunds(r, shielded));
+    const short = (r: ShieldedReadiness | null, platform: boolean | null = false) => {
+      const m = joinModel(inputs(noIdentity()), 3_002_260, 1_000_000, shieldedFunds(r), platform);
       return m.kind === "join" ? m.shortfall : m.kind;
     };
+    const more = JOIN_COPY.shortfallMore("0.021 tDASH");
     // Enough in Shielded, even while it rests: the privacy step says when it can pay.
-    expect(short(ready(), 10e8)).toBeNull();
-    expect(short(ready({ rested: false }), 10e8)).toBeNull();
-    expect(short(null, null)).toBeNull();
-    expect(short(ready({ balance: false }), 100_000)).toBe(
-      "You need at least 0.031 tDASH to create a username. Your Dash wallet has 0.01 tDASH. Your Shielded balance has 0.001 tDASH.",
-    );
-    expect(short(ready({ balance: false }), 100_000, true)).toBe(
-      "You need at least 0.031 tDASH to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
-    );
-    // A network without Shielded registrations keeps the plain shortfall.
-    expect(short(ready({ poolActive: false }), null)).toBe(JOIN_COPY.shortfall("0.031 tDASH"));
-    expect(short(ready({}, null), null)).toBe(JOIN_COPY.shortfall("0.031 tDASH"));
-    // A failed readiness quote is not offered, never unread: the plain shortfall.
-    expect(short(READINESS_FAILED, null)).toBe(JOIN_COPY.shortfall("0.031 tDASH"));
-    // The Shielded balance not read yet: no amount for it.
-    expect(short(ready({ balance: false }), null)).toBe(JOIN_COPY.shortfallBothDiscreet("0.031 tDASH"));
-  });
-
-  it("mainnet (no Shielded readiness): shows the plain shortfall when short and not syncing, including in discreet mode", () => {
-    const mainnetNotOffered = { offered: false, enough: false, duffs: null };
-    const mainAmount = (duffs: number) => `${duffs / 1e8} DASH`;
-    // Short balance, not syncing: plain shortfall is shown.
-    expect(joinModel(inputs(noIdentity(), { amount: mainAmount }), 3_002_260, 1_000_000, mainnetNotOffered)).toMatchObject({
-      kind: "join",
-      shortfall: JOIN_COPY.shortfall("0.031 DASH"),
-      waiting: false,
-    });
-    // Still syncing: no shortfall from a partial balance.
-    expect(joinModel(inputs(noIdentity("waitingForSync"), { amount: mainAmount }), 3_002_260, 1_000_000, mainnetNotOffered)).toMatchObject({
-      kind: "join",
-      shortfall: null,
-      waiting: true,
-    });
-    // Discreet mode: shows the plain shortfall with the cost only (no balance).
-    expect(joinModel(inputs(noIdentity(), { amount: mainAmount, discreet: true }), 3_002_260, 1_000_000, mainnetNotOffered)).toMatchObject({
-      kind: "join",
-      shortfall: JOIN_COPY.shortfall("0.031 DASH"),
-      waiting: false,
-    });
+    expect(short(ready())).toBeNull();
+    expect(short(ready({ rested: false }))).toBeNull();
+    expect(short(null)).toBeNull();
+    expect(short(ready({ balance: false }))).toBe(more);
+    expect(short(ready({ balance: false }), true)).toBeNull();
+    expect(short(ready({ balance: false }), null)).toBeNull();
+    // A network without Shielded registrations, or a readiness quote that failed: not a balance that can pay.
+    expect(short(ready({ poolActive: false }))).toBe(more);
+    expect(short(ready({}, null))).toBe(more);
+    expect(short(READINESS_FAILED)).toBe(more);
   });
 
   it("J2: Create username waits for sync, with no shortfall from a partial balance; J7: an unread or failed quote says only that votes cost more", () => {

@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import type { usePoolBalances } from "../../api/queries";
 import type { PayWithInputs } from "../../dashpay/payWith";
@@ -26,6 +26,7 @@ vi.mock("../../api/queries", async (original) => ({
   ...(await original<typeof import("../../api/queries")>()),
   useBackend: () => ({ locale: "en-US" }),
   usePoolBalances: () => state.pools,
+  useBalance: () => ({ data: null }),
 }));
 vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null }));
 vi.mock("../../dashpay/queries", async (original) => ({
@@ -121,6 +122,32 @@ describe("PrivacyStep heading and body", () => {
   });
 });
 
+describe("PrivacyStep with no Dash anywhere", () => {
+  afterEach(() => {
+    state.core = { availableDuffs: 10e8, totalDuffs: 3_002_260 };
+    state.platform = undefined;
+  });
+
+  it("says what to add and offers Receive Dash, never to shield or to go on", () => {
+    state.core = { availableDuffs: 0, totalDuffs: 3_002_260 };
+    state.platform = { error: { code: "platform.insufficient_credits", message: "", data: null } };
+    for (const [r, network] of [[readiness("balance"), "testnet"], [null, "mainnet"]] as const) {
+      const html = renderStep(r, 0, network);
+      expect(html).toContain("Add about 0.031 DASH to create a username.");
+      expect(html).toContain('data-testid="registration-receive"');
+      for (const id of ["privacy-tip", "privacy-shield-first", "privacy-without", "registration-next", "registration-source-cost"]) expect(html).not.toContain(`data-testid="${id}"`);
+    }
+  });
+
+  it("resting Shielded funds wait alone: nothing to shield, no Dash wallet to pay from", () => {
+    state.core = { availableDuffs: 0, totalDuffs: 3_002_260 };
+    state.platform = { error: { code: "platform.insufficient_credits", message: "", data: null } };
+    const html = renderStep(readiness("rested", 1_700_000_000));
+    expect(html).toContain('data-kind="resting"');
+    for (const id of ["privacy-shield-first", "privacy-without", "registration-source-cost"]) expect(html).not.toContain(`data-testid="${id}"`);
+  });
+});
+
 describe("autoSource: a phone's choice of where a username is paid from", () => {
   const row = (source: "core" | "platform" | "shielded", reason: string | null = null) => ({ source, label: source, balance: "1 DASH", reason });
   const core = row("core");
@@ -131,7 +158,12 @@ describe("autoSource: a phone's choice of where a username is paid from", () => 
 
   it("pays from the Dash wallet when Shielded cannot (or is not offered) and the Dash wallet can", () => {
     expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "read")).toBe("core");
-    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, shieldFirst: true, platform: null }, core, "read")).toBe("core");
+    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, core, "read")).toBe("core");
+  });
+
+  it("pays from Platform when it alone can", () => {
+    const platform = row("platform");
+    expect(autoSource({ kind: "sources", rows: [platform], preselect: "platform", platform: null }, row("core", "Not enough here."), "read")).toBe("platform");
   });
 
   it("waits while a source is still being read", () => {
@@ -141,8 +173,9 @@ describe("autoSource: a phone's choice of where a username is paid from", () => 
 
   it("keeps the step when neither can pay, or the Dash wallet's quote was refused", () => {
     const short = row("core", "Not enough here.");
+    expect(autoSource({ kind: "short", platform: null }, short, "read")).toBeNull();
     expect(autoSource({ kind: "sources", rows: [short], preselect: null, platform: null }, short, "read")).toBeNull();
-    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, shieldFirst: true, platform: null }, short, "read")).toBeNull();
+    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, short, "read")).toBeNull();
     expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "failed")).toBeNull();
   });
 });
