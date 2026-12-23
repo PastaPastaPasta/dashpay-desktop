@@ -17,11 +17,12 @@ const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const key = (k: string) => `amount-key-${k === "." ? "point" : k}`;
 
 async function typeAmount(page: Page, amount: string) {
-  // The keypad opens on the amount's tap; WebKit can miss the first one after a recipient lands.
+  // The keypad opens with the amount's focus. Not a tap: From comes in above the amount after a recipient lands, and a
+  // tap aimed before that opens From's sheet instead (issue 2690).
   await expect(async () => {
-    if (!(await page.getByTestId(key("0")).isVisible())) await page.getByTestId("pay-amount").tap({ timeout: 2_000 }).catch(() => undefined);
+    if (!(await page.getByTestId(key("0")).isVisible())) await page.getByTestId("pay-amount").evaluate((el) => (el.blur(), el.focus()));
     await expect(page.getByTestId(key("0"))).toBeVisible({ timeout: 2_000 });
-  }, "the keypad opens on a tap of the amount within 20 s").toPass({ intervals: [500, 1_000, 2_000], timeout: 20_000 });
+  }, "the keypad opens on the amount within 20 s").toPass({ intervals: [500, 1_000, 2_000], timeout: 20_000 });
   for (const k of amount) await page.getByTestId(key(k)).tap();
 }
 

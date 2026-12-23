@@ -30,6 +30,7 @@ import { bridgeEvents } from "./api/events";
 import { guardWhileLocked } from "./api/lockGate";
 import { readPlatformOffFrom } from "./api/platformHold";
 import { BackendContext, cachedPlatformOff } from "./api/queries";
+import { QUERY_DEFAULTS } from "./api/queryDefaults";
 import { inTauri, IpcBackend } from "./api/tauri";
 import { installA11yRefresh } from "./app/a11yRefresh";
 import { App, LaunchContext } from "./app/App";
@@ -128,10 +129,7 @@ async function boot() {
   milestones.launchInfo = performance.now();
   await loadPrefs(backend, launch);
 
-  const client = new QueryClient({
-    // Engine data changes only when a signal says so: no polling, no refetch on focus.
-    defaultOptions: { queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: false } },
-  });
+  const client = new QueryClient({ defaultOptions: QUERY_DEFAULTS });
   await bridgeEvents(backend, client, launch.network.dirName);
   // Keep Auto-Lock and native Lock Wallet handling outside the replaceable React view so a root
   // crash cannot disarm the idle deadline or drop the Lock Wallet menu/shortcut handler.

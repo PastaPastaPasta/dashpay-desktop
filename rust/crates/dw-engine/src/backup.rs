@@ -1212,6 +1212,7 @@ impl NetworkSession {
     /// `Notice{BackupFailed}`; a missing data key skips quietly (dash-qt
     /// backs up when the wallet loads; here the key may not be there yet),
     /// and so does a backup of the same minute that is already written.
+    /// None is made of a device-bound vault ([`Self::set_device_bound`]).
     /// With `keep` 0 it only deletes the wallet's record. Runs under the
     /// wallet lifecycle lock (a wallet removed or a restore rolled back is
     /// not backed up) and the policy lock (`set_backup_policy` waits for
@@ -1238,6 +1239,13 @@ impl NetworkSession {
             LockState::Unlocked | LockState::Unencrypted
         ) {
             return AutomaticRun::Locked;
+        }
+        if self.vault_is_device_bound().await {
+            if self.automatic_backup_failed(id).await {
+                self.record_automatic_outcome(id, None).await;
+                self.emit_backups();
+            }
+            return AutomaticRun::Done;
         }
         let dir = self.backup_directory();
         let network = self.network.dir_name();
@@ -1411,6 +1419,25 @@ impl NetworkSession {
         }
     }
 
+    /// Asks `bound` before each automatic backup: a file sealed under a
+    /// secret only this device keeps opens nowhere else, and goes with the
+    /// wallet, so none is made. Once per session, before a wallet opens.
+    pub fn set_device_bound(&self, bound: DeviceBound) {
+        let _ = self.backups.device_bound.set(bound);
+    }
+
+    async fn vault_is_device_bound(&self) -> bool {
+        let Some(bound) = self.backups.device_bound.get().cloned() else {
+            return false;
+        };
+        let Some(id) = self.vault.vault_id() else {
+            return false;
+        };
+        tokio::task::spawn_blocking(move || bound(&id))
+            .await
+            .unwrap_or(true)
+    }
+
     /// Starts an automatic backup of `id` in the background.
     pub(crate) fn schedule_automatic_backup(self: &Arc<Self>, id: WalletId) {
         #[cfg(test)]
@@ -1427,17 +1454,24 @@ impl NetworkSession {
     /// Starts an automatic backup of every wallet in the background, once
     /// per session: at open (dash-qt backs a wallet up when it loads,
     /// QT-116), or while an encrypted vault is locked then, at its first
-    /// unlock. A wallet that finds the vault locked again ends the run, and
-    /// the next unlock starts it over (at once, if one came while the run
-    /// was ending).
+    /// unlock. A wallet that finds the vault locked again, or unlocked
+    /// without the key a backup is sealed with (a phone's biometric unlock,
+    /// [`Vault::unlock_quick`]), ends the run, and the next unlock, or the
+    /// passphrase given to the open vault, starts it over (at once, if one
+    /// came since the run started).
     pub(crate) fn back_up_every_wallet_once(self: &Arc<Self>) {
         if !matches!(
             self.vault.lock_state(),
             LockState::Unlocked | LockState::Unencrypted
-        ) || self.backups.started.swap(true, Ordering::SeqCst)
-        {
+        ) {
             return;
         }
+        // Before `started` is read, so a run that is ending can't miss it.
+        self.backups.asked_again.store(true, Ordering::SeqCst);
+        if self.backups.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.backups.asked_again.store(false, Ordering::SeqCst);
         #[cfg(test)]
         self.backups.runs.fetch_add(1, Ordering::SeqCst);
         let this = Arc::clone(self);
@@ -1452,7 +1486,9 @@ impl NetworkSession {
                     #[cfg(test)]
                     crate::coins::pause_at(&this.backups.pause_locked).await;
                     this.backups.started.store(false, Ordering::SeqCst);
-                    this.back_up_every_wallet_once();
+                    if this.backups.asked_again.load(Ordering::SeqCst) {
+                        this.back_up_every_wallet_once();
+                    }
                     #[cfg(test)]
                     this.backups.runs_done.fetch_add(1, Ordering::SeqCst);
                     return;
@@ -1468,7 +1504,7 @@ impl NetworkSession {
     /// passphrase change): the backups made this session are sealed under
     /// the credential it replaced, so every wallet is backed up again, now
     /// or at the next unlock.
-    pub(crate) fn back_up_after_credential_change(self: &Arc<Self>) {
+    pub fn back_up_after_credential_change(self: &Arc<Self>) {
         self.backups.started.store(false, Ordering::SeqCst);
         self.back_up_every_wallet_once();
     }
@@ -1718,6 +1754,10 @@ fn set_aside(path: &Path) -> std::io::Result<()> {
 /// The suffix of an automatic backup file set aside as incomplete.
 const INCOMPLETE: &str = ".incomplete";
 
+/// Whether the vault with this id opens with a secret only this device keeps
+/// (a phone's PIN, biometric or lock).
+pub type DeviceBound = Arc<dyn Fn(&[u8]) -> bool + Send + Sync>;
+
 /// What [`NetworkSession::automatic_backup`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AutomaticRun {
@@ -1732,11 +1772,14 @@ pub(crate) enum AutomaticRun {
 pub(crate) struct BackupRuntime {
     /// [`NetworkSession::back_up_every_wallet_once`] ran.
     started: AtomicBool,
+    /// It was called again since that run started.
+    asked_again: AtomicBool,
     /// Orders `set_backup_policy` with each automatic backup.
     policy: tokio::sync::Mutex<()>,
     /// Held while the vault's passphrase changes and while the old copies
     /// follow it: taken before every other lock.
     old_copies: tokio::sync::Mutex<()>,
+    device_bound: std::sync::OnceLock<DeviceBound>,
     /// Wallets whose automatic backup is being written.
     in_flight: std::sync::Mutex<std::collections::HashSet<WalletId>>,
     /// Tests: how often it ran, and how often its run ended.

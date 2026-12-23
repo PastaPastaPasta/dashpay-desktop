@@ -195,13 +195,16 @@ the asset lock is the inviter's.
 - Written when a wallet is added (create, import, restore, keys attached), and for every wallet
   once per session: when it opens, or for an encrypted vault that is locked then, in the background
   after its first unlock. A wallet that finds the vault locked again ends that run, and the next
-  unlock starts it over. A call that changes the vault's credential (encrypt, recover, passphrase
+  unlock starts it over. A phone's biometric unlock ends it too, as it does not bring the key a backup
+  is sealed with: the next unlock with the passphrase makes the backups, also one of the open vault. A call that changes the vault's credential (encrypt, recover, passphrase
   change) starts it again, now or at the next unlock: the backups before it are sealed under the
   credential it replaced. Written only if the policy keeps any and the DEK is available (vault
   unlocked or unencrypted); otherwise skipped silently, as dash-qt backs up only what it can. A
   DashPay registration that reaches `FundingSent` also triggers one (§3.1), so the newest backup
   carries its asset-lock outpoint. A user backup that succeeds triggers one for a wallet whose
-  latest automatic backup failed, before it returns.
+  latest automatic backup failed, before it returns. None is written while the vault opens with a
+  secret only the device keeps (a phone's PIN, biometric or lock,
+  `NetworkSession::set_device_bound`): it would open nowhere else.
 - Every backup, automatic or user, and every Dash Core export is written to a temporary file
   beside its name (`.<tag>.tmp-<pid>-<16 hex digits>`, mode 0600; the tag is the wallet id for an
   automatic backup, `dash-wallet-backup` for a user backup, `dash-wallet-export` for an export,

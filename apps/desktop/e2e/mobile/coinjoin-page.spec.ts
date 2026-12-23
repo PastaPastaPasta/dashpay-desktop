@@ -1,6 +1,6 @@
 import { expect, test } from "./base";
 import { armed, openTransfer } from "../helpers";
-import { fromMore, openPhone, settle } from "./phone";
+import { fromMore, mixedBefore, openPhone, settle } from "./phone";
 
 // The CoinJoin page on a phone: nothing jammed under the top bar, Max on the amount's line, only
 // amounts the mixer takes as typed, and after a stop the page says where the money is.
@@ -61,6 +61,8 @@ test("what CoinJoin holds is said once, \"… in CoinJoin\", with Return to wall
 
 test("on a phone, Mix from Transfer turns CoinJoin on too: no screen sends anyone to a switch that is not there", async ({ page }) => {
   await openPhone(page);
+  // Transfer offers Mixing to a wallet that asked for CoinJoin (app/coinJoinAsked.ts): one that mixed before, now off.
+  await mixedBefore(page);
   await openTransfer(page, "coreToMixing");
   await page.getByTestId("mix-amount-amount").fill("3");
   await expect(page.getByTestId("mix-amount-line")).not.toContainText("turned off");

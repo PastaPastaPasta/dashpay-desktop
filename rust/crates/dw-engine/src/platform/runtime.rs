@@ -213,6 +213,8 @@ pub(crate) struct PlatformRuntime {
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The same for the identity locks a restore found (`restored_locks`).
+    pub(super) identity_checks: super::restored_locks::IdentityChecks,
     /// The token adds checking now (`tokens.rs`).
     pub(crate) token_adds: super::tokens::TokenAdds,
     /// Tests: `bounded_read::READ_BUDGET` while `None`.
@@ -329,11 +331,15 @@ pub(crate) struct PlatformRuntime {
     /// The addresses each wallet's running fund applies hold
     /// (`platform_moves::FundHold`).
     pub(crate) fund_holds: super::platform_moves::FundHolds,
-    /// Each wallet's unshield to a Platform address about to sign
-    /// (`shielded_pool::UnshieldIntent`).
     /// The activities of the Shielded spends the dispatch hook is answering
     /// now: a saved record of one has no artifact yet and is not held (#1716).
     pub(crate) shielded_dispatching: std::sync::Mutex<std::collections::HashSet<[u8; 32]>>,
+    /// Who each wallet's Shielded send about to sign pays
+    /// (`shielded_pool::PayeeSlot`).
+    pub(crate) shielded_payees:
+        std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded::ShieldPayee>>,
+    /// Each wallet's unshield to a Platform address about to sign
+    /// (`shielded_pool::UnshieldIntent`).
     pub(crate) unshield_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded_pool::UnshieldIntent>>,
     /// Each wallet's Shielded-funded registration create about to sign
@@ -693,6 +699,7 @@ impl PlatformRuntime {
             app_sign: Default::default(),
             not_own: Default::default(),
             auto_checks: Default::default(),
+            identity_checks: Default::default(),
             token_adds: Default::default(),
             #[cfg(test)]
             read_budget: Mutex::new(None),
@@ -741,6 +748,7 @@ impl PlatformRuntime {
             shielded_calls: std::sync::Mutex::default(),
             shielded_moving: std::sync::Mutex::default(),
             fund_holds: Arc::default(),
+            shielded_payees: std::sync::Mutex::default(),
             unshield_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
@@ -1254,6 +1262,7 @@ impl PlatformRuntime {
             drains.failed.remove(id);
         }
         self.recovery.forget(id);
+        self.identity_checks.forget(id);
         self.contacts.forget(id);
         self.users.scans.forget(id);
         self.registrations.forget_wallet(*id);

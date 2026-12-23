@@ -86,6 +86,25 @@ fn launch(
     sink: Arc<dyn EventSink>,
     os_store: &Arc<MemoryOsStore>,
 ) -> (Engine, Arc<NetworkSession>) {
+    launch_on(data_root, sink, os_store, None)
+}
+
+/// [`launch`] on a computer with Touch ID or Windows Hello.
+fn launch_with_device(
+    data_root: PathBuf,
+    sink: Arc<dyn EventSink>,
+    os_store: &Arc<MemoryOsStore>,
+) -> (Engine, Arc<NetworkSession>) {
+    let device = Arc::new(crate::device_auth::TestDevice);
+    launch_on(data_root, sink, os_store, Some(device))
+}
+
+fn launch_on(
+    data_root: PathBuf,
+    sink: Arc<dyn EventSink>,
+    os_store: &Arc<MemoryOsStore>,
+    device_auth: Option<Arc<dyn dw_vault::DeviceAuth>>,
+) -> (Engine, Arc<NetworkSession>) {
     use dw_vault::{KdfParams, KdfPolicy, VaultConfig};
     let engine = Engine::new(
         EngineConfig {
@@ -94,6 +113,7 @@ fn launch(
             vault: VaultConfig {
                 kdf: KdfPolicy::Fixed(KdfParams::TEST),
                 os_store: os_store.clone(),
+                device_auth,
                 ..Default::default()
             },
         },
@@ -503,6 +523,14 @@ fn a_failed_automatic_backup_is_recorded_and_announced_until_one_succeeds() {
 
     engine.block_on(session.set_backup_policy(3)).unwrap();
     fail_again();
+
+    // From here on the vault's credential is this device's alone: no file is
+    // made, and the failure no longer matters.
+    session.set_device_bound(Arc::new(|_| true));
+    engine.block_on(session.automatic_backup(id));
+    assert_eq!(failures(), []);
+    let files = engine.block_on(session.automatic_backups(Some(id)));
+    assert_eq!(files.unwrap().len(), 0);
     let wipe = session
         .vault()
         .authorize(
@@ -1342,6 +1370,83 @@ fn a_move_to_a_passphrase_that_did_not_happen_touches_no_copy() {
     assert!(!old.exists());
 }
 
+/// A phone's move from its own secret to a passphrase backs up twice: at
+/// once, while the secret's slot is still there and no backup is made, and
+/// again once it went. The replaced vault and its backup stay through the
+/// first and go with the second. A backup an earlier version made under the
+/// phone's secret follows the passphrase at the first.
+#[test]
+fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
+    const SECRET: &[u8] = &[b'f'; 64];
+    for earlier_version in [false, true] {
+        let dir = dw_testutil::private_tempdir();
+        let root = dir.path().join("a");
+        let (engine, session, ids) =
+            relaunched_locked(&root, &[PHRASE], 10, Arc::new(Notices::default()));
+        let bound = Arc::new(AtomicBool::new(!earlier_version));
+        let slot = Arc::clone(&bound);
+        session.set_device_bound(Arc::new(move |_| slot.load(Ordering::SeqCst)));
+        engine
+            .block_on(session.recover_with_device_secret(
+                ids[0].0,
+                Zeroizing::new(PHRASE.to_vec()),
+                Zeroizing::new(Vec::new()),
+                Zeroizing::new(SECRET.to_vec()),
+            ))
+            .unwrap();
+        wait_for_runs(&session, 1);
+        bound.store(true, Ordering::SeqCst);
+        let named = |date: &str| {
+            (session.backup_directory()).join(format!("{}.{date}-00-00.{EXTENSION}", ids[0]))
+        };
+        let listed = || engine.block_on(session.automatic_backups(None)).unwrap();
+        let (old, under_secret) = (named("2020-01-01"), named("2020-01-02"));
+        let bytes = std::fs::read(&old).unwrap();
+        let made: Vec<_> = (listed().into_iter())
+            .map(|b| b.path)
+            .filter(|p| *p != old)
+            .collect();
+        assert_eq!(made.len(), usize::from(earlier_version));
+        for file in made {
+            std::fs::rename(file, &under_secret).unwrap();
+        }
+        let copies = || session.vault().status().replaced_vault_copies;
+        assert_eq!(copies(), 1);
+
+        engine
+            .block_on(session.change_passphrase(
+                Zeroizing::new(SECRET.to_vec()),
+                Zeroizing::new(b"new pw".to_vec()),
+            ))
+            .unwrap();
+        wait_for_runs(&session, 2);
+        if earlier_version {
+            assert_eq!(copies(), 0);
+            assert!(!old.exists());
+            assert_eq!(
+                restores(dir.path(), &under_secret, b"new pw").unwrap(),
+                [ids[0]]
+            );
+            continue;
+        }
+        assert_eq!(copies(), 1);
+        assert_eq!(std::fs::read(&old).unwrap(), bytes);
+        assert!(old_copies_wait(&session));
+
+        bound.store(false, Ordering::SeqCst);
+        session.back_up_after_credential_change();
+        wait_for_runs(&session, 3);
+        assert_eq!(copies(), 0);
+        assert!(!old.exists() && !old_copies_wait(&session));
+        let left = listed();
+        assert_eq!(left.len(), 1);
+        assert_eq!(
+            restores(dir.path(), &left[0].path, b"new pw").unwrap(),
+            [ids[0]]
+        );
+    }
+}
+
 /// A reset replaces the vault. Its file and its automatic backups stay until
 /// the new vault holds every wallet they hold and has its own backup of
 /// each: with one wallet, at once; with a second that was not added back,
@@ -1649,6 +1754,143 @@ fn an_unlock_while_a_locked_run_ends_backs_every_wallet_up() {
 
     notices.wait_for_written(2);
     assert_eq!(session.backups.runs.load(Ordering::SeqCst), 2);
+    assert_eq!(notices.backup_failed(), 0);
+}
+
+/// The key of a biometric enrolled on the vault, unlocked with its
+/// passphrase; the vault is locked again, with nothing backed up yet since.
+fn enrolled_biometric(engine: &Engine, session: &Arc<NetworkSession>) -> Zeroizing<Vec<u8>> {
+    let vault = session.vault();
+    vault.unlock(VAULT_PASSPHRASE, UnlockScope::Full).unwrap();
+    let grant = vault
+        .authorize(
+            GrantPurpose::ChangeCredential,
+            None,
+            Credential::Passphrase(VAULT_PASSPHRASE),
+        )
+        .unwrap();
+    let key = vault.enroll_quick_unlock(&grant.id).unwrap();
+    engine.block_on(session.lock_vault()).unwrap();
+    assert_eq!(session.backups.runs.load(Ordering::SeqCst), 0);
+    key
+}
+
+fn unlock_with_biometric(engine: &Engine, session: &Arc<NetworkSession>, key: &[u8]) {
+    let key = key.to_vec();
+    engine
+        .block_on(session.vault_op(move |v| v.unlock_quick(&key, UnlockScope::Full)))
+        .unwrap();
+}
+
+/// A phone's biometric unlock opens the vault without the key a backup is
+/// sealed with: the run it starts ends, once, without a backup or a failure.
+/// The next unlock with the passphrase backs every wallet up.
+#[test]
+fn a_biometric_unlock_runs_the_backups_once_and_the_passphrase_makes_them() {
+    let dir = dw_testutil::private_tempdir();
+    let notices = Arc::new(Notices::default());
+    let (engine, session, _) =
+        relaunched_locked(dir.path(), &[PHRASE, OTHER_PHRASE], 10, notices.clone());
+    let key = enrolled_biometric(&engine, &session);
+    let runs = || session.backups.runs.load(Ordering::SeqCst);
+
+    unlock_with_biometric(&engine, &session, &key);
+    wait_until("the run to end", || {
+        session.backups.runs_done.load(Ordering::SeqCst) == 1
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(runs(), 1);
+    assert_eq!((notices.written(), notices.backup_failed()), (0, 0));
+    assert_eq!(failures(&engine, &session), []);
+
+    engine.block_on(session.lock_vault()).unwrap();
+    unlock(&engine, &session);
+    notices.wait_for_written(2);
+    assert_eq!(runs(), 2);
+    assert_eq!(notices.backup_failed(), 0);
+}
+
+/// The passphrase brings the key to a vault that a biometric opened and that
+/// was not locked since (the console's `walletpassphrase`): every wallet is
+/// backed up then, and once.
+#[test]
+fn the_passphrase_backs_up_a_vault_a_biometric_opened_without_a_lock_between() {
+    let dir = dw_testutil::private_tempdir();
+    let notices = Arc::new(Notices::default());
+    let (engine, session, _) =
+        relaunched_locked(dir.path(), &[PHRASE, OTHER_PHRASE], 10, notices.clone());
+    let key = enrolled_biometric(&engine, &session);
+    unlock_with_biometric(&engine, &session, &key);
+    wait_until("the run without the key to end", || {
+        session.backups.runs_done.load(Ordering::SeqCst) == 1
+    });
+
+    unlock(&engine, &session);
+    notices.wait_for_written(2);
+    assert_eq!(session.backups.runs.load(Ordering::SeqCst), 2);
+
+    unlock(&engine, &session);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(session.backups.runs.load(Ordering::SeqCst), 2);
+    assert_eq!((notices.written(), notices.backup_failed()), (2, 0));
+}
+
+/// Locked and unlocked again with the biometric while a run is under way:
+/// it is started over once, and ends there.
+#[test]
+fn a_biometric_unlock_while_a_locked_run_ends_starts_it_over_once() {
+    let dir = dw_testutil::private_tempdir();
+    let notices = Arc::new(Notices::default());
+    let (engine, session, _) =
+        relaunched_locked(dir.path(), &[PHRASE, OTHER_PHRASE], 10, notices.clone());
+    let key = enrolled_biometric(&engine, &session);
+    let pause = Arc::new(TestPause::default());
+    *session.backups.pause.lock().unwrap() = Some(pause.clone());
+    unlock(&engine, &session);
+    assert!(pause.wait_reached(Duration::from_secs(60)));
+    session.lock_vault_sync().unwrap();
+    unlock_with_biometric(&engine, &session, &key);
+    pause.release.notify_one();
+
+    wait_until("both runs to end", || {
+        session.backups.runs_done.load(Ordering::SeqCst) == 2
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(session.backups.runs.load(Ordering::SeqCst), 2);
+    assert_eq!((notices.written(), notices.backup_failed()), (0, 0));
+    assert_eq!(failures(&engine, &session), []);
+}
+
+/// Touch ID and Windows Hello bring the backup key: the first unlock with
+/// one backs every wallet up, once.
+#[test]
+fn a_desktops_device_unlock_backs_every_wallet_up_once() {
+    let dir = dw_testutil::private_tempdir();
+    let notices = Arc::new(Notices::default());
+    let os_store = Arc::new(MemoryOsStore::new());
+    let start = || launch_with_device(dir.path().to_path_buf(), notices.clone(), &os_store);
+    let (engine, session) = start();
+    engine
+        .block_on(session.vault_op(|v| v.create(Some(VAULT_PASSPHRASE))))
+        .unwrap();
+    import(&engine, &session, PHRASE);
+    wait_for_listed(&engine, &session, 1);
+    engine
+        .block_on(session.vault_op(|v| crate::device_auth::enroll(v, VAULT_PASSPHRASE)))
+        .unwrap();
+    for b in engine.block_on(session.automatic_backups(None)).unwrap() {
+        std::fs::remove_file(b.path).unwrap();
+    }
+    engine.block_on(engine.shutdown()).unwrap();
+    drop((session, engine));
+
+    let (engine, session) = start();
+    engine
+        .block_on(session.vault_op(Vault::unlock_device))
+        .unwrap();
+    wait_for_listed(&engine, &session, 1);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(session.backups.runs.load(Ordering::SeqCst), 1);
     assert_eq!(notices.backup_failed(), 0);
 }
 

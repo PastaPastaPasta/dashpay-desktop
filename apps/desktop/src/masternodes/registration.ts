@@ -314,7 +314,7 @@ export function refusalOf(e: unknown, kind: MasternodeTypeName = "regular", serv
       if (reason && UNREACHABLE.includes(reason)) return { step: "operator", field: "service", text: notPublicText(service) };
       if (reason?.startsWith("bad-protx-netinfo")) return { step: "operator", field: "service", text: t(`${P}.error.serviceIpv4`) };
       if (reason?.startsWith("bad-protx-collateral")) return { step: "collateral", field: null, text: t(`${P}.refused.collateral`, { amount: collateralDash(kind) }) };
-      return { step: "review", field: null, text: t(`${P}.refused.rules`, { reason: reason ?? e.message }) };
+      return { step: "review", field: null, text: t(`${P}.refused.rules`, { reason: reason ?? e.code }) };
     case "masternodes.keys_exhausted": {
       const r = role(e);
       const operatorSide = r === "operator" || r === "platform_node";

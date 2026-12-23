@@ -253,8 +253,8 @@ test("a search only DashPay answers: rows with avatar, name, username and Add co
   await expect(rows.nth(0).locator(".contact-row-username")).toHaveCount(0);
   await expect(rows.nth(1).locator(".contact-row-username")).toHaveText("@2345");
   await expect(rows.nth(2).locator(".contact-row-username")).toHaveText("@23456789876543234567");
-  // The pictures come the way a contact's do; a name with no letter falls back to "?".
-  await expect(rows.nth(1).locator(".contact-avatar[data-picture] img")).toBeVisible();
+  // They are no contacts, so initials stand for their pictures; a name with no letter falls back to "?".
+  await expect(rows.locator(".contact-avatar")).toHaveText(["?", "PN", "TR"]);
   await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “234”.");
   await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
   // Nothing is selected, so the results take the page's width.
@@ -634,8 +634,8 @@ test("contact cards and detail show verified local data: avatars and fall back t
   const rowBox = await bobImg.boundingBox();
   expect(rowBox && rowBox.width <= 30.5 && rowBox.height <= 30.5).toBe(true);
 
-  const graceImg = row(page, "Grace Hopper").locator(".contact-avatar[data-picture] img.contact-avatar-img");
-  await expect(graceImg).toHaveAttribute("src", /^data:image\/png;base64,/);
+  // Grace's request is not accepted: her initials.
+  await expect(row(page, "Grace Hopper").locator(".contact-avatar:not([data-picture])")).toHaveText("GH");
 
   // Carol has no avatar; Erin's payload is invalid base64 so onError restores initials.
   await expect(row(page, "Carol").locator(".contact-avatar:not([data-picture])")).toHaveText("C");

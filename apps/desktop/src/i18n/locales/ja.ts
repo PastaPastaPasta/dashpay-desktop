@@ -87,6 +87,8 @@ export const ja: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "交換の最低額は {amount} です。",
   "dex.sell.maxAboveMaximum": "交換の上限額は {amount} です。",
   "dex.sell.maxUnavailable": "最大額を計算できませんでした。もう一度お試しください。",
+  "dex.sent.unknownTitle": "交換は送信された可能性があります",
+  "dex.sent.unknown": "Dash が送信されたか確認できませんでした。別の交換を始める前に取引を確認し、入金アドレスには再度送金しないでください。",
   "lock.mixingContinues": "ロック中ですが、ミキシングは続いています。ミキシングが完了または停止すると、ウォレットは完全にロックされます。",
   "settings.security.lockedMixingContinues": "自動的にロックされました。ミキシングは続いています。",
   "pay.route.moveFirst.toShielded": "{source} から Shielded アドレスへは直接送金できません。資金を Shielded 残高に移動してから、そこから送金してください。",
