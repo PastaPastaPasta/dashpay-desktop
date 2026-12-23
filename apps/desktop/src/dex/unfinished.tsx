@@ -33,33 +33,53 @@ export function swapDetails(order: DexOrder): string {
   return rows.flatMap(([label, value]) => (value ? [`${label}: ${value}`] : [])).join("\n");
 }
 
+type Removed = { walletId: string } & Parameters<typeof removeQuestionKey>[0];
+
 export interface Unfinished {
   swaps: readonly DexOrder[];
-  /** What reaches Dash that arrives after the removal: for a wallet that only watches, neither. */
-  reach: "phrase" | "backup" | null;
+  /** The wallets that have them. */
+  wallets: readonly Removed[];
 }
 
 /** The unfinished swaps of `wallets`; those of a closed wallet can't be read. */
-export function useUnfinishedSwaps(wallets: readonly ({ walletId: string } & Parameters<typeof removeQuestionKey>[0])[], network: NetworkInfo): Unfinished {
+export function useUnfinishedSwaps(wallets: readonly Removed[], network: NetworkInfo): Unfinished {
   const backend = useBackend();
   const enabled = network.kind === "mainnet";
   const reads = useQueries({ queries: wallets.map((w) => ({ ...dexOrdersQuery(backend, w.walletId), enabled })) });
   const now = Math.floor(Date.now() / 1000);
   const own = reads.map((read) => (read.data ?? []).filter((order) => swapUnfinished(order, now)));
-  const questions = wallets.flatMap((w, i) => (own[i].length > 0 ? [removeQuestionKey(w)] : []));
-  const reach = questions.includes("settings.wallets.removeBackupQuestion") ? "backup" : questions.includes("settings.wallets.removeQuestion") ? "phrase" : null;
-  return { swaps: own.flat(), reach };
+  return { swaps: own.flat(), wallets: wallets.filter((_, i) => own[i].length > 0) };
+}
+
+/** What reaches Dash that arrives after the removal, by the Remove question the wallet gets: the two say
+ * the same way back. A wallet that only watches needs nothing here. */
+const REACH = {
+  "settings.wallets.removeQuestion": "dex.unfinished.needsPhrase",
+  "settings.wallets.removeBackupQuestion": "dex.unfinished.needsBackup",
+  "settings.wallets.removePhraseOnlyQuestion": "dex.unfinished.needsPhraseOnly",
+  "settings.wallets.removeKeysOnlyQuestion": "dex.unfinished.needsKeysOnly",
+  "settings.wallets.removeUnknownOnlyQuestion": "dex.unfinished.needsPhraseOrKeys",
+  "settings.wallets.removeWatchOnlyQuestion": null,
+  "settings.wallets.removeTrezorQuestion": null,
+} as const satisfies Record<ReturnType<typeof removeQuestionKey>, string | null>;
+
+/** The sentence for `wallets` together. `phraseOnly`: as for their Remove question (`usePhraseOnly`). */
+export function reachKey(wallets: readonly Removed[], phraseOnly: boolean) {
+  const keys = [...new Set(wallets.map((w) => REACH[removeQuestionKey(w, phraseOnly)]))].filter((key) => key !== null);
+  if (keys.length < 2) return keys[0] ?? null;
+  return phraseOnly ? "dex.unfinished.needsPhraseOrKeys" : "dex.unfinished.needsBackup";
 }
 
 /** Before a wallet goes with its swaps: what goes with it, and a way to keep it. */
-export function UnfinishedSwaps({ swaps, reach }: Unfinished) {
+export function UnfinishedSwaps({ unfinished: { swaps, wallets }, phraseOnly }: { unfinished: Unfinished; phraseOnly: boolean }) {
   const t = useT();
   if (swaps.length === 0) return null;
+  const reach = reachKey(wallets, phraseOnly);
   return (
     <div className="unfinished-swaps" data-testid="unfinished-swaps">
       <p className="field-hint">
         {t("dex.unfinished.goes", { count: swaps.length })}
-        {reach && ` ${t(reach === "phrase" ? "dex.unfinished.needsPhrase" : "dex.unfinished.needsBackup")}`}
+        {reach && ` ${t(reach)}`}
       </p>
       <CopyDashButton type="button" variant="tintedBlue" size="small" data-testid="unfinished-swaps-copy" text={swaps.map(swapDetails).join("\n\n")}>
         {t("dex.unfinished.copy")}

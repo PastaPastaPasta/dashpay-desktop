@@ -784,7 +784,7 @@ function WipeSheet({ unfinished, onClose }: { unfinished: Unfinished; onClose: (
               {SecurityText.wipeKeepsCopies(copies)}
             </p>
           )}
-          <UnfinishedSwaps {...unfinished} />
+          <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
           <div className="form-field">
             <label className="settings-wipe-label" htmlFor={`${id}-sentence`}>{t.rich("settings.security.wipeType", { sentence: <bdi data-testid="settings-wipe-phrase">{SecurityText.wipeAcceptPhrase}</bdi> })}</label>
             <input

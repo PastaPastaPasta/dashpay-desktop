@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { DexOrder, DexOrderStatus } from "../api/generated/types";
-import { swapDetails, swapUnfinished } from "./unfinished";
+import { t } from "../i18n";
+import { removeQuestionKey } from "../settings/wallets";
+import { reachKey, swapDetails, swapUnfinished } from "./unfinished";
 
 const NOW = 1_700_000_000;
 const order = (over: Partial<DexOrder>): DexOrder => ({
@@ -37,5 +39,30 @@ describe("unfinished swaps", () => {
     const paid = swapDetails(order({ direction: "buy", symbol: "USDC", chain: "ETH", fromAmount: "25", outboundTxHash: "cd".repeat(32) }));
     expect(paid, "which network the coin is on").toContain("Swap: 25 USDC (ETH) → 0.00051 DASH");
     expect(paid).toContain(`Destination transaction: ${"cd".repeat(32)}`);
+  });
+
+  it("names the way back the wallet's own Remove question names", () => {
+    const wallet = (w: Partial<Parameters<typeof removeQuestionKey>[0]>) => ({ walletId: "w", watchOnly: false, trezor: false, hasMnemonic: true, legacyIssued: false, ...w });
+    const phrase = wallet({}), keys = wallet({ hasMnemonic: false }), core = wallet({ legacyIssued: true }), unknown = wallet({ hasMnemonic: null, legacyIssued: null });
+    const said = (wallets: Parameters<typeof reachKey>[0], phraseOnly: boolean) => {
+      const key = reachKey(wallets, phraseOnly);
+      return key && t(key).replace("Any Dash that still arrives here needs ", "");
+    };
+    // A computer, or a phone whose wallet opens with a typed passphrase: its backup files open elsewhere too.
+    expect(said([phrase], false)).toBe("the recovery phrase or a backup.");
+    expect(said([keys], false)).toBe("a backup made before.");
+    expect(said([core], false)).toBe("a backup made before.");
+    expect(said([phrase, keys], false)).toBe("a backup made before.");
+    // A wallet the phone's PIN, biometric or lock protects: no backup file is a way back.
+    expect(said([phrase], true)).toBe("the recovery phrase.");
+    for (const w of [keys, core]) expect(said([w], true)).toBe("the file or keys you added the wallet with, or an export for Dash Core.");
+    for (const ws of [[phrase, keys], [unknown]]) expect(said(ws, true)).toBe("the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core.");
+    for (const only of [true, false]) {
+      expect(reachKey([wallet({ watchOnly: true }), wallet({ trezor: true })], only)).toBeNull();
+      expect(reachKey([], only)).toBeNull();
+      expect(reachKey([wallet({ watchOnly: true }), phrase], only), "one that only watches changes nothing").toBe(reachKey([phrase], only));
+      // The Remove question and this line speak of a backup together, or neither does.
+      for (const w of [phrase, keys, core, unknown]) expect(/backup/.test(said([w], only)!), JSON.stringify([w, only])).toBe(/backup/.test(t(removeQuestionKey(w, only), { name: "Main" })));
+    }
   });
 });

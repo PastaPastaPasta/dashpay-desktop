@@ -380,7 +380,7 @@ function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayN
   return (
     <>
       {row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question}
-      <UnfinishedSwaps {...unfinished} />
+      <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
     </>
   );
 }
