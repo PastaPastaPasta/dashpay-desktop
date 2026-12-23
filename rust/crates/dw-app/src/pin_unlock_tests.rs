@@ -2741,6 +2741,36 @@ fn a_phrase_backup_that_is_not_saved_lets_no_wrong_pin_destroy() {
     assert!(saved().contains("verified"));
 }
 
+/// The phone lost only the PIN's key, and the phrase check that was passed is not saved: the
+/// biometric item still opens the wallet and stays.
+#[test]
+fn a_phrase_backup_that_is_not_saved_keeps_the_biometric_item() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    let by_biometric = || {
+        demo.call(
+            "unlock_with_biometrics",
+            json!({ "mixingOnly": false, "prompt": prompt() }),
+        )
+    };
+    with_record_failing(&demo, || {
+        back_up(&demo, &wallet, &mnemonic);
+        demo.ok("lock", json!({}));
+        let seal = (store.entries.lock().unwrap().keys().cloned())
+            .find(|l| l.starts_with("dw-pin-"))
+            .unwrap();
+        store.entries.lock().unwrap().remove(&seal);
+        assert_eq!(by_biometric().unwrap()["state"], "unlocked");
+        demo.ok("lock", json!({}));
+        assert_eq!(by_biometric().unwrap()["state"], "unlocked");
+    });
+}
+
 /// Where `demo` keeps the record of what was backed up.
 fn backup_record(demo: &Demo) -> std::path::PathBuf {
     let state = demo.handle().state::<AppState>();

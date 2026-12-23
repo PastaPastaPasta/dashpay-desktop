@@ -33,7 +33,7 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   const [phraseOf, setPhraseOf] = useState<string | null>(null);
   const backToPin = useCallback(() => setPhraseOf(null), []);
   // A wallet no phrase brings back whole (settings/wallets.ts): its file or keys are what to keep.
-  const keysOnly = wallets?.some((w) => backups?.get(w.walletId) === "pending" && needsItsKeys(w)) === true;
+  const keysOnly = wallets?.some(needsItsKeys) === true;
   const why = unwritten || !backups || !wallets ? "lock.pin.lost" : keysOnly ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
   const shown = busy ? "lock.pin.setting" : unsaved ? "lock.pin.unsaved" : why;
   const set = async (pin: string) => {

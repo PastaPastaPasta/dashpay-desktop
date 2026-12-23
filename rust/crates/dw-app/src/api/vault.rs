@@ -939,10 +939,24 @@ fn pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
     )
 }
 
+/// [`pin_cap`] for what deletes a key: a phrase check that was passed but not saved is saved first.
+/// What a destroyed PIN goes by must outlive this process: a restart would take the PIN for one the
+/// phone lost. While it can't be saved, nothing is destroyed.
+fn saved_pin_cap(session: &NetworkSession, limit: &PinLimit<'_>) -> crate::pin_unlock::Cap {
+    let cap = pin_cap(session);
+    if cap == crate::pin_unlock::Cap::Destroys
+        && let Err(e) = crate::phrase_backup::save_unsaved(session.data_dir(), limit)
+    {
+        tracing::warn!(error = %e, "a phrase backup is not saved: nothing is destroyed");
+        return crate::pin_unlock::Cap::Waits;
+    }
+    cap
+}
+
 /// Whether the PIN of `pin` is gone for good: only ever on a backed-up wallet.
 /// Read under the [`PinLimit`].
-async fn pin_is_destroyed(state: &AppState, session: &NetworkSession, pin: &Slot, _limit: &PinLimit<'_>) -> Result<bool, AppError> {
-    pin_reads_destroyed(state, session, pin).await
+async fn pin_is_destroyed(state: &AppState, session: &NetworkSession, pin: &Slot, limit: &PinLimit<'_>) -> Result<bool, AppError> {
+    Ok(saved_pin_cap(session, limit) == crate::pin_unlock::Cap::Destroys && pin_reads_destroyed(state, session, pin).await?)
 }
 
 async fn pin_reads_destroyed(state: &AppState, session: &NetworkSession, pin: &Slot) -> Result<bool, AppError> {
@@ -1213,15 +1227,7 @@ async fn pin_secret(
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
     }
     keep_missing_mark(session, turn.limit())?;
-    let mut cap = pin_cap(session);
-    // What a destroyed PIN goes by must outlive this process: a restart would take the PIN for one
-    // the phone lost.
-    if cap == crate::pin_unlock::Cap::Destroys
-        && let Err(e) = crate::phrase_backup::save_unsaved(session.data_dir(), turn.limit())
-    {
-        tracing::warn!(error = %e, "a phrase backup is not saved: this attempt destroys nothing");
-        cap = crate::pin_unlock::Cap::Waits;
-    }
+    let cap = saved_pin_cap(session, turn.limit());
     match state.device.pin_attempt(&turn, &slot, pin, cap).await {
         Ok(secret) => {
             state.device.release_new_pin();

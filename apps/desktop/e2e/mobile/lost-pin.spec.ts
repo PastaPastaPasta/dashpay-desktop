@@ -323,6 +323,19 @@ test("a wallet without a recovery phrase is told to keep its file or keys, and i
   await expect(sheet(page)).toHaveCount(0);
 });
 
+test("a wallet whose phrase misses its old addresses is told to keep its file once the phrase is written down", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const wallet = world.wallets[0];
+    wallet.summary = { ...wallet.summary, legacyIssued: true };
+    emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
+  });
+  await expect(page.getByTestId("lost-pin-why")).toContainText("write down your recovery phrase");
+  await answerCheck(page, await showPhrase(page));
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("This wallet won't open again without one. Keep the file or keys you added it with.");
+});
+
 test("a link that takes its place only puts it off", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();
