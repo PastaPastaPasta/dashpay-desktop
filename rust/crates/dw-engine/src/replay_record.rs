@@ -820,6 +820,12 @@ impl ReplayRecords {
         });
     }
 
+    /// Tests: holds the records, as a task that reads or writes one does.
+    #[cfg(test)]
+    pub(crate) async fn hold(&self) -> impl Drop + '_ {
+        self.records.lock().await
+    }
+
     /// Tests: a rewind of `wallet` ran with a batch in flight.
     #[cfg(test)]
     pub(crate) fn lose_scan(&self, wallet: WalletId) {
