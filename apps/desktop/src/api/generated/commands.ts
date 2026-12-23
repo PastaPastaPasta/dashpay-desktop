@@ -947,7 +947,8 @@ export function recoverWithMnemonic(walletId: string, mnemonic: string, bip39Pas
  * Deletes the vault once it holds no secrets (`vault.not_empty`): the
  * last step of "Delete All" after every wallet was removed. The
  * credential must be the passphrase on an encrypted vault. Idempotent.
- * On a phone the kept copies of earlier vaults go too.
+ * On a phone the kept copies of earlier vaults go too: the app has no way
+ * to open one there.
  */
 export function destroyVault(credential: CredentialSpec): Promise<LockStatus> {
   return invoke<LockStatus>("destroy_vault", { credential });

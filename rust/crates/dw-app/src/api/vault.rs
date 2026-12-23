@@ -3343,6 +3343,11 @@ commands! {
         let dir = session.data_dir().to_owned();
         let before = session.vault().vault_id();
         let previous = pin_slot(&state, &session).await?;
+        // The lost PIN's, and one an earlier start over or restore that stopped left pending.
+        let old = match &before {
+            Some(vault_id) => state.device.pin_slots_to_replace(&dir, vault_id).await?,
+            None => Vec::new(),
+        };
         // As for a new vault: a wallet added to it is pending until its check.
         crate::phrase_backup::mark_migrated(&dir, turn.limit()).map_err(EngineError::Storage)?;
         let secret = DeviceSecret::generate()?;
@@ -3357,7 +3362,11 @@ commands! {
         drop(secret);
         let wallets = match (replaced, session.vault().vault_id()) {
             (result, Some(vault_id)) if before.as_ref() != Some(&vault_id) => {
-                state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
+                if state.device.commit(&dir, SlotKind::Pin, label, vault_id).await {
+                    for old in &old {
+                        state.device.drop_slot(old).await;
+                    }
+                }
                 forget_device(&state, &session, &[SlotKind::Device, SlotKind::Biometric, SlotKind::PinBiometric]).await;
                 forget_set_aside(&state, &session).await;
                 result?

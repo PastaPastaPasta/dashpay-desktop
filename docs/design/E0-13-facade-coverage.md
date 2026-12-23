@@ -507,6 +507,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::delete_masternode_keys` | dw-vault/src/vault/masternode.rs | excluded (vault): internal: reached through `Masternodes::untrack` and `detach_key` (MG-03 D8, MG-00 D22) |
 | `Vault::delete_wallet_secret` | dw-vault/src/vault.rs | excluded (vault): internal: `removeWallet` and a failed import delete a wallet's records |
 | `Vault::destroy` | dw-vault/src/vault.rs | `destroy_vault` |
+| `Vault::destroy_with_copies` | dw-vault/src/vault.rs | `destroy_vault` |
 | `Vault::device_approval_eligible` | dw-vault/src/vault/device.rs | `device_approval_eligible` |
 | `Vault::device_available` | dw-vault/src/vault/device.rs | `quick_unlock_provider` |
 | `Vault::dir` | dw-vault/src/vault.rs | excluded (vault): internal: a path the engine owns |
@@ -558,7 +559,6 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::redeem_grant` | dw-vault/src/vault.rs | excluded (vault): internal: the engine redeems the grants the commands pass it |
 | `Vault::redeem_grant_holding_key` | dw-vault/src/vault.rs | excluded (vault): internal: the engine's contact-request writes redeem their grant through it (DP2-02); the grant comes from `authorize` as for any write |
 | `Vault::remove_quick_unlock` | dw-vault/src/vault.rs | `enroll_biometric_unlock`, `remove_biometric_unlock`, `remove_quick_unlock`, `unlock_with_biometrics` |
-| `Vault::remove_replaced_copies` | dw-vault/src/vault.rs | `destroy_vault` |
 | `Vault::require_signing_window_heartbeat` | dw-vault/src/vault.rs | excluded (vault): internal: the app requires the sleep watcher's beats for every vault it opens |
 | `Vault::retain_stashed_link_holds` | dw-vault/src/vault/links.rs | excluded (vault): internal: the engine's bring-up keeps only the open claims' link holds (DP5-03 D12); never a host's |
 | `Vault::retry_device_removals` | dw-vault/src/vault/device.rs | excluded (vault): internal: network session startup retries removal of retired device credentials |

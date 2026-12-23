@@ -5529,6 +5529,8 @@ fn a_start_over_that_stops_leaves_the_vault_as_it_was() {
         let (demo, wallet, _) = locked_with_a_lost_key(&store, &clock);
         demo.behind_lock_gate();
         let landed = at == 7;
+        // From the copy on, a vault write may have gone through: the next start tells.
+        let kept_no_slot = at < 4;
         let before = (vault_file(&demo), pin_entries(&store).len());
         stop(&demo, &store);
         if landed {
@@ -5548,7 +5550,7 @@ fn a_start_over_that_stops_leaves_the_vault_as_it_was() {
             let _ = std::fs::remove_dir(tmp(&demo));
             demo.ok("close_network", json!({}));
             demo.open();
-        } else {
+        } else if kept_no_slot {
             assert_eq!(pin_entries(&store).len(), before.1, "{why}");
         }
         if landed {
@@ -5559,6 +5561,15 @@ fn a_start_over_that_stops_leaves_the_vault_as_it_was() {
         }
         let status = demo.ok("lock_status", json!({}));
         assert_eq!(status["walletsWithSecrets"], json!([]), "{why}");
+        // The dead entry of a vault that did land is left: its key is gone.
+        if !landed {
+            let entries = pin_entries(&store);
+            assert_eq!(
+                entries.len(),
+                2,
+                "{why}: a seal and its record, {entries:?}"
+            );
+        }
         let wallets = demo.ok("list_wallets", json!({}));
         assert_eq!(wallets[0]["walletId"], json!(wallet), "{why}");
     }
