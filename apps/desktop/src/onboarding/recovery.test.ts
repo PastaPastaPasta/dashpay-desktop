@@ -190,6 +190,29 @@ describe("recovery phrase view model", () => {
       open();
       await first;
       expect([model.step, model.byPhone]).toEqual(["confirm", true]);
+      // Nor does one that fails late, or that another wallet is chosen after.
+      model.dispose();
+      const wallets = w.listWallets;
+      let fail!: () => void;
+      w.listWallets = () => new Promise((_, no) => (fail = () => no(appError("storage"))));
+      const failing = model.load(null, false);
+      model.dispose();
+      w.listWallets = wallets;
+      const picker = new RecoveryPhraseModel(w);
+      await model.load(WALLET_A, true);
+      fail();
+      await failing;
+      expect([model.step, model.error]).toEqual(["confirm", null]);
+      w.statusGate = new Promise((r) => (open = r));
+      const stale = picker.load(null, false);
+      picker.dispose();
+      w.statusGate = null;
+      await picker.load(null, true);
+      expect(picker.step).toBe("wallet");
+      open();
+      await stale;
+      picker.choose(WALLET_A);
+      expect(picker.byPhone).toBe(true);
       // Loaded again, no prompt of the earlier rule stays up meanwhile.
       model.dispose();
       const again = model.load(WALLET_A, false);
@@ -205,9 +228,9 @@ describe("recovery phrase view model", () => {
       w.revealErrors = [appError("app.device_unlock_cancelled")];
       const late = model.reveal("");
       model.dispose();
-      const again = model.load(WALLET_A, true);
+      await model.load(WALLET_A, true);
       open();
-      await Promise.all([late, again]);
+      await late;
       expect([model.step, model.error]).toEqual(["confirm", null]);
     });
 

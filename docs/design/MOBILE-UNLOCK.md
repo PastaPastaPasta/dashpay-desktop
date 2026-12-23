@@ -785,8 +785,8 @@ saved. The new PIN stays offered (`DeviceUnlock::keep_new_pin`): whoever was sho
 one already, so writing it down takes nothing more. That ends when a new PIN is in force or a credential
 opens the vault, and it never outweighs `phraseOnly`.
 
-A restore in the open wallet whose vault write failed leaves the same way on: a new PIN, or, where only
-the phrase opens the vault again, the restart that lets the restore through.
+A restore in the open wallet whose vault write failed leaves the same way on: a new PIN, or, once every
+phrase is backed up, the restart that lets the restore through.
 
 The offer reaches only a wallet that is still open: the user has to come back before Auto-Lock (a
 minute by default, at once with "Immediately"). The phone's own prompt does not count as leaving.

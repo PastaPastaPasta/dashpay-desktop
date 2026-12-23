@@ -3,7 +3,7 @@
 // while the wallet is still open, or that phrase written down first. dw-app decides whether either may
 // be, and asks the phone's own lock.
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
 import { useBackend, useWallets } from "../../api/queries";
@@ -30,6 +30,7 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   const unwritten = unwrittenPhrase(backups, wallets, walletId);
   // Written down here, over whatever sheet this one is over; then the new PIN again.
   const [phraseOf, setPhraseOf] = useState<string | null>(null);
+  const backToPin = useCallback(() => setPhraseOf(null), []);
   const why = unwritten || !backups || !wallets ? "lock.pin.lost" : "lock.pin.lostBackedUp";
   const set = async (pin: string) => {
     setBusy(true);
@@ -49,7 +50,7 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
       setBusy(false);
     }
   };
-  if (phraseOf) return <RecoveryPhraseSheet walletId={phraseOf} backup onClose={() => setPhraseOf(null)} />;
+  if (phraseOf) return <RecoveryPhraseSheet walletId={phraseOf} backup onClose={backToPin} />;
   return (
     <Sheet title={t("lock.pin.setNew")} width="small" testId="lost-pin" closable={!busy} onClose={onClose}>
       {/* As tall as the taller of its two texts, so the pad stays where it is. */}

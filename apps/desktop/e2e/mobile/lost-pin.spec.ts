@@ -194,6 +194,16 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   await expect(sheet(page)).toHaveCount(0);
 });
 
+test("with no network the written-down phrase is still said at once", async ({ page, context }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await expect(sheet(page)).toBeVisible();
+  await context.setOffline(true);
+  await answerCheck(page, await showPhrase(page));
+  await expect(sheet(page)).toBeVisible();
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("Without one, this phone can't open the wallet again after it locks.");
+  await expect(page.getByTestId("lost-pin-new-phrase")).toHaveCount(0);
+});
+
 test("over a payment the phrase opens in the new PIN's place, and leads back to it and to the payment", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await sheet(page).getByRole("button", { name: "Close" }).tap();

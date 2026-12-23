@@ -4933,6 +4933,36 @@ fn a_phrase_written_down_in_the_open_wallet_counts_and_leaves_the_new_pin_offere
     assert_eq!(code(&e), "app.restore_needed", "{e}");
 }
 
+/// An approval the biometric item gave shows the phone had a way in after all: the offer kept for the
+/// written-down phrase is over, and a key lost later is judged anew.
+#[test]
+fn an_approval_ends_the_new_pin_kept_for_a_written_down_phrase() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet_backed_up(&store, &clock, false);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    lose_pin_key(&store);
+    let item = (store.entries.lock().unwrap().keys())
+        .find(|l| l.starts_with("dw-biounlock-pin-"))
+        .unwrap()
+        .clone();
+    store.invalidated.lock().unwrap().push(item.clone());
+    let revealed = show_phrase(demo.caller(), &wallet).unwrap();
+    write_down(&demo, &revealed);
+    assert!(new_pin_due(&demo));
+    // The store finds the item again, and it approves a payment.
+    store.invalidated.lock().unwrap().retain(|l| *l != item);
+    demo.ok(
+        "authorize",
+        json!({ "purpose": { "kind": "spend", "maxDuffs": 1 }, "walletId": wallet, "credential": { "kind": "biometric", "prompt": prompt() } }),
+    );
+    store.invalidated.lock().unwrap().push(item);
+    assert!(!new_pin_due(&demo));
+}
+
 /// Shown and not written down, the phrase changes nothing: a damaged record still takes it.
 #[test]
 fn a_phrase_only_shown_keeps_no_new_pin_past_a_damaged_record() {
