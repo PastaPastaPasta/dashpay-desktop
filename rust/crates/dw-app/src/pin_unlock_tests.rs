@@ -5385,7 +5385,8 @@ fn a_start_over_keeps_the_wallet_and_the_old_vault_until_a_wipe() {
     start_over(demo.caller(), OTHER).unwrap();
     let mut kept = kept_vaults(&demo);
     let mut old = vec![first, second];
-    (kept.sort(), old.sort());
+    kept.sort();
+    old.sort();
     assert_eq!(kept, old);
 
     // Another phrase is another wallet; the wallet's own brings its keys back.

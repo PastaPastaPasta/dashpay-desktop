@@ -1046,7 +1046,8 @@ fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
         .map(|(_, raw)| raw)
         .collect();
     let mut old = vec![first, second];
-    (kept.sort(), old.sort());
+    kept.sort();
+    old.sort();
     assert_eq!(kept, old);
     let reopened = fx.open();
     reopened.unlock(PASS, UnlockScope::Full).unwrap();
