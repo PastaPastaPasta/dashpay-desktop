@@ -94,7 +94,7 @@ export const de: Record<string, Message> = {
   "dex.unfinished.needsBackup": "Für Dash, das hier noch ankommt, brauchst du ein vorher erstelltes Backup.",
   "dex.unfinished.needsPhraseOnly": "Für Dash, das hier noch ankommt, brauchst du die Wiederherstellungsphrase.",
   "dex.unfinished.needsKeysOnly": "Für Dash, das hier noch ankommt, brauchst du die Datei oder die Schlüssel, mit denen du die Wallet hinzugefügt hast, oder einen Export für Dash Core.",
-  "dex.unfinished.needsPhraseOrKeys": "Für Dash, das hier noch ankommt, brauchst du die Wiederherstellungsphrase der jeweiligen Wallet. Für eine Wallet, die ihre Phrase nicht zurückbringt, brauchst du die Datei oder die Schlüssel, mit denen du sie hinzugefügt hast, oder einen Export für Dash Core.",
+  "dex.unfinished.needsPhraseOrKeys": "Für Dash, das hier noch ankommt, brauchst du die Wiederherstellungsphrase der jeweiligen Wallet. Für eine Wallet, die sich mit ihrer Phrase nicht vollständig wiederherstellen lässt, brauchst du die Datei oder die Schlüssel, mit denen du sie hinzugefügt hast, oder einen Export für Dash Core.",
   "dex.unfinished.copy": "Tauschangaben kopieren",
   "lock.mixingContinues": "Gesperrt, das Mischen läuft weiter. Die Wallet wird vollständig gesperrt, wenn das Mischen endet oder stoppt.",
   "settings.security.lockedMixingContinues": "Automatisch gesperrt. Das Mischen läuft weiter.",

@@ -94,7 +94,7 @@ export const ar: Record<string, Message> = {
   "dex.unfinished.needsBackup": "للوصول إلى أي Dash يصل إلى هنا لاحقًا تحتاج إلى نسخة احتياطية أُنشئت مسبقًا.",
   "dex.unfinished.needsPhraseOnly": "للوصول إلى أي Dash يصل إلى هنا لاحقًا تحتاج إلى عبارة الاسترداد.",
   "dex.unfinished.needsKeysOnly": "للوصول إلى أي Dash يصل إلى هنا لاحقًا تحتاج إلى الملف أو المفاتيح التي أضفت بها المحفظة، أو إلى ملف مُصدَّر إلى Dash Core.",
-  "dex.unfinished.needsPhraseOrKeys": "للوصول إلى أي Dash يصل إلى هنا لاحقًا تحتاج إلى عبارة استرداد محفظته. أما المحفظة التي لا تعيدها عبارتها فتحتاج إلى الملف أو المفاتيح التي أضفتها بها، أو إلى ملف مُصدَّر إلى Dash Core.",
+  "dex.unfinished.needsPhraseOrKeys": "للوصول إلى أي Dash يصل إلى هنا لاحقًا تحتاج إلى عبارة استرداد محفظته. أما المحفظة التي لا تعيدها عبارتها بالكامل فتحتاج إلى الملف أو المفاتيح التي أضفتها بها، أو إلى ملف مُصدَّر إلى Dash Core.",
   "dex.unfinished.copy": "نسخ تفاصيل المبادلة",
   "lock.mixingContinues": "مقفلة، والخلط مستمر. تُقفل المحفظة بالكامل عند انتهاء الخلط أو توقفه.",
   "settings.security.lockedMixingContinues": "قُفلت تلقائيًا. الخلط مستمر.",

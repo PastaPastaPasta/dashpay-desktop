@@ -94,7 +94,7 @@ export const tr: Record<string, Message> = {
   "dex.unfinished.needsBackup": "Buraya hâlâ gelecek Dash için önceden alınmış bir yedek gerekir.",
   "dex.unfinished.needsPhraseOnly": "Buraya hâlâ gelecek Dash için kurtarma ifadesi gerekir.",
   "dex.unfinished.needsKeysOnly": "Buraya hâlâ gelecek Dash için cüzdanı eklediğiniz dosya veya anahtarlar ya da Dash Core için bir dışa aktarma gerekir.",
-  "dex.unfinished.needsPhraseOrKeys": "Buraya hâlâ gelecek Dash için kendi cüzdanının kurtarma ifadesi gerekir. İfadesinin geri getiremediği bir cüzdan için onu eklediğiniz dosya veya anahtarlar ya da Dash Core için bir dışa aktarma gerekir.",
+  "dex.unfinished.needsPhraseOrKeys": "Buraya hâlâ gelecek Dash için kendi cüzdanının kurtarma ifadesi gerekir. İfadesinin tamamen geri getiremediği bir cüzdan için onu eklediğiniz dosya veya anahtarlar ya da Dash Core için bir dışa aktarma gerekir.",
   "dex.unfinished.copy": "Takas bilgilerini kopyala",
   "lock.mixingContinues": "Kilitli, karıştırma devam ediyor. Karıştırma bittiğinde veya durduğunda cüzdan tamamen kilitlenir.",
   "settings.security.lockedMixingContinues": "Otomatik olarak kilitlendi. Karıştırma devam ediyor.",

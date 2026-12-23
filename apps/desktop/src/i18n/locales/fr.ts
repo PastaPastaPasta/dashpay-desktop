@@ -94,7 +94,7 @@ export const fr: Record<string, Message> = {
   "dex.unfinished.needsBackup": "Pour accéder aux Dash qui arriveraient encore ici, il faut une sauvegarde faite avant.",
   "dex.unfinished.needsPhraseOnly": "Pour accéder aux Dash qui arriveraient encore ici, il faut la phrase de récupération.",
   "dex.unfinished.needsKeysOnly": "Pour accéder aux Dash qui arriveraient encore ici, il faut le fichier ou les clés avec lesquels vous avez ajouté le portefeuille, ou un export pour Dash Core.",
-  "dex.unfinished.needsPhraseOrKeys": "Pour accéder aux Dash qui arriveraient encore ici, il faut la phrase de récupération de leur portefeuille. Pour un portefeuille que sa phrase ne peut pas restaurer, il faut le fichier ou les clés avec lesquels vous l’avez ajouté, ou un export pour Dash Core.",
+  "dex.unfinished.needsPhraseOrKeys": "Pour accéder aux Dash qui arriveraient encore ici, il faut la phrase de récupération de leur portefeuille. Pour un portefeuille que sa phrase ne peut pas restaurer entièrement, il faut le fichier ou les clés avec lesquels vous l’avez ajouté, ou un export pour Dash Core.",
   "dex.unfinished.copy": "Copier les informations de l’échange",
   "lock.mixingContinues": "Verrouillé, le mélange continue. Le portefeuille se verrouille entièrement quand le mélange se termine ou s’arrête.",
   "settings.security.lockedMixingContinues": "Verrouillé automatiquement. Le mélange continue.",
