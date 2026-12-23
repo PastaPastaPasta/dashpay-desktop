@@ -79,6 +79,10 @@ def change_release(r, fields):
 
 def main():
     args = sys.argv[1:]
+    if not os.environ.get("GH_TOKEN"):
+        fail("To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable")
+    if os.environ.get("FAIL_READ") and args[0] == "api" and args[1].endswith(os.environ["FAIL_READ"]):
+        fail("Bad Gateway (HTTP 502)")
     if args[:2] == ["release", "upload"]:
         r, path = by("tag_name", args[2]), pathlib.Path(args[3])
         if not r["draft"]:
@@ -153,6 +157,7 @@ def main():
                     publishes = out["draft"] and fields.get("draft") is False
                     r = change_release(out, fields)
                     if publishes:
+                        r["immutable"] = True
                         r["published_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                     return r
                 out = write(patch)

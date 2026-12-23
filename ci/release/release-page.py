@@ -8,7 +8,7 @@
 
 Reads the page on stdin and writes it to stdout. The notices stand between markers, so that they can be found again.
 Refuses a page GitHub would refuse (over 125,000 characters), and for a version under test one that leaves no room for
-what is added later.
+what is added later. Taking a version back never fails for that: the end of the old text goes instead.
 """
 import argparse
 import re
@@ -32,6 +32,13 @@ def state(page):
     if find("taken-back", page):
         return "taken-back"
     return "under-test" if find("under-test", page) else "released"
+
+
+def shorten(page, limit):
+    if len(page) <= limit:
+        return page
+    note = "\n\n(The end of this page was cut to make room for the warning at the top.)\n"
+    return page[:limit - len(note)].rsplit("\n", 1)[0] + note
 
 
 def quote(text):
@@ -77,9 +84,10 @@ def main():
         for old in find("taken-back", page) + find("under-test", page):
             page = page.replace(old, "", 1)
         use = f" Use [{args.use}]({RELEASES}/tag/{args.use}) instead." if args.use else ""
+        page = shorten(page, LIMIT - ROOM)
         page = block("taken-back", (
             "> [!CAUTION]\n"
-            f"> **Do not use {args.tag}: it was taken back.** {quote(args.reason)}\n"
+            f"> **Do not use {args.tag}: it was taken back.** {quote(args.reason)[:2000]}\n"
             f"> Installed copies are no longer offered it.{use} If you already run it, stay on it until the next version is out: an\n"
             "> older app may not open the wallet it wrote.")) + page
     limit = LIMIT - ROOM if args.do == "under-test" else LIMIT

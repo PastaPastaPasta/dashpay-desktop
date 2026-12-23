@@ -19,7 +19,7 @@ check() {
     fail=1
   fi
 }
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_COUNT=0 DW_RETRY_SECONDS=0
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_COUNT=0 DW_RETRY_SECONDS=0 GH_TOKEN=x
 
 # --- the repository: v1.0.0 is Latest; v1.0.1 follows; v1.1.0 also changes a stored format
 git init -q --bare "$work/origin"
@@ -181,6 +181,8 @@ promotion_gate() {
   for l in release-hold release-blocker; do good; set_state ".issues[\"$l\"] = [{number: 12}]"; gate v1.0.1; check "gate: an open $l is refused" 'refused "$l issues: 12"'; done
   good; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .assets[] | select(.name | endswith(".deb")) | .digest) = ("sha256:" + "0" * 64)'; gate v1.0.1
   check "gate: a file with another checksum than SHA256SUMS lists is refused" 'refused "another checksum"'
+  good; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .immutable) = false'; gate v1.0.1
+  check "gate: a release whose files could be replaced is refused" 'refused "is not immutable"'
   good; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .assets) |= .[1:]'; gate v1.0.1
   check "gate: a missing file is refused" 'refused "exactly the 12 files"'
   good; set_state '.releases[0].tag_name = "v0.9.9"'; git push -q origin v1.0.0:refs/tags/v0.9.9; gate v0.9.9
@@ -215,6 +217,17 @@ promoting() {
   check "promote: an answer that got lost; running it again confirms" '[[ $first -ne 0 && $rc -eq 0 && $(state .writes) -eq 15 && $(latest) == v1.0.1 ]]'
   good; echo '# edited' >> ci/release/promotion-gate.sh; promote v1.0.1; git checkout -q ci/release
   check "promote: an edited gate is refused" 'refused "differs from main" && [[ $(latest) == v1.0.0 ]]'
+  for d in ci/release docs /; do
+    good; printf '#!/bin/sh\necho x > "$6"\n' > ci/release/promotion-gate.sh
+    script=$PWD/ci/release/promote.sh
+    rc=0; (cd "$d" && "$script" v1.0.1 --repo o/r) > "$work/out" 2>&1 || rc=$?
+    git checkout -q ci/release
+    check "promote: also when it is called from $d" 'refused "differs from main" && [[ $(latest) == v1.0.0 ]]'
+  done
+  good; rc=0; (cd docs && ../ci/release/promotion-gate.sh --tag v1.0.1 --repo o/r --record ../rec.md) > "$work/out" 2>&1 || rc=$?
+  check "gate: can be called from another directory, the record too" '[[ $rc -eq 0 && -s rec.md ]]'; rm -f rec.md
+  good; FAIL_READ=releases/latest promote v1.0.1
+  check "promote: a Latest release that cannot be read is no answer" 'refused "cannot read the Latest release" && [[ $(state .writes) -eq 14 ]]'
 
   # --- taking a version back
   bad="It loses the draft of a payment."
@@ -236,7 +249,15 @@ promoting() {
   good; promote v1.0.1; promote --take-back v1.0.1 --reason "bad"
   check "take back: needs a reason users can read" 'refused "--reason must tell users" && [[ $(latest) == v1.0.1 ]]'
   fresh "$work/gh"; promote --take-back v1.0.0 --reason "$bad"
-  check "take back: the only release has nothing to go back to" 'refused "nothing to go back to" && [[ $(latest) == v1.0.0 ]]'
+  check "take back: the only release goes too, with its warning, and nothing is Latest" \
+    '[[ $rc -eq 0 && $(rel v1.0.0 .prerelease) == true && $(tail -n 1 "$FAKE/history") == none ]] && rel v1.0.0 .body | grep -q "Do not use v1.0.0" && grep -q "Nothing is Latest" "$work/out"'
+  promote --take-back v1.0.0 --reason "$bad"
+  check "take back: and again changes nothing" '[[ $rc -eq 0 && $(state .writes) -eq 1 ]]'
+  good; promote v1.0.1; publish 1.1.0; tested 1.1.0; set_state "(.releases[0].published_at) = (now - 90000 | floor | todate)"; promote v1.1.0; FAIL_READ=releases/latest promote --take-back v1.0.1 --reason "$bad"
+  check "take back: a failed read never moves Latest backwards" 'refused "cannot read the Latest release" && [[ $(latest) == v1.1.0 ]]'
+  good; promote v1.0.1; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .body) |= . + ("line\n" * 24600)'; promote --take-back v1.0.1 --reason "$bad"
+  check "take back: a page that is too long is cut, not refused" \
+    '[[ $rc -eq 0 && $(latest) == v1.0.0 && $(rel v1.0.1 ".body | length") -lt 125000 && $(rel v1.0.1 .body) == *"Do not use v1.0.1"*"(The end of this page was cut"* ]]'
 
 }
 
@@ -258,6 +279,32 @@ for g in publishing promotion_gate promoting; do
 done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
 cat "$base"/{publishing,promotion_gate,promoting}.out
+
+# --- the workflow gives each step what the script asks for: this test's own environment would hide a missing variable
+run python3 -I - "$root/.github/workflows/release-publish-signed.yml" <<'PY'
+import re, sys
+steps = re.split(r"(?m)^      - ", open(sys.argv[1]).read())
+for mode in ("prepare", "publish"):
+    step = [s for s in steps if f"run: ci/github/release-publish.sh {mode}\n" in s]
+    assert len(step) == 1, mode
+    given = set(re.findall(r"(?m)^          ([A-Z_]+):", step[0]))
+    missing = {"DIST", "FEED", "SIGNED_MANIFEST", "OUT", "DW_SIGNED_DISPATCH", "DW_SIGNING_REQUIRED", "DW_UNDER_TEST", "GH_TOKEN"} - given
+    assert not missing, f"{mode} lacks {missing}"
+PY
+check "release-publish-signed.yml: prepare and publish get every variable, the token included" '[[ $rc -eq 0 ]]'
+
+# --- a format of the phone apps alone holds no desktop release
+phone_change() { # in a copy of the repository, so that the groups above are done with it
+  cd "$base/repo"
+  mkdir -p rust/crates/dw-app/src
+  echo 'const SEAL_VERSION: u8 = 1;' > rust/crates/dw-app/src/pin_unlock.rs && save four
+  echo 'const SEAL_VERSION: u8 = 2;' > rust/crates/dw-app/src/pin_unlock.rs && save five
+  ci/release/stored-formats.sh changed HEAD~1 HEAD "$@"
+}
+run phone_change
+check "stored formats: a phone-only change does not count for a desktop release" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
+run phone_change --phones
+check "stored formats: it does with --phones" '[[ "$(cat "$work/out")" == "rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION" ]]'
 
 # --- nothing else makes a release Latest, and the list of stored formats is complete
 others=$(cd "$root" && git grep -nE 'make_latest|gh release edit[^#]*--latest( |$)|--latest=true' -- .github ci scripts |

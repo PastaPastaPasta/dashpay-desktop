@@ -46,8 +46,8 @@ require_no_hold() {
   done
 }
 
-# require_newer TAG: it is newer than the Latest release, whose tag goes to `latest`: empty when there is none yet.
-require_newer() {
+# read_latest: the tag of the Latest release goes to `latest`, empty when there is none. Only a 404 means none.
+read_latest() {
   local err rc=0
   err=$(mktemp)
   latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2> "$err") || rc=$?
@@ -56,6 +56,11 @@ require_newer() {
     latest=
   fi
   rm -f "$err"
+}
+
+# require_newer TAG: it is newer than the Latest release, whose tag goes to `latest`.
+require_newer() {
+  read_latest
   [[ -n "$latest" ]] || return 0
   [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the Latest release is '$latest', not a stable version"
   [[ "$1" != "$latest" ]] || die "$1 is the Latest release already"

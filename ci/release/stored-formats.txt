@@ -2,9 +2,10 @@
 # releases, users who opened the new version may not be able to go back, so the new one waits 24 hours as a pre-release
 # (docs/release/STABLE-SIGNING.md).
 #
-#   PATH        a file, or a directory with everything in it
-#   PATH NAME   the constant NAME in that file
-#   - PATH NAME a constant with a version in its name that is no stored format, or only a cache's
+#   PATH             a file, or a directory with everything in it
+#   PATH NAME        the constant NAME in that file
+#   phone PATH NAME  one that only the phone apps read and write: a release without phone apps does not wait for it
+#   - PATH NAME      a constant with a version in its name that nobody has to wait for
 #
 # A new constant called SCHEMA, FORMAT, VERSION or VER must be added here, or the Rust lint job fails. If in doubt, list
 # it as stored: that costs a day, the other mistake can cost a wallet.
@@ -15,15 +16,18 @@ rust/crates/dw-appdb/migrations
 rust/crates/dw-appdb/src/dispatch.rs DISPATCH_SCHEMA
 # wallet.sqlite: the_pinned_store_schema_is_known fails until this names the schema of the pinned library
 rust/crates/dw-engine/src/store_repair.rs KNOWN_SCHEMA
+# shielded.sqlite is NOT covered: the pinned library creates and changes its tables without a version we could name here.
+# Look at its file_store.rs when the library pin changes, until a test compares its schema.
 # The vault, and what the app seals beside it
 rust/crates/dw-vault/src/file.rs FORMAT
 rust/crates/dw-vault/src/file.rs SCHEMA_VER
 rust/crates/dw-vault/src/vault.rs SEED_RECORD_VERSION
 rust/crates/dw-vault/src/vault/links.rs ENTRY_VERSION
 rust/crates/dw-vault/src/vault/compat.rs BUNDLE_VERSION
-rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION
-rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION_LENGTH
-rust/crates/dw-app/src/pin_unlock.rs RECORD_VERSION
+# The PIN needs the phone's secure store: a desktop build has none (device_unlock.rs, NoDeviceStore)
+phone rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION
+phone rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION_LENGTH
+phone rust/crates/dw-app/src/pin_unlock.rs RECORD_VERSION
 rust/crates/dw-app/src/device_unlock.rs INDEX_VERSION
 rust/crates/dw-app/src/phrase_backup.rs VERSION
 # Rows and files the engine writes
@@ -31,10 +35,8 @@ rust/crates/dw-engine/src/backup.rs FORMAT_VERSION
 rust/crates/dw-engine/src/backup.rs UTF8_TEXT_VERSION
 rust/crates/dw-engine/src/keys.rs MARKER_VERSION
 rust/crates/dw-engine/src/keys.rs NARROW_MARKER_VERSION
-rust/crates/dw-engine/src/contact_coverage.rs VERSION
 rust/crates/dw-engine/src/platform/registration_rows.rs FUNDING_VERSION
 rust/crates/dw-engine/src/platform/registration_rows.rs PROFILE_VERSION
-rust/crates/dw-engine/src/platform/reverify.rs DIGEST_VERSION
 rust/crates/dw-engine/src/masternodes/aggregate.rs SHARED_PAYLOAD_VERSION
 rust/crates/dw-protx/src/shared/mod.rs CURRENT_VERSION
 rust/crates/dw-protx/src/shared/envelope.rs SIGS_VERSION
@@ -42,6 +44,12 @@ rust/crates/dw-protx/src/shared/session/mod.rs SESSION_VERSION
 rust/crates/dw-store-upgrade/src/restore.rs FORMAT
 rust/crates/dw-store-upgrade/src/snapshot.rs MARKER_FORMAT
 rust/crates/dw-walletconnect/src/persistence.rs STORE_VERSION
+
+# Stored, but harmless when going back. Say why, so that the next person can check it
+# decode() takes no other version than its own: the contacts are scanned again
+- rust/crates/dw-engine/src/contact_coverage.rs VERSION
+# A record with another version reads as unverified until it is fetched again
+- rust/crates/dw-engine/src/platform/reverify.rs DIGEST_VERSION
 
 # Not stored: network protocols, transaction and message formats, builds, old formats that are only read, caches
 - rust/crates/dw-app/src/api/gift_cards/bitrefill.rs UNKNOWN_BARCODE_FORMAT

@@ -5,7 +5,7 @@
 #   ci/release/promotion-gate.sh --tag vX.Y.Z --repo owner/name [--record FILE]
 #
 # Run it from a full-history checkout of main. It requires that:
-#   1. the release is published as a pre-release with exactly the files of a stable release, each with the checksum that
+#   1. the release is published as an immutable pre-release with exactly the files of a stable release, each with the checksum that
 #      its SHA256SUMS lists, and its page still says that it is under test. One that was taken back never passes;
 #   2. the version is newer than Latest, and its commit is on main;
 #   3. ci.yml and nightly.yml are green on the commit (gate-lib.sh);
@@ -38,6 +38,8 @@ source "$here/gate-lib.sh"
 version=${tag#v}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+[[ -z "$record" || "$record" == /* ]] || record=$PWD/$record
+cd "$here/../.."
 
 require_newer "$tag"
 git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main' "+refs/tags/$tag:refs/tags/$tag" \
@@ -48,6 +50,8 @@ git merge-base --is-ancestor "$sha" refs/remotes/origin/main || die "$tag ($sha)
 gh api "repos/$repo/releases/tags/$tag" > "$work/release.json" || die "$tag has no published release"
 jq -e --arg t "$tag" '.tag_name == $t and .prerelease == true and .draft == false' "$work/release.json" > /dev/null ||
   die "the release $tag is not a published pre-release"
+# SHA256SUMS does not cover the update manifest and the signatures: that nobody can have replaced them is GitHub's word.
+[[ "$(jq .immutable "$work/release.json")" == true ]] || die "the release $tag is not immutable: its files could have been replaced"
 state=$(jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" state)
 [[ "$state" == under-test ]] || die "the page of $tag is '$state', not that of a version under test"
 

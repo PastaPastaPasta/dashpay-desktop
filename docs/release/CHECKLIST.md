@@ -287,7 +287,7 @@ bytes. So:
 
 - [ ] A bad release: take it back at once with `ci/release/promote.sh --take-back vX.Y.Z --reason "<what is wrong>"
       --repo dashpay/dashpay-desktop`. It becomes a prerelease again with a warning at the top of its page, and the
-      release before it is Latest. Check the Releases page. Then ship the fix as `vX.Y.(Z+1)`.
+      release before it, if there is one, is Latest. Check the Releases page. Then ship the fix as `vX.Y.(Z+1)`.
 - [ ] The bad release is also what stable copies are offered while it is Latest. Marking it as a prerelease (above)
       takes it out at once: the app reads the Latest release's `stable-update.json`. Copies that already installed it
       stay on it (no downgrade is ever offered), so the fix ships as a newer version. If the release made Latest again

@@ -347,6 +347,8 @@ jobs:
           DW_SIGNED_DISPATCH: "1"
           DW_UNDER_TEST: ${{ inputs.sign_run_id && '1' || '' }}
           DW_SIGNING_REQUIRED: "1"
+          # To look for a release that an earlier run left.
+          GH_TOKEN: ${{ github.token }}
         run: ci/github/release-publish.sh prepare
       - name: Report dry-run success (skipping final attestation, publication, and cleanup)
         if: ${{ inputs.dry_run }}

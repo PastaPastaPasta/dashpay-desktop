@@ -7,7 +7,8 @@
 #       notice on its page by the gate's record
 #   ci/release/promote.sh --take-back vX.Y.Z --reason "<what is wrong>" --repo owner/name
 #       one call makes it a pre-release again and puts a warning on its page, a second one makes the version before it
-#       Latest. Needs no gate. The version never becomes Latest again
+#       Latest. If there is none, nothing is Latest until the next version. Needs no gate. The version never becomes
+#       Latest again
 #
 # Both can be run again after a failure. Run it from an up-to-date checkout of main, with a login that may edit releases.
 # shellcheck disable=SC2016 # jq programs in single quotes
@@ -30,8 +31,12 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 die() { echo "::error::promote: $*" >&2; exit 1; }
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "name a stable version vX.Y.Z (got '$tag')"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be owner/name"
+# shellcheck source=ci/release/gate-lib.sh
+source "$here/gate-lib.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# The repository this script is in, whatever directory it is called from.
+cd "$here/../.."
 
 release() { gh api "repos/$repo/releases/tags/$1"; }
 # edit ID JQ-ARGS...: one PATCH with everything that changes.
@@ -56,24 +61,26 @@ if ((back)); then
   # The newest released version before it. A pre-release never counts, nor one that was taken back, which is one again.
   before=$(gh api "repos/$repo/releases" --paginate --jq '.[] | select((.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tag_name' |
     { cat; echo "$tag"; } | sort -t. -k1.2,1n -k2,2n -k3,3n -u | awk -v t="$tag" '$0 == t { print prev; exit } { prev = $0 }')
-  [[ -n "$before" ]] || die "no released version is older than $tag: there is nothing to go back to"
   page=$(jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" state)
   if [[ "$page" != taken-back || "$(jq .prerelease "$work/release.json")" != true ]]; then
     jq -r '.body // ""' "$work/release.json" |
-      python3 -I "$here/release-page.py" taken-back "$tag" --reason "$reason" --use "$before" > "$work/page.md"
+      python3 -I "$here/release-page.py" taken-back "$tag" --reason "$reason" ${before:+--use "$before"} > "$work/page.md"
     edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: true, make_latest: "false", body: $body}'
     echo "promote: $tag is a pre-release again, with a warning on its page"
   fi
-  newest=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2> /dev/null) || newest=
+  read_latest
+  if [[ -z "$before" ]]; then
+    [[ "$latest" != "$tag" ]] || die "$tag is taken back, but GitHub still names it as Latest; check the releases page and run this again"
+    echo "promote: no released version is older than $tag. ${latest:-Nothing} is Latest${latest:+ still}; ship the next version soon"
   # Only when nothing newer is out: taking back an old version leaves Latest alone.
-  if [[ -z "$newest" || "$newest" == "$tag" || "$newest" == "$before" ||
-    "$(printf '%s\n%s\n' "$newest" "$before" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$before" ]]; then
+  elif [[ -z "$latest" || "$latest" == "$tag" || "$latest" == "$before" ||
+    "$(printf '%s\n%s\n' "$latest" "$before" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$before" ]]; then
     release "$before" > "$work/before.json" || die "cannot read $before"
     edit "$(jq .id "$work/before.json")" '{make_latest: "true"}'
     latest_is "$before" || die "$tag is taken back, but GitHub does not name $before as Latest yet; check the releases page and run this again"
     echo "promote: $before is Latest"
   else
-    echo "promote: $newest stays Latest"
+    echo "promote: $latest stays Latest"
   fi
   exit 0
 fi
@@ -83,7 +90,8 @@ fi
 git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main'
 git diff --quiet refs/remotes/origin/main -- ci/release && [[ -z "$(git status --porcelain -- ci/release)" ]] ||
   die "ci/release differs from main: run this from an up-to-date checkout of main"
-if latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2> /dev/null) && [[ "$latest" == "$tag" ]]; then
+read_latest
+if [[ "$latest" == "$tag" ]]; then
   echo "promote: $tag is Latest already"
   exit 0
 fi
