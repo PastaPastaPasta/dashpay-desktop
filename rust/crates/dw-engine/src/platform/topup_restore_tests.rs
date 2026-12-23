@@ -83,7 +83,7 @@ async fn hold_identity(manager: &Manager, id: WalletId, index: u32) {
     hold_identity_as(manager, id, IDENTITY, index).await;
 }
 
-async fn hold_identity_as(manager: &Manager, id: WalletId, raw: [u8; 32], index: u32) {
+pub(super) async fn hold_identity_as(manager: &Manager, id: WalletId, raw: [u8; 32], index: u32) {
     let wallet = manager.get_wallet(&id.0).await.expect("wallet");
     let wm = manager.wallet_manager_arc();
     let mut wm = wm.write().await;

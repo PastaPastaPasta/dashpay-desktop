@@ -1262,7 +1262,7 @@
   mask-composite: exclude;
 }
 
-[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="done"], [data-kind="extraDone"]) {
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="done"], [data-kind="extraDone"], [data-kind="found"]) {
   --rc-state: var(--dw-role-success);
   --rc-state-glyph: var(--rc-glyph-check);
 }
