@@ -78,6 +78,10 @@ export interface PhoneWorld {
   pinInvalidated?: boolean;
   /** The vault can't be written (a full disk): a new PIN is not saved. */
   vaultFull?: boolean;
+  /** Nor the backup record: a phrase written down counts, and that is not saved. */
+  recordFull?: boolean;
+  /** The unwritten phrase was shown while a new PIN was due: backed up, that PIN stays due. */
+  newPinStays?: boolean;
   /** The phone lost the secret (its screen lock was removed). */
   keyLost: boolean;
   /** No secure hardware: no app PIN and no device lock can be kept (`pin=noHardware`). */
@@ -169,7 +173,7 @@ export function wayBackIn(world: World): "open" | "newPin" | "phrase" {
   if (!phone || !world.lock.encrypted) return "open";
   const lost = phone.pin ? phone.pinDestroyed || (phone.pinInvalidated === true && !world.lock.quickUnlockEnrolled) : phone.protected && phone.keyLost;
   if (!lost) return "open";
-  return world.lock.state === "unlocked" && !phone.pinDestroyed && !pinLastDestroys(world) ? "newPin" : "phrase";
+  return world.lock.state === "unlocked" && !phone.pinDestroyed && (phone.newPinStays || !pinLastDestroys(world)) ? "newPin" : "phrase";
 }
 
 const newPinDue = (world: World) => wayBackIn(world) === "newPin";
@@ -303,6 +307,7 @@ export function promptFor(world: World, cmd: string, payload: Record<string, unk
   switch (cmd) {
     // Asked only once a new PIN may be set.
     case "replace_lost_pin":
+    case "reveal_lost_phrase":
       return prompt && wayBackIn(world) === "newPin" ? { prompt, biometricOnly: false } : null;
     case "create_vault_with_device":
     case "recover_with_device":

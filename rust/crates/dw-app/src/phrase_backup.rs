@@ -20,9 +20,12 @@
 //! what the last wrong PIN does, that list makes no wallet verified: no published phone build is
 //! older than this file.
 //!
+//! A check answered right counts also when the file can't be written (a full disk): the fact is kept
+//! in memory ([`UNSAVED`]) until a later write takes it along, or the process ends.
+//!
 //! Every write takes the [`PinLimit`]: no PIN attempt goes by facts that change under it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -120,6 +123,13 @@ impl Facts {
 /// One writer at a time for the file.
 static WRITES: Mutex<()> = Mutex::new(());
 
+/// Wallets by directory whose check was passed and could not be saved: verified all the same.
+static UNSAVED: Mutex<BTreeMap<PathBuf, BTreeSet<String>>> = Mutex::new(BTreeMap::new());
+
+fn unsaved() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, BTreeSet<String>>> {
+    UNSAVED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 fn path(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }
@@ -132,7 +142,16 @@ enum Unread {
     Damaged(String),
 }
 
+/// The facts in force: the file's, and what could not be saved to it.
 fn load(dir: &Path) -> Result<Facts, Unread> {
+    let mut facts = load_saved(dir)?;
+    for wallet in unsaved().get(dir).into_iter().flatten() {
+        facts.wallets.insert(wallet.clone(), PhraseBackup::Verified);
+    }
+    Ok(facts)
+}
+
+fn load_saved(dir: &Path) -> Result<Facts, Unread> {
     match std::fs::read(path(dir)) {
         Ok(bytes) => {
             let stored: Stored = serde_json::from_slice(&bytes)
@@ -192,10 +211,19 @@ fn update(
     .map_err(|e| format!("{FILE}: {e}"))?;
     crate::device_unlock::replace_file(dir, FILE, &bytes, |_| Ok(()))
         .map_err(|e| format!("{FILE}: {e}"))?;
-    if read(dir)? != facts {
+    if !load_saved(dir).is_ok_and(|saved| saved == facts) {
         return Err(format!("{FILE}: not as written"));
     }
+    unsaved().remove(dir);
     Ok(facts)
+}
+
+/// Saves what [`confirm`] could not, if anything.
+pub(crate) fn save_unsaved(dir: &Path, limit: &PinLimit<'_>) -> Result<(), String> {
+    if !unsaved().contains_key(dir) {
+        return Ok(());
+    }
+    update(dir, limit, |_| {}).map(drop)
 }
 
 /// Records `state` for `wallet`.
@@ -454,12 +482,13 @@ pub fn drop_check(ticket: &str) {
 
 /// The words at the check's positions, in order. Used once, right or wrong: a wrong answer
 /// needs a new check. A right one records the wallet as verified, or marks the generated phrase
-/// as checked for [`imported`].
+/// as checked for [`imported`]. `false`: the wallet counts as verified, but only in memory
+/// ([`UNSAVED`]).
 pub(crate) fn confirm(
     ticket: &str,
     answers: &[String],
     limit: &PinLimit<'_>,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     let found = {
         let mut tickets = TICKETS.lock().unwrap_or_else(|p| p.into_inner());
         let now = Instant::now();
@@ -487,8 +516,19 @@ pub(crate) fn confirm(
         ));
     }
     match found.origin {
-        Origin::Wallet { dir, wallet } => record(&dir, &wallet, PhraseBackup::Verified, limit)
-            .map_err(|e| AppError::invalid_argument(format!("the backup was not recorded: {e}"))),
+        Origin::Wallet { dir, wallet } => {
+            let Err(e) = record(&dir, &wallet, PhraseBackup::Verified, limit) else {
+                return Ok(true);
+            };
+            if read(&dir).is_err() {
+                return Err(AppError::invalid_argument(format!(
+                    "the backup was not recorded: {e}"
+                )));
+            }
+            tracing::warn!(error = %e, "a phrase backup counts, but was not saved");
+            unsaved().entry(dir).or_default().insert(wallet);
+            Ok(false)
+        }
         Origin::Generated { fingerprint } => {
             let mut generated = GENERATED.lock().unwrap_or_else(|p| p.into_inner());
             for g in generated
@@ -497,7 +537,7 @@ pub(crate) fn confirm(
             {
                 g.passed = true;
             }
-            Ok(())
+            Ok(true)
         }
     }
 }
@@ -588,6 +628,46 @@ mod tests {
             read(d.path()).unwrap().wallets.get("w1"),
             Some(&PhraseBackup::Verified)
         );
+    }
+
+    #[test]
+    fn a_right_answer_counts_while_the_file_cannot_be_written_and_a_later_write_saves_it() {
+        let d = dir();
+        let answer = |wallet: &str| {
+            let check = for_reveal(d.path(), wallet, PHRASE).unwrap();
+            confirm(&check.ticket, &words_at(PHRASE, &check.positions), &held())
+        };
+        record(d.path(), "w1", PhraseBackup::Pending, &held()).unwrap();
+        let blocker = d.path().join(format!("{FILE}.tmp"));
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(!answer("w1").unwrap(), "not saved");
+        assert_eq!(
+            read(d.path()).unwrap().of("w1"),
+            Some(PhraseBackup::Verified)
+        );
+        assert_eq!(
+            load_saved(d.path()).ok().unwrap().of("w1"),
+            Some(PhraseBackup::Pending)
+        );
+        // Another directory's wallets are not this one's.
+        assert_eq!(read(dir().path()).unwrap().of("w1"), None);
+        std::fs::remove_dir(&blocker).unwrap();
+        save_unsaved(d.path(), &held()).unwrap();
+        assert_eq!(
+            load_saved(d.path()).ok().unwrap().of("w1"),
+            Some(PhraseBackup::Verified)
+        );
+        // Saved, it no longer outlives what is recorded after it.
+        importing(d.path(), "w1", &held()).unwrap();
+        assert_eq!(
+            read(d.path()).unwrap().of("w1"),
+            Some(PhraseBackup::Pending)
+        );
+        // A record that can't be read either takes no answer.
+        std::fs::write(path(d.path()), "{").unwrap();
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(answer("w1").is_err());
+        assert!(read(d.path()).is_err());
     }
 
     #[test]

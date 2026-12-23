@@ -181,6 +181,7 @@ export class IpcBackend implements Backend {
   endFlow = cmd.endFlow;
   revokeGrant = cmd.revokeGrant;
   revealMnemonic = cmd.revealMnemonic;
+  revealLostPhrase = (walletId: string) => cmd.revealLostPhrase(walletId, devicePrompt("confirm"));
   phraseBackups = cmd.phraseBackups;
   checkNewPhrase = cmd.checkNewPhrase;
   confirmPhraseBackup = cmd.confirmPhraseBackup;

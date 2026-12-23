@@ -1044,7 +1044,7 @@ export const HANDLERS: Handlers = {
     if (way === "phrase") throw fail("app.restore_needed", "fixture: a new PIN takes the recovery phrase here");
     if (!isWellFormedPin(newPin)) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
     if (phone.vaultFull) throw fail("app.new_pin_unsaved", "fixture: the vault can't be written");
-    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinFailed: 0, pinWaitUntil: null });
+    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinFailed: 0, pinWaitUntil: null, newPinStays: false });
     world.passphrase = pinCredential(newPin);
     return deviceUnlockStatus(world);
   },
@@ -1150,7 +1150,7 @@ export const HANDLERS: Handlers = {
     if (words.length !== check.positions.length || check.positions.some((p, i) => all[p] !== words[i].trim().toLowerCase())) throw fail("invalid_argument", "the words do not match the phrase");
     if (check.walletId) recordPhraseBackup(world, check.walletId, "verified");
     else checks.generated[check.phrase] = true;
-    return null;
+    return !world.phone?.recordFull;
   },
   adopt_phrase_backups: ({ later }, { world }) => {
     if (!world.phraseBackupsMigrated) {
@@ -1163,6 +1163,17 @@ export const HANDLERS: Handlers = {
   reveal_mnemonic: ({ walletId, grantId }, { world }) => {
     if (!checkGrant(world, grantId, walletId, ["revealSecret"])) throw fail("vault.grant_invalid", "grant invalid");
     useGrant(world, grantId);
+    const phrase = world.phrases[walletId];
+    if (!phrase) throw fail("vault.no_secret", "no secret for this wallet");
+    return { phrase, bip39Passphrase: world.bip39Passphrases?.[walletId] ?? "", check: issuePhraseCheck(world, phrase, walletId) };
+  },
+  // dw-app `reveal_lost_phrase`: the phone's own lock first (fixture/index.ts).
+  reveal_lost_phrase: ({ walletId }, { world }) => {
+    const phone = world.phone;
+    const way = wayBackIn(world);
+    if (way === "phrase") throw fail("app.restore_needed", "fixture: this takes the recovery phrase here");
+    if (!phone || way === "open" || phraseBackupFacts(world)[walletId] !== "pending") throw fail("app.pin_required", "fixture: this phrase takes the PIN");
+    phone.newPinStays = true;
     const phrase = world.phrases[walletId];
     if (!phrase) throw fail("vault.no_secret", "no secret for this wallet");
     return { phrase, bip39Passphrase: world.bip39Passphrases?.[walletId] ?? "", check: issuePhraseCheck(world, phrase, walletId) };

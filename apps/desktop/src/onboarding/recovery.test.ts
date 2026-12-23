@@ -115,6 +115,84 @@ describe("recovery phrase view model", () => {
     );
   });
 
+  describe("in an open wallet whose key the phone lost", () => {
+    const lost = async (backup = false) => {
+      const w = world();
+      w.phrases.set(WALLET_B, PHRASE);
+      w.backups = new Map([[WALLET_A, "pending"], [WALLET_B, "verified"]]);
+      const model = new RecoveryPhraseModel(w, { backup, newPinDue: true, random: () => 0.5 });
+      await model.load(WALLET_A);
+      return { w, model };
+    };
+    const answer = (model: RecoveryPhraseModel) => {
+      const words = PHRASE.split(" ");
+      for (const at of model.verifyChallenge) model.select(model.verifyChips.find((c) => !c.used && c.word === words[at])!.id);
+    };
+
+    it("an unwritten phrase is asked of the phone, with no grant, and again each time it is shown", async () => {
+      const { w, model } = await lost(true);
+      expect(model.byPhone).toBe(true);
+      await model.reveal("");
+      expect(model.words).toEqual(PHRASE.split(" "));
+      expect(w.authorizations).toEqual([]);
+      model.confirmWrittenDown();
+      model.showAgain();
+      // Back to the prompt: nothing of the phrase is kept, nor its check.
+      expect([model.step, model.words, model.verifyChips]).toEqual(["confirm", [], []]);
+      expect(w.phraseTickets.size).toBe(0);
+      await model.reveal("");
+      expect(w.phonePrompts).toEqual([WALLET_A, WALLET_A]);
+    });
+
+    it("a phrase that is backed up still takes the PIN", async () => {
+      const { w, model } = await lost();
+      model.choose(WALLET_B);
+      expect(model.byPhone).toBe(false);
+      await model.reveal("right");
+      expect(w.phonePrompts).toEqual([]);
+      expect(w.authorizations).toHaveLength(1);
+    });
+
+    it("no new PIN due: every phrase takes the PIN", async () => {
+      const w = world();
+      w.backups = new Map([[WALLET_A, "pending"]]);
+      const model = new RecoveryPhraseModel(w);
+      await model.load(WALLET_A);
+      expect(model.byPhone).toBe(false);
+    });
+
+    it("a refusal shows nothing and can be tried again; closed meanwhile, nothing is kept", async () => {
+      const { w, model } = await lost(true);
+      w.revealErrors = [appError("app.device_unlock_cancelled")];
+      await model.reveal("");
+      expect([model.step, model.words]).toEqual(["confirm", []]);
+      expect(model.error).toBeTruthy();
+      let open!: () => void;
+      w.revealGate = new Promise((r) => (open = r));
+      const reveal = model.reveal("");
+      model.dispose();
+      open();
+      await reveal;
+      expect(model.words).toEqual([]);
+      expect(w.phraseTickets.size).toBe(0);
+    });
+
+    it("backed up though that could not be saved: it counts, and the sheet is told", async () => {
+      for (const full of [false, true]) {
+        const { w, model } = await lost(true);
+        w.recordFull = full;
+        await model.reveal("");
+        model.confirmWrittenDown();
+        answer(model);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(model.step).toBe("verified");
+        expect(model.unsaved).toBe(full);
+        expect(w.backups.get(WALLET_A)).toBe("verified");
+      }
+    });
+  });
+
   it("aSheetMountedAgainStillReveals", async () => {
     // Review r2 #2: StrictMode disposes and mounts the same model.
     const model = new RecoveryPhraseModel(world());

@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { keys, useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
+import { useDeviceUnlock } from "../app/useDeviceUnlock";
 import { DashButton } from "../components/basics";
 import { PassphrasePrompt } from "../components/passphrase";
 import { PhraseCopy, PhraseGrid, ProtectionPending, VerifyWords, WalletChoiceList } from "../components/phrase";
@@ -51,7 +52,8 @@ function WordsGhost({ backup }: { backup: boolean }) {
 export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { walletId: string | null; backup?: boolean; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
-  const [model] = useState(() => new RecoveryPhraseModel(backend, { backup }));
+  const newPinDue = useDeviceUnlock()?.newPinDue === true;
+  const [model] = useState(() => new RecoveryPhraseModel(backend, { backup, newPinDue }));
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => {
@@ -69,9 +71,10 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
     // dw-app recorded the backup: Home's row and Security's entry read it again.
     void client.invalidateQueries({ queryKey: keys.phraseBackups });
     device.haptic("success");
+    if (model.unsaved) return;
     showToast(t("onboarding.recovery.backedUp"));
     onClose();
-  }, [verified, onClose, t, client]);
+  }, [verified, model, onClose, t, client]);
   return (
     <Sheet title={RecoveryText.title} width="medium" testId="recovery-phrase" focusKey={`${model.step} ${protection}`} onClose={onClose}>
       {protection !== "on" && protection !== "unavailable" ? (
@@ -105,7 +108,7 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
               <p className="sheet-warning" role="note">
                 {RecoveryText.warning}
               </p>
-              {model.encrypted ? (
+              {model.encrypted && !model.byPhone ? (
                 <PassphrasePrompt
                   testId="recovery-passphrase"
                   pinOnly
@@ -156,6 +159,16 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
               <VerifyWords check={model} />
               <DashButton variant="tintedGray" size="large" fill data-testid="recovery-show-again" onClick={() => model.showAgain()}>
                 {t("onboarding.back")}
+              </DashButton>
+            </>
+          )}
+          {verified && model.unsaved && (
+            <>
+              <p className="sheet-text" role="status" data-testid="recovery-unsaved">
+                {t("onboarding.recovery.unsaved")}
+              </p>
+              <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="recovery-done" onClick={onClose}>
+                {t("onboarding.done")}
               </DashButton>
             </>
           )}

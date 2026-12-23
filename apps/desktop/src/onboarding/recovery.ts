@@ -1,9 +1,11 @@
 // Show Recovery Phrase (IOS-003, IOS-108, U-02 D13): a single-use `revealSecret` grant, then the
 // phrase while the sheet shows it. Closing the sheet drops it. The passphrase goes through the
-// lock screen's policy (`LockModel.attempt`): `authorize` counts a failure as `unlock` does.
+// lock screen's policy (`LockModel.attempt`): `authorize` counts a failure as `unlock` does. In an
+// open wallet whose key the phone lost no PIN opens anything: a phrase that is not backed up is shown
+// behind the phone's own lock instead, each time (`revealLostPhrase`).
 
 import type { Backend } from "../api/backend";
-import type { PhraseCheck } from "../api/generated/types";
+import type { PhraseCheck, RevealedMnemonic } from "../api/generated/types";
 import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { LockModel } from "./lock";
@@ -29,7 +31,7 @@ export const RecoveryText = {
 };
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "listWallets" | "authorize" | "revealMnemonic" | "revokeGrant"> &
-  Partial<Pick<Backend, "confirmPhraseBackup" | "dropPhraseCheck">>;
+  Partial<Pick<Backend, "confirmPhraseBackup" | "dropPhraseCheck" | "revealLostPhrase" | "phraseBackups">>;
 
 export class RecoveryPhraseModel extends Model {
   step: RecoveryStep = "loading";
@@ -37,6 +39,10 @@ export class RecoveryPhraseModel extends Model {
   walletId: string | null = null;
   /** A passphrase is needed (encrypted vault). */
   encrypted = true;
+  /** The chosen wallet's phrase is shown behind the phone's own lock, not the PIN. */
+  byPhone = false;
+  /** The backup counts, but the phone could not save that. */
+  unsaved = false;
   /** The passphrase prompt's count, wait and copy. */
   readonly lock: LockModel;
   /** A failure outside the passphrase prompt (loading, an unencrypted vault's reveal). */
@@ -59,17 +65,21 @@ export class RecoveryPhraseModel extends Model {
   /** dw-app's check from the reveal: the positions asked, and the ticket that records the answer. */
   #check: PhraseCheck | null = null;
   readonly #random: () => number;
+  /** A new PIN is due (`newPinDue`), and the wallets whose phrase is not backed up. */
+  readonly #newPinDue: boolean;
+  #pending = new Set<string>();
   /** Bumped when the sheet closes: a reveal started before is dropped (StrictMode closes and
    * opens the same model again, so not a flag). */
   #epoch = 0;
 
   constructor(
     private readonly api: Api,
-    opts: { backup?: boolean; random?: () => number } = {},
+    opts: { backup?: boolean; newPinDue?: boolean; random?: () => number } = {},
   ) {
     super();
     this.lock = new LockModel(api);
     this.backup = opts.backup ?? false;
+    this.#newPinDue = opts.newPinDue ?? false;
     this.#random = opts.random ?? systemRandom;
   }
 
@@ -117,7 +127,7 @@ export class RecoveryPhraseModel extends Model {
     this.#go("working");
     try {
       if (!check || !this.api.confirmPhraseBackup) throw new Error("no check to answer");
-      await this.api.confirmPhraseBackup(check.ticket, words);
+      this.unsaved = (await this.api.confirmPhraseBackup(check.ticket, words)) === false;
       if (epoch !== this.#epoch) return;
       this.#go("verified");
     } catch (e) {
@@ -128,9 +138,14 @@ export class RecoveryPhraseModel extends Model {
     }
   }
 
-  /** Back from the check to the phrase. */
+  /** Back from the check to the phrase; behind the phone's lock, to its prompt again. */
   showAgain() {
     if (this.step !== "verifyPhrase") return;
+    if (this.byPhone) {
+      this.#forgetCheck();
+      this.#dropCheck();
+      return this.#go("confirm");
+    }
     this.words = this.#checking;
     this.#dropCheck();
     this.#go("shown");
@@ -153,6 +168,9 @@ export class RecoveryPhraseModel extends Model {
       this.wallets = summaries
         .filter((s) => s.hasMnemonic && !s.watchOnly && secrets.has(s.walletId))
         .map((s) => ({ walletId: s.walletId, name: walletDisplayName(s) }));
+      if (this.#newPinDue && this.api.revealLostPhrase && this.api.phraseBackups) {
+        this.#pending = new Set((await this.api.phraseBackups()).filter((b) => b.state === "pending").map((b) => b.walletId));
+      }
     } catch (e) {
       this.error = failureText(e);
       return this.#go("failed");
@@ -168,6 +186,7 @@ export class RecoveryPhraseModel extends Model {
 
   choose(walletId: string) {
     this.walletId = walletId;
+    this.byPhone = this.#pending.has(walletId);
     this.error = null;
     this.#go("confirm");
   }
@@ -178,6 +197,11 @@ export class RecoveryPhraseModel extends Model {
     if (this.step !== "confirm" || !walletId || this.lock.working) return;
     const epoch = this.#epoch;
     this.error = null;
+    if (this.byPhone) {
+      // Out of `confirm` at once: the button takes no second click.
+      this.#go("working");
+      return this.#show(epoch, () => this.api.revealLostPhrase!(walletId));
+    }
     let grant: string | null = null;
     const authorize = async (p: string) => {
       const credential = this.encrypted ? ({ kind: "passphrase", passphrase: p } as const) : ({ kind: "unencrypted" } as const);
@@ -200,17 +224,25 @@ export class RecoveryPhraseModel extends Model {
     if (!authorized || !grant) return this.changed();
     if (epoch !== this.#epoch) return this.#revoke(grant);
     this.#go("working");
+    const issued = grant;
+    // An issued grant that did not reach the reveal is revoked, not left to expire.
+    await this.#show(epoch, () => this.api.revealMnemonic(walletId, issued), () => this.#revoke(issued));
+  }
+
+  async #show(epoch: number, read: () => Promise<RevealedMnemonic>, failed?: () => void) {
     try {
-      const revealed = await this.api.revealMnemonic(walletId, grant);
-      // The sheet closed meanwhile: the phrase is not kept.
-      if (epoch !== this.#epoch) return;
+      const revealed = await read();
+      // The sheet closed meanwhile: the phrase is not kept, nor its check.
+      if (epoch !== this.#epoch) {
+        if (revealed.check) void this.api.dropPhraseCheck?.(revealed.check.ticket).catch(() => null);
+        return;
+      }
       this.words = wordsOf(revealed.phrase);
       this.#check = revealed.check ?? null;
       this.hasBip39 = revealed.bip39Passphrase !== "";
       this.#go("shown");
     } catch (e) {
-      // An issued grant that did not reach the reveal is revoked, not left to expire.
-      this.#revoke(grant);
+      failed?.();
       this.error = failureText(e);
       this.#go("confirm");
     }

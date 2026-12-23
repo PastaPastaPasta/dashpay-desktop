@@ -13,6 +13,7 @@ export function PinChoices({
   hidden = false,
   onLength,
   onPassphrase,
+  onPhrase,
 }: {
   testId: string;
   /** The length being typed: the link offers the other one. */
@@ -22,6 +23,8 @@ export function PinChoices({
   hidden?: boolean;
   onLength: (length: PinLength) => void;
   onPassphrase?: () => void;
+  /** The recovery phrase, still to be written down, in the wallet the phone lost the key of. */
+  onPhrase?: () => void;
 }) {
   const t = useT();
   const other = PIN_LENGTHS.find((n) => n !== length)!;
@@ -33,6 +36,11 @@ export function PinChoices({
       {onPassphrase && (
         <button type="button" className="pin-step-foot" disabled={disabled} data-testid={`${testId}-use-passphrase`} onClick={onPassphrase}>
           {t("lock.pin.usePassphrase")}
+        </button>
+      )}
+      {onPhrase && (
+        <button type="button" className="pin-step-foot" disabled={disabled} data-testid={`${testId}-phrase`} onClick={onPhrase}>
+          {t("onboarding.recovery.show")}
         </button>
       )}
     </div>

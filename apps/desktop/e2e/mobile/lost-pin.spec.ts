@@ -72,6 +72,136 @@ test("a new PIN that could not be saved says so, sends nobody to a restart, and 
   await expect(sheet(page)).toHaveCount(0);
 });
 
+const phraseSheet = (page: Page) => page.getByTestId("recovery-phrase");
+
+/** From the new-PIN sheet to the phrase, behind the phone's prompt. */
+async function showPhrase(page: Page) {
+  await page.getByTestId("lost-pin-new-phrase").tap();
+  await expect(phraseSheet(page)).toBeVisible();
+  // The PIN opens nothing any more: no pad.
+  await expect(phraseSheet(page).getByTestId("recovery-passphrase")).toHaveCount(0);
+  await page.getByTestId("recovery-reveal").tap();
+  await expect(page.getByTestId("recovery-words")).toBeVisible();
+  return page.getByTestId("recovery-words").locator(".phrase-word").allInnerTexts();
+}
+
+/** The check: the words asked, picked from its chips. */
+async function answerCheck(page: Page, words: string[]) {
+  await page.getByTestId("recovery-continue").tap();
+  const labels = await page.locator(".verify-slot-label").allInnerTexts();
+  for (const label of labels) {
+    const word = words[Number(/\d+/.exec(label)![0]) - 1];
+    await page.locator('[data-testid="verify-chip"]:not(:disabled)').filter({ hasText: new RegExp(`^${word}$`) }).first().tap();
+  }
+}
+
+/** Any of the phrase left in the page: its text, attributes and fields. */
+const leftInPage = (page: Page, words: string[]) =>
+  page.evaluate((all) => {
+    const html = document.documentElement.outerHTML + [...document.querySelectorAll("input,textarea")].map((e) => (e as HTMLInputElement).value).join(" ");
+    return html.includes(all.join(" ")) || all.filter((w) => new RegExp(`>${w}<`).test(html)).length > 3;
+  }, words);
+
+for (const wallet of ["pin-nobio", "device"] as const) {
+  test(`the phrase is written down in the open wallet, and the new PIN stays offered (${wallet})`, async ({ page }) => {
+    const logged: string[] = [];
+    page.on("console", (m) => logged.push(m.text()));
+    await openPhone(page, "funded", "light", `&unlock=${wallet}&keyGone=1`);
+    await expect(sheet(page)).toBeVisible();
+    const prompts = await world<number>(page, "phone.prompts");
+    let words = await showPhrase(page);
+    expect(words).toHaveLength(12);
+    expect(await world<number>(page, "phone.prompts")).toBe(prompts + 1);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    // Closed, it is gone from the page; the next time asks the phone again.
+    await phraseSheet(page).getByRole("button", { name: "Close" }).tap();
+    await expect(phraseSheet(page)).toHaveCount(0);
+    expect(await leftInPage(page, words)).toBe(false);
+    await expect(sheet(page)).toBeVisible();
+    words = await showPhrase(page);
+    expect(await world<number>(page, "phone.prompts")).toBe(prompts + 2);
+    // So does going back to it from its check.
+    await page.getByTestId("recovery-continue").tap();
+    await page.getByTestId("recovery-show-again").tap();
+    await expect(page.getByTestId("recovery-reveal")).toBeVisible();
+    expect(await leftInPage(page, words)).toBe(false);
+    await page.getByTestId("recovery-reveal").tap();
+    await expect(page.getByTestId("recovery-words")).toBeVisible();
+    expect(await world<number>(page, "phone.prompts")).toBe(prompts + 3);
+    await answerCheck(page, words);
+    await expect(phraseSheet(page)).toHaveCount(0);
+    expect(Object.values(await world<Record<string, string>>(page, "phraseBackups"))).toEqual(["verified"]);
+    // The new PIN is still offered, and the phrase, backed up, no more.
+    await expect(sheet(page)).toBeVisible();
+    await expect(page.getByTestId("lost-pin-why")).toHaveText("Without one, only your recovery phrase opens this wallet again.");
+    await expect(page.getByTestId("lost-pin-new-phrase")).toHaveCount(0);
+    expect(await leftInPage(page, words)).toBe(false);
+    expect(logged.filter((line) => line.includes(words.slice(0, 3).join(" ")))).toEqual([]);
+    expect(await calls(page, "authorize")).toBe(0);
+    await setNewPin(page);
+    await expect(sheet(page)).toHaveCount(0);
+  });
+}
+
+test("no word shows, and nothing is asked, until the screen is kept out of captures", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await expect(sheet(page)).toBeVisible();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shell_sync"));
+  await page.getByTestId("lost-pin-new-phrase").tap();
+  await expect(page.getByTestId("protection-pending")).toBeVisible();
+  await expect(page.getByTestId("recovery-reveal")).toHaveCount(0);
+  await release.evaluate((r) => r());
+  await page.getByTestId("recovery-reveal").tap();
+  await expect(page.getByTestId("recovery-words")).toBeVisible();
+  expect(await calls(page, "reveal_lost_phrase")).toBe(1);
+});
+
+test("the phone's prompt cancelled shows no phrase, and it can be asked again", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1&prompt=cancel");
+  await page.getByTestId("lost-pin-new-phrase").tap();
+  await page.getByTestId("recovery-reveal").tap();
+  await expect(page.getByTestId("recovery-error")).toHaveText("Cancelled. Nothing changed.");
+  await expect(page.getByTestId("recovery-words")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await page.getByTestId("recovery-reveal").tap();
+  await expect(page.getByTestId("recovery-words")).toBeVisible();
+});
+
+test("after a new PIN that could not be saved the phrase is in the same sheet, and counts though that is not saved either", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await expect(sheet(page)).toBeVisible();
+  await page.evaluate(() => Object.assign(window.__dwFixture!.world.phone!, { vaultFull: true, recordFull: true }));
+  await setNewPin(page);
+  await expect(sheet(page).getByRole("alert").filter({ hasText: "wasn't saved" })).toBeVisible();
+  const words = await showPhrase(page);
+  await answerCheck(page, words);
+  await expect(page.getByTestId("recovery-unsaved")).toHaveText(
+    "Your recovery phrase counts as backed up, but this phone couldn't save that. Free up space, or you may be asked again.",
+  );
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  expect(await leftInPage(page, words)).toBe(false);
+  await page.getByTestId("recovery-done").tap();
+  await expect(phraseSheet(page)).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible();
+  await page.evaluate(() => (window.__dwFixture!.world.phone!.vaultFull = false));
+  await setNewPin(page);
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test("Security shows an unwritten phrase the same way, and a wallet whose PIN works still asks for it", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await sheet(page).getByRole("button", { name: "Close" }).tap();
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-backup-phrase").tap();
+  await page.getByTestId("recovery-reveal").tap();
+  await expect(page.getByTestId("recovery-words")).toBeVisible();
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-security-recovery-phrase").tap();
+  await expect(phraseSheet(page).getByTestId("recovery-passphrase")).toBeVisible();
+  await expect(page.getByTestId("recovery-reveal")).toHaveCount(0);
+});
+
 test("it is offered once; closed, it does not come back by itself, and Security opens it again", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();

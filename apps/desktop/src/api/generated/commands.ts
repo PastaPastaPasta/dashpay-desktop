@@ -826,12 +826,26 @@ export function checkNewPhrase(phrase: string): Promise<PhraseCheck> {
 }
 
 /**
+ * The phrase of a wallet that is open now and that nothing on the phone
+ * opens again (`newPinDue` in the status), as `revealMnemonic` without
+ * the PIN the phone lost: the phone's own lock is asked each time, right
+ * before, where it has one. Only while that wallet's phrase is not backed
+ * up; otherwise it takes the PIN (`app.pin_required`), or
+ * `app.restore_needed` as for `replaceLostPin`.
+ */
+export function revealLostPhrase(walletId: string, prompt: DevicePrompt): Promise<RevealedMnemonic> {
+  return invoke<RevealedMnemonic>("reveal_lost_phrase", { walletId, prompt });
+}
+
+/**
  * The words at the check's positions. Right: a revealed wallet's phrase
  * is recorded as backed up, a generated one as checked for
- * `importWallet`. A check is used once, right or wrong.
+ * `importWallet`. A check is used once, right or wrong. `false`: the
+ * phrase counts as backed up until the app closes, but the phone could
+ * not save that.
  */
-export function confirmPhraseBackup(ticket: string, words: Array<string>): Promise<null> {
-  return invoke<null>("confirm_phrase_backup", { ticket, words });
+export function confirmPhraseBackup(ticket: string, words: Array<string>): Promise<boolean> {
+  return invoke<boolean>("confirm_phrase_backup", { ticket, words });
 }
 
 /**
@@ -5687,6 +5701,7 @@ export type CommandArgs = {
   reveal_mnemonic: { walletId: string; grantId: string };
   phrase_backups: {  };
   check_new_phrase: { phrase: string };
+  reveal_lost_phrase: { walletId: string; prompt: DevicePrompt };
   confirm_phrase_backup: { ticket: string; words: Array<string> };
   drop_phrase_check: { ticket: string };
   adopt_phrase_backups: { later: Array<string> };
@@ -6327,7 +6342,8 @@ export type CommandResults = {
   reveal_mnemonic: RevealedMnemonic;
   phrase_backups: Array<PhraseBackupEntry>;
   check_new_phrase: PhraseCheck;
-  confirm_phrase_backup: null;
+  reveal_lost_phrase: RevealedMnemonic;
+  confirm_phrase_backup: boolean;
   drop_phrase_check: null;
   adopt_phrase_backups: Array<PhraseBackupEntry>;
   quick_unlock_provider: string | null;
@@ -6969,6 +6985,7 @@ export const COMMANDS: Record<CommandName, string> = {
   reveal_mnemonic: "vault",
   phrase_backups: "vault",
   check_new_phrase: "vault",
+  reveal_lost_phrase: "vault",
   confirm_phrase_backup: "vault",
   drop_phrase_check: "vault",
   adopt_phrase_backups: "vault",

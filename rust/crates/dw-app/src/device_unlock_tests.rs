@@ -1163,6 +1163,35 @@ fn a_pin_replaces_a_lost_device_key_while_the_wallet_is_open() {
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
 }
 
+/// The key went with the phone's lock: the open wallet shows the phrase nobody wrote down, once
+/// written down it counts, and a PIN still takes the lost key's place.
+#[test]
+fn a_phrase_is_written_down_once_the_device_key_is_lost_while_the_wallet_is_open() {
+    let store = FakeStore::new();
+    let (demo, wallet, mnemonic) = protected(&store);
+    unlock_device(&demo).unwrap();
+    let show = json!({ "walletId": wallet, "prompt": prompt() });
+    demo.err("reveal_lost_phrase", show.clone(), "app.pin_required");
+    store.remove_screen_lock();
+    let revealed = demo.ok("reveal_lost_phrase", show);
+    assert_eq!(revealed["phrase"], json!(mnemonic));
+    let words: Vec<&str> = mnemonic.split(' ').collect();
+    let answers: Vec<&str> = (revealed["check"]["positions"].as_array().unwrap().iter())
+        .map(|p| words[p.as_u64().unwrap() as usize])
+        .collect();
+    let saved = demo.ok(
+        "confirm_phrase_backup",
+        json!({ "ticket": revealed["check"]["ticket"], "words": answers }),
+    );
+    assert_eq!(saved, json!(true));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["newPinDue"], json!(true), "{status}");
+    demo.ok(
+        "replace_lost_pin",
+        json!({ "newPin": "4829", "prompt": prompt() }),
+    );
+}
+
 /// The app's credential markers: public text that stands for a prompt, never a passphrase.
 const MARKERS: [&str; 3] = [
     "\u{0}dw:device-lock",

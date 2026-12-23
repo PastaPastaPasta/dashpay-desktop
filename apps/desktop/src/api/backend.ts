@@ -58,12 +58,16 @@ export interface Backend {
   /** Drops a grant before it expires (unknown ids are ignored). */
   revokeGrant(grantId: string): Promise<null>;
   revealMnemonic(walletId: string, grantId: string): Promise<RevealedMnemonic>;
+  /** The phrase of an open wallet whose key the phone lost (`newPinDue`), while it is not backed up:
+   * behind the phone's own lock, asked each time, where it has one. Phones only. */
+  revealLostPhrase?(walletId: string): Promise<RevealedMnemonic>;
   /** Each wallet's recovery-phrase backup as dw-app records it (a wallet not listed has none yet). */
   phraseBackups(): Promise<PhraseBackupEntry[]>;
   /** The written-down check for a phrase `generateMnemonic` gave in this run. */
   checkNewPhrase(phrase: string): Promise<PhraseCheck>;
-  /** The words at the check's positions; right, the phrase counts as backed up. Used once. */
-  confirmPhraseBackup(ticket: string, words: string[]): Promise<null>;
+  /** The words at the check's positions; right, the phrase counts as backed up. Used once. `false`:
+   * it counts until the app closes, but that could not be saved. */
+  confirmPhraseBackup(ticket: string, words: string[]): Promise<boolean>;
   /** The check is no longer asked (its sheet closed): dw-app forgets it now. */
   dropPhraseCheck?(ticket: string): Promise<null>;
   /** The renderer's earlier "Later" list, taken once by dw-app; the facts in force come back. */

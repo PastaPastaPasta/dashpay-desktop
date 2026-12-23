@@ -2821,17 +2821,37 @@ impl Vault {
     ) -> Result<RevealedMnemonic, VaultError> {
         let token = self.redeem_grant(grant_id, GrantKind::RevealSecret, Some(wallet))?;
         self.gated(VaultError::Locked, |op| {
-            let dek = self.key_for(op, &token)?;
-            let phrase = self
-                .read_record(&dek, &record_id(wallet, REC_MNEMONIC))?
-                .ok_or(VaultError::NoSecret)?;
-            let bip39_passphrase = self
-                .read_record(&dek, &record_id(wallet, REC_PASSPHRASE))?
-                .unwrap_or_default();
-            Ok(RevealedMnemonic {
-                phrase,
-                bip39_passphrase,
-            })
+            self.read_mnemonic(&self.key_for(op, &token)?, wallet)
+        })
+    }
+
+    /// [`Self::reveal_mnemonic`] for a vault whose passphrase nobody can give
+    /// any more (a phone lost the key it was kept under), with the key of the
+    /// open vault. Refused while locked or open for mixing only. It proves
+    /// nothing about who asks: the caller decides that first.
+    pub fn reveal_open_mnemonic(&self, wallet: &WalletId) -> Result<RevealedMnemonic, VaultError> {
+        if self.unencrypted() {
+            return Err(VaultError::NotEncrypted);
+        }
+        self.gated(VaultError::Locked, |op| {
+            self.read_mnemonic(&self.gated_dek(op)?, wallet)
+        })
+    }
+
+    fn read_mnemonic(
+        &self,
+        dek: &Key32,
+        wallet: &WalletId,
+    ) -> Result<RevealedMnemonic, VaultError> {
+        let phrase = self
+            .read_record(dek, &record_id(wallet, REC_MNEMONIC))?
+            .ok_or(VaultError::NoSecret)?;
+        let bip39_passphrase = self
+            .read_record(dek, &record_id(wallet, REC_PASSPHRASE))?
+            .unwrap_or_default();
+        Ok(RevealedMnemonic {
+            phrase,
+            bip39_passphrase,
         })
     }
 
@@ -5080,6 +5100,52 @@ mod tests {
         let open = vault_with_wallet(dir.path(), None, 0x5a);
         assert!(matches!(
             open.check_lost_passphrase_change(b"new-pw"),
+            Err(VaultError::NotEncrypted)
+        ));
+    }
+
+    /// The open vault's key shows a wallet's phrase as a grant would, only while the vault is open in
+    /// full.
+    #[test]
+    fn the_open_vaults_key_shows_a_phrase_only_while_it_is_open_in_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = vault_with_wallet(dir.path(), Some(b"pw"), 0x5a);
+        let w = [1u8; 32];
+        let grant = v
+            .authorize(
+                GrantPurpose::RevealSecret,
+                Some(&w),
+                Credential::Passphrase(b"pw"),
+            )
+            .unwrap();
+        let expected = v.reveal_mnemonic(&w, &grant.id);
+        let open = v.reveal_open_mnemonic(&w);
+        match (&expected, &open) {
+            (Ok(expected), Ok(open)) => {
+                assert_eq!(expected.phrase, open.phrase);
+                assert_eq!(expected.bip39_passphrase, open.bip39_passphrase);
+            }
+            other => panic!("{:?}", (other.0.is_ok(), other.1.is_ok())),
+        }
+        assert!(matches!(
+            v.reveal_open_mnemonic(&[2u8; 32]),
+            Err(VaultError::NoSecret)
+        ));
+        v.lock();
+        assert!(matches!(
+            v.reveal_open_mnemonic(&w),
+            Err(VaultError::Locked)
+        ));
+        v.unlock(b"pw", UnlockScope::MixingOnly).unwrap();
+        assert!(matches!(
+            v.reveal_open_mnemonic(&w),
+            Err(VaultError::MixingOnly)
+        ));
+
+        let dir = tempfile::tempdir().unwrap();
+        let open = vault_with_wallet(dir.path(), None, 0x5a);
+        assert!(matches!(
+            open.reveal_open_mnemonic(&w),
             Err(VaultError::NotEncrypted)
         ));
     }
