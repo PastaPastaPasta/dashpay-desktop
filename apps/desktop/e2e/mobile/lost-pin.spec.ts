@@ -52,6 +52,7 @@ test("a new PIN that could not be saved says so, sends nobody to a restart, and 
   // Once the sheet has slid in.
   let before = await key.boundingBox();
   await expect(async () => {
+    await expect(key).toBeInViewport({ ratio: 1, timeout: 100 });
     const last = before;
     before = await key.boundingBox();
     expect(before).toEqual(last);
