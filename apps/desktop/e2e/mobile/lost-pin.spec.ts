@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { SECOND_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
-import { trackPageErrors } from "../helpers";
+import { network, trackPageErrors } from "../helpers";
 import { fromMore, leaveAndReturn, openPhone } from "./phone";
 import { enterPin } from "./pin";
 
@@ -212,10 +212,10 @@ test("while the new PIN is being set the sheet says so, and nothing in it moves"
   expect(await key.boundingBox()).toEqual(before);
 });
 
-test("with no network the written-down phrase and the new PIN are still said at once", async ({ page, context }) => {
+test("with no network the written-down phrase and the new PIN are still said at once", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();
-  await context.setOffline(true);
+  await network(page, false);
   await answerCheck(page, await showPhrase(page));
   await expect(sheet(page)).toBeVisible();
   await expect(page.getByTestId("lost-pin-why")).toHaveText("Without one, this phone can't open the wallet again after it locks.");
