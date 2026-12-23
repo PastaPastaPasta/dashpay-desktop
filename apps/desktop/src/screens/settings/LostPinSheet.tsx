@@ -14,6 +14,7 @@ import { NewPin } from "../../components/PinPad";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
+import { needsItsKeys } from "../../settings/wallets";
 import { RecoveryPhraseSheet } from "../RecoveryPhrase";
 
 export function LostPinSheet({ walletId, onClose }: { walletId: string | null; onClose: () => void }) {
@@ -31,7 +32,9 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   // Written down here, over whatever sheet this one is over; then the new PIN again.
   const [phraseOf, setPhraseOf] = useState<string | null>(null);
   const backToPin = useCallback(() => setPhraseOf(null), []);
-  const why = unwritten || !backups || !wallets ? "lock.pin.lost" : "lock.pin.lostBackedUp";
+  // A wallet no phrase brings back whole (settings/wallets.ts): its file or keys are what to keep.
+  const keysOnly = wallets?.some((w) => backups?.get(w.walletId) === "pending" && needsItsKeys(w)) === true;
+  const why = unwritten || !backups || !wallets ? "lock.pin.lost" : keysOnly ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
   const set = async (pin: string) => {
     setBusy(true);
     setError(null);

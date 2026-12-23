@@ -286,6 +286,25 @@ test("a key lost while the wallet is open is noticed on the return to the app, w
   expect(await world<number>(page, "phone.prompts")).toBe(prompts);
 });
 
+test("a wallet without a recovery phrase is told to keep its file or keys, and is offered no phrase", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const wallet = world.wallets[0];
+    wallet.summary = { ...wallet.summary, hasMnemonic: false };
+    world.phraseBackups = { [wallet.summary.walletId]: "pending" };
+    world.phone!.pinInvalidated = true;
+    emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("This wallet won't open again without one. Keep the file or keys you added it with.");
+  await expect(sheet(page)).not.toContainText("recovery phrase");
+  await expect(page.getByTestId("lost-pin-new-phrase")).toHaveCount(0);
+  await setNewPin(page);
+  await expect(sheet(page)).toHaveCount(0);
+});
+
 test("a link that takes its place only puts it off", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();
