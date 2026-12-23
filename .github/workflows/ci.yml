@@ -172,8 +172,9 @@ jobs:
     name: Rust lint (fmt, clippy)
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.lint == 'false') }}
-    runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
-    # Ten minutes on a hosted runner, about an hour on the pool's slowest host.
+    # On main always hosted: it saves the cache that this job restores everywhere, and only a hosted runner's entry
+    # unpacks on both kinds.
+    runs-on: ${{ fromJSON(github.ref != 'refs/heads/main' && needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
     timeout-minutes: 85
     defaults:
       run:
@@ -213,15 +214,18 @@ jobs:
       # Only that toolchain: rust-cache's key hashes every installed one.
       - name: Rust toolchain (rust-toolchain.toml)
         run: ../ci/github/rust-toolchain-only.sh
+      # Not the test jobs' ci-Linux: clippy cannot use what they compiled and checked every dependency again. Its own
+      # results are a fifth of the size.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: ${{ steps.runner.outputs.rust }} -> target
-          shared-key: ci-${{ runner.os }}
-          save-if: false
+          shared-key: ci-lint-${{ runner.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/pinned-sources
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo clippy -p dw-app -p dwcli --all-targets --features "dw-app/selftest,dwcli/mix-shield-test,dwcli/platform-addr-fund" --locked -- -D warnings
+      # The whole workspace: with -p, other features apply and clippy checks Platform's crates again.
+      - run: cargo clippy --workspace --all-targets --features "dw-app/selftest,dwcli/mix-shield-test,dwcli/platform-addr-fund" --locked -- -D warnings
       # The lockfiles' half of this also runs in every `pnpm build`; cargo knows which crates are in the app.
       - name: Third-party license notice (docs/third-party-licenses.md)
         working-directory: .

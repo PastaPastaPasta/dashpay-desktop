@@ -84,7 +84,7 @@ FORK_SAFE_RUNNER = re.compile(
     r"github\.repository && " + HOSTED_DEFAULT + r" \|\| " + DEFAULTED
 )
 BUILD_RUNNER = re.compile(
-    r"\$\{\{ fromJSON\(needs\.([a-z-]+)\.outputs\.short-runner \|\| '\"ubuntu-24\.04\"'\) \}\}"
+    r"\$\{\{ fromJSON\((?:github\.ref != 'refs/heads/main' && )?needs\.([a-z-]+)\.outputs\.short-runner \|\| '\"ubuntu-24\.04\"'\) \}\}"
 )
 BUILD_RUNNER_OUTPUT = (
     "${{ steps.pool.outputs.short == 'true' && (github.event_name != 'pull_request' || "

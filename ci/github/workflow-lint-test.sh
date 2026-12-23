@@ -336,6 +336,10 @@ on_build() { # on_build <pass|fail> <name> <runner> <output> [line of the job] [
   if [[ $got == "$1" ]]; then echo "ok: $2"; else echo "FAIL: $2: expected $1, got $got"; cat "$work/err"; fail=1; fi
 }
 on_build pass "a job on the build pool" "$build" "$output"
+on_build pass "a build pool job that main keeps hosted" \
+  "\${{ fromJSON(github.ref != 'refs/heads/main' && needs.changes.outputs.short-runner || '\"ubuntu-24.04\"') }}" "$output"
+on_build fail "a build pool job behind another condition" \
+  "\${{ fromJSON(github.ref == 'refs/heads/main' && needs.changes.outputs.short-runner || '\"ubuntu-24.04\"') }}" "$output"
 on_build fail "a build pool output without the fork check" "$build" "${output/$same && /}"
 on_build fail "a build pool output without the bot check" "$build" "${output/ && github.event.pull_request.user.type \!= \'Bot\'/}"
 on_build fail "a build pool output with another label" "$build" "${output//dash-x64-build/gh-runner}"
