@@ -272,7 +272,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
     }
     if (!current()) return;
     if (texts === null) return setBusy(null);
-    let why = source === "link" ? CLAIM_COPY.paste.refused : tr("dashpay.claim.paste.qr.invalid");
+    const refused = source === "link" ? CLAIM_COPY.paste.refused : tr("dashpay.claim.paste.qr.invalid");
     for (const link of texts.map((x) => x.trim()).filter(Boolean)) {
       try {
         const linkId = await b.stashInvitation(link);
@@ -284,10 +284,10 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
         return;
       } catch (e) {
         if (!current()) return;
-        if (!hasCode(e, "invitation.invalid")) why = errorMessage(e);
+        if (!hasCode(e, "invitation.invalid")) return fail(errorMessage(e));
       }
     }
-    fail(why);
+    fail(refused);
   };
   const image = (file: File) => {
     if (file.size > MAX_IMAGE_BYTES) return setProblem(AddText.imageTooLarge);
@@ -370,7 +370,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
             screen={scanMode.data === "picker" ? { capturing: busy === "screen", onScan: () => void open("screen", () => b.scanQrScreen()), onCancel: () => { latest.current++; setBusy(null); } } : null}
             screenPending={scanMode.isPending}
           />
-          {scanMode.data === "copyShortcut" && <p className="field-hint" data-testid="claim-qr-screen-shortcut">{tr("dashpay.claim.paste.qr.screenShortcut")}</p>}
+          {scanMode.data === "copyShortcut" && <p className="field-hint" data-testid="claim-qr-screen-shortcut">{AddText.screenShortcut}</p>}
         </div>
         <div className="sheet-actions">
           <DashButton variant="tintedGray" size="large" type="button" onClick={onClose}>

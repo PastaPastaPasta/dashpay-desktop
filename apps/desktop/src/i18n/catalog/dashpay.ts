@@ -988,7 +988,6 @@ export const dashpay = {
       ok: "Open invitation",
       qr: {
         scan: "Or scan its QR code",
-        screenShortcut: "Take a screenshot, then paste the QR image here.",
         invalid: "The QR code does not contain a valid DashPay invitation.",
       },
     },
