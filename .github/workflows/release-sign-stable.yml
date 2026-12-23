@@ -13,8 +13,12 @@
 #
 # Nothing is published here. release-publish-signed.yml, dispatched on the tag, checks every signature again against the
 # identities pinned at the tag: once with dry_run=true, then to publish.
+#
+# With route=prerelease (docs/release/STABLE-SIGNING.md, "Ship a version") only `sign` runs, with the gate inside it, and
+# release-publish-signed.yml takes the signatures from this run (sign_run_id). It publishes a pre-release under test.
+# The signatures never reach detached-sigs/<tag>, from which the other route publishes straight to Latest.
 name: Sign stable release
-run-name: Sign ${{ inputs.tag }}
+run-name: Sign ${{ inputs.tag }}${{ inputs.route == 'prerelease' && ' for a pre-release' || '' }}
 
 on:
   workflow_dispatch:
@@ -31,6 +35,12 @@ on:
         description: "Full 40-hex commit, the tip of detached-sigs/<tag>, holding the installer's Windows signature"
         required: true
         type: string
+      route:
+        description: "candidate: a soaked candidate of the same commit, published straight to Latest. prerelease: published as a pre-release, tested, then promoted"
+        required: false
+        default: candidate
+        type: choice
+        options: [candidate, prerelease]
       expedite_reason:
         description: "Security fix, broken stable or first release only: why the candidate may soak 2 hours instead of 48"
         required: false
@@ -51,6 +61,7 @@ concurrency:
 jobs:
   gate:
     name: May this tag be signed?
+    if: ${{ inputs.route != 'prerelease' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -80,6 +91,7 @@ jobs:
   sign:
     name: Sign SHA256SUMS and the stable update manifest
     needs: gate
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || inputs.route == 'prerelease' && needs.gate.result == 'skipped') }}
     environment: stable-signing
     runs-on: macos-15
     timeout-minutes: 45
@@ -94,11 +106,12 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_WIN_REF: ${{ inputs.windows_sig_ref }}
           GATE_SHA: ${{ needs.gate.outputs.tag_sha }}
+          ROUTE: ${{ inputs.route }}
         run: |
           [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::not on main" >&2; exit 1; }
           [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must be vX.Y.Z" >&2; exit 1; }
           [[ "$INPUT_WIN_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::windows_sig_ref must be a full 40-hex commit" >&2; exit 1; }
-          [[ "$GATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the gate named no commit" >&2; exit 1; }
+          [[ "$ROUTE" == prerelease || "$GATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the gate named no commit" >&2; exit 1; }
           {
             echo "TAG=$INPUT_TAG"
             echo "VERSION=${INPUT_TAG#v}"
@@ -117,6 +130,8 @@ jobs:
         run: |
           git fetch --quiet origin "+refs/tags/$TAG:refs/tags/$TAG"
           now=$(git rev-parse "refs/tags/$TAG^{commit}")
+          # The route prerelease has no gate job before this one: the gate below decides on this commit.
+          [[ -n "$TAG_SHA" ]] || { TAG_SHA=$now; echo "TAG_SHA=$now" >> "$GITHUB_ENV"; }
           [[ "$now" == "$TAG_SHA" ]] || { echo "::error::$TAG names $now, but the gate passed $TAG_SHA" >&2; exit 1; }
           if grep -qx -- '-----BEGIN CERTIFICATE-----' docs/release/windows-ca.pem; then
             echo "WIN_CA=docs/release/windows-ca.pem" >> "$GITHUB_ENV"
@@ -128,7 +143,8 @@ jobs:
           RUN_ID: ${{ inputs.release_run_id }}
           EXPEDITE: ${{ inputs.expedite_reason }}
           WIN_REF: ${{ inputs.windows_sig_ref }}
-        run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE"
+          ROUTE: ${{ inputs.route }}
+        run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE" --route "$ROUTE"
       - name: Build pinned osslsigncode with runner OpenSSL and use runner GnuPG
         run: bash ci/github/install-signing-tools.sh
       - name: Download and attestation-verify the unsigned build and CI's macOS signature
@@ -186,11 +202,12 @@ jobs:
           name: stable-signed-${{ inputs.tag }}
           path: ${{ runner.temp }}/stable-signed/
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 14
 
   stage:
     name: Stage the signatures for publishing
     needs: sign
+    if: ${{ inputs.route != 'prerelease' && needs.sign.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

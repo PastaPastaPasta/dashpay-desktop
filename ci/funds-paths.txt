@@ -19,6 +19,12 @@ ci/release/**
 ci/github/release-*
 scripts/sign-stable-release*.sh
 
+# The installed-app tests a release must pass to become Latest.
+.github/workflows/macos-qa.yml
+.github/workflows/rc-smoke.yml
+ci/macos-qa/**
+ci/rc-smoke/**
+
 # What decides that a commit is tested: stable signing relies on these runs, and on the Platform fee tests.
 .github/workflows/ci.yml
 .github/workflows/nightly.yml

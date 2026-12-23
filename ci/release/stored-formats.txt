@@ -1,0 +1,65 @@
+# The formats in which a wallet is stored, for ci/release/stored-formats.sh. When one of them changes between two
+# releases, users who opened the new version may not be able to go back, so the new one waits 24 hours as a pre-release
+# (docs/release/STABLE-SIGNING.md).
+#
+#   PATH        a file, or a directory with everything in it
+#   PATH NAME   the constant NAME in that file
+#   - PATH NAME a constant with a version in its name that is no stored format, or only a cache's
+#
+# A new constant called SCHEMA, FORMAT, VERSION or VER must be added here, or the Rust lint job fails. If in doubt, list
+# it as stored: that costs a day, the other mistake can cost a wallet.
+
+# app.sqlite
+rust/crates/dw-appdb/migrations
+# dispatch.sqlite
+rust/crates/dw-appdb/src/dispatch.rs DISPATCH_SCHEMA
+# wallet.sqlite: the_pinned_store_schema_is_known fails until this names the schema of the pinned library
+rust/crates/dw-engine/src/store_repair.rs KNOWN_SCHEMA
+# The vault, and what the app seals beside it
+rust/crates/dw-vault/src/file.rs FORMAT
+rust/crates/dw-vault/src/file.rs SCHEMA_VER
+rust/crates/dw-vault/src/vault.rs SEED_RECORD_VERSION
+rust/crates/dw-vault/src/vault/links.rs ENTRY_VERSION
+rust/crates/dw-vault/src/vault/compat.rs BUNDLE_VERSION
+rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION
+rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION_LENGTH
+rust/crates/dw-app/src/pin_unlock.rs RECORD_VERSION
+rust/crates/dw-app/src/device_unlock.rs INDEX_VERSION
+rust/crates/dw-app/src/phrase_backup.rs VERSION
+# Rows and files the engine writes
+rust/crates/dw-engine/src/backup.rs FORMAT_VERSION
+rust/crates/dw-engine/src/backup.rs UTF8_TEXT_VERSION
+rust/crates/dw-engine/src/keys.rs MARKER_VERSION
+rust/crates/dw-engine/src/keys.rs NARROW_MARKER_VERSION
+rust/crates/dw-engine/src/contact_coverage.rs VERSION
+rust/crates/dw-engine/src/platform/registration_rows.rs FUNDING_VERSION
+rust/crates/dw-engine/src/platform/registration_rows.rs PROFILE_VERSION
+rust/crates/dw-engine/src/platform/reverify.rs DIGEST_VERSION
+rust/crates/dw-engine/src/masternodes/aggregate.rs SHARED_PAYLOAD_VERSION
+rust/crates/dw-protx/src/shared/mod.rs CURRENT_VERSION
+rust/crates/dw-protx/src/shared/envelope.rs SIGS_VERSION
+rust/crates/dw-protx/src/shared/session/mod.rs SESSION_VERSION
+rust/crates/dw-store-upgrade/src/restore.rs FORMAT
+rust/crates/dw-store-upgrade/src/snapshot.rs MARKER_FORMAT
+rust/crates/dw-walletconnect/src/persistence.rs STORE_VERSION
+
+# Not stored: network protocols, transaction and message formats, builds, old formats that are only read, caches
+- rust/crates/dw-app/src/api/gift_cards/bitrefill.rs UNKNOWN_BARCODE_FORMAT
+- rust/crates/dw-appdb/src/dispatch.rs SCHEMA_BASE
+- rust/crates/dw-coinjoin/src/messages.rs COINJOIN_REBALANCE_VERSION
+- rust/crates/dw-compat/src/bdb.rs BTREE_VERSION
+- rust/crates/dw-engine/src/platform/app_connect_plan.rs MIN_PROTOCOL_VERSION
+- rust/crates/dw-engine/src/platform/shielded.rs SHIELDED_ACTIVATION_VERSION
+- rust/crates/dw-engine/src/rates/state.rs VERSION
+- rust/crates/dw-engine/src/store_repair.rs FORK_SCHEMA
+- rust/crates/dw-engine/src/tools.rs BUILD_VERSION
+- rust/crates/dw-engine/src/tools.rs ENGINE_VERSION
+- rust/crates/dw-p2p/src/session.rs COINJOIN_PROTOCOL_VERSION
+- rust/crates/dw-p2p/src/session.rs MIN_PEER_PROTO_VERSION
+- rust/crates/dw-protx/src/shared/netinfo.rs EXT_NET_INFO_VERSION
+- rust/crates/dw-protx/src/shared/rawtx.rs SPECIAL_VERSION
+- rust/crates/dw-protx/src/shared/registration.rs PROTX_VERSION_EXT_ADDR
+- rust/crates/dw-psbt/src/psbt/map/global.rs PSBT_GLOBAL_VERSION
+- rust/crates/dw-update-manifest/src/lib.rs SCHEMA
+- rust/crates/dw-uri/src/connect.rs VERSION
+- rust/crates/dw-vault/src/vault/compat.rs LEGACY_BUNDLE_VERSION

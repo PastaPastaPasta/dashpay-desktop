@@ -52,6 +52,13 @@ with whole seconds and a trailing `Z`. Each `sha256` and `size` describes the ex
 NSIS installer and the notarized macOS app archive are the files a release already lists in `SHA256SUMS`.
 `scripts/sign-stable-release.sh` writes the manifest, so it is never written by hand.
 
+**A version that never becomes Latest.** A stable version is published as a pre-release first
+([`STABLE-SIGNING.md`](STABLE-SIGNING.md)), with a manifest that is already signed and valid. No installed copy reads it
+there: the app has only the two URLs above, and GitHub serves them from a full release, never from a draft or a
+pre-release. The release is created with the pre-release flag and `make_latest=false` in one call, so there is no moment
+in which it is Latest. A version that failed its tests stays a pre-release for good, and copies go from the version before
+it to the one after.
+
 ## What the app refuses
 
 The app refuses the update, and offers nothing, when any of these is true:

@@ -3605,6 +3605,9 @@ check "release-sign-stable.yml: main only, one keyed job, everything verified be
   '[[ $stable_rc -eq 0 ]]'
 if [[ $stable_rc -ne 0 ]]; then cat "$work/sign-stable.out" >&2; fi
 check "stable-gate.sh: its own tests pass" '"$here/../release/stable-gate-test.sh" > "$work/gate-test.out" 2>&1 || { cat "$work/gate-test.out" >&2; false; }'
+check "from the signed files to Latest and back: promotion-test.sh passes" '"$here/../release/promotion-test.sh" > "$work/promotion-test.out" 2>&1 || { cat "$work/promotion-test.out" >&2; false; }'
+check "release-publish-signed.yml: signatures of a signing run are published under test, never through the route to Latest" \
+  '[[ $(grep -cF "DW_UNDER_TEST: \${{ inputs.sign_run_id && '"'1' || ''"' }}" "$here/../../.github/workflows/release-publish-signed.yml") -eq 2 ]] && grep -qF "Sign \$TAG for a pre-release" "$here/../../.github/workflows/release-publish-signed.yml" && grep -qF "inputs.route == '"'prerelease' && ' for a pre-release'"'" "$here/../../.github/workflows/release-sign-stable.yml"'
 check "release-publish-signed.yml passes no test-only Windows flag to release-attach.sh" \
   '! grep -qE -- "--skip-win-chain-verify|--allow-non-darwin" "$here/../../.github/workflows/release-publish-signed.yml"'
 

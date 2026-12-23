@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""A stand-in for `gh` with GitHub's releases behind it, for promotion-test.sh. State: $FAKE/state.json.
+
+It follows GitHub's rules where they matter here: a draft or a pre-release is never Latest, published releases are
+immutable, Latest falls back to the newest full release, and a release published without make_latest=false becomes Latest.
+After every write it appends the state of Latest to $FAKE/history.
+
+FAIL_AT=N with FAIL=before|after|kill breaks write N: refused, done but answered with an error, or done and the caller
+killed.
+"""
+import datetime
+import hashlib
+import json
+import os
+import pathlib
+import signal
+import subprocess
+import sys
+
+root = pathlib.Path(os.environ["FAKE"])
+state_file = root / "state.json"
+db = json.loads(state_file.read_text())
+
+
+def fail(text):
+    print(f"gh: {text}", file=sys.stderr)
+    sys.exit(1)
+
+
+def full(r):
+    return not r["draft"] and not r["prerelease"]
+
+
+def latest():
+    chosen = [r for r in db["releases"] if full(r) and r["id"] == db.get("latest")]
+    return (chosen or sorted((r for r in db["releases"] if full(r)), key=lambda r: r["id"], reverse=True) or [None])[0]
+
+
+def write(change):
+    db["writes"] = db.get("writes", 0) + 1
+    hit = str(db["writes"]) == os.environ.get("FAIL_AT")
+    mode = os.environ.get("FAIL")
+    if hit and mode == "before":
+        state_file.write_text(json.dumps(db))
+        fail("boom (HTTP 500)")
+    result = change()
+    state_file.write_text(json.dumps(db))
+    now = latest()
+    with open(root / "history", "a", encoding="utf-8") as f:
+        f.write((now["tag_name"] if now else "none") + "\n")
+    if hit and mode == "kill":
+        os.kill(os.getppid(), signal.SIGKILL)
+        sys.exit(1)
+    if hit:
+        fail("Bad Gateway (HTTP 502)")
+    return result
+
+
+def by(key, value):
+    for r in db["releases"]:
+        if str(r[key]) == value:
+            return r
+    fail("Not Found (HTTP 404)")
+
+
+def change_release(r, fields):
+    was_public = not r["draft"]
+    make_latest = str(fields.pop("make_latest", "true" if not was_public else "keep")).lower()
+    r.update(fields)
+    if make_latest == "true":
+        if full(r):
+            db["latest"] = r["id"]
+        elif not r["draft"] and not r["prerelease"]:
+            fail("Validation Failed (HTTP 422)")
+    if was_public and r["draft"]:
+        fail("Validation Failed (HTTP 422)")
+    return r
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:2] == ["release", "upload"]:
+        r, path = by("tag_name", args[2]), pathlib.Path(args[3])
+        if not r["draft"]:
+            fail("Cannot upload assets to an immutable release. (HTTP 422)")
+        if any(a["name"] == path.name for a in r["assets"]):
+            fail("already_exists (HTTP 422)")
+
+        def upload():
+            db["next"] += 1
+            data = path.read_bytes()
+            if os.environ.get("FAKE_CORRUPT") == path.name:
+                data += b"x"
+            (root / f"asset-{db['next']}").write_bytes(data)
+            r["assets"].append({"id": db["next"], "name": path.name, "state": "uploaded",
+                                "digest": "sha256:" + hashlib.sha256(data).hexdigest()})
+        write(upload)
+        return
+    if args[0] != "api":
+        fail(f"unexpected call: {args}")
+    method, path, jq, fields, silent, i = "GET", None, None, {}, False, 1
+    while i < len(args):
+        a = args[i]
+        if a in ("-X", "--jq", "--input", "-f", "-F", "-H"):
+            v = args[i + 1]
+            if a == "-X":
+                method = v
+            elif a == "--jq":
+                jq = v
+            elif a == "--input":
+                fields = json.loads(pathlib.Path(v).read_text())
+            elif a != "-H":
+                k, v = v.split("=", 1)
+                fields[k] = json.loads(v) if a == "-F" else v
+            i += 2
+            continue
+        if a == "--silent":
+            silent = True
+        elif a != "--paginate":
+            path = a.removeprefix("repos/o/r/")
+        i += 1
+    parts = path.split("?")[0].split("/")
+    out = None
+    if parts[0] == "releases":
+        if method == "POST":
+            def create():
+                db["next"] += 1
+                r = {"id": db["next"], "assets": [], "author": {"login": "github-actions[bot]"}, "published_at": None,
+                     "draft": True, "prerelease": False, "body": ""}
+                db["releases"].insert(0, r)
+                return change_release(r, dict(fields, draft=fields.get("draft", False)))
+            out = write(create)
+        elif parts[1:2] == ["assets"]:
+            if method == "GET":
+                sys.stdout.buffer.write((root / f"asset-{parts[2]}").read_bytes())
+                return
+            r = next(r for r in db["releases"] if any(str(a["id"]) == parts[2] for a in r["assets"]))
+            if not r["draft"]:
+                fail("immutable release (HTTP 422)")
+            write(lambda: r["assets"].__setitem__(slice(None), [a for a in r["assets"] if str(a["id"]) != parts[2]]))
+        elif len(parts) == 1:
+            out = db["releases"]
+        elif parts[1] == "latest":
+            out = latest() or fail("Not Found (HTTP 404)")
+        elif parts[1] == "tags":
+            out = by("tag_name", parts[2])
+            if out["draft"]:
+                fail("Not Found (HTTP 404)")
+        else:
+            out = by("id", parts[1])
+            if method == "PATCH":
+                def patch():
+                    publishes = out["draft"] and fields.get("draft") is False
+                    r = change_release(out, fields)
+                    if publishes:
+                        r["published_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    return r
+                out = write(patch)
+            elif len(parts) == 3:
+                out = out["assets"]
+    elif parts[0] == "issues":
+        out = db["issues"].get(path.split("labels=")[1].split("&")[0], [])
+    elif parts[:2] == ["actions", "workflows"]:
+        if parts[2] not in db["runs"]:
+            fail("Not Found (HTTP 404)")
+        out = {"workflow_runs": db["runs"][parts[2]]}
+    elif parts[:2] == ["actions", "runs"]:
+        out = {"jobs": [{"name": n, "conclusion": "success"} for n in
+                        ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)")]}
+    else:
+        fail(f"unexpected path {path}")
+    if out is None or silent:
+        return
+    text = json.dumps(out)
+    if jq:
+        text = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True, check=True).stdout
+    sys.stdout.write(text)
+
+
+main()

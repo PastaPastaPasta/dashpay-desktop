@@ -12,6 +12,8 @@
 #
 #   gh workflow run macos-qa.yml --ref <branch> -f tag=v1.0.0-rc.N -f sha=<commit the tag points at>
 name: macOS release QA
+# promotion-gate.sh finds the run by this title. A run of only some steps gets another one.
+run-name: ${{ inputs.sums && format('macOS app test{0} of {1}, SHA256SUMS {2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.sums) || format('macOS release QA of {0}', inputs.tag) }}
 
 on:
   workflow_dispatch:
@@ -24,6 +26,10 @@ on:
         description: Commit the tag must point at
         type: string
         required: true
+      sums:
+        description: SHA-256 of the release's SHA256SUMS. promotion-gate.sh counts only a run that names it (docs/release/STABLE-SIGNING.md)
+        type: string
+        default: ""
       theme:
         description: App theme for the run
         type: choice
@@ -54,6 +60,7 @@ defaults:
 env:
   TAG: ${{ inputs.tag }}
   EXPECTED_SHA: ${{ inputs.sha }}
+  EXPECTED_SUMS: ${{ inputs.sums }}
   REPO: ${{ github.repository }}
 
 jobs:
@@ -79,6 +86,8 @@ jobs:
           cd "$RUNNER_TEMP/assets"
           gh release download "$TAG" -R "$REPO" -p '*-macos-universal.dmg' -p SHA256SUMS
           gh release download "$TAG" -R "$REPO" -p SHA256SUMS.asc 2>/dev/null || true
+          got=$(python3 -I -c 'import hashlib; print(hashlib.sha256(open("SHA256SUMS", "rb").read()).hexdigest())')
+          [[ -z "$EXPECTED_SUMS" || "$got" == "$EXPECTED_SUMS" ]] || { echo "::error::this release's SHA256SUMS is $got, not $EXPECTED_SUMS"; exit 1; }
           file=$(ls *-macos-universal.dmg)
           {
             echo "== attestations"
