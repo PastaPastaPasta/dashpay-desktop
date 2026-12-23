@@ -237,6 +237,14 @@ test.describe("a payment whose Dash was used, with no sign that it arrived", () 
     await expect(rows.nth(1)).toContainText("before asking the recipient if it arrived");
     await expect(page.getByTestId("pending-finish")).toHaveCount(0);
   });
+
+  test("its details say it too, also once Home's line is hidden", async ({ page }) => {
+    await open(page, "shielded-payment-unconfirmed");
+    await page.getByTestId("pending-unconfirmed-action").nth(0).click();
+    await expect(page.getByTestId("pending-unconfirmed")).toHaveCount(1);
+    await page.locator(`[data-txid="${"c0ffee05".repeat(8)}"]`).first().click();
+    await expect(page.getByTestId("tx-detail-unconfirmed")).toHaveText("Not confirmed The Dash was used, so don't pay again before asking @bob if it arrived.");
+  });
 });
 
 test.describe("item 10: a wallet with an unrecorded spend asks before it sends (DEC-1057)", () => {

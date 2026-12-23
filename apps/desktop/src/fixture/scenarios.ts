@@ -1799,6 +1799,13 @@ const SCENARIOS = {
       { txid: "c0ffee05".repeat(8), duffs: 50_000_000, recipientUser: { identity: IDENTITY.bob, username: "bob", displayName: null, avatarUrl: null }, ...paid },
       { txid: "c0ffee06".repeat(8), duffs: 25_000_000, ...paid },
     ];
+    const at = Math.floor(FIXTURE_NOW.getTime() / 1000) - 600;
+    w.wallets[0].rows = [
+      ...w.pending.shielded!.pendingShields.map((p): TxRow => ({
+        txid: p.txid, recordIndex: 0, txType: "assetLock", category: "sent", status: { kind: "confirmed", confirmations: 4, instantLocked: true, chainLocked: true, maturesIn: null }, timestamp: at, blockHeight: 1_200_400, amount: -(p.duffs + 226), fee: 226, address: null, label: null, purpose: { kind: "shieldPayment", activityId: null }, ...(p.recipientUser ? { counterparty: p.recipientUser } : {}), countsTowardBalance: true, involvesWatchOnly: false,
+      })),
+      ...w.wallets[0].rows,
+    ];
     lockedFromCore(w, 75_000_000);
     return w;
   },
