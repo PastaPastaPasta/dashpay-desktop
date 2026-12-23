@@ -44,6 +44,9 @@ def stale():
 
 def fail(text):
     print(f"gh: {text}", file=sys.stderr)
+    if sys.argv[1:2] == ["api"] and "(HTTP " in text and "--silent" not in sys.argv:
+        # As the real one: the body of the error goes to stdout, and --jq does not apply. It may end in a line break.
+        sys.stdout.write(json.dumps({"message": text}) + ("\n" if os.environ.get("FAIL_BODY") == "line" else ""))
     sys.exit(1)
 
 
@@ -279,6 +282,8 @@ def main():
     elif parts[:2] == ["actions", "runs"]:
         out = {"jobs": [{"name": n, "conclusion": "success"} for n in
                         ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)")]}
+    elif parts[:2] == ["git", "tags"]:
+        out = {"verification": {"verified": bool(db.get("verified"))}}
     elif parts[0] == "git":
         what = db.get("signatures", {}).get(parts[-1]) or fail("Not Found (HTTP 404)")
         out = {"object": {"sha": what["sha"]}} if parts[1] == "ref" else {"tree": [{"path": p} for p in what["files"]]}

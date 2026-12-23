@@ -144,6 +144,27 @@ before_release() {
   check "a rejected or failed signing run stops it" 'says 1 "--again sign" && [[ $(count release-sign-stable.yml) == 1 ]]'
   ship --again sign
   check "--again sign starts a new one" 'says 11 "approval" && [[ $(count release-sign-stable.yml) == 2 ]]'
+  to_windows; windows; set_state '(.runs["release.yml"] | last).head_sha = "e"'; ship
+  check "a build of the commit that the tag named before does not count" 'says 10 "the build of v1.0.1 to start" && [[ $(count release-sign-stable.yml) == 0 ]]'
+  to_windows; windows; set_state '.signatures |= with_entries(select(.key == "v1.0.1"))'; ship
+  check "a Windows signature whose files GitHub does not show yet is waited for" 'says 10 "does not show its files yet"'
+  # Somebody pushes another Windows signature: the request that is there still counts.
+  windows_again() { set_state '.signatures["v1.0.1"].sha = ("d" * 40) | .signatures["d" * 40] = .signatures["v1.0.1"]'; ship; }
+  to_sign; ended release-sign-stable.yml failure; windows_again
+  check "a rejection holds when another Windows signature is pushed" 'says 1 "--again sign" && grep -q "names another Windows signature" "$work/out" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  set_state '.issues["release-hold"] = [{number: 7}]'; ship --again sign
+  check "with a hold open, nobody is asked to approve" 'says 1 "release-hold issues: 7" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  set_state '.issues["release-hold"] = []'; ship --again sign
+  check "--again sign then uses the newest Windows signature" 'says 11 "approval" && [[ $(count release-sign-stable.yml) == 2 && $(last release-sign-stable.yml .inputs.windows_sig_ref) == "$(printf "d%.0s" $(seq 40))" ]] && ! grep -q "names another" "$work/out"'
+  to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting"'; windows_again
+  check "nor does it put a second request beside one that waits" 'says 11 "waits for the approval" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  ship --again sign
+  check "not even with --again sign" 'says 11 "waits for the approval" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  set_state '.issues["release-hold"] = [{number: 7}]'; ship
+  check "and with a hold open, the one that waits is not brought up for approval" 'says 1 "release-hold issues: 7"'
+  to_sign; ended release-sign-stable.yml success; ship; ended release-publish-signed.yml failure; windows_again
+  check "a signed version whose publication failed goes on, and is not signed again" \
+    'says 10 "starts again where it stopped" && [[ $(count release-sign-stable.yml) == 1 && $(count release-publish-signed.yml) == 2 && $(last release-publish-signed.yml .inputs.sign_run_id) == $(last release-sign-stable.yml .id) ]]'
   to_sign; ended release-sign-stable.yml success; ship; ended release-publish-signed.yml failure; ship
   check "a publication that stopped is started again" 'says 10 "starts again where it stopped" && [[ $(count release-publish-signed.yml) == 2 ]]'
   ended release-publish-signed.yml failure; ship; ended release-publish-signed.yml failure; ship
@@ -174,6 +195,32 @@ others() {
   check "an edited copy is refused" 'says 1 "differs from main"'
   to_windows; ship --wait
   check "--wait ends where a person is needed" 'says 11 "windows-signature.sh"'
+}
+
+# One bad answer before a good one changes nothing: gh prints the body of the error in front of it.
+hiccup() { # hiccup PATH WORKFLOW WHAT CODE TEXT
+  local n body
+  n=$(count "$2")
+  for body in none line; do
+    rm -f "$FAKE/failed"; FAIL_BODY=$body FAIL_READ=$1 FAIL_TIMES=1 ship
+    check "one bad answer about $3 (body: $body): the next one counts" 'says "'"$4"'" "'"$5"'" && [[ -s "$FAKE/failed" && $(count "'"$2"'") -eq '"$n"' ]]'
+  done
+}
+one_bad_answer() {
+  to_windows; hiccup release.yml/runs release.yml "the build" 11 "--run-id 50"
+  to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting"'
+  hiccup release-sign-stable.yml/runs release-sign-stable.yml "a signing run that waits for approval" 11 "waits for the approval"
+  hiccup git/ref release-sign-stable.yml "the Windows signature" 11 "waits for the approval"
+  hiccup git/trees release-sign-stable.yml "the Windows signature's files" 11 "waits for the approval"
+  ended release-sign-stable.yml failure; hiccup release-sign-stable.yml/runs release-sign-stable.yml "a rejected signing run" 1 "--again sign"
+  to_sign; ended release-sign-stable.yml success; ship; hiccup release-publish-signed.yml/runs release-publish-signed.yml "the publication" 10 "waiting for the publication"
+}
+
+one_bad_answer_later() {
+  to_apps; ended macos-qa.yml success; ended rc-smoke.yml failure; ended linux-smoke.yml success; hiccup rc-smoke.yml/runs rc-smoke.yml "a red app test" 1 "--again windows"
+  hiccup releases/tags rc-smoke.yml "the release" 1 "--again windows"
+  to_released; ended linux-smoke.yml failure; ended macos-qa.yml success; hiccup linux-smoke.yml/runs linux-smoke.yml "a red update test" 1 "--take-back v1.0.1"
+  hiccup o/r/releases linux-smoke.yml "the releases" 1 "--take-back v1.0.1"
 }
 
 no_answer() {
@@ -228,15 +275,45 @@ somebody_else() {
 }
 
 signature_step() {
-  # windows-signature.sh with every tool it calls replaced: only its own order and ends are tested.
+  fresh
+  # windows-signature.sh with every tool it calls replaced, the push too: what it asks for, and when. A signature here is valid
+  # when its commit is in `valid`; whether a real one is, release-publish-test.sh tests.
   git tag -s -m x v1.0.1 "$new"; git push -q origin v1.0.1; git config gpg.ssh.allowedSignersFile "$work/signers"; echo "t@example.invalid $(cat "$base/key.pub")" > "$work/signers"
-  mkdir "$work/tools"; printf '#!/bin/sh\necho /x\n' > "$work/tools/brew"; chmod +x "$work/tools/brew"
-  for f in fetch-unsigned sign-windows; do printf '#!/bin/sh\nexit 0\n' > "ci/release/$f.sh"; done
-  signs() { rc=0; PATH="$work/tools:$PATH" ci/release/windows-signature.sh v1.0.1 --run-id 50 --repo o/r > "$work/out" 2>&1 || rc=$?; }
-  printf '#!/bin/sh\necho abc\n' > ci/release/push-detached-sigs.sh; signs
-  check "windows-signature.sh names the commit it pushed" '[[ $rc -eq 0 && "$(tail -n 1 "$work/out")" == "Windows signature: abc" ]]'
-  printf '#!/bin/sh\nexit 1\n' > ci/release/push-detached-sigs.sh; signs
-  check "and fails when the push failed" '[[ $rc -ne 0 ]] && ! grep -q "Windows signature:" "$work/out"'
+  tool() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$1"; chmod +x "$1"; }
+  export HERE=$work
+  mkdir "$work/tools"; tool "$work/tools/brew" 'echo /x'; echo '{"windows_leaf_sha256": "sha256:0"}' > docs/release/signing-identities.json
+  tool ci/release/fetch-unsigned.sh 'while (($#)); do case $1 in --unsigned-dir | --sigs-dir) mkdir -p "$2"; echo x > "$2/unsigned.SHA256SUMS" ;; esac; shift; done'
+  tool ci/release/fetch-windows-signature.sh 'grep -qx "$4" "$HERE/valid"'
+  tool ci/github/windows-verify-pinned.sh 'exit 0'
+  tool ci/release/sign-windows.sh 'echo "$6" >> "$HERE/pins" # --sigs-dir'
+  # The first `refused` pushes fail; with the file `arrives` they arrive all the same.
+  tool ci/release/push-detached-sigs.sh 'n=$(($(cat "$HERE/pushes") + 1)); echo $n > "$HERE/pushes"
+    new() { git commit-tree "$(git mktree < /dev/null)" -m "$n $RANDOM"; }
+    if ((n <= $(cat "$HERE/refused"))); then [[ ! -e "$HERE/arrives" ]] || { c=$(new); git push -q -f origin "$c:refs/heads/detached-sigs/v1.0.1"; echo "$c" >> "$HERE/valid"; }; exit 1; fi
+    c=$(new); git push -q -f origin "$c:refs/heads/detached-sigs/v1.0.1"; echo "$c" >> "$HERE/valid"; echo "$c"'
+  signs() { rc=0; : > "$work/pins"; echo 0 > "$work/pushes"; PATH="$work/tools:$PATH" ci/release/windows-signature.sh v1.0.1 --run-id 50 --repo o/r "$@" > "$work/out" 2>&1 || rc=$?; }
+  pins() { wc -l < "$work/pins" | tr -d ' '; }
+  there() { git ls-remote origin refs/heads/detached-sigs/v1.0.1 | cut -f1; }
+  : > "$work/valid"; echo 0 > "$work/refused"; signs
+  check "windows-signature.sh signs, pushes and names the commit" '[[ $rc -eq 0 && $(pins) == 1 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" && ! -e "$(cat "$work/pins")" ]]'
+  mv "$work/signers" "$work/known"; : > "$work/signers"; signs
+  check "a tag signed by a key that nobody knows is refused" '[[ $rc -eq 1 && $(pins) == 0 ]] && grep -q "neither this machine nor GitHub knows the key" "$work/out"'
+  set_state '.verified = true'; signs
+  check "one whose key only GitHub knows is not" '[[ $rc -eq 0 ]]'
+  mv "$work/known" "$work/signers"; signs
+  check "started again, it asks for no PIN and names the same commit" '[[ $rc -eq 0 && $(pins) == 0 && $(cat "$work/pushes") == 0 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  : > "$work/valid"; signs
+  check "a signature there that is not valid for this build is for a person" '[[ $rc -eq 1 && $(pins) == 0 ]] && grep -q "To sign anew: --again" "$work/out"'
+  signs --again
+  check "--again signs anew" '[[ $rc -eq 0 && $(pins) == 1 ]]'
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 2 > "$work/refused"; signs
+  check "a push that fails twice is tried again, with one PIN" '[[ $rc -eq 0 && $(pins) == 1 && $(cat "$work/pushes") == 3 ]]'
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; touch "$work/arrives"; signs; rm "$work/arrives"
+  check "a push that arrived although it failed counts" '[[ $rc -eq 0 && $(cat "$work/pushes") == 1 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 9 > "$work/refused"; signs
+  check "when no push works, the signature is kept, and it says how to push it" \
+    '[[ $rc -eq 1 && $(pins) == 1 && -s "$(cat "$work/pins")/unsigned.SHA256SUMS" ]] && grep -qF -- "--sigs-dir '"'"'$(cat "$work/pins")'"'"'" "$work/out" && grep -q "Do not sign again" "$work/out"'
+  rm -rf "$(dirname "$(cat "$work/pins")")"
 }
 
 group() { # group NAME
@@ -248,7 +325,7 @@ group() { # group NAME
   exit "$fail"
 }
 pids=()
-groups=(way before_release after_publishing others no_answer somebody_else signature_step)
+groups=(way before_release after_publishing others one_bad_answer one_bad_answer_later no_answer somebody_else signature_step)
 for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)

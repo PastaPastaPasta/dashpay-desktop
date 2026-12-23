@@ -566,7 +566,7 @@ find_under_test() {
 }
 # 1 to 3 of the header, from wherever an earlier run stopped.
 publish_under_test() {
-  local id aid name digest f body
+  local id aid name digest f body there
   find_under_test
   if [[ "$UNDER_TEST" == published ]]; then
     echo "release-publish: $tag is published with exactly these files; leaving it as it is"
@@ -589,11 +589,13 @@ publish_under_test() {
     gh api -X PATCH "repos/$repo/releases/$id" --input "$body" --silent || die "$tag: cannot update the draft release $id"
   fi
   # What an earlier run left: whole files stay, the rest goes.
+  there=$(gh api "repos/$repo/releases/$id/assets" --paginate --jq '.[] | [.id, .name, (if .state == "uploaded" then (.digest // "none") else "none" end | ltrimstr("sha256:"))] | @tsv') ||
+    die "$tag: cannot list the assets of the draft $id; run this again to continue"
   while IFS=$'\t' read -r aid name digest; do
     [[ -n "$aid" ]] || continue
     [[ "$digest" != "$(jq -r --arg k "$name" '.files[$k] // "not a file of this release"' "$manifest")" ]] || continue
     gh api -X DELETE "repos/$repo/releases/assets/$aid" --silent || die "$tag: cannot delete the incomplete asset $name of the draft"
-  done < <(gh api "repos/$repo/releases/$id/assets" --paginate --jq '.[] | [.id, .name, (if .state == "uploaded" then (.digest // "none") else "none" end | ltrimstr("sha256:"))] | @tsv')
+  done <<< "$there"
   local have
   have=$(whole_assets "$id" | cut -f2)
   for f in "${attest_files[@]}"; do

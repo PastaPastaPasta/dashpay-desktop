@@ -61,12 +61,13 @@ fi
 say() { echo "ship: $*"; }
 stop() { say "$2"; exit "$1"; }
 url() { echo "https://github.com/$repo/actions/runs/$1"; }
-# api ARGS...: gh api, tried again when GitHub has a bad moment. A 404 is an answer: status 44.
+# api ARGS...: gh api, tried again when GitHub has a bad moment. A 404 is an answer: status 44. gh prints the body of an error
+# to stdout too, so only the answer of the attempt that worked is passed on.
 api() {
-  local n err
+  local n err out
   err=$(mktemp)
   for n in 1 2 3; do
-    if gh api "$@" 2> "$err"; then rm -f "$err"; return 0; fi
+    if out=$(gh api "$@" 2> "$err"); then rm -f "$err"; [[ -z "$out" ]] || printf '%s\n' "$out"; return 0; fi
     if grep -q 'HTTP 404' "$err"; then rm -f "$err"; return 44; fi
     [[ $n == 3 ]] || sleep "${DW_RETRY_SECONDS:-5}"
   done
@@ -74,11 +75,11 @@ api() {
   rm -f "$err"
   die "GitHub does not answer: gh api $1"
 }
-# newest WORKFLOW QUERY JQ-CONDITION: the newest such run as "status conclusion id attempt", or nothing. Always assigned to a
+# newest WORKFLOW QUERY JQ-CONDITION: the newest such run as "status conclusion id attempt title", or nothing. Always assigned to a
 # variable first: bash ignores a failure inside <<< "$(...)" or [[ $(...) ]], and no answer would pass for no run.
 newest() {
   api "repos/$repo/actions/workflows/$1/runs?per_page=100&$2" \
-    --jq "[.workflow_runs[] | select($3)] | sort_by(.created_at) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.run_attempt)\"" ||
+    --jq "[.workflow_runs[] | select($3)] | sort_by(.created_at) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.run_attempt) \(.display_title)\"" ||
     { [[ $? -eq 44 ]] || exit 1; }
 }
 waiting=()
@@ -140,8 +141,8 @@ fi
 
 # --- build, sign, publish: until the pre-release is there
 if [[ -z "$release" ]]; then
-  line=$(newest release.yml "branch=$tag&event=push" "true")
-  read -r status conclusion build attempt <<< "$line"
+  line=$(newest release.yml "branch=$tag&event=push&head_sha=$sha" "true")
+  read -r status conclusion build attempt _ <<< "$line"
   if [[ -z "${build:-}" ]]; then
     waiting+=("the build of $tag to start")
   elif [[ "$status" != completed ]]; then
@@ -172,7 +173,8 @@ if [[ -z "$release" ]]; then
   exe=win/dashpay-desktop-$version-windows-x64-setup.exe.pem
   win=$(api "repos/$repo/git/ref/heads/detached-sigs/$tag" --jq .object.sha) || { [[ $? -eq 44 ]] || exit 1; win=; }
   if [[ -n "$win" ]]; then
-    found=$(api "repos/$repo/git/trees/$win?recursive=1" --jq "[.tree[].path | select(. == \"$tag/$exe\" or . == \"$exe\")] | length")
+    found=$(api "repos/$repo/git/trees/$win?recursive=1" --jq "[.tree[].path | select(. == \"$tag/$exe\" or . == \"$exe\")] | length") ||
+      { [[ $? -eq 44 ]] || exit 1; stop 10 "GitHub names commit $win on detached-sigs/$tag, but does not show its files yet"; }
     [[ "$found" == 1 ]] || win=
   fi
   if ((built)) && [[ -z "$win" ]]; then
@@ -182,15 +184,21 @@ if [[ -z "$release" ]]; then
   fi
   ((!${#waiting[@]})) || stop 10 "waiting for $(printf '%s; ' "${waiting[@]}")"
 
-  title="Sign $tag at $sha for a pre-release, build $build, Windows signature $win"
-  signing=".display_title == \"$title\""
+  # The newest request for this commit counts, whatever Windows signature it names: one that was rejected or still waits is not
+  # made again because somebody pushed another signature, and one that signed is published.
+  signing=".display_title | startswith(\"Sign $tag at $sha for a pre-release, \")"
   line=$(newest release-sign-stable.yml "event=workflow_dispatch&branch=main" "$signing")
-  read -r status conclusion signed _ <<< "$line"
+  read -r status conclusion signed _ title <<< "$line"
   if [[ -z "${signed:-}" || "$again" == sign && "$status" == completed ]]; then
+    require_no_hold
     start "the signing run" release-sign-stable.yml main "event=workflow_dispatch&branch=main" "$signing" \
       -f tag="$tag" -f tag_sha="$sha" -f release_run_id="$build" -f windows_sig_ref="$win" -f route=prerelease
     stop 11 "it needs the approval of the second account, for commit $sha. Its list: docs/release/STABLE-SIGNING.md, \"What the approver checks\""
-  elif [[ "$status" == waiting ]]; then
+  fi
+  [[ "$title" == *", Windows signature $win" ]] ||
+    say "the signing run names another Windows signature than the newest one, $win. To use that one, the run must have ended: --again sign"
+  if [[ "$status" == waiting ]]; then
+    require_no_hold
     stop 11 "the signing run waits for the approval of the second account, for commit $sha: $(url "$signed")"
   elif [[ "$status" != completed ]]; then
     stop 10 "waiting for the signing run: $(url "$signed")"
@@ -200,7 +208,7 @@ if [[ -z "$release" ]]; then
 
   publishing=".display_title == \"Publish $tag from signing run $signed\""
   runs=$(api "repos/$repo/actions/workflows/release-publish-signed.yml/runs?per_page=100&branch=$tag&event=workflow_dispatch" \
-    --jq "[.workflow_runs[] | select($publishing)] | length")
+    --jq "[.workflow_runs[] | select($publishing)] | length") || die "cannot list the publishing runs of $tag"
   line=$(newest release-publish-signed.yml "branch=$tag&event=workflow_dispatch" "$publishing")
   read -r status conclusion published _ <<< "$line"
   [[ "${status:-}" != waiting ]] || stop 11 "the publication waits for an approval: $(url "$published")"
@@ -253,7 +261,7 @@ fi
 
 # --- the update from the version before
 before=$(api "repos/$repo/releases" --paginate --jq '.[] | select((.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tag_name' |
-  { cat; echo "$tag"; } | sort -t. -k1.2,1n -k2,2n -k3,3n -u | awk -v t="$tag" '$0 == t { print prev; exit } { prev = $0 }')
+  { cat; echo "$tag"; } | sort -t. -k1.2,1n -k2,2n -k3,3n -u | awk -v t="$tag" '$0 == t { print prev; exit } { prev = $0 }') || die "cannot list the released versions"
 [[ -n "$before" ]] || stop 0 "$tag is released. No released version is older, so there is no update to test"
 git fetch --quiet origin "+refs/tags/$before:refs/tags/$before"
 old=$(git rev-parse "refs/tags/$before^{commit}")
