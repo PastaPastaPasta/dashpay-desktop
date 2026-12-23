@@ -14,7 +14,7 @@ const BASE: &str = "https://api.piggy.cards/dash/v1/";
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const SERVICE_FEE_BPS: i64 = 150;
 /// PiggyCards' requests have fields for a name and US state. The buyer is not
-/// asked for either: these are the fixed values the mobile wallets send.
+/// asked for either: these are the fixed values the Android wallet sends.
 const COUNTRY: &str = "US";
 const STATE: &str = "CA";
 const ORDER_NAME: &str = "none";
