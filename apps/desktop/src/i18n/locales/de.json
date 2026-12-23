@@ -5124,7 +5124,7 @@
   "pay.contact.frequent": "Häufige Kontakte",
   "pay.contact.from.acceptsToo": "„Annehmen und bezahlen“ kann nur das Guthaben deiner Dash-Wallet nutzen.",
   "pay.contact.from.belowMinimum": "Die kleinste Zahlung von hier aus ist {min}. Sende einen kleineren Betrag aus deiner Dash-Wallet.",
-  "pay.contact.from.chosenForYou": "Ausgewählt, weil {source} Guthaben hat, mit dem dieser Empfänger bezahlt werden kann.",
+  "pay.contact.from.chosenForYou": "Ausgewählt: Unter „{source}“ ist Guthaben, mit dem dieser Empfänger bezahlt werden kann.",
   "pay.contact.from.confirm": "{amount} an {name} senden. Quelle: {source}. Kommt an: etwa {received}. Netzwerkgebühr: {fee}.",
   "pay.contact.from.core": "Dash-Wallet",
   "pay.contact.from.empty": "Kein Guthaben, von dem gesendet werden kann.",
