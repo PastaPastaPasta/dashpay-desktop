@@ -3,7 +3,7 @@
 #
 # - lint, rust-linux: fmt, clippy and sharded nextest plus Cargo doc tests on Linux, and dw-app again with
 #   its `selftest` feature (E0-13 D17: the workspace build proves the self-test is absent, the
-#   feature build that it works); rust-linux then regenerates the Tauri bindings
+#   feature build that it works), the library tests from one build (ci/github/rust-tests.sh); a shard regenerates the Tauri bindings
 #   (apps/desktop/src/api/generated and the E0-13 facade coverage table) and fails if they
 #   differ from the committed ones. lint also runs `cargo deny check advisories bans`
 #   (BL-151, rust/deny.toml) so a RustSec advisory against Cargo.lock, or a denied crate version,
@@ -218,8 +218,7 @@ jobs:
       - uses: ./.github/actions/pinned-sources
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo clippy -p dw-app --all-targets --features selftest --locked -- -D warnings
-      - run: cargo clippy -p dwcli --all-targets --features "mix-shield-test,platform-addr-fund" --locked -- -D warnings
+      - run: cargo clippy -p dw-app -p dwcli --all-targets --features "dw-app/selftest,dwcli/mix-shield-test,dwcli/platform-addr-fund" --locked -- -D warnings
       # The lockfiles' half of this also runs in every `pnpm build`; cargo knows which crates are in the app.
       - name: Third-party license notice (docs/third-party-licenses.md)
         working-directory: .
@@ -243,135 +242,128 @@ jobs:
       - name: RustSec advisories and bans (Cargo.lock; ignores and bans in rust/deny.toml)
         run: cargo deny --locked check advisories bans
 
-  # Build the large library test binaries separately from the bins and integration tests.
-  # The -j2 cap avoids concurrent rustc processes filling the runner's memory (#1312; -j4 on the build
-  # pool, whose VMs have swap and at least eight CPUs), and
+  # The library tests are compiled here once, and rust-linux-shard runs them from the archive.
+  # The -j2 cap avoids concurrent rustc processes filling the runner's memory (#1312), and
   # rustc-one-large.sh keeps dw-engine's and dw-app's compiles (up to 11.5 GB each) from running together.
-  rust-linux-shard:
-    name: Rust tests (Linux), library shard ${{ matrix.shard }} of 3
-    needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') && needs.changes.outputs.crates == '' }}
-    runs-on: ${{ fromJSON(!(github.ref == 'refs/heads/main' && matrix.shard == 1) && needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    env:
-      SHARD: ${{ matrix.shard }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: rust
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: runner
-        uses: ./.github/actions/pool-runner
-      # No linux-free-disk.sh: the runner starts with about 90 GB free; a cold run uses about 20.
-      - name: Linux packages for the workspace (WebKitGTK for dw-app)
-        # A download that has not finished in a minute has stalled on a mirror (it takes seconds);
-        # the next attempt uses the Azure mirror. The default deadline is 6 minutes.
-        env:
-          DW_APT_DOWNLOAD_DEADLINE: "60"
-        uses: ./.github/actions/linux-host-deps
-        with:
-          cache: ${{ runner.environment == 'github-hosted' }}
-      # Only that toolchain: rust-cache's key hashes every installed one.
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: ../ci/github/rust-toolchain-only.sh
-      # Shard 1 saves the clean default-feature ci-Linux cache on main (without rust-linux-extras's
-      # extra feature permutations, keeping the cache below GitHub's 10 GB cap). That run is always on a
-      # hosted runner: every hosted job of a pull request restores what it saves.
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: ${{ steps.runner.outputs.rust }} -> target
-          shared-key: ci-${{ runner.os }}
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
-      - uses: ./.github/actions/pinned-sources
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: cargo-nextest@0.9.152
-          fallback: none
-      - name: Run library test shard
-        # On the step, not the job: rust-cache hashes RUST* variables into its key.
-        env:
-          CARGO_BUILD_JOBS: ${{ runner.environment == 'self-hosted' && '4' || '2' }}
-          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
-        run: ../ci/github/cargo-nextest-shard.sh "$SHARD" 3 --workspace --lib
-
-  # A package-scoped pull request runs all of the selected packages' Cargo test targets here, in two shards.
-  # A workspace run has the bins and integration tests left, about five minutes of them, in one.
-  rust-linux-integration:
-    name: Rust tests (Linux), binary and integration shard ${{ matrix.shard }} of ${{ strategy.job-total }}
-    needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
-    runs-on: ${{ fromJSON(needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.crates == '' && '[1]' || '[1, 2]') }}
-    env:
-      CRATES: ${{ needs.changes.outputs.crates }}
-      SHARD: ${{ matrix.shard }}
-      SHARDS: ${{ strategy.job-total }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: rust
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: runner
-        uses: ./.github/actions/pool-runner
-      # No linux-free-disk.sh: the runner starts with about 90 GB free; a cold run uses about 20.
-      - name: Linux packages for the workspace (WebKitGTK for dw-app)
-        # A download that has not finished in a minute has stalled on a mirror (it takes seconds);
-        # the next attempt uses the Azure mirror. The default deadline is 6 minutes.
-        env:
-          DW_APT_DOWNLOAD_DEADLINE: "60"
-        uses: ./.github/actions/linux-host-deps
-        with:
-          cache: ${{ runner.environment == 'github-hosted' }}
-      # Only that toolchain: rust-cache's key hashes every installed one.
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: ../ci/github/rust-toolchain-only.sh
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: ${{ steps.runner.outputs.rust }} -> target
-          shared-key: ci-${{ runner.os }}
-          save-if: false
-      - uses: ./.github/actions/pinned-sources
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: cargo-nextest@0.9.152
-          fallback: none
-      - name: Run binary and integration test shard
-        env:
-          CARGO_BUILD_JOBS: ${{ runner.environment == 'self-hosted' && '4' || env.CRATES == '' && '3' || '2' }}
-          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
-        run: |
-          if [[ -n $CRATES ]]; then
-            read -ra pkgs <<< "$CRATES"
-            ../ci/github/cargo-nextest-shard.sh "$SHARD" "$SHARDS" "${pkgs[@]/#/--package=}"
-          else
-            ../ci/github/cargo-nextest-shard.sh "$SHARD" "$SHARDS" --workspace --bins --test '*'
-          fi
-
-  # Hosted, not on the build pool: on its slowest host this job could pass the 90 minutes a job gets there.
-  rust-linux-extras:
-    name: Rust tests (Linux), docs, bindings and feature checks
+  # Hosted, not on the build pool: on its slowest host this job could pass the 90 minutes a job gets there, every
+  # shard waits for it, and on main it saves the Rust cache that hosted jobs restore.
+  rust-linux-build:
+    name: Rust tests (Linux), library build
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No linux-free-disk.sh: the runner starts with about 90 GB free; a cold run uses about 20.
+      - name: Linux packages for the workspace (WebKitGTK for dw-app)
+        # A download that has not finished in a minute has stalled on a mirror (it takes seconds);
+        # the next attempt uses the Azure mirror. The default deadline is 6 minutes.
+        env:
+          DW_APT_DOWNLOAD_DEADLINE: "60"
+        uses: ./.github/actions/linux-host-deps
+      # Only that toolchain: rust-cache's key hashes every installed one.
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: ../ci/github/rust-toolchain-only.sh
+      # On main this job saves the ci-Linux cache that every other job restores. Only the dependencies are kept, and
+      # the self-test feature changes none of them.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust -> target
+          shared-key: ci-${{ runner.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/pinned-sources
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - name: Compile the library tests
+        # On the step, not the job: rust-cache hashes RUST* variables into its key.
+        env:
+          CARGO_BUILD_JOBS: "2"
+          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
+        run: |
+          mkdir "$RUNNER_TEMP/library-tests"
+          ../ci/github/rust-tests.sh archive "$RUNNER_TEMP/library-tests"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-library-tests
+          path: ${{ runner.temp }}/library-tests/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  # One shard when a pull request tests only packages other than dw-engine, whose tests take nine tenths of the time.
+  rust-linux-shard:
+    name: Rust tests (Linux), library shard ${{ matrix.shard }} of ${{ strategy.job-total }}
+    needs: [changes, rust-linux-build]
+    if: ${{ !cancelled() && needs.rust-linux-build.result == 'success' }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
+    # About 20 minutes on a hosted runner. The build pool stops a job after 90.
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON((needs.changes.outputs.crates == '' || contains(format(' {0} ', needs.changes.outputs.crates), ' dw-engine ')) && '[1, 2, 3]' || '[1]') }}
     env:
-      CRATES: ${{ github.event_name == 'pull_request' && needs.changes.outputs.crates || '' }}
+      CRATES: ${{ needs.changes.outputs.crates }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: runner
+        uses: ./.github/actions/pool-runner
+      - name: Linux packages for the workspace (WebKitGTK for dw-app)
+        # A download that has not finished in a minute has stalled on a mirror (it takes seconds);
+        # the next attempt uses the Azure mirror. The default deadline is 6 minutes.
+        env:
+          DW_APT_DOWNLOAD_DEADLINE: "60"
+        uses: ./.github/actions/linux-host-deps
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-library-tests
+          path: ${{ runner.temp }}/library-tests
+      # Both steps run where the library build ran: the tests hold that path, which on the build pool is the same
+      # checkout, mounted there.
+      - name: Regenerate the Tauri bindings and check them in
+        if: ${{ matrix.shard == 1 }}
+        working-directory: ${{ steps.runner.outputs.rust }}
+        run: ../ci/github/rust-tests.sh bindings "$RUNNER_TEMP/library-tests"
+      - name: Run library test shard
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        working-directory: ${{ steps.runner.outputs.rust }}
+        run: ../ci/github/rust-tests.sh library "$RUNNER_TEMP/library-tests" "$SHARD" "$SHARDS"
+
+  # Hosted, not on the build pool: with its own build and the debug features it is the longest Rust job.
+  rust-linux-integration:
+    name: Rust tests (Linux), binaries, integration, docs and features
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CRATES: ${{ needs.changes.outputs.crates }}
     defaults:
       run:
         shell: bash
@@ -396,75 +388,25 @@ jobs:
           shared-key: ci-${{ runner.os }}
           save-if: false
       - uses: ./.github/actions/pinned-sources
-      - name: Build library tests for the Tauri bindings check
-        id: build
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - name: Binary and integration tests
         env:
-          CARGO_BUILD_JOBS: "2"
+          CARGO_BUILD_JOBS: "3"
           RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
-        run: |
-          scope=--workspace
-          [[ -z $CRATES ]] || scope=--package=dw-app
-          cargo test "$scope" --lib --no-run --locked
-          ../ci/github/stamp-tauri-generated.sh
+        run: ../ci/github/rust-tests.sh integration
       - name: Cargo doc tests
         if: ${{ !cancelled() }}
-        run: |
-          scope=(--workspace)
-          if [[ -n $CRATES ]]; then
-            read -ra pkgs <<< "$CRATES"
-            scope=("${pkgs[@]/#/--package=}")
-          fi
-          cargo test "${scope[@]}" --doc --locked --no-fail-fast
-      # MG-01's scan reads every crate, bin and the renderer: a pull request that tests only other
-      # packages still runs it.
-      - name: No operator-key signing (dw-protx no_operator_signing)
-        if: ${{ !cancelled() && env.CRATES != '' && !contains(format(' {0} ', env.CRATES), ' dw-protx ') }}
-        run: cargo test -p dw-protx --test no_operator_signing --locked
-      # E0-13: the TypeScript bindings and the facade coverage table are generated from dw-app;
-      # regenerate them and fail when the committed files differ (or a new file is missing).
-      # `--workspace --lib` reuses the test binary the workspace build made.
-      - name: Regenerate the Tauri bindings and check them in
-        # Also after a failed doc test: the diff shows what changed.
-        if: ${{ !cancelled() }}
-        run: |
-          scope=--workspace
-          [[ -z $CRATES ]] || scope=--package=dw-app
-          DW_UPDATE_BINDINGS=1 cargo test "$scope" --lib --locked -- --exact \
-            codegen::tests::bindings_are_current coverage::tests::coverage_doc_is_current | tee "$RUNNER_TEMP/bindings.txt"
-          [ "$(grep -c '^test .* \.\.\. ok$' "$RUNNER_TEMP/bindings.txt")" -eq 2 ]
-          cd ..
-          git add -N apps/desktop/src/api/generated docs/design/E0-13-facade-coverage.md
-          git diff --exit-code -- apps/desktop/src/api/generated docs/design/E0-13-facade-coverage.md
-      # Without the feature, dw-app's tests prove the self-test's options, commands and grant
-      # are absent; with it, that they work (E0-13 D17). The workspace is selected, so only dw-app
-      # is compiled again.
-      - name: dw-app with the selftest feature
-        if: ${{ !cancelled() && (env.CRATES == '' || contains(format(' {0} ', env.CRATES), ' dw-app ')) }}
-        run: |
-          if [[ -n $CRATES ]]; then
-            cargo test -p dw-app --features dw-app/selftest --locked --no-fail-fast
-          else
-            ../ci/github/cargo-test-package.sh dw-app --features dw-app/selftest
-          fi
-      # Without the feature (the workspace run above), dwcli has no `coinjoin-test-addresses`; with
-      # it, the command parses and dw-engine's probe sees the test calls, so the nightly's release
-      # leg of mix_shield_release_check isn't vacuous. With `invitation-create-test`, the table
-      # tests cover its `invite create` row. The three runs share one feature set, so dw-engine and
-      # dwcli compile once: the table tests read only `invitation-create-test`, the coinjoin tests
-      # only `mix-shield-test` and the release check only `test-mix-shield`. The Nightly runs
-      # dwcli's whole suite with each debug feature on its own.
-      - name: dwcli and dw-engine with the debug features
-        if: ${{ !cancelled() && (env.CRATES == '' || contains(format(' {0} ', env.CRATES), ' dwcli ') || contains(format(' {0} ', env.CRATES), ' dw-engine ')) }}
-        run: |
-          debug=(-p dwcli -p dw-engine --locked --no-fail-fast
-            --features "dwcli/invitation-create-test,dwcli/mix-shield-test,dw-engine/test-mix-shield")
-          cargo test "${debug[@]}" --bin dwcli -- --exact \
-            dashpay::tests::the_table_covers_every_dashpay_command \
-            dashpay::tests::every_command_passes_the_session_grammar \
-            dashpay::tests::every_command_reports_its_stub_as_a_json_error | tee "$RUNNER_TEMP/dwcli-table.txt"
-          grep -q '^test result: ok\. 3 passed' "$RUNNER_TEMP/dwcli-table.txt"
-          cargo test "${debug[@]}" --bin dwcli -- coinjoin::tests
-          cargo test "${debug[@]}" --test mix_shield_release_check
+        run: cargo test --workspace --doc --locked --no-fail-fast
+      - name: dwcli, dw-engine and dw-app with the debug features
+        if: ${{ !cancelled() && (env.CRATES == '' || contains(format(' {0} ', env.CRATES), ' dwcli ') || contains(format(' {0} ', env.CRATES), ' dw-engine ') || contains(format(' {0} ', env.CRATES), ' dw-app ')) }}
+        env:
+          CARGO_BUILD_JOBS: "3"
+          RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
+        run: ../ci/github/rust-tests.sh features
       - name: Disk use
         if: ${{ !cancelled() }}
         run: df -h / && du -sh target
@@ -500,26 +442,23 @@ jobs:
   # hosted runner here keeps its replacement from starting.
   rust-linux:
     name: Rust tests (Linux)
-    needs: [changes, rust-linux-shard, rust-linux-integration, rust-linux-extras, fee-bounds]
+    needs: [changes, rust-linux-build, rust-linux-shard, rust-linux-integration, fee-bounds]
     if: ${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - name: Require all Rust test shards and checks
         env:
-          CRATES: ${{ needs.changes.outputs.crates }}
+          BUILD: ${{ needs.rust-linux-build.result }}
           LIBRARY: ${{ needs.rust-linux-shard.result }}
           INTEGRATION: ${{ needs.rust-linux-integration.result }}
-          EXTRAS: ${{ needs.rust-linux-extras.result }}
           FEES: ${{ needs.fee-bounds.result }}
           FEES_NEEDED: ${{ needs.changes.outputs.fees }}
         run: |
-          printf 'Library: %s\nBinary and integration: %s\nExtra checks: %s\nFee bounds: %s\n' "$LIBRARY" "$INTEGRATION" "$EXTRAS" "$FEES"
-          expected_library=success
-          [[ -z $CRATES ]] || expected_library=skipped
+          printf 'Library build: %s\nLibrary: %s\nBinary, integration, docs and features: %s\nFee bounds: %s\n' "$BUILD" "$LIBRARY" "$INTEGRATION" "$FEES"
           expected_fees=skipped
           [[ $FEES_NEEDED != true ]] || expected_fees=success
-          [[ "$LIBRARY" == "$expected_library" && "$INTEGRATION" == success && "$EXTRAS" == success && "$FEES" == "$expected_fees" ]]
+          [[ "$BUILD" == success && "$LIBRARY" == success && "$INTEGRATION" == success && "$FEES" == "$expected_fees" ]]
 
   desktop-renderer:
     name: Tauri renderer (tokens, tsc, vitest)

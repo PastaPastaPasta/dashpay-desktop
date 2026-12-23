@@ -83,10 +83,7 @@ FORK_SAFE_RUNNER = re.compile(
     r"^\$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != "
     r"github\.repository && " + HOSTED_DEFAULT + r" \|\| " + DEFAULTED
 )
-RUST_RUNNER = re.compile(
-    r"^\$\{\{ fromJSON\((?:!\(github\.ref == 'refs/heads/main' && matrix\.shard == 1\) && )?"
-    r"needs\.changes\.outputs\.rust-runner \|\| '\"ubuntu-24\.04\"'\) \}\}$"
-)
+RUST_RUNNER = "${{ fromJSON(needs.changes.outputs.rust-runner || '\"ubuntu-24.04\"') }}"
 RUST_RUNNER_OUTPUT = (
     "${{ steps.pool.outputs.free == 'true' && (github.event_name != 'pull_request' || "
     "github.event.pull_request.head.repo.full_name == github.repository && "
@@ -370,7 +367,7 @@ def rust_runner(runner: str, doc) -> bool:
     # The output trusts every event but pull_request.
     if "pull_request_target" in (doc.get("on") or {}):
         return False
-    return bool(RUST_RUNNER.match(runner)) and " ".join(str(output).split()) == RUST_RUNNER_OUTPUT
+    return runner == RUST_RUNNER and " ".join(str(output).split()) == RUST_RUNNER_OUTPUT
 
 
 def runner_breaks(rel: pathlib.PurePath, doc, release: bool) -> list[str]:

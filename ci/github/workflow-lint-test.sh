@@ -326,7 +326,6 @@ on_pr fail "a pull request job on another self-hosted label" gh-runner
 on_pr fail "a fork check with a pool label" "\${{ $fork && 'dash-x64-light' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
 # ci.yml's Rust jobs: the build pool through the changes job's output, which must be the checked expression.
 rust="\${{ fromJSON(needs.changes.outputs.rust-runner || '\"ubuntu-24.04\"') }}"
-shard="\${{ fromJSON(!(github.ref == 'refs/heads/main' && matrix.shard == 1) && needs.changes.outputs.rust-runner || '\"ubuntu-24.04\"') }}"
 same="github.event.pull_request.head.repo.full_name == github.repository"
 output="\${{ steps.pool.outputs.free == 'true' && (github.event_name != 'pull_request' || $same && github.event.pull_request.user.type != 'Bot') && '{\"group\":\"dash-x64-build\",\"labels\":\"dash-x64-build\"}' || '\"ubuntu-24.04\"' }}"
 on_rust() { # on_rust <pass|fail> <name> <runner> <output> [line of the job] [event]
@@ -337,7 +336,6 @@ on_rust() { # on_rust <pass|fail> <name> <runner> <output> [line of the job] [ev
   if [[ $got == "$1" ]]; then echo "ok: $2"; else echo "FAIL: $2: expected $1, got $got"; cat "$work/err"; fail=1; fi
 }
 on_rust pass "a Rust job on the build pool" "$rust" "$output"
-on_rust pass "a Rust shard on the build pool" "$shard" "$output"
 on_rust fail "a build pool output without the fork check" "$rust" "${output/$same && /}"
 on_rust fail "a build pool output without the bot check" "$rust" "${output/ && github.event.pull_request.user.type \!= \'Bot\'/}"
 on_rust fail "a build pool output with another label" "$rust" "${output//dash-x64-build/gh-runner}"
