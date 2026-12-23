@@ -71,10 +71,27 @@ only when all of these hold, and otherwise rejects the run and says why:
 A version is built once. It is published as a pre-release, those exact files are tested, and then the same release becomes
 Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that testers should try first.
 
+**One command does it**, from an up-to-date checkout of `main`:
+
+```sh
+ci/release/ship.sh vX.Y.Z --repo dashpay/dashpay-desktop --commit <full SHA on main>   # then without --commit, as often as you like
+```
+
+Each call reads the state from GitHub, does every step that is ready, and says what it waits for. It keeps no notes of its
+own, so it can be stopped at any time and continued from another machine. `--wait` goes on by itself until a person is
+needed. It stops for two things: the Windows signature (it prints the command) and the approval of the second account. A
+failed build is re-run once, a stopped publication up to twice. Any other failure is for a person to look at, and
+`--again <step>` then starts that step anew. After the promotion it has the version before update to the new one on macOS
+and Linux. If that fails, it prints the command that takes the version back, and does not run it.
+
+What it does, step by step, for when one has to be done by hand:
+
 1. **Choose a commit** of `main` with final notes (`docs/release/X.Y.Z-notes.md`), and **tag** it `vX.Y.Z` with a signed,
    annotated tag. `release.yml` builds. Meanwhile run what the commit still lacks:
    `gh workflow run ci.yml --ref vX.Y.Z`, and the same for `nightly.yml`.
-2. **Sign Windows** as in step 3 of the next section. Whoever or whatever makes this signature, all that the following
+2. **Sign Windows** with `ci/release/windows-signature.sh "$TAG" --run-id "$RUN" --repo "$R"`, on the machine that has the
+   YubiKey. Agents ask for the PIN through a private prompt; it never goes into a chat, a log or a file that stays.
+   Whoever or whatever makes this signature, all that the following
    steps take is a commit on `detached-sigs/<tag>` that holds it (`WIN`), and they check it against the pinned publisher.
    So the hardware key can be replaced by a signing service without a change to them.
 3. **Sign the release.** The approver's list is above.
@@ -98,8 +115,9 @@ Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that 
 6. **Promote it**, from an up-to-date checkout of `main`: `ci/release/promote.sh "$TAG" --repo "$R"`. It refuses unless
    the gate passes. Then one call makes the release Latest and replaces the notice on its page by the gate's record: the
    checksum and every run the decision rests on.
-7. **Verify** as in [`CHECKLIST.md`](CHECKLIST.md) section 7, the update from the version before included: before the
-   promotion no installed copy can be offered it, so the app tests cannot cover that.
+7. **Test the update** from the version before: `macos-qa.yml` and `linux-smoke.yml` with that version as `tag` and the new
+   one as `update_to`. Before the promotion no installed copy can be offered the new version, so the app tests cannot
+   cover this. On Windows it is still done by hand, with the rest of [`CHECKLIST.md`](CHECKLIST.md) section 7.
 
 **Never by hand on GitHub:** do not publish, finish or edit the draft or the pre-release, and do not press "Set as the
 latest release". A draft continues by dispatching step 4 again. A version that somebody made Latest by hand never passed

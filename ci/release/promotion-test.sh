@@ -311,7 +311,7 @@ run python3 -I - "$root/.github/workflows/release-publish-signed.yml" <<'PY'
 import re, sys
 steps = re.split(r"(?m)^      - ", open(sys.argv[1]).read())
 for mode in ("prepare", "publish"):
-    step = [s for s in steps if f"run: ci/github/release-publish.sh {mode}\n" in s]
+    step = [s for s in steps if f"ci/github/release-publish.sh {mode}\n" in s]
     assert len(step) == 1, mode
     given = set(re.findall(r"(?m)^          ([A-Z_]+):", step[0]))
     missing = {"DIST", "FEED", "SIGNED_MANIFEST", "OUT", "DW_SIGNED_DISPATCH", "DW_SIGNING_REQUIRED", "DW_UNDER_TEST", "GH_TOKEN"} - given

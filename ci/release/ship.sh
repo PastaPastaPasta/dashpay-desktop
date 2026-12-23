@@ -40,7 +40,7 @@ die() { echo "::error::ship: $*" >&2; exit 1; }
 source "$here/gate-lib.sh"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "name a stable version vX.Y.Z (got '$tag')"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be owner/name"
-[[ "$again" =~ ^(|sign|macos|windows|linux|update)$ ]] || die "--again takes sign, macos, windows, linux or update"
+[[ -z "$again" || "$again" =~ ^(sign|macos|windows|linux|update)$ ]] || die "--again takes sign, macos, windows, linux or update"
 version=${tag#v}
 cd "$here/../.."
 

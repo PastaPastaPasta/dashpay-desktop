@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""A stand-in for `gh` with GitHub's releases behind it, for promotion-test.sh. State: $FAKE/state.json.
+"""A stand-in for `gh` with GitHub's releases and runs behind it, for promotion-test.sh and ship-test.sh. State:
+$FAKE/state.json.
 
 It follows GitHub's rules where they matter here: a draft or a pre-release is never Latest, published releases are
 immutable, Latest falls back to the newest full release, and a release published without make_latest=false becomes Latest.
 After every write it appends the state of Latest to $FAKE/history.
+
+A dispatched run gets the title that the workflow's own `run-name` gives it, from the files in $WORKFLOWS.
 
 FAIL_AT=N with FAIL=before|after|kill breaks write N: refused, done but answered with an error, or done and the caller
 killed.
@@ -13,6 +16,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import signal
 import subprocess
 import sys
@@ -77,12 +81,61 @@ def change_release(r, fields):
     return r
 
 
+def title(workflow, inputs, ref):
+    """The workflow's run-name, evaluated as GitHub does it: && and || give one of their sides, a missing input is empty."""
+    text = (pathlib.Path(os.environ["WORKFLOWS"]) / workflow).read_text(encoding="utf-8")
+    found = re.search(r"^run-name: (.*)$", text, re.M)
+    if not found:
+        return re.search(r"^name: (.*)$", text, re.M).group(1)
+
+    class Inputs:
+        def __getattr__(self, name):
+            return inputs.get(name, "")
+
+    def value(match):
+        code = match.group(1).replace("&&", " and ").replace("||", " or ")
+        return str(eval(code, {"inputs": Inputs(), "format": lambda s, *a: s.format(*a)}))  # noqa: S307 - our own files
+    return re.sub(r"\$\{\{ (.*?) \}\}", value, found.group(1))
+
+
+def dispatch(args):
+    workflow, inputs, ref = args[2], {}, ""
+    for option, value in zip(args, args[1:]):
+        if option == "--ref":
+            ref = value
+        if option == "-f":
+            key, text = value.split("=", 1)
+            inputs[key] = text
+    known = (pathlib.Path(os.environ["WORKFLOWS"]) / workflow).read_text(encoding="utf-8")
+    for key in inputs:
+        if not re.search(rf"(?m)^      {key}:$", known):
+            fail(f"Unexpected inputs provided: {key} (HTTP 422)")
+    db["next"] += 1
+    db["runs"].setdefault(workflow, []).append({
+        "id": db["next"], "event": "workflow_dispatch", "status": "queued", "conclusion": None, "run_attempt": 1, "head_branch": ref,
+        "display_title": title(workflow, inputs, ref), "inputs": inputs, "head_sha": db["heads"][ref],
+        "created_at": f"2026-01-05T00:00:00.{db['next']:04}Z"})
+    state_file.write_text(json.dumps(db))
+
+
+def listed(runs, query):
+    for part in query.split("&"):
+        key, _, value = part.partition("=")
+        field = {"branch": "head_branch", "event": "event", "head_sha": "head_sha"}.get(key)
+        if field:
+            runs = [r for r in runs if r.get(field) == value]
+    return runs
+
+
 def main():
     args = sys.argv[1:]
     if not os.environ.get("GH_TOKEN"):
         fail("To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable")
     if os.environ.get("FAIL_READ") and args[0] == "api" and args[1].endswith(os.environ["FAIL_READ"]):
         fail("Bad Gateway (HTTP 502)")
+    if args[:2] == ["workflow", "run"]:
+        dispatch(args)
+        return
     if args[:2] == ["release", "upload"]:
         r, path = by("tag_name", args[2]), pathlib.Path(args[3])
         if not r["draft"]:
@@ -168,10 +221,19 @@ def main():
     elif parts[:2] == ["actions", "workflows"]:
         if parts[2] not in db["runs"]:
             fail("Not Found (HTTP 404)")
-        out = {"workflow_runs": db["runs"][parts[2]]}
+        out = {"workflow_runs": listed(db["runs"][parts[2]], path.partition("?")[2]) if "heads" in db else db["runs"][parts[2]]}
+    elif parts[:2] == ["actions", "runs"] and parts[-1] == "rerun-failed-jobs":
+        for runs in db["runs"].values():
+            for r in runs:
+                if str(r["id"]) == parts[2]:
+                    r.update(status="queued", conclusion=None, run_attempt=r["run_attempt"] + 1)
+        state_file.write_text(json.dumps(db))
     elif parts[:2] == ["actions", "runs"]:
         out = {"jobs": [{"name": n, "conclusion": "success"} for n in
                         ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)")]}
+    elif parts[0] == "git":
+        what = db.get("signatures", {}).get(parts[-1]) or fail("Not Found (HTTP 404)")
+        out = {"object": {"sha": what["sha"]}} if parts[1] == "ref" else {"tree": [{"path": p} for p in what["files"]]}
     else:
         fail(f"unexpected path {path}")
     if out is None or silent:

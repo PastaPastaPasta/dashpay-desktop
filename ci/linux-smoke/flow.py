@@ -411,6 +411,8 @@ class Flow:
 
         def updates():
             self.about(app)
+            if "-rc." in self.args.version:
+                self.candidates_on(app)  # a candidate has no other feed
             app.click("settings-updates-check", 30)
             until("an answer of the update check", 60, lambda: re.search(r"is up to date\.|is available\.", app.text("settings-updates"))
                   or "update server" in app.text("settings-updates"))
@@ -452,9 +454,7 @@ class Flow:
         def offer():
             self.about(app)
             if self.args.candidates:
-                app.js("const e=document.querySelector('[data-testid=\"settings-updates-candidates\"]');"
-                       "if(e.getAttribute('aria-checked')!='true'&&!e.checked)e.click()")
-                time.sleep(1)
+                self.candidates_on(app)
             # Latest can take a moment to reach every server of GitHub's.
             until(f"the offer of {new}", 300, lambda: self.checked(app, new), every=10)
             return f"{self.args.version} is offered {new}"
@@ -494,6 +494,12 @@ class Flow:
         self.step("update-install", ["update-offer"], lambda: app, install)
         self.step("update-restart", ["update-install"], lambda: app, restart)
         self.step("update-quit", ["update-restart"], lambda: app, leave, shot=False)
+
+    @staticmethod
+    def candidates_on(app):
+        app.js("const e=document.querySelector('[data-testid=\"settings-updates-candidates\"]');"
+               "if(e.getAttribute('aria-checked')!='true'&&!e.checked)e.click()")
+        time.sleep(1)
 
     @staticmethod
     def checked(app, new):
