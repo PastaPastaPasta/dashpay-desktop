@@ -321,6 +321,15 @@ describe("event bridge", () => {
     emit({ kind: "platform", network: "testnet", walletId: "a", change: { domain: "shielded" } });
     expect(published).toHaveBeenCalledTimes(1);
     expect(shielded).toHaveBeenCalledTimes(2);
+    // A failed re-read that still holds an older answer: the retry under way is not started over.
+    shielded.mockRejectedValueOnce(new Error("offline"));
+    await client.refetchQueries({ queryKey: keys.ownShieldedTipAddress("a", "i") });
+    let answer: (address: string) => void = () => undefined;
+    shielded.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    for (let i = 0; i < 3; i++) emit({ kind: "platform", network: "testnet", walletId: "a", change: { domain: "shielded" } });
+    answer("newer");
+    await vi.waitFor(() => expect(client.getQueryData(keys.ownShieldedTipAddress("a", "i"))).toBe("newer"));
+    expect(shielded).toHaveBeenCalledTimes(4);
     stops.forEach((stop) => stop());
   });
 

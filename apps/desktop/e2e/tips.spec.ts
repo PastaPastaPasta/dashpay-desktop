@@ -134,6 +134,26 @@ for (const theme of FUNCTIONAL_THEMES) {
     await shot(page, theme, "updated");
   });
 
+  test(`a published address a lagging node leaves out is read again until it shows · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    const sheet = page.getByTestId("tip-sheet");
+    await page.getByTestId("tip-core").getByRole("button", { name: "Publish" }).click();
+    await page.evaluate(id => {
+      const f = window.__dwFixture!;
+      const tips = f.world.dashpay.tips!;
+      const before = tips[id] ?? { revision: "", core: null, platform: null, shielded: null };
+      const reads = () => f.calls.filter(c => c === "dashpay_tip_addresses").length;
+      let now = before;
+      let lagging = 0;
+      Object.defineProperty(tips, id, { configurable: true, enumerable: true, get: () => (reads() <= lagging ? before : now), set: v => { now = v; lagging = reads() + 1; } });
+    }, IDENTITY.alice);
+    await authorize(page, page.getByTestId("tip-confirm"));
+    await expect(sheet.getByRole("status")).toHaveText("Checking published addresses…");
+    await expect(sheet.getByRole("status")).toHaveText("Published addresses updated.");
+    await expect(page.getByTestId("tip-core").getByRole("button", { name: "Remove" })).toBeEnabled();
+  });
+
   for (const kind of ["core", "platform", "shielded"] as const) {
     test(`pay a username from the ${kind} balance · ${theme}`, async ({ page }) => {
       const contact = kind === "core";
