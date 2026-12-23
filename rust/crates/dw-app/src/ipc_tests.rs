@@ -4545,6 +4545,36 @@ fn choose_file_path_passes_open_dialog_hint_and_accepts_trailing_space_name() {
     }
 }
 
+/// What a payment's form is answered while it is filled in goes unlogged;
+/// what it then sends does not.
+#[test]
+fn a_forms_refusals_are_not_logged() {
+    use crate::ipc::answers_a_form;
+    for form in [
+        "draft_set_recipients",
+        "draft_estimate",
+        "max_spendable",
+        "parse_payment_uri",
+        "classify_address",
+        "send_route_quote",
+        "shielded_most",
+        "dex_preview_quote",
+    ] {
+        assert!(answers_a_form(form), "{form}");
+    }
+    for sent in [
+        "draft_prepare",
+        "draft_broadcast",
+        "send_route_start",
+        "shielded_send",
+        "open_network",
+        "check_for_update",
+        "create_wallet",
+    ] {
+        assert!(!answers_a_form(sent), "{sent}");
+    }
+}
+
 /// A command the renderer polls while it fails is logged once, again when
 /// its code changes, and again after the interval.
 #[test]

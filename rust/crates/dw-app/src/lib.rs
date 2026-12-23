@@ -244,17 +244,22 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
     Some(now.checked_sub(start)? * 10)
 }
 
-/// What the log file keeps; `DW_LOG`'s filter is added to it. dash-spv's
-/// InstantSend lines are left out: it logs every lock on the network, a
-/// few megabytes a day of other people's transactions, which would push
-/// the days a report needs out of the files kept. So is its event mirror,
-/// half of a first sync's log, which repeats what the sync's parts say
-/// themselves and adds the balance after every payment. Its block lines are
-/// left out too: it writes one for each block with a payment of the wallet's.
-/// So are its counts of filters, which add up to where a scan began.
-pub const FILE_LOG_FILTER: &str = "info,dash_spv::sync::instantsend=warn,\
-     dash_spv::client::event_handler=warn,dash_spv::sync::blocks=warn,\
-     dash_spv::sync::filters::pipeline=error";
+/// What the log file keeps; `DW_LOG`'s filter is added to it. Warnings and
+/// errors from every source; info only from those named here, whose lines are
+/// the same whether or not a block, or a moment, had a payment of the wallet's.
+/// So a source added later writes no info by itself. The sources at `error` warn
+/// of what ordinary payments bring too: a lock's proof that takes long, a
+/// broadcast that waits for a peer. [`log_line`] judges single lines.
+pub const FILE_LOG_FILTER: &str = "warn,dw_app=info,dw_engine::engine=info,\
+     dw_engine::platform::bringup=info,dw_engine::rates=info,\
+     dw_engine::store_upgrade=info,dw_store_upgrade=info,\
+     dash_spv=info,dash_spv::client::event_handler=warn,dash_spv::sync::blocks=warn,\
+     dash_spv::sync::filters::pipeline=error,dash_spv::sync::instantsend=warn,\
+     dash_spv::sync::mempool=error,dash_sdk::platform::transition=error,\
+     platform_wallet::wallet::asset_lock=error,\
+     platform_wallet::wallet::platform_addresses=error,\
+     platform_wallet::wallet::shielded::fund_from_asset_lock=error,\
+     platform_wallet::wallet::shielded::operations=error";
 
 /// The log file's filter: [`FILE_LOG_FILTER`], then `DW_LOG`'s directives,
 /// which win where both name a target.
@@ -749,8 +754,8 @@ pub(crate) fn app_builder<R: Runtime>(
 mod tests {
     use super::*;
 
-    /// The log file keeps info without dash-spv's line per InstantSend
-    /// lock, and `DW_LOG` adds to that rather than replacing it.
+    /// The log file keeps its own sources' info, and `DW_LOG` adds to that
+    /// rather than replacing it.
     #[test]
     fn the_log_file_filter_adds_dw_log_to_its_own() {
         use tracing_subscriber::EnvFilter;
@@ -767,11 +772,11 @@ mod tests {
             own.contains("dash_spv::client::event_handler=warn"),
             "{own}"
         );
-        assert!(own.contains("info"), "{own}");
+        assert!(own.contains("dw_app=info"), "{own}");
         let more = filter(Some("dw_engine=debug"));
         assert!(more.contains("dw_engine=debug"), "{more}");
         assert!(more.contains("dash_spv::sync::instantsend=warn"), "{more}");
-        assert!(more.contains("info"), "{more}");
+        assert!(more.contains("dw_app=info"), "{more}");
     }
 
     #[test]

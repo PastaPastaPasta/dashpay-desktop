@@ -180,9 +180,23 @@ pub(crate) fn failure_is_news(
     news
 }
 
+/// Whether `command` answers a form while it is filled in: its refusals say
+/// when a payment was written, not that something failed. What the form then
+/// sends has a command of its own.
+pub(crate) fn answers_a_form(command: &str) -> bool {
+    const PARTS: [&str; 7] = [
+        "classify", "estimate", "max", "most", "parse", "preview", "quote",
+    ];
+    command.starts_with("draft_set_") || command.split('_').any(|part| PARTS.contains(&part))
+}
+
 /// Logs that `command` was refused with `code`, for the log file: never
-/// the message, which may quote what the user typed.
+/// the message, which may quote what the user typed. Not what a form was
+/// answered.
 pub(crate) fn log_failure(command: &'static str, code: &'static str) {
+    if answers_a_form(command) {
+        return;
+    }
     static LAST: std::sync::Mutex<
         Option<std::collections::HashMap<&'static str, (&'static str, std::time::Instant)>>,
     > = std::sync::Mutex::new(None);

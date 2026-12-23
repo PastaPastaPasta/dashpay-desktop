@@ -587,7 +587,7 @@ pub(crate) async fn payment_body(
         Ok(info) => (info.address.parse::<dashcore::Address<_>>().ok())
             .and_then(|a| a.require_network(open.network).ok()),
         Err(e) => {
-            tracing::warn!(code = e.code(), "no refund address for a payment request");
+            tracing::debug!(code = e.code(), "no refund address for a payment request");
             None
         }
     };
