@@ -87,7 +87,9 @@ const STATES: Record<string, (page: Page, lang: string, width: number, height: n
     const panel = await measure(page, "pay-request");
     await page.getByTestId("pay-request-review").click();
     await page.getByTestId("pay-confirm-request-merchant").waitFor({ timeout: 20_000 });
-    await expect(page.getByTestId("pay-confirm-passphrase")).toBeVisible();
+    // The sheet is taller than a small window, and the passphrase's focus scrolls it sooner or later: to its end, always.
+    await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+    await page.getByTestId("pay-confirm-send").evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
     await settled(page);
     return { panel, review: await measure(page, "pay-confirm") };
   },
