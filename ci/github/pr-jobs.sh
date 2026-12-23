@@ -39,6 +39,10 @@ copy='^apps/desktop/src/i18n/catalog/[^/]+\.ts$'
 # Stylesheets move layout everywhere: their pull requests run the UI tests.
 layout='^apps/desktop/src/styles/'
 renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
+# So do the UI tests themselves, but not what that suite never reads: the phone specs (it does import some of their
+# helpers) and the screenshot baselines.
+ui_tests='^apps/desktop/(e2e/|playwright\.config\.ts$)'
+not_ui_tests='^apps/desktop/e2e/(mobile/.*\.spec\.ts|.*\.png)$'
 # The fee bounds and the tests that meter Platform against them (#2687).
 fee_paths='^rust/crates/dw-engine/src/platform/(credit_costs\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
 guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
@@ -60,6 +64,7 @@ while IFS= read -r -d '' f; do
     kind=funds rust=true renderer=true ui=true full=true
   fi
   if [[ $f =~ $layout || $f =~ $renderer_deps ]] && ! version_only "$f"; then ui=true; fi
+  if [[ $f =~ $ui_tests && ! $f =~ $not_ui_tests ]]; then ui=true; fi
   if [[ $f =~ $guard_paths ]]; then guard=true; fi
   if [[ $f =~ $fee_paths ]] || fee_lines "$f"; then fees=true; fi
   echo "$kind $f" >&2

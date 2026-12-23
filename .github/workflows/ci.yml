@@ -88,7 +88,7 @@ env:
 jobs:
   # What a pull request runs, by its changed files (docs/ci.md, "Pull request checks"). While in
   # development pull requests run the fast checks and may merge in batches. Playwright also runs
-  # when renderer dependencies or layout change. A red main is fixed before the next merge.
+  # when renderer dependencies, layout or its own tests change. A red main is fixed before the next merge.
   # - docs/ or *.md only (not docs/contracts or the generated E0-13 coverage table): nothing.
   # - only apps/desktop (not the paths Rust tests read, below): desktop-renderer (tokens, tsc, vitest,
   #   the e2e load-order check, and dw-protx's no_operator_signing scan of apps/desktop/src).
