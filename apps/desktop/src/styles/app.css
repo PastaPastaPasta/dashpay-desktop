@@ -5491,17 +5491,15 @@ select.verbatim,
   justify-content: center;
 }
 
-/* One column (the grid above holds two from 2 × 340 + 16 px = 696): while the address loads, the card
-   keeps the room the address line, button row and (Platform) note take, so they do not push the page down
-   when they come. 20px: a medium button's block padding (--dw-button-medium-padding, 10 + 10). */
-@container receive (inline-size < 696px) {
-  :where(:root:not([data-layout="compact"])) .receive-columns > .receive-card:has(> .receive-qr > :is([data-testid="receive-loading"], [data-testid="platform-receive-loading"]))::after {
-    content: "";
-    block-size: calc(var(--dw-type-footnote-line) + var(--dw-space-m) + var(--dw-type-subhead-line) + 20px);
-  }
+/* One column (the grid above holds two from 2 × 340 + 16 px = 696): while the address loads, the card holds the
+   address line, button row and (Platform) note unseen, so they do not push the page down when they come. */
+.receive-card > .is-room {
+  visibility: hidden;
+}
 
-  :where(:root:not([data-layout="compact"])) .receive-columns > .receive-card:has(> .receive-qr > [data-testid="platform-receive-loading"])::after {
-    block-size: calc(2 * var(--dw-type-footnote-line) + 2 * var(--dw-space-m) + var(--dw-type-subhead-line) + 20px);
+@container receive (inline-size >= 696px) {
+  .receive-card > .is-room {
+    display: none;
   }
 }
 

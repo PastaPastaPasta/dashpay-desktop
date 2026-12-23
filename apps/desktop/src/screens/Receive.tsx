@@ -150,6 +150,20 @@ function VerifyAddress({ walletId, address, network }: { walletId: string; addre
   );
 }
 
+/** What comes under the code with the address, unseen while it loads: in a one-column window it holds the room, in any
+ * language, so nothing under the card moves (app.css, `.is-room`). */
+function AddressRoom({ actions, note }: { actions: string[]; note?: string }) {
+  return (
+    <>
+      <p className="address-full is-room" aria-hidden="true">{"\u00a0"}</p>
+      <div className="card-actions is-room" aria-hidden="true" inert>
+        {actions.map((label) => <DashButton key={label} variant="tintedBlue">{label}</DashButton>)}
+      </div>
+      {note && <p className="receive-note field-hint is-room" aria-hidden="true">{note}</p>}
+    </>
+  );
+}
+
 function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const t = useT();
   const b = useBackend();
@@ -247,9 +261,12 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
           {t("receive.dash.loadFailed", { error: errorMessage(current.error) })}
         </p>
       ) : !shown ? (
-        <div className="receive-qr">
-          <QrPlaceholder size={QR_SIDE} testId="receive-loading" label={t("receive.dash.loading")} showLabel />
-        </div>
+        <>
+          <div className="receive-qr">
+            <QrPlaceholder size={QR_SIDE} testId="receive-loading" label={t("receive.dash.loading")} showLabel />
+          </div>
+          {!compact && <AddressRoom actions={[t("receive.copyAddress"), t("receive.dash.copyLink"), t("receive.dash.newAddress")]} />}
+        </>
       ) : (
         <>
           {paid.length > 0 && (
@@ -449,9 +466,12 @@ function usePlatformReceiveContent(walletId: string, network: NetworkInfo, enabl
           {t("receive.platform.loadFailed", { error: errorMessage(address.error) })}
         </p>
       ) : !address.data ? (
-        <div className="receive-qr">
-          <QrPlaceholder size={QR_SIDE} testId="platform-receive-loading" label={t("receive.platform.loading")} showLabel />
-        </div>
+        <>
+          <div className="receive-qr">
+            <QrPlaceholder size={QR_SIDE} testId="platform-receive-loading" label={t("receive.platform.loading")} showLabel />
+          </div>
+          {!compact && <AddressRoom actions={[t("receive.copyAddress")]} note={t("receive.platform.warning")} />}
+        </>
       ) : (
         <>
           <div className="receive-qr">

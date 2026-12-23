@@ -11,7 +11,7 @@ const POOLS = {
   platform: { scenario: "funded", hold: "platform_receive_address", card: "platform-receive", loading: "platform-receive-loading", qr: "platform-receive-qr", address: "platform-receive-address", toggle: "platform-receive-toggle", formMoves: true },
 } as const;
 type Pool = (typeof POOLS)[keyof typeof POOLS];
-const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
+const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "pl", "ru", "uk", "tr", "zh-Hans", "ja", "ko", "ar"];
 const WIDTHS: number[] = [];
 for (let w = 700; w <= 960; w += 20) WIDTHS.push(w);
 
@@ -125,7 +125,7 @@ test("two columns, from the first two-column width: a loading card keeps no room
       if (pool.toggle) await page.getByTestId(pool.toggle).click();
       await page.getByTestId(pool.loading).waitFor();
       expect(await page.locator(".receive-columns").evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(" ").length), `${pool.card} ${width}`).toBe(2);
-      expect(await page.getByTestId(pool.card).evaluate((el) => getComputedStyle(el, "::after").content), `${pool.card} ${width}`).toBe("none");
+      expect(await page.getByTestId(pool.card).evaluate((el) => [...el.querySelectorAll(".is-room")].map((room) => getComputedStyle(room).display)), `${pool.card} ${width}`).toEqual(Array(pool.toggle ? 3 : 2).fill("none"));
     }
 });
 
@@ -136,6 +136,6 @@ test("an address that cannot be read: the card says so, and keeps no room for an
     await page.getByTestId("sidebar-receive").click();
     if (pool.toggle) await page.getByTestId(pool.toggle).click();
     await expect(page.getByTestId(pool.card).getByRole("alert")).toBeVisible();
-    expect(await page.getByTestId(pool.card).evaluate((el) => getComputedStyle(el, "::after").content), pool.card).toBe("none");
+    await expect(page.getByTestId(pool.card).locator(".is-room"), pool.card).toHaveCount(0);
   }
 });
