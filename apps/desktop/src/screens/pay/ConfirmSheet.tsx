@@ -818,12 +818,12 @@ export function ConfirmSheet({
       } else attempt.outcome(result);
       return;
     }
-    if (direct && grant) {
+    if (direct && grant && !isContact(confirmed.recipient)) {
       const sent = { amount: estimate.totalSent, fee: estimate.fee };
       setFunded(true);
       attempt.broadcasting(sent);
       try {
-        const { txid } = await direct.send(grant.id);
+        const { txid } = await direct.send(grant.id, confirmed.recipient);
         attempt.outcome({ kind: "sent", txid, ...sent });
       } catch (e) {
         if (hasCode(e, "platform.broadcast_unknown")) attempt.outcome({ kind: "unknown", text: t("pay.error.broadcastUnknown"), retry: false, txid: "", ...sent });

@@ -1103,10 +1103,13 @@ pub(super) async fn cardsrelay_broadcast(
 /// Pays a shielded order's invoice from the wallet's Shielded balance. The
 /// engine binds the order to the payment before it can leave and refuses a
 /// second one; a payment whose result is not known is the order's payment.
+/// `reviewed` is what the approval was given for: an order that asks for
+/// anything else by now is refused with `grant` unused.
 pub(super) async fn cardsrelay_pay_shielded(
     state: &AppState,
     wallet_id: &str,
     order_id: String,
+    reviewed: &GiftInvoice,
     grant: String,
 ) -> Result<super::BroadcastOutcome, AppError> {
     checked_id(&order_id)?;
@@ -1119,6 +1122,9 @@ pub(super) async fn cardsrelay_pay_shielded(
         .clone()
         .filter(|_| stored.view.network == CardsRelayNetwork::Shielded)
         .ok_or_else(|| fail("The CardsRelay invoice is unavailable or has expired."))?;
+    if invoice != *reviewed {
+        return Err(fail("The CardsRelay invoice changed. Review the payment again."));
+    }
     if context.session.invoice_payment(key).await?.is_some() {
         return Err(fail("A payment was already started for this CardsRelay order."));
     }

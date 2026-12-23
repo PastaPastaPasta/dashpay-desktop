@@ -648,6 +648,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     cardsrelay_gift_card_details: ({ orderId }, { world }) => {
       const order = cardsrelaySignedIn(world).orders.find((o) => o.id === orderId);
       if (!order) throw fail("This CardsRelay order is unavailable.");
+      reprice(world, order, "details");
       if (world.cardsrelayRefund && !order.paid) {
         Object.assign(order, { status: "rejected", reason: "refunded", invoice: null, expiresAt: 0 });
       }
@@ -692,10 +693,12 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         throw e;
       }
     },
-    cardsrelay_gift_card_pay_shielded: ({ walletId, orderId, grant }, ctx) => {
+    cardsrelay_gift_card_pay_shielded: ({ walletId, orderId, invoice, grant }, ctx) => {
       const order = cardsrelaySignedIn(ctx.world).orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order?.invoice || order.network !== "shielded") throw fail("The CardsRelay invoice is unavailable or has expired.");
       if (order.txid) throw fail("A payment was already started for this CardsRelay order.");
+      reprice(ctx.world, order, "pay");
+      if (order.invoice.address !== invoice.address || order.invoice.duffs !== invoice.duffs) throw fail("The CardsRelay invoice changed. Review the payment again.");
       const spend = { walletId, to: order.invoice.address, credits: `${order.invoice.duffs}000`, memo: null, grant, confirmUnrecorded: false, tip: false };
       const { state } = SHIELDED_HANDLERS.shielded_send(spend as never, ctx) as ShieldedSpendOutcome;
       order.txid = "5e".repeat(32);
@@ -888,6 +891,13 @@ function cardsrelayState(world: World): CardsRelayState {
     cardsrelayStates.set(world, state);
   }
   return state;
+}
+
+/** `world.cardsrelayRepriceAt`: the order asks for another amount from this read on. */
+function reprice(world: World, order: CardsRelayOrder, at: "details" | "pay") {
+  if (world.cardsrelayRepriceAt !== at || !order.invoice) return;
+  world.cardsrelayRepriceAt = undefined;
+  order.invoice = { ...order.invoice, duffs: 12_500_000 };
 }
 
 function cardsrelaySignedIn(world: World): CardsRelayState {

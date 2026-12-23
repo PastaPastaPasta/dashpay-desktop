@@ -232,6 +232,32 @@ test("a Shielded payment refused before it left says so, and the card can be pai
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
 });
 
+for (const [at, when] of [["details", "before the approval"], ["pay", "after it"]] as const) {
+  test(`a Shielded order that asks for another amount than the review showed is not paid (seen ${when}), and the new one is shown`, async ({ page }) => {
+    await cardsrelayOrder(page, "light", 0, "200");
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm")).toBeVisible();
+    const before = await shieldedOrder(page);
+    await page.evaluate((at) => void (window.__dwFixture!.world.cardsrelayRepriceAt = at), at);
+    await confirm(page);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText("Payment not sent");
+    expect(await made(page, [...AUTH, "cardsrelay_gift_card_pay_shielded"])).toEqual(at === "details" ? [] : ["authorize", "cardsrelay_gift_card_pay_shielded"]);
+    expect(await shieldedOrder(page)).toEqual(before);
+
+    // The order, and the next review, show what it asks for now.
+    await result.getByRole("button", { name: "Back to payment" }).click();
+    await expect(page.locator(".gift-quote")).toContainText("0.125");
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.125");
+    const passphrase = page.getByTestId("pay-confirm-passphrase");
+    if (await passphrase.isVisible()) await passphrase.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+    expect(await shieldedOrder(page)).toMatchObject({ kind: "sent", credits: "12500000000" });
+  });
+}
+
 test("a Shielded order whose quote failed while Shielded synced can be paid once it has", async ({ page }) => {
   await cardsrelayOrder(page, "light", 0, "200");
   // As the engine tells it: the Shielded state changed, and nothing about the Dash wallet's coins.

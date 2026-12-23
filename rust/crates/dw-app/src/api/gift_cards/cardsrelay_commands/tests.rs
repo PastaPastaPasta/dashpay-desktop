@@ -933,8 +933,13 @@ fn shield_order(demo: &Demo, wallet: WalletId) {
     });
 }
 
+fn pay_reviewed(demo: &Demo, wallet: WalletId, address: &str, duffs: u64) -> Result<super::super::BroadcastOutcome, AppError> {
+    let reviewed = GiftInvoice { address: address.into(), duffs };
+    block(cardsrelay_pay_shielded(&demo.state(), &wallet.to_string(), ORDER_ID.into(), &reviewed, "no-grant".into()))
+}
+
 fn pay(demo: &Demo, wallet: WalletId) -> Result<super::super::BroadcastOutcome, AppError> {
-    block(cardsrelay_pay_shielded(&demo.state(), &wallet.to_string(), ORDER_ID.into(), "no-grant".into()))
+    pay_reviewed(demo, wallet, SHIELDED, 12_345_678)
 }
 
 #[test]
@@ -1059,6 +1064,25 @@ fn a_shielded_payment_is_refused_unless_the_order_awaits_exactly_it() {
     record_payment(&demo, key);
     refused("already started");
     server.join().unwrap();
+}
+
+/// The approval is for the payment the review showed. An order that names
+/// another address or amount by then is refused before CardsRelay is asked
+/// and before the engine takes the approval.
+#[test]
+fn a_shielded_payment_is_refused_unless_it_is_the_one_reviewed() {
+    let (base, server) = mock(vec![ok(order_json("unpaid", shielded_fields()))]);
+    let (demo, wallet, key) = wallet(base, true);
+    shield_order(&demo, wallet);
+    for (address, duffs) in [(SHIELDED, 12_345_677), (SHIELDED, 12_345_679), (REGTEST_ADDR, 12_345_678)] {
+        let err = pay_reviewed(&demo, wallet, address, duffs).err().unwrap();
+        assert!(err.message.contains("Review the payment again"), "{address} {duffs}: {}", err.message);
+        assert!(!demo.state().gift_cards.cardsrelay_paying(&key));
+    }
+    // The one reviewed gets as far as the engine, which has no shielded pool here.
+    let err = pay(&demo, wallet).err().unwrap();
+    assert!(!err.message.contains("Review the payment again"), "{}", err.message);
+    assert_eq!(server.join().unwrap().len(), 1);
 }
 
 #[test]

@@ -579,11 +579,12 @@ export interface PayFunding {
 }
 
 /** A payment another balance sends whole, with no transaction of the Dash wallet's to sign (a gift card's
- * Shielded invoice). `grant`: its `platformOp` caps; `send` sends it under that grant and rejects when nothing
+ * Shielded invoice). `grant`: its `platformOp` caps, which name no payee, so `send` takes the payment the review
+ * showed (`reviewed`) and sends that or nothing. It sends under that grant and rejects when nothing
  * left the wallet, which `said` puts in words, or with `platform.broadcast_unknown` when it may have. */
 export interface DirectPayment {
   grant: { maxDuffs: number; maxCredits: string };
-  send(grantId: string): Promise<{ txid: string }>;
+  send(grantId: string, reviewed: Recipient): Promise<{ txid: string }>;
   said(e: unknown): string;
 }
 
