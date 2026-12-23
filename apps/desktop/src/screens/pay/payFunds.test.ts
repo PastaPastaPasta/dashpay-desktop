@@ -63,6 +63,10 @@ describe("From's tiles", () => {
     expect(fundsRows(funds("auto", 3 * DASH, 2 * DASH), core, amount, null)[0].detail).toBeUndefined();
   });
 
+  it("give the first one what it would pay while CoinJoin runs, whatever is picked", () => {
+    for (const choice of ["auto", "shielded", "core"] as const) expect(fundsRows(funds(choice, 3 * DASH, 2 * DASH, false), core, amount, DASH)[0].balance).toBe("3");
+  });
+
   it("keep the first one's figure whatever is picked, and say why an empty Shielded can't pay", () => {
     const rows = fundsRows(funds("core", 3 * DASH, null), core, amount, DASH);
     expect(rows[0].balance).toBe("3");

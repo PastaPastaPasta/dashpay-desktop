@@ -195,9 +195,9 @@ export const spendsFrom = (status: ShieldedStatus | null): status is ShieldedSta
 
 export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos">;
 
-/** How many coins the Dash wallet can spend now. */
+/** How many coins the engine may pick for a payment now. */
 const spendableCoins = async (api: Pick<Backend, "utxos">, walletId: string): Promise<number> =>
-  (await api.utxos(walletId, { includeLocked: false, fullyMixedOnly: false, minConfirmations: null })).filter((c) => c.spendable).length;
+  (await api.utxos(walletId, { includeLocked: false, fullyMixedOnly: false, minConfirmations: null })).filter((c) => c.spendable && !c.receivedUnconfirmed).length;
 
 /** The estimate of a payment the Dash wallet refused as short (`refusal`) and the Shielded balance
  * covers, with what is already on its way counted in; `null` where it does not, or the refusal is another. */
@@ -360,6 +360,7 @@ export function useShieldedFunding<T extends DraftApi>(walletId: string, draft: 
         return {
           grant: plan.grant,
           cost: plan.cost,
+          moved: live.current.moved ?? t("giftCards.funding.moved"),
           // A payment that was not sent is estimated anew: what moved changes what the next one needs.
           run: (grantId) =>
             runFunding(b, walletId, (s) => live.current.draft.estimate(s), spec, plan, grantId, until(), said, undefined, live.current.moved).catch((e: unknown) => {

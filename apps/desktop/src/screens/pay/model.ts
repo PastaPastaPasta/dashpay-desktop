@@ -568,6 +568,8 @@ export interface PayFunding {
   grant: { maxDuffs: number; maxCredits: string } | null;
   /** What of the review's fee is the move's cost, in duffs: the other balance pays it, never the payment. */
   cost: number;
+  /** Where the Dash is, and what to do, for a payment not sent after `run`. */
+  moved: string;
   /** Moves the Dash under `grantId` and waits for it in the Dash wallet: the estimate the payment is then
    * signed against, and what a move made here cost. Rejects with a `PayFundingRefused` once Dash moved or
    * was refused the move. */

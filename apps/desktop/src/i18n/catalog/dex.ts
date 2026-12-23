@@ -83,7 +83,7 @@ export const dex = {
     maxUnavailable: "Could not calculate Max. Try again.",
     exceedsBalance: "More than your available balance.",
     /** After Dash moved from Shielded for the swap, when the deposit was not sent. */
-    fundedMoved: "Nothing was swapped. The DASH for this swap is in your Dash wallet now, or on its way there. Review the swap again to send it.",
+    fundedMoved: "Nothing was swapped. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the swap again to send it.",
     stageSent: "Sent",
     stageSwapping: "Swapping",
     stageDone: "Done",

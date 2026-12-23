@@ -28,7 +28,7 @@ interface Aside {
   /** When Dash that never landed stops counting as on its way (ms). */
   until: number;
   landed: boolean;
-  /** A payment is waiting for this Dash, or paying with it: no other one counts on it. */
+  /** A payment is waiting for this Dash, or about to sign with it: no other one counts on it. */
   busy: boolean;
 }
 const asides = new Map<string, Aside[]>();
@@ -50,18 +50,20 @@ const final = (c: Utxo) => c.confirmations > 0 || c.instantLocked || c.chainLock
 
 type AloneApi = FundingApi & Pick<Backend, "shieldedHistory" | "spendUnconfirmedChange">;
 
-/** The moves to the Dash wallet the engine has kept, by id, with the address each pays. */
+/** The moves to the wallet's own Dash wallet the engine has kept, by id, with the address each pays. */
 const withdrawals = async (api: Pick<Backend, "shieldedHistory">, walletId: string) =>
-  new Map(((await api.shieldedHistory(walletId, 0, RECENT)) ?? []).flatMap((a) => (a.kind === "withdrawal" && a.counterparty !== null && !a.contact ? [[a.id, a.counterparty] as const] : [])));
+  new Map(((await api.shieldedHistory(walletId, 0, RECENT)) ?? []).flatMap((a) => (a.kind === "withdrawal" && a.direction === "selfTransfer" && a.counterparty !== null ? [[a.id, a.counterparty] as const] : [])));
 
-/** Finds the address of each idle move whose answer was lost: the first row the engine kept after it. One that can't be read stays unknown. */
+/** Finds the address of each idle move whose answer was lost: the one kept since. Where none is, or another move
+ * was made since too, it stays unknown. */
 async function nameLost(api: Pick<Backend, "shieldedHistory">, walletId: string, idle: readonly Aside[]) {
   if (!idle.some((a) => a.address === null)) return;
   const rows = await withdrawals(api, walletId).catch(() => null);
   for (const aside of idle) {
     if (aside.address !== null || !rows) continue;
     const taken = new Set(kept(walletId).map((a) => a.address));
-    aside.address = [...rows].reverse().find(([id, address]) => !aside.known.has(id) && !taken.has(address))?.[1] ?? null;
+    const since = new Set([...rows].filter(([id, address]) => !aside.known.has(id) && !taken.has(address)).map(([, address]) => address));
+    if (since.size === 1) [aside.address] = since;
   }
 }
 
@@ -146,8 +148,9 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
 }
 
 /** Runs `plan`'s move under `grantId`, or takes Dash an earlier one left, and waits for its coins until `until`
- * (ms): `spendOnly` holds the payment to them. The answer is its estimate then, what a move made here cost, and
- * `spent`, for when the payment went out. `said`: a refusal of the move in words; `moved`: where the Dash is once it
+ * (ms): `spendOnly` holds the payment to them. The answer is its estimate then, what a move made here cost,
+ * `release`, for when the payment is signed (its coins are the engine's to hold then) or given up, and `spent`, for
+ * when it went out. `said`: a refusal of the move in words; `moved`: where the Dash is once it
  * moved and the payment was not sent. */
 export async function runAlone(
   api: AloneApi,
@@ -160,7 +163,7 @@ export async function runAlone(
   said: (e: unknown) => string,
   moved: string,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
-): Promise<{ estimate: TxEstimate; cost: number; spent: () => void }> {
+): Promise<{ estimate: TxEstimate; cost: number; release: () => void; spent: () => void }> {
   const amount = fundableAmount(spec) ?? 0;
   const refuse = (e: unknown): never => {
     throw e instanceof PayFundingRefused ? e : new PayFundingRefused(said(e));
@@ -181,7 +184,7 @@ export async function runAlone(
       if (sum(coins) >= amount) {
         try {
           await draft.spendOnly(coins.map((c) => c.outpoint));
-          return { estimate: await draft.estimate(spec), cost: left ? 0 : plan.cost, spent: () => drop(walletId, aside) };
+          return { estimate: await draft.estimate(spec), cost: left ? 0 : plan.cost, release: () => void (aside.busy = false), spent: () => drop(walletId, aside) };
         } catch (e) {
           // Short of the fee: a later transition's coin is still to land.
           if (paymentShortfall(e, amount) === null) throw new PayFundingRefused(`${said(e)} ${moved}`);
@@ -190,7 +193,8 @@ export async function runAlone(
       if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`);
       await wait(ARRIVAL_POLL_MS);
     }
-  } finally {
+  } catch (e) {
     aside.busy = false;
+    throw e;
   }
 }

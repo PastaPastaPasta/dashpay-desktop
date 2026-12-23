@@ -93,6 +93,14 @@ test("while CoinJoin runs, external Pay takes one balance or the other, never bo
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
   await page.getByTestId("pay-amount").fill("2");
   await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+  // Swap keeps to that for the payment Send handed over: 3 DASH and 1.24 don't pay 4.
+  await page.getByTestId("pay-amount").fill("1.2");
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  await page.getByRole("button", { name: "Amount", exact: true }).click();
+  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("3.00000000 DASH");
+  await page.getByTestId("dex-sell-amount").fill("4");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
 });
 
 test("Review round: external Pay blocks typed amounts above its mixing budget", async ({ page }) => {

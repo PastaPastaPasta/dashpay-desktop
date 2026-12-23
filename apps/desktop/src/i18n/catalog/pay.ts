@@ -414,7 +414,7 @@ export const pay = {
     back: "Back to Send",
     watchOnly: "This watch-only wallet cannot sign payments.",
     /** After Dash moved from Shielded for the request, when the payment was not sent. */
-    fundedMoved: "Nothing was paid. The DASH for this payment is in your Dash wallet now, or on its way there. Review the payment again to send it.",
+    fundedMoved: "Nothing was paid. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the payment again to send it.",
     /** The Send form, for a pasted or scanned payment request link. */
     offer: "This is a payment request from {host}.",
     offerNoHost: "This is a payment request.",

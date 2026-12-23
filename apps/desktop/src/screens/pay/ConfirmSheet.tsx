@@ -764,11 +764,14 @@ export function ConfirmSheet({
     // the Dash wallet's estimate of the same payment (`fundedPromise`).
     let promised = confirmed;
     let moveCost = 0;
+    /** Dash moved for a payment that is then not sent: its result says where the Dash is. */
+    let moved = "";
     if (funding && grant) {
       setFunded(true);
       try {
         const fresh = await funding.run(moveGrant?.id ?? null);
         moveCost = fresh.cost;
+        moved = ` ${funding.moved}`;
         const kept = fundedPromise(confirmed, fresh.estimate, funding.cost);
         if (!kept) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
         promised = kept;
@@ -810,7 +813,7 @@ export function ConfirmSheet({
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
         const said = () => failureText(e, chain, amountUnit, toContact, syncing);
         const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
-        notSent(o.text, o.error);
+        notSent(`${o.text}${moved}`, o.error);
       }
       return;
     } finally {
@@ -820,7 +823,7 @@ export function ConfirmSheet({
     if (!keepsPromise(promised, prepared.summary)) {
       await draft.abandon(d, prepared.handle);
       endLease();
-      const changed = t("pay.result.changed");
+      const changed = `${t("pay.result.changed")}${moved}`;
       attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true });
       return;
     }
@@ -841,7 +844,7 @@ export function ConfirmSheet({
       const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
-        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));
+        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(`${o.text}${moved}`, o.error));
       } else attempt.outcome(accepted && o.kind === "unknown" ? { ...o, text: `${accepted} ${o.text}` } : o);
     } finally {
       // The lease ends with the first broadcast (dwcli's point): a retry needs none.

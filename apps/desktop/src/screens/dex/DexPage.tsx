@@ -935,7 +935,9 @@ export function SellFlow({
   const client = useQueryClient();
   const spendable = usePlainSpendable(walletId).data;
   const [choice, setChoice] = useState<FundsChoice>(prefillBanner?.funds ?? "auto");
-  const funds = usePayFunds(walletId, choice, spendable, !wallet.watchOnly);
+  // Send's, while CoinJoin holds the Dash wallet to a budget: the two balances never pay together.
+  const joined = prefillBanner?.maxBudget == null;
+  const funds = usePayFunds(walletId, choice, spendable, !wallet.watchOnly, joined);
   const pending = usePaymentPending(walletId).confirming;
   const [unit, setUnit] = useState<ExternalUnit>(prefillBanner?.externalAmount ? "asset" : "dash");
   const exactOutput = unit === "asset";
@@ -1042,7 +1044,7 @@ export function SellFlow({
     sentRef.current = txid;
     setSent(txid);
   }, []);
-  const draft = useChosenFunds(walletId, useDexSellDraft(walletId, locked, pinned, onDepositSent), network, pinned?.expiresAt ?? 0, t("dex.sell.fundedMoved"), funds.choice);
+  const draft = useChosenFunds(walletId, useDexSellDraft(walletId, locked, pinned, onDepositSent), network, pinned?.expiresAt ?? 0, t("dex.sell.fundedMoved"), funds.choice, joined);
   const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
   const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${reviewIdentity}`, walletId, draft, () => {

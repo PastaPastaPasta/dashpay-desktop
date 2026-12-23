@@ -2,7 +2,7 @@
 // the Dash wallet, or leaves it to the wallet: one balance that pays all of it, Shielded first, and both only
 // where neither does.
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../../api/backend";
 import type { NetworkInfo, TxEstimate } from "../../api/generated/types";
@@ -29,6 +29,8 @@ export interface PayFunds {
   reach: number | null | undefined;
   /** What the chosen balance pays at most, before the fee; `undefined` while the Dash wallet is unread. */
   available: number | undefined;
+  /** What the choice left to the wallet would pay at most. */
+  any: number | undefined;
   /** This wallet can spend from Shielded: there is a choice to offer. */
   offered: boolean;
   /** Whether `duffs` is more than the choice pays. Never while Shielded is still being read, or while Dash an
@@ -45,10 +47,10 @@ export function payFunds(
   covered: { alone(duffs: number): boolean; joined(duffs: number): boolean } = { alone: () => false, joined: () => false },
 ): PayFunds {
   const shielded = reach ?? 0;
-  const both = own === undefined ? undefined : joined ? own + shielded : Math.max(own, shielded);
-  const available = choice === "core" ? own : choice === "shielded" ? (reach === undefined ? undefined : shielded) : both;
+  const any = own === undefined ? undefined : joined ? own + shielded : Math.max(own, shielded);
+  const available = choice === "core" ? own : choice === "shielded" ? (reach === undefined ? undefined : shielded) : any;
   return {
-    choice, own, reach, available, offered,
+    choice, own, reach, available, any, offered,
     short: (duffs) => available !== undefined && duffs > available && (choice === "core" || (reach !== undefined && !covered.alone(duffs) && (choice === "shielded" || !covered.joined(duffs)))),
     from: (duffs) => {
       if (choice !== "core" && (shielded >= duffs + FEE_ROOM || covered.alone(duffs))) return "shielded";
@@ -86,9 +88,8 @@ export function fundsRows(funds: PayFunds, core: Omit<FromRow, "source">, amount
   const own: FromRow<FundsChoice> = { ...core, source: "core" };
   if (!funds.offered) return [own];
   const from = duffs === null || duffs <= 0 ? null : funds.from(duffs);
-  const auto = funds.choice === "auto" ? funds.available : funds.own === undefined ? undefined : funds.own + (funds.reach ?? 0);
   return [
-    { source: "auto", label: t("pay.funds.any"), balance: auto === undefined ? null : amount(auto), reason: null, ...(from && { detail: FROM_TEXT[from]() }) },
+    { source: "auto", label: t("pay.funds.any"), balance: funds.any === undefined ? null : amount(funds.any), reason: null, ...(from && { detail: FROM_TEXT[from]() }) },
     { source: "shielded", label: sourceLabel("shielded"), balance: funds.reach === undefined ? null : amount(funds.reach ?? 0), reason: funds.reach === undefined || (funds.reach ?? 0) > 0 ? null : t("pay.contact.from.empty") },
     own,
   ];
@@ -98,8 +99,8 @@ export function fundsRows(funds: PayFunds, core: Omit<FromRow, "source">, amount
 const coinsRefused = (e: unknown, amount: number) => paymentShortfall(e, amount) !== null || hasCode(e, "send.tx_too_large") || hasCode(e, "send.too_long_mempool_chain");
 
 /** A payment's draft that pays from `choice`: its estimate is the review's for that balance, and `funding` the
- * move from Shielded the confirm sheet runs before it signs. The rest as `useShieldedFunding`. */
-export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, network: NetworkInfo, expiresAt: number, moved: string, choice: FundsChoice): T & Required<Pick<DraftApi, "paidFrom">> {
+ * move from Shielded the confirm sheet runs before it signs. `joined` as for `payFunds`; the rest as `useShieldedFunding`. */
+export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, network: NetworkInfo, expiresAt: number, moved: string, choice: FundsChoice, joined = true): T & Required<Pick<DraftApi, "paidFrom">> {
   const b: Backend = useBackend();
   const client = useQueryClient();
   const fmt = useFormats(network);
@@ -108,13 +109,22 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
   live.current = { draft, both, expiresAt, fmt, moved };
   /** The draft holds to the coins of a move until its next estimate. */
   const held = useRef(false);
-  /** Ends what an earlier move left once this payment spent it. */
-  const spent = useRef<(() => void) | null>(null);
-  const { estimate, broadcast } = draft;
+  /** What this payment waited for, no other payment's until it is signed or given up. */
+  const claim = useRef<{ release(): void; spent(): void } | null>(null);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      claim.current?.release();
+    };
+  }, []);
+  const { estimate, prepare, broadcast } = draft;
   const chosen = useMemo(() => {
     const said = (e: unknown) => shieldedErrorText(e, live.current.fmt.credits, live.current.fmt.duffs, "out");
     const anyCoins = async () => {
-      spent.current = null;
+      claim.current?.release();
+      claim.current = null;
       if (!held.current) return;
       await live.current.draft.spendOnly?.(null);
       held.current = false;
@@ -138,7 +148,9 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
           const reach = await b.shieldedMost(walletId, "core").then((m) => Number(BigInt(m.whole) / 1000n), () => 0);
           throw { code: "send.amount_exceeds_balance", message: "the Shielded balance does not cover the payment", data: { kind: "duffs", needed: null, available: reach } };
         }
-        return "refusal" in own ? live.current.both.estimate(spec) : own;
+        if (!("refusal" in own)) return own;
+        if (!joined) throw own.refusal;
+        return live.current.both.estimate(spec);
       },
       funding: (shown: FundedEstimate, spec: DraftSpec): PayFunding | null => {
         const plan = shown.fundedBy;
@@ -147,8 +159,10 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
         return {
           grant: plan.grant,
           cost: plan.cost,
-          run: (grantId) =>
-            runAlone(
+          moved: live.current.moved,
+          run: (grantId) => {
+            claim.current?.release();
+            return runAlone(
               b, walletId,
               {
                 spendOnly: async (coins) => {
@@ -159,17 +173,26 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
               },
               spec, plan, grantId, until, said, live.current.moved,
             ).then((ran) => {
-              spent.current = ran.spent;
+              claim.current = ran;
+              if (gone.current) ran.release();
               return ran;
             }, (e: unknown) => {
               void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });
               throw e;
-            }),
+            });
+          },
         };
+      },
+      prepare: async (spec: DraftSpec, grantId: string) => {
+        try {
+          return await prepare(spec, grantId);
+        } finally {
+          claim.current?.release();
+        }
       },
       broadcast: async (d: number, prepared: number) => {
         const outcome = await broadcast(d, prepared);
-        spent.current?.();
+        claim.current?.spent();
         return outcome;
       },
       /** The confirm sheet's Using. */
@@ -178,6 +201,6 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
         return plan?.alone ? sourceLabel("shielded") : plan ? listed([sourceLabel("core"), sourceLabel("shielded")]) : sourceLabel("core");
       },
     };
-  }, [b, client, walletId, estimate, broadcast, choice]);
+  }, [b, client, walletId, estimate, prepare, broadcast, choice, joined]);
   return useMemo(() => ({ ...draft, ...chosen }), [draft, chosen]);
 }

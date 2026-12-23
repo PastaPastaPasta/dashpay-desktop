@@ -186,6 +186,7 @@ export function useExternalPayAmount({
   const assetKey = assetId || assetSymbol;
   const [prevKey, setPrevKey] = useState<string | null>(externalKey);
   const [prevAssetKey, setPrevAssetKey] = useState<string>(assetKey);
+  const [prevChoice, setPrevChoice] = useState(choice);
   const [prevFiatCurrency, setPrevFiatCurrency] = useState<string>(pricing.fiatCurrency);
   const [unit, setUnit] = useState<ExternalUnit>(() => (initialExternalAmount ? "asset" : "dash"));
   const [text, setText] = useState<string>(() => initialExternalAmount ?? carryDashText);
@@ -235,6 +236,11 @@ export function useExternalPayAmount({
       setText("");
       setMaxRefusal(null);
     }
+  } else if (prevChoice !== choice) {
+    // Max, or its refusal, was the last balance's: the amount stays, as one typed.
+    setPrevChoice(choice);
+    setMaxRefusal(null);
+    if (pinned?.mode === "floor") setPinned({ ...pinned, mode: "round" });
   }
 
   useEffect(() => {
