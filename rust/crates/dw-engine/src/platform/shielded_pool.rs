@@ -774,8 +774,8 @@ pub(crate) async fn gate(lib: &impl ShieldedLib) -> Result<u32, ShieldedError> {
 }
 
 /// [`gate`] for a price: the rules at the version after one proved read.
-/// The SDK holds the network's floor until a proof raises it, and the
-/// library builds at the version it holds by then, so a quote at the floor
+/// The SDK can start below what the network runs until a proof raises it, and
+/// the library builds at the version it holds by then, so a quote before one
 /// would price another version's fee (13's above 14's on testnet).
 pub(super) async fn priced_gate(
     lib: &impl ShieldedLib,

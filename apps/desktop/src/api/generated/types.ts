@@ -4768,7 +4768,8 @@ spvPeers: Array<string>,
 caCertPath: string | null,
 /**
  * The protocol version the SDK starts at; auto-detection ratchets it
- * up. `null`: the network's floor.
+ * up. `null`: what mainnet and testnet run, the library's floor on a
+ * devnet or regtest.
  */
 initialProtocolVersion: number | null,
 /**
@@ -6395,6 +6396,16 @@ transition: string,
 attempts: number, };
 
 /**
+ * A vote cast in this wallet that no peer took (MG-05 §5).
+ */
+export type UnsentVote = { outcome: VoteOutcomeName,
+/**
+ * The voting deadline passed first, or its key changed: it is not sent
+ * any more. Else it waits for a peer, and is the current vote.
+ */
+missed: boolean, };
+
+/**
  * What an unshield to the wallet's own Platform address did: as
  * `ShieldedSpendOutcome`, plus `record`, the `id` of its `fromShielded`
  * Platform activity row when the wallet recorded one. That row turns
@@ -6675,6 +6686,15 @@ collateralResolved: boolean,
  * This masternode's own current vote on the proposal (MG-02 D49).
  */
 currentVote: VoteOutcomeName | null, voteTime: number | null,
+/**
+ * When the network takes its next vote on the proposal: an hour after it
+ * took the current one, as far as the wallet knows.
+ */
+changeAfter: number | null,
+/**
+ * Its latest vote cast here, when no peer took it.
+ */
+unsentVote: UnsentVote | null,
 /**
  * Masternodes of the tip list holding the voting key, this one included.
  */
