@@ -161,7 +161,7 @@ test.describe("the join price", () => {
     await tab(page, "contacts");
     await page.getByTestId("join-create").tap();
     await page.getByTestId("registration-name-field").fill("satoshi-fan");
-    await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (2 weeks). Costs about 0.25 DASH.");
+    await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (2 weeks). Fee: about 0.25 DASH.");
     await noOverflow(page);
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("registration_quote"));
     await page.getByTestId("registration-next").tap();

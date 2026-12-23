@@ -131,11 +131,11 @@ export interface AvailabilityLine {
  * while unknown, or when an invitation pays). */
 export interface VoteTerms {
   duration: string;
-  cost: string | null;
+  fee: string | null;
 }
 
-const voteText = ({ duration, cost }: VoteTerms) =>
-  cost === null ? t("dashpay.registration.availability.vote", { duration }) : t("dashpay.registration.availability.voteCost", { duration, amount: cost });
+const voteText = ({ duration, fee }: VoteTerms) =>
+  fee === null ? t("dashpay.registration.availability.vote", { duration }) : t("dashpay.registration.availability.voteFee", { duration, amount: fee });
 
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
  * not settled or the answer is not in. With `vote`, a name that can be chosen says its vote, and

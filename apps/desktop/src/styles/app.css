@@ -8513,8 +8513,9 @@ button.bell-row-open:focus-visible {
   content: "✗";
 }
 
-.registration .info-sheet-tip {
-  margin-block: calc((32px - 1lh) / -2);
+/* No taller than the text line it sits on. */
+:where(.registration) .info-sheet-tip {
+  margin-block: calc((32px - var(--dw-type-footnote-line)) / -2);
 }
 
 /* The name a Confirm is about. */

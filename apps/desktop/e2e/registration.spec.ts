@@ -224,14 +224,14 @@ test("IOS-066: the checklist as typed, availability once valid, the contested ex
   await expect(next).toBeDisabled();
 
   await field.fill("alice");
-  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (1 hour 30 minutes). Costs about 0.25 tDASH.");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (1 hour 30 minutes). Fee: about 0.25 tDASH.");
   await expect(page.getByTestId("registration-name")).not.toContainText("Username available");
   await page.getByRole("button", { name: "What is username voting?" }).press("Enter");
   await expect(page.getByTestId("voting-info")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await field.fill("carol");
-  await expect(page.getByTestId("registration-availability")).toHaveText(/^Someone else asked for this username\. Needs a vote \(.+\)\. Costs about 0\.25 tDASH\.$/);
+  await expect(page.getByTestId("registration-availability")).toHaveText(/^Someone else asked for this username\. Needs a vote \(.+\)\. Fee: about 0\.25 tDASH\.$/);
   await expect(next).toBeEnabled();
 
   await field.fill(LABEL);
@@ -617,7 +617,7 @@ for (const source of ["core", "shielded", "platform"] as const)
     if (source === "core") await payFromDashWallet(page);
     else await payFrom(page, source);
     await page.getByTestId("registration-name-field").fill("alice");
-    await expect(page.getByTestId("registration-availability")).toHaveText(/^Needs a vote \(1 hour 30 minutes\)\. Costs about 0\.2\d* tDASH\.$/);
+    await expect(page.getByTestId("registration-availability")).toHaveText(/^Needs a vote \(1 hour 30 minutes\)\. Fee: about 0\.2\d* tDASH\.$/);
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("registration_quote"));
     await page.getByTestId("registration-next").click();
     await page.getByTestId("instant-offer-decline").click();

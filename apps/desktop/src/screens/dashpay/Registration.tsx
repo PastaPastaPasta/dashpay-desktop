@@ -224,7 +224,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   const voted = ok && check?.contested === true;
   const voteFor = voteLeft(network, availability);
   const price = useVotePrice(wiz, label, voted);
-  const line = availabilityLine(check, availability, pending, ownIdentity, voted ? { duration: voteFor, cost: price === null ? null : inputs.amount(price) } : null);
+  const line = availabilityLine(check, availability, pending, ownIdentity, voted ? { duration: voteFor, fee: price === null ? null : inputs.amount(price) } : null);
   const passed = (rule: keyof typeof RULE_TEXT) => check?.rules.find((r) => r.rule === rule)?.passed;
   const stepTitle = instant ? REG_COPY.name.instantTitle : extra ? REG_COPY.name.addTitle : REG_COPY.name.title;
   const cancel = () => {

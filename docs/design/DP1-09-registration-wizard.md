@@ -79,7 +79,7 @@ steps); the progress and result screens have none. Width `formMaxWidth` (640).
    availability line from `name_availability` (400 ms debounce, latest wins: "Checking…", "Username available",
    "Username taken", "This username has already been requested, but you can request it too…", "This username is
    blocked", "Could not check availability. You can still continue."). A contested label that can be
-   chosen says instead, in the same line, "Needs a vote (2 weeks). Costs about 0.25 DASH." (the engine's quote for the
+   chosen says instead, in the same line, "Needs a vote (2 weeks). Fee: about 0.25 DASH." (the engine's quote for the
    way it is paid; no price while it is read or when an invitation pays), after "Someone else asked for this username."
    or "Could not check availability…" where that holds; the ⓘ beside it is "What is username voting?" (DP1-08's sheet).
    Continue follows D3.

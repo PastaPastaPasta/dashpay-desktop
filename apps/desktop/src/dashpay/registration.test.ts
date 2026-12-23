@@ -104,12 +104,12 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
   });
 
   it("a voted name never reads as simply available: its vote, how long and about how much, in the one line", () => {
-    const vote = { duration: "2 weeks", cost: "0.25 tDASH" };
+    const vote = { duration: "2 weeks", fee: "0.25 tDASH" };
     const free: NameAvailability = { kind: "available", contested: true, votePollMs: null };
-    expect(availabilityLine(check(true), free, false, undefined, vote)).toEqual({ text: "Needs a vote (2 weeks). Costs about 0.25 tDASH.", tone: "vote" });
-    expect(availabilityLine(check(true), free, false, undefined, { ...vote, cost: null })).toEqual({ text: "Needs a vote (2 weeks).", tone: "vote" });
-    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false, undefined, vote)?.text).toBe("Someone else asked for this username. Needs a vote (2 weeks). Costs about 0.25 tDASH.");
-    expect(availabilityLine(check(true), { kind: "unknown" }, false, undefined, vote)?.text).toBe("Could not check availability. You can still continue. Needs a vote (2 weeks). Costs about 0.25 tDASH.");
+    expect(availabilityLine(check(true), free, false, undefined, vote)).toEqual({ text: "Needs a vote (2 weeks). Fee: about 0.25 tDASH.", tone: "vote" });
+    expect(availabilityLine(check(true), free, false, undefined, { ...vote, fee: null })).toEqual({ text: "Needs a vote (2 weeks).", tone: "vote" });
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false, undefined, vote)?.text).toBe("Someone else asked for this username. Needs a vote (2 weeks). Fee: about 0.25 tDASH.");
+    expect(availabilityLine(check(true), { kind: "unknown" }, false, undefined, vote)?.text).toBe("Could not check availability. You can still continue. Needs a vote (2 weeks). Fee: about 0.25 tDASH.");
     expect(availabilityLine(check(true), { kind: "taken", owner: null }, false, undefined, vote)).toMatchObject({ text: "Username taken", tone: "problem" });
     expect(availabilityLine(check(true), free, true, undefined, vote)).toMatchObject({ tone: "pending" });
   });

@@ -151,7 +151,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   const locksBefore = await assetLocks(page);
   await page.getByTestId("profile-add-username").click();
   await page.getByTestId("registration-name-field").fill("diana");
-  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (1 hour 30 minutes). Costs about 0.22 tDASH.");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (1 hour 30 minutes). Fee: about 0.22 tDASH.");
   await page.getByTestId("registration-next").click();
 
   await page.getByTestId("instant-offer-decline").click();

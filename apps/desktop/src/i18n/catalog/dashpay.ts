@@ -412,7 +412,7 @@ export const dashpay = {
       /** A name the network votes on, beside an ⓘ that explains voting. `duration` is how long the
        * vote runs, e.g. "2 weeks" or "1 hour 30 minutes"; `amount` has its unit. */
       vote: "Needs a vote ({duration}).",
-      voteCost: "Needs a vote ({duration}). Costs about {amount}.",
+      voteFee: "Needs a vote ({duration}). Fee: about {amount}.",
     },
     confirm: {
       title: "Confirm your username",
