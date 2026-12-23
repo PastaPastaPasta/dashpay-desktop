@@ -2065,3 +2065,86 @@ fn a_failed_drain_waits_for_the_back_off_or_an_unlock() {
     });
     engine.block_on(engine.shutdown()).unwrap();
 }
+
+/// Platform's answers about identity `indexes` of [`ABANDON_12`]: an identity
+/// at 0, none elsewhere.
+async fn answer_identity_indexes(sdk: &mut dash_sdk::Sdk, indexes: impl Iterator<Item = u32>) {
+    use dash_sdk::platform::types::identity::PublicKeyHash;
+    use dpp::identity::Identity;
+    use key_wallet::{bip32::ExtendedPrivKey, mnemonic::Mnemonic};
+    use platform_wallet::wallet::identity::network::derive_identity_auth_key_hash_from_master;
+    let network = dashcore::Network::Regtest;
+    let phrase = Mnemonic::from_phrase(std::str::from_utf8(ABANDON_12).unwrap()).unwrap();
+    let master = ExtendedPrivKey::new_master(network, &phrase.to_seed("")[..]).unwrap();
+    for index in indexes {
+        let key = derive_identity_auth_key_hash_from_master(&master, network, index, 0).unwrap();
+        let identity = (index == 0)
+            .then(|| Identity::create_basic_identity([7; 32].into(), sdk.version()).unwrap());
+        (sdk.mock().expect_fetch(PublicKeyHash(key), identity).await).unwrap();
+    }
+}
+
+/// The search before a registration goes 20 empty indexes far, and one read
+/// there got no answer. A bring-up asks about that index again, though its own
+/// search ends far below it: answered, the scan is on record as complete.
+/// Left open, it would hold the wallet's fundings at every start
+/// ([`StartupStatus::IdentityScanIncomplete`]).
+#[test]
+fn a_bring_up_asks_again_about_an_index_a_wider_search_left_open() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 4);
+    let mut sdk = dash_sdk::Sdk::new_mock();
+    engine.block_on(answer_identity_indexes(
+        &mut sdk,
+        (0..60).filter(|index| *index != 17),
+    ));
+    let options = SessionOptions {
+        spv_peers: vec!["127.0.0.1:1".into()],
+        sdk: Some(sdk.clone()),
+        ..Default::default()
+    };
+    let s = engine
+        .block_on(engine.open_network(DashNetwork::Regtest, options))
+        .unwrap();
+    engine.block_on(s.vault_op(|v| v.create(None))).unwrap();
+    let id = engine
+        .block_on(s.import_wallet(
+            Zeroizing::new(ABANDON_12.to_vec()),
+            Zeroizing::new(Vec::new()),
+            ImportOptions::default(),
+        ))
+        .unwrap();
+    let open = || {
+        let manager = s.manager().unwrap();
+        engine.block_on(async move {
+            let wallet = manager.get_wallet(&id.0).await.unwrap();
+            let info = crate::wallet_read::info_of(&wallet).await.unwrap();
+            let state = info.identity_manager.identity_scan_state(&id.0).unwrap();
+            state.failed_indices.clone()
+        })
+    };
+    let bring_up = || {
+        engine.block_on(s.start_spv()).unwrap();
+        wait_until("the bring-up", Duration::from_secs(40), || {
+            !matches!(
+                startup(&s, &id),
+                StartupStatus::NotRun | StartupStatus::Starting
+            )
+        });
+        let incomplete = s.dashpay_startup(&id).unwrap().identity_scan_incomplete;
+        engine.block_on(s.stop_spv()).unwrap();
+        incomplete
+    };
+
+    let found = engine.block_on(s.search_identities_of(id, 20)).unwrap();
+    assert_eq!((found, open()), (1, vec![17]));
+
+    assert!(bring_up());
+    assert_eq!(open(), [17], "still no answer");
+
+    engine.block_on(answer_identity_indexes(&mut sdk, 17..18));
+    assert!(!bring_up(), "asked again and answered");
+    assert!(open().is_empty());
+    engine.block_on(engine.shutdown()).unwrap();
+}
