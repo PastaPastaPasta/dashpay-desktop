@@ -6,9 +6,9 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
-import { useBackend } from "../../api/queries";
+import { useBackend, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
-import { usePhraseBackups } from "../../app/phraseBackup";
+import { unwrittenPhrase, usePhraseBackups } from "../../app/phraseBackup";
 import { credentialChanged } from "../../app/useDeviceUnlock";
 import { NewPin } from "../../components/PinPad";
 import { Sheet } from "../../components/sheet";
@@ -25,12 +25,12 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   // The vault was not written: said in place of why, and again each time (a new alert).
   const [failures, setFailures] = useState(0);
   const unsaved = failures > 0;
-  // The window's wallet first, then any other whose phrase nobody wrote down.
-  const pending = [...(usePhraseBackups() ?? [])].filter(([, state]) => state === "pending").map(([id]) => id);
-  const unwritten = pending.find((id) => id === walletId) ?? pending[0];
+  const backups = usePhraseBackups();
+  const wallets = useWallets().data;
+  const unwritten = unwrittenPhrase(backups, wallets, walletId);
   // Written down here, over whatever sheet this one is over; then the new PIN again.
   const [phraseOf, setPhraseOf] = useState<string | null>(null);
-  const why = unwritten ? "lock.pin.lost" : "lock.pin.lostBackedUp";
+  const why = unwritten || !backups || !wallets ? "lock.pin.lost" : "lock.pin.lostBackedUp";
   const set = async (pin: string) => {
     setBusy(true);
     setError(null);

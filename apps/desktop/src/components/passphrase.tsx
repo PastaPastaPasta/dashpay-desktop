@@ -139,7 +139,8 @@ export function PinGone({ testId, closes = false }: { testId: string; closes?: b
         data-testid={`${testId}-${newPinDue ? "new-pin" : "restore"}`}
         onClick={() => {
           // The sheet it is in closes first: the next opens over the app, not over a dead prompt.
-          if (!newPinDue || closes) closeSheet?.();
+          // The new PIN's own sheet is under this one already where the phrase was asked from it.
+          if (!newPinDue || closes || ui.get().dialog === "lostPin") closeSheet?.();
           ui.set(newPinDue ? { dialog: "lostPin" } : { forgotPassphrase: true });
         }}
       >

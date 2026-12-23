@@ -1,6 +1,6 @@
 // Show Recovery Phrase (IOS-003, IOS-108): the Swift IOS-108 test, ported, and U-02 D13.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LockText } from "./lock";
 import { RecoveryPhraseModel } from "./recovery";
 import { appError, FakeWorld, PHRASE, seeded, status, summary, WALLET_A, WALLET_B } from "./testWorld";
@@ -177,6 +177,63 @@ describe("recovery phrase view model", () => {
       expect(w.phraseTickets.size).toBe(0);
     });
 
+    it("a new PIN due while the sheet is up: the later rule holds, whichever load ends last", async () => {
+      const w = world();
+      w.backups = new Map([[WALLET_A, "pending"]]);
+      const model = new RecoveryPhraseModel(w, { backup: true });
+      let open!: () => void;
+      w.statusGate = new Promise((r) => (open = r));
+      const first = model.load(WALLET_A, false);
+      model.dispose();
+      w.statusGate = null;
+      await model.load(WALLET_A, true);
+      open();
+      await first;
+      expect([model.step, model.byPhone]).toEqual(["confirm", true]);
+      // Loaded again, no prompt of the earlier rule stays up meanwhile.
+      model.dispose();
+      const again = model.load(WALLET_A, false);
+      expect(model.step).toBe("loading");
+      await again;
+      expect(model.byPhone).toBe(false);
+    });
+
+    it("a refusal that comes after the sheet asked again says nothing", async () => {
+      const { w, model } = await lost(true);
+      let open!: () => void;
+      w.revealGate = new Promise((r) => (open = r));
+      w.revealErrors = [appError("app.device_unlock_cancelled")];
+      const late = model.reveal("");
+      model.dispose();
+      const again = model.load(WALLET_A, true);
+      open();
+      await Promise.all([late, again]);
+      expect([model.step, model.error]).toEqual(["confirm", null]);
+    });
+
+    it("the record is read again before the backup is said, also once the sheet is closed", async () => {
+      const w = world();
+      w.backups = new Map([[WALLET_A, "pending"]]);
+      let read!: () => void;
+      const recorded = vi.fn(() => new Promise<void>((r) => (read = r)));
+      const model = new RecoveryPhraseModel(w, { backup: true, recorded, random: () => 0.5 });
+      await model.load(WALLET_A, true);
+      await model.reveal("");
+      model.confirmWrittenDown();
+      answer(model);
+      await vi.waitFor(() => expect(recorded).toHaveBeenCalledTimes(1));
+      expect(model.step).toBe("working");
+      read();
+      await vi.waitFor(() => expect(model.step).toBe("verified"));
+      w.backups.set(WALLET_A, "pending");
+      await model.load(WALLET_A, true);
+      await model.reveal("");
+      model.confirmWrittenDown();
+      answer(model);
+      model.dispose();
+      await vi.waitFor(() => expect(recorded).toHaveBeenCalledTimes(2));
+    });
+
     it("backed up though that could not be saved: it counts, and the sheet is told", async () => {
       for (const full of [false, true]) {
         const { w, model } = await lost(true);
@@ -184,9 +241,7 @@ describe("recovery phrase view model", () => {
         await model.reveal("");
         model.confirmWrittenDown();
         answer(model);
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(model.step).toBe("verified");
+        await vi.waitFor(() => expect(model.step).toBe("verified"));
         expect(model.unsaved).toBe(full);
         expect(w.backups.get(WALLET_A)).toBe("verified");
       }

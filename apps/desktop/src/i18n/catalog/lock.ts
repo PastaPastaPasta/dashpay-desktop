@@ -89,8 +89,8 @@ export const lock = {
     setNew: "Set a new PIN",
     /** Under that title in the open wallet: the phone dropped the old one's key, and nobody wrote down the phrase. */
     lost: "This wallet won't open again without one, so set it now and write down your recovery phrase.",
-    /** The same once the phrase is written down. */
-    lostBackedUp: "Without one, only your recovery phrase opens this wallet again.",
+    /** The same once no phrase is left to write down. */
+    lostBackedUp: "Without one, this phone can't open the wallet again after it locks.",
     unsaved: "The new PIN wasn't saved. Try again. If it fails again, free up space on this phone.",
     /** Then, in place of any prompt for the old PIN: its button is `setNew`. */
     lostFirst: "The phone lost this wallet's key. Set a new PIN first.",

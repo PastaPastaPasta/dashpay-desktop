@@ -53,7 +53,10 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
   const t = useT();
   const backend = useBackend();
   const newPinDue = useDeviceUnlock()?.newPinDue === true;
-  const [model] = useState(() => new RecoveryPhraseModel(backend, { backup }));
+  const client = useQueryClient();
+  // dw-app recorded the backup: Home's row, Security's entry and the new PIN's sheet read it again, also
+  // when this sheet closed meanwhile.
+  const [model] = useState(() => new RecoveryPhraseModel(backend, { backup, recorded: () => client.invalidateQueries({ queryKey: keys.phraseBackups }) }));
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => {
@@ -64,17 +67,14 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
   const protection = useSecretScreen();
   const name = model.wallets.find((w) => w.walletId === model.walletId)?.name;
   const verified = model.step === "verified";
-  const client = useQueryClient();
   const compact = useCompact();
   useEffect(() => {
     if (!verified) return;
-    // dw-app recorded the backup: Home's row and Security's entry read it again.
-    void client.invalidateQueries({ queryKey: keys.phraseBackups });
     device.haptic("success");
     if (model.unsaved) return;
     showToast(t("onboarding.recovery.backedUp"));
     onClose();
-  }, [verified, model, onClose, t, client]);
+  }, [verified, model, onClose, t]);
   return (
     <Sheet title={RecoveryText.title} width="medium" testId="recovery-phrase" focusKey={`${model.step} ${protection}`} onClose={onClose}>
       {protection !== "on" && protection !== "unavailable" ? (

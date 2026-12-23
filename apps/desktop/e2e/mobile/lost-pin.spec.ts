@@ -129,12 +129,17 @@ for (const wallet of ["pin-nobio", "device"] as const) {
     await page.getByTestId("recovery-reveal").tap();
     await expect(page.getByTestId("recovery-words")).toBeVisible();
     expect(await world<number>(page, "phone.prompts")).toBe(prompts + 3);
+    // The new PIN's sheet comes back only once it can say what is true now.
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("phrase_backups"));
     await answerCheck(page, words);
+    await expect(phraseSheet(page).getByText("Checking…")).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
+    await release.evaluate((r) => r());
     await expect(phraseSheet(page)).toHaveCount(0);
     expect(Object.values(await world<Record<string, string>>(page, "phraseBackups"))).toEqual(["verified"]);
     // The new PIN is still offered, and the phrase, backed up, no more.
     await expect(sheet(page)).toBeVisible();
-    await expect(page.getByTestId("lost-pin-why")).toHaveText("Without one, only your recovery phrase opens this wallet again.");
+    await expect(page.getByTestId("lost-pin-why")).toHaveText("Without one, this phone can't open the wallet again after it locks.");
     await expect(page.getByTestId("lost-pin-new-phrase")).toHaveCount(0);
     expect(await leftInPage(page, words)).toBe(false);
     expect(logged.filter((line) => line.includes(words.slice(0, 3).join(" ")))).toEqual([]);
@@ -177,7 +182,7 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   const words = await showPhrase(page);
   await answerCheck(page, words);
   await expect(page.getByTestId("recovery-unsaved")).toHaveText(
-    "Your recovery phrase counts as backed up, but this phone couldn't save that. Free up space, or you may be asked again.",
+    "Your recovery phrase counts as backed up, but that couldn't be saved. You may be asked to back it up again later.",
   );
   expect(await seriousAxeViolations(page)).toEqual([]);
   expect(await leftInPage(page, words)).toBe(false);

@@ -714,7 +714,7 @@ stays open and the phone awake (the process clock stops in sleep).
 up: `phrase-backup.json` in the network's data directory (owner-only, written whole and renamed),
 `verified` or `pending`. Only two paths set `verified`:
 
-- the reveal-and-check path: `reveal_mnemonic` (and `check_new_phrase` for a phrase this process
+- the reveal-and-check path: `reveal_mnemonic`, or `reveal_lost_phrase` for a lost key (and `check_new_phrase` for a phrase this process
   generated) hands out a check ticket naming four positions; `confirm_phrase_backup(ticket, words)`
   answers it. Tickets are single use (gone right or wrong), live two hours and are compared in
   constant time; the words are never stored;

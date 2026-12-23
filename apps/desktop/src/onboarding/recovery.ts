@@ -65,6 +65,8 @@ export class RecoveryPhraseModel extends Model {
   /** dw-app's check from the reveal: the positions asked, and the ticket that records the answer. */
   #check: PhraseCheck | null = null;
   readonly #random: () => number;
+  /** Reads the backup record again wherever it is drawn; what comes after the check waits for it. */
+  readonly #recorded: () => Promise<unknown>;
   /** While a new PIN is due: the wallets whose phrase is not backed up. */
   #pending = new Set<string>();
   /** Bumped when the sheet closes: a reveal started before is dropped (StrictMode closes and
@@ -73,12 +75,13 @@ export class RecoveryPhraseModel extends Model {
 
   constructor(
     private readonly api: Api,
-    opts: { backup?: boolean; random?: () => number } = {},
+    opts: { backup?: boolean; recorded?: () => Promise<unknown>; random?: () => number } = {},
   ) {
     super();
     this.lock = new LockModel(api);
     this.backup = opts.backup ?? false;
     this.#random = opts.random ?? systemRandom;
+    this.#recorded = opts.recorded ?? (async () => {});
   }
 
   get verifiedCount(): number {
@@ -126,6 +129,7 @@ export class RecoveryPhraseModel extends Model {
     try {
       if (!check || !this.api.confirmPhraseBackup) throw new Error("no check to answer");
       this.unsaved = (await this.api.confirmPhraseBackup(check.ticket, words)) === false;
+      await this.#recorded().catch(() => null);
       if (epoch !== this.#epoch) return;
       this.#go("verified");
     } catch (e) {
@@ -161,23 +165,24 @@ export class RecoveryPhraseModel extends Model {
    * wallet any more (`DeviceUnlockStatus`). */
   async load(preferred: string | null = null, newPinDue = false) {
     const epoch = this.#epoch;
+    if (this.step !== "loading") this.#go("loading");
     try {
       const [status, summaries] = await Promise.all([this.api.lockStatus(), this.api.listWallets()]);
+      const byPhone = newPinDue && this.api.revealLostPhrase && this.api.phraseBackups ? await this.api.phraseBackups() : [];
+      // Loaded again meanwhile, by another credential's rule: nothing of this one counts.
+      if (epoch !== this.#epoch) return;
       const secrets = new Set(status.walletsWithSecrets);
       this.encrypted = status.encrypted;
       this.wallets = summaries
         .filter((s) => s.hasMnemonic && !s.watchOnly && secrets.has(s.walletId))
         .map((s) => ({ walletId: s.walletId, name: walletDisplayName(s) }));
-      this.#pending = new Set();
-      if (newPinDue && this.api.revealLostPhrase && this.api.phraseBackups) {
-        this.#pending = new Set((await this.api.phraseBackups()).filter((b) => b.state === "pending").map((b) => b.walletId));
-      }
+      this.#pending = new Set(byPhone.filter((b) => b.state === "pending").map((b) => b.walletId));
     } catch (e) {
+      if (epoch !== this.#epoch) return;
       this.error = failureText(e);
       return this.#go("failed");
     }
     if (this.encrypted) await this.lock.load();
-    // Loaded again meanwhile, by another credential's rule.
     if (epoch !== this.#epoch) return;
     if (this.wallets.length === 0) this.#go("unavailable");
     else if (preferred && this.wallets.some((w) => w.walletId === preferred)) this.choose(preferred);
@@ -246,6 +251,7 @@ export class RecoveryPhraseModel extends Model {
       this.#go("shown");
     } catch (e) {
       failed?.();
+      if (epoch !== this.#epoch) return;
       this.error = failureText(e);
       this.#go("confirm");
     }

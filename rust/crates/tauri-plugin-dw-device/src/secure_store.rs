@@ -129,6 +129,7 @@ struct ProbeReply {
 
 /// A reply with nothing in it: iOS's `invoke.resolve()` with no data arrives
 /// as `null`, which a struct refuses.
+#[cfg(any(mobile, test))]
 type Done = serde::de::IgnoredAny;
 
 /// Maps a native rejection's code to a [`StoreError`].
