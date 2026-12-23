@@ -23,18 +23,17 @@
 //!   plain call permit with the lease's uncounted funding signer, taken
 //!   before the funding call charges the budget.
 //!
-//! Only a proof settles a lock, of its apply or of its use
-//! (`restored_locks.rs`, which reads Platform's proved state of a pending
-//! one, so a top-up a stop cut off after it worked settles itself). After an
-//! apply the library marks it `Consumed`, and the journal records it settled (`top_up_settled`,
-//! schema 8). Platform's "already consumed" proves nothing (any node can
+//! Only a proof settles a lock: of its apply, or of its use, which
+//! `restored_locks.rs` reads from Platform's proved state for a pending
+//! one. The library marks an applied one `Consumed`, and the journal
+//! records either settled (`top_up_settled`, schema 8). Platform's "already consumed" proves nothing (any node can
 //! say it), so it reads [`TopUpState::ConsumptionUnknown`] and settles
 //! nothing; the library keeps such a lock, and one a restore read back
 //! from the chain, `RecoveredFromChain` (final, consumption unknown). A
 //! lock a dw top-up funded is known by its funding step's signed-lock
 //! record, which the journal keeps for good: such a lock stays pending
 //! and blocking until such a proof, which the user can ask for with
-//! `resolve_top_up`, recorded in the journal too. Those records outlive a wallet's removal
+//! `resolve_top_up`. The journal's records outlive a wallet's removal
 //! like the signed locks do, while the library's `Consumed` mark goes with
 //! `wallet.sqlite`: a wallet removed and imported again reads its applied
 //! top-ups back settled (review). Any other recovered lock is one an
