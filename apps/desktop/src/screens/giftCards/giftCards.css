@@ -913,9 +913,17 @@
 }
 
 .gift-offer-discount {
-  color: var(--dw-role-success-text);
+  color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   font-weight: 600;
+}
+
+.gift-offer-discount.is-saving {
+  color: var(--dw-role-success-text);
+}
+
+.gift-offer-discount.is-premium {
+  color: var(--dw-role-warning);
 }
 
 .gift-offer-values,

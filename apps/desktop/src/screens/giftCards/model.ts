@@ -9,6 +9,10 @@ export type ProviderId = "ctx" | "piggy" | "bitrefill" | "cardsrelay";
 /** The networks CardsRelay serves: its production server on mainnet, its staging server on testnet. */
 export const CARDSRELAY_NETWORKS: readonly string[] = ["mainnet", "testnet"];
 
+/** dw-app's refusal (cardsrelay_commands.rs) when CardsRelay's listing saves less than the user was shown: no order
+ * was placed, and the new price is read. */
+export const CARDSRELAY_PRICE_CHANGED = "CardsRelay changed this card's price. Check the new one and try again.";
+
 export interface CountryOption {
   code: string;
   name: string;
@@ -57,6 +61,20 @@ export const ANYWHERE = "GLOBAL";
 /** The CardsRelay listings that work in `country`; one that names no country is listed with the US ones. */
 export function cardsrelayIn(listings: readonly CardsRelayMerchant[], country: string): CardsRelayMerchant[] {
   return listings.filter((l) => l.countries.includes(country) || l.countries.includes(ANYWHERE) || (l.countries.length === 0 && country === "US"));
+}
+
+/** A CardsRelay listing as one per saving it gives, so each amount is quoted with its own: the catalogue's
+ * listing, whose amounts are not read yet, stays whole. */
+export function cardsrelayBySaving(listing: CardsRelayMerchant): CardsRelayMerchant[] {
+  const parts = new Map<string, CardsRelayMerchant>();
+  for (const { min, max, discountBps } of listing.savings) {
+    const fixed = listing.values.includes(min);
+    const key = fixed ? `${discountBps}` : `${min}-${max}`;
+    const part = parts.get(key);
+    if (part) part.values.push(min);
+    else parts.set(key, { ...listing, discountBps, savings: [], values: fixed ? [min] : [], min: fixed ? null : min, max: fixed ? null : max });
+  }
+  return parts.size > 0 ? [...parts.values()] : [listing];
 }
 
 /** Where a seller's card for this merchant works: `country`, the one chosen, when it does there, else the

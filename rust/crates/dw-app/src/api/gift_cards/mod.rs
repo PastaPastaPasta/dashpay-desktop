@@ -1083,9 +1083,19 @@ pub enum CardsRelayAccount {
     SignedIn { email: String },
 }
 
-/// One CardsRelay listing. The catalogue gives no amounts: `values`, `min`
-/// and `max` come with a merchant's details. `discount_bps` is the lowest
-/// saving of its amounts, negative for a card sold above face value.
+/// What a CardsRelay listing saves on the amounts from `min` to `max`, both
+/// included, in US cents; negative above face value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsRelaySaving {
+    pub min: u32,
+    pub max: u32,
+    pub discount_bps: i32,
+}
+
+/// One CardsRelay listing. The catalogue gives no amounts: `values`, `min`,
+/// `max` and `savings` come with a merchant's details. `discount_bps` is the
+/// lowest saving of its amounts, negative for a card sold above face value.
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CardsRelayMerchant {
@@ -1096,6 +1106,9 @@ pub struct CardsRelayMerchant {
     pub max: Option<u32>,
     pub whole_dollars_only: bool,
     pub discount_bps: i32,
+    /// Each amount's own saving, smallest amounts first: every value's, or
+    /// the whole range's in parts that don't overlap.
+    pub savings: Vec<CardsRelaySaving>,
     pub has_logo: bool,
     /// The card is issued a little after payment, not at once.
     pub delayed: bool,
@@ -2211,8 +2224,8 @@ commands! {
 
     /// Orders one CardsRelay gift card, refunds to this wallet.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::current_receive_address", "Engine::rates", "Rates::currencies")]
-    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32) -> CardsRelayOrder {
-        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents).await
+    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32, discount_bps: i32) -> CardsRelayOrder {
+        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents, discount_bps).await
     }
 
     /// The wallet's CardsRelay orders, newest first.

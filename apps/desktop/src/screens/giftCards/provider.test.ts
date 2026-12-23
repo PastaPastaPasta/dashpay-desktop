@@ -174,6 +174,24 @@ describe("gift card provider offers", () => {
     expect(text(html)).not.toContain("USD");
   });
 
+  it("draws a price above face value as a cost, and names none that depends on the amount before one is chosen", () => {
+    const relay = (id: string, discountBps: number, value: number) => ({
+      id, name: "Fixture Groceries", values: [value], min: null, max: null, wholeDollarsOnly: false, discountBps, savings: [], hasLogo: false, delayed: false, range: false, countries: ["US"],
+    });
+    const picker = (cents: number | null, relayed: ReturnType<typeof relay>[]) => {
+      const offers = cents === null ? [] : pickOffersForAmount(cents, CTX, null, null, SIGNED_IN, null, relayed);
+      const html = render(createElement(ProviderOfferPicker, {
+        catalogs: providerCatalogs(CTX, null, null, relayed), offers, selected: "ctx", cents, currency: "USD", onSelect: () => undefined,
+      }));
+      return html.slice(html.indexOf('data-testid="gift-offer-cardsrelay"'));
+    };
+    const mixed = [relay("a", -150, 1000), relay("b", -50, 2500)];
+    expect(picker(2500, mixed)).toContain('<span class="gift-offer-discount is-premium">0.5% above face value</span>');
+    expect(picker(null, mixed)).not.toContain("gift-offer-discount");
+    expect(picker(null, [relay("a", -150, 1000)])).toContain("1.5% above face value");
+    expect(picker(null, [relay("a", -150, 1000), relay("b", 160, 2500)])).toContain('<span class="gift-offer-discount is-saving">Save up to 1.6%</span>');
+  });
+
   it("re-quotes with the other provider when the user switches, and falls back when it does not sell the amount", () => {
     const offers = pickOffersForAmount(2500, CTX, "45", PIGGY, SIGNED_IN);
     const switched = chooseOffer(offers, "piggy");
@@ -213,6 +231,15 @@ describe("gift card provider offers", () => {
       }
       expect(backend.bitrefillGiftCardPurchase).not.toHaveBeenCalled();
     }
+  });
+
+  it("orders a CardsRelay card at the rate the quote showed for its amount", async () => {
+    const backend = { cardsrelayGiftCardPurchase: vi.fn().mockResolvedValue({ id: "cr-order" }) };
+    const listing = { id: "cr-1", name: "Fixture Groceries", values: [], wholeDollarsOnly: false, savings: [], hasLogo: false, delayed: false, range: true, countries: ["US"] };
+    const parts = [{ ...listing, min: 500, max: 9_999, discountBps: -150 }, { ...listing, min: 10_000, max: 20_000, discountBps: 400 }];
+    const [chosen] = pickOffersForAmount(15_000, null, null, null, SIGNED_IN, null, parts);
+    await placeGiftOrder(backend as unknown as Backend, "w1", chosen, 15_000, "Fixture Groceries", "");
+    expect(backend.cardsrelayGiftCardPurchase).toHaveBeenCalledExactlyOnceWith("w1", "cr-1", "Fixture Groceries", 15_000, 400);
   });
 
   it("names the paying provider on the confirm step without changing the invoice", () => {

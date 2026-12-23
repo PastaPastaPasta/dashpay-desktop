@@ -185,6 +185,18 @@ pub(super) struct CatalogEntry {
     pub delivery: Option<Delivery>,
 }
 
+impl Band {
+    /// The amounts it covers in cents, both included, when they can be read.
+    pub fn cents(&self) -> Option<(u32, u32)> {
+        let cents = |v: &Value| match v {
+            Value::String(text) => fiat_cents(text),
+            Value::Number(n) => fiat_cents(&n.to_string()),
+            _ => None,
+        };
+        Some((cents(&self.min)?, cents(&self.max)?))
+    }
+}
+
 impl CatalogEntry {
     pub fn logo_url(&self) -> Option<Url> {
         self.logo_url.as_deref().and_then(|raw| {
@@ -217,6 +229,10 @@ impl CatalogEntry {
 
 #[derive(Deserialize)]
 pub(super) struct Band {
+    #[serde(default)]
+    pub min: Value,
+    #[serde(default)]
+    pub max: Value,
     pub bps: i64,
 }
 
