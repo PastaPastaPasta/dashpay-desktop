@@ -63,7 +63,7 @@ describe("the support report", () => {
         "Language: en",
         "Node user agent: /dash-spv:0.40.0/",
         "Sync: syncing (headers 50%), 8 peers, tip 1000, no progress for 90 s",
-        "Logs: dashpay.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
+        "Logs: app.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
       ].join("\n"),
     );
   });
@@ -81,11 +81,11 @@ describe("the support report", () => {
   });
 
   it("says where the logs are, and whether a phone's goes along", () => {
-    expect(supportReport(facts)).toContain("Logs: dashpay.log in the logs folder");
+    expect(supportReport(facts)).toContain("Logs: app.log in the logs folder");
     const phone = { ...facts, mobile: true, layout: "compact" as const };
     expect(supportReport({ ...phone, logAttached: true })).toContain("Logs: attached.");
     expect(supportReport(phone)).toContain("Logs: not attached.");
-    expect(supportReport(phone)).not.toContain("dashpay.log");
+    expect(supportReport(phone)).not.toContain("app.log");
   });
 
   it("says when sync is not known", () => {

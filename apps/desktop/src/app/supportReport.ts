@@ -82,7 +82,7 @@ export function supportReport(f: SupportFacts): string {
     `Language: ${f.language}`,
     `Node user agent: ${f.userAgent ?? "unavailable"}`,
     `Sync: ${f.sync ? syncLine(f.sync) : "unavailable"}`,
-    f.mobile ? `Logs: ${f.logAttached ? "" : "not "}attached.` : "Logs: dashpay.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
+    f.mobile ? `Logs: ${f.logAttached ? "" : "not "}attached.` : "Logs: app.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
   ];
   return lines.map(redact).join("\n");
 }

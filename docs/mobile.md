@@ -502,7 +502,7 @@ clipboard history, while a backup's chooser is unchanged.
 
 ### Logs
 
-A phone keeps the desktop's log file (`<data root>/logs/dashpay.log`, set aside
+A phone keeps the desktop's log file (`<data root>/logs/app.log`, set aside
 three times, 1 MiB each), owner-only, in the data root and so out of every
 backup. Nothing is sent by itself: Help & support, Report a problem puts it under
 the short report as one text file for the share sheet (`device_share` with
