@@ -15,7 +15,7 @@ use tokio::task::{AbortHandle, JoinHandle};
 use super::registration::RegistrationWait;
 use super::startup::{StartupStatus, SyncLoop, SyncLoopStatus};
 use super::startup_status::{DashPayStartup, PlatformCadence, SpvState};
-use crate::events::SessionHub;
+use crate::events::{SessionHub, unix_now};
 use crate::session::Manager;
 use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
 
@@ -56,12 +56,28 @@ pub(super) const CONTACT_DRAIN_BACKOFF: Duration = Duration::from_secs(300);
 /// the session asks again: it can hold the supervisor for its whole budget.
 const CONTACT_PASS_RETRY: Duration = Duration::from_secs(120);
 
+/// Whether a try at `last` is too long ago for the tries to be going on: two
+/// back-offs, as the sweep that asks after one has its own pace.
+fn tries_stopped(last: Option<u64>, now: u64) -> bool {
+    last.is_some_and(|at| now.saturating_sub(at) > 2 * CONTACT_DRAIN_BACKOFF.as_secs())
+}
+
+#[cfg(test)]
+#[test]
+fn contact_tries_count_as_stopped_after_two_back_offs() {
+    assert!(!tries_stopped(None, 5_000));
+    assert!(!tries_stopped(Some(4_400), 5_000));
+    assert!(tries_stopped(Some(4_399), 5_000));
+}
+
 /// The queued-account drains asked of the supervisor (#84): a sweep stores
 /// the queue again for every contact still without its accounts.
 #[derive(Default)]
 pub(super) struct ContactDrains {
     /// A drain is asked for and its job has not started.
     requested: HashSet<WalletId>,
+    /// When the last queued-account drain ended, UNIX seconds.
+    ended: HashMap<WalletId, u64>,
     /// The last queued-account drain left work and built nothing.
     fruitless: HashSet<WalletId>,
     /// When the last contact-request pass after a drain ended without an
@@ -899,10 +915,14 @@ impl PlatformRuntime {
     }
 
     /// The job's drain ended; `drained`: it left nothing queued;
-    /// `progressed`: it built something.
-    pub(super) fn contact_drain_ended(&self, id: WalletId, drained: bool, progressed: bool) {
+    /// `built`: it built an account.
+    pub(super) fn contact_drain_ended(&self, id: WalletId, drained: bool, built: bool) {
         let mut drains = guard(&self.contact_drains);
-        if drained || progressed {
+        drains.ended.insert(id, unix_now());
+        if built {
+            drains.unanswered.remove(&id);
+        }
+        if drained || built {
             drains.fruitless.remove(&id);
         } else {
             drains.fruitless.insert(id);
@@ -936,6 +956,13 @@ impl PlatformRuntime {
     pub(super) fn contact_work_paused(&self, id: &WalletId) -> bool {
         let drains = guard(&self.contact_drains);
         drains.fruitless.contains(id) || drains.unanswered.contains_key(id)
+    }
+
+    /// Accounts are queued and nothing has tried them for a while: no sweep
+    /// reaches Platform. `since`: when the bring-up ended, UNIX seconds.
+    pub(super) fn contact_tries_stopped(&self, id: &WalletId, since: Option<u64>) -> bool {
+        let ended = guard(&self.contact_drains).ended.get(id).copied();
+        tries_stopped(since.max(ended), unix_now())
     }
 
     /// Tests: whether `id`'s last queued-account drain left work queued.
@@ -1308,6 +1335,7 @@ impl PlatformRuntime {
             let mut drains = guard(&self.contact_drains);
             drains.requested.remove(id);
             drains.failed.remove(id);
+            drains.ended.remove(id);
             drains.fruitless.remove(id);
             drains.unanswered.remove(id);
         }

@@ -178,7 +178,10 @@ impl DashPay {
             startup: startup.startup,
             last_pass: None,
             pending_contact_crypto: startup.contact_accounts_pending,
-            contacts_paused: s.platform.contact_work_paused(&self.wallet_id),
+            contacts_paused: s.platform.contact_work_paused(&self.wallet_id)
+                || (startup.contact_accounts_pending > 0
+                    && s.platform
+                        .contact_tries_stopped(&self.wallet_id, startup.finished_at)),
             loops: s.platform_loops()?,
             quorum_source: s.quorum_source()?,
             platform_enabled: s.platform.enabled(),

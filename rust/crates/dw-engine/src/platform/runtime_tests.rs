@@ -1801,7 +1801,7 @@ fn built_contact_accounts_settle_the_bring_up() {
     let manager = s.manager().unwrap();
     engine.block_on({
         let s = Arc::clone(&s);
-        async move { s.ask_for_contact_work(&manager).await }
+        async move { s.ask_for_contact_pass(&manager).await }
     });
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(drains_run(&s), before);
@@ -1809,7 +1809,7 @@ fn built_contact_accounts_settle_the_bring_up() {
     let manager = s.manager().unwrap();
     engine.block_on({
         let s = Arc::clone(&s);
-        async move { s.ask_for_contact_work(&manager).await }
+        async move { s.ask_for_contact_pass(&manager).await }
     });
     wait_until("the settled bring-up", Duration::from_secs(40), || {
         startup(&s, &id) == StartupStatus::Ready
@@ -1821,7 +1821,7 @@ fn built_contact_accounts_settle_the_bring_up() {
     let manager = s.manager().unwrap();
     engine.block_on({
         let s = Arc::clone(&s);
-        async move { s.ask_for_contact_work(&manager).await }
+        async move { s.ask_for_contact_pass(&manager).await }
     });
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(drains_run(&s), before);
@@ -1910,7 +1910,7 @@ fn a_drain_that_left_work_waits_and_reads_as_paused_once_it_builds_nothing() {
     let manager = s.manager().unwrap();
     engine.block_on({
         let s = Arc::clone(&s);
-        async move { s.ask_for_contact_work(&manager).await }
+        async move { s.ask_for_contact_pass(&manager).await }
     });
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(drains_run(&s) - before, 1, "not before the back-off");

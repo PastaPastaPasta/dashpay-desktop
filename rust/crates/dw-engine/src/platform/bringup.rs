@@ -129,7 +129,11 @@ enum Ended {
 #[derive(Debug, Clone, Copy)]
 struct ContactDrain {
     answered: bool,
+    /// Entries taken off the queue, the refreshes of contacts' private
+    /// details among them, which every sweep queues again.
     drained: usize,
+    /// Account builds queued before it, and after it.
+    before: usize,
     left: usize,
 }
 
@@ -137,6 +141,7 @@ impl ContactDrain {
     const REFUSED: Self = Self {
         answered: false,
         drained: 0,
+        before: 0,
         left: 0,
     };
 
@@ -148,6 +153,26 @@ impl ContactDrain {
     fn progressed(self) -> bool {
         self.drained > 0
     }
+
+    /// It built an account.
+    fn built(self) -> bool {
+        self.left < self.before
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_drain_of_refreshes_alone_built_nothing() {
+    let drain = |drained, before, left| ContactDrain {
+        answered: true,
+        drained,
+        before,
+        left,
+    };
+    assert!(drain(1, 2, 2).progressed() && !drain(1, 2, 2).built());
+    assert!(drain(1, 2, 1).built() && !drain(1, 2, 1).finished());
+    assert!(drain(2, 2, 0).built() && drain(2, 2, 0).finished());
+    assert!(!ContactDrain::REFUSED.built() && !ContactDrain::REFUSED.finished());
 }
 
 /// What the contact-request pass after a drain gets: the two share one budget,
@@ -519,7 +544,7 @@ impl NetworkSession {
                     let Some(this) = session.upgrade() else { return };
                     this.kick_balance_pass();
                     this.kick_protocol_refresh();
-                    this.ask_for_contact_work(&manager).await;
+                    this.ask_for_contact_pass(&manager).await;
                     balances_due = tokio::time::Instant::now() + BALANCE_PASS_EVERY;
                     continue;
                 }
@@ -1166,7 +1191,7 @@ impl NetworkSession {
         let since = Instant::now();
         let drain = self.drain_contact_crypto(manager, id, false).await;
         self.platform
-            .contact_drain_ended(id, drain.finished(), drain.progressed());
+            .contact_drain_ended(id, drain.finished(), drain.built());
         if drain.finished() {
             let budget = pass_budget(since.elapsed(), drain.progressed());
             self.settle_contact_accounts(manager, id, budget).await;
@@ -1224,19 +1249,25 @@ impl NetworkSession {
         }
     }
 
-    /// Asks again for the contact work of a bring-up that ended before it was
-    /// done: a sweep that finds nothing new asks for no drain.
-    pub(super) async fn ask_for_contact_work(&self, manager: &Manager) {
+    /// Asks again for the contact pass that settles a bring-up whose accounts
+    /// are all built. Accounts still queued are the sweeps' to ask for.
+    pub(super) async fn ask_for_contact_pass(&self, manager: &Manager) {
         if self.trust.awaits_spv() || !self.platform.lock.borrow().prompt_free {
             return;
         }
         for id in manager.wallet_ids().await.into_iter().map(WalletId) {
-            let open = self.platform.startup_of(&id).is_some_and(|s| {
-                s.startup == StartupStatus::PartialAccountsPending
-                    || (s.startup == StartupStatus::SeedBindingUnverified
-                        && s.contact_accounts_pending > 0)
-            });
-            if open && !self.platform.contact_pass_waits(&id) {
+            let open = (self.platform.startup_of(&id))
+                .is_some_and(|s| s.startup == StartupStatus::PartialAccountsPending);
+            if !open || self.platform.contact_pass_waits(&id) {
+                continue;
+            }
+            let Some(wallet) = manager.get_wallet(&id.0).await else {
+                continue;
+            };
+            let queued = (wallet.identity().dashpay())
+                .pending_contact_crypto_count()
+                .await;
+            if queued == 0 {
                 self.platform.contact_accounts_queued(id);
             }
         }
@@ -1274,6 +1305,11 @@ impl NetworkSession {
         let Some(crypto) = self.contact_crypto(id).await else {
             return ContactDrain::REFUSED;
         };
+        let before = wallet
+            .identity()
+            .dashpay()
+            .pending_contact_crypto_count()
+            .await;
         let deadline = Instant::now() + DEFAULT_STARTUP_BUDGET;
         let mut lock = self.platform.lock.subscribe();
         let drained = tokio::select! {
@@ -1327,6 +1363,7 @@ impl NetworkSession {
         ContactDrain {
             answered: drained.is_some(),
             drained: drained.unwrap_or(0),
+            before,
             left: pending,
         }
     }
