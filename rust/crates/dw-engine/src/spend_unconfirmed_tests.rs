@@ -1177,7 +1177,16 @@ fn a_purchases_move_is_arriving_until_the_dash_wallet_can_spend_it() {
     assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, true)]);
     assert_eq!(max(&engine, &session, id), 0);
 
-    mempool(&engine, &session, id, &unlock(&to, UNLOCKED, 42));
+    let paid = unlock(&to, UNLOCKED, 42);
+    mempool(&engine, &session, id, &paid);
+    assert_eq!(max(&engine, &session, id), UNLOCKED);
+    assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, false)]);
+
+    // With "Spend unconfirmed funds" off it waits for its block.
+    set_spend_unconfirmed(&engine, &session, false);
+    assert_eq!(max(&engine, &session, id), 0);
+    assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, true)]);
+    mined(&engine, &session, id, REQUESTED + 1, vec![paid]);
     assert_eq!(max(&engine, &session, id), UNLOCKED);
     assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, false)]);
 }

@@ -631,11 +631,16 @@ async fn read_purchase(
     }))
     .await
     .map_err(PlatformError::from)?;
-    let own: Vec<Awaited> = (shielded_kept::own_payouts(session, wallet_id).await)
-        .into_iter()
-        .map(|(awaited, _)| awaited)
-        .collect();
-    let own = shielded_kept::own_unlocks(&own, unlocks.clone());
+    // Off, the wallet's own unlock is not spent before its block either.
+    let own = if (session.spend_unconfirmed_change().await).map_err(PlatformError::from)? {
+        let own: Vec<Awaited> = (shielded_kept::own_payouts(session, wallet_id).await)
+            .into_iter()
+            .map(|(awaited, _)| awaited)
+            .collect();
+        shielded_kept::own_unlocks(&own, unlocks.clone())
+    } else {
+        HashSet::new()
+    };
     let mut made = purchase_moves(&moves, &withdrawals, (unlocks, &own), &links);
     made.retain(|(link, _)| link.order == order);
     Ok(made.into_iter().map(|(_, made)| made).collect())
@@ -644,7 +649,8 @@ async fn read_purchase(
 /// Each of `withdrawals` a link names, the oldest first, with its payment.
 /// One is arriving until the coin list may spend its payout:
 /// an unlock paired to it ([`shielded_kept::pairs`]) is settled, or one of
-/// `own`, the unmined unlocks spent as the wallet's own.
+/// `own`, the unmined unlocks spent as the wallet's own (none with "Spend
+/// unconfirmed funds" off).
 pub(crate) fn purchase_moves<'a>(
     moves: &[MoveRecord],
     withdrawals: &[OwnWithdrawal],
