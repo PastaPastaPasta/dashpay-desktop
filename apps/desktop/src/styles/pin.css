@@ -82,6 +82,19 @@
   font-weight: 600;
 }
 
+/* The new-PIN sheet's sentence and what takes its place, one over the other. */
+.lost-pin-why {
+  display: grid;
+}
+
+.lost-pin-why > p {
+  grid-area: 1 / 1;
+}
+
+.lost-pin-why > [aria-hidden] {
+  visibility: hidden;
+}
+
 /* On the lock screen's blue the hero's own white reads; red would not. */
 .pin-lock-hero .pin-status.is-problem {
   color: inherit;
