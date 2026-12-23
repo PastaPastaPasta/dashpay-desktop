@@ -38,7 +38,9 @@ fn quit(demo: &Demo) -> Duration {
         .unwrap())
     .unwrap()
     .0;
-    quit_with(demo, || drop(close_engine(demo.handle(), limit)))
+    quit_with(demo, || {
+        let _ = close_engine(demo.handle(), limit);
+    })
 }
 
 /// As the Windows updater and the phones do.
