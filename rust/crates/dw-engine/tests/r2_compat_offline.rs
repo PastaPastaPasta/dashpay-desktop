@@ -416,18 +416,33 @@ fn test_qt_106_descriptor_wallet_reports_other_keys_and_covers_issued_addresses(
     assert!(receive.len() >= 2003, "{}", receive.len());
 }
 
-/// Every export for Dash Core keeps the range an imported file handed out.
+/// `listdescriptors true` output of a wallet that handed out this many
+/// receive and change addresses. It has no labels.
+fn listdescriptors_with_next(receive: u32, change: u32) -> Zeroizing<Vec<u8>> {
+    let mut listed: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(testdata("compat/listdescriptors_plain.json")).unwrap(),
+    )
+    .unwrap();
+    for d in listed["descriptors"].as_array_mut().unwrap() {
+        match d["internal"].as_bool() {
+            Some(false) => d["next_index"] = receive.into(),
+            Some(true) => d["next_index"] = change.into(),
+            None => {}
+        }
+    }
+    Zeroizing::new(serde_json::to_vec(&listed).unwrap())
+}
+
+/// Every export for Dash Core keeps the range an imported file handed out,
+/// also of addresses with no label and no payment.
 #[test]
 fn test_qt_109_exports_keep_the_range_dash_core_handed_out() {
     let dir = dw_testutil::private_tempdir();
     let e = engine(&dir.path().join("a"));
     let s = open(&e, None);
+    let json = listdescriptors_with_next(1500, 1200);
     let id = e
-        .block_on(s.import_wallet_dat(
-            testdata("compat/walletdat/desc_core24_far.dat"),
-            None,
-            ImportOptions::default(),
-        ))
+        .block_on(s.import_key_material(KeyMaterial::Descriptors(json), ImportOptions::default()))
         .unwrap()
         .wallet_id;
     let export = |format, name: &str| {
@@ -439,14 +454,14 @@ fn test_qt_109_exports_keep_the_range_dash_core_handed_out() {
     };
     let dump = std::fs::read_to_string(export(CoreExportFormat::DumpWallet, "d.txt")).unwrap();
     let dump = dw_compat::dump::parse(&dump).unwrap();
-    assert_eq!(dump.issued(), (1003, 0));
+    assert_eq!(dump.issued(), (1500, 1200));
     let dat = export(CoreExportFormat::WalletDat, "wallet.dat");
     let dat = dw_compat::walletdat::read_sqlite(&dat).unwrap();
-    assert_eq!(dat.hd_accounts(), [(0, 1003, 0)]);
+    assert_eq!(dat.hd_accounts(), [(0, 1500, 1200)]);
     let json = std::fs::read(export(CoreExportFormat::ImportDescriptorsJson, "i.json")).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
-    assert_eq!(json[0]["next_index"], 1003);
-    assert_eq!(json[1]["next_index"], 0);
+    assert_eq!(json[0]["next_index"], 1500);
+    assert_eq!(json[1]["next_index"], 1200);
 }
 
 /// A `dumpwallet` file's keys outside the keypool reach past the lookahead
@@ -508,16 +523,7 @@ fn test_qt_108_listdescriptors_counters_past_the_lookahead_are_covered() {
     let dir = dw_testutil::private_tempdir();
     let e = engine(dir.path());
     let s = open(&e, None);
-    let mut listed: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(testdata("compat/listdescriptors_plain.json")).unwrap(),
-    )
-    .unwrap();
-    for d in listed["descriptors"].as_array_mut().unwrap() {
-        if d["internal"] == true {
-            d["next_index"] = 1500.into();
-        }
-    }
-    let json = Zeroizing::new(serde_json::to_vec(&listed).unwrap());
+    let json = listdescriptors_with_next(4, 1500);
     let id = e
         .block_on(s.import_key_material(KeyMaterial::Descriptors(json), ImportOptions::default()))
         .unwrap()

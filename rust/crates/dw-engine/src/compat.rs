@@ -1764,6 +1764,19 @@ mod tests {
             .join(rel)
     }
 
+    #[test]
+    fn a_range_near_the_lookahead_is_past_what_a_phrase_restores() {
+        for (value, past) in [
+            ("0,0", false),
+            ("899,899", false),
+            ("900,0", true),
+            ("0,900", true),
+            ("12;x", true),
+        ] {
+            assert_eq!(issued_past_lookahead(value), past, "{value}");
+        }
+    }
+
     #[derive(Default)]
     struct Created(std::sync::Mutex<Vec<WalletId>>);
 
