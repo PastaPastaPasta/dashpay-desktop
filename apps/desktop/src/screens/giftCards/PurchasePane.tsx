@@ -23,6 +23,7 @@ import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProvider
 import {
   amountProblem,
   cardCountry,
+  cardsrelayBySaving,
   chipMoney,
   chooseOffer,
   computeDiscountBreakdown,
@@ -55,6 +56,9 @@ const REFUSALS = {
   cardsrelay: { message: "CardsRelay refused access. Sign in again.", key: "cardsrelayGiftCards" },
 } as const;
 
+/** CardsRelay's listing saves less than the pane showed: no order was placed, and the new price is read. */
+const CARDSRELAY_PRICE_CHANGED = "CardsRelay changed this card's price. Check the new one and try again.";
+
 export interface CreatedOrder {
   provider: ProviderId;
   id: string;
@@ -80,7 +84,7 @@ export async function placeGiftOrder(
     return { provider: "ctx", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCtxOrder: order };
   }
   if (chosen.provider === "cardsrelay") {
-    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents);
+    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents, chosen.discountBps);
     return { provider: "cardsrelay", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCardsRelayOrder: order };
   }
   if (chosen.provider === "bitrefill") {
@@ -241,7 +245,7 @@ export function PurchasePane({
       merchant.cardsrelayOffers.flatMap((listing, idx) => {
         const q = cardsrelayDetailQueries[idx];
         if (q?.isError) return [];
-        return [q?.data ? { ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed, countries: listing.countries } : listing];
+        return q?.data ? cardsrelayBySaving({ ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed, countries: listing.countries }) : [listing];
       }),
     [merchant.cardsrelayOffers, cardsrelayDetailQueries],
   );
@@ -436,6 +440,7 @@ export function PurchasePane({
       onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail, merchant.bitrefill?.country));
     } catch (err) {
       if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);
+      if (chosen.provider === "cardsrelay" && isAppError(err) && err.message === CARDSRELAY_PRICE_CHANGED) void client.invalidateQueries({ queryKey: ["cardsrelayGiftCards", networkDir, "merchant", chosen.merchantId] });
       const lacking = quotedShortfall(err);
       if (lacking) {
         setQuotedShort(lacking);

@@ -225,7 +225,7 @@ fn a_purchase_names_the_refund_address_and_keeps_the_order() {
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
     let receive = receive_address(&demo, wallet);
-    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock Number".into(), 2500))
+    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock Number".into(), 2500, 500))
         .unwrap();
     assert_eq!(order.id, ORDER_ID);
     assert_eq!(order.payment_cents, Some(2375));
@@ -259,7 +259,7 @@ fn a_purchase_retries_a_lost_answer_with_the_same_key() {
     ]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
-    block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
+    block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, 500)).unwrap();
     let seen = server.join().unwrap();
     let keys: Vec<_> = seen[1..].iter().map(|s| s.header("idempotency-key").unwrap().to_owned()).collect();
     assert_eq!(keys.len(), 3);
@@ -277,7 +277,7 @@ fn a_purchase_refuses_an_order_that_is_not_what_was_asked() {
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
     for case in ["another refund address", "no refund address"] {
-        let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000))
+        let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, 500))
             .err()
             .unwrap();
         assert!(err.message.contains("differs"), "{case}: {}", err.message);
@@ -545,6 +545,7 @@ fn merchant_amounts_skip_sold_out_values_and_never_overstate_the_saving() {
     let m = merchant_of(&fixed, "Mock Number".into());
     assert_eq!(m.values, vec![1000, 2500, 10000]);
     assert_eq!(m.discount_bps, 450);
+    assert_eq!(savings(&m), vec![(1000, 1000, 500), (2500, 2500, 520), (10000, 10000, 450)]);
     assert!(!m.range);
     let range: cardsrelay::MerchantDetails = serde_json::from_value(json!({
         "id": "x-range", "enabled": true, "denominationsType": "range",
@@ -554,8 +555,39 @@ fn merchant_amounts_skip_sold_out_values_and_never_overstate_the_saving() {
     .unwrap();
     let m = merchant_of(&range, "Mock Url".into());
     assert_eq!((m.min, m.max), (Some(500), Some(20000)));
-    assert_eq!(m.discount_bps, -150, "a premium band shows as a premium");
+    assert_eq!(savings(&m), vec![(500, 5249, 500), (5250, 20000, -150)], "an edge two bands share takes the lower saving");
     assert!(m.values.is_empty());
+}
+
+fn savings(m: &CardsRelayMerchant) -> Vec<(u32, u32, i32)> {
+    m.savings.iter().map(|s| (s.min, s.max, s.discount_bps)).collect()
+}
+
+/// AirlineGift as CardsRelay's production server listed it on 2026-12-23.
+#[test]
+fn each_amount_of_a_range_has_its_own_saving() {
+    let details = |bands: serde_json::Value| -> cardsrelay::MerchantDetails {
+        serde_json::from_value(json!({
+            "id": "x-range", "enabled": true, "denominationsType": "range", "savingsPercentage": -150,
+            "denominations": ["20", "2500"], "savingsByRange": bands,
+        }))
+        .unwrap()
+    };
+    let airline = details(json!([
+        { "min": "20", "max": "640", "bps": -150 }, { "min": "640", "max": "1260", "bps": 160 },
+        { "min": "1260", "max": "1880", "bps": 160 }, { "min": "1880", "max": "2500", "bps": -150 },
+    ]));
+    let m = merchant_of(&airline, "AirlineGift".into());
+    assert_eq!(savings(&m), vec![(2000, 64_000, -150), (64_001, 187_999, 160), (188_000, 250_000, -150)]);
+    let gap = details(json!([{ "min": "100", "max": "200", "bps": 300 }, { "min": "300", "max": "oops", "bps": 100 }]));
+    assert_eq!(
+        savings(&merchant_of(&gap, "Gap".into())),
+        vec![(2000, 9999, 100), (10_000, 20_000, 300), (20_001, 250_000, 100)],
+        "an amount no band names takes the lowest saving"
+    );
+    assert_eq!(savings(&merchant_of(&details(json!(null)), "None".into())), vec![(2000, 250_000, -150)]);
+    let numbers = details(json!([{ "min": 20, "max": 2500, "bps": 200 }]));
+    assert_eq!(savings(&merchant_of(&numbers, "Numbers".into())), vec![(2000, 250_000, 200)]);
 }
 
 #[test]
@@ -681,7 +713,7 @@ fn a_listing_says_where_it_works_and_its_order_keeps_it() {
     assert_eq!(countries, vec![vec!["GLOBAL"], vec!["US"], vec!["ES", "PT"], vec![], vec![]]);
     assert_eq!(country_of(&state, "us-fixed").as_deref(), Some("US"));
     assert_eq!(country_of(&state, "two-fixed"), None, "no single country to name");
-    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
+    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, 500)).unwrap();
     assert_eq!(order.country.as_deref(), Some("GLOBAL"));
     server.join().unwrap();
 }
@@ -691,7 +723,7 @@ fn a_purchase_needs_cardsrelay_to_say_usd() {
     let (base, _server) = mock(vec![listing(500), (200, format!("{ECHO}{}", json!({ "paymentFiatCurrency": null, "paymentFiatAmount": "9.50" })))]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
-    let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000))
+    let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, 500))
         .err()
         .unwrap();
     assert!(err.message.contains("differs"), "{}", err.message);
@@ -704,7 +736,7 @@ fn a_quote_already_at_its_margin_is_not_payable() {
     let (base, _server) = mock(vec![listing(500), (200, format!("{ECHO}{}", json!({ "expiresAt": at, "paymentFiatAmount": "9.50" })))]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
-    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
+    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000, 500)).unwrap();
     assert_eq!(order.expires_at, order.created_at, "no time left after the margin");
     let err = block(cardsrelay_draft(&state, &wallet.to_string(), order.id.clone())).err().unwrap();
     assert!(err.message.contains("expired"), "{}", err.message);
@@ -830,7 +862,7 @@ fn a_purchase_dearer_than_the_card_and_its_listing_is_refused_and_not_kept() {
         let (base, server) = mock(vec![listing(saving), (200, format!("{ECHO}{}", json!({ "paymentFiatAmount": price })))]);
         let (demo, wallet, _) = wallet(base, false);
         let state = demo.state();
-        let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500));
+        let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500, saving as i32));
         match bought {
             Ok(order) => assert!(kept && order.invoice.is_some(), "{saving} {price}"),
             Err(e) => assert!(!kept && e.message == "CardsRelay returned an order that differs from the one asked for.", "{saving} {price}: {}", e.message),
@@ -838,6 +870,30 @@ fn a_purchase_dearer_than_the_card_and_its_listing_is_refused_and_not_kept() {
         assert_eq!(block(cardsrelay_orders(&state, &wallet.to_string())).unwrap().len(), usize::from(kept));
         server.join().unwrap();
     }
+}
+
+/// The amount bought sets the limit, not the listing's best or worst one, and
+/// a listing that now saves less than the user was shown places no order.
+#[test]
+fn a_purchase_is_held_to_the_rate_of_its_own_amount() {
+    let mixed = |ten: i64, more: i64| {
+        ok(json!({
+            "id": MERCHANT, "enabled": true, "denominationsType": "fixed", "denominations": ["10", "25"],
+            "savingsByDenomination": { "10": ten, "25": more }, "stock": { "10": 3, "25": 3 },
+        })
+        .to_string())
+    };
+    let buy = |answer: (u16, String), price: &str, shown: i32| {
+        let (base, _server) = mock(vec![answer, (200, format!("{ECHO}{}", json!({ "paymentFiatAmount": price })))]);
+        let (demo, wallet, _) = wallet(base, false);
+        block(cardsrelay_purchase(&demo.state(), &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500, shown))
+    };
+    assert!(buy(mixed(-150, 160), "24.60", 160).is_ok());
+    assert!(buy(mixed(-150, 160), "25.01", 160).is_err(), "the other amount's premium allows nothing here");
+    assert!(buy(mixed(160, -150), "25.38", -150).is_ok());
+    let moved = buy(mixed(160, -150), "25.38", 160).err().unwrap();
+    assert!(moved.message.contains("changed this card's price"), "{}", moved.message);
+    assert!(buy(mixed(-150, 300), "24.25", 160).is_ok(), "a better rate than shown is fine");
 }
 
 /// CardsRelay sends the price only later: a dearer one is not kept, and a
@@ -905,7 +961,7 @@ fn a_cardsrelay_order_worth_far_more_than_the_card_is_refused() {
     let state = demo.state();
     let id = wallet.to_string();
     state.gift_cards.price_dash("USD", 500.0);
-    let bought = block(cardsrelay_purchase(&state, &id, MERCHANT.into(), "Mock".into(), 2500));
+    let bought = block(cardsrelay_purchase(&state, &id, MERCHANT.into(), "Mock".into(), 2500, 500));
     assert_eq!(bought.err().unwrap().message, "CardsRelay returned an order that differs from the one asked for.");
     let prepare = || {
         let draft = block(cardsrelay_draft(&state, &id, ORDER_ID.into())).unwrap();

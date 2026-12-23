@@ -59,6 +59,20 @@ export function cardsrelayIn(listings: readonly CardsRelayMerchant[], country: s
   return listings.filter((l) => l.countries.includes(country) || l.countries.includes(ANYWHERE) || (l.countries.length === 0 && country === "US"));
 }
 
+/** A CardsRelay listing as one per saving it gives, so each amount is quoted with its own: the catalogue's
+ * listing, whose amounts are not read yet, stays whole. */
+export function cardsrelayBySaving(listing: CardsRelayMerchant): CardsRelayMerchant[] {
+  const parts = new Map<string, CardsRelayMerchant>();
+  for (const { min, max, discountBps } of listing.savings) {
+    const fixed = listing.values.includes(min);
+    const key = fixed ? `${discountBps}` : `${min}-${max}`;
+    const part = parts.get(key);
+    if (part) part.values.push(min);
+    else parts.set(key, { ...listing, discountBps, savings: [], values: fixed ? [min] : [], min: fixed ? null : min, max: fixed ? null : max });
+  }
+  return parts.size > 0 ? [...parts.values()] : [listing];
+}
+
 /** Where a seller's card for this merchant works: `country`, the one chosen, when it does there, else the
  * card's own; or `ANYWHERE`.
  * CTX and PiggyCards sell US cards only. */
