@@ -1805,14 +1805,15 @@ export const HANDLERS: Handlers = {
   },
   dashpay_profile: ({ walletId, identity }, { world }) =>
     dashpay(world, walletId, identity).identities.find((i) => i.identity === identity)!.profile,
-  // DP4-02: an own identity's picture shows with the toggle off too (from the engine's cache).
+  // DP4-02: an own identity's picture shows with the toggle off too (from the engine's cache),
+  // another user's only once they are a contact (D44).
   // Each read is counted by identity, so a spec can tell the renderer asked nothing (D13).
   dashpay_avatar: ({ walletId, identity, size }, { world }) => {
     const dp = dashpay(world, walletId);
     const reads = (dp.avatarReads ??= {});
     reads[identity] = (reads[identity] ?? 0) + 1;
     const own = dp.identities.some((i) => i.identity === identity);
-    const shown = (world.loadContactPictures ?? true) || own;
+    const shown = own || ((world.loadContactPictures ?? true) && dp.contacts.some(({ summary: c }) => c.contact === identity && c.relation === "contact" && !c.hidden));
     const png = shown ? dp.avatars?.[identity] : undefined;
     return png === undefined ? null : { png, size };
   },
