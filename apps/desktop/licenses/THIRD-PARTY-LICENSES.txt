@@ -4150,7 +4150,7 @@ anstyle-wincon 3.0.12
 anyhow 1.0.105
     MIT OR Apache-2.0; https://crates.io/crates/anyhow/1.0.105
 app-connect-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 apple-native-keyring-store 1.0.0
     MIT OR Apache-2.0; https://crates.io/crates/apple-native-keyring-store/1.0.0
 arc-swap 1.9.1
@@ -4446,7 +4446,7 @@ curve25519-dalek-derive 0.1.1
 cx448 0.1.1
     BSD-3-Clause; https://crates.io/crates/cx448/0.1.1
 dapi-grpc 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 darling 0.20.11
     MIT; https://crates.io/crates/darling/0.20.11
 darling 0.24.1
@@ -4460,15 +4460,15 @@ darling_macro 0.20.11
 darling_macro 0.24.1
     MIT; https://crates.io/crates/darling_macro/0.24.1
 dash-async 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dash-context-provider 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dash-core-proof 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dash-network 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dash-network-seeds 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dash-num 0.3.0-beta
     MIT; https://crates.io/crates/dash-num/0.3.0-beta
 dash-params 0.1.0-beta
@@ -4476,33 +4476,33 @@ dash-params 0.1.0-beta
 dash-pkc 0.3.0-beta
     MIT; https://crates.io/crates/dash-pkc/0.3.0-beta
 dash-platform-macros 5.1.1
-    license in its repository; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    license in its repository; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dash-platform-queries 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dash-pow 0.1.1-beta
     MIT; https://crates.io/crates/dash-pow/0.1.1-beta
 dash-sdk 5.1.1
-    license in its repository; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    license in its repository; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dash-spv 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dash-types 0.3.0-beta
     MIT; https://crates.io/crates/dash-types/0.3.0-beta
 dashcore 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dashcore-crypto 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dashcore-private 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dashcore-rpc 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dashcore-rpc-json 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dashcore_hashes 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 dashpay-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 data-contracts 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 data-encoding 2.11.1
     MIT; https://crates.io/crates/data-encoding/2.11.1
 dbl 0.3.2
@@ -4514,7 +4514,7 @@ dbus-secret-service 4.1.0
 dbus-secret-service-keyring-store 1.0.0
     MIT OR Apache-2.0; https://crates.io/crates/dbus-secret-service-keyring-store/1.0.0
 decision-proposals-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 delegate 0.13.5
     MIT OR Apache-2.0; https://crates.io/crates/delegate/0.13.5
 der 0.7.10
@@ -4554,7 +4554,7 @@ dlopen2 0.8.2
 dlopen2_derive 0.4.3
     MIT; https://crates.io/crates/dlopen2_derive/0.4.3
 document-history-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dom_query 0.30.0
     MIT; https://crates.io/crates/dom_query/0.30.0
 dotenvy 0.15.7
@@ -4562,15 +4562,15 @@ dotenvy 0.15.7
 dpi 0.1.2
     Apache-2.0 AND MIT; https://crates.io/crates/dpi/0.1.2
 dpns-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dpp 5.1.1
-    license in its repository; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    license in its repository; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dpp-json-convertible-derive 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 drive 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 drive-proof-verifier 5.1.1
-    license in its repository; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    license in its repository; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 dsa 0.6.3
     Apache-2.0 OR MIT; https://crates.io/crates/dsa/0.6.3
 dtoa 1.0.11
@@ -4740,7 +4740,7 @@ gio 0.22.11
 gio-sys 0.22.11
     MIT; https://crates.io/crates/gio-sys/0.22.11
 git-state 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 glib 0.22.11
     MIT; https://crates.io/crates/glib/0.22.11
 glib-macros 0.22.11
@@ -4946,7 +4946,7 @@ json-patch 1.4.0
 json-patch 5.0.0
     MIT/Apache-2.0; https://crates.io/crates/json-patch/5.0.0
 json-schema-compatibility-validator 5.1.1
-    license in its repository; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    license in its repository; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 jsonptr 0.8.2
     MIT OR Apache-2.0; https://crates.io/crates/jsonptr/0.8.2
 jsonrpc 0.21.1
@@ -4960,15 +4960,15 @@ k256 0.13.4
 keccak 0.1.6
     Apache-2.0 OR MIT; https://crates.io/crates/keccak/0.1.6
 key-wallet 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 key-wallet-manager 0.47.0
-    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#630c69367af2eb6957c97598fb335ccfb34fb45a
+    CC0-1.0; https://github.com/PastaPastaPasta/rust-dashcore#8dbce8a16c1a02deea941a8a83db57dd7c0adc68
 keyboard-types 0.8.3
     MIT OR Apache-2.0; https://crates.io/crates/keyboard-types/0.8.3
 keyring-core 1.0.0
     MIT OR Apache-2.0; https://crates.io/crates/keyring-core/1.0.0
 keyword-search-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 lazy_static 1.5.0
     MIT OR Apache-2.0; https://crates.io/crates/lazy_static/1.5.0
 lazycell 1.3.0
@@ -5012,7 +5012,7 @@ mach2 0.5.0
 markup5ever 0.40.0
     MIT OR Apache-2.0; https://crates.io/crates/markup5ever/0.40.0
 masternode-reward-shares-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 matchers 0.2.0
     MIT; https://crates.io/crates/matchers/0.2.0
 maybe-rayon 0.1.1
@@ -5040,7 +5040,7 @@ miniz_oxide 0.8.9
 mio 1.2.1
     MIT; https://crates.io/crates/mio/1.2.1
 moderation-charters-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 moxcms 0.8.1
     BSD-3-Clause OR Apache-2.0; https://crates.io/crates/moxcms/0.8.1
 muda 0.22.1
@@ -5226,21 +5226,21 @@ pkcs8 0.10.2
 pkg-config 0.3.34
     MIT OR Apache-2.0; https://crates.io/crates/pkg-config/0.3.34
 platform-encryption 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 platform-serialization 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 platform-serialization-derive 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 platform-value 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 platform-version 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 platform-versioning 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 platform-wallet 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 platform-wallet-storage 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 plist 1.10.1
     MIT; https://crates.io/crates/plist/1.10.1
 png 0.18.1
@@ -5352,9 +5352,9 @@ rpassword 7.5.5
 rqrr 0.11.0
     (MIT OR Apache-2.0) AND ISC; rust/vendor in this app's source code, changed
 rs-dapi-client 5.1.1
-    license in its repository; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    license in its repository; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 rs-sdk-trusted-context-provider 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 rs-x11-hash 0.1.8
     MIT; https://crates.io/crates/rs-x11-hash/0.1.8
 rsa 0.9.10
@@ -5642,9 +5642,9 @@ tinyvec 1.11.0
 tinyvec_macros 0.1.1
     MIT OR Apache-2.0 OR Zlib; https://crates.io/crates/tinyvec_macros/0.1.1
 token-history-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 token-market-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 tokio 1.54.1
     MIT; https://crates.io/crates/tokio/1.54.1
 tokio-macros 2.7.0
@@ -5774,7 +5774,7 @@ vswhom-sys 0.1.3
 walkdir 2.5.0
     Unlicense/MIT; https://crates.io/crates/walkdir/2.5.0
 wallet-utils-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 want 0.3.1
     MIT; https://crates.io/crates/want/0.3.1
 web-time 1.1.0
@@ -5852,7 +5852,7 @@ winnow 1.0.3
 winreg 0.56.0
     MIT; https://crates.io/crates/winreg/0.56.0
 withdrawals-contract 5.1.1
-    MIT; https://github.com/PastaPastaPasta/platform#fba1ead823a15ce563a082eb322ab6612facb606
+    MIT; https://github.com/PastaPastaPasta/platform#7756eecc65bec4cf54ad2ad9504a83f6ea215cab
 writeable 0.6.3
     Unicode-3.0; https://crates.io/crates/writeable/0.6.3
 wry 0.58.2
