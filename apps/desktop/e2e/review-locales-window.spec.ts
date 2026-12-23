@@ -87,6 +87,7 @@ const STATES: Record<string, (page: Page, lang: string, width: number, height: n
     const panel = await measure(page, "pay-request");
     await page.getByTestId("pay-request-review").click();
     await page.getByTestId("pay-confirm-request-merchant").waitFor({ timeout: 20_000 });
+    await expect(page.getByTestId("pay-confirm-passphrase")).toBeVisible();
     await settled(page);
     return { panel, review: await measure(page, "pay-confirm") };
   },
