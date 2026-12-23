@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/errorText";
 import type { Bip70Ack, Bip70Open, Bip70Payment, Bip70Request, NetworkInfo, PaymentRequestLink } from "../../api/generated/types";
-import { useBackend, useLockStatus, useWallets } from "../../api/queries";
+import { useBackend, useLockStatus, useShieldedStatus, useWallets } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { closeSendDraft } from "../../api/send";
 import { openPayForm } from "../../app/ui";
@@ -403,6 +403,14 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   const spec = useMemo(() => (request ? requestSpec(request) : null), [request]);
   const settled = request !== null && request.paidTxid !== null;
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held || settled || !live || watchOnly, shown, `bip70:${request?.id ?? ""}`);
+  // A link can open the app: a request refused before Shielded was read is estimated again once it is.
+  const { data: shielded } = useShieldedStatus(walletId, true, estimate.isError);
+  const shieldedNow = shielded ? `${shielded.ready} ${shielded.balance}` : null;
+  const { isError: short, refetch: estimateAgain } = estimate;
+  useEffect(() => {
+    if (short && shieldedNow !== null) void estimateAgain();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shieldedNow]);
   const problem = general ?? (estimate.isError ? sendFailureText(estimate.error, shown.chain, shown.amountUnit) : null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   // A phone's Back is its header (and the system's back): it does what the request's Back does, back to Send's form.

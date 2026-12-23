@@ -44,6 +44,8 @@ export interface DraftApi {
   giftProvider?: "piggy" | "ctx" | "bitrefill" | "cardsrelay";
   /** True for Dash DEX sell swaps (hides Create Unsigned PSBT on ConfirmSheet). */
   dexSwap?: boolean;
+  /** A payment the engine never pays with CoinJoin coins (a swap deposit with a memo). */
+  keepsMixed?: boolean;
   /** The DEX quote's expiry (UNIX seconds); ConfirmSheet refuses once it has passed. */
   dexExpiresAt?: number | null;
   /** A payment request's (BIP70): ConfirmSheet shows who asks, its message and expiry, offers no

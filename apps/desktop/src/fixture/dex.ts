@@ -513,8 +513,10 @@ export function dexHandlers(send: Handlers): Handlers {
       if (gross === 0 && extra === 0) return null;
       const capacity = (depositAddress: string, memo: string | null) => {
         const counted = gross > 10_000 ? gross : 0;
-        const own = gross === 0 ? 0 : ownCapacity(depositAddress, memo);
-        return extra === 0 ? own : Math.max(own, counted + extra);
+        if (extra === 0) return ownCapacity(depositAddress, memo);
+        // Too little for a deposit of its own (dust): Shielded pays alone, as dw-app's `holds_too_little`.
+        if (counted === 0) return extra;
+        return Math.max(ownCapacity(depositAddress, memo), counted + extra);
       };
       const ownCapacity = (depositAddress: string, memo: string | null) => {
         const draft = send.new_tx_draft!({ walletId }, ctx);

@@ -1721,6 +1721,21 @@ impl SellCapacity {
     }
 }
 
+/// Whether the engine refused a deposit of the whole Dash wallet for holding
+/// too little: nothing, dust, or coins this route never spends. A move from
+/// Shielded then pays the deposit alone.
+fn holds_too_little(e: &EngineError) -> bool {
+    matches!(
+        e,
+        EngineError::Send(
+            SendFailure::DustAmount { .. }
+                | SendFailure::AmountTooSmallAfterFee { .. }
+                | SendFailure::AmountExceedsBalance { .. }
+                | SendFailure::AmountWithFeeExceedsBalance { .. }
+        )
+    )
+}
+
 /// Estimates a full-balance deposit with the engine's selector, output scripts and fee rate.
 async fn sell_capacity(
     session: &Arc<NetworkSession>,
@@ -1728,7 +1743,7 @@ async fn sell_capacity(
     spendable: u64,
     address: &str,
     memo: Option<&str>,
-) -> Result<SellCapacity, AppError> {
+) -> Result<SellCapacity, EngineError> {
     if spendable == 0 {
         return Ok(SellCapacity { spendable: 0, net: 0 });
     }
@@ -1742,7 +1757,7 @@ async fn sell_capacity(
         draft.set_swap_memo(quote.memo.map(String::into_bytes))?;
         draft.estimate().await
     };
-    // A swap deposit never spends the CoinJoin account's denominations,
+    // A deposit with a memo never spends the CoinJoin account's coins,
     // which an ordinary payment's `spendable` may count: it then pays from
     // what the deposit reaches.
     match estimate(spendable).await {
@@ -1977,8 +1992,12 @@ commands! {
             return Ok(None);
         }
 
+        let capacity = async |address: &str, memo: Option<&str>| match sell_capacity(&session, wid, spendable, address, memo).await {
+            Err(e) if moved > 0 && holds_too_little(&e) => Ok(moved),
+            own => Ok::<_, AppError>(own?.with_moved(moved)),
+        };
         let wallet_address = session.current_receive_address(wid).await?.address;
-        let plain = sell_capacity(&session, wid, spendable, &wallet_address, None).await?.with_moved(moved);
+        let plain = capacity(&wallet_address, None).await?;
         let mut amount = plain.min(limit.unwrap_or(plain));
         for _ in 0..4 {
             let request = DexQuoteRequest {
@@ -2004,7 +2023,7 @@ commands! {
             if memo.is_none() && deposit_address == wallet_address {
                 return Ok(Some(quote));
             }
-            let net = sell_capacity(&session, wid, spendable, deposit_address, memo).await?.with_moved(moved);
+            let net = capacity(deposit_address, memo).await?;
             if amount <= net {
                 return Ok(Some(quote));
             }
@@ -2660,6 +2679,16 @@ mod tests {
         assert_eq!(wallet(0, 0).with_moved(7_000_000), 7_000_000, "an empty Dash wallet");
         assert_eq!(wallet(SMALL_CHANGE, SMALL_CHANGE - 192).with_moved(7_000_000), 7_000_000, "a small coin is left alone");
         assert_eq!(wallet(5_000_000, 4_999_774).with_moved(u64::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn a_dash_wallet_that_holds_too_little_leaves_max_to_shielded() {
+        let refused = |f: SendFailure| holds_too_little(&EngineError::Send(f));
+        assert!(refused(SendFailure::AmountExceedsBalance { available: 0 }));
+        assert!(refused(SendFailure::AmountWithFeeExceedsBalance { fee: 226, available: 0 }));
+        assert!(refused(SendFailure::AmountTooSmallAfterFee { index: 0 }));
+        assert!(refused(SendFailure::DustAmount { index: 0 }));
+        assert!(!refused(SendFailure::Cancelled));
     }
 
     #[test]

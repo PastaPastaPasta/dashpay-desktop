@@ -136,6 +136,34 @@ test("Max swaps the Dash wallet and Shielded together, and pays", async ({ page 
   await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
 });
 
+test("Max pays from Shielded past a coin too small to send", async ({ page }) => {
+  await sell(page, "light", 500);
+  await page.getByTestId("dex-sell-max").click();
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue(/^1\.24/);
+  await toReview(page);
+});
+
+test("a payment request opened before Shielded was read can be paid once it is", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  const shieldedHolds = (credits: string) =>
+    page.evaluate((credits) => {
+      const f = window.__dwFixture!;
+      f.world.pending.shielded!.balance = credits;
+      f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+    }, credits);
+  await shieldedHolds("0");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").fill("dash:?r=https://shop.example/pr/1042");
+  await page.getByTestId("open-uri-open").click();
+  await expect(page.getByTestId("pay-request").locator(".form-problem")).toBeVisible();
+  await expect(page.getByTestId("pay-request-review")).toBeDisabled();
+  await shieldedHolds("125000000000");
+  await expect(page.getByTestId("pay-request-review")).toBeEnabled();
+  await expect(page.getByTestId("pay-request").locator(".form-problem")).toHaveCount(0);
+});
+
 test("an amount neither balance covers is refused where it is typed", async ({ page }) => {
   await sell(page, "light", 20_000_000);
   await page.getByTestId("dex-sell-amount").fill("2");
