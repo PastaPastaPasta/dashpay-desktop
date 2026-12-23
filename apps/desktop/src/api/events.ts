@@ -356,7 +356,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
           queryKey[0] === keys.shieldLocks("")[0]
         )
           void client.cancelQueries({ queryKey }).then(() => client.invalidateQueries({ queryKey }));
-        else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });
+        else if (queryKey === keys.dashpayAll) {
+          void client.invalidateQueries({ queryKey });
+          void client.invalidateQueries({ queryKey: keys.ownTipsAll, predicate: (q) => q.state.status === "error" }, { cancelRefetch: false });
+        } else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });
         else {
           const now = Date.now();
           if (reconcile === undefined) reconcileBy = now + RECONCILE_MAX_WAIT_MS;
