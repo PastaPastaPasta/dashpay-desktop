@@ -5464,7 +5464,7 @@
   "pay.result.notSent.heldUntilRestart": "Die Coins bleiben reserviert, bis du DashPay Desktop neu startest. Gib die Zahlung danach unter Aktivität auf, um sie zurückzubekommen.",
   "pay.result.notSent.locked": "Die Wallet wurde vorher gesperrt. Entsperre sie und versuche es erneut.",
   "pay.result.notSent.noPeers": "Keine Verbindung zum Dash-Netzwerk. Versuche es erneut, sobald du verbunden bist.",
-  "pay.result.notSent.order": "Vor neuer Zahlung Bestellung prüfen.",
+  "pay.result.notSent.order": "Prüfe die Bestellung vor neuer Zahlung.",
   "pay.result.notSent.preparedSpent": "Ihre Coins wurden inzwischen ausgegeben. Prüfe die Zahlung erneut.",
   "pay.result.notSent.rejected": "Das Dash-Netzwerk lehnte die Zahlung ab. Du kannst sie ändern und neu senden.",
   "pay.result.notSent.requestChanged": "Die Zahlungsanforderung ist nicht mehr geöffnet. Öffne ihren Link erneut.",
