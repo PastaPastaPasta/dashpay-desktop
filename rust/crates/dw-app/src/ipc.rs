@@ -180,9 +180,50 @@ pub(crate) fn failure_is_news(
     news
 }
 
+/// Whether a refusal of `command` with `code` says that a payment was being
+/// written or approved, not that something failed: a form's answers while it is
+/// filled in, and a passphrase mistyped or a prompt closed. What the form then
+/// sends has a command of its own.
+pub(crate) fn is_a_forms_answer(command: &str, code: &str) -> bool {
+    const TRY_AGAIN: [&str; 10] = [
+        "biometric",
+        "cancelled",
+        "limit_exceeded",
+        "locked",
+        "required",
+        "stale",
+        "throttled",
+        "timeout",
+        "wait",
+        "wrong",
+    ];
+    if command.starts_with("authorize") {
+        return TRY_AGAIN.iter().any(|w| code.contains(w));
+    }
+    const FORM: [&str; 4] = [
+        "coin_selection_summary",
+        "dashpay_tip_addresses",
+        "resolve_user",
+        "search_users",
+    ];
+    const PARTS: [&str; 7] = [
+        "classify", "estimate", "max", "most", "parse", "preview", "quote",
+    ];
+    FORM.contains(&command)
+        || command.starts_with("draft_set_")
+        || command.split('_').any(|part| PARTS.contains(&part))
+}
+
 /// Logs that `command` was refused with `code`, for the log file: never
-/// the message, which may quote what the user typed.
-pub(crate) fn log_failure(command: &'static str, code: &'static str) {
+/// the message, which may quote what the user typed. Not what a form was
+/// answered, nor what a locked wallet refuses ([`crate::locked`]): that never
+/// ran, and its name says what the user was at.
+pub(crate) fn log_failure(command: &'static str, e: &crate::error::AppError) {
+    let code = e.code.as_str();
+    if is_a_forms_answer(command, code) || matches!(e.data, Some(crate::error::ErrorData::LockGate))
+    {
+        return;
+    }
     static LAST: std::sync::Mutex<
         Option<std::collections::HashMap<&'static str, (&'static str, std::time::Instant)>>,
     > = std::sync::Mutex::new(None);
@@ -239,7 +280,7 @@ macro_rules! commands {
                 // For the log file: which command was refused and its code.
                 // Never the message, which may quote what the user typed.
                 if let Err(e) = &result {
-                    $crate::ipc::log_failure(stringify!($name), e.code.as_str());
+                    $crate::ipc::log_failure(stringify!($name), e);
                 }
                 result
             }

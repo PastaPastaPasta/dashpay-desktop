@@ -497,6 +497,8 @@ export const settings = {
       open: "Report a problem",
       title: "Report a problem",
       intro: "Includes app version, network and sync status. Never addresses, names, keys or balances.",
+      /** A phone's problem report carries the app's log. */
+      introLog: "Includes a log of what the app did. Amounts, addresses, names and keys are left out. It does show when the app was used.",
       /** Phones hand the report to the share sheet; a computer copies it. */
       share: "Share report",
       type: "Report type",

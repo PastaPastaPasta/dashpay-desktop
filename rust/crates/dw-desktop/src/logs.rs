@@ -4,7 +4,7 @@
 //!
 //! Collected from the data root: `<root>/logs/*` and
 //! `<root>/<network>/logs/*` (regular files only, no recursion). The
-//! desktop app writes `<root>/logs/dashpay.log` and the files it set aside
+//! desktop app writes `<root>/logs/app.log` and the files it set aside
 //! (dw-app `logfile.rs`); the engine itself writes none. With no log file
 //! the manifest says so rather than the zip being padded with anything
 //! else. The logs name addresses, transactions, usernames and folders; no

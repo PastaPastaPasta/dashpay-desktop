@@ -39,6 +39,10 @@ struct OpenInAppArgs: Decodable {
   var url: String
 }
 
+struct ExitReport: Encodable {
+  let text: String
+}
+
 struct ShareArgs: Decodable {
   var title: String?
   var text: String?
@@ -543,6 +547,17 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     }
     invoke.resolve(["ids": []])
   }
+  /// Starts listening for the crashes iOS kept; each goes to `exitReport`, some time after the start.
+  @objc public func exitReports(_ invoke: Invoke) {
+    if crashReports == nil {
+      crashReports = CrashReports { [weak self] text in
+        try? self?.trigger("exitReport", data: ExitReport(text: text))
+      }
+    }
+    invoke.resolve(["reports": [String]()])
+  }
+  private var crashReports: CrashReports?
+
   /// The notification center's delegate (it holds it weakly).
   private var notificationTaps: NotificationTaps?
 
