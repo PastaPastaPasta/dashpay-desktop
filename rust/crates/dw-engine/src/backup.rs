@@ -1522,9 +1522,12 @@ impl NetworkSession {
         change.await
     }
 
-    /// The passphrase the copies the app made have yet to follow, if any.
+    /// The passphrase the copies the app made have yet to follow, if any, of
+    /// a vault that is not device-bound. One an earlier version set counts
+    /// where the host said which vaults are ([`Self::set_device_bound`]).
     pub(crate) fn copies_to_follow(&self) -> Result<Option<String>, EngineError> {
-        let Some(to) = self.vault.old_copies_follow().map(hex::encode) else {
+        let typed = self.backups.device_bound.get().is_some();
+        let Some(to) = self.vault.old_copies_follow(typed).map(hex::encode) else {
             return Ok(None);
         };
         let followed = self.live()?.appdb.setting("", COPIES_FOLLOWED_SETTING)?;

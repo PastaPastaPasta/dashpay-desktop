@@ -105,8 +105,9 @@ pub(crate) struct PassphraseSlot {
     /// A change or a reset set a passphrase the user types: the copies the
     /// app made under earlier ones are to follow it. Part of the write that
     /// sets the passphrase, so a change that never happened leaves none.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub copies_follow: bool,
+    /// `None`: an earlier version wrote the slot, which did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copies_follow: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1460,6 +1460,110 @@ fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
     }
 }
 
+/// The vault under `root` as an earlier version wrote it: it does not say
+/// whether its passphrase is one the user types.
+fn as_an_earlier_version_wrote_it(session: Arc<NetworkSession>, engine: Engine) {
+    let path = session.vault().dir().join("vault.dwv");
+    engine.block_on(engine.shutdown()).unwrap();
+    drop((session, engine));
+    let mut vault: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let slot = vault["slot_p"].as_object_mut().unwrap();
+    assert_eq!(slot.remove("copies_follow"), Some(false.into()));
+    std::fs::write(&path, serde_json::to_vec(&vault).unwrap()).unwrap();
+}
+
+/// A passphrase set before the app kept track, with automatic backups that
+/// open with an earlier one: they follow it at the first unlock, once the
+/// host says that no secret of the device opens the vault, and not while it
+/// says one does or says nothing. Stopped half way, the next start finishes.
+/// A file the user saved keeps every byte.
+#[test]
+fn backups_from_before_an_update_follow_the_passphrase_set_before_it() {
+    let dir = dw_testutil::private_tempdir();
+    let root = dir.path().join("a");
+    let os_store = Arc::new(MemoryOsStore::new());
+    let (engine, session, ids) = relaunched_locked_on(
+        &root,
+        &[PHRASE, OTHER_PHRASE],
+        10,
+        Arc::new(Notices::default()),
+        &os_store,
+    );
+    unlock(&engine, &session);
+    wait_for_runs(&session, 1);
+    let saved = dir.path().join("saved.dwbackup");
+    engine
+        .block_on(session.backup_wallet(ids[0], saved.clone(), None))
+        .unwrap();
+    let saved_bytes = std::fs::read(&saved).unwrap();
+    engine
+        .block_on(session.change_to_device_secret(
+            Zeroizing::new(VAULT_PASSPHRASE.to_vec()),
+            Zeroizing::new(b"new pw".to_vec()),
+        ))
+        .unwrap();
+    wait_for_runs(&session, 2);
+    let old: Vec<_> = (ids.iter())
+        .map(|id| (session.backup_directory()).join(format!("{id}.2020-01-01-00-00.{EXTENSION}")))
+        .collect();
+    let read = || -> Vec<_> { old.iter().map(|p| std::fs::read(p).unwrap()).collect() };
+    let before = read();
+    as_an_earlier_version_wrote_it(session, engine);
+
+    let start = |bound: Option<bool>| {
+        let (engine, session) = launch(root.clone(), Arc::new(Notices::default()), &os_store);
+        if let Some(bound) = bound {
+            session.set_device_bound(Arc::new(move |_| bound));
+        }
+        engine
+            .block_on(session.vault_op(|v| v.unlock(b"new pw", UnlockScope::Full)))
+            .unwrap();
+        wait_for_runs(&session, 1);
+        (engine, session)
+    };
+    let stop = |engine: Engine, session: Arc<NetworkSession>| {
+        engine.block_on(engine.shutdown()).unwrap();
+        drop((session, engine));
+    };
+    for unsure in [None, Some(true)] {
+        let (engine, session) = start(unsure);
+        assert_eq!(read(), before);
+        stop(engine, session);
+    }
+
+    let (engine, session) = start(Some(false));
+    assert!(!old_copies_wait(&session));
+    for (file, id) in old.iter().zip(&ids) {
+        assert_eq!(restores(dir.path(), file, b"new pw").unwrap(), [*id]);
+        assert!(wrong_passphrase(restores(
+            dir.path(),
+            file,
+            VAULT_PASSPHRASE
+        )));
+    }
+    // Stopped after the first file, before it was noted that all follow.
+    std::fs::write(&old[1], &before[1]).unwrap();
+    let appdb = session.live().unwrap().appdb;
+    appdb
+        .set_setting("", COPIES_FOLLOWED_SETTING, None)
+        .unwrap();
+    drop(appdb);
+    stop(engine, session);
+    let (engine, session) = start(Some(false));
+    assert!(!old_copies_wait(&session));
+    assert_ne!(read()[1], before[1]);
+    for (file, id) in old.iter().zip(&ids) {
+        assert_eq!(restores(dir.path(), file, b"new pw").unwrap(), [*id]);
+    }
+    assert_eq!(std::fs::read(&saved).unwrap(), saved_bytes);
+    assert_eq!(
+        restores(dir.path(), &saved, VAULT_PASSPHRASE).unwrap(),
+        [ids[0]]
+    );
+    stop(engine, session);
+}
+
 /// A reset replaces the vault. Its file and its automatic backups stay until
 /// the new vault holds every wallet they hold and has its own backup of
 /// each: with one wallet, at once; with a second that was not added back,

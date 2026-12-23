@@ -1221,7 +1221,7 @@ impl Vault {
                         kdf,
                         salt: salt.to_vec(),
                         wrapped_dek,
-                        copies_follow: false,
+                        copies_follow: Some(false),
                     }),
                     None,
                 )
@@ -1327,7 +1327,7 @@ impl Vault {
                 kdf,
                 salt: salt.to_vec(),
                 wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
-                copies_follow: false,
+                copies_follow: Some(false),
             });
             // Keep `slot_o` recorded until the OS-store copy is actually deleted,
             // so a failed delete or crash never orphans the key without a record.
@@ -1669,7 +1669,7 @@ impl Vault {
             kdf,
             salt: salt.to_vec(),
             wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
-            copies_follow,
+            copies_follow: Some(copies_follow),
         });
         let retired = device::enrollment(&next);
         next.slot_b = None;
@@ -3869,7 +3869,7 @@ impl Vault {
             )?,
             kdf,
             salt: salt.to_vec(),
-            copies_follow,
+            copies_follow: Some(copies_follow),
         };
         let backup_kek = BackupKek::of(kdf, &salt, &kek);
         let seed = encode_seed(&secret);

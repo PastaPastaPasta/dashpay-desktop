@@ -37,11 +37,14 @@ impl Vault {
     /// What identifies the passphrase the copies the app made under earlier
     /// ones are to follow: `None` unless a change or a reset set one the user
     /// types. A secret nobody types is never one, nor is the passphrase a
-    /// vault was made or encrypted with, which has no earlier one.
-    pub fn old_copies_follow(&self) -> Option<Vec<u8>> {
+    /// vault was made or encrypted with, which has no earlier one. A vault
+    /// file an earlier version wrote says neither: `typed` is the caller's
+    /// word on it, `true` only when it knows that no secret of the device
+    /// opens this vault.
+    pub fn old_copies_follow(&self, typed: bool) -> Option<Vec<u8>> {
         let inner = self.inner();
         let slot = inner.file.as_ref()?.slot_p.as_ref()?;
-        slot.copies_follow.then(|| slot.salt.clone())
+        (slot.copies_follow.unwrap_or(typed)).then(|| slot.salt.clone())
     }
 
     /// `bundle`, which this vault wrote under an earlier passphrase, made to
@@ -205,8 +208,7 @@ mod tests {
     const OLD: &[u8] = b"old pw";
     const NEW: &[u8] = b"new pw";
 
-    /// A vault with the phrase's wallet and one more, and the first's id.
-    fn two_wallets(dir: &std::path::Path) -> (Vault, WalletId) {
+    fn reopen(dir: &std::path::Path) -> Vault {
         let config = VaultConfig {
             kdf: KdfPolicy::Fixed(KdfParams {
                 m_kib: 8,
@@ -216,7 +218,12 @@ mod tests {
             os_store: Arc::new(MemoryOsStore::new()),
             ..Default::default()
         };
-        let v = Vault::open(dir.join("vault"), Network::Regtest, "regtest", config).unwrap();
+        Vault::open(dir.join("vault"), Network::Regtest, "regtest", config).unwrap()
+    }
+
+    /// A vault with the phrase's wallet and one more, and the first's id.
+    fn two_wallets(dir: &std::path::Path) -> (Vault, WalletId) {
+        let v = reopen(dir);
         v.create(Some(OLD)).unwrap();
         let secret = mnemonic::derive_secret(PHRASE, b"", false).unwrap();
         let id = mnemonic::wallet_id_for_seed(&secret.seed, Network::Regtest).unwrap();
@@ -265,27 +272,53 @@ mod tests {
     fn copies_follow_only_a_typed_passphrase_that_was_set() {
         let dir = tempfile::tempdir().unwrap();
         let (v, id) = two_wallets(dir.path());
-        assert_eq!(v.old_copies_follow(), None, "as it was made");
+        assert_eq!(v.old_copies_follow(true), None, "as it was made");
         let to_typed = |old: &[u8], new: &[u8]| {
             v.apply_passphrase_change(v.check_passphrase_change(old, new)?.copies_follow())
         };
         let staging = dir.path().join("vault").join(file::TMP_NAME);
         std::fs::create_dir(&staging).unwrap();
         assert!(to_typed(OLD, NEW).is_err());
-        assert_eq!(v.old_copies_follow(), None, "the write failed");
+        assert_eq!(v.old_copies_follow(true), None, "the write failed");
         std::fs::remove_dir(&staging).unwrap();
 
         to_typed(OLD, NEW).unwrap();
-        let first = v.old_copies_follow().expect("a typed one");
+        let first = v.old_copies_follow(true).expect("a typed one");
         let disk = file::read(&dir.path().join("vault")).unwrap().unwrap();
-        assert!(disk.slot_p.unwrap().copies_follow);
+        assert_eq!(disk.slot_p.unwrap().copies_follow, Some(true));
         v.change_passphrase(NEW, b"a secret").unwrap();
-        assert_eq!(v.old_copies_follow(), None);
+        assert_eq!(v.old_copies_follow(true), None);
         v.recover_with_mnemonic(&id, PHRASE, b"", b"a secret")
             .unwrap();
-        assert_eq!(v.old_copies_follow(), None);
+        assert_eq!(v.old_copies_follow(true), None);
         v.recover_to_typed_passphrase(&id, PHRASE, b"", NEW)
             .unwrap();
-        assert!(v.old_copies_follow().is_some_and(|salt| salt != first));
+        assert!(v.old_copies_follow(true).is_some_and(|salt| salt != first));
+    }
+
+    /// A vault file from before the mark does not say whether its passphrase
+    /// is one the user types: the caller does. Other writes keep it unsaid;
+    /// the next passphrase says.
+    #[test]
+    fn a_vault_file_that_does_not_say_leaves_it_to_the_caller() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v, id) = two_wallets(dir.path());
+        let path = file::file_path(&dir.path().join("vault"));
+        let mut old: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let slot = old["slot_p"].as_object_mut().unwrap();
+        assert_eq!(slot.remove("copies_follow"), Some(false.into()));
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        drop(v);
+        let v = reopen(dir.path());
+        let salt = v.old_copies_follow(true).expect("the caller's word");
+        assert_eq!(v.old_copies_follow(false), None);
+        v.unlock(OLD, UnlockScope::Full).unwrap();
+        let secret = mnemonic::derive_secret(PHRASE, b"", false).unwrap();
+        v.store_wallet_secret(&[3; 32], &secret).unwrap();
+        assert_eq!(v.old_copies_follow(true), Some(salt));
+        assert_eq!(v.old_copies_follow(false), None);
+        v.recover_with_mnemonic(&id, PHRASE, b"", NEW).unwrap();
+        assert_eq!(v.old_copies_follow(true), None);
     }
 }
