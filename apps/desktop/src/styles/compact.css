@@ -641,6 +641,13 @@
   margin: auto 0 calc(-1 * var(--morph-below, 0px));
 }
 
+/* A step travelling in place (components/sheetMorph.ts, `stepTravels`) can be shorter than what it shows: its body
+   is no scroller then, so what does not fit leaves at its top edge and its actions keep their place at its foot. */
+[data-layout="compact"] .sheet-scrim > .sheet[data-step-travel] > .sheet-body {
+  min-height: 0;
+  overflow: clip;
+}
+
 /* A sheet closing leaves an inert copy that slides back down as its dimming fades (components/sheetExit.ts).
    What is inside it stays as it was: nothing in it starts its own animation again. */
 [data-layout="compact"] .sheet-leaving {

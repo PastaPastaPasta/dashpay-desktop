@@ -8,7 +8,8 @@ import { fromMore, openPhone, settle, startPaintedTops, stopPaintedTops, tab } f
 // and the language, and how amounts look is Advanced's first card (Amounts). Every way into a Settings
 // page lands on that page.
 
-const HUB = ["general", "currency", "wallets", "coinjoin", "backups", "advanced", "about"];
+// CoinJoin's row is there only for a wallet that asked for CoinJoin (more-hub.spec.ts).
+const HUB = ["general", "currency", "wallets", "backups", "advanced", "about"];
 const title = (page: Page) => page.getByTestId("compact-title");
 
 async function settingsHub(page: Page) {

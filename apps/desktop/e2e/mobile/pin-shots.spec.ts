@@ -37,7 +37,9 @@ const toReview = async (p: Page) => {
   await p.getByTestId("tab-money").tap();
   await p.getByTestId("money-send").tap();
   await p.getByTestId("pay-amount").waitFor();
-  await p.getByTestId("pay-address").fill("XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  // `fiat` is a Mainnet wallet, `funded` a testnet one.
+  const testnet = await p.evaluate(() => window.__dwFixture!.world.launch.network.dirName === "testnet");
+  await p.getByTestId("pay-address").fill(testnet ? "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf" : "XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await p.getByTestId("pay-amount").fill("0.25");
   await p.getByTestId("pay-fee-line").waitFor();
   await p.getByTestId("pay-continue").tap();
@@ -405,6 +407,54 @@ const SHOTS: Shot[] = [
       await p.getByTestId("onboarding-backup-now").or(p.getByTestId("onboarding-showPhrase")).first().waitFor();
     },
   },
+  {
+    name: "60-set-pin-four",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      // Not before four digits could be chosen.
+      if (await p.getByTestId("onboarding-length").count()) await p.getByTestId("onboarding-length").tap();
+      await enterPin(p, "onboarding-pin", "12");
+    },
+  },
+  {
+    name: "61-change-current",
+    extra: "&unlock=pin-nobio",
+    go: async (p) => {
+      await toSecurity(p);
+      await p.getByTestId("settings-change-pin").tap();
+    },
+  },
+  {
+    name: "62-change-new",
+    extra: "&unlock=pin-nobio",
+    go: async (p) => {
+      await toSecurity(p);
+      await p.getByTestId("settings-change-pin").tap();
+      await enterPin(p, "settings-pin", FIXTURE_PIN_DIGITS);
+    },
+  },
+  {
+    name: "63-change-new-four",
+    extra: "&unlock=pin-nobio",
+    go: async (p) => {
+      await toSecurity(p);
+      await p.getByTestId("settings-change-pin").tap();
+      await enterPin(p, "settings-pin", FIXTURE_PIN_DIGITS);
+      if (await p.getByTestId("settings-pin-length").count()) await p.getByTestId("settings-pin-length").tap();
+    },
+  },
+  { name: "64-lock-four", extra: "&unlock=pin-nobio&pinDigits=4", go: toLock },
+  {
+    name: "66-lock-new-pin",
+    extra: "&pinInvalidated=1&prompt=cancel",
+    go: async (p) => {
+      await toLock(p);
+      await enterPin(p, "lock-pin", await p.getByTestId("lock-pin-dots").locator(".pin-dot").count() === 4 ? "1234" : FIXTURE_PIN_DIGITS);
+      await p.getByTestId("lock-set-new-pin").tap();
+    },
+  },
+  { name: "65-review-four", extra: "&unlock=pin-nobio&pinDigits=4", go: toReview },
 ];
 
 const project = process.env.DW_SHOT_PROJECT ?? "iphone-webkit";

@@ -24,6 +24,9 @@
     "allow-device-locate",
     "allow-device-uncover",
     "allow-device-page-loaded",
-    "allow-device-copy-secret"
+    "allow-device-copy-secret",
+    "allow-device-scanner-start",
+    "allow-device-scanner-stop",
+    "allow-device-scanner-torch"
   ]
 }

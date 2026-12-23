@@ -30,7 +30,7 @@ use crate::{
 pub(crate) const PHRASE: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const COIN: u64 = 100_000_000;
-const PASS: &[u8] = b"pass phrase";
+pub(crate) const PASS: &[u8] = b"pass phrase";
 
 /// A regtest session with a plain or encrypted vault and one wallet (also
 /// the governance vote tests').
@@ -758,6 +758,50 @@ fn a_lease_does_not_compose_window_grants_past_the_spend_limit() {
         Credential::Passphrase(PASS),
     );
     f.lease(FlowKind::AcceptAndPay, &[platform, typed]).unwrap();
+}
+
+/// A write that hands over a username or tokens takes only a grant a
+/// credential was given for: the window's is refused and kept, and so is a
+/// lease, which does not say how its grants were given. An unencrypted
+/// vault has no credential to ask for.
+#[test]
+fn a_hand_over_takes_only_a_grant_a_credential_was_given_for() {
+    let f = fixture(true);
+    let begin = |grant: &str| {
+        f.engine.block_on(f.session.begin_asked_lease(
+            f.wallet,
+            FlowKind::MarketplaceTrade,
+            grant.to_owned(),
+        ))
+    };
+    let window = f.platform_op(0, 1_000);
+    assert_eq!(
+        begin(&window).unwrap_err(),
+        LeaseError::NeedsGrant(BudgetPurpose::Credits)
+    );
+    // The same grant still does what the window is for.
+    let bought = f
+        .lease(FlowKind::MarketplaceTrade, std::slice::from_ref(&window))
+        .unwrap();
+    assert_eq!(begin(&bought.id_string()).unwrap_err(), LeaseError::Invalid);
+    let typed = f.grant(
+        GrantPurpose::PlatformOp {
+            max_duffs: 0,
+            max_credits: 1_000,
+        },
+        Credential::Passphrase(PASS),
+    );
+    begin(&typed).unwrap();
+    assert_eq!(begin(&typed).unwrap_err(), LeaseError::Invalid);
+
+    let f = fixture(false);
+    let grant = f.platform_op(0, 1_000);
+    f.engine
+        .block_on(
+            f.session
+                .begin_asked_lease(f.wallet, FlowKind::TokenTransfer, grant),
+        )
+        .unwrap();
 }
 
 /// A lease made from signing-window grants keeps the signers it issued

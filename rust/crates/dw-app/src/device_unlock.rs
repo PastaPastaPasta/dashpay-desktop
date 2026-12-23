@@ -106,7 +106,8 @@ pub enum DeviceUnavailableReason {
     NoSecureLockScreen,
     /// No hardware-backed key store.
     NoHardware,
-    /// The OS is older than the store needs (Android 11, iOS 15).
+    /// The OS is older than the item needs (Android 10 for an app PIN, 11 for
+    /// the rest; iOS 15).
     OsTooOld,
     /// No strong biometric is enrolled (biometric unlock of a passphrase
     /// wallet).
@@ -708,6 +709,20 @@ fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
     }
 }
 
+/// What the last wrong PIN does ([`Cap`]) stays as it is while this is held: every wallet whose
+/// keys the vault gets, and every backup record written (src/phrase_backup.rs), holds it, and so
+/// does a PIN attempt from reading the limit to the end of what the last one deletes.
+///
+/// Lock order: [`DeviceUnlock::changes`], then a prompt or a PIN attempt, then this. Nothing takes
+/// either of those while it holds this, and nothing shows a prompt under it.
+pub(crate) struct PinLimit<'a>(#[allow(dead_code)] tokio::sync::MutexGuard<'a, ()>);
+
+/// One PIN attempt's turn ([`DeviceUnlock::pin_turn`]).
+pub(crate) struct PinTurn<'a> {
+    _limit: PinLimit<'a>,
+    _prompt: tokio::sync::MutexGuard<'a, ()>,
+}
+
 /// The app's device store and the lock that keeps its prompts one at a time.
 pub struct DeviceUnlock {
     store: RwLock<Arc<dyn DeviceSecretStore>>,
@@ -717,9 +732,12 @@ pub struct DeviceUnlock {
     /// the same attempt count.
     prompt: tokio::sync::Mutex<()>,
     changes: tokio::sync::Mutex<()>,
+    /// See [`PinLimit`].
+    limit: tokio::sync::Mutex<()>,
     unsettled: Mutex<Weak<NetworkSession>>,
     /// What the PIN probe knows ([`Self::pin_probe`]).
     pin_probe: Arc<Mutex<ProbeCache>>,
+    seal_length: Arc<SealLength>,
     /// Tests: forgetting this kind fails, as a process that stopped before it.
     #[cfg(test)]
     pub(crate) forget_fails: Mutex<Option<SlotKind>>,
@@ -732,8 +750,10 @@ impl Default for DeviceUnlock {
             clock: RwLock::new(Arc::new(SystemBootClock)),
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
+            limit: tokio::sync::Mutex::new(()),
             unsettled: Mutex::new(Weak::new()),
             pin_probe: Arc::new(Mutex::new(ProbeCache::default())),
+            seal_length: Arc::default(),
             #[cfg(test)]
             forget_fails: Mutex::new(None),
         }
@@ -803,6 +823,13 @@ pub struct DeviceUnlockStatus {
     /// from the first wrong one; `None` before any, and while the last
     /// attempt destroys nothing (its phrase is not backed up).
     pub pin_attempts_left: Option<u32>,
+    /// The digits of a PIN wallet's PIN (`pin_unlock::PIN_LENGTHS`), so a pad
+    /// draws as many dots and takes the last digit as the end. For a PIN that
+    /// can never open the wallet again, the shortest: the attempt says why.
+    /// Absent while the seal that says it can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pin_length: Option<u32>,
     /// Why this device can't keep a new app PIN (no secure hardware for its
     /// items, an OS too old, not a phone), as the PIN probe already answered
     /// ([`DeviceUnlock::pin_probe`]); a status never asks it. A PIN is
@@ -936,6 +963,27 @@ impl DeviceUnlock {
     /// recover, add a passphrase, wipe), so two never interleave.
     pub(crate) async fn changes(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.changes.lock().await
+    }
+
+    /// See [`PinLimit`].
+    pub(crate) async fn pin_limit(&self) -> PinLimit<'_> {
+        PinLimit(self.limit.lock().await)
+    }
+
+    /// Whether something holds the [`PinLimit`] now.
+    #[cfg(test)]
+    pub(crate) fn pin_limit_held(&self) -> bool {
+        self.limit.try_lock().is_err()
+    }
+
+    /// The turn of one PIN attempt, once any prompt or attempt before it is over. What the attempt
+    /// goes by (its slot, its limit) is read only after this: the wait may be a system prompt's.
+    pub(crate) async fn pin_turn(&self) -> PinTurn<'_> {
+        let prompt = self.prompt.lock().await;
+        PinTurn {
+            _limit: self.pin_limit().await,
+            _prompt: prompt,
+        }
     }
 
     /// A vault write of `session` failed in a way that may have replaced the
@@ -1077,6 +1125,19 @@ impl DeviceUnlock {
         blocking(move || Ok(store.availability())).await
     }
 
+    /// Whether this is a phone, where a PIN's last attempt can destroy a key. Any answer but
+    /// "not a phone build" is one, an error too.
+    pub(crate) async fn on_phone(&self) -> bool {
+        cfg!(mobile)
+            || !matches!(
+                self.availability().await,
+                Ok(DeviceAvailability {
+                    reason: Some(DeviceUnavailableReason::NotSupported),
+                    ..
+                })
+            )
+    }
+
     /// `encrypted` and `quick_unlock_enrolled` are the vault's status; `cap`
     /// what a PIN's last attempt may do.
     pub(crate) async fn status(
@@ -1157,6 +1218,7 @@ impl DeviceUnlock {
                     pin: true,
                     pin_wait_secs: state.wait_secs,
                     pin_attempts_left: state.attempts_left,
+                    pin_length: state.length,
                     pin_reason,
                     pin_unknown,
                 });
@@ -1193,6 +1255,7 @@ impl DeviceUnlock {
             pin: false,
             pin_wait_secs: None,
             pin_attempts_left: None,
+            pin_length: None,
             pin_reason,
             pin_unknown,
         })
@@ -1800,6 +1863,10 @@ pub(crate) fn pin_error(r: PinRefusal) -> AppError {
         PinRefusal::Wait { secs } => {
             AppError::app(AppCode::PinWait, "wrong PINs: wait").with(ErrorData::RetryAfter { secs })
         }
+        PinRefusal::Length { digits } => AppError::app(
+            AppCode::PinRejected,
+            format!("this wallet's PIN has {digits} digits"),
+        ),
         PinRefusal::Destroyed => AppError::app(
             AppCode::PinDestroyed,
             "the PIN is gone: restore with the recovery phrase",
@@ -1853,6 +1920,42 @@ pub(crate) struct PinState {
     pub wait_secs: Option<u64>,
     /// See [`DeviceUnlockStatus::pin_attempts_left`].
     pub attempts_left: Option<u32>,
+    /// See [`DeviceUnlockStatus::pin_length`].
+    pub length: Option<u32>,
+}
+
+/// The length the last seal read or written under a label says, for the
+/// process: a status is read often, and a seal's length changes only with a
+/// seal this process writes. Held across that write and across a read, so a
+/// read never keeps what a write just replaced.
+#[derive(Default)]
+struct SealLength(Mutex<Option<(String, usize)>>);
+
+impl SealLength {
+    fn of(&self, items: &dyn PinItems, label: &str) -> Option<usize> {
+        let mut known = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((_, digits)) = known.as_ref().filter(|(l, _)| l == label) {
+            return Some(*digits);
+        }
+        let digits = match items.read_seal() {
+            Ok(sealed) => pin_unlock::seal_digits(&sealed)?,
+            Err(e) => {
+                tracing::warn!(error = %e, "the PIN's length was not read");
+                return None;
+            }
+        };
+        *known = Some((label.to_owned(), digits));
+        Some(digits)
+    }
+
+    fn write(
+        &self,
+        write: impl FnOnce() -> Result<(), DeviceStoreError>,
+    ) -> Result<(), DeviceStoreError> {
+        let mut known = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        *known = None;
+        write()
+    }
 }
 
 impl DeviceUnlock {
@@ -1947,14 +2050,14 @@ impl DeviceUnlock {
     /// before the PIN is tried, refused during a wait, the items destroyed at
     /// the cap. The PIN is zeroed when this returns.
     /// `cap` says whether the last attempt destroys (every wallet backed
-    /// up) or only waits.
+    /// up) or only waits, as read in this `turn`.
     pub(crate) async fn pin_attempt(
         &self,
+        _turn: &PinTurn<'_>,
         slot: &Slot,
         pin: Zeroizing<String>,
         cap: Cap,
     ) -> Result<DeviceSecret, AppError> {
-        let _one = self.prompt.lock().await;
         let store = self.store();
         let clock = self.clock();
         let label = slot.label.clone();
@@ -1993,10 +2096,11 @@ impl DeviceUnlock {
         let secret = DeviceSecret::from_key(Zeroizing::new(secret.bytes().to_vec()))?;
         let label = slot.label.clone();
         let dir = slot.dir.clone();
+        let length = Arc::clone(&self.seal_length);
         blocking(move || {
             let items = StoreItems::new(&*store, &label, &dir)?;
             let sealed = pin_unlock::seal(&pin, &secret, &label)?;
-            store.put_bound(&label, &sealed)?;
+            length.write(|| store.put_bound(&label, &sealed))?;
             if let Err(e) = items.write_record(&AttemptRecord::default().encode()) {
                 tracing::warn!(error = %e, "the PIN attempt record was not reset");
             }
@@ -2013,6 +2117,7 @@ impl DeviceUnlock {
         let clock = self.clock();
         let label = slot.label.clone();
         let dir = slot.dir.clone();
+        let length = Arc::clone(&self.seal_length);
         tauri::async_runtime::spawn_blocking(move || {
             match store.key_state(&label).map_err(pin_store_error)? {
                 DeviceKeyState::Present => {}
@@ -2020,9 +2125,13 @@ impl DeviceUnlock {
                 // (`pin_unlock::lost_seal`).
                 seal => {
                     let gone = seal == DeviceKeyState::Missing;
+                    let invalidated = !gone || cap == Cap::Waits;
                     return Ok(PinState {
                         destroyed: gone && cap == Cap::Destroys,
-                        invalidated: !gone || cap == Cap::Waits,
+                        invalidated,
+                        length: invalidated
+                            .then(|| u32::try_from(pin_unlock::SHORTEST_PIN).ok())
+                            .flatten(),
                         ..PinState::default()
                     });
                 }
@@ -2042,6 +2151,9 @@ impl DeviceUnlock {
                     && !destroyed
                     && left < pin_unlock::PIN_MAX_ATTEMPTS)
                     .then_some(left),
+                length: length
+                    .of(&items, &label)
+                    .and_then(|digits| u32::try_from(digits).ok()),
             })
         })
         .await
@@ -2250,6 +2362,8 @@ pub(crate) mod fake {
         pub serial: Mutex<bool>,
         main_worker: Mutex<()>,
         probe_worker: Mutex<()>,
+        /// The next system prompt stays open until this is sent to, or [`HELD`] passes.
+        prompt_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
         /// The next PIN probe's write holds its worker until this is sent to, or [`HELD`] passes.
         pub probe_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
         /// A held probe's write is parked now.
@@ -2310,6 +2424,13 @@ pub(crate) mod fake {
             *self.serial.lock().unwrap() = true;
             let (tx, rx) = std::sync::mpsc::channel();
             *self.probe_gate.lock().unwrap() = Some(rx);
+            tx
+        }
+
+        /// The next system prompt stays open while the returned sender lives.
+        pub fn hold_prompt(&self) -> std::sync::mpsc::Sender<()> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            *self.prompt_gate.lock().unwrap() = Some(rx);
             tx
         }
 
@@ -2447,6 +2568,10 @@ pub(crate) mod fake {
                 return Err(DeviceStoreError::Unavailable(reason));
             }
             self.prompts.lock().unwrap().push(prompt.title.clone());
+            let gate = self.prompt_gate.lock().unwrap().take();
+            if let Some(gate) = gate {
+                let _ = gate.recv_timeout(HELD);
+            }
             match self
                 .script
                 .lock()

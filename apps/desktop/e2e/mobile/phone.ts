@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { enabledNow, fixtureUrl, fontsReady, type Theme } from "../helpers";
+import type { CoinJoinStatus } from "../../src/api/generated/types";
+import { hasMixed } from "../../src/history/activityTypes";
 
 /** Opens the fixture app in the phone layout and waits for the shell (or onboarding). */
 export async function openPhone(page: Page, scenario = "funded", theme: Theme = "light", extra = "", os: "ios" | "android" = "ios") {
@@ -31,10 +33,55 @@ export async function openActivity(page: Page) {
 
 /** Opens a More row by its test id suffix (`settings-general`, `coinJoin`, …), wherever the hub holds
  * it: on the hub, or in its Settings, Tools, Help & support or Advanced list. */
+/** Whether the shown wallet asked for CoinJoin, from its status as the fixture answers it. */
+async function askedCoinJoin(page: Page): Promise<boolean> {
+  const status = await page.evaluate(() => {
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } };
+    return w.__TAURI_INTERNALS__.invoke("coinjoin_status", { walletId: window.__dwFixture!.world.wallets[0].summary.walletId });
+  });
+  return hasMixed(status as CoinJoinStatus);
+}
+
+/** The shown wallet mixed before and holds nothing from it now: its CoinJoin status says it asked for CoinJoin
+ * (app/coinJoinAsked.ts), so a phone offers Transfer's Mixing as main did; no balance changes. Returns once the app
+ * has read the status again. */
+export async function mixedBefore(page: Page) {
+  if (await askedCoinJoin(page)) return;
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "coinjoin_status").length);
+  const before = await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const walletId = f.world.wallets[0].summary.walletId;
+    f.world.coinjoin.mixers[walletId] = {
+      state: "idle", stopReason: null, status: { kind: "idle" },
+      progress: { overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 2 },
+      sessions: [], queueSize: 0,
+    } as never;
+    const n = f.calls.filter((c) => c === "coinjoin_status").length;
+    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId });
+    return n;
+  });
+  await expect.poll(reads).toBeGreaterThan(before);
+  expect(await askedCoinJoin(page)).toBe(true);
+  await settle(page);
+}
+
 export async function fromMore(page: Page, row: string) {
   await tab(page, "more");
   await page.getByTestId("page-more").waitFor();
   const target = page.getByTestId(`more-${row}`);
+  // A wallet that never asked for CoinJoin finds it only under Settings ▸ Advanced (app/coinJoinAsked.ts);
+  // one that asked gets More's row once its status is read.
+  const coinJoinRow = row === "coinJoin" || row === "settings-coinjoin";
+  const asked = coinJoinRow && (await askedCoinJoin(page));
+  if (asked) await expect(page.getByTestId("more-coinJoin")).toBeVisible();
+  if (coinJoinRow && !asked) {
+    await page.getByTestId("more-search").fill("CoinJoin");
+    await page.getByTestId("more-results").getByTestId("more-find-coinjoin").tap();
+    await page.getByTestId("settings-coinjoin-open").tap();
+    if (row === "coinJoin") return;
+    await page.getByTestId("coinjoin-open-settings").tap();
+    return;
+  }
   // CoinJoin's settings open from CoinJoin's page; the hub's search finds them too.
   if (row === "settings-coinjoin") {
     await page.getByTestId("more-search").fill("CoinJoin settings");
