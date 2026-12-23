@@ -78,6 +78,9 @@ export interface PhoneWorld {
   pinInvalidated?: boolean;
   /** The vault can't be written (a full disk): a new PIN is not saved. */
   vaultFull?: boolean;
+  /** A new PIN took the lost one's place and the vault's write may not have landed: no key is lost, but that
+   * PIN is not tried and the new one stays due. */
+  pinUnproven?: boolean;
   /** The phone lost the secret (its screen lock was removed). */
   keyLost: boolean;
   /** No secure hardware: no app PIN and no device lock can be kept (`pin=noHardware`). */
@@ -167,7 +170,7 @@ function pinLengthRead(world: World): { pinLength?: number } {
 export function wayBackIn(world: World): "open" | "newPin" | "phrase" {
   const phone = world.phone;
   if (!phone || !world.lock.encrypted) return "open";
-  const lost = phone.pin ? phone.pinDestroyed || (phone.pinInvalidated === true && !world.lock.quickUnlockEnrolled) : phone.protected && phone.keyLost;
+  const lost = phone.pin ? phone.pinDestroyed || phone.pinUnproven || (phone.pinInvalidated === true && !world.lock.quickUnlockEnrolled) : phone.protected && phone.keyLost;
   if (!lost) return "open";
   return world.lock.state === "unlocked" && !phone.pinDestroyed && !pinLastDestroys(world) ? "newPin" : "phrase";
 }
@@ -263,6 +266,10 @@ export function checkPin(world: World, pin: string) {
   const phone = world.phone;
   if (!phone?.pin) throw fail("app.pin_not_protected", "fixture: this wallet has no PIN");
   if (phone.pinDestroyed) throw fail("app.pin_destroyed", "fixture: the PIN is gone");
+  if (phone.pinUnproven) {
+    // dw-app `settled`: a restart only once the wallet is locked and there is no key left to lose.
+    throw fail(world.lock.state === "locked" ? "app.device_unlock_restart" : "app.new_pin_unsaved", "fixture: the vault may not open with this PIN");
+  }
   if (phone.pinInvalidated) throw fail("app.pin_invalidated", "fixture: the PIN's store key was invalidated");
   const wait = pinWait(world);
   if (wait !== null) throw { code: "app.pin_wait", message: "fixture: wait", data: { kind: "retryAfter", secs: wait } } satisfies AppError;

@@ -17,7 +17,8 @@ import { isPinCredential, isPinWallet, pinCredential, pinLengthOf, type PinLengt
 import { useCompact } from "../../app/layout";
 import { deviceUnlockKey, useDeviceProtection, useDeviceUnlockQuery, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
-import { authRefusal, credentialPrompt } from "../pay/model";
+import { authRefusal, credentialPrompt, foundKeyLost } from "../pay/model";
+import { failureText } from "../../onboarding/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
 import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
@@ -108,7 +109,9 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const pinBiometric = windowAmount !== null && pin && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
   const [padAsked, setPadAsked] = useState(false);
   const [pinLost, setPinLost] = useState(false);
-  const pinGone = pin && (pinLost || status?.keyLost === true);
+  // A new PIN is due on a wallet the phone's lock opened too: nothing is asked before it is set.
+  const newPinDue = status?.newPinDue === true;
+  const pinGone = newPinDue || (pin && (pinLost || status?.keyLost === true));
   // A PIN's wait is the phone's (`pinWaitSecs`): the pad counts it down before the next try.
   const pinWaitUntil = usePinWaitUntil(active);
   const { rechecking, recheck } = usePinRecheck();
@@ -134,6 +137,10 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     return () => void (committedRevision.current = null);
   }, [active, revision]);
   const [error, setError] = useState<string | null>(null);
+  // What an attempt said of the lost key goes once the new PIN is set.
+  useLayoutEffect(() => {
+    if (!newPinDue) setError(null);
+  }, [newPinDue]);
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [waitKnown, setWaitKnown] = useState(false);
   const [, tick] = useState(0);
@@ -174,9 +181,10 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   // No longer a PIN wallet (a refusal said the wallet unlocks with the phone's lock, and its status read
   // so): a press waiting on the step ends with nothing, and no PIN is asked again. Only a status that
   // was read says so.
+  // Nor while a new PIN is due: the step's pad takes the one that is gone.
   useEffect(() => {
-    if (lastStatus.current !== undefined && !pin) answerStep(null);
-  }, [pin, answerStep]);
+    if (newPinDue || (lastStatus.current !== undefined && !pin)) answerStep(null);
+  }, [newPinDue, pin, answerStep]);
   useEffect(() => {
     if (retryAt === null) return;
     const t = window.setInterval(() => (monotonicMs() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);
@@ -259,6 +267,14 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     }
   };
 
+  /** Nothing was authorised: the sheet stays, and its credential says what opens the wallet now. */
+  const keyIsLost = async (e: unknown) => {
+    await recheck();
+    setAskAnyway(true);
+    setError(failureText(e));
+    return null;
+  };
+
   const authorizeWithPinOnce = async (purposes: readonly GrantPurposeSpec[]): Promise<AuthGrant[] | null> => {
     setError(null);
     let asking = prompt === "passphrase";
@@ -304,6 +320,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
         return grants;
       } catch (e) {
         const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
+        if (foundKeyLost(e)) {
+          verdict?.(true);
+          setStepOpen(false);
+          return keyIsLost(e);
+        }
         if (hasCode(e, "app.pin_destroyed")) {
           verdict?.(true);
           setStepOpen(false);
@@ -368,6 +389,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     } catch (e) {
       // The wallet unlocks with the phone's lock after all: the status is read again.
       if (hasCode(e, "app.device_unlock_required")) void recheck();
+      if (foundKeyLost(e)) return keyIsLost(e);
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
       if (refusal.kind === "needsPassphrase") {
         setAskAnyway(true);
@@ -384,7 +406,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   };
 
   return {
-    ready: active && !devicePending && !pinGone && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
+    ready: active && !devicePending && !(pinGone && (pin || prompt === "passphrase")) && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
     prompt,
     device,
     pin,
@@ -582,7 +604,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   }
   return (
     <div className={className ? `mg-credential ${className}` : "mg-credential"}>
-      {c.prompt === "passphrase" && c.device && <DeviceConfirmNote testId={`${testId}-device`} />}
+      {c.prompt === "passphrase" && c.device && (c.pinGone ? <PinGone testId={`${testId}-pin`} /> : <DeviceConfirmNote testId={`${testId}-device`} />)}
       {c.prompt === "passphrase" && !c.device && (
         <div className="form-field">
           <label htmlFor={id}>{t("masternodes.governance.credential.passphrase")}</label>
@@ -601,7 +623,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
         </div>
       )}
       <p id={`${id}-error`} className="form-problem" role="alert" data-testid={`${testId}-error`}>
-        {c.error}
+        {c.pinGone && c.prompt === "passphrase" ? null : c.error}
       </p>
       {c.waitSecs > 0 && (
         <p id={`${id}-wait`} className="form-problem" data-testid={`${testId}-wait`}>

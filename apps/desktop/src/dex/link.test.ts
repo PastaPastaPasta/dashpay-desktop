@@ -47,6 +47,7 @@ describe("dex history linking", () => {
     expect(dexOrderRowTitle(sell)).toBe("Swapped DASH → 0.00051 BTC");
     expect(dexOrderRowTitle({ ...sell, status: "swapping" })).toBe("Swapping DASH → 0.00051 BTC");
     expect(dexOrderRowTitle({ ...sell, status: "refunded" })).toBe("Swap DASH → 0.00051 BTC");
+    expect(dexOrderRowTitle({ ...sell, status: "awaitingDeposit" }), "not known to be sent").toBe("Swap DASH → 0.00051 BTC");
     expect(dexOrderSummary(sell)).toBe("1.5 DASH → 0.00051 BTC");
   });
 

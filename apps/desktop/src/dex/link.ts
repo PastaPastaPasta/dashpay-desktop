@@ -51,7 +51,7 @@ export function dexOrderRowTitle(order: DexOrder): string {
   if (order.status === "completed") {
     return t("dex.history.sellTitle", { amount, symbol: order.symbol });
   }
-  if (ACTIVE_STATUSES.has(order.status)) {
+  if (ACTIVE_STATUSES.has(order.status) && order.status !== "awaitingDeposit") {
     return t("dex.history.sellPendingTitle", { amount, symbol: order.symbol });
   }
   return t("dex.history.sellOtherTitle", { amount, symbol: order.symbol });

@@ -597,6 +597,7 @@ impl From<VaultStatus> for LockStatus {
             mixing_continues,
             os_key_retirement_pending,
             replaced_vault_copies,
+            backup_key: _,
         } = s;
         LockStatus {
             state: state.into(),
@@ -859,6 +860,7 @@ mod tests {
             mixing_continues: false,
             os_key_retirement_pending: false,
             replaced_vault_copies: 0,
+            backup_key: false,
         };
         let clean = serde_json::to_value(LockStatus::from(base.clone())).unwrap();
         assert!(clean.get("osKeyRetirementPending").is_none(), "{clean}");
