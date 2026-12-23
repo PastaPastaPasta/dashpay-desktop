@@ -77,7 +77,7 @@ describe("the support report", () => {
   it("says how far a look through past blocks is, and how long it has run", () => {
     const scan = { fromHeight: 2_167_092, height: 2_249_405, targetHeight: 2_593_147, blocksRead: 20_805, wentBack: false, runningSecs: 2_122 };
     const sync = { running: true, activePhase: "filters", tipHeight: 2_593_147, connectedPeers: 8, caughtUp: false, secondsSinceProgress: 2, phases: [], scan } as SupportFacts["sync"];
-    expect(supportReport({ ...facts, sync })).toContain("Sync: syncing (filters), scan 2167092 to 2249405 for 2122 s, 20805 blocks read, 8 peers, tip 2593147");
+    expect(supportReport({ ...facts, sync })).toContain("Sync: syncing (filters), scan 216… to 224… for 2122 s, 20805 blocks read, 8 peers, tip 2593147");
   });
 
   it("says where the logs are, and whether a phone's goes along", () => {

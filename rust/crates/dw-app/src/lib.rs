@@ -249,9 +249,10 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
 /// few megabytes a day of other people's transactions, which would push
 /// the days a report needs out of the files kept. So is its event mirror,
 /// half of a first sync's log, which repeats what the sync's parts say
-/// themselves and adds the balance after every payment.
-pub const FILE_LOG_FILTER: &str =
-    "info,dash_spv::sync::instantsend=warn,dash_spv::client::event_handler=warn";
+/// themselves and adds the balance after every payment. Its block lines are
+/// left out too: it writes one for each block with a payment of the wallet's.
+pub const FILE_LOG_FILTER: &str = "info,dash_spv::sync::instantsend=warn,\
+     dash_spv::client::event_handler=warn,dash_spv::sync::blocks=warn";
 
 /// The log file's filter: [`FILE_LOG_FILTER`], then `DW_LOG`'s directives,
 /// which win where both name a target.
