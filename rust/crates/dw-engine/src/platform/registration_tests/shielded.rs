@@ -760,6 +760,26 @@ fn a_reopened_named_row_is_checked_again_by_a_resume_without_a_grant() {
     assert_eq!(asks[0].identity, Some(id), "evidence, not a create");
 }
 
+/// F12: a pass that leaves a named row unknown writes nothing to it, so what
+/// the row waits out from its naming ([`ShieldedAsk::named_by`]) never starts
+/// over.
+#[test]
+fn an_unknown_pass_never_moves_when_the_create_was_named() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let draft = f.insert(shielded_row(Some(created())));
+    let before = f.row(draft);
+    assert!(before.updated_at < now(), "a write would show");
+    for _ in 0..3 {
+        script(&lib, [(None, Ok(ShieldedOutcome::Unknown))]);
+        f.drive(&lib, draft, None, false);
+    }
+    assert_eq!(f.row(draft).updated_at, before.updated_at);
+    let asks = lib.w().shielded_asks.clone();
+    assert_eq!(asks.len(), 3);
+    assert!(asks.iter().all(|a| a.named_by == before.updated_at));
+}
+
 /// F12, F13: Platform's fallback: an identity of the seed at the row's
 /// index is the row's, but never the one the create named, which was just
 /// proved absent however the library recorded it; else
