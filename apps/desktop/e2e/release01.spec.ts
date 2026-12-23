@@ -471,6 +471,52 @@ test.describe("network choice", () => {
     expect(errors).toEqual([]);
   });
 
+  for (const [button, step] of [
+    ["onboarding-create", "onboarding-choosePassphrase"],
+    ["onboarding-restore", "onboarding-restorePhrase"],
+    ["onboarding-restore-file", "onboarding-restoreFile"],
+    ["onboarding-trezor", "onboarding-hardware"],
+  ] as const) {
+    test(`first run: Testnet whose choice could not be saved stays Testnet for ${button}`, async ({ page }) => {
+      const errors = await open(page, "no-wallet-mainnet");
+      await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+      await setKnobs(page, { saveFails: true });
+      await openAdvanced(page);
+      await page.getByTestId("onboarding-network-testnet").click();
+      await expect.poll(() => activeNetwork(page)).toBe("testnet");
+      await expect(page.locator(".toast")).toContainText("The network choice could not be saved.");
+      await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+      await openAdvanced(page);
+      await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+      await setKnobs(page, {});
+      await page.getByTestId(button).click();
+      await expect(page.getByTestId(step)).toBeVisible();
+      expect(await activeNetwork(page)).toBe("testnet");
+      expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("first run: an action whose Mainnet choice could not be saved says so", async ({ page }) => {
+    const errors = await open(page, "no-wallet-mainnet");
+    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await setKnobs(page, { saveFails: true });
+    await page.getByTestId("onboarding-create").click();
+    await expect(page.locator(".toast")).toContainText("The network choice could not be saved.");
+    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    expect(await activeNetwork(page)).toBe("mainnet");
+    expect(errors).toEqual([]);
+  });
+
+  test("a Welcome action left over by a first run is dropped once a wallet shows", async ({ page }) => {
+    await open(page, "returning-no-choice-mainnet");
+    await expect(page.getByTestId("lock-screen").or(page.getByTestId("hero"))).toBeVisible();
+    await page.evaluate(() => sessionStorage.setItem("dw-onboarding-intent", "mainnet:create"));
+    await page.reload();
+    await expect(page.getByTestId("lock-screen").or(page.getByTestId("hero"))).toBeVisible();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("dw-onboarding-intent"))).toBeNull();
+  });
+
   test("a returning user whose build saved no choice opens the network as before (#1867)", async ({ page }) => {
     const errors = await open(page, "returning-no-choice-mainnet");
     await expect(page.getByTestId("lock-screen").or(page.getByTestId("hero"))).toBeVisible();

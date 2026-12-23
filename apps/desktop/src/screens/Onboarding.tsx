@@ -25,6 +25,7 @@ import { Bip39Field, PhraseCopy, PhraseGrid, PhraseInput, ProtectionPending, Ver
 import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingFlow, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
+import { clearWelcomeIntent, saveWelcomeIntent, takeWelcomeIntent } from "../onboarding/welcomeIntent";
 import { bip39PassphraseProblem } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
@@ -392,28 +393,6 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
   );
 }
 
-/** A first run picked Mainnet for a Welcome action; the page boots again on it and goes on with
- * that action (sessionStorage: this tab only). */
-const WELCOME_INTENT = "dw-onboarding-intent";
-
-function takeIntent(): OnboardingFlow | null {
-  try {
-    const intent = sessionStorage.getItem(WELCOME_INTENT);
-    sessionStorage.removeItem(WELCOME_INTENT);
-    return intent === "create" || intent === "restore" || intent === "file" || intent === "hardware" ? intent : null;
-  } catch {
-    return null;
-  }
-}
-
-function clearIntent() {
-  try {
-    sessionStorage.removeItem(WELCOME_INTENT);
-  } catch {
-    // Storage unavailable.
-  }
-}
-
 function startFlow(model: OnboardingModel, intent: OnboardingFlow, opts: { restoreOnly: boolean; canFile: boolean }) {
   if (intent === "create") {
     if (!opts.restoreOnly) void model.startCreate();
@@ -432,12 +411,14 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   // this network and has no picker: switching networks is Settings' (row 74).
   const t = useT();
   const restoreOnly = useRestored().data === true;
-  const picker = useNetworkPicker(clearIntent);
+  const picker = useNetworkPicker(clearWelcomeIntent);
   const showPicker = onCancel === null && (picker.available || picker.loading);
   const compact = useCompact();
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  // A first run opens no network until the user acts (issue 1867): Mainnet is the default, and
-  // any Welcome action chooses Mainnet first, then continues once the page boots again.
+  // A first run opens no network until the user acts (issue 1867): any Welcome action chooses the
+  // window's network first, then continues once the page boots again. That is Mainnet, or the one
+  // picked under Advanced options when its choice could not be saved.
+  const firstNetwork = picker.window ?? "mainnet";
   const pickOnTap = showPicker && picker.firstRun;
   const wait = showPicker && (picker.loading || picker.switching !== null);
   const canFile = Boolean(model.file && !restoreOnly && canPickFiles());
@@ -445,12 +426,8 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     if (model.busy || wait) return;
     if (pickOnTap) {
       if (ui.get().switching !== null) return;
-      try {
-        sessionStorage.setItem(WELCOME_INTENT, intent);
-      } catch {
-        // Without storage the click only picks the network; the next click goes on.
-      }
-      if (!picker.choose("mainnet")) clearIntent();
+      saveWelcomeIntent(intent, firstNetwork);
+      if (!picker.choose(firstNetwork)) clearWelcomeIntent();
       return;
     }
     startFlow(model, intent, { restoreOnly, canFile });
@@ -458,22 +435,22 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   const replayIntent = useRef<OnboardingFlow | null>(null);
   useEffect(() => {
     if (onCancel !== null || wait || picker.firstRun || model.busy) return;
-    const intent = replayIntent.current ?? takeIntent();
+    const intent = replayIntent.current ?? takeWelcomeIntent(picker.window);
     replayIntent.current = null;
     if (!intent) return;
     startFlow(model, intent, { restoreOnly, canFile });
     return () => {
       if (model.step === "welcome") replayIntent.current = intent;
     };
-  }, [onCancel, wait, picker.firstRun, restoreOnly, canFile, model]);
+  }, [onCancel, wait, picker.firstRun, picker.window, restoreOnly, canFile, model]);
   const pickerForControl = {
     ...picker,
     choose: (to: ChosenNetwork) => {
-      clearIntent();
+      clearWelcomeIntent();
       return picker.choose(to);
     },
   };
-  const picked = showPicker && <NetworkPicker state={pickerForControl} testId="onboarding-network" assumed="mainnet" showProblem={advancedOpen} />;
+  const picked = showPicker && <NetworkPicker state={pickerForControl} testId="onboarding-network" assumed={firstNetwork} showProblem={advancedOpen} />;
   // A phone offers a file only once its picker hands back a file the app can read: never a typed path.
   const fileRestore = canFile && (
     <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => start("file")}>

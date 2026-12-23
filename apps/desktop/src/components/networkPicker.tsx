@@ -71,7 +71,7 @@ export function useNetworkPicker(onFailed?: () => void) {
       ui.set({ switching: to });
     },
     onSuccess: (result, to) => {
-      if (result.opened !== null) return void bootAgain(result.choice.chosen === to ? null : NetworkText.notSaved);
+      if (result.opened !== null) return void bootAgain(result.choice.saved && result.choice.chosen === to ? null : NetworkText.notSaved);
       // Pinned: saved for the next start, and the window stays.
       ui.set({ switching: null });
       client.setQueryData(keys.networkChoice, result.choice);
@@ -119,7 +119,9 @@ export function useNetworkPicker(onFailed?: () => void) {
     choice: current,
     /** The network this window runs, regtest and devnet too. */
     running: view && !firstRun ? view.active.kind : null,
-    /** No network is open yet: a wallet waits for the choice. */
+    /** The network of the two this window is on, a first run's included; `null` on another or while it is read. */
+    window: view ? selectedNetwork(view) : null,
+    /** No network choice is saved yet: a wallet waits for it. */
     firstRun,
     available: view !== null,
     loading: query.isPending,
