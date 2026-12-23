@@ -534,3 +534,27 @@ test("a click in Send to opens nothing when there is no one to list", async ({ p
   await page.waitForTimeout(500);
   await expect(page.getByTestId("pay-recipient-popover")).toHaveCount(0);
 });
+
+test("Send to's list opened while DashPay starts keeps to the wallets when the contacts come", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-two-wallets", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  const setStarting = (on: boolean) => page.evaluate((starting) => {
+    const f = window.__dwFixture!;
+    const dp = f.world.dashpay as typeof f.world.dashpay & { was?: typeof f.world.dashpay.status };
+    dp.was ??= dp.status;
+    dp.status = starting ? { kind: "startupIncomplete", startup: "starting" } : dp.was;
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "identities" } });
+  }, on);
+  await setStarting(true);
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByRole("combobox", { name: "Send to" }).click();
+  const list = page.getByTestId("pay-recipient-popover");
+  await expect(list.getByRole("group")).toHaveCount(1);
+  const row = list.getByTestId("pay-wallet-row");
+  const at = await row.boundingBox();
+  await setStarting(false);
+  await expect(page.getByTestId("sidebar-contacts")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(list.getByRole("group")).toHaveCount(1);
+  expect(await row.boundingBox()).toEqual(at);
+});

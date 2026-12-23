@@ -202,10 +202,10 @@ export function RecipientField({
     })),
   ];
   // While DashPay starts, a typed name still opens the list: it says DashPay is starting, once. "all" waits
-  // for the contacts of a known identity, so they do not land above a wallet being clicked.
+  // for the contacts, so they do not land above a wallet being clicked.
   const open = !disabled && (
     popup === "contacts"
-    || (browsingAll && (identity === null || (listing !== null && !frequent.isPending)) && optionRows.length > 0)
+    || (browsingAll && listing !== null && !frequent.isPending && optionRows.length > 0)
     || (browsingWallets && wallets.length > 0)
     || (!selectedRecipient && !address && popup === "search" && (
       ((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched))
@@ -277,7 +277,7 @@ export function RecipientField({
   const browsable = !phone && !disabled && !open && !selectedRecipient && text.trim() === "" && scan.kind !== "reading" && scan.kind !== "capturing";
   const browseAll = () => {
     setActive(null);
-    setPopup(addressOnly || owner.kind === "starting" ? "wallets" : "all");
+    setPopup(addressOnly || identity === null ? "wallets" : "all");
   };
   const dismissOnEscape = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing || e.key !== "Escape" || !popup) return false;
@@ -342,7 +342,7 @@ export function RecipientField({
   const groupOrder: (keyof typeof groupLabels)[] = browsingAll
     ? ["recent", "wallets", "contacts", "requests"]
     : ["wallets", "recent", "contacts", "requests", "network", "saved"];
-  const showDashPayStatus = !browsingWallets && !(browsingAll && identity === null) && !(popup === "search" && identity === null && matchedWallets.length > 0);
+  const showDashPayStatus = !browsingWallets && !(popup === "search" && identity === null && matchedWallets.length > 0);
 
   return (
     <div className="form-field pay-recipient" data-testid="pay-recipient" ref={root} onKeyDown={(e) => { dismissOnEscape(e); }} onBlur={(e) => { if (!root.current?.contains(e.relatedTarget)) close(); }} onDragOver={(e) => {

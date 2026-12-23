@@ -128,6 +128,35 @@ describe("Swap step 1", () => {
     expect(estimate).toBeLessThan(next);
   });
 
+  it.each([
+    ["a halted coin", "BTC.BTC", (a: DexAsset) => ({ ...a, halted: true }), () => `>${t("dex.route.halted")}<`],
+    ["a coin no fixed amount can be asked of", "MAYA.CACAO", (a: DexAsset) => a, () => t("dex.sell.inputOnly")],
+  ] as const)("Sell's first step says so for %s", async (_, assetId, change, said) => {
+    const { world, assets, render } = await setup();
+    const html = render(
+      createElement(SellFlow, {
+        wallet: { walletId, watchOnly: false } as WalletSummary,
+        network: world.launch.network,
+        assets: assets.map((a) => (a.id === assetId ? change(a) : a)),
+        catalogPending: false,
+        nearError: null,
+        onRetryCatalog: noop,
+        step: "amount",
+        setStep: noop,
+        assetId,
+        setAssetId: noop,
+        amountText: "",
+        setAmountText: noop,
+        destAddress: "",
+        setDestAddress: noop,
+        prefillBanner: null,
+        onBackToPortal: noop,
+        onLeave: noop,
+      }),
+    );
+    expect(html).toContain(said());
+  });
+
   it("lists Sell assets without a route badge and still identifies halted markets", async () => {
     const { assets, render } = await setup();
     const html = render(
