@@ -65,6 +65,13 @@ export const dex = {
     depositAddress: "Deposit address",
     depositMemo: "Swap memo",
     networkFee: "Dash network fee",
+    swapFee: "Swap fee (included)",
+    valueSent: "Value sent",
+    valueReceived: "Value received",
+    valueLess: "You get about {percent}% less than you send.",
+    valueSame: "You get about what you send.",
+    valueUnknown: "The value of this swap could not be checked.",
+    shortRefund: "Not enough arrived. It will be refunded to this wallet, less a fee.",
     preparing: "Estimating fee…",
     confirmAndSend: "Confirm & send",
     refreshQuote: "Refresh quote",
@@ -113,6 +120,8 @@ export const dex = {
     stageDeposit: "Deposit",
     stageSwapping: "Swapping",
     stageDone: "Done",
+    exactAmount: "Exactly {amount} {symbol} must arrive, after your exchange's fee.",
+    shortRefund: "Not enough arrived. It will be refunded to your refund address, less a fee.",
     copyUri: "Copy payment URI",
     copyAddress: "Copy address",
     copyMemo: "Copy memo",
@@ -143,6 +152,7 @@ export const dex = {
     buyReceivedBanner: "Received {amount} DASH in this wallet.",
     status: {
       awaitingDeposit: "Awaiting deposit",
+      incomplete: "Not enough arrived",
       pending: "Pending",
       swapping: "Swapping",
       completed: "Completed",
@@ -154,6 +164,7 @@ export const dex = {
   address: {
     typo: "This {chain} address has a typo. Check it and try again.",
     noMemo: "Swaps can't send a tag or memo. Use an address that needs none.",
+    unknownToken: "Swaps can't send the token this link asks for.",
   },
   history: {
     tag: "Swap",
@@ -165,8 +176,6 @@ export const dex = {
     rowLabel: "Swap",
   },
   sent: {
-    title: "Swap sent",
-    unrecorded: "Your Dash was sent to the swap, but it isn't listed under Recent swaps. Don't send to the deposit address again.",
     unknownTitle: "Swap may have been sent",
     unknown: "We couldn't confirm your Dash was sent. Check the transaction before you start another swap, and don't send to the deposit address again.",
     stillSending: "Waiting for the network…",

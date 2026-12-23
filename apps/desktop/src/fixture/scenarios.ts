@@ -8,7 +8,7 @@ import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { Bip70Failure, CtxInvoiceProblem } from "../api/generated/types";
-import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexOrder, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import type { EngineSignSheet, FixtureSign } from "./sign";
@@ -70,6 +70,10 @@ export interface World {
   /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
   incoming?: import("./incoming").IncomingWorld;
   dexSellProvider?: DexProvider;
+  /** The share of the value sent that a swap pays out (0.994 when unset). */
+  dexPayoutShare?: number;
+  /** Buy Dash: less than the quoted amount arrives, and is refunded. */
+  dexShortDeposit?: boolean;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
   /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */
@@ -257,6 +261,10 @@ export interface World {
   giftCardQuoteUnconfirmed?: boolean;
   /** CTX's stored account and orders (giftCards.ts), kept across a relaunch. */
   ctxGiftCards?: CtxSaved;
+  /** The saved swap orders by wallet (dex.ts), kept across a relaunch. */
+  swapOrders?: Record<string, DexOrder[]>;
+  /** CardsRelay's order read asks more than the card may cost (giftCards.ts); unset: it doesn't. */
+  cardsrelayPriceChanged?: boolean;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
   /** CTX's new orders ask to be paid through a payment request (BIP70, not signed), as live CTX
@@ -302,6 +310,8 @@ export interface FixtureGrant {
   grant: AuthGrant;
   used: boolean;
   ownKey: boolean;
+  /** Issued by the post-unlock window, no credential given. */
+  unasked?: boolean;
 }
 
 /** dw-app's `MAX_REPORT_WALLETS`: a lock report lists this many wallets and counts the rest. */
@@ -663,8 +673,8 @@ function withAvatar(t: ThemeName | null): World {
 /** Generated 256 x 256 portrait PNGs: the other users' thumbnails (DP4-03). */
 const PICTURES = PORTRAIT_AVATARS;
 
-/** `dashpay-avatar` with the history's counterparties (DP3-07) and everyone's picture but
- * Carol's; Erin's bytes do not decode. `on`: "Load contact pictures". */
+/** `dashpay-avatar` with the history's counterparties (DP3-07) and everyone publishing a picture but
+ * Carol; Erin's bytes do not decode. `on`: "Load contact pictures". */
 function withPictures(t: ThemeName | null, on: boolean): World {
   const w = withAvatar(t);
   attributeMore(w);
@@ -1108,6 +1118,12 @@ function moveNames(t: ThemeName | null): World {
 const SCENARIOS = {
   /** The reference wallet: balance, a month of history, caught up, unlocked. */
   funded: (t) => base(t, "default", true),
+  /** `funded` with no CoinJoin in its history: a wallet that never asked for CoinJoin. */
+  "funded-no-coinjoin": (t) => {
+    const w = base(t, "default", true);
+    for (const wallet of w.wallets) wallet.rows = wallet.rows.filter((r) => r.category !== "coinJoin");
+    return w;
+  },
   /** The first run: the pre-release notice is up (the other scenarios start past it). */
   "pre-release-notice": (t) => {
     const w = base(t);
@@ -2368,9 +2384,9 @@ const SCENARIOS = {
     w.dashpayOf = { [SECOND_WALLET_ID]: noIdentity() };
     return w;
   },
-  /** DP4-03: `dashpay-avatar` with a picture for nearly everyone the lists show (contacts,
-   * requests, history counterparties, the frequent strip, the bell, the search): Carol has
-   * none (her initials), and Erin's thumbnail is not a PNG (the initials after it fails). */
+  /** DP4-03: `dashpay-avatar` with nearly everyone the lists name publishing a picture, of which the
+   * contacts' show: Carol has none (her initials), and Erin's thumbnail is not a PNG (the
+   * initials after it fails). */
   "dashpay-avatars": (t) => withPictures(t, true),
   /** DP4-03 D13: `dashpay-avatars` with "Load contact pictures" off: only Alice's own picture. */
   "dashpay-pictures-off": (t) => withPictures(t, false),

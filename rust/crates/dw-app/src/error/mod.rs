@@ -281,7 +281,8 @@ codes! {
         PinRequired = "app.pin_required",
         /// A PIN was given for a wallet that has none.
         PinNotProtected = "app.pin_not_protected",
-        /// A new PIN that is not `PIN_LENGTH` digits. Nothing changed.
+        /// A PIN that is not one of `PIN_LENGTHS` digits, or not as many as
+        /// this wallet's PIN has. Nothing changed, nothing counted.
         PinRejected = "app.pin_rejected",
         /// This build or device has no app PIN (no hardware key store).
         PinUnavailable = "app.pin_unavailable",
@@ -290,6 +291,13 @@ codes! {
         /// the wallet again. Nothing was deleted; a biometric item may still
         /// open it, and the recovery phrase always does. Never a wrong PIN.
         PinInvalidated = "app.pin_invalidated",
+        /// No wallet is added: the phone lost the key that opens this vault
+        /// again. A new PIN can be set now (`replaceLostPin`), then the
+        /// wallet added.
+        NewPinNeeded = "app.new_pin_needed",
+        /// No wallet is added: nothing on this phone opens this vault again
+        /// once it locks. Its recovery phrase restores it.
+        RestoreNeeded = "app.restore_needed",
     }
 }
 

@@ -87,6 +87,8 @@ export const ar: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "الحد الأدنى للمبادلة هو {amount}.",
   "dex.sell.maxAboveMaximum": "الحد الأقصى للمبادلة هو {amount}.",
   "dex.sell.maxUnavailable": "تعذّر حساب الحد الأقصى. أعد المحاولة.",
+  "dex.sent.unknownTitle": "ربما تم إرسال المبادلة",
+  "dex.sent.unknown": "تعذّر علينا تأكيد إرسال Dash. تحقق من المعاملة قبل بدء مبادلة أخرى، ولا ترسل إلى عنوان الإيداع مرة أخرى.",
   "lock.mixingContinues": "مقفلة، والخلط مستمر. تُقفل المحفظة بالكامل عند انتهاء الخلط أو توقفه.",
   "settings.security.lockedMixingContinues": "قُفلت تلقائيًا. الخلط مستمر.",
   "pay.route.moveFirst.toShielded": "لا يمكن الإرسال من {source} إلى عنوان Shielded مباشرةً. انقل الأموال إلى رصيد Shielded الخاص بك ثم أرسل منه.",
@@ -267,7 +269,7 @@ export const ar: Record<string, Message> = {
   "components.pinStep.transferName": "نقل هذا الاسم",
   "components.pinStep.nameTo": "{name} إلى {who}",
   "components.pinStep.saveProfile": "حفظ ملفك الشخصي",
-  "components.pinStep.publishTip": "نشر عنوان الدفع هذا",
+  "components.pinStep.publishTip": "نشر عنوان الدفع هذا", "components.pinStep.ownAddress": "إعادة عنوانك الخاص",
   "components.pinStep.removeTip": "إزالة عنوان الدفع هذا",
   "components.pinStep.disconnect": "قطع الاتصال",
   "components.pinStep.disconnectFee": "قطع الاتصال، الرسم {amount}",
@@ -316,4 +318,5 @@ export const ar: Record<string, Message> = {
   "settings.currency.off": "إيقاف",
   "contacts.pane.moreActions": "إجراءات أخرى",
   "activity.list.taxCategory": "الفئة الضريبية", "activity.list.allCategories": "كل الفئات", "activity.tax.title": "الفئة الضريبية", "activity.tax.automatic": "تلقائي ({category})", "activity.tax.income": "دخل", "activity.tax.expense": "مصروف", "activity.tax.transferIn": "تحويل وارد", "activity.tax.transferOut": "تحويل صادر", "activity.tax.internal": "داخلي", "activity.tax.failed": "تعذر حفظ الفئة الضريبية. حاول مرة أخرى.",
+  "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
 };

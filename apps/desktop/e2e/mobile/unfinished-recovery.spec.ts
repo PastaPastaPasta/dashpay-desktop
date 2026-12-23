@@ -36,6 +36,27 @@ for (const unlock of ["device", "pin-nobio"] as const) {
   });
 }
 
+test("Change PIN's passphrase link says an unfinished recovery at once, before a passphrase is typed", async ({ page }, info) => {
+  const os = info.project.name === "android-chromium" ? "android" : "ios";
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio", os);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-change-pin").tap();
+  await enterPin(page, "settings-pin", FIXTURE_PIN_DIGITS);
+  await expect(page.getByTestId("settings-pin-sheet")).toContainText("New PIN");
+  await enterPin(page, "settings-pin", "246810");
+  await expect(page.getByTestId("settings-pin-sheet")).toContainText("Confirm PIN");
+  await interruptRecovery(page);
+  await page.getByTestId("settings-pin-use-passphrase").tap();
+  await expect(page.getByTestId("settings-pin-status")).toHaveText(message);
+  // Back at the new PIN's first entry: nothing is left to confirm.
+  await expect(page.getByTestId("settings-pin-sheet")).toContainText("New PIN");
+  // A new PIN is still allowed, and takes the message with it.
+  await enterPin(page, "settings-pin", "246810");
+  await expect(page.getByTestId("settings-pin-sheet")).toContainText("Confirm PIN");
+  await expect(page.getByTestId("settings-pin-status")).toHaveText("");
+  await expect(page.getByTestId("settings-pin-passphrase-new")).toHaveCount(0);
+});
+
 test("Use a passphrase refuses unfinished recovery before counting the current PIN", async ({ page }, info) => {
   const os = info.project.name === "android-chromium" ? "android" : "ios";
   await openPhone(page, "funded", "light", "&unlock=pin-nobio", os);

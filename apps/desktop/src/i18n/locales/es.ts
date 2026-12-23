@@ -87,6 +87,8 @@ export const es: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "El importe mínimo del intercambio es {amount}.",
   "dex.sell.maxAboveMaximum": "El importe máximo del intercambio es {amount}.",
   "dex.sell.maxUnavailable": "No se pudo calcular el máximo. Inténtalo de nuevo.",
+  "dex.sent.unknownTitle": "Es posible que el intercambio se haya enviado",
+  "dex.sent.unknown": "No pudimos confirmar que tu Dash se envió. Revisa la transacción antes de iniciar otro intercambio y no vuelvas a enviar a la dirección de depósito.",
   "lock.mixingContinues": "Bloqueada, la mezcla continúa. La billetera se bloquea por completo cuando la mezcla termina o se detiene.",
   "settings.security.lockedMixingContinues": "Bloqueada automáticamente. La mezcla continúa.",
   "pay.route.moveFirst.toShielded": "Tu {source} no puede enviar directamente a una dirección Shielded. Mueve fondos a tu saldo Shielded y envía desde allí.",
@@ -267,7 +269,7 @@ export const es: Record<string, Message> = {
   "components.pinStep.transferName": "Transferir este nombre",
   "components.pinStep.nameTo": "{name} a {who}",
   "components.pinStep.saveProfile": "Guardar tu perfil",
-  "components.pinStep.publishTip": "Publicar esta dirección de pago",
+  "components.pinStep.publishTip": "Publicar esta dirección de pago", "components.pinStep.ownAddress": "Volver a poner tu propia dirección",
   "components.pinStep.removeTip": "Eliminar esta dirección de pago",
   "components.pinStep.disconnect": "Desconectar",
   "components.pinStep.disconnectFee": "Desconectar, comisión {amount}",
@@ -316,4 +318,5 @@ export const es: Record<string, Message> = {
   "settings.currency.off": "No",
   "contacts.pane.moreActions": "Más acciones",
   "activity.list.taxCategory": "Categoría fiscal", "activity.list.allCategories": "Todas las categorías", "activity.tax.title": "Categoría fiscal", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Ingreso", "activity.tax.expense": "Gasto", "activity.tax.transferIn": "Transf. entrante", "activity.tax.transferOut": "Transf. saliente", "activity.tax.internal": "Interna", "activity.tax.failed": "No se pudo guardar la categoría fiscal. Inténtalo de nuevo.",
+  "settings.about.license.thirdPartyOpen": "Licencias de terceros",
 };

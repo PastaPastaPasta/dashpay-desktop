@@ -75,8 +75,28 @@ describe("Pay ▸ Scan with Camera", () => {
     expect(onScanned).toHaveBeenCalledWith(expect.objectContaining({ address: ADDRESS }));
     onScanned.mockClear();
     await model.codes(["rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", tagged]);
+    await model.codes(["TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL", "tron:TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL?token=TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8"]);
     expect(onScanned).not.toHaveBeenCalled();
     expect(model.state).toMatchObject({ kind: "failed" });
+  });
+
+  it("takes the link beside a bare copy of its address, whichever was read first", async () => {
+    const { model, onScanned } = setup();
+    const address = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c";
+    const link = `ton://transfer/${address}?jetton=EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs&amount=2500000`;
+    await model.codes([address, link]);
+    expect(onScanned).toHaveBeenCalledWith(expect.objectContaining({ address: link }));
+  });
+
+  it("takes a code for another address beside a refused one, whichever was read first", async () => {
+    const { model, onScanned } = setup();
+    const address = "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH";
+    const refused = "ripple:r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59?dt=1";
+    for (const texts of [[address, refused], [refused, address]]) {
+      onScanned.mockClear();
+      await model.codes(texts);
+      expect(onScanned).toHaveBeenCalledWith(expect.objectContaining({ address }));
+    }
   });
 
   it("fills a Shielded address, bare or as a link with its amount and memo", async () => {

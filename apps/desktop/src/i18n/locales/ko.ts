@@ -87,6 +87,8 @@ export const ko: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "스왑 최소 금액은 {amount}입니다.",
   "dex.sell.maxAboveMaximum": "스왑 최대 금액은 {amount}입니다.",
   "dex.sell.maxUnavailable": "최대 금액을 계산할 수 없습니다. 다시 시도하세요.",
+  "dex.sent.unknownTitle": "스왑이 전송되었을 수 있습니다",
+  "dex.sent.unknown": "Dash가 전송되었는지 확인할 수 없습니다. 다른 스왑을 시작하기 전에 거래를 확인하고, 입금 주소로 다시 보내지 마세요.",
   "lock.mixingContinues": "잠겼지만 믹싱은 계속됩니다. 믹싱이 끝나거나 멈추면 지갑이 완전히 잠깁니다.",
   "settings.security.lockedMixingContinues": "자동으로 잠겼습니다. 믹싱은 계속됩니다.",
   "pay.route.moveFirst.toShielded": "{source}에서는 Shielded 주소로 바로 보낼 수 없습니다. 자금을 Shielded 잔액으로 옮긴 다음 거기에서 보내세요.",
@@ -267,7 +269,7 @@ export const ko: Record<string, Message> = {
   "components.pinStep.transferName": "이 이름 이전",
   "components.pinStep.nameTo": "{name}을(를) {who}에게",
   "components.pinStep.saveProfile": "프로필 저장",
-  "components.pinStep.publishTip": "이 결제 주소 게시",
+  "components.pinStep.publishTip": "이 결제 주소 게시", "components.pinStep.ownAddress": "내 주소로 되돌리기",
   "components.pinStep.removeTip": "이 결제 주소 삭제",
   "components.pinStep.disconnect": "연결 해제",
   "components.pinStep.disconnectFee": "연결 해제, 수수료 {amount}",
@@ -316,4 +318,5 @@ export const ko: Record<string, Message> = {
   "settings.currency.off": "끔",
   "contacts.pane.moreActions": "추가 작업",
   "activity.list.taxCategory": "세금 분류", "activity.list.allCategories": "모든 분류", "activity.tax.title": "세금 분류", "activity.tax.automatic": "자동({category})", "activity.tax.income": "소득", "activity.tax.expense": "지출", "activity.tax.transferIn": "이체 입금", "activity.tax.transferOut": "이체 출금", "activity.tax.internal": "내부", "activity.tax.failed": "세금 분류를 저장할 수 없습니다. 다시 시도하세요.",
+  "settings.about.license.thirdPartyOpen": "타사 라이선스",
 };

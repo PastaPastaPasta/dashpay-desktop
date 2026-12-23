@@ -15,20 +15,20 @@ async function noSideways(page: Page) {
 /** The test ids of the rows the hub shows, in order. */
 const hubRows = (page: Page) => page.getByTestId("page-more").locator('[data-testid^="more-"]:is(button)').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
 
-test("the hub: Join first, the everyday group with Spend & buy and CoinJoin, the wallet, then Tools (Advanced would hold it alone); nothing twice", async ({ page }) => {
+test("the hub: Join first, the everyday group with Spend & buy, the wallet, then Tools (Advanced would hold it alone); nothing twice", async ({ page }) => {
   const errors = trackPageErrors(page);
-  await openPhone(page);
+  await openPhone(page, "funded-no-coinjoin");
   await tab(page, "more");
   // Opened this soon after the start, the hub may draw once its chunk is in.
   await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
   const rows = await hubRows(page);
-  expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
+  expect(rows.slice(0, 6)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-settings-security", "more-settings", "more-help"]);
   // Advanced would hold Tools alone here: Tools is on the hub (audit C-39).
   expect(rows.at(-1)).toBe("more-tools");
   await expect(page.getByTestId("more-advanced")).toHaveCount(0);
   expect(new Set(rows).size).toBe(rows.length);
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
-  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  await expect(page.getByTestId("more-coinJoin")).toHaveCount(0);
   await expect(page.getByTestId("more-tools-psbt")).toHaveCount(0);
   // Every row is a phone's press.
   for (const id of rows) {
@@ -111,16 +111,39 @@ test("Swap is in Spend & buy on mainnet and on testnet, where its page is a prev
 });
 
 test("search finds what sits under Advanced, in Tools and in Settings", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded-no-coinjoin");
   await tab(page, "more");
   const search = page.getByTestId("more-search");
   await search.fill("privacy");
-  await expect(page.getByTestId("more-results").getByTestId("more-coinJoin")).toBeVisible();
+  await expect(page.getByTestId("more-results").getByTestId("more-find-coinjoin")).toBeVisible();
   await search.fill("psbt");
   await expect(page.getByTestId("more-results").getByTestId("more-tools-psbt")).toContainText("Tools");
+  await search.fill("mix");
+  await expect(page.getByTestId("more-results").getByTestId("more-find-coinjoin")).toContainText("Advanced");
+  await page.getByTestId("more-results").getByTestId("more-find-coinjoin").tap();
+  await expect(page.getByTestId("settings-coinjoin-open")).toBeInViewport();
+  await page.getByTestId("settings-coinjoin-open").tap();
+  await expect(page.getByTestId("page-coinJoin")).toBeVisible();
+});
+
+test("a wallet that asked for CoinJoin (it holds CoinJoin coins) keeps it in the everyday group, in Settings and in search", async ({ page }) => {
+  await openPhone(page, "tools-coinjoin");
+  await tab(page, "more");
+  await expect(page.getByTestId("more-coinJoin")).toBeVisible();
+  expect((await hubRows(page)).slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
+  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  const search = page.getByTestId("more-search");
   await search.fill("coinjoin settings");
+  await expect(page.getByTestId("more-results").getByTestId("more-find-coinjoin")).toHaveCount(0);
   await page.getByTestId("more-results").getByTestId("more-settings-coinjoin").tap();
   await expect(page.getByTestId("settings-coinjoin")).toBeVisible();
+});
+
+test("a mixing session keeps no record that the wallet asked for CoinJoin", async ({ page }) => {
+  await openPhone(page, "coinjoin-mixing", "light", "&coinjoin=on");
+  await tab(page, "more");
+  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => /coinjoin/i.test(k) && !k.startsWith("dashpay.coinjoin.explainer.seen:")))).toEqual([]);
 });
 
 test("Settings is a list over the hub: a page opened from it comes back to it, the tab to the hub", async ({ page }) => {
@@ -249,6 +272,11 @@ test("About: version and network, licenses on a page of their own; no engine or 
   await expect(licenses).toContainText("MIT License");
   await expect(licenses.locator("pre")).toHaveCount(0);
   await noSideways(page);
+  await page.getByTestId("settings-third-party-licenses").tap();
+  await expect(page.getByTestId("third-party-licenses-text")).toContainText("License of: Inter typeface");
+  await noSideways(page);
+  await page.goBack();
+  await expect(page.getByTestId("third-party-licenses")).toHaveCount(0);
   await page.goBack();
   await expect(licenses).toHaveCount(0);
   await expect(page.getByTestId("compact-title")).toHaveText("About");

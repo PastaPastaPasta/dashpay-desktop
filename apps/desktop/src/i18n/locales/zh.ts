@@ -86,6 +86,8 @@ export const zh: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "最低兑换金额为 {amount}。",
   "dex.sell.maxAboveMaximum": "最高兑换金额为 {amount}。",
   "dex.sell.maxUnavailable": "无法计算最大金额。请重试。",
+  "dex.sent.unknownTitle": "兑换可能已发送",
+  "dex.sent.unknown": "我们无法确认您的 Dash 是否已发送。开始新的兑换前请先查看该交易，并且不要再次向存入地址付款。",
   "lock.mixingContinues": "已锁定，混币继续进行。混币完成或停止后，钱包将完全锁定。",
   "settings.security.lockedMixingContinues": "已自动锁定。混币继续进行。",
   "pay.route.moveFirst.toShielded": "{source} 无法直接向 Shielded 地址发送。请先将资金转入你的 Shielded 余额，再从那里发送。",
@@ -266,7 +268,7 @@ export const zh: Record<string, Message> = {
   "components.pinStep.transferName": "转让此名称",
   "components.pinStep.nameTo": "{name} 转给 {who}",
   "components.pinStep.saveProfile": "保存您的资料",
-  "components.pinStep.publishTip": "发布此收款地址",
+  "components.pinStep.publishTip": "发布此收款地址", "components.pinStep.ownAddress": "换回你自己的地址",
   "components.pinStep.removeTip": "移除此收款地址",
   "components.pinStep.disconnect": "断开连接",
   "components.pinStep.disconnectFee": "断开连接，手续费 {amount}",
@@ -315,4 +317,5 @@ export const zh: Record<string, Message> = {
   "settings.currency.off": "关闭",
   "contacts.pane.moreActions": "更多操作",
   "activity.list.taxCategory": "税务类别", "activity.list.allCategories": "所有类别", "activity.tax.title": "税务类别", "activity.tax.automatic": "自动（{category}）", "activity.tax.income": "收入", "activity.tax.expense": "支出", "activity.tax.transferIn": "转入", "activity.tax.transferOut": "转出", "activity.tax.internal": "内部", "activity.tax.failed": "无法保存税务类别。请重试。",
+  "settings.about.license.thirdPartyOpen": "第三方许可证",
 };

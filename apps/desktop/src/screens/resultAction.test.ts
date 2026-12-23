@@ -12,7 +12,7 @@ import { keys } from "../api/queries";
 import { AUTOFOCUS, FOCUSABLE, focusTarget, RESULT_ACTION } from "../components/sheet";
 import { MoveMixedFlow, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
 import { profileKeys } from "../dashpay/profileQueries";
-import { platformAmount, TopUpFlow, unshieldCreditsFor, type TopUpApi } from "../dashpay/topup";
+import { platformAmount, TopUpFlow, type TopUpApi } from "../dashpay/topup";
 import { WithdrawFlow, type WithdrawApi } from "../dashpay/withdraw";
 import { withdrawKeys } from "../dashpay/withdrawQueries";
 import { PlatformCancelFlow, type PlatformCancelApi } from "../platform/cancel";
@@ -114,7 +114,7 @@ describe("Enter on a top-up", () => {
       f.source = "shielded";
       f.step = "confirm";
       f.duffs = 5_000_000;
-    }, { seed: current(["dashpay", "unshieldToPlatformQuote", WALLET, unshieldCreditsFor(5_000_000)], quote) });
+    }, { seed: current(["dashpay", "unshieldToPlatformQuote", WALLET, 5_000_000], quote) });
     expect(button(html, "topup-shielded-message")).toBeDefined();
     confirmStep(html, "topup-pay");
     expect(startsOn(html)).toBe("close");

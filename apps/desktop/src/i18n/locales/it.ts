@@ -87,6 +87,8 @@ export const it: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "L’importo minimo dello scambio è {amount}.",
   "dex.sell.maxAboveMaximum": "L’importo massimo dello scambio è {amount}.",
   "dex.sell.maxUnavailable": "Impossibile calcolare il massimo. Riprova.",
+  "dex.sent.unknownTitle": "Lo scambio potrebbe essere stato inviato",
+  "dex.sent.unknown": "Non è stato possibile confermare l’invio dei tuoi Dash. Controlla la transazione prima di avviare un altro scambio e non inviare di nuovo all’indirizzo di deposito.",
   "lock.mixingContinues": "Bloccato, il mixing continua. Il wallet si blocca del tutto quando il mixing finisce o si ferma.",
   "settings.security.lockedMixingContinues": "Bloccato automaticamente. Il mixing continua.",
   "pay.route.moveFirst.toShielded": "Il tuo {source} non può inviare direttamente a un indirizzo Shielded. Sposta i fondi nel tuo saldo Shielded, poi invia da lì.",
@@ -267,7 +269,7 @@ export const it: Record<string, Message> = {
   "components.pinStep.transferName": "Trasferisci questo nome",
   "components.pinStep.nameTo": "{name} a {who}",
   "components.pinStep.saveProfile": "Salva il tuo profilo",
-  "components.pinStep.publishTip": "Pubblica questo indirizzo di pagamento",
+  "components.pinStep.publishTip": "Pubblica questo indirizzo di pagamento", "components.pinStep.ownAddress": "Ripristina il tuo indirizzo",
   "components.pinStep.removeTip": "Rimuovi questo indirizzo di pagamento",
   "components.pinStep.disconnect": "Disconnetti",
   "components.pinStep.disconnectFee": "Disconnetti, commissione {amount}",
@@ -316,4 +318,5 @@ export const it: Record<string, Message> = {
   "settings.currency.off": "No",
   "contacts.pane.moreActions": "Altre azioni",
   "activity.list.taxCategory": "Categoria fiscale", "activity.list.allCategories": "Tutte le categorie", "activity.tax.title": "Categoria fiscale", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Reddito", "activity.tax.expense": "Spesa", "activity.tax.transferIn": "Trasf. in entrata", "activity.tax.transferOut": "Trasf. in uscita", "activity.tax.internal": "Interna", "activity.tax.failed": "Impossibile salvare la categoria fiscale. Riprova.",
+  "settings.about.license.thirdPartyOpen": "Licenze di terze parti",
 };

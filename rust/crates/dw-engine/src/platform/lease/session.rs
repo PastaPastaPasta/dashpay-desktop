@@ -485,6 +485,33 @@ impl NetworkSession {
             .await
     }
 
+    /// [`Self::begin_lease`] for a write that hands over something the
+    /// signing window's DASH limit cannot count (a username, tokens): only
+    /// for a grant the user gave a credential for ([`Self::require_asked`]).
+    pub(crate) async fn begin_asked_lease(
+        self: &Arc<Self>,
+        wallet: WalletId,
+        flow: FlowKind,
+        grant: String,
+    ) -> Result<Lease, LeaseError> {
+        self.require_asked(&grant)?;
+        self.begin_lease(wallet, flow, &[grant]).await
+    }
+
+    /// `NeedsGrant` for a grant the signing window issued without asking,
+    /// the grant left unused; `Invalid` for a lease, which does not say how
+    /// its grants were given, and for a grant that is gone. An unencrypted
+    /// vault has no credential to ask for, so its grants pass.
+    pub(crate) fn require_asked(&self, grant: &str) -> Result<(), LeaseError> {
+        match self.vault.grant_was_asked(grant) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(LeaseError::NeedsGrant(
+                crate::platform::flows::BudgetPurpose::Credits,
+            )),
+            Err(_) => Err(LeaseError::Invalid),
+        }
+    }
+
     /// Refuses a funds-moving flow when Platform funds are off or when the
     /// network or wallet is under a restore hold. Shared between
     /// [`begin_issuing`](Self::begin_issuing) and pending-Disconnect
@@ -776,6 +803,21 @@ impl NetworkSession {
         self.checked_revoking_vault_op(
             RevokeCause::PassphraseChange,
             move |v| v.check_passphrase_change(&old, &new),
+            |v, change| v.apply_passphrase_change(change),
+        )
+        .await
+    }
+
+    /// [`Self::change_passphrase`] of an open vault whose passphrase is lost
+    /// (`Vault::check_lost_passphrase_change`). The caller has made sure who
+    /// may ask.
+    pub async fn change_lost_passphrase(
+        self: &Arc<Self>,
+        new: Zeroizing<Vec<u8>>,
+    ) -> Result<VaultStatus, EngineError> {
+        self.checked_revoking_vault_op(
+            RevokeCause::PassphraseChange,
+            move |v| v.check_lost_passphrase_change(&new),
             |v, change| v.apply_passphrase_change(change),
         )
         .await

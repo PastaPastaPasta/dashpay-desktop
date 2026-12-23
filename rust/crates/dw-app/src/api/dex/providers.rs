@@ -18,6 +18,7 @@ const NEAR_JWT_ENV: &str = "DW_NEAR_INTENTS_JWT";
 const NEAR_TOKENS_ATTEMPTS: u32 = 3;
 const NEAR_TOKENS_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(8);
 
+#[derive(Clone)]
 pub(super) struct DexClients {
     client: Client,
     near_base: Url,
@@ -278,6 +279,13 @@ impl DexClients {
 
     pub async fn maya_tx_status(&self, txid: &str) -> Result<MayaTxStatusResponse, AppError> {
         self.maya_get(&["tx", "status", txid], &[]).await
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_near_base(near_base: Url) -> Self {
+        let mut clients = Self::new().expect("test DexClients");
+        clients.near_base = near_base;
+        clients
     }
 
     #[cfg(test)]
@@ -615,6 +623,8 @@ pub(super) struct NearQuoteDetail {
     pub amount_out_formatted: Option<String>,
     pub amount_out: Option<String>,
     pub min_amount_out: Option<String>,
+    /// The fee for the payout, in the destination asset; `amount_out` is already less it.
+    pub withdraw_fee: Option<String>,
     pub time_estimate: Option<u64>,
 }
 

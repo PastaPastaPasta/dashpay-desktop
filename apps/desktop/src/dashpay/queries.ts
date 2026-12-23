@@ -9,6 +9,7 @@ import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, Registr
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
+import { WAITS_FOR_NETWORK } from "../api/queryDefaults";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useModel } from "../onboarding/model";
@@ -241,6 +242,7 @@ export function namesReadQuery(b: Backend, walletId: string, row: RegistrationSt
     },
     enabled: temporaryLabel !== null,
     retry: false,
+    ...WAITS_FOR_NETWORK,
     refetchOnMount: row?.phase === "contested" || row?.phase === "done" ? ("always" as const) : undefined,
   };
 }

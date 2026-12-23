@@ -87,6 +87,8 @@ export const de: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "Der Mindestbetrag für den Tausch ist {amount}.",
   "dex.sell.maxAboveMaximum": "Der Höchstbetrag für den Tausch ist {amount}.",
   "dex.sell.maxUnavailable": "Der Höchstbetrag konnte nicht berechnet werden. Versuche es erneut.",
+  "dex.sent.unknownTitle": "Der Tausch wurde möglicherweise gesendet",
+  "dex.sent.unknown": "Wir konnten nicht bestätigen, dass dein Dash gesendet wurde. Prüfe die Transaktion, bevor du einen neuen Tausch startest, und sende nicht noch einmal an die Einzahlungsadresse.",
   "lock.mixingContinues": "Gesperrt, das Mischen läuft weiter. Die Wallet wird vollständig gesperrt, wenn das Mischen endet oder stoppt.",
   "settings.security.lockedMixingContinues": "Automatisch gesperrt. Das Mischen läuft weiter.",
   "pay.route.moveFirst.toShielded": "„{source}“ kann nicht direkt an eine Shielded-Adresse senden. Verschiebe Mittel in dein Shielded-Guthaben und sende dann von dort.",
@@ -267,7 +269,7 @@ export const de: Record<string, Message> = {
   "components.pinStep.transferName": "Diesen Namen übertragen",
   "components.pinStep.nameTo": "{name} an {who}",
   "components.pinStep.saveProfile": "Dein Profil speichern",
-  "components.pinStep.publishTip": "Diese Zahlungsadresse veröffentlichen",
+  "components.pinStep.publishTip": "Diese Zahlungsadresse veröffentlichen", "components.pinStep.ownAddress": "Deine eigene Adresse wieder eintragen",
   "components.pinStep.removeTip": "Diese Zahlungsadresse entfernen",
   "components.pinStep.disconnect": "Trennen",
   "components.pinStep.disconnectFee": "Trennen, Gebühr {amount}",
@@ -316,4 +318,5 @@ export const de: Record<string, Message> = {
   "settings.currency.off": "Aus",
   "contacts.pane.moreActions": "Weitere Aktionen",
   "activity.list.taxCategory": "Steuerkategorie", "activity.list.allCategories": "Alle Kategorien", "activity.tax.title": "Steuerkategorie", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Einnahme", "activity.tax.expense": "Ausgabe", "activity.tax.transferIn": "Übertragung ein", "activity.tax.transferOut": "Übertragung aus", "activity.tax.internal": "Intern", "activity.tax.failed": "Die Steuerkategorie konnte nicht gespeichert werden. Versuche es erneut.",
+  "settings.about.license.thirdPartyOpen": "Lizenzen von Drittanbietern",
 };

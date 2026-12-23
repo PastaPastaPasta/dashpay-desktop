@@ -569,7 +569,7 @@ export const pay = {
       platform: "Platform balance",
       mixedEmpty: "No fully mixed funds available to send.",
       /** Mixed holds coins, none of them free to send, and some CoinJoin coins (mixed or not) are held after a mixing session. */
-      mixedHeld: "None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet in Settings ▸ CoinJoin frees them.",
+      mixedHeld: "None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet on the CoinJoin page frees them.",
       /** Mixed holds coins, none of them free to send now, and none is held after a mixing session. */
       mixedBusy: "None of your mixed coins can be sent right now. They're confirming, locked, or in use.",
       /** What Mixed can send did not read. */
@@ -604,7 +604,7 @@ export const pay = {
     title: "Send from Shielded",
     /** Only for a Shielded address: a Dash address takes no memo. */
     memo: "Memo (optional)",
-    memoHint: "Up to 36 bytes. DashPay Desktop doesn't show incoming memos.",
+    memoHint: "Up to 32 bytes. DashPay Desktop doesn't show incoming memos.",
     memoTooLong: "The memo is too long.",
     oneRecipient: "Shielded sends to one recipient at a time. Remove the others to send from Shielded.",
   },

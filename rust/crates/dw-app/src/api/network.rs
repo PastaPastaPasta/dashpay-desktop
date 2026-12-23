@@ -57,7 +57,8 @@ pub struct SessionSettings {
     /// roots (a dashmate devnet gateway's self-signed certificate).
     pub ca_cert_path: Option<String>,
     /// The protocol version the SDK starts at; auto-detection ratchets it
-    /// up. `null`: the network's floor.
+    /// up. `null`: what mainnet and testnet run, the library's floor on a
+    /// devnet or regtest.
     pub initial_protocol_version: Option<u32>,
     /// The chain has no Platform (a plain dashd regtest).
     pub no_platform: bool,

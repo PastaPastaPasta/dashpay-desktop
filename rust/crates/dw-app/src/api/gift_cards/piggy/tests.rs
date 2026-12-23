@@ -1057,12 +1057,16 @@ fn a_quote_the_wallet_cannot_pay_is_refused_with_what_it_needs() {
 /// for the payment's fee, and not a duff below.
 #[test]
 fn a_quote_the_shielded_balance_covers_is_not_refused() {
-    use crate::api::gift_cards::{SHIELDED_FEE_ROOM, shielded_covers};
+    use crate::api::gift_cards::{SHIELDED_FEE_ROOM, SMALL_CHANGE, shielded_covers};
     let needed = 12_345_678 + 226;
     assert!(shielded_covers(needed, 0, needed + SHIELDED_FEE_ROOM));
     assert!(!shielded_covers(needed, 0, needed + SHIELDED_FEE_ROOM - 1));
     assert!(shielded_covers(needed, 5_000_000, needed - 5_000_000 + SHIELDED_FEE_ROOM));
     assert!(!shielded_covers(needed, 5_000_000, needed - 5_000_000));
+    // A small coin of the Dash wallet's is not counted in.
+    assert!(!shielded_covers(needed, SMALL_CHANGE, needed + SHIELDED_FEE_ROOM - 1));
+    assert!(shielded_covers(needed, SMALL_CHANGE, needed + SHIELDED_FEE_ROOM));
+    assert!(shielded_covers(needed, SMALL_CHANGE + 1, needed - SMALL_CHANGE - 1 + SHIELDED_FEE_ROOM));
     assert!(!shielded_covers(needed, 0, 0));
     assert!(!shielded_covers(u64::MAX, 0, u64::MAX));
 }
@@ -1088,4 +1092,92 @@ fn barcode_links_are_read_not_fetched() {
             .unwrap();
     assert_eq!(odd.cards[0].claim_code.as_deref(), Some("1"));
     assert!(odd.cards[0].barcode_link.is_none());
+}
+
+/// PiggyCards names only DASH: worth over twice the card at the wallet's own
+/// price, an order is refused and not kept. Without that price it passes.
+#[test]
+fn a_piggycards_order_worth_far_more_than_the_card_is_refused_and_not_kept() {
+    let listed = r#"{"code":200,"message":"OK","data":[{"id":21,"name":"Fixture Groceries","currency":"USD","price_type":"option","min_denomination":0,"max_denomination":0,"denomination":"25","quantity":5}]}"#;
+    let buy = |id: &str| {
+        [
+            get("GET /dash/v1/giftcards/US?brandId=45 HTTP/1.1", listed),
+            Mock {
+                request_line: "POST /dash/v1/orders HTTP/1.1",
+                authorization: Some("Bearer fixture-token"),
+                body: Some(json!({
+                    "orders":[{"productId":21,"quantity":1,"denomination":25.0,"currency":"USD"}],
+                    "recipientEmail":"buyer@example.invalid",
+                    "user":{"name":"Fixture Buyer","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
+                })),
+                response: json!({ "id": id, "payTo": INVOICE }).to_string().leak(),
+            },
+        ]
+    };
+    let (piggy, server) = mock_piggy(["dear", "fair", "unpriced"].into_iter().flat_map(buy).collect());
+    let (demo, session, wallet) = wallet_session();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        // 0.12345678 DASH: $61.73, $49.38, and unknown.
+        state.gift_cards.price_dash("USD", 500.0);
+        let refused = ctx.create_order(&state, "45", 21, 2500).await.err().unwrap();
+        assert_eq!(refused.message, "PiggyCards returned an order that differs from the one asked for.");
+        state.gift_cards.price_dash("USD", 400.0);
+        assert!(ctx.create_order(&state, "45", 21, 2500).await.unwrap().invoice.is_some());
+        state.gift_cards.dash_prices_test.lock().unwrap().clear();
+        assert!(ctx.create_order(&state, "45", 21, 2500).await.unwrap().invoice.is_some());
+        let book = ctx.store.read().await.unwrap();
+        assert!(book.order("dear").is_err());
+        assert!(book.order("fair").is_ok() && book.order("unpriced").is_ok());
+    });
+    server.join().unwrap();
+}
+
+/// The same for a price that comes only when the order is opened.
+#[test]
+fn a_late_piggycards_price_far_above_the_card_is_not_kept() {
+    let (piggy, server) = mock_piggy(vec![
+        unpaid_order_read(Some(INVOICE), "Payment pending"),
+        unpaid_order_read(Some(INVOICE), "Payment pending"),
+    ]);
+    let (demo, session, wallet) = wallet_session();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let mut order = ctx.store.read().await.unwrap().order("unpaid-order").unwrap().clone();
+        order.view.invoice = None;
+        ctx.store.write(&[Change::Order(&order)]).await.unwrap();
+        state.gift_cards.start_quote(order.key());
+        state.gift_cards.price_dash("USD", 500.0);
+        let refused = ctx.details(&state, "unpaid-order").await.err().unwrap();
+        assert_eq!(refused.message, "PiggyCards changed this order's price.");
+        assert!(ctx.store.read().await.unwrap().order("unpaid-order").unwrap().view.invoice.is_none());
+        state.gift_cards.price_dash("USD", 100.0);
+        assert!(ctx.details(&state, "unpaid-order").await.unwrap().invoice_verifiable);
+    });
+    server.join().unwrap();
+}
+
+/// A price kept while the wallet had none of its own is compared before it
+/// is signed, once there is one.
+#[test]
+fn a_kept_piggycards_price_is_compared_before_it_is_signed() {
+    let (piggy, server) = mock_piggy((0..3).map(|_| unpaid_order_read(Some(INVOICE), "Payment pending")).collect());
+    let (demo, session, wallet) = wallet_session();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let (order, account) = ctx.order("unpaid-order").await.unwrap();
+        assert!(ctx.invoice_to_sign(&state, &order.view, &account).await.is_ok(), "no price to compare with");
+        state.gift_cards.price_dash("USD", 500.0);
+        let refused = ctx.invoice_to_sign(&state, &order.view, &account).await.err().unwrap();
+        assert_eq!(refused.message, "PiggyCards asks for far more DASH than this card is worth. Get a new price.");
+        state.gift_cards.price_dash("USD", 400.0);
+        assert!(ctx.invoice_to_sign(&state, &order.view, &account).await.is_ok());
+    });
+    server.join().unwrap();
 }

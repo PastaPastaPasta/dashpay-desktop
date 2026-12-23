@@ -46,6 +46,39 @@ function clipOf(el: HTMLElement): { top: number; bottom: number } {
   return { top: 0, bottom: window.innerHeight };
 }
 
+/** An element's content box, inline edges only. */
+function contentBox(el: HTMLElement): { left: number; right: number } {
+  const style = getComputedStyle(el);
+  const r = el.getBoundingClientRect();
+  const left = r.left + el.clientLeft + parseFloat(style.paddingLeft);
+  return { left, right: r.left + el.clientLeft + el.clientWidth - parseFloat(style.paddingRight) };
+}
+
+/** The inline edges the list stays within: the content of the column the nearest scroller holds (a page's
+ * column inside its gutters), inside that scroller's own content box; the window when nothing scrolls. */
+function inlineClipOf(el: HTMLElement): { left: number; right: number } {
+  for (let child: HTMLElement = el, p = el.parentElement; p; child = p, p = p.parentElement) {
+    if (getComputedStyle(p).overflowX === "visible" || getComputedStyle(p).overflowX === "clip") continue;
+    const outer = contentBox(p);
+    const inner = child === el ? outer : contentBox(child);
+    return { left: Math.max(outer.left, inner.left, 0), right: Math.min(outer.right, inner.right, window.innerWidth) };
+  }
+  return { left: 0, right: window.innerWidth };
+}
+
+/** Which edge of the trigger the list hangs from: the given one, unless the list would pass the clip's edge
+ * there and fits from the other; it keeps the given one when it fits neither. `start` and `end` are logical, so a
+ * right-to-left page is the same rule mirrored. */
+export function side(anchor: { left: number; right: number }, clip: { left: number; right: number }, width: number, given: "start" | "end", rtl: boolean): "start" | "end" {
+  const box = (s: "start" | "end") => ((s === "start") !== rtl ? { left: anchor.left, right: anchor.left + width } : { left: anchor.right - width, right: anchor.right });
+  const fits = (s: "start" | "end") => {
+    const b = box(s);
+    return b.left >= clip.left - 0.5 && b.right <= clip.right + 0.5;
+  };
+  const other = given === "start" ? "end" : "start";
+  return fits(given) || !fits(other) ? given : other;
+}
+
 /** Where the list goes: under the trigger, or over it when it does not fit below and there is more
  * room above; capped (and scrolled) when it fits neither. */
 export function placement(anchor: { top: number; bottom: number }, clip: { top: number; bottom: number }, needed: number): { above: boolean; maxHeight?: number } {
@@ -117,12 +150,15 @@ export function Dropdown<T>({
   const list = useRef<HTMLUListElement>(null);
   const typed = useRef({ text: "", at: 0 });
   const [place, setPlace] = useState<ReturnType<typeof placement>>({ above: false });
+  // A window's list hangs from the side where it fits (side()); a phone's stays where its caller put it.
+  const compact = useCompact();
+  const [hang, setHang] = useState(align);
   const start = useRef<"chosen" | "last" | "none">("chosen");
   const pressed = useRef(false);
   // Closed by a pick, or because its trigger went away: the list goes at once.
   const atOnce = useRef(false);
   if (open) atOnce.current = false;
-  const exit = useClosing(open, useCompact() && !atOnce.current && !root.current?.closest(".sheet")?.querySelector(SECRET_IN_VIEW));
+  const exit = useClosing(open, compact && !atOnce.current && !root.current?.closest(".sheet")?.querySelector(SECRET_IN_VIEW));
 
   const changeOpen = useRef(onOpenChange);
   changeOpen.current = onOpenChange;
@@ -147,7 +183,9 @@ export function Dropdown<T>({
     // One list at a time: one still closing goes as another opens.
     for (const end of [...closingLists]) end();
     typed.current = { text: "", at: 0 };
-    setPlace(placement(button.current.getBoundingClientRect(), clipOf(root.current!), list.current.scrollHeight));
+    const anchor = button.current.getBoundingClientRect();
+    setPlace(placement(anchor, clipOf(root.current!), list.current.scrollHeight));
+    if (!compact) setHang(side(anchor, inlineClipOf(root.current!), list.current.getBoundingClientRect().width, align, getComputedStyle(root.current!).direction === "rtl"));
     const all = items();
     if (start.current !== "none") focus(start.current === "last" ? all.at(-1) : (all.find((el) => el.getAttribute("aria-selected") === "true") ?? all[0]));
     start.current = "chosen";
@@ -330,7 +368,7 @@ export function Dropdown<T>({
           aria-hidden={exit.closing || undefined}
           onAnimationEnd={(e) => exit.closing && e.target === e.currentTarget && exit.end()}
           data-testid={testId}
-          data-align={align}
+          data-align={compact ? align : hang}
           data-placement={place.above ? "above" : "below"}
           style={place.maxHeight === undefined ? undefined : { maxHeight: place.maxHeight }}
           onKeyDown={onListKey}

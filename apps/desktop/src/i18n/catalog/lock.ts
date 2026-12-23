@@ -82,8 +82,13 @@ export const lock = {
     /** The last few: what the last one does (the PIN goes, docs/design/MOBILE-UNLOCK.md). One line. */
     lastTries: { one: "Last try, then you need your phrase", other: "{count} tries, then you need your phrase" },
     forgot: "Forgot PIN?",
+    /** Where a new PIN is typed, quiet links under the pad: its other length ("6" or "4"), a passphrase. */
+    useDigits: "Use a {digits}-digit PIN",
+    usePassphrase: "Use a passphrase",
     /** After the phone dropped the PIN's key: its Face ID or fingerprint sets a new one. */
     setNew: "Set a new PIN",
+    /** Under that title in the open wallet: the phone dropped the old one's key, and nobody wrote down the phrase. */
+    lost: "This wallet won't open again without one, so set it now and write down your recovery phrase.",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
     useBiometric: "Use {method}?",
     /** Under "Use Face ID?": the question names it, the button does not again. */

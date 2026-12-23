@@ -87,6 +87,8 @@ export const ja: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "交換の最低額は {amount} です。",
   "dex.sell.maxAboveMaximum": "交換の上限額は {amount} です。",
   "dex.sell.maxUnavailable": "最大額を計算できませんでした。もう一度お試しください。",
+  "dex.sent.unknownTitle": "交換は送信された可能性があります",
+  "dex.sent.unknown": "Dash が送信されたか確認できませんでした。別の交換を始める前に取引を確認し、入金アドレスには再度送金しないでください。",
   "lock.mixingContinues": "ロック中ですが、ミキシングは続いています。ミキシングが完了または停止すると、ウォレットは完全にロックされます。",
   "settings.security.lockedMixingContinues": "自動的にロックされました。ミキシングは続いています。",
   "pay.route.moveFirst.toShielded": "{source} から Shielded アドレスへは直接送金できません。資金を Shielded 残高に移動してから、そこから送金してください。",
@@ -267,7 +269,7 @@ export const ja: Record<string, Message> = {
   "components.pinStep.transferName": "この名前を譲渡",
   "components.pinStep.nameTo": "{name} を {who} へ",
   "components.pinStep.saveProfile": "プロフィールを保存",
-  "components.pinStep.publishTip": "この支払いアドレスを公開",
+  "components.pinStep.publishTip": "この支払いアドレスを公開", "components.pinStep.ownAddress": "自分のアドレスに戻す",
   "components.pinStep.removeTip": "この支払いアドレスを削除",
   "components.pinStep.disconnect": "接続を解除",
   "components.pinStep.disconnectFee": "接続を解除（手数料 {amount}）",
@@ -316,4 +318,5 @@ export const ja: Record<string, Message> = {
   "settings.currency.off": "オフ",
   "contacts.pane.moreActions": "その他の操作",
   "activity.list.taxCategory": "税区分", "activity.list.allCategories": "すべての区分", "activity.tax.title": "税区分", "activity.tax.automatic": "自動（{category}）", "activity.tax.income": "収入", "activity.tax.expense": "支出", "activity.tax.transferIn": "振替入金", "activity.tax.transferOut": "振替出金", "activity.tax.internal": "内部", "activity.tax.failed": "税区分を保存できませんでした。もう一度お試しください。",
+  "settings.about.license.thirdPartyOpen": "サードパーティのライセンス",
 };

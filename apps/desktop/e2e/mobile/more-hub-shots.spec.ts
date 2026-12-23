@@ -84,6 +84,16 @@ const SHOTS: Shot[] = [
       }
     },
   },
+  {
+    name: "08c-settings-third-party-licenses",
+    go: async (p) => {
+      await settings("about")(p);
+      const licenses = p.getByTestId("settings-about-licenses");
+      if (await licenses.isVisible()) await licenses.tap();
+      await p.getByTestId("settings-third-party-licenses").tap();
+      await p.getByTestId("third-party-licenses-text").waitFor();
+    },
+  },
   { name: "11-home", go: async (p) => void (await p.getByTestId("hero").waitFor()) },
   { name: "11b-home-joined", scenario: "fiat-contacts", go: async (p) => void (await p.getByTestId("hero").waitFor()) },
   { name: "11c-home-two-wallets", scenario: "two-wallets", go: async (p) => void (await p.getByTestId("hero").waitFor()) },

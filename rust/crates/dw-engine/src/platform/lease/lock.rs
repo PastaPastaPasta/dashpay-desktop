@@ -440,5 +440,6 @@ fn gate_panicked() -> VaultStatus {
         mixing_continues: false,
         os_key_retirement_pending: false,
         replaced_vault_copies: 0,
+        backup_key: false,
     }
 }
