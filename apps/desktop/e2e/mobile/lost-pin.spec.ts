@@ -113,6 +113,35 @@ for (const [backedUp, text] of [
   });
 }
 
+for (const wallet of ["pin-nobio", "device"] as const)
+  for (const [where, prompt, open] of [
+    ["Backups", "recovery-passphrase", async (page: Page) => {
+      await fromMore(page, "settings-backups");
+      await page.getByTestId("settings-backups-phrase").tap();
+    }],
+    ["Remove", "settings-remove-passphrase", async (page: Page) => {
+      await fromMore(page, "settings-wallets");
+      await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+    }],
+  ] as const) {
+    test(`${where} asks for the new PIN in place of the lost one, and never to restore (${wallet})`, async ({ page }) => {
+      await openPhone(page, "funded", "light", `&unlock=${wallet}&keyGone=1`);
+      await sheet(page).getByRole("button", { name: "Close" }).tap();
+      await expect(sheet(page)).toHaveCount(0);
+      const prompts = await world<number>(page, "phone.prompts");
+      await open(page);
+      await expect(page.getByTestId(`${prompt}-gone`)).toHaveText("The phone lost this wallet's key. Set a new PIN first.");
+      await expect(page.getByTestId(`${prompt}-restore`)).toHaveCount(0);
+      expect(await world<number>(page, "phone.prompts")).toBe(prompts);
+      await page.getByTestId(`${prompt}-new-pin`).tap();
+      await expect(sheet(page)).toBeVisible();
+      await setNewPin(page);
+      await expect(sheet(page)).toHaveCount(0);
+      await open(page);
+      await expect(page.getByTestId(`${prompt}-pin-keys`)).toBeVisible();
+    });
+  }
+
 test("a backed-up wallet whose key is lost is offered no new PIN", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinInvalidated=1");
   await expect(page.getByTestId("compact-topbar")).toBeVisible();

@@ -119,27 +119,29 @@ export function useBiometricKey(onPress: () => void): PinBiometricKey {
   return { label: t(`lock.method.${method}`), kind: method === "faceId" || method === "face" ? "face" : "fingerprint", onPress };
 }
 
-/** The last attempt failed: the PIN is gone, and only the recovery phrase opens the wallet now. */
+/** The last attempt failed: the PIN is gone, and only the recovery phrase opens the wallet now. Where
+ * the phone lost the key of the open wallet and its phrase was never backed up, a new PIN keeps it. */
 export function PinGone({ testId }: { testId: string }) {
   const t = useT();
   const closeSheet = useContext(SheetClose);
+  const newPinDue = useDeviceUnlock()?.newPinDue === true;
   return (
     <div className="secret-form" data-testid={`${testId}-form`} data-pin>
       <p className="form-problem" role="alert" data-testid={`${testId}-gone`}>
-        {t("onboarding.failure.app.pin_destroyed")}
+        {t(newPinDue ? "lock.pin.lostFirst" : "onboarding.failure.app.pin_destroyed")}
       </p>
       <DashButton
         variant="filledBlue"
         size="large"
         fill
-        data-testid={`${testId}-restore`}
+        data-testid={`${testId}-${newPinDue ? "new-pin" : "restore"}`}
         onClick={() => {
-          // The sheet it is in closes first: Forgot opens over the app, not over a dead prompt.
+          // The sheet it is in closes first: the next opens over the app, not over a dead prompt.
           closeSheet?.();
-          ui.set({ forgotPassphrase: true });
+          ui.set(newPinDue ? { dialog: "lostPin" } : { forgotPassphrase: true });
         }}
       >
-        {t("lock.device.restore")}
+        {t(newPinDue ? "lock.pin.setNew" : "lock.device.restore")}
       </DashButton>
     </div>
   );
@@ -268,7 +270,9 @@ export function PassphrasePrompt({
   const [text, setText] = useState("");
   const device = useDeviceProtected();
   const unknown = useDeviceProtectedUnknown();
-  const pin = isPinWallet(useDeviceUnlock());
+  const unlock = useDeviceUnlock();
+  const pin = isPinWallet(unlock);
+  const newPinDue = unlock?.newPinDue === true;
   const method = useUnlockMethodName();
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -279,13 +283,14 @@ export function PassphrasePrompt({
   };
   const asked = useRef(false);
   useEffect(() => {
-    if (!askAtOnce || unknown || pin || !device || asked.current || busy || disabled) return;
+    if (!askAtOnce || unknown || pin || newPinDue || !device || asked.current || busy || disabled) return;
     asked.current = true;
     void onSubmit(DEVICE_CREDENTIAL);
     // Once, when the phone's lock is known to be this wallet's.
-  }, [askAtOnce, unknown, pin, device, busy, disabled]);
+  }, [askAtOnce, unknown, pin, newPinDue, device, busy, disabled]);
   if (unknown) return <div className="secret-form" data-testid={`${testId}-form`} aria-busy="true" />;
   if (pin) return <PinPrompt testId={testId} error={error} busy={busy} disabled={disabled} pinOnly={pinOnly} askAtOnce={askAtOnce} onSubmit={onSubmit} />;
+  if (newPinDue) return <PinGone testId={testId} />;
   if (device)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-device-lock>
