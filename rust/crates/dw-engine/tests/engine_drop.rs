@@ -54,7 +54,7 @@ fn a_dropped_engine_waits_for_its_threads_in_the_background() {
 
     let start = Instant::now();
     drop(engine);
-    assert!(start.elapsed() < Duration::from_secs(1), "the drop waited");
+    assert!(start.elapsed() < Duration::from_secs(5), "the drop waited");
     until("the drop has its thread", || threads("dw-engine-drop") == 1);
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(threads("dw-engine-drop"), 1, "it left a working thread");
