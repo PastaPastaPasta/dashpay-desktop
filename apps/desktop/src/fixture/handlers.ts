@@ -1521,6 +1521,7 @@ export const HANDLERS: Handlers = {
       startup: d.startup.startup,
       lastPass: d.lastPass ?? null,
       pendingContactCrypto: d.startup.contactAccountsPending,
+      contactsPaused: d.contactsPaused ?? false,
       loops: fixtureLoops(world.sync.running),
       quorumSource: world.trust.source,
       platformEnabled: true,

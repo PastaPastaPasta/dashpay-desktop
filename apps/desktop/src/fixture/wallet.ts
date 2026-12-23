@@ -213,6 +213,7 @@ export function caughtUp(): SyncStatus {
       targetHeight: TIP,
       done: true,
     })),
+    scan: null,
     activePhase: null,
     tipHeight: TIP,
     tipTime: secs(FIXTURE_NOW) - 90,
