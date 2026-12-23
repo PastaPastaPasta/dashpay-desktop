@@ -24,8 +24,8 @@ use dashcore::{Network, PrivateKey};
 use dpp::ProtocolError;
 use dpp::address_funds::AddressWitness;
 use dpp::data_contract::DataContract;
-use dpp::document::Document;
 use dpp::document::document_methods::DocumentMethodsV0;
+use dpp::document::{Document, DocumentV0Getters};
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
 use dpp::identity::identity_public_key::accessors::v1::IdentityPublicKeyGettersV1;
@@ -275,6 +275,11 @@ impl OldIdentityNet for SdkNet {
         let mut document = Document::fetch(&self.sdk, query)
             .await?
             .ok_or(PlatformError::Unavailable)?;
+        if document.owner_id() != owner {
+            return Err(PlatformError::InvalidArgument {
+                detail: "the username changed hands".into(),
+            });
+        }
         document
             .increment_revision()
             .map_err(dash_sdk::Error::from)?;
@@ -299,22 +304,23 @@ fn now_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// The identity of `holders` whose key `key` is and may sign for usernames,
-/// or why none may.
-fn signing_identity(
+/// The identities of `holders` other than `recipient` whose key `key` is and
+/// may sign for usernames, each with that key (at least one); or why none may.
+fn signing_identities(
     key: &RawKey,
     holders: Vec<Identity>,
     recipient: Identifier,
     now_ms: u64,
-) -> Result<(Identity, IdentityPublicKey), OldIdentityCheck> {
+) -> Result<Vec<(Identifier, IdentityPublicKey)>, OldIdentityCheck> {
     let (own, holders): (Vec<_>, Vec<_>) = holders.into_iter().partition(|i| i.id() == recipient);
     if holders.is_empty() && !own.is_empty() {
         return Err(OldIdentityCheck::SameIdentity);
     }
-    if let Some((identity, public)) =
-        (holders.iter()).find_map(|identity| Some((identity, key.signing_key(identity, now_ms)?)))
-    {
-        return Ok((identity.clone(), public.clone()));
+    let signing: Vec<_> = (holders.iter())
+        .filter_map(|identity| Some((identity.id(), key.signing_key(identity, now_ms)?.clone())))
+        .collect();
+    if !signing.is_empty() {
+        return Ok(signing);
     }
     let shown = |identity: &Identity| identity.id().to_string(Encoding::Base58);
     if let Some(identity) = holders.iter().find(|i| key.is_master(i)) {
@@ -341,19 +347,26 @@ async fn check(
         Err(refused) => return Ok(refused),
     };
     let holders = net.holders(key.hash).await?;
-    let (old, _) = match signing_identity(&key, holders, recipient, now_ms()) {
-        Ok(found) => found,
+    let signing = match signing_identities(&key, holders, recipient, now_ms()) {
+        Ok(signing) => signing,
         Err(refused) => return Ok(refused),
     };
-    let names: Vec<String> = (net.names(old.id()).await?.into_iter())
-        .filter(|name| name.owner_id == old.id())
-        .map(|name| name.label)
-        .collect();
-    let identity = old.id().to_string(Encoding::Base58);
-    Ok(if names.is_empty() {
-        OldIdentityCheck::NoUsernames { identity }
-    } else {
-        OldIdentityCheck::Ready { identity, names }
+    let shown = |id: Identifier| id.to_string(Encoding::Base58);
+    for (old, _) in &signing {
+        let names: Vec<String> = (net.names(*old).await?.into_iter())
+            .filter(|name| name.owner_id == *old)
+            .map(|name| name.label)
+            .collect();
+        if !names.is_empty() {
+            let identity = shown(*old);
+            return Ok(OldIdentityCheck::Ready { identity, names });
+        }
+    }
+    Ok(match signing.first() {
+        Some((old, _)) => OldIdentityCheck::NoUsernames {
+            identity: shown(*old),
+        },
+        None => OldIdentityCheck::NoIdentity,
     })
 }
 
@@ -374,12 +387,12 @@ async fn transfer(
         return Ok(());
     }
     let holders = net.holders(key.hash).await?;
-    let (old, public) = signing_identity(&key, holders, recipient, now_ms())
+    let signing = signing_identities(&key, holders, recipient, now_ms())
         .map_err(|_| refused("the key cannot sign for a username"))?;
-    if domain.owner_id != old.id() {
-        return Err(refused("the key's identity does not own this username"));
-    }
-    let ends = (old.id(), recipient);
+    let (old, public) = (signing.into_iter())
+        .find(|(old, _)| *old == domain.owner_id)
+        .ok_or_else(|| refused("the key's identity does not own this username"))?;
+    let ends = (old, recipient);
     let Err(failed) = net.transfer(domain.document_id, ends, &public, &key).await else {
         return Ok(());
     };

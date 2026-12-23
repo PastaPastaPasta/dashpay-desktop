@@ -252,6 +252,23 @@ async fn a_shared_hash_key_signs_for_the_identity_that_lets_it() {
     };
     transfer(&net, NET, MINE, "alice", &text()).await.unwrap();
     assert_eq!(net.sent(), [(OLD, MINE)]);
+
+    let both = Script {
+        holders: vec![
+            shared(OTHER, Purpose::AUTHENTICATION),
+            shared(OLD, Purpose::AUTHENTICATION),
+        ],
+        names: Mutex::new(vec![name("alice", OLD)]),
+        executes: true,
+        ..Script::default()
+    };
+    let ready = OldIdentityCheck::Ready {
+        identity: OLD.to_string(Encoding::Base58),
+        names: vec!["alice".into()],
+    };
+    assert_eq!(checked(&both).await, ready, "the one that owns a name");
+    transfer(&both, NET, MINE, "alice", &text()).await.unwrap();
+    assert_eq!(both.sent(), [(OLD, MINE)]);
 }
 
 #[tokio::test]

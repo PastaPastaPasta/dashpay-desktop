@@ -79,7 +79,6 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
   const move = (label: string) =>
     void run(async () => {
       await b.oldIdentityTransfer(walletId, identity, label, key.trim());
-      unanswered.current = false;
       readNames();
       return () => setMoved(label);
     }, (e) => {

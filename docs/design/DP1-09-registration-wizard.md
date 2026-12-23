@@ -55,7 +55,7 @@ usernames that identity owns, and signs the DPNS transfer to this wallet's ident
 - **No PIN step.** The wallet signs and spends nothing; the pasted key is the authority. The engine takes only an
   identity of this wallet as the recipient.
 - **Which key.** Platform takes a username transfer from a High or Critical authentication key. The Master key, a
-  transfer key, and a disabled, expired or contract-bound one are each refused before anything is signed.
+  transfer key, a disabled or expired one, and one bound to another contract are each refused before anything is signed.
 - **A lost answer** is settled by a proved read of the owner, so trying again never moves a name twice.
 
 ## The engine's states (inventory)
