@@ -74,7 +74,7 @@ describe("syncPercent", () => {
     const step = (filterHeaders: number, filters: number, mnDone = false, caughtUp = false): SyncStatus => ({
       ...base,
       caughtUp,
-      // The engine's scan runs from when the filter headers are in (sync.rs `follow_scan`).
+      // Here the engine's scan begins once the filter headers are in (sync.rs `follow_scan`).
       scan: filterHeaders === TIP && filters < TIP ? { fromHeight: 1_940_000, height: filters, targetHeight: TIP, blocksRead: 0, wentBack: false, runningSecs: 0 } : null,
       phases: [
         { phase: "headers", currentHeight: TIP, targetHeight: TIP, done: true },

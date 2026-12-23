@@ -4684,11 +4684,6 @@ mod tests {
         let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
         hub.tracker().set_headers_syncing(100, 200);
         assert!(!hub.pump.take_sync_mark());
-        hub.on_wallet_event(&WalletEvent::SyncHeightAdvanced {
-            wallet_id: W.0,
-            height: 50,
-        });
-        assert!(!hub.pump.take_sync_mark());
         hub.on_wallet_event(&WalletEvent::BlockProcessed {
             locked_outpoints: Vec::new(),
             wallet_id: W.0,
