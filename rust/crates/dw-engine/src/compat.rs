@@ -344,8 +344,6 @@ struct CoreRoot {
     /// Compressed public key of the BIP32 master key the file's keys derive
     /// from, to check the phrase or seed against.
     master_pubkey: Option<[u8; 33]>,
-    /// Addresses the wallet handed out on its busiest chain.
-    used_per_chain: u32,
     labels: Vec<(String, String, BookPurpose)>,
 }
 
@@ -383,13 +381,16 @@ fn master_pubkey(seed: &[u8; 64]) -> Option<[u8; 33]> {
     Some(master.private_key.public_key().to_compressed())
 }
 
-/// The lookahead of a Core import: Core's 1000 (QT-105) or more when the
-/// wallet handed out more addresses, up to key-wallet's maximum.
-fn core_lookahead(options: &ImportOptions, used: u32) -> u32 {
-    options
-        .lookahead
-        .unwrap_or_else(|| CORE_COMPAT_LOOKAHEAD.max(used.saturating_add(100)))
-        .min(MAX_LOOKAHEAD)
+/// The state of a wallet whose account 0 Core derived this far. A chain past
+/// the largest lookahead needs its own range.
+fn issued_state(external: u32, internal: u32) -> Result<ImportedState, EngineError> {
+    if external.max(internal) > MAX_ISSUED {
+        return Err(CompatFailure::WalletTooLarge.into());
+    }
+    Ok(ImportedState {
+        issued: Some((external, internal)),
+        ..ImportedState::default()
+    })
 }
 
 impl NetworkSession {
@@ -415,7 +416,11 @@ impl NetworkSession {
             // A restored wallet may have funds anywhere in the chain.
             birth_height: options.birth_height.or(Some(0)),
             core_compat: true,
-            lookahead: Some(core_lookahead(&options, root.used_per_chain)),
+            lookahead: Some(
+                (options.lookahead)
+                    .unwrap_or(CORE_COMPAT_LOOKAHEAD)
+                    .min(MAX_LOOKAHEAD),
+            ),
             name: options.name,
         };
         let CoreRoot {
@@ -547,15 +552,11 @@ impl NetworkSession {
         {
             return Err(CompatFailure::Corrupt("HD seed and master key disagree".into()).into());
         }
-        let used_per_chain = hd
-            .accounts
-            .iter()
-            .filter_map(|a| match a {
-                HdAccount::Counters { external, internal } => Some((*external).max(*internal)),
-                HdAccount::Missing => None,
-            })
-            .max()
-            .unwrap_or(0);
+        let state = match hd.accounts[..] {
+            [HdAccount::Counters { external, internal }] => issued_state(external, internal)?,
+            [] | [HdAccount::Missing] => ImportedState::default(),
+            _ => return Err(CompatFailure::ExtraHdAccount { account: 1 }.into()),
+        };
         let labels = dump
             .keys
             .iter()
@@ -571,12 +572,9 @@ impl NetworkSession {
             seed: if phrase.is_some() { None } else { seed },
             phrase,
             master_pubkey: Some(expected),
-            used_per_chain,
             labels,
         };
-        let report = self
-            .import_core_root(root, options, ImportedState::default())
-            .await?;
+        let report = self.import_core_root(root, options, state).await?;
         Ok(ImportReport {
             labels_not_imported: 0,
             keys_not_imported: report_keys,
@@ -687,7 +685,6 @@ impl NetworkSession {
                             phrase,
                             seed,
                             master_pubkey: Some(root.master_pubkey),
-                            used_per_chain: wallet.next_index(),
                             labels,
                         },
                         loose_keys: wallet.loose_keys,
@@ -722,6 +719,7 @@ impl NetworkSession {
     ) -> Result<ImportReport, EngineError> {
         crate::store_upgrade::refuse_while_restored(self.data_dir())?;
         drop(self.try_enter()?);
+        let mut state = ImportedState::default();
         let root = match material {
             KeyMaterial::HdSeed(seed) => {
                 if !(16..=64).contains(&seed.len()) {
@@ -738,7 +736,6 @@ impl NetworkSession {
                     phrase: None,
                     seed: Some(Zeroizing::new(arr)),
                     master_pubkey: None,
-                    used_per_chain: 0,
                     labels: Vec::new(),
                 }
             }
@@ -777,6 +774,7 @@ impl NetworkSession {
                         "import_key_material.xprv".into(),
                     ));
                 };
+                state = issued_state(listed.issued.0, listed.issued.1)?;
                 CoreRoot {
                     phrase: Some((
                         Zeroizing::new(phrase.as_bytes().to_vec()),
@@ -784,13 +782,11 @@ impl NetworkSession {
                     )),
                     seed: None,
                     master_pubkey: Some(master.private_key.public_key().to_compressed()),
-                    used_per_chain: listed.next_index,
                     labels: Vec::new(),
                 }
             }
         };
-        self.import_core_root(root, options, ImportedState::default())
-            .await
+        self.import_core_root(root, options, state).await
     }
 
     /// The warning for CoinJoin funds a legacy dash-qt wallet would not see.

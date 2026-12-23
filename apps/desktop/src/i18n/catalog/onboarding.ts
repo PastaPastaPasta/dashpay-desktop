@@ -140,7 +140,10 @@ export const onboarding = {
       one: "1 key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core.",
       other: "{count} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.",
     },
-    scriptsSkipped: { one: "1 script was not imported.", other: "{count} scripts were not imported." },
+    scriptsSkipped: {
+      one: "1 script, such as a multisig address, was not imported. Move its coins to this wallet from Dash Core.",
+      other: "{count} scripts, such as multisig addresses, were not imported. Move their coins to this wallet from Dash Core.",
+    },
   },
   working: {
     title: "Adding the wallet",
@@ -391,7 +394,7 @@ export const onboarding = {
       file_unreadable: "The file could not be read. Check the path.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",
-      no_hd_chain: "This file has no HD wallet: DashPay Desktop imports HD wallets only.",
+      no_hd_chain: "This file has no HD wallet, and DashPay Desktop imports only HD wallets. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       passphrase_required: "This wallet.dat is encrypted: enter its passphrase.",
       unsupported_format: "DashPay Desktop cannot read this kind of file.",
       watch_only: "A watch-only wallet has no keys to export.",

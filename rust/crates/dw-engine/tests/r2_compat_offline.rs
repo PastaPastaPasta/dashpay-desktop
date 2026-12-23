@@ -372,6 +372,113 @@ fn test_qt_106_import_dash_core_bdb() {
     );
 }
 
+/// Dash Core v24.0.7 regtest descriptor wallets: what is outside the HD
+/// chains is reported, and an address past the 1000-address lookahead is
+/// derived.
+#[test]
+fn test_qt_106_descriptor_wallet_reports_other_keys_and_covers_issued_addresses() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(dir.path());
+    let s = open(&e, Some(b"vault pass"));
+    e.block_on(s.vault_op(|v| v.unlock(b"vault pass", UnlockScope::Full)))
+        .unwrap();
+    let import = |file: &str| {
+        e.block_on(s.import_wallet_dat(
+            testdata(&format!("compat/walletdat/{file}")),
+            None,
+            ImportOptions::default(),
+        ))
+        .unwrap()
+    };
+    let migrated = import("desc_core24_migrated_loose_key.dat");
+    assert_eq!(
+        (migrated.keys_not_imported, migrated.scripts_not_imported),
+        (1, 0)
+    );
+    let multisig = import("desc_core24_multisig.dat");
+    assert_eq!(
+        (multisig.keys_not_imported, multisig.scripts_not_imported),
+        (0, 1)
+    );
+    let far = import("desc_core24_far.dat");
+    assert_eq!((far.keys_not_imported, far.scripts_not_imported), (0, 0));
+    let receive = receive_addresses(&e, &s, far.wallet_id, 5000);
+    assert_eq!(receive[1002], "ya5LLCdK6BHn5uGX15chNzwF2wkweL2YVt");
+    assert!(receive.len() >= 2003, "{}", receive.len());
+}
+
+/// The counters of a `dumpwallet` file reach past the lookahead too.
+#[test]
+fn test_qt_107_dump_counters_past_the_lookahead_are_covered() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(dir.path());
+    let s = open(&e, None);
+    let dump = std::fs::read_to_string(testdata("dumpwallet/dump_hd_basic.txt")).unwrap();
+    let with_counters = |external: u32, more: &str| {
+        let text: Vec<String> = dump
+            .lines()
+            .map(|l| {
+                if l.starts_with("# external chain counter: ") {
+                    format!("# external chain counter: {external}")
+                } else if l.starts_with("# internal chain counter: ") {
+                    format!("{l}{more}")
+                } else {
+                    l.to_owned()
+                }
+            })
+            .collect();
+        let path = dir.path().join("dump.txt");
+        std::fs::write(&path, text.join("\n") + "\n").unwrap();
+        e.block_on(s.import_dump_wallet(path, ImportOptions::default()))
+    };
+    let too_large = with_counters(100_001, "");
+    assert!(
+        matches!(
+            too_large,
+            Err(EngineError::Compat(CompatFailure::WalletTooLarge))
+        ),
+        "{too_large:?}"
+    );
+    let second = with_counters(
+        4,
+        "\n# external chain counter: 1\n# internal chain counter: 1",
+    );
+    assert!(
+        matches!(
+            second,
+            Err(EngineError::Compat(CompatFailure::ExtraHdAccount {
+                account: 1
+            }))
+        ),
+        "{second:?}"
+    );
+    let id = with_counters(1500, "").unwrap().wallet_id;
+    assert!(receive_addresses(&e, &s, id, 5000).len() >= 2500);
+}
+
+/// The counters of `listdescriptors` output reach past the lookahead too.
+#[test]
+fn test_qt_108_listdescriptors_counters_past_the_lookahead_are_covered() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(dir.path());
+    let s = open(&e, None);
+    let mut listed: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(testdata("compat/listdescriptors_plain.json")).unwrap(),
+    )
+    .unwrap();
+    for d in listed["descriptors"].as_array_mut().unwrap() {
+        if d["internal"] == true {
+            d["next_index"] = 1500.into();
+        }
+    }
+    let json = Zeroizing::new(serde_json::to_vec(&listed).unwrap());
+    let id = e
+        .block_on(s.import_key_material(KeyMaterial::Descriptors(json), ImportOptions::default()))
+        .unwrap()
+        .wallet_id;
+    assert!(chain_addresses(&e, &s, id, AddressChain::Change, 5000).len() >= 2500);
+}
+
 fn regtest_address(phrase: &str, pass: &str, path: &str) -> String {
     let secret =
         dw_vault::mnemonic::derive_secret(phrase.as_bytes(), pass.as_bytes(), true).unwrap();
