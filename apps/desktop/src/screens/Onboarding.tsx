@@ -237,9 +237,11 @@ function Step({
           <p className="onboarding-text">{t("onboarding.hardware.intro")}</p>
           <TrezorAccountChoice model={model} />
           {/* Outside the options, which may be closed over what is wrong in them. */}
-          <p id="hardware-account-problem" className="form-problem" role="alert" data-testid="hardware-account-problem">
-            {model.trezorProblem}
-          </p>
+          {model.trezorProblem && (
+            <p id="hardware-account-problem" className="form-problem" role="alert" data-testid="hardware-account-problem">
+              {model.trezorProblem}
+            </p>
+          )}
           <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-connect" onClick={() => void model.connectHardware()}>
             {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.connect")}
           </DashButton>
@@ -444,7 +446,7 @@ function TrezorAccountChoice({ model }: { model: OnboardingModel }) {
             data-testid="hardware-account"
             disabled={model.busy}
             aria-invalid={model.trezorProblem !== null || undefined}
-            aria-describedby={`hardware-account-problem ${id}-hint`}
+            aria-describedby={model.trezorProblem ? `hardware-account-problem ${id}-hint` : `${id}-hint`}
             value={byPath ? model.trezorPathText : model.trezorAccountText}
             onChange={(e) => model.setTrezorAccount(byPath ? { trezorPathText: e.target.value } : { trezorAccountText: e.target.value })}
           />
