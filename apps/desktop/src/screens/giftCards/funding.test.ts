@@ -673,6 +673,18 @@ describe("a payment whose app closed while its Dash moved", () => {
     expect((await review(less.a, noCoins))?.fundedBy?.arrives).toBe(FEE_ROOM - 20_000);
   });
 
+  it("counts the fee of every coin its parts land as in the review", async () => {
+    const { a, kept } = engine();
+    vi.mocked(a.utxos).mockResolvedValue(coins(12));
+    const more = 410_300;
+    const part = (INVOICE - 5_000_000 + more) / 3;
+    kept.push(...[Math.floor(part), Math.floor(part), Math.ceil(part) + 1].map((brings) => ({ ...ORDER, brings, arriving: true })));
+    const all = kept.reduce((n, m) => n + m.brings, 0) + 5_000_000;
+    const shown = await review(a, appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 5_000_000 }));
+    expect(shown?.fundedBy?.credits).toBeNull();
+    expect(shown?.fee).toBe(all - INVOICE);
+  });
+
   describe("by a version that kept no order with its move, at the old fee", () => {
     // Its room for the fee was 2,000 duffs, less than a payment costs now.
     const OLD = INVOICE + 2_000;

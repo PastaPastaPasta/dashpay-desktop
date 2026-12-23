@@ -435,7 +435,8 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`a card funded before the update asks before anything more moves, and does not repeat that when the app closes on it (${theme})`, async ({ page }) => {
     await ctxOrder(page, theme, 12_347_678);
     await page.getByRole("button", { name: "Continue to Pay" }).click();
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00");
+    // The second move's cost, the payment's fee and the room for it.
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00494392");
     expect(await movesMade(page)).toBe(0);
     await confirm(page);
     await expect.poll(() => movesMade(page)).toBe(1);
@@ -444,6 +445,7 @@ for (const theme of FUNCTIONAL_THEMES) {
 
     await reopenOrder(page);
     await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00219200");
     await confirm(page);
     await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
     expect(await movesMade(page)).toBe(1);

@@ -257,26 +257,26 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   if (coins === null) return null;
   /** The shortfall when the move lands as `landing` coins: each is an input of the payment. */
   const shortWith = (landing: number): Shortfall => ({ ...named, needed: named.needed + BigInt(feeBeyondRoom(coins + landing, 1 + spec.more.length)) });
-  let short = shortWith(1);
+  const landing = (made ?? []).filter((m) => m.arriving).length;
+  let short = shortWith(Math.max(landing, 1));
   // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
   const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
   if (mixed === null) return null;
-  const landing = (made ?? []).filter((m) => m.arriving).length;
   const onWay = Math.max(arriving(walletId, short.available), coming(made ?? []));
   const order = made && { made: brings(made), counts: Number(named.available) + onWay };
   const rest = () => lacks(short) - BigInt(onWay);
   // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee.
   const fee = named.needed === BigInt(amount) ? feeOf(coins + landing, 1 + spec.more.length) : landing * INPUT_FEE;
-  const pays = landing > 0 && counted(named) + BigInt(onWay) >= named.needed + BigInt(fee);
+  const pays = landing > 0 && counted(named) + BigInt(coming(made ?? [])) >= named.needed + BigInt(fee);
   if (pays || rest() <= 0n) return fundedEstimate(amount, short, null, mixed, onWay, order);
   const status = await api.shieldedStatus(walletId).catch(() => null);
   if (!spendsFrom(status) || BigInt(status.balance) < rest() * CREDITS_PER_DUFF) return null;
-  const move = await sizeLanding(api, walletId, (landing) => {
-    short = shortWith(landing);
+  const move = await sizeLanding(api, walletId, (more) => {
+    short = shortWith(landing + more);
     return rest();
   });
   // Refused before anything moves: the payment could not spend that many coins.
-  if (!move || coins + move.quote.transitions > MAX_INPUTS) return null;
+  if (!move || coins + landing + move.quote.transitions > MAX_INPUTS) return null;
   return fundedEstimate(amount, short, move, mixed, onWay, order);
 }
 
