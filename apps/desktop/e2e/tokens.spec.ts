@@ -116,6 +116,21 @@ test("tokens: add a token by its ID with the refusals in plain words, then remov
   expect(errors).toEqual([]);
 });
 
+test("a removal that ends late leaves the sheet of the token opened meanwhile", async ({ page }) => {
+  await openProfile(page, "dashpay-tokens-unreadable");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("token_remove"));
+  await row(page, TOKEN.gone).click();
+  await page.getByTestId("token-remove").click();
+  await page.getByTestId("token-close").click();
+  await expect(page.getByTestId("token-sheet")).toHaveCount(0);
+  await row(page, TOKEN.ticket).click();
+  await expect(page.getByTestId("token-sheet")).toBeVisible();
+  await release.evaluate((r) => r());
+  await expect(row(page, TOKEN.gone)).toHaveCount(0);
+  await expect(page.locator(".toast-host")).toContainText("removed");
+  await expect(page.getByTestId("token-sheet")).toBeVisible();
+});
+
 // Sending from Send → Send tokens: a Shielded send quotes its fee in Dash before Confirm and stays
 // pending; an identity send shows its maximum fee in Dash and is done once Platform proves it.
 for (const theme of FUNCTIONAL_THEMES) {

@@ -79,3 +79,22 @@ test("gift cards bought are never said to be none with no network, and are there
   await network(page, true);
   await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
 });
+
+test("Bitrefill's cards alone are waited for too: stored ones only are not taken for all", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByRole("checkbox", { name: "Bitrefill", exact: true }).check();
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("explore-my-cards")).toBeVisible();
+  await page.getByTestId("sidebar-home").click();
+  await network(page, false);
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "bitrefill_gift_card_orders").length);
+  const before = await reads();
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("explore-my-cards").click();
+  await expect(page.getByTestId("gift-orders-loading")).toBeVisible();
+  expect(await reads()).toBe(before);
+  await network(page, true);
+  await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+  expect(await reads()).toBeGreaterThan(before);
+});

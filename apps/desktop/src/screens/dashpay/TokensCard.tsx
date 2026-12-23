@@ -93,6 +93,13 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
   const [adding, setAdding] = useState(false);
   const [sendActive, setSendActive] = useState(false);
   const lastOpened = useRef<TokenBalance | null>(null);
+  const openNow = useRef(open);
+  openNow.current = open;
+  const closeSheet = () => {
+    setSendActive(false);
+    lastOpened.current = null;
+    setOpen(null);
+  };
   const rows = read.data ?? [];
   const liveOpened = open ? (rows.find((r) => r.tokenId === open) ?? null) : null;
   if (liveOpened) lastOpened.current = liveOpened;
@@ -185,11 +192,9 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
           rowGone={liveOpened === null}
           show={show}
           onSendActive={setSendActive}
-          onClose={() => {
-            setSendActive(false);
-            lastOpened.current = null;
-            setOpen(null);
-          }}
+          onClose={closeSheet}
+          // A removal that ends once another token's sheet is open leaves that one.
+          onRemoved={(token) => openNow.current === token && closeSheet()}
         />
       )}
       {adding && <AddTokenSheet walletId={walletId} rows={rows} onClose={() => setAdding(false)} />}
@@ -366,7 +371,7 @@ function TokenDetails({ identity, row }: { identity: string | null; row: TokenBa
   );
 }
 
-function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActive, onClose }: { walletId: string; identity: string | null; row: TokenBalance; rowGone?: boolean; show: TokenShow; onSendActive?: (active: boolean) => void; onClose: () => void }) {
+function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActive, onClose, onRemoved }: { walletId: string; identity: string | null; row: TokenBalance; rowGone?: boolean; show: TokenShow; onSendActive?: (active: boolean) => void; onClose: () => void; onRemoved: (token: string) => void }) {
   const t = useT();
   const compact = useCompact();
   const token = row.token;
@@ -384,7 +389,7 @@ function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActi
     remove.mutateAsync(row.tokenId).then(
       () => {
         showToast(t("tokens.detail.removed", { name }));
-        onClose();
+        onRemoved(row.tokenId);
       },
       () => unmarkRemoved(REMOVED_TOKENS, row.tokenId),
     );
