@@ -7174,6 +7174,14 @@ pub(crate) async fn settle_outcomes(
         } else {
             (status, disposition)
         };
+        // The journal keeps no reason of the library's for a failed create,
+        // and its registration pays again only on a proof.
+        if artifact.kind == Some(ArtifactKind::IdentityCreate)
+            && status == ArtifactStatus::NotExecuted
+            && !super::registration_shielded::record_failed(session, wallet, st_hash).await
+        {
+            continue;
+        }
         // The library's row goes with the process: what it proved is kept
         // before the journal has nothing open to rebuild it from.
         if dispatched(&artifact) && status != ArtifactStatus::NotExecuted {

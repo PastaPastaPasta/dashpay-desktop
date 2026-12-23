@@ -3165,21 +3165,54 @@ const HEIGHT_PAUSE: Duration = if cfg!(test) {
     Duration::from_millis(500)
 };
 
-/// `addresses` proved at one block height, whatever their number: the
-/// requests go out together, and those proved below the newest height are
-/// asked again until every one is at it. `platform.unavailable` when blocks
-/// keep coming in between: no partial or mixed state is ever returned.
+/// The requests a read of `addresses` is made of: at most
+/// [`MAX_READ_ADDRESSES`] in each, and each of those in `published` in one of
+/// its own. Such an address is on Platform beside a username (C-funding F13),
+/// so a request naming it with others of the wallet's would tell the node
+/// that answers whose they are.
+fn read_batches(
+    addresses: BTreeSet<PlatformAddress>,
+    published: &BTreeSet<PlatformAddress>,
+) -> Vec<BTreeSet<PlatformAddress>> {
+    let (alone, together): (Vec<_>, Vec<_>) =
+        (addresses.into_iter()).partition(|address| published.contains(address));
+    (together.chunks(MAX_READ_ADDRESSES))
+        .chain(alone.chunks(1))
+        .map(|batch| batch.iter().copied().collect())
+        .collect()
+}
+
+/// The registration fallbacks of `wallet` a create published
+/// ([`dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX`]).
+async fn published_fallbacks(
+    session: &NetworkSession,
+    wallet: WalletId,
+) -> Result<BTreeSet<PlatformAddress>, PlatformError> {
+    let prefix = dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX;
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let marked = session
+        .appdb_op(move |db| db.settings_with_prefix(&scope, prefix))
+        .await
+        .map_err(PlatformError::from)?;
+    Ok((marked.iter())
+        .filter_map(|(key, _)| key.strip_prefix(prefix).and_then(parse))
+        .collect())
+}
+
+/// The addresses of `batches` proved at one block height, whatever their
+/// number: the requests go out together, and those proved below the newest
+/// height are asked again until every one is at it. `platform.unavailable`
+/// when blocks keep coming in between: no partial or mixed state is ever
+/// returned.
 async fn read_at_one_height(
     net: &impl MoveNet,
-    addresses: BTreeSet<PlatformAddress>,
+    batches: &[BTreeSet<PlatformAddress>],
 ) -> Result<Proved, PlatformError> {
-    if addresses.len() <= MAX_READ_ADDRESSES {
-        return net.read(addresses).await;
+    match batches {
+        [] => return net.read(BTreeSet::new()).await,
+        [one] => return net.read(one.clone()).await,
+        _ => {}
     }
-    let all: Vec<PlatformAddress> = addresses.into_iter().collect();
-    let batches: Vec<BTreeSet<PlatformAddress>> = (all.chunks(MAX_READ_ADDRESSES))
-        .map(|c| c.iter().copied().collect())
-        .collect();
     let mut reads = try_join_all(batches.iter().map(|b| net.read(b.clone()))).await?;
     for retry in 0.. {
         let height = reads.iter().map(|(h, _)| *h).max().unwrap_or_default();
@@ -3197,7 +3230,7 @@ async fn read_at_one_height(
         }
     }
     tracing::warn!(
-        addresses = all.len(),
+        addresses = batches.iter().map(BTreeSet::len).sum::<usize>(),
         "the Platform addresses could not be read at one height"
     );
     Err(PlatformError::Unavailable)
@@ -3211,6 +3244,7 @@ async fn read_at_one_height(
 async fn read(
     session: &NetworkSession,
     net: &impl MoveNet,
+    wallet: WalletId,
     addresses: BTreeSet<PlatformAddress>,
     wait: bool,
 ) -> Result<Seen, PlatformError> {
@@ -3218,8 +3252,9 @@ async fn read(
     let provenance = session.live()?.provenance;
     let waits = session.platform.money_gate.waits();
     let deadline = tokio::time::Instant::now() + waits.wait;
+    let batches = read_batches(addresses, &published_fallbacks(session, wallet).await?);
     let (height, infos) = loop {
-        let (read, tally) = trust::scoped(read_at_one_height(net, addresses.clone())).await;
+        let (read, tally) = trust::scoped(read_at_one_height(net, &batches)).await;
         let read = read?;
         // Sampled after the read: the read itself may set the latch.
         let gated = session.trust.rule_5() == Rule5::Enforce && provenance.fallback_used();
@@ -3800,7 +3835,7 @@ pub(crate) async fn proved_read(
     let network = session.vault.network();
     let pool = pool(wallet).await?;
     let moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     if let Some(m) = (moves.iter()).find(|m| m.holds() && !m.reached(&seen)) {
         return Err(CreditsError::MovePending { id: m.id.clone() });
     }
@@ -3857,7 +3892,7 @@ pub(crate) async fn activity(
     let completed = reconcile(&store, &mut funds, &ev, &held).await?;
     let (mut shielded, settled) = from_shielded(session, wallet_id, &store).await?;
     let pool = pool(wallet).await?;
-    let observed = match read(session, net, covered(&pool, &moves), false).await {
+    let observed = match read(session, net, wallet_id, covered(&pool, &moves), false).await {
         Ok(seen) => {
             let exits = exits(session, net, &moves, &seen).await;
             let docs = documents(session, net, &moves, &seen).await;
@@ -4170,7 +4205,7 @@ pub(crate) async fn quote(
     held_exit_open_for(session, network, &moves)?;
     sends_active(net.sends_version().await)?;
     let pool = pool(wallet).await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     if !(moves.iter()).any(|m| m.holds() && !m.reached(&seen)) {
         address_sends_open_for(session, network)?;
     }
@@ -4305,7 +4340,7 @@ pub(crate) async fn cancel_quote(
     let moves = Store::of(session, wallet_id)?.moves().await?;
     new_cancel_open_for(session, network, &moves, of)?;
     let pool = pool(wallet).await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     let held = (moves.iter())
         .find(|m| m.id == of && m.kind.withdraws() && m.holds() && !m.reached(&seen))
         .ok_or(CreditsError::QuoteChanged)?;
@@ -4427,7 +4462,7 @@ pub(crate) async fn contact_quote(
     let network = session.vault.network();
     let pool = pool(wallet).await?;
     let moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     if let Some(h) = (moves.iter()).find(|m| m.holds() && !m.reached(&seen)) {
         return Err(CreditsError::MovePending { id: h.id.clone() });
     }
@@ -4484,7 +4519,7 @@ pub(crate) async fn send_quote(
     let version = net.sends_version().await;
     sends_active(version)?;
     let moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     let target = Target::Platform(address, None);
     let limits = target.limits(version)?;
     let to = bech32m(&address, network);
@@ -4558,7 +4593,7 @@ pub(crate) async fn shield_quote(
     let network = session.vault.network();
     let pool = pool(wallet).await?;
     let mut moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     // A shield signs no other record's terms, so any hold refuses it, as
     // the shield will decide it: settled by this read and its evidence.
     let evidence = exits(session, net, &moves, &seen).await;
@@ -4743,7 +4778,7 @@ pub(crate) async fn top_up_quote(
     let network = session.vault.network();
     let pool = pool(wallet).await?;
     let mut moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     // A top-up signs no other record's terms, so any hold refuses it, as
     // the submit will decide it: settled by this read and its evidence.
     let evidence = exits(session, net, &moves, &seen).await;
@@ -4986,7 +5021,7 @@ pub(crate) async fn run(
     // a read taken before it executed.
     let (mut shielded, _) = from_shielded(session, wallet_id, &store).await?;
     // Rule 5 and the one read every decision below rests on.
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     let mut funds = store.funds().await?;
     let held = fund_holds(session, wallet_id);
     let evidence = exits(session, net, &moves, &seen).await;
@@ -5532,7 +5567,7 @@ pub(crate) async fn run(
         }
         // Done only on its proved nonces, whatever the call answered.
         let signed = moves[at].inputs.iter().filter_map(|i| parse(&i.address));
-        match read(session, net, signed.collect(), false).await {
+        match read(session, net, wallet_id, signed.collect(), false).await {
             Ok(after) => {
                 let evidence = exits(session, net, &moves, &after).await;
                 let docs = documents(session, net, &moves, &after).await;

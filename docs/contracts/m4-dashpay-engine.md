@@ -1855,6 +1855,7 @@ pub enum RegistrationError {
     QuoteChanged,
     Refunded,
     PaymentConsumed,
+    RegisteredElsewhere,
     Name(NameError),
     Invitation(InvitationError),
     Credits(CreditsError),
@@ -3613,7 +3614,7 @@ available}` and so on); a binding forwards them as parameters, as m1's review ru
 | `PlatformError` | `platform.unavailable`, `platform.timeout`, `platform.proof_invalid`, `platform.trust_mismatch`, `platform.context_unavailable`, `platform.signer_unavailable`, `platform.seed_mismatch`, `platform.insufficient_credits`, `platform.grant_invalid`, `platform.grant_exceeded`, `platform.broadcast_unknown`, `platform.will_be_sent`, `platform.cancelled`, `platform.restored`, `platform.needs_grant`, `platform.lease_revoked`, `platform.lease_expired`, `platform.feature_off`, `platform.not_implemented`, `platform.price_changed`, `platform.not_for_sale`, `invalid_argument`, `network_not_open`, `wallet_not_found`, `gap_limit`, `rescan_interrupted`, `storage`, `internal` |
 | `IdentityError` | `identity.not_found`, `identity.keys_missing` |
 | `ProfileError` | `profile.conflict`, `profile.empty`, `profile.too_long`, `profile.unsupported_contract` |
-| `RegistrationError` | `registration.in_progress`, `registration.funding_insufficient`, `registration.coins_locked`, `registration.islock_timeout`, `registration.recoverable`, `registration.already_has_username`, `registration.identity_found`, `registration.identity_out_of_reach`, `registration.identity_unchecked`, `registration.unsupported`, `registration.funded_elsewhere`, `registration.funding_cancelled`, `registration.not_synced`, `registration.funding_unknown_recent`, `registration.shielded_not_ready`, `registration.quote_changed`, `registration.refunded`, `registration.payment_consumed` |
+| `RegistrationError` | `registration.in_progress`, `registration.funding_insufficient`, `registration.coins_locked`, `registration.islock_timeout`, `registration.recoverable`, `registration.already_has_username`, `registration.identity_found`, `registration.identity_out_of_reach`, `registration.identity_unchecked`, `registration.unsupported`, `registration.funded_elsewhere`, `registration.funding_cancelled`, `registration.not_synced`, `registration.funding_unknown_recent`, `registration.shielded_not_ready`, `registration.quote_changed`, `registration.refunded`, `registration.payment_consumed`, `registration.registered_elsewhere` |
 | `NameError` | `name.invalid`, `name.taken`, `name.contest_open`, `name.locked`, `name.unavailable_for_invite` |
 | `ContactError` | `contact.ineligible`, `contact.already_contact`, `contact.request_pending`, `contact.self`, `contact.channel_broken`, `contact.payment_locked`, `contact.scan_expired`, `contact.scan_unverified`, `contact.no_username`, `contact.details_too_long` |
 | `InvitationError` | `invitation.invalid`, `invitation.claimed`, `invitation.expired`, `invitation.already_has_identity` |
@@ -6015,11 +6016,21 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     dispatch first, and is refused if it cannot. The step reads the notes and their rest only once no shielded pass
     runs. A named row settles by evidence alone. The decisive Platform reads obey the SPV provenance policy.
     The engine verifies that a present identity's proved registration keys match the row's index before recording
-    the create as executed and advancing to `IdentityRegistered`. An unproved index or mismatched keys leave the
-    payment `payment_unknown`.
-    A library `not_executed` result for an unpadded create also checks for the identity before offering a retry.
-    A retry requires a fully spent nullifier proof and an absence proof at or above its height. An unspent,
-    partially spent, or older absence proof leaves the payment pending. A proved-unsent artifact,
+    the create as executed and advancing to `IdentityRegistered`. An unproved index leaves the payment
+    `payment_unknown`. Proved other keys end an unpadded create: another install of the seed spent the same notes
+    first, for an identity at an index of its own. Once the notes read spent the engine writes its proof `consumed`,
+    searches for the seed's identities, and the row adopts an identity of the seed at the row's index other than the
+    one named, else fails `registration.registered_elsewhere` (not retryable). A padded create's identity cannot be
+    another's, so its mismatch waits.
+    A `not_executed` unpadded create reads its identity first: present, it answers as above. Absent, the row may pay
+    again only on a proof that the create never executes, never on the status alone: no dispatch was recorded; the
+    journal's disposition is `refused` or `pruned`; the engine's proof `dp_registration_proved` reads `pruned`,
+    `conflicted` (one of its notes was taken) or `failed` (the library failed it, written before the journal settles
+    it: the library fails only a create that was never delivered, that the hook refused, whose anchor it proved
+    pruned, or one of whose notes another transition took); or its nullifiers are proved all or partly spent at or
+    below the absence read. With none of these and its notes unspent, its anchor's prune decides as for an unresolved
+    one. An unresolved create whose nullifiers are proved partly spent at height h, its identity absent at or above
+    h, never executes either: it settles `not_executed` with the proof `conflicted`. A proved-unsent artifact,
     or no artifact with the row named and no dispatch recorded, clears the name (a refused send fails it,
     retryable, so it never loops; so
     does a create the hook named and then refused); an artifact executed or unresolved (the library resolves every
@@ -6027,8 +6038,10 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     bundle's padding included, are all proved spent at height h with the identity proved absent at or above h
     adopts an identity of the seed at the row's index other than the one the create named, else fails the row
     `registration.refunded` (not retryable). An unresolved bundle of two or more notes has no padding, so its
-    nullifiers read spent may be another install's spend of the same notes: it never claims a refund. Its identity
-    proved present registers it; proved absent at or above h, its notes are gone whoever spent them, so the engine
+    nullifiers read spent may be another install's spend of the same notes: it never claims a refund, nor does one
+    settled `executed` that no proof ties to its own transition. Its identity
+    proved present with the row's keys registers it; proved absent at or above h, its notes are gone whoever spent
+    them, so the engine
     writes its proof `consumed` (the artifact stays `unresolved`) and the row adopts an identity of the seed at the
     row's index other than the one named, else fails `registration.payment_consumed` (not retryable). A create in
     flight, unresolved, or settled `executed` and not acknowledged (a success the library resolves unattributable)
@@ -6047,11 +6060,10 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     A bundle of two or more notes signed again over the same notes names the same identity: of its artifacts, one
     not settled `not_executed` answers first. Anything
     else (a dispatch recorded with no artifact, an unresolved artifact before that proof, an absence read below h, a
-    failed read) is `waiting: payment_unknown`, and so stays a row whose anchor is never read recorded after the
-    failure, or a pool so quiet that it keeps the anchor; a bundle of two or more notes has no padding, so a partly
-    spent read decides nothing. The engine's reading of the library's outcomes leaves a create to this evidence: its
-    unpadded spend read executed there would read here as Platform's fallback. An unpadded create's identity
-    at another index stays pending. A matching index permits registration to adopt the identity, while the
+    failed read) is `waiting: payment_unknown`, and so stays a row whose anchor was never read recorded, or a pool so
+    quiet that it keeps the anchor. With a dispatch recorded and no artifact, or a row restored from a backup, the
+    identity's proved presence still settles it. The engine's reading of the library's outcomes leaves a create to this evidence: its
+    unpadded spend read executed there would read here as Platform's fallback. A matching index permits registration to adopt the identity, while the
     local transition stays unattributed unless proof identifies it. An unresolved local transition whose
     nullifiers are proved spent can be recorded as consumed without being marked executed.
     While a named row has no identity, `funds_committed` is true and `discard_registration` is refused. A fallback
@@ -6063,10 +6075,11 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     expected amount. A rise above the refund it can claim is `Incoming`.
     A read that misses the fallback keeps its refund attribution pending. `RegistrationStatus` gains `from_shielded`, true
     for a row whose stored funding is `shielded`. After a restart a named row waiting `payment_unknown` runs again
-    only on a `resume_registration` with no grant, which checks its evidence and signs nothing. On mainnet the funding is
-    off (`platform.feature_off{feature: "shielded_registration"}`) until a payment that stays unknown has a way out:
+    only on a `resume_registration` with no grant, which checks its evidence and signs nothing. The funding is on for
+    every network, mainnet included. Turned off in Settings (`platform.feature_off{feature: "shielded_registration"}`),
     the quote, the start, and the resume and funding step of a row not yet named are refused before any read, grant
-    or write; a named row still settles by evidence. While `spends_available` is false (item 111), a `Shielded`
+    or write; a named row still settles by evidence. Every proved read of the wallet's Platform addresses names a
+    fallback a create published in a request of its own, so no node is shown it with the wallet's other addresses. While `spends_available` is false (item 111), a `Shielded`
     request's quote and start refuse `platform.unavailable` when the account's facts are read: after the label
     checks and the names' costs, before the readiness reads, the grant and the fallback (on a network where Platform
     is off or below activation, readiness reports that instead). The funding step refuses the same way before its

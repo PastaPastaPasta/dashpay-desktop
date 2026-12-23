@@ -750,7 +750,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       coinjoinConversions: "Known privacy risk: CoinJoin promotion checks denomination cover from counts rather than foreign prevout values, so a coordinator can link your mixed inputs on mainnet.",
       identityToPlatformAddresses: "Known defect (issue 1068): after an unconfirmed App Connect approval, an identity transfer can reuse its nonce and be falsely reported as landed.",
       platformRegistration: "Not yet reviewed for mainnet: funding DashPay registration from Platform balance has not completed a mainnet funds review.",
-      shieldedRegistration: "Known safety limit: if a Shielded registration payment stays unknown, there is no recovery path yet and funds can remain unresolved.",
       platformContactPayment: "Not yet reviewed for mainnet: paying contacts from Platform balance has not completed a mainnet funds review.",
       shieldedRemainderRecover: "Not yet reviewed for mainnet: recovering remaining funds from refused Shielded transfers has not completed a mainnet funds review.",
       ctxRequestPay: "Not yet reviewed for mainnet: CTX payment requests have not completed a mainnet funds review.",

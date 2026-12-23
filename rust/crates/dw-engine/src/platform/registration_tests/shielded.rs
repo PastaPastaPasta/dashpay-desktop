@@ -360,19 +360,18 @@ fn refused_starts_take_no_fallback() {
     assert_eq!(lib.w().fallbacks_taken, 0);
 }
 
-/// Mainnet: off (flag `shielded_registration`) until a payment that stays
-/// unknown has a way out (C-funding C3). The quote and the start are
-/// refused before any name is looked up (DAPI is down), the grant redeemed,
+/// Turned off in Settings (flag `shielded_registration`): the quote and the
+/// start are refused before any name is looked up (DAPI is down), the grant redeemed,
 /// a fallback taken or a row written; an unnamed row's resume before its
 /// grant is redeemed. A named row is not refused: it settles by evidence.
 #[test]
-fn mainnet_refuses_a_shielded_registration_before_anything_is_written() {
+fn switched_off_a_shielded_registration_is_refused_before_anything_is_written() {
     let f = fixture(false);
     let lib = f.fake();
     lib.w().shielded = ready();
     let quote = (f.engine.block_on(registration::quote(&*lib, &shielded(0)))).unwrap();
     let denomination = quote.readiness.unwrap().denomination.unwrap();
-    lib.w().mainnet = true;
+    lib.w().shielded_registration_off = true;
     lib.w().names_offline = true;
     let off = RegistrationError::Platform(PlatformError::FeatureOff {
         feature: "shielded_registration".into(),
@@ -491,10 +490,10 @@ fn shielded_start_refuses_a_spend_only_lease() {
 }
 
 #[test]
-fn a_cleared_shielded_create_on_mainnet_does_not_adopt_an_identity() {
+fn a_cleared_shielded_create_switched_off_does_not_adopt_an_identity() {
     let f = fixture(false);
     let lib = f.fake();
-    lib.w().mainnet = true;
+    lib.w().shielded_registration_off = true;
     lib.w().identities.push((0, created()));
     let draft = f.insert(shielded_row(Some(created())));
     script(&lib, [(None, Ok(ShieldedOutcome::Cleared))]);
@@ -509,15 +508,15 @@ fn a_cleared_shielded_create_on_mainnet_does_not_adopt_an_identity() {
     assert_eq!(lib.w().shielded_asks.len(), 1);
 }
 
-/// On mainnet a named row still settles by its evidence, with a lease or
+/// Switched off, a named row still settles by its evidence, with a lease or
 /// without one; an unnamed row the library refuses as `feature_off` fails
 /// retryable and stays unnamed, its funds uncommitted.
 #[test]
-fn on_mainnet_a_named_row_settles_and_an_unnamed_one_signs_nothing() {
+fn switched_off_a_named_row_settles_and_an_unnamed_one_signs_nothing() {
     for with_lease in [false, true] {
         let f = fixture(false);
         let lib = f.fake();
-        lib.w().mainnet = true;
+        lib.w().shielded_registration_off = true;
         let id = created();
         let draft = f.insert(shielded_row(Some(id.clone())));
         script(&lib, [(None, Ok(ShieldedOutcome::Registered(id.clone())))]);
@@ -531,7 +530,7 @@ fn on_mainnet_a_named_row_settles_and_an_unnamed_one_signs_nothing() {
     }
     let f = fixture(false);
     let lib = f.fake();
-    lib.w().mainnet = true;
+    lib.w().shielded_registration_off = true;
     let draft = f.insert(shielded_row(None));
     let off = PlatformError::FeatureOff {
         feature: "shielded_registration".into(),
@@ -815,6 +814,84 @@ fn consumed_notes_adopt_the_index_identity_or_fail_consumed() {
     script(&lib, [(None, Ok(ShieldedOutcome::Consumed(created())))]);
     f.drive(&lib, draft, None, false);
     assert_eq!(f.row(draft).identity, Some(found));
+}
+
+/// Mainnet offers it as the test networks do: the quote and the start go
+/// through and the create is asked for.
+#[test]
+fn mainnet_registers_from_the_shielded_balance() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().mainnet = true;
+    lib.w().shielded = ready();
+    let quote = (f.engine.block_on(registration::quote(&*lib, &shielded(0)))).unwrap();
+    let denomination = quote.readiness.unwrap().denomination.unwrap();
+    let id = created();
+    script(
+        &lib,
+        [(
+            Some(id.clone()),
+            Ok(ShieldedOutcome::Registered(id.clone())),
+        )],
+    );
+    let g = f.grant(0, quote.grant.max_credits, f.credential());
+    let draft = (f.engine)
+        .block_on(registration::start(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            shielded(denomination),
+            g,
+        ))
+        .unwrap();
+    let draft: i64 = draft.parse().unwrap();
+    eventually("the create registers the row", || {
+        f.row(draft).identity.as_deref() == Some(id.as_str())
+    });
+    assert_eq!(lib.w().shielded_asks.len(), 1);
+}
+
+/// F12: another install registered with the same notes, at an index of its
+/// own: the wallet searches for that identity and the row fails
+/// `registration.registered_elsewhere`, not retryable, its name cleared and
+/// free to discard. The search failing changes nothing of the row. A
+/// different identity of the seed at the row's own index is the row's.
+#[test]
+fn notes_another_device_registered_with_end_the_row_and_bring_its_identity() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let draft = f.insert(shielded_row(Some(created())));
+    lib.w().elsewhere = vec![(3, created())];
+    script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
+    f.drive(&lib, draft, None, false);
+    let row = f.row(draft);
+    assert_eq!(
+        (row.error.as_deref(), row.retryable, named(&row)),
+        (Some("registration.registered_elsewhere"), false, None)
+    );
+    assert_eq!(row.identity, None, "not the row's");
+    assert!(lib.w().identities.contains(&(3, created())), "found");
+    assert!(!f.status(&lib, draft).funds_committed);
+    f.discard(&lib, draft).unwrap();
+
+    lib.w().identities.clear();
+    lib.w().unsearchable = Some(PlatformError::Unavailable);
+    let draft = f.insert(shielded_row(Some(created())));
+    script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
+    f.drive(&lib, draft, None, false);
+    assert_eq!(
+        f.row(draft).error.as_deref(),
+        Some("registration.registered_elsewhere")
+    );
+    f.discard(&lib, draft).unwrap();
+
+    lib.w().unsearchable = None;
+    let own = flow::b58(&dpp::prelude::Identifier::from([0x62u8; 32]));
+    lib.w().identities = vec![(0, own.clone()), (3, created())];
+    let draft = f.insert(shielded_row(Some(created())));
+    script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
+    f.drive(&lib, draft, None, false);
+    assert_eq!(f.row(draft).identity, Some(own));
 }
 
 /// F12, F13: Platform's fallback on the pass that created: the library

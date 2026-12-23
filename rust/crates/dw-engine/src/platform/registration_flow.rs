@@ -77,7 +77,7 @@ use super::registration_ledger::{
 use super::registration_look::{self, Look};
 use super::registration_platform::{self, RegisterPlan};
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
-use super::registration_shielded::{ShieldedAsk, ShieldedOutcome};
+use super::registration_shielded::{IndexMatch, ShieldedAsk, ShieldedOutcome};
 use super::startup::StartupStatus;
 use crate::coins::CoinFence;
 use crate::{DashNetwork, NetworkSession, WalletId};
@@ -3183,32 +3183,44 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             // named was just proved absent, whatever the library recorded.
             // Consumed: its notes are spent with no identity, by its fallback
             // or by another spend of them, so it adopts as a fallback does
-            // and otherwise claims no refund.
+            // and otherwise claims no refund. Elsewhere: another install
+            // registered with the same notes, at an index of its own; the
+            // search brings that identity into this wallet.
             Ok(
                 ref spent @ (ShieldedOutcome::Fallback(ref named)
-                | ShieldedOutcome::Consumed(ref named)),
-            ) => match (self.lib.identities().await?)
-                .into_iter()
-                .find(|(i, id)| *i == index && id != named)
-            {
-                Some((_, identity)) => {
-                    self.adopt_shielded_identity(row, index, identity, lease.as_ref())
-                        .await
+                | ShieldedOutcome::Consumed(ref named)
+                | ShieldedOutcome::Elsewhere(ref named)),
+            ) => {
+                if matches!(spent, ShieldedOutcome::Elsewhere(_))
+                    && let Err(error) =
+                        (self.lib.search_identities(registration_look::FAR_GAP)).await
+                {
+                    tracing::info!(draft = row.id, %error, "the identity another device registered was not searched for");
                 }
-                None => {
-                    let failure = match spent {
-                        ShieldedOutcome::Fallback(_) => RegistrationError::Refunded,
-                        _ => RegistrationError::PaymentConsumed,
-                    };
-                    let code = failure.code();
-                    tracing::warn!(
-                        draft = row.id,
-                        code,
-                        "a Shielded-funded create made no identity"
-                    );
-                    self.advance(row, unnamed(Some((code, false)))).await
+                match (self.lib.identities().await?)
+                    .into_iter()
+                    .find(|(i, id)| *i == index && id != named)
+                {
+                    Some((_, identity)) => {
+                        self.adopt_shielded_identity(row, index, identity, lease.as_ref())
+                            .await
+                    }
+                    None => {
+                        let failure = match spent {
+                            ShieldedOutcome::Fallback(_) => RegistrationError::Refunded,
+                            ShieldedOutcome::Elsewhere(_) => RegistrationError::RegisteredElsewhere,
+                            _ => RegistrationError::PaymentConsumed,
+                        };
+                        let code = failure.code();
+                        tracing::warn!(
+                            draft = row.id,
+                            code,
+                            "a Shielded-funded create made no identity"
+                        );
+                        self.advance(row, unnamed(Some((code, false)))).await
+                    }
                 }
-            },
+            }
             Ok(ShieldedOutcome::Cleared) => self.advance(row, unnamed(None)).await,
             Ok(ShieldedOutcome::Unsent) => {
                 let code = super::errors::ShieldedError::SpendRefused.code();
@@ -4344,6 +4356,7 @@ impl RegistrationLib for PwLib {
             lease,
         )
         .await
+        .map(|found| found == IndexMatch::Ours)
     }
 
     async fn shielded_fund(

@@ -330,6 +330,17 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
     expect(consumed.lines.join(" ")).not.toContain("registration.payment_consumed");
   });
 
+  it("C-funding F12: Shielded funds another device registered with show that identity, and offer no second one", () => {
+    const elsewhere = row({ phase: "failed", waiting: null, fundsCommitted: false, fromShielded: true, failure: failure("registration.registered_elsewhere", { retryable: false }) });
+    expect(screenModel(elsewhere, { ...I, mainName: "alice" })).toMatchObject({
+      kind: "found",
+      title: "You already have a DashPay identity",
+      lines: ["Your username is @alice.", t("dashpay.failure.registeredElsewhere")],
+      actions: [{ kind: "profile" }],
+    });
+    expect(kinds(elsewhere)).toEqual(["found", "profile"]);
+  });
+
   it("F22: a Platform run stopped by a changed plan says so in its own words and goes back to Confirm", () => {
     const changed = screenModel(row({ phase: "failed", waiting: null, fundsCommitted: false, fromPlatform: true, failure: failure("registration.quote_changed", { retryable: false }) }), I);
     expect([changed.kind, changed.title, ...changed.actions.map((a) => `${a.kind}:${a.label}`)]).toEqual(["failed", "Registration failed", "reconfirm:Review the fee"]);

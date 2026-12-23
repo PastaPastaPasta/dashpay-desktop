@@ -5796,7 +5796,9 @@ fn requests_proved_at_different_heights_are_never_mixed() {
     let all: BTreeSet<_> = addresses.into_iter().collect();
     let asked = all.clone();
     let (height, infos) = w
-        .call(move |net, _, _, _| async move { Ok(read_at_one_height(&*net, asked).await?) })
+        .call(move |net, _, _, _| async move {
+            Ok(read_at_one_height(&*net, &read_batches(asked, &BTreeSet::new())).await?)
+        })
         .unwrap();
 
     assert_eq!(height, w.height());
@@ -5807,6 +5809,50 @@ fn requests_proved_at_different_heights_are_never_mixed() {
         .map(BTreeSet::len)
         .collect();
     assert_eq!(reads, [100, 70, 100], "only the one left behind again");
+}
+
+/// #1119: an address a registration published beside its username is never
+/// named in a request with the wallet's other addresses, or with another
+/// such address, by the Activity or by a quote. Its balance still counts,
+/// and both read at one height. One not published goes with the rest.
+/// Mutant: read them together.
+#[test]
+fn a_published_fallback_is_read_in_a_request_of_its_own() {
+    let w = World::new();
+    let addresses = use_addresses(&w, 4);
+    let network = w.f.s.vault.network();
+    let (published, given) = ([addresses[1], addresses[3]], addresses[2]);
+    let scope = dw_appdb::local_scope(&w.f.wallet.to_string());
+    let keys: Vec<String> = (published.iter())
+        .map(|a| dw_appdb::dp_registration_published(&bech32m(a, network)))
+        .collect();
+    (w.f.engine)
+        .block_on(w.f.s.appdb_op(move |db| {
+            for key in &keys {
+                db.set_setting_durable(&scope, key, Some("1"))?;
+            }
+            Ok(())
+        }))
+        .unwrap();
+    w.net.fund(addresses[0], 3 * DASH);
+    w.net.fund(published[0], 2 * DASH);
+
+    w.activity();
+    let quote = w.quote(WithdrawAmount::All).unwrap();
+    assert_eq!(
+        quote.credits,
+        5 * DASH,
+        "a fallback's balance is the wallet's"
+    );
+
+    let reads = w.net.read_sets.lock().unwrap().clone();
+    assert!(!reads.is_empty() && reads.len() % 3 == 0, "{}", reads.len());
+    for address in published {
+        let naming: Vec<_> = reads.iter().filter(|r| r.contains(&address)).collect();
+        assert_eq!(naming.len(), reads.len() / 3);
+        assert!(naming.iter().all(|r| r.len() == 1));
+    }
+    assert!(reads.iter().any(|r| r.contains(&given) && r.len() > 1));
 }
 
 /// Blocks that keep coming between the requests: the move is refused with

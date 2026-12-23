@@ -2685,7 +2685,8 @@ fn a_create_whose_dispatch_is_not_recorded_is_refused_unsent() {
 #[derive(Default)]
 struct Evidence {
     spent: std::sync::Mutex<Option<u64>>,
-    partly_spent: std::sync::Mutex<bool>,
+    /// Some are, at this height.
+    partly_spent: std::sync::Mutex<Option<u64>>,
     nullifiers_fail: std::sync::Mutex<bool>,
     fail_nullifiers_after: std::sync::Mutex<Option<usize>>,
     unspent_at: std::sync::Mutex<u64>,
@@ -2693,7 +2694,10 @@ struct Evidence {
     recorded_at: std::sync::Mutex<u64>,
     identity: std::sync::Mutex<(bool, u64)>,
     identity_fails: std::sync::Mutex<bool>,
+    /// The identity holds other keys than the row's.
     wrong_index: std::sync::Mutex<bool>,
+    /// Whose keys it holds cannot be told.
+    unproved_index: std::sync::Mutex<bool>,
     unverified: std::sync::Mutex<bool>,
     reads: std::sync::Mutex<Vec<&'static str>>,
 }
@@ -2718,8 +2722,8 @@ impl super::super::registration_shielded::CreateEvidence for Evidence {
         {
             return Err(crate::platform::PlatformError::Unavailable);
         }
-        if *self.partly_spent.lock().unwrap() {
-            return Ok(NullifierRead::Partly);
+        if let Some(at) = *self.partly_spent.lock().unwrap() {
+            return Ok(NullifierRead::Partly(at));
         }
         Ok(match *self.spent.lock().unwrap() {
             Some(at) => NullifierRead::Spent(at),
@@ -2757,12 +2761,20 @@ impl super::super::registration_shielded::CreateEvidence for Evidence {
         _: &ShieldedAsk,
         _: &str,
         _: Option<&crate::platform::lease::Lease>,
-    ) -> Result<bool, crate::platform::PlatformError> {
-        Ok(!*self.wrong_index.lock().unwrap())
+    ) -> Result<IndexMatch, crate::platform::PlatformError> {
+        Ok(if *self.unproved_index.lock().unwrap() {
+            IndexMatch::Unproved
+        } else if *self.wrong_index.lock().unwrap() {
+            IndexMatch::Other
+        } else {
+            IndexMatch::Ours
+        })
     }
 }
 
-use super::super::registration_shielded::{NullifierRead, ShieldedAsk, ShieldedOutcome};
+use super::super::registration_shielded::{
+    IndexMatch, NullifierRead, ShieldedAsk, ShieldedOutcome,
+};
 
 impl Hooked {
     /// A Shielded-funded row whose create `n` the hook accepted: its draft
@@ -2820,6 +2832,19 @@ impl Hooked {
                 None,
             ))
             .unwrap()
+    }
+
+    /// Writes `key` in the wallet's local scope.
+    fn set(&self, key: String, value: &str) {
+        let scope = dw_appdb::local_scope(&self.f.wallet.to_string());
+        let value = value.to_owned();
+        (self.f.engine)
+            .block_on(
+                self.f
+                    .session
+                    .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value))),
+            )
+            .unwrap();
     }
 
     fn refunds(&self) -> Vec<super::super::platform_moves::FromShieldedRecord> {
@@ -2907,6 +2932,20 @@ fn a_missing_artifact_proves_unsent_only_with_the_markers() {
     assert_eq!(h.evidence(draft, &name, &ev), ShieldedOutcome::Cleared);
     set(dw_appdb::dp_registration_dispatched(&name));
     assert_eq!(h.evidence(draft, &name, &ev), ShieldedOutcome::Unknown);
+    *ev.identity.lock().unwrap() = (true, 2);
+    assert_eq!(
+        h.evidence(draft, &name, &ev),
+        ShieldedOutcome::Registered(name.clone()),
+        "a lost journal does not hide a proved identity"
+    );
+    *ev.unproved_index.lock().unwrap() = true;
+    assert_eq!(h.evidence(draft, &name, &ev), ShieldedOutcome::Unknown);
+    *ev.unproved_index.lock().unwrap() = false;
+    *ev.wrong_index.lock().unwrap() = true;
+    assert_eq!(
+        h.evidence(draft, &name, &ev),
+        ShieldedOutcome::Elsewhere(name)
+    );
 }
 
 /// F12, F13: an executed create whose nullifiers are proved spent at h and
@@ -3281,17 +3320,16 @@ fn without_keyset_spends_a_new_create_is_refused_and_a_named_one_settles() {
     assert_eq!(h.artifact(5).unwrap().status, ArtifactStatus::Executed);
 }
 
-/// Mainnet: off (flag `shielded_registration`) until a payment that stays
-/// unknown has a way out (C-funding C3). A new create is refused before
+/// Turned off in Settings (flag `shielded_registration`): a new create is refused before
 /// its readiness is read, so before any hold, permit or intent: nothing
 /// signed, the row unnamed. A named row still settles by evidence: its
 /// fallback is proved, settled and its refund armed.
 #[test]
-fn on_mainnet_a_new_create_is_refused_and_a_named_one_settles() {
+fn switched_off_a_new_create_is_refused_and_a_named_one_settles() {
     let h = Hooked::new();
     let draft = h.shielded_row();
     let mut lib = paying(None);
-    lib.network = dpp::dashcore::Network::Mainnet;
+    lib.registration_off = true;
     let ev = Evidence::default();
     let lease = h.registration_lease(2 * DENOMINATION);
     let off = Err(crate::platform::PlatformError::FeatureOff {
@@ -3317,7 +3355,7 @@ fn on_mainnet_a_new_create_is_refused_and_a_named_one_settles() {
     *ev.spent.lock().unwrap() = Some(100);
     *ev.identity.lock().unwrap() = (false, 100);
     let lib = super::FakeShielded {
-        network: dpp::dashcore::Network::Mainnet,
+        registration_off: true,
         ..Default::default()
     };
     assert_eq!(
@@ -3432,7 +3470,7 @@ fn an_unpadded_create_spent_never_claims_the_fallback() {
 
 #[test]
 fn a_restored_create_only_accepts_its_proved_seed_index() {
-    use super::super::registration_shielded::unattended_index_matches;
+    use super::super::registration_shielded::{keys_match_index, unattended_index_matches};
     use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
 
     let h = Hooked::new();
@@ -3445,8 +3483,23 @@ fn a_restored_create_only_accepts_its_proved_seed_index() {
             .values()
             .map(|key| dpp::util::hash::ripemd160_sha256(key.data().as_slice()))
             .collect();
-        assert!(unattended_index_matches(&h.f.session, h.f.wallet, 7, hashes.clone()).await);
-        assert!(!unattended_index_matches(&h.f.session, h.f.wallet, 0, hashes).await);
+        let (s, wallet) = (&h.f.session, h.f.wallet);
+        assert_eq!(
+            unattended_index_matches(s, wallet, 7, hashes.clone()).await,
+            Some(true)
+        );
+        assert_eq!(
+            unattended_index_matches(s, wallet, 0, hashes.clone()).await,
+            Some(false)
+        );
+        let at = |keys| keys_match_index(s, wallet, (1, "restored"), 7, None, keys);
+        assert_eq!(at(Some(hashes)).await, Ok(IndexMatch::Ours));
+        assert_eq!(at(Some(vec![[1; 20]; 6])).await, Ok(IndexMatch::Other));
+        assert_eq!(
+            at(None).await,
+            Ok(IndexMatch::Other),
+            "another app's set of keys"
+        );
     });
 }
 
@@ -3498,13 +3551,19 @@ fn an_unpadded_create_spent_elsewhere_reads_its_identity() {
     assert_eq!(
         h.evidence(draft, &id, &ev),
         ShieldedOutcome::Unknown,
-        "an older unspent proof cannot justify a retry"
+        "its anchor is still recorded, so nothing says it cannot execute"
     );
-    *ev.partly_spent.lock().unwrap() = true;
+    *ev.partly_spent.lock().unwrap() = Some(100);
     assert_eq!(
         h.evidence(draft, &id, &ev),
         ShieldedOutcome::Unknown,
-        "a partial proof does not establish an ordered absence"
+        "absence below the read that saw one note spent"
+    );
+    *ev.identity.lock().unwrap() = (false, 100);
+    assert_eq!(
+        h.evidence(draft, &id, &ev),
+        ShieldedOutcome::Unsent,
+        "one note is another spend's: no create of both executes"
     );
     assert!(h.refunds().is_empty());
 
@@ -3520,29 +3579,300 @@ fn an_unpadded_create_spent_elsewhere_reads_its_identity() {
     );
 }
 
+/// F12: the identity the create named holds other keys: another install of
+/// the seed spent the same notes at an index of its own. The row is told so
+/// once the notes read spent and the create's proof is written consumed, so
+/// neither they nor the wallet stay held; no refund is claimed. Until the
+/// keys are proved, or the notes read spent, it waits. Mutant: read a
+/// mismatch as unknown for good.
 #[test]
-fn a_proved_identity_at_another_index_does_not_settle_the_create() {
+fn an_identity_another_install_made_of_the_same_notes_ends_the_create() {
+    for (status, consumed) in [
+        ("unresolved", true),
+        ("registered", true),
+        ("not_executed", false),
+        ("executed", false),
+    ] {
+        let h = Hooked::new();
+        let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+        h.rewrite(12, &format!("status = '{status}'"));
+        let hash = h.artifact(12).unwrap().st_hash.unwrap();
+        let before = h.artifact(12).unwrap().status;
+        let ev = Evidence::default();
+        *ev.identity.lock().unwrap() = (true, 101);
+        *ev.unproved_index.lock().unwrap() = true;
+        *ev.spent.lock().unwrap() = Some(100);
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Unknown,
+            "{status}: whose keys is not proved"
+        );
+        assert_eq!(h.artifact(12).unwrap().status, before, "{status}");
+        *ev.unproved_index.lock().unwrap() = false;
+        *ev.wrong_index.lock().unwrap() = true;
+        if consumed {
+            *ev.spent.lock().unwrap() = None;
+            *ev.unspent_at.lock().unwrap() = 99;
+            assert_eq!(
+                h.evidence(draft, &id, &ev),
+                ShieldedOutcome::Unknown,
+                "{status}: a node behind"
+            );
+            *ev.spent.lock().unwrap() = Some(100);
+        }
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Elsewhere(id),
+            "{status}"
+        );
+        assert_eq!(h.marked_consumed(hash), consumed, "{status}");
+        assert_eq!(
+            h.setting(dw_appdb::dp_registration_proved(&hex::encode(hash)))
+                .as_deref(),
+            consumed.then_some("consumed"),
+            "{status}"
+        );
+        assert!(h.refunds().is_empty(), "{status}");
+    }
+}
+
+/// F12: the padding of a one-note create is its own, so no other install
+/// makes its identity: keys that differ are not believed, and it waits.
+#[test]
+fn a_padded_create_is_never_another_installs() {
+    let h = Hooked::new();
+    let (draft, id) = h.dispatched_create(12);
+    h.rewrite(12, "status = 'unresolved'");
+    let ev = Evidence::default();
+    *ev.spent.lock().unwrap() = Some(100);
+    *ev.identity.lock().unwrap() = (true, 101);
+    *ev.wrong_index.lock().unwrap() = true;
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+}
+
+/// #1119: a create of two notes that is proved never to execute frees the
+/// row though its notes are still unspent: the hook refused it before its
+/// dispatch was recorded, the journal holds the refusal or the prune, or the
+/// engine's own proof is on file (a restart between the proof and the row).
+/// Its identity is read first: present, it answers instead. A bare
+/// `not_executed` with none of them waits. Mutants: trust the bare status;
+/// skip the identity.
+#[test]
+fn a_two_note_create_that_never_executes_frees_its_row() {
+    let unspent = || {
+        let ev = Evidence::default();
+        *ev.unspent_at.lock().unwrap() = 100;
+        *ev.identity.lock().unwrap() = (false, 100);
+        ev
+    };
+    let proofs: [(&str, Option<&str>); 5] = [
+        (
+            "disposition_kind = 'not_executed', disposition_reason = 'refused'",
+            None,
+        ),
+        (
+            "disposition_kind = 'not_executed', disposition_reason = 'pruned'",
+            None,
+        ),
+        ("disposition_kind = NULL", Some("pruned")),
+        ("disposition_kind = NULL", Some("conflicted")),
+        ("disposition_kind = NULL", Some("failed")),
+    ];
+    for (disposition, proof) in proofs {
+        let h = Hooked::new();
+        let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+        h.rewrite(12, "status = 'not_executed'");
+        let ev = unspent();
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Unknown,
+            "bare"
+        );
+        h.rewrite(12, disposition);
+        if let Some(proof) = proof {
+            let hash = h.artifact(12).unwrap().st_hash.unwrap();
+            h.set(dw_appdb::dp_registration_proved(&hex::encode(hash)), proof);
+        }
+        *ev.identity.lock().unwrap() = (true, 100);
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Registered(id.clone()),
+            "{disposition} {proof:?}"
+        );
+        *ev.identity.lock().unwrap() = (false, 100);
+        ev.reads.lock().unwrap().clear();
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Unsent,
+            "{disposition} {proof:?}"
+        );
+        assert_eq!(*ev.reads.lock().unwrap(), ["identity"]);
+        assert!(h.refunds().is_empty());
+    }
+
+    let h = Hooked::new();
+    let draft = h.shielded_row();
+    h.intend_create(draft, DENOMINATION);
+    (h.f.session.platform.registration_faults.lock().unwrap()).dispatch_record = true;
+    let (bytes, id) = create_bytes(6, &[6, 7], (DENOMINATION, own_platform()), None);
+    h.dispatch(h.staged_create(6, &[6, 7], bytes, id))
+        .unwrap_err();
+    h.rewrite(6, "disposition_kind = NULL, disposition_reason = NULL");
+    let name = super::super::registration_flow::b58(&dpp::prelude::Identifier::new(id));
+    assert_eq!(
+        h.evidence(draft, &name, &unspent()),
+        ShieldedOutcome::Unsent,
+        "no dispatch was recorded, so nothing left the wallet"
+    );
+}
+
+/// #1119: a two-note create an earlier build settled `not_executed` with no
+/// proof on file still ends: its anchor, read recorded at its dispatch, is
+/// pruned and neither note is spent at or above that.
+#[test]
+fn a_two_note_create_settled_without_a_proof_ends_at_its_anchors_prune() {
+    let h = Hooked::new();
+    let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+    h.rewrite(12, "status = 'not_executed'");
+    let hash = h.artifact(12).unwrap().st_hash.unwrap();
+    let ev = Evidence::default();
+    *ev.identity.lock().unwrap() = (false, 200);
+    *ev.pruned.lock().unwrap() = Some(200);
+    *ev.unspent_at.lock().unwrap() = 199;
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+    *ev.unspent_at.lock().unwrap() = 200;
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unsent);
+    assert_eq!(
+        h.setting(dw_appdb::dp_registration_proved(&hex::encode(hash)))
+            .as_deref(),
+        Some("pruned")
+    );
+}
+
+/// #1119: one note of an unresolved create reads spent and the other does
+/// not, in one proof: another transition took it, so this create never
+/// executes. With its identity absent at or above that read its artifact
+/// settles not executed and the row is free.
+#[test]
+fn an_unresolved_create_with_one_note_taken_is_unsent() {
     let h = Hooked::new();
     let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
     h.rewrite(12, "status = 'unresolved'");
     let hash = h.artifact(12).unwrap().st_hash.unwrap();
     let ev = Evidence::default();
-    *ev.spent.lock().unwrap() = Some(100);
-    *ev.identity.lock().unwrap() = (true, 101);
-    *ev.wrong_index.lock().unwrap() = true;
-
-    let outcome = h.evidence(draft, &id, &ev);
-
-    assert_eq!(
-        h.setting(dw_appdb::dp_registration_proved(&hex::encode(hash))),
-        None
-    );
+    *ev.partly_spent.lock().unwrap() = Some(100);
+    *ev.identity.lock().unwrap() = (false, 99);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
     assert_eq!(
         h.artifact(12).unwrap().status,
         ArtifactStatus::Unresolved { unrecorded: false }
     );
-    assert_eq!(outcome, ShieldedOutcome::Unknown);
+    *ev.identity.lock().unwrap() = (false, 100);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unsent);
+    assert_eq!(h.artifact(12).unwrap().status, ArtifactStatus::NotExecuted);
+    assert_eq!(
+        h.setting(dw_appdb::dp_registration_proved(&hex::encode(hash)))
+            .as_deref(),
+        Some("conflicted")
+    );
+    assert_eq!(
+        h.evidence(draft, &id, &ev),
+        ShieldedOutcome::Unsent,
+        "and stays so after a restart before the row is written"
+    );
+}
+
+/// #1119 (6b): a two-note create settled executed that no proof ties to its
+/// own transition arms no refund at this wallet's fallback: another
+/// install's create of the same notes may be the one that executed.
+#[test]
+fn an_unattributed_executed_two_note_create_claims_no_refund() {
+    let h = Hooked::new();
+    let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+    h.rewrite(12, "status = 'executed'");
+    let ev = Evidence::default();
+    *ev.spent.lock().unwrap() = Some(100);
+    *ev.identity.lock().unwrap() = (false, 100);
+    assert_eq!(
+        h.evidence(draft, &id, &ev),
+        ShieldedOutcome::Consumed(id.clone())
+    );
     assert!(h.refunds().is_empty());
+    h.rewrite(12, "disposition_kind = 'executed'");
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Fallback(id));
+    assert_eq!(h.refunds().len(), 1, "its own transition is proved");
+}
+
+/// #1119: the library fails a two-note create that never left the wallet,
+/// notes unspent. The pass that reads the failure writes the engine's proof
+/// before the journal settles, so the row is free at once and the wallet is
+/// not held. A proof that cannot be written leaves the artifact open for the
+/// next pass. Mutant: settle without the proof.
+#[test]
+fn a_create_the_library_failed_leaves_its_proof_and_frees_its_row() {
+    let h = Hooked::new();
+    let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+    let hash = h.artifact(12).unwrap().st_hash.unwrap();
+    let (coordinator, subwallet) = (Arc::clone(&h.coordinator), h.subwallet());
+    h.f.engine.block_on(async move {
+        let mut store = coordinator.store().write().await;
+        for nullifier in &nullifiers(&[12, 13]) {
+            store.clear_pending(subwallet, nullifier).unwrap();
+        }
+        store.clear_redrive(subwallet, &[12; 32]).unwrap();
+        let entry = ShieldedActivityEntry {
+            id: [12; 32],
+            kind: ShieldedActivityKind::Sent,
+            direction: ShieldedDirection::Out,
+            amount: DENOMINATION,
+            fee: None,
+            counterparty: None,
+            memo: None,
+            block_height: None,
+            status: ShieldedActivityStatus::Failed,
+            created_at_ms: 0,
+            min_note_position: None,
+            note_cmxs: Vec::new(),
+            spent_nullifiers: nullifiers(&[12, 13]),
+        };
+        store.save_activity(subwallet, &entry).unwrap();
+    });
+    let settle = || {
+        let (s, c, w) = (
+            Arc::clone(&h.f.session),
+            Arc::clone(&h.coordinator),
+            h.f.wallet,
+        );
+        (h.f.engine).block_on(async move { pool::settle_outcomes(&s, &c, w).await });
+    };
+    let ev = Evidence::default();
+    *ev.unspent_at.lock().unwrap() = 100;
+    *ev.identity.lock().unwrap() = (false, 100);
+
+    (h.f.session.platform.registration_faults.lock().unwrap()).proof_write = true;
+    settle();
+    assert_eq!(h.artifact(12).unwrap().status, ArtifactStatus::Registered);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+
+    (h.f.session.platform.registration_faults.lock().unwrap()).proof_write = false;
+    settle();
+    assert_eq!(h.artifact(12).unwrap().status, ArtifactStatus::NotExecuted);
+    assert_eq!(
+        h.setting(dw_appdb::dp_registration_proved(&hex::encode(hash)))
+            .as_deref(),
+        Some("failed")
+    );
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unsent);
+    let (session, manager, wallet) = (
+        Arc::clone(&h.f.session),
+        h.f.session.manager().unwrap(),
+        h.f.wallet,
+    );
+    let held = h.f.engine.block_on(async move {
+        let appdb = session.live().unwrap().appdb;
+        pool::holds_unresolved(&session.leases, &manager, &appdb, wallet).await
+    });
+    assert!(!held, "the wallet can be closed or removed");
 }
 
 #[test]

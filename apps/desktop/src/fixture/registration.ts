@@ -389,9 +389,10 @@ export interface PlatformRegisterPlan {
 export type PlatformCreateOutcome = "registered" | "unknown" | "held" | "paidFailure" | "replanRefused";
 
 /** What a Shielded-funded identity create comes to (C-funding F12): proved, unknown (waits),
- * executed without the identity (`registration.refunded`), or its notes spent with no identity
- * (`registration.payment_consumed`). */
-export type ShieldedCreateOutcome = "registered" | "unknown" | "refunded" | "consumed";
+ * executed without the identity (`registration.refunded`), its notes spent with no identity
+ * (`registration.payment_consumed`), or spent by another device's create, whose identity the
+ * wallet then finds (`registration.registered_elsewhere`). */
+export type ShieldedCreateOutcome = "registered" | "unknown" | "refunded" | "consumed" | "elsewhere";
 
 const short = (needed: bigint, available: bigint) =>
   fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(needed), available: String(available) });
@@ -1066,12 +1067,17 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
         Object.assign(row, { waiting: "paymentUnknown", fundsCommitted: true });
         break;
       }
-      if (outcome === "refunded" || outcome === "consumed") {
-        const code = outcome === "refunded" ? "registration.refunded" : "registration.payment_consumed";
+      if (outcome === "refunded" || outcome === "consumed" || outcome === "elsewhere") {
+        const code = { refunded: "registration.refunded", consumed: "registration.payment_consumed", elsewhere: "registration.registered_elsewhere" }[outcome] as RegistrationFailure["code"];
+        if (outcome === "elsewhere") {
+          dp.identities = [createdIdentity(String(denomination - CREATE_CREDITS))];
+          ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
+        }
         const failure: RegistrationFailure = { phase: row.phase, code, retryable: false, needed: null, available: null };
         Object.assign(row, { phase: "failed", fundsCommitted: false, failure });
         end(ctx, walletId, dp, row, d);
-        settleStatus(dp);
+        if (outcome === "elsewhere") dp.status = { kind: "ready", main: dp.identities[0].identity };
+        else settleStatus(dp);
         break;
       }
       Object.assign(row, { phase: "identityRegistered", identity: NEW_IDENTITY, waiting: null, fundsCommitted: true });

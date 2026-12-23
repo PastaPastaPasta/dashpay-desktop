@@ -16,8 +16,6 @@ export type PaySource = "core" | "platform" | "shielded";
  * mainnet by the engine's flag, which refuses its quote). */
 export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "platform", "shielded"]);
 
-export const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
-
 const P = "dashpay.registration.privacy.tip";
 
 export const PRIVACY_COPY = withTable(

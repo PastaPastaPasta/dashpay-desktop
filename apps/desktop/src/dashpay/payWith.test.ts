@@ -11,7 +11,7 @@ import { newShieldedWorld, type ShieldedWorld } from "../fixture/shielded";
 import { FIXTURE_NOW, secs } from "../fixture/wallet";
 import { dashpayKeys, platformSourceOf } from "./queries";
 import { READINESS_FAILED } from "./status";
-import { LIVE_SOURCES, MAINNET_SOURCES, PAY_WITH_COPY, PRIVACY_COPY, payWithRows, platformReason, privacyHeading, privacyStep, shieldedReason, type PayWithInputs, type PaySource } from "./payWith";
+import { LIVE_SOURCES, PAY_WITH_COPY, PRIVACY_COPY, payWithRows, platformReason, privacyHeading, privacyStep, shieldedReason, type PayWithInputs, type PaySource } from "./payWith";
 
 const amount = (duffs: number) => `${duffs / 1e8} Dash`;
 const clock = (secs: number) => `T${secs}`;
@@ -221,8 +221,15 @@ describe("Make your username private (F19, mobile parity)", () => {
     expect(s.preselect).toBe("shielded");
   });
 
-  it("offers only the Dash wallet on mainnet, even with an available private quote", () => {
-    const s = sources({ live: MAINNET_SOURCES });
+  it("offers Shielded and the Dash wallet on mainnet, where Platform cannot pay", () => {
+    const s = sources({ live: new Set(["core", "shielded"]) });
+    expect(s.rows.map((r) => r.source)).toEqual(["shielded", "core"]);
+    expect(s.preselect).toBe("shielded");
+    expect(s.platform).toBeNull();
+  });
+
+  it("offers only the Dash wallet with both others turned off, even with an available private quote", () => {
+    const s = sources({ live: new Set(["core"]) });
     expect(s.rows.map((r) => r.source)).toEqual(["core"]);
     expect(s.preselect).toBeNull();
     expect(s.platform).toBeNull();

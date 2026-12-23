@@ -520,6 +520,8 @@ struct World {
     shielded_identity_key_index: Option<u32>,
     /// The session's network reads as mainnet.
     mainnet: bool,
+    /// Settings turned the registration from the Shielded balance off.
+    shielded_registration_off: bool,
     /// Name lookups fail as DAPI unreachable would.
     names_offline: bool,
     /// Each write charges the run's lease what it costs, as the library's
@@ -1273,6 +1275,12 @@ impl RegistrationLib for Fake {
 
     async fn credit_balance(&self, _: &str) -> Result<Option<u64>, PlatformError> {
         Ok(Some(self.w().identity_balance))
+    }
+
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        let off = feature == crate::ExperimentalFeature::ShieldedRegistration
+            && self.w().shielded_registration_off;
+        !off && feature.default_for(&self.network())
     }
 
     fn network(&self) -> DashNetwork {

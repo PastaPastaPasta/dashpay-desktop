@@ -52,7 +52,7 @@ use crate::{NetworkSession, WalletId};
 /// How many empty identity indexes in a row end a search: a bring-up's, and
 /// one for an identity that Platform says exists.
 const NEAR_GAP: u32 = 5;
-const FAR_GAP: u32 = 20;
+pub(super) const FAR_GAP: u32 = 20;
 
 /// How long a search that found nothing serves, in seconds: a second try, not
 /// a screen come back to after the app was away.

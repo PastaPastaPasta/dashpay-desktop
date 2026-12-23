@@ -435,6 +435,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
       : failureText(f, i.amount, i.discreet, row.fromPlatform, row.fromShielded, row.identityOnly);
     // The identity found is the wallet's: it is shown, and no new one is offered.
     if (f.code === "registration.identity_found") return foundModel(i.mainName ?? null);
+    if (f.code === "registration.registered_elsewhere") return foundModel(i.mainName ?? null, why);
     if (row.identityOnly && f.code === "invitation.already_has_identity")
       return base("failed", REG_COPY.failed.title, [why], [act("profile", t("dashpay.identityOnly.profile"))]);
     const recovery = row.fundsCommitted ? [REG_COPY.recovery] : [];
@@ -483,9 +484,10 @@ export function pendingModel(readFailed = false, identityOnly = false): ScreenMo
   };
 }
 
-/** The start's look before paying found the phrase's identity, whose username is `name`. */
-export function foundModel(name: string | null): ScreenModel {
-  const lines = [...(name === null ? [] : [t("dashpay.registration.found.name", { name })]), t("dashpay.registration.found.text")];
+/** The start's look before paying found the phrase's identity, whose username is `name`, or
+ * another device made it with this registration's own payment (`text` says so). */
+export function foundModel(name: string | null, text = t("dashpay.registration.found.text")): ScreenModel {
+  const lines = [...(name === null ? [] : [t("dashpay.registration.found.name", { name })]), text];
   return { kind: "found", label: name ?? "", title: t("dashpay.registration.found.title"), lines, step: null, busy: false, actions: [act("profile", t("dashpay.identityOnly.profile"))] };
 }
 

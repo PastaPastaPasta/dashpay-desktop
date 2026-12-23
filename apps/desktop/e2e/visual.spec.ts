@@ -702,13 +702,14 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
   "privacy-partly": { scenario: "dashpay-no-identity", reach: (page) => privacyTip(page, { balance: "1000000000", notes: undefined }, "partly") },
   "privacy-resting": { scenario: "dashpay-no-identity", reach: (page) => privacyTip(page, { restingUntil: 1_900_000_000 }, "resting") },
   "privacy-pool": { scenario: "dashpay-no-identity", reach: (page) => privacyTip(page, { poolNotes: 120 }, "pool") },
-  // On mainnet a username paid from the Shielded balance is off (flag shielded_registration): the Dash wallet only.
+  // On mainnet Shielded and the Dash wallet pay for a username; Platform is off (flag platform_registration).
   "privacy-mainnet": {
     scenario: "dashpay-no-identity-mainnet",
     reach: async (page) => {
       await page.getByTestId("join-create").click();
       await expect(page.getByTestId("pay-with-core-balance")).toBeVisible();
-      await expect(page.getByTestId("pay-with-shielded-note")).toHaveCount(0);
+      await expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeChecked();
+      await expect(page.getByTestId("privacy-advanced")).toHaveCount(0);
       await page.mouse.move(0, 0);
     },
   },
@@ -765,6 +766,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
   stopped: { scenario: "dashpay-registration-stopped", reach: (page) => page.locator("[data-testid=registration-screen][data-kind=stopped]").waitFor() },
   refunded: { scenario: "dashpay-no-identity", reach: (page) => platformRunFails(page, "alice-77", "paidFailure") },
   "shielded-consumed": { scenario: "dashpay-no-identity", reach: (page) => shieldedRunFails(page, "alice-77", "consumed") },
+  "shielded-elsewhere": { scenario: "dashpay-no-identity", reach: (page) => shieldedRunFails(page, "alice-77", "elsewhere") },
   "quote-changed": { scenario: "dashpay-no-identity", reach: (page) => platformRunFails(page, "alice-77", "replanRefused") },
   // PRODUCT #4: the welcome, after a new username's run to its end.
   welcome: {

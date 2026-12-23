@@ -312,6 +312,12 @@ pub enum RegistrationError {
     /// nothing retries.
     #[error("the registration's payment notes were spent without an identity")]
     PaymentConsumed,
+    /// A row's failure, never returned by a call: another install of the
+    /// seed registered an identity, at an index of its own, with the notes
+    /// this create selected (C-funding F12). The notes paid once, for that
+    /// identity, which is searched for before the row fails; nothing retries.
+    #[error("another device registered with the registration's payment notes")]
+    RegisteredElsewhere,
     #[error(transparent)]
     Name(NameError),
     #[error(transparent)]
@@ -344,6 +350,7 @@ impl RegistrationError {
             Self::QuoteChanged => "registration.quote_changed",
             Self::Refunded => "registration.refunded",
             Self::PaymentConsumed => "registration.payment_consumed",
+            Self::RegisteredElsewhere => "registration.registered_elsewhere",
             Self::Name(e) => e.code(),
             Self::Invitation(e) => e.code(),
             Self::Credits(e) => e.code(),
