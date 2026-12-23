@@ -28,14 +28,14 @@ for (const theme of THEMES) {
     await authorize(page, page.getByTestId("contact-accept"));
     await expect(page.getByText(PRIVATE)).toBeVisible();
     await expect(page.getByTestId("contact-accept")).toHaveText("Accept");
-    await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
+    await expect(names(page, "requests")).toHaveText(["@heidi", "Grace Hopper"]);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `private-request-refused-${theme}.png`) });
 
     await page.getByTestId("contact-ignore").click();
     await expect(page.getByTestId("contact-unignore")).toBeVisible();
-    await expect(names(page, "requests")).toHaveText(["heidi"]);
+    await expect(names(page, "requests")).toHaveText(["@heidi"]);
     expect(errors).toEqual([]);
   });
 }
@@ -44,6 +44,6 @@ test("#1298 a public request from someone else is still accepted", async ({ page
   const errors = await openContacts(page, "light");
   await row(page, "heidi").click();
   await authorize(page, page.getByTestId("contact-accept"));
-  await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
+  await expect(page.locator(".toast-host")).toHaveText("You and @heidi are now contacts.");
   expect(errors).toEqual([]);
 });

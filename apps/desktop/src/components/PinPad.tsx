@@ -415,7 +415,7 @@ export function PinPadView({
   );
 }
 
-/** A new PIN entered twice. A mismatch says so and asks for the confirmation again; a second one
+/** A new PIN entered twice; `onPin` may answer `false` when it was not taken. A mismatch says so and asks for the confirmation again; a second one
  * starts over from the first entry, so no Back is needed. The first entry is a ref, dropped on use. */
 export function useNewPin({ disabled, onPin }: { disabled?: boolean; onPin: (pin: string) => unknown }) {
   const [length, setLength] = useState<PinLength>(PIN_LENGTH);
@@ -445,7 +445,8 @@ export function useNewPin({ disabled, onPin }: { disabled?: boolean; onPin: (pin
       }
       first.current = null;
       setMismatch(false);
-      await onPin(pin);
+      // Not taken, and no wrong PIN: the next one is typed from its first entry.
+      if ((await onPin(pin)) === false) setConfirming(false);
       return true;
     },
   });
@@ -462,15 +463,19 @@ export function useNewPin({ disabled, onPin }: { disabled?: boolean; onPin: (pin
 /** A new PIN in a sheet: Set a PIN, then Confirm PIN; `onPin` gets the PIN once both agree. */
 export function NewPin({
   testId,
+  title,
   error,
   busy = false,
   onPin,
   onPassphrase,
 }: {
   testId: string;
+  /** The first entry's heading, where the sheet's own title already says "Set a PIN". */
+  title?: string;
   error?: string | null;
   busy?: boolean;
-  onPin: (pin: string) => void | Promise<void>;
+  /** `false`: the PIN was not taken, and the pad starts over from its first entry. */
+  onPin: (pin: string) => void | Promise<void | boolean>;
   /** A passphrase instead, where the step can set one. */
   onPassphrase?: () => void;
 }) {
@@ -479,7 +484,7 @@ export function NewPin({
   return (
     <>
       <PinPadView
-        title={confirming ? t("lock.pin.confirm") : t("lock.pin.set")}
+        title={confirming ? t("lock.pin.confirm") : (title ?? t("lock.pin.set"))}
         testId={testId}
         entry={entry}
         disabled={busy}

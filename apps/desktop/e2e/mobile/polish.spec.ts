@@ -232,7 +232,7 @@ for (const theme of THEMES) {
       const days = page.getByTestId("notifications-earlier").locator(".bell-section");
       await days.first().waitFor();
       expect(await days.count()).toBeGreaterThan(1);
-      await expect(days.first().locator(".bell-row-sub").first()).toHaveText(/^\d{1,2}:\d\d\s?[AP]M$/);
+      await expect(days.first().locator(".bell-row-sub").first()).toHaveText(/^(?:\S+ · )?\d{1,2}:\d\d\s?[AP]M$/);
       await shot(page, info, theme, "14-notifications");
     });
 

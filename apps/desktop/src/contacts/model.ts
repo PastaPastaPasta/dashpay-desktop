@@ -7,6 +7,7 @@
 import type { ChannelStateName, ContactList, ContactSectionName, ContactSortName, ContactSummaryInfo, DashPayStatus, LockStateName, UserHit, UserRelation } from "../api/generated/types";
 import type { Tone } from "../components/basics";
 import { messageTable, t } from "../i18n";
+import { hasRtl } from "../i18n/core";
 
 /** Whose contacts the page shows (D2), or why it shows none. */
 export type ContactsOwner =
@@ -45,18 +46,40 @@ export const SORTS: { id: ContactSortName; readonly title: string }[] = (["displ
   },
 }));
 
-const nameOf = (c: Pick<ContactSummaryInfo, "alias" | "displayName" | "username">) => c.alias?.trim() || c.displayName?.trim() || c.username?.trim();
+/** What a person is named by. */
+export type Named = Pick<ContactSummaryInfo, "alias" | "displayName" | "username" | "contact">;
 
-/** The name a row shows: the alias, the display name, the username, else the shortened id (the
- * engine's `DisplayName` key, so the list reads in the order it sorts). */
-export function shownName(c: Pick<ContactSummaryInfo, "alias" | "displayName" | "username" | "contact">): string {
-  return nameOf(c) || shortId(c.contact);
+/** A search hit, an inviter or a payment's contact as a `Named`: the user has no alias for them here. */
+export const publicly = (u: { identity: string; displayName: string | null; username: string | null }): Named => ({
+  contact: u.identity,
+  alias: null,
+  displayName: u.displayName,
+  username: u.username,
+});
+
+/** The words a name was given in: the user's alias, else the display name the person chose. */
+const wordsFor = (c: Omit<Named, "contact">) => c.alias?.trim() || c.displayName?.trim() || null;
+
+/** Who a person is: `@username`, or the shortened identity id while they have none or it is not
+ * known yet. Only a username is written with an `@` (the engine takes it off a display name). */
+const handle = (c: Pick<Named, "username" | "contact">) => (c.username?.trim() ? `@${c.username.trim()}` : shortId(c.contact));
+
+/** The name a row shows: the alias, the display name, else `handle` (the engine's `DisplayName`
+ * key, so the list reads in the order it sorts). */
+export function shownName(c: Named): string {
+  return wordsFor(c) ?? handle(c);
 }
 
-/** `@username` under the name, when the name is not the username itself. */
-export function subtitle(c: Pick<ContactSummaryInfo, "alias" | "displayName" | "username" | "contact">): string | null {
-  const username = c.username?.trim();
-  return username && username !== shownName(c) ? `@${username}` : null;
+/** `handle` under the name; `null` when it is the name. */
+export function subtitle(c: Named): string | null {
+  return wordsFor(c) === null ? null : handle(c);
+}
+
+/** The name and its `subtitle` as one line of text, each in its own direction. */
+export function fullName(c: Named): string {
+  const [name, sub] = [shownName(c), subtitle(c)];
+  if (sub === null) return name;
+  return hasRtl(name) ? `\u2068${name}\u2069 (\u2066${sub}\u2069)` : `${name} (${sub})`;
 }
 
 /** The identity's usernames besides the one the contact shows by (`username`), as Platform spells
@@ -72,7 +95,7 @@ export function shortId(id: string): string {
 
 /** The avatar's letters (D10): the initials of the name shown, `?` for a row known only by its id. */
 export function avatarLetters(c: Pick<ContactSummaryInfo, "alias" | "displayName" | "username">): string {
-  return initials(nameOf(c) ?? "");
+  return initials(wordsFor(c) ?? c.username ?? "");
 }
 
 /** Every avatar's letters, from the name shown: up to two letters; `?` when it has none. */
@@ -157,9 +180,10 @@ export const NETWORK_LIMIT_MAX = 96;
 export const NETWORK_SHOWN = 3;
 const NETWORK_MIN_CHARS = 2;
 
-/** The prefix the network search asks for (D6); `null` below two characters. */
+/** The prefix the network search asks for (D6), without the `@` a username is written with; `null`
+ * below two characters. */
 export function networkPrefix(text: string): string | null {
-  const t = text.trim();
+  const t = text.trim().replace(/^@/, "");
   return [...t].length >= NETWORK_MIN_CHARS ? t : null;
 }
 

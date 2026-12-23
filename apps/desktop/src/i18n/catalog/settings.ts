@@ -176,6 +176,9 @@ export const settings = {
     copyBackupPath: "Copy backup path",
     copyExportPath: "Copy export path",
     noAutomaticYet: "No automatic backup yet.",
+    /** A wallet this phone's PIN, biometric or lock protects, in the place of its backup files. */
+    phraseOnly: "Your recovery phrase is this wallet's backup.",
+    keysOnly: "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).",
     sheetTitle: "Back up {wallet}",
     exportSheetTitle: "Export {wallet} for Dash Core",
     done: "Done",
@@ -346,6 +349,15 @@ export const settings = {
     removeBackupQuestion:
       "Remove {name} from this computer? Only a backup made before removal can restore it.",
     "removeBackupQuestion@mobile": "Remove {name} from this device? Only a backup made before removal can restore it.",
+    /** A wallet this phone's PIN, biometric or lock protects: no backup file of it opens anywhere else. */
+    removePhraseOnlyQuestion: "Remove {name} from this device? Only its recovery phrase (and extra recovery word, if you added one) can bring it back.",
+    /** As above, a wallet whose phrase does not hold all of it (Dash Core's) or that has none. */
+    removeKeysOnlyQuestion: "Remove {name} from this device? Only the file or keys you added it with, or an export for Dash Core, can bring all of it back.",
+    /** As above, a closed wallet: whether it has a phrase is not known. */
+    removeUnknownOnlyQuestion: "Remove {name} from this device? Only its recovery phrase, an export for Dash Core, or the file or keys you added it with can bring it back.",
+    removeFundedPhraseOnly: "{name} holds {amount}. Only its recovery phrase (and extra recovery word, if you added one) can bring it back.",
+    removeFundedKeysOnly: "{name} holds {amount}. Only the file or keys you added it with, or an export for Dash Core, can bring all of it back.",
+    removePhraseUnchecked: "You haven't backed up its recovery phrase yet.",
     removeWatchOnlyQuestion: "Remove the watch-only wallet {name} from this computer? You can add it again with its extended public key.",
     "removeWatchOnlyQuestion@mobile": "Remove the watch-only wallet {name} from this device? You can add it again with its extended public key.",
     removeTrezorQuestion: "Remove {name} from this computer? Its local history and settings will be deleted. You can add the account again with your Trezor.",
@@ -665,6 +677,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeMessage:
       "Every wallet on this network is removed from this computer: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
     "wipeMessage@mobile": "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase or a backup brings them back.",
+    /** Every wallet here opens with this phone's PIN, biometric or lock: the backup files left in the app can't be opened from outside it. */
+    wipePhraseOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase brings them back.",
+    /** As above, where a wallet holds keys no phrase brings back. */
+    wipeKeysOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back.",
+    wipedPhraseOnly: "The wallets and the vault were deleted.",
     /** iOS's sentence, which the user types exactly, in the app's language. */
     wipeAcceptPhrase: "I accept that I will lose my coins if I no longer possess the recovery phrase",
     wipeType: "Type: {sentence}",

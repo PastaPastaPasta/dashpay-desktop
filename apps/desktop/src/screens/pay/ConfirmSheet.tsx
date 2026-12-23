@@ -9,7 +9,7 @@
 // lease, ended once the first broadcast returned.
 
 import { AddressLine } from "../../components/AddressLine";
-import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { saysKeyLost, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { isPinCredential, isPinWallet, pinCredential, pinLengthOf } from "../../app/pin";
 import { device as host } from "../../app/device";
@@ -41,7 +41,8 @@ import { expiryText, paymentRequestRefused, requestErrorText, requestLive, reque
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
-import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
+import { KeepsRoom, reviewStands, type ReviewedPayee } from "./payeeName";
+import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText } from "./contact";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee } from "./WalletPayeeView";
 import { identityShortfall } from "../../dashpay/topup";
@@ -55,10 +56,12 @@ import {
   contactsUpdatingNotice,
   credentialPrompt,
   failureText,
+  foundKeyLost,
   fundedPromise,
   GRANT_LIFE_MS,
   GRANT_MARGIN_MS,
   notSentOutcome,
+  orderNotSent,
   PayFundingRefused,
   contactPrepareNotSent,
   isContact,
@@ -84,9 +87,8 @@ import { monotonicMs } from "../../app/monotonic";
 const USING: Readonly<Record<Advanced["coins"], string>> = messageTable("pay.confirm.using", ["any", "mixed", "selected"]);
 
 /** The contact a payment pays (DP3-06): who it is, and whether Send accepts their request too. */
-export interface ConfirmContact {
+export interface ConfirmContact extends ReviewedPayee {
   identity: string;
-  payee: Payee;
   acceptsToo: boolean;
   /** The accept went through (D11): the form pays without it from now on. */
   onAccepted: () => void;
@@ -182,9 +184,10 @@ export function ConfirmSheet({
   const pinLength = pinLengthOf(unlockStatus);
   const pinBiometric = pinWallet && unlockStatus?.biometricUnlock === true && (host.info.capabilities.biometrics || unlockStatus.biometrics);
   const [padAsked, setPadAsked] = useState(false);
-  /** The last attempt took the PIN: only the recovery phrase opens the wallet now. */
+  /** The last attempt took the PIN: only the recovery phrase opens the wallet now. Or the phone lost
+   * the key, a PIN's or its lock's, and a new PIN is due: nothing is asked before it is set. */
   const [pinLost, setPinLost] = useState(false);
-  const pinGone = pinWallet && (pinLost || unlockStatus?.keyLost === true);
+  const pinGone = unlockStatus?.newPinDue === true || (pinWallet && (pinLost || unlockStatus?.keyLost === true));
   /** The PIN's credential marker, from the pad's last digit to the authorize call. */
   const pinSecret = useRef<string | null>(null);
   const pinRefused = useRef(false);
@@ -537,6 +540,15 @@ export function ConfirmSheet({
       return !pinRefused.current;
     },
   });
+  // Digits typed for a payee the review names otherwise now are typed again; a username that is only
+  // confirmed keeps them.
+  const typedFor = useRef(contact);
+  const { reset: retype, busy: checking } = pinEntry;
+  useLayoutEffect(() => {
+    const before = typedFor.current;
+    typedFor.current = contact;
+    if (before && contact && !checking && !reviewStands(before.payee, contact)) retype();
+  }, [contact, checking, retype]);
   const biometricKey = useBiometricKey(() => {
     pinSecret.current = null;
     void send();
@@ -594,7 +606,13 @@ export function ConfirmSheet({
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
-      if (withDevice && (hasCode(e, "vault.quick_unlock_unavailable") || hasCode(e, "vault.passphrase_stale"))) {
+      if (foundKeyLost(e)) {
+        // Nothing was authorised: the review stays, and its prompt says what opens the wallet now.
+        attempt.release();
+        pinRefused.current = true;
+        setAskAnyway(true);
+        void recheck().then((status) => !saysKeyLost(status) && setError(failureText(e, chain, amountUnit)));
+      } else if (withDevice && (hasCode(e, "vault.quick_unlock_unavailable") || hasCode(e, "vault.passphrase_stale"))) {
         attempt.release();
         setAskAnyway(true);
         setError(t(hasCode(e, "vault.passphrase_stale") ? "settings.security.deviceStale" : "settings.security.deviceFailed"));
@@ -799,11 +817,8 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const said = () => {
-          const text = failureText(e, chain, amountUnit, toContact, syncing);
-          return toContact && isAppError(e) && text === e.message ? null : text;
-        };
-        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : undefined);
+        const said = () => failureText(e, chain, amountUnit, toContact, syncing);
+        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
         notSent(o.text, o.error);
       }
       return;
@@ -832,7 +847,7 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit)) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
         await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));
@@ -916,7 +931,11 @@ export function ConfirmSheet({
           {watchOnlyNote === null && (
             <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
               {contact?.acceptsToo
-                ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
+                ? (
+                  <KeepsRoom other={contact.other && t("pay.confirm.acceptQuestion", { name: contact.other.name })}>
+                    {t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })}
+                  </KeepsRoom>
+                )
                 : hardware ? t("pay.confirm.trezor.review")
                 : actions.unsignedFirst
                 ? t("pay.confirm.unsignedQuestion")
@@ -932,8 +951,8 @@ export function ConfirmSheet({
                 <span className="pay-payee">
                   <Avatar letters={contact.payee.letters} identity={contact.payee.contact} />
                   <span className="pay-payee-names">
-                    <span className="confirm-label verbatim">{contact.payee.name}</span>
-                    {contact.payee.sub && <span className="contact-row-username">{contact.payee.sub}</span>}
+                    <span className="confirm-label verbatim"><KeepsRoom other={contact.other?.name ?? null}><bdi>{contact.payee.name}</bdi></KeepsRoom></span>
+                    {contact.payee.sub && <span className="contact-row-username"><KeepsRoom other={contact.other?.sub ?? null}><bdi>{contact.payee.sub}</bdi></KeepsRoom></span>}
                   </span>
                 </span>
               )}

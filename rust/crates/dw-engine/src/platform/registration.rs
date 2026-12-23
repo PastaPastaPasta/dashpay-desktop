@@ -1,10 +1,11 @@
 //! Registration: quote, the persisted state machine (§3.4), resume, discard
 //! and stranded asset locks (DP1-02).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
+use dashcore::OutPoint;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::shielded::compute_shielded_identity_create_fee;
@@ -18,6 +19,7 @@ use platform_wallet::wallet::shielded::note_selection::{
 use serde::{Deserialize, Serialize};
 
 use super::contest_watch::watch_of;
+use super::credit_costs;
 use super::dashpay::DashPay;
 use super::errors::{IdentityError, InvitationError, NameError, PlatformError, RegistrationError};
 use super::flows::{
@@ -28,15 +30,16 @@ use super::keys_policy::registration_specs;
 use super::lease::{Lease, LeaseError};
 use super::names::valid_label;
 use super::registration_flow::{self as flow, PwLib, RegistrationLib};
-use super::registration_ledger::{Ledger, Standing};
+use super::registration_ledger::{Ledger, Owner, Standing};
 use super::registration_platform;
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded;
+use super::restored_locks::Restored;
 use super::shielded::SHIELDED_ACTIVATION_VERSION;
 use super::shielded_pool::MIN_ACTIONS;
 use super::unfinished::{LockKindId, TransfersReport};
 use crate::session::Manager;
-use crate::{EngineError, NetworkSession, WalletId};
+use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistrationRequest {
@@ -2025,6 +2028,98 @@ async fn finish_under<L: RegistrationLib>(
         }
     }
     Ok(report)
+}
+
+/// The registration locks a restore read back from the chain that nothing
+/// of this install claims and that can pay for an identity: those
+/// `restored_locks` asks Platform about once they have their proof. A row of
+/// any other could never finish, and would hold up every registration.
+pub(super) async fn restored_free<L: RegistrationLib>(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &L,
+) -> Restored {
+    let keys = registration_specs().len();
+    let least = session.manager().map_err(PlatformError::from);
+    let least =
+        least.and_then(|m| credit_costs::registration_floor_duffs(m.sdk_arc().version(), keys));
+    let least = match least {
+        Ok(least) => least,
+        Err(e) => {
+            tracing::warn!(wallet_id = %wallet, error = %e, "the least a registration lock must hold is unknown");
+            return Restored::default();
+        }
+    };
+    match ledger(session, wallet, lib).await {
+        Ok(ledger) => (ledger.locks().iter())
+            .filter(|l| {
+                l.status != flow::LockStatus::Built
+                    && l.outpoint.vout == 0
+                    && l.amount >= least
+                    && ledger.owner(l) == Some(Owner::Free)
+            })
+            .collect(),
+        Err(e) => {
+            tracing::warn!(wallet_id = %wallet, error = %e, "the restored registration locks could not be read");
+            Restored::default()
+        }
+    }
+}
+
+/// Gives each restored registration lock among `unused` (Platform proved it
+/// unused) its row, as "Finish transfers" does before it runs one, so the
+/// host shows a registration to continue. For a wallet with no identity: one
+/// that has an identity sees the lock in "Finish transfers" only. Signs
+/// nothing and runs no row.
+pub(super) async fn import_restored<L: RegistrationLib>(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &L,
+    unused: &HashSet<OutPoint>,
+) {
+    let free = restored_free(session, wallet, lib).await.proved;
+    let identities = lib.identities().await;
+    let listed = |l: &flow::LockInfo| free.contains(&l.outpoint) && unused.contains(&l.outpoint);
+    if !identities.is_ok_and(|i| i.is_empty()) {
+        return;
+    }
+    // Any other lock nothing claims stays out, whatever its state: another
+    // device may be registering with it, or it is too small to finish.
+    let Ok(ledger) = ledger(session, wallet, lib).await else {
+        return;
+    };
+    if !ledger.locks().iter().any(listed) {
+        return;
+    }
+    let mut locks = ledger.locks().to_vec();
+    locks.retain(|l| listed(l) || ledger.owner(l) != Some(Owner::Free));
+    let now = crate::events::unix_now();
+    let leases = Arc::clone(&session.leases);
+    let imported = flow::ledger_op(session, wallet, move |db, flows| {
+        flow::import_stranded(db, flows, &leases, wallet, locks, Vec::new(), false, now)
+    })
+    .await;
+    match imported {
+        Ok((_, closed)) => {
+            for draft in closed {
+                flow::backup_again(session, wallet, draft);
+                flow::signal(session, wallet, draft);
+            }
+            // One no index is left for stays as it was: nothing to tell.
+            if restored_free(session, wallet, lib).await.proved != free {
+                (session.hub.pump).mark_platform(
+                    wallet,
+                    [
+                        PlatformChange::Registration { draft: None },
+                        PlatformChange::Startup,
+                    ],
+                );
+            }
+        }
+        Err(e) => {
+            tracing::warn!(wallet_id = %wallet, error = %e, "a restored registration could not be recorded");
+        }
+    }
 }
 
 /// What "Finish transfers" did with one funded row.
