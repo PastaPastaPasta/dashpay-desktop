@@ -7,7 +7,12 @@
 # need no feature.
 set -euo pipefail
 tests=(fee_bound_covers_a_transfer fee_bound_covers_a_top_up fee_bound_covers_an_identity_create
-  single_output_asset_lock_funding_fee)
+  single_output_asset_lock_funding_fee
+  fee_bound_covers_a_shield_into_a_new_pool_with_16_inputs
+  fee_bound_covers_dashpay_to_core
+  fee_bound_covers_a_move_to_dash_wallet_with_1_input
+  fee_bound_covers_a_move_to_dash_wallet_with_16_inputs
+  fee_bound_covers_dashpay_to_a_new_platform_address)
 out=$(mktemp)
 cargo test -p dw-engine --lib --features fee-meter --locked -- "${tests[@]}" | tee "$out"
 status=0
