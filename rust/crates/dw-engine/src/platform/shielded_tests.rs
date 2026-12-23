@@ -102,7 +102,7 @@ fn platform_text(address: PlatformAddress) -> String {
     address.to_bech32m_string(Network::Regtest)
 }
 
-fn core_address(n: u8) -> Address {
+pub(super) fn core_address(n: u8) -> Address {
     Address::new(
         Network::Regtest,
         Payload::PubkeyHash(PubkeyHash::from_byte_array([n; 20])),
@@ -202,7 +202,7 @@ pub(super) fn signed_spend(
                 binding_signature,
                 core_fee_per_byte: 1,
                 pooling: dpp::withdrawal::Pooling::Never,
-                output_script: CoreScript::from_bytes(vec![0x76, 0xa9, 0x14]),
+                output_script: CoreScript::new_p2pkh([n; 20]),
             },
         )),
         K::IdentityTopUp { identity_id } => StateTransition::IdentityTopUpFromShieldedPool(
