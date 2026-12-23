@@ -85,7 +85,8 @@ for (const theme of THEMES) {
       await key(page, "25");
       await expect(page.getByTestId("pay-amount")).toHaveValue("25");
       await expect(page.getByTestId("pay-amount-other")).toHaveText(/^0\.\d{2,4} DASH$/);
-      const dash = (await page.getByTestId("pay-amount-other").textContent())!.replace(" DASH", "");
+      // Its title has every duff of it, which the field and the review keep.
+      const dash = (await page.getByTestId("pay-amount-other").locator("[title]").getAttribute("title"))!.replace(" DASH", "");
       await page.getByTestId("pay-fee-line").waitFor();
       await settle(page);
       await shot(page, info, theme, "04-send-usd");
