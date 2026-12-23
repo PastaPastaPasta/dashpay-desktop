@@ -136,7 +136,7 @@ engine and FFI tests (review H2).
 **Credential requirements** (Rust enforces these in `dw_vault::Vault::authorize`, review M5; Swift's
 `AuthenticationGate.requirement(for:)` must ask for at least as much):
 
-| Vault state | `RevealSecret`, `Wipe`, `ChangeCredential`, `Governance`, `MasternodeOp` (MG-05) | `Spend`, `SignMessage`, `PlatformOp`, `IdentityScan` (E0-04) |
+| Vault state | `RevealSecret`, `Wipe`, `ChangeCredential`, `Governance`, `MasternodeOp` (MG-05) | `Payment`, `Spend`, `SignMessage`, `PlatformOp`, `IdentityScan` (E0-04) |
 |---|---|---|
 | `NoVault` | `vault.no_vault` | `vault.no_vault` |
 | `NoKeys`, `Unencrypted` | none (`Unencrypted`); a passphrase gives `vault.not_encrypted` | none (`Unencrypted`); a passphrase gives `vault.not_encrypted` |
@@ -158,7 +158,7 @@ can redirect payouts or rotate keys; MG-05 D2, #2224) are never issued by quick 
 DEC-67 intends for Touch ID DashPay writes.
 
 **Using a grant.** The call a grant authorizes redeems it (consumes it) and names the wallet it acts on:
-`TxDraft.prepare` (`Spend`, the draft's wallet), `sign_message` (`SignMessage`), `remove_wallet` (`Wipe`),
+`TxDraft.prepare` (`Payment`, or `Spend` from dwcli; the draft's wallet), `sign_message` (`SignMessage`), `remove_wallet` (`Wipe`),
 `reveal_mnemonic` (`RevealSecret`), `encrypt` (`ChangeCredential`). A grant of another purpose or for
 another wallet is refused and left in place; in the send, message and wallet domains this is their
 `grant_invalid` code. Before it plans, `TxDraft.prepare` checks without consuming the grant
