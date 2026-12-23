@@ -57,6 +57,7 @@ import { RestoredBanner } from "./RestoredBanner";
 import { RestoredStatePanel } from "./RestoredStatePanel";
 import { UpgradeNoticeBanner } from "./UpgradeNoticeBanner";
 import { DroppedNoticeBanner } from "./DroppedNoticeBanner";
+import { KeepFileNotice } from "./KeepFileNotice";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
 import { HistoryGapNotice } from "./HistoryGapNotice";
 import { OwnAddressNotice } from "./OwnAddressNotice";
@@ -1406,6 +1407,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ProtocolAdvisoryBanner network={network} />
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
+        <KeepFileNotice />
         {!trezor && <PhraseBackupRow walletId={walletId} />}
         {!trezor && <TransferAttention walletId={walletId} network={network} />}
         {!trezor && <RouteSheet walletId={walletId} network={network} />}

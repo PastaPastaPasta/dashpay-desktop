@@ -333,4 +333,6 @@ export const es: Record<string, Message> = {
   "pay.funds.shielded": "Sale de tu saldo Shielded.",
   "pay.funds.core": "Sale de tu billetera Dash.",
   "pay.funds.both": "Sale de tu saldo Shielded y de tu billetera Dash.",
+  "home.keepFile.title": "Conserva el archivo o las claves de {wallet}",
+  "home.keepFile.titleMany": { one: "Conserva el archivo o las claves de {count} billetera", many: "Conserva los archivos o las claves de {count} billeteras", other: "Conserva los archivos o las claves de {count} billeteras" },
 };

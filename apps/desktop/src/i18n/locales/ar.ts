@@ -333,4 +333,6 @@ export const ar: Record<string, Message> = {
   "pay.funds.shielded": "من رصيد Shielded الخاص بك.",
   "pay.funds.core": "من محفظة Dash الخاصة بك.",
   "pay.funds.both": "من رصيد Shielded ومحفظة Dash الخاصين بك.",
+  "home.keepFile.title": "احتفظ بملف {wallet} أو مفاتيحها",
+  "home.keepFile.titleMany": { zero: "لا توجد ملفات أو مفاتيح للاحتفاظ بها", one: "احتفظ بملف محفظة واحدة أو مفاتيحها", two: "احتفظ بملفات محفظتين أو مفاتيحهما", few: "احتفظ بملفات {count} محافظ أو مفاتيحها", many: "احتفظ بملفات {count} محفظة أو مفاتيحها", other: "احتفظ بملفات {count} محفظة أو مفاتيحها" },
 };

@@ -333,4 +333,6 @@ export const tr: Record<string, Message> = {
   "pay.funds.shielded": "Shielded bakiyenden gelir.",
   "pay.funds.core": "Dash cüzdanından gelir.",
   "pay.funds.both": "Shielded bakiyenden ve Dash cüzdanından gelir.",
+  "home.keepFile.title": "Dosyayı veya anahtarları saklayın: {wallet}",
+  "home.keepFile.titleMany": { one: "{count} cüzdanın dosyasını veya anahtarlarını saklayın", other: "{count} cüzdanın dosyalarını veya anahtarlarını saklayın" },
 };

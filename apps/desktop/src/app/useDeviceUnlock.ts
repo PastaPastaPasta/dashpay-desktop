@@ -6,6 +6,7 @@ import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/gene
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
+import { cameWithoutPhrase } from "./keepFile";
 import { isPinWallet } from "./pin";
 import { monotonicMs } from "./monotonic";
 
@@ -207,7 +208,7 @@ export function useKeysAreItsBackup(walletIds: readonly string[], pinJustSet = f
   }, [asked, list.isPending]);
   if (!asked) return false;
   if (list.isPending && !late) return null;
-  const covered = (id: string) => list.data?.some((w) => w.walletId === id && (w.watchOnly || (w.hasMnemonic && !w.legacyIssued))) === true;
+  const covered = (id: string) => list.data?.some((w) => w.walletId === id && !cameWithoutPhrase(w)) === true;
   if (walletIds.every(covered)) return false;
   const said = unlock.isFetchedAfterMount && !unlock.isError ? unlock.data : undefined;
   return pinJustSet || said === undefined || said?.protected === true || said?.pin === true;

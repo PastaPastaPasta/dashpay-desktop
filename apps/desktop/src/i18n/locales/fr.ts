@@ -333,4 +333,6 @@ export const fr: Record<string, Message> = {
   "pay.funds.shielded": "Provient de votre solde Shielded.",
   "pay.funds.core": "Provient de votre portefeuille Dash.",
   "pay.funds.both": "Provient de votre solde Shielded et de votre portefeuille Dash.",
+  "home.keepFile.title": "Conservez le fichier ou les clés de {wallet}",
+  "home.keepFile.titleMany": { one: "Conservez le fichier ou les clés de {count} portefeuille", many: "Conservez les fichiers ou les clés de {count} portefeuilles", other: "Conservez les fichiers ou les clés de {count} portefeuilles" },
 };

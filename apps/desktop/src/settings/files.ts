@@ -13,6 +13,7 @@ import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
 import { completeBackupReminder } from "../app/backupReminder";
 import { forgetCreatedWallet } from "../app/createdWallet";
+import { forgetKeepFileRead } from "../app/keepFile";
 import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
@@ -430,6 +431,7 @@ export class ImportFileModel extends Model {
         this.done = { walletIds: [report.walletId], lines: importLines(report), report };
       }
       this.done.walletIds.forEach(forgetCreatedWallet);
+      this.done.walletIds.forEach(forgetKeepFileRead);
       this.#go("done");
       this.#forget();
     } catch (e) {
@@ -505,6 +507,7 @@ export class ImportKeysModel extends Model {
       const report = await this.api.importKeyMaterial(material, options(name));
       this.done = { walletIds: [report.walletId], lines: importLines(report), report };
       forgetCreatedWallet(report.walletId);
+      forgetKeepFileRead(report.walletId);
     } catch (e) {
       this.error = failureText(e);
     }

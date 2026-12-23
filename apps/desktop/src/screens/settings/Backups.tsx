@@ -6,6 +6,7 @@ import type { CoreExportFormatName, WalletSummary } from "../../api/generated/ty
 import { keys, useAutomaticBackupFailures, useAutomaticBackups, useBackend, useBackupDirectory, useBackupPolicy, useLockStatus, useRestored, useWallets } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
+import { noteKeepFileRead } from "../../app/keepFile";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { CaptureGuard, ui, useSecretScreen } from "../../app/ui";
@@ -441,6 +442,10 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const id = useId();
   const plan = model.plan;
   const keepFile = useKeysAreItsBackup(model.done?.walletIds ?? NONE);
+  const close = () => {
+    if (keepFile && model.done) noteKeepFileRead(model.done.walletIds);
+    onClose();
+  };
   // Done once it is known whether the file must be kept: the sheet does not close before that.
   const step = model.step === "done" && keepFile === null ? "working" : model.step;
   const confirming = step === "confirming";
@@ -470,7 +475,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   };
   const [browseProblem, setBrowseProblem] = useState<string | null>(null);
   return (
-    <Sheet title={t("settings.backups.importFileTitle")} width="medium" testId="settings-import-file-sheet" focusKey={focusStep} closable={!working} onClose={onClose}>
+    <Sheet title={t("settings.backups.importFileTitle")} width="medium" testId="settings-import-file-sheet" focusKey={focusStep} closable={!working} onClose={close}>
       {(step === "path" || confirming || step === "inspecting") && (
         <form
           className="secret-form"
@@ -561,7 +566,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       )}
-      {step === "done" && model.done && <DoneLines done={model.done} keepFile={keepFile === true} onClose={onClose} />}
+      {step === "done" && model.done && <DoneLines done={model.done} keepFile={keepFile === true} onClose={close} />}
     </Sheet>
   );
 }
@@ -581,12 +586,17 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
   const working = model.working || (model.done !== null && !done);
   // A seed or a private key: the sheet stays empty until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
+  const drawn = protection === "on" || protection === "unavailable";
+  const close = () => {
+    if (drawn && keepFile && model.done) noteKeepFileRead(model.done.walletIds);
+    onClose();
+  };
   return (
-    <Sheet title={t("settings.backups.importKeysTitle")} width="medium" testId="settings-import-keys-sheet" focusKey={`${done} ${protection}`} closable={!working} onClose={onClose}>
-      {protection !== "on" && protection !== "unavailable" ? (
+    <Sheet title={t("settings.backups.importKeysTitle")} width="medium" testId="settings-import-keys-sheet" focusKey={`${done} ${protection}`} closable={!working} onClose={close}>
+      {!drawn ? (
         <ProtectionPending protection={protection} failedText={ProtectionText.failedKeys} />
       ) : model.done && done ? (
-        <DoneLines done={model.done} keepFile={keepFile === true} onClose={onClose} />
+        <DoneLines done={model.done} keepFile={keepFile === true} onClose={close} />
       ) : (
         <>
         <form

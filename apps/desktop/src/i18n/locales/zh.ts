@@ -332,4 +332,6 @@ export const zh: Record<string, Message> = {
   "pay.funds.shielded": "来自您的 Shielded 余额。",
   "pay.funds.core": "来自您的 Dash 钱包。",
   "pay.funds.both": "来自您的 Shielded 余额和 Dash 钱包。",
+  "home.keepFile.title": "请保管好{wallet}的文件或密钥",
+  "home.keepFile.titleMany": { other: "请保管好{count}个钱包的文件或密钥" },
 };

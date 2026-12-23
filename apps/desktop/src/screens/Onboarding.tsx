@@ -17,6 +17,7 @@ import type { NetworkInfo } from "../api/generated/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend, useRestored, useWallets } from "../api/queries";
 import { walletReadyToOpen } from "../components/emptyStates";
+import { noteKeepFileRead } from "../app/keepFile";
 import { useSecretScreen } from "../app/ui";
 import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
@@ -344,11 +345,12 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
   const [opening, setOpening] = useState(false);
   const ready = walletReadyToOpen(model.walletId, wallets.data);
   const listFailed = !ready && wallets.isError;
+  const keepFile = useKeysAreItsBackup(model.restoredIds, model.madeWithPin);
   const open = () => {
     setOpening(true);
+    if (keepFile) noteKeepFileRead(model.restoredIds);
     void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
   };
-  const keepFile = useKeysAreItsBackup(model.restoredIds, model.madeWithPin);
   const goesStraightOn = device.info.mobile && !model.restoredSkipped && keepFile === false;
   const opened = useRef(false);
   useEffect(() => {

@@ -333,4 +333,6 @@ export const pt: Record<string, Message> = {
   "pay.funds.shielded": "Sai do seu saldo Shielded.",
   "pay.funds.core": "Sai da sua carteira Dash.",
   "pay.funds.both": "Sai do seu saldo Shielded e da sua carteira Dash.",
+  "home.keepFile.title": "Guarde o arquivo ou as chaves de {wallet}",
+  "home.keepFile.titleMany": { one: "Guarde o arquivo ou as chaves de {count} carteira", many: "Guarde os arquivos ou as chaves de {count} carteiras", other: "Guarde os arquivos ou as chaves de {count} carteiras" },
 };

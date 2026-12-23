@@ -333,4 +333,6 @@ export const ru: Record<string, Message> = {
   "pay.funds.shielded": "Из вашего баланса Shielded.",
   "pay.funds.core": "Из вашего кошелька Dash.",
   "pay.funds.both": "Из вашего баланса Shielded и кошелька Dash.",
+  "home.keepFile.title": "Сохраните файл или ключи: {wallet}",
+  "home.keepFile.titleMany": { one: "Сохраните файлы или ключи {count} кошелька", few: "Сохраните файлы или ключи {count} кошельков", many: "Сохраните файлы или ключи {count} кошельков", other: "Сохраните файлы или ключи {count} кошелька" },
 };

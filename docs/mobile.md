@@ -470,6 +470,13 @@ up; at most four such documents stay open until the app they come from answers.
 iOS's own copy goes as soon as it is open. The picker filters by type only for pictures: neither OS
 knows a type for `.dwbackup` or `.dat`, and what a file is its content tells.
 
+A wallet such a file or keys added without a recovery phrase comes back only from
+them where the phone's PIN or lock opens it, as no backup file is made. The page
+that ends the import says so and does not close before that is known; Home says it
+too until someone has closed that line (`src/app/keepFile.ts`). The app keeps on
+the phone for which wallets it was closed, not for which it is owed, so an import
+that a lock, a link or the end of the app cut off owes it all the same.
+
 ### Shared files
 
 A file for the share sheet (an export: a CSV, a backup, a plaintext key

@@ -333,4 +333,6 @@ export const ja: Record<string, Message> = {
   "pay.funds.shielded": "Shielded の残高から支払われます。",
   "pay.funds.core": "Dashウォレットから支払われます。",
   "pay.funds.both": "Shielded の残高とDashウォレットから支払われます。",
+  "home.keepFile.title": "{wallet}のファイルまたは鍵を保管してください",
+  "home.keepFile.titleMany": { other: "{count}個のウォレットのファイルまたは鍵を保管してください" },
 };
