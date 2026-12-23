@@ -2453,6 +2453,8 @@ commands! {
             .recover_vault(id.0, mnemonic, bip39_passphrase, new_passphrase)
             .await?;
         forget_every_slot(&state, &session).await;
+        // The run the recovery started may have read a slot before it went.
+        session.back_up_after_credential_change();
         restored_from_phrase(&state, &session, &id).await;
         Ok(VaultRecovery {
             status: session.vault().status().into(),
@@ -2630,6 +2632,8 @@ commands! {
             }
         };
         forget_device(&state, &session, &[SlotKind::Device]).await;
+        // The run the change started may have read the slot before it went.
+        session.back_up_after_credential_change();
         Ok(status.into())
     }
 
@@ -3056,6 +3060,8 @@ commands! {
             }
         };
         forget_device(&state, &session, &[SlotKind::Pin, SlotKind::PinBiometric, SlotKind::Device]).await;
+        // The run the change started may have read the slot before it went.
+        session.back_up_after_credential_change();
         if status.quick_unlock_enrolled {
             biometric_off(&state, &session).await;
             status = session.vault().status();

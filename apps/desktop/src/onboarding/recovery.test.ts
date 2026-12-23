@@ -120,8 +120,8 @@ describe("recovery phrase view model", () => {
       const w = world();
       w.phrases.set(WALLET_B, PHRASE);
       w.backups = new Map([[WALLET_A, "pending"], [WALLET_B, "verified"]]);
-      const model = new RecoveryPhraseModel(w, { backup, newPinDue: true, random: () => 0.5 });
-      await model.load(WALLET_A);
+      const model = new RecoveryPhraseModel(w, { backup, random: () => 0.5 });
+      await model.load(WALLET_A, true);
       return { w, model };
     };
     const answer = (model: RecoveryPhraseModel) => {

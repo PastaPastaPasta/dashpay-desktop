@@ -791,6 +791,18 @@ the phrase opens the vault again, the restart that lets the restore through.
 The offer reaches only a wallet that is still open: the user has to come back before Auto-Lock (a
 minute by default, at once with "Immediately"). The phone's own prompt does not count as leaving.
 
+While a new PIN is due, neither the old PIN nor the phone's lock proves anything. Every place that asks
+for one of them says so, asks the phone nothing and offers the new PIN instead; none leads to Forgot,
+as a restore replaces the whole vault and keeps only the wallet whose phrase is typed. The new PIN's
+sheet (`lostPin`) opens over the sheet that asked, which then goes on with the new PIN: a payment, a
+vote, wiping the wallet. The recovery phrase and the masternode keys are dialogs like it, so it takes
+their place, and the sheets that change the credential close: these are opened again. An attempt that
+itself finds the key gone reads the status again and stays where it was. The places are named, prompt
+by prompt, in `e2e/mobile/credentialPlaces.ts`: `credentialPlaces.test.ts` holds that list to the code,
+so a prompt added later fails it until it is named, and `e2e/mobile/new-pin-places.spec.ts` walks
+through them. The reviews and tools that ask by the one grant step (`GrantSheet`) are walked by seven
+of their sheets and pages, not by each.
+
 The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
 it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,
 whatever its write said. If it did not land the wallet stays open, the new PIN stays due and no wallet
@@ -909,10 +921,17 @@ a backup. So:
 - Back up refuses with `app.device_protected_backup`, and the copy explains
   that the recovery phrase is the backup, or that the user can add a
   passphrase first.
-- Automatic backups the engine writes on the phone are sealed the same way. On
-  the phone they are harmless: they are encrypted under a 256-bit random
-  secret. They are also only useful while the store has the key. The engine is
-  unchanged; this note is the decision.
+- No automatic backup is made of a device-protected or PIN wallet
+  (`NetworkSession::set_device_bound`, set by dw-app from the index files). It
+  would be sealed the same way, so it would open on no other phone, and on this
+  one nothing reads it back: starting over after a damaged database makes a new
+  vault, which can't open it, and a wipe deletes the key. They start again once
+  the wallet has a typed passphrase.
+- Settings, Backups shows the recovery phrase in the place of the backup files,
+  Home offers no file backup, and Remove and Wipe name the phrase as the only way
+  back; for a wallet a phrase doesn't restore whole, the file or keys it was added
+  with, or an export for Dash Core. Remove offers the phrase first while it was
+  never backed up.
 
 ## Threat model
 

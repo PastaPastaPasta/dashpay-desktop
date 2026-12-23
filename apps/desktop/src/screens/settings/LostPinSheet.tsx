@@ -9,12 +9,12 @@ import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { device } from "../../app/device";
 import { usePhraseBackups } from "../../app/phraseBackup";
-import { ui } from "../../app/ui";
 import { credentialChanged } from "../../app/useDeviceUnlock";
 import { NewPin } from "../../components/PinPad";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
+import { RecoveryPhraseSheet } from "../RecoveryPhrase";
 
 export function LostPinSheet({ walletId, onClose }: { walletId: string | null; onClose: () => void }) {
   const t = useT();
@@ -28,6 +28,8 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   // The window's wallet first, then any other whose phrase nobody wrote down.
   const pending = [...(usePhraseBackups() ?? [])].filter(([, state]) => state === "pending").map(([id]) => id);
   const unwritten = pending.find((id) => id === walletId) ?? pending[0];
+  // Written down here, over whatever sheet this one is over; then the new PIN again.
+  const [phraseOf, setPhraseOf] = useState<string | null>(null);
   const why = unwritten ? "lock.pin.lost" : "lock.pin.lostBackedUp";
   const set = async (pin: string) => {
     setBusy(true);
@@ -47,6 +49,7 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
       setBusy(false);
     }
   };
+  if (phraseOf) return <RecoveryPhraseSheet walletId={phraseOf} backup onClose={() => setPhraseOf(null)} />;
   return (
     <Sheet title={t("lock.pin.setNew")} width="small" testId="lost-pin" closable={!busy} onClose={onClose}>
       {/* As tall as the taller of its two texts, so the pad stays where it is. */}
@@ -58,7 +61,7 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
           {t(unsaved ? why : "lock.pin.unsaved")}
         </p>
       </div>
-      <NewPin testId="lost-pin-new" title={t("lock.pin.new")} error={error} busy={busy} onPin={set} onPhrase={unwritten ? () => ui.set({ dialog: "recoveryPhrase", recoveryWallet: unwritten, recoveryBackup: true }) : undefined} />
+      <NewPin testId="lost-pin-new" title={t("lock.pin.new")} error={error} busy={busy} onPin={set} onPhrase={unwritten ? () => setPhraseOf(unwritten) : undefined} />
     </Sheet>
   );
 }

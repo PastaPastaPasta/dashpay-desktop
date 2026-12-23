@@ -53,13 +53,13 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
   const t = useT();
   const backend = useBackend();
   const newPinDue = useDeviceUnlock()?.newPinDue === true;
-  const [model] = useState(() => new RecoveryPhraseModel(backend, { backup, newPinDue }));
+  const [model] = useState(() => new RecoveryPhraseModel(backend, { backup }));
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => {
-    void model.load(walletId);
+    void model.load(walletId, newPinDue);
     return () => model.dispose();
-  }, [model, walletId]);
+  }, [model, walletId, newPinDue]);
   // The whole sheet: nothing shows until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
   const name = model.wallets.find((w) => w.walletId === model.walletId)?.name;

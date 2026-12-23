@@ -65,8 +65,7 @@ export class RecoveryPhraseModel extends Model {
   /** dw-app's check from the reveal: the positions asked, and the ticket that records the answer. */
   #check: PhraseCheck | null = null;
   readonly #random: () => number;
-  /** A new PIN is due (`newPinDue`), and the wallets whose phrase is not backed up. */
-  readonly #newPinDue: boolean;
+  /** While a new PIN is due: the wallets whose phrase is not backed up. */
   #pending = new Set<string>();
   /** Bumped when the sheet closes: a reveal started before is dropped (StrictMode closes and
    * opens the same model again, so not a flag). */
@@ -74,12 +73,11 @@ export class RecoveryPhraseModel extends Model {
 
   constructor(
     private readonly api: Api,
-    opts: { backup?: boolean; newPinDue?: boolean; random?: () => number } = {},
+    opts: { backup?: boolean; random?: () => number } = {},
   ) {
     super();
     this.lock = new LockModel(api);
     this.backup = opts.backup ?? false;
-    this.#newPinDue = opts.newPinDue ?? false;
     this.#random = opts.random ?? systemRandom;
   }
 
@@ -159,8 +157,10 @@ export class RecoveryPhraseModel extends Model {
     this.verifyMistake = false;
   }
 
-  /** `preferred` is chosen when it has a phrase (the window's wallet). */
-  async load(preferred: string | null = null) {
+  /** `preferred` is chosen when it has a phrase (the window's wallet). `newPinDue`: no PIN opens the
+   * wallet any more (`DeviceUnlockStatus`). */
+  async load(preferred: string | null = null, newPinDue = false) {
+    const epoch = this.#epoch;
     try {
       const [status, summaries] = await Promise.all([this.api.lockStatus(), this.api.listWallets()]);
       const secrets = new Set(status.walletsWithSecrets);
@@ -168,7 +168,8 @@ export class RecoveryPhraseModel extends Model {
       this.wallets = summaries
         .filter((s) => s.hasMnemonic && !s.watchOnly && secrets.has(s.walletId))
         .map((s) => ({ walletId: s.walletId, name: walletDisplayName(s) }));
-      if (this.#newPinDue && this.api.revealLostPhrase && this.api.phraseBackups) {
+      this.#pending = new Set();
+      if (newPinDue && this.api.revealLostPhrase && this.api.phraseBackups) {
         this.#pending = new Set((await this.api.phraseBackups()).filter((b) => b.state === "pending").map((b) => b.walletId));
       }
     } catch (e) {
@@ -176,6 +177,8 @@ export class RecoveryPhraseModel extends Model {
       return this.#go("failed");
     }
     if (this.encrypted) await this.lock.load();
+    // Loaded again meanwhile, by another credential's rule.
+    if (epoch !== this.#epoch) return;
     if (this.wallets.length === 0) this.#go("unavailable");
     else if (preferred && this.wallets.some((w) => w.walletId === preferred)) this.choose(preferred);
     // The backup checks the wallet it was opened for, never another one in its place.

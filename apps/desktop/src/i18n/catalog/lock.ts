@@ -92,6 +92,8 @@ export const lock = {
     /** The same once the phrase is written down. */
     lostBackedUp: "Without one, only your recovery phrase opens this wallet again.",
     unsaved: "The new PIN wasn't saved. Try again. If it fails again, free up space on this phone.",
+    /** Then, in place of any prompt for the old PIN: its button is `setNew`. */
+    lostFirst: "The phone lost this wallet's key. Set a new PIN first.",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
     useBiometric: "Use {method}?",
     /** Under "Use Face ID?": the question names it, the button does not again. */

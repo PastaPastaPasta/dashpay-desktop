@@ -188,6 +188,28 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   await expect(sheet(page)).toHaveCount(0);
 });
 
+test("over a payment the phrase opens in the new PIN's place, and leads back to it and to the payment", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await sheet(page).getByRole("button", { name: "Close" }).tap();
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("compact-title").tap();
+  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+  await page.getByTestId("pay-amount").tap();
+  for (const k of ["0", "point", "1"]) await page.getByTestId(`amount-key-${k}`).tap();
+  await page.getByTestId("pay-continue").tap();
+  await page.getByTestId("pay-confirm-pin-new-pin").tap();
+  await expect(sheet(page)).toBeVisible();
+  await answerCheck(page, await showPhrase(page));
+  await expect(phraseSheet(page)).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible();
+  await setNewPin(page);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByTestId("pay-confirm-total")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-pin-keys")).toBeVisible();
+});
+
 test("Security shows an unwritten phrase the same way, and a wallet whose PIN works still asks for it", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await sheet(page).getByRole("button", { name: "Close" }).tap();

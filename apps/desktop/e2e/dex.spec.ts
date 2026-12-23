@@ -12,8 +12,8 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(SHOTS_DIR, `${name}.png`) });
 }
 
-async function openSwapConfirmation(page: Page) {
-  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+async function openSwapConfirmation(page: Page, theme: "light" | "dark" = "light") {
+  await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
   await page.getByTestId("sidebar-swap").click();
   await page.getByTestId("dex-start-sell").click();
   await page.getByTestId("dex-sell-amount").fill("1.5");
@@ -22,6 +22,12 @@ async function openSwapConfirmation(page: Page) {
   await page.getByTestId("dex-sell-next-review").click();
   await page.getByTestId("dex-sell-confirm").click();
 }
+
+const emitHistory = (page: Page) =>
+  page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    emit({ kind: "historyChanged", network: world.launch.network.dirName, walletId: world.wallets[0].summary.walletId, txids: [] });
+  });
 
 test("#2377 a swap stops asking to send when the wallet becomes watch-only", async ({ page }) => {
   await openSwapConfirmation(page);
@@ -58,7 +64,6 @@ for (const lock of [false, true]) {
     else await expect(page.locator(".dex-order-row").filter({ hasText: "1.5 DASH" })).toHaveCount(1);
     await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
     expect(await calls("dex_sell_broadcast")).toBe(lock ? 0 : 1);
-    expect(await calls("dex_record_sell_order")).toBe(lock ? 0 : 1);
   });
 }
 
@@ -86,7 +91,6 @@ test("another wallet shown, even briefly, cancels a dismissed Swap authorization
   await page.getByTestId("sidebar-swap").click();
   await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
   expect(await calls("dex_sell_broadcast")).toBe(0);
-  expect(await calls("dex_record_sell_order")).toBe(0);
 });
 
 for (const theme of FUNCTIONAL_THEMES) {
@@ -377,7 +381,7 @@ test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }
 });
 
 for (const theme of FUNCTIONAL_THEMES) {
-  test(`A swap whose order record fails to save says it was sent and offers no second payment (${theme})`, async ({ page }) => {
+  test(`A swap whose app stops while its deposit is sent is listed at the next start, as maybe sent (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
     await page.getByTestId("dex-start-sell").click();
@@ -386,23 +390,166 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
     await page.getByTestId("dex-sell-next-review").click();
     await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
-    await page.evaluate(() => window.__dwFixture!.fail("dex_record_sell_order", "none"));
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "unknown"));
 
     await page.getByTestId("dex-sell-confirm").click();
     const pass = page.getByTestId("pay-confirm-passphrase");
     if (await pass.isVisible()) await pass.fill("demo");
     await page.getByTestId("pay-confirm-send").click();
-    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    await page.getByTestId("pay-result-close").click();
+    await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
 
-    await expect(page.getByTestId("dex-sell-sent-unrecorded")).toBeVisible();
-    await expect(page.getByTestId("dex-sell-sent-txid")).toHaveText(/^[0-9a-f]{64}$/);
-    await expect(page.getByTestId("dex-sell-review")).toHaveCount(0);
-    await expect(page.getByTestId("dex-sell-confirm")).toHaveCount(0);
-    await shot(page, `dex-sell-sent-unrecorded-${theme}`);
+    await page.evaluate(() => window.__dwFixture!.relaunch());
+    await page.getByTestId("lock-field").fill("demo");
+    await page.keyboard.press("Enter");
+    await page.getByTestId("sidebar-swap").click();
+    const row = page.locator(".dex-order-row");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("1.5 DASH");
+    await expect(row).toContainText("Swap may have been sent");
+    await expect(row).not.toContainText("Awaiting deposit");
+    await shot(page, `dex-list-maybe-sent-${theme}`);
+    await row.click();
 
-    await page.getByTestId("dex-sell-sent-back").click();
+    const order = page.getByTestId("dex-order-detail");
+    await expect(order).toHaveAttribute("data-status", "awaitingDeposit");
+    await expect(order.getByRole("heading")).toHaveText("Swap may have been sent");
+    await expect(order).toContainText("We couldn't confirm your Dash was sent.");
+    await expect(order).not.toContainText("Awaiting deposit");
+    await expect(order).toContainText("You send (DASH)");
+    await expect(order).toContainText("Refund address");
+    await expect(order).not.toContainText("Swapping 1.5 DASH");
+    await shot(page, `dex-sell-maybe-sent-${theme}`);
+
+    // The provider sees the deposit: the order goes on as any other.
+    await page.getByTestId("dex-order-refresh").click();
+    await expect(order).toHaveAttribute("data-status", "pending");
+    await expect(order.getByRole("heading")).toHaveText("Swapping 1.5 DASH → BTC");
+
+    // No sign of it an hour after its quote ended.
+    await page.evaluate(() => {
+      for (const o of Object.values(window.__dwFixture!.world.swapOrders!).flat()) o.status = "expired";
+    });
+    await order.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(row).toContainText("Swap may have been sent");
+    await row.click();
+    await expect(order).toHaveAttribute("data-status", "expired");
+    await expect(order).toContainText("We couldn't confirm your Dash was sent.");
+    await expect(order).toContainText("You send (DASH)");
+    await shot(page, `dex-sell-expired-${theme}`);
+  });
+
+  test(`A swap sent on Try again opens as sent, before its list is read again (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "unknown"));
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dex_orders").length);
+    const before = await reads();
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
+    await expect.poll(reads, "the list was read while the deposit was unconfirmed").toBeGreaterThan(before);
+
+    const release = await page.evaluateHandle(() => {
+      window.__dwFixture!.world.send.broadcast = "ok";
+      return window.__dwFixture!.hold("dex_orders", undefined, true);
+    });
+    await page.getByTestId("pay-result-retry").click();
+    const order = page.getByTestId("dex-order-detail");
+    await expect(order.getByRole("heading")).toHaveText("Swapping 1.5 DASH → BTC");
+    await expect(order).toHaveAttribute("data-status", "pending");
+    await release.evaluate((r) => r());
+    await expect(order).toHaveAttribute("data-status", "pending");
+  });
+
+  test(`A swap left while it was being sent is never listed as maybe sent once it went out (${theme})`, async ({ page }) => {
+    await openSwapConfirmation(page, theme);
+    const releaseSend = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_sell_broadcast"));
+    const setStatus = (status: "awaitingDeposit" | "pending") => page.evaluate((next) => {
+      for (const o of Object.values(window.__dwFixture!.world.swapOrders!).flat()) o.status = next;
+    }, status);
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dex_orders").length);
+    const sheet = page.getByTestId("pay-confirm");
+    await sheet.getByTestId("pay-confirm-passphrase").fill("demo");
+    await sheet.getByTestId("pay-confirm-send").click();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("dex_sell_broadcast"))).toBe(true);
+    // The app saved the swap and is still sending: the list is read with it waiting.
+    await setStatus("awaitingDeposit");
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId("sidebar-home").click();
+    await page.getByTestId("sidebar-swap").click();
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    const before = await reads();
+    await emitHistory(page);
+    await expect.poll(reads).toBeGreaterThan(before);
+
+    // The network takes it, and the next read of the list is slow.
+    await setStatus("pending");
+    const releaseList = await page.evaluateHandle(() => {
+      const maybe = { shown: false };
+      const look = () => {
+        if ([...document.querySelectorAll(".dex-order-row")].some((r) => r.textContent!.includes("may have been sent"))) maybe.shown = true;
+        requestAnimationFrame(look);
+      };
+      look();
+      return { maybe, resume: window.__dwFixture!.hold("dex_orders", undefined, true) };
+    });
+    await releaseSend.evaluate((r) => r());
+    const row = page.locator(".dex-order-row");
+    await expect(row).toContainText("Pending");
+    await releaseList.evaluate((l) => l.resume());
+    await expect(row).toContainText("Pending");
+    expect(await releaseList.evaluate((l) => l.maybe.shown)).toBe(false);
+  });
+
+  test(`Transaction details of a swap that may have been sent never ask for a deposit (${theme})`, async ({ page }) => {
+    await openSwapConfirmation(page, theme);
+    const sheet = page.getByTestId("pay-confirm");
+    await sheet.getByTestId("pay-confirm-passphrase").fill("demo");
+    await sheet.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("dex-order-detail")).toBeVisible();
+    await page.evaluate(() => {
+      for (const o of Object.values(window.__dwFixture!.world.swapOrders!).flat()) o.status = "awaitingDeposit";
+    });
+    await emitHistory(page);
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "awaitingDeposit");
+    await page.getByTestId("sidebar-activity").click();
+    await page.locator("button.tx-row", { hasText: "Swap DASH →" }).first().click();
+    const swap = page.getByTestId("tx-detail-swap");
+    await expect(swap).toContainText("Swap may have been sent");
+    await expect(swap).not.toContainText("Awaiting deposit");
+    await shot(page, `dex-tx-detail-maybe-sent-${theme}`);
+  });
+
+  test(`A swap whose deposit never left is not listed (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "rejected"));
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("pay-result-failed")).toBeVisible();
+    await page.getByTestId("pay-result-back").click();
+    await expect(page.getByTestId("dex-sell-review")).toBeVisible();
+    await page.getByRole("button", { name: "All swaps" }).first().click();
     await expect(page.getByTestId("dex-portal")).toBeVisible();
+    await expect(page.locator(".dex-order-row")).toHaveCount(0);
   });
 }
 
@@ -1161,7 +1308,7 @@ test("on testnet Swap is a preview: the pair, live quotes and the review, its la
   await expect(page.getByTestId("dex-sell-deposit-shown")).toHaveCount(0);
   // Only the preview's dry quotes: no live quote, no deposit, nothing prepared or kept.
   expect(await calls("dex_preview_quote")).toBeGreaterThan(0);
-  for (const command of ["dex_quote", "dex_prepare_sell_draft", "dex_sell_broadcast", "dex_record_sell_order"]) expect(await calls(command)).toBe(0);
+  for (const command of ["dex_quote", "dex_prepare_sell_draft", "dex_sell_broadcast"]) expect(await calls(command)).toBe(0);
 
   await page.getByRole("button", { name: "All swaps" }).first().click();
   await page.getByTestId("dex-start-buy").click();

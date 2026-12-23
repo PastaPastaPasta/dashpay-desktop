@@ -8,9 +8,9 @@
 #
 # Needs the SDK from ci/github/android-sdk.sh (ANDROID_HOME, NDK_HOME, ANDROID_BUILD_TOOLS), JDK 17 as `java`,
 # rustup with rust/rust-toolchain.toml's toolchain, node and pnpm, and the pinned-sources protoc.
-# Gradle is pinned three ways, all checked before it runs:
-#   - the committed wrapper jar must be Gradle's own (its SHA-256 below, from services.gradle.org);
-#   - the wrapper downloads exactly the distribution below and checks its SHA-256 (distributionSha256Sum, written
+# Gradle is pinned three ways, all checked before it runs (ci/github/android-gradle-setup.sh):
+#   - the committed wrapper jar must be Gradle's own (its SHA-256 there, from services.gradle.org);
+#   - the wrapper downloads exactly the distribution named there and checks its SHA-256 (distributionSha256Sum, written
 #     into gradle-wrapper.properties of this checkout only);
 #   - every dependency Gradle resolves (plugins, the Android Gradle plugin and aapt2, the libraries in the APK, the
 #     Tauri plugins' own) must match ci/android/verification-metadata.xml (Gradle dependency verification, SHA-256),
@@ -30,73 +30,8 @@ gen=$root/rust/crates/dw-app/gen/android
 : "${ANDROID_HOME:?run ci/github/android-sdk.sh first}" "${NDK_HOME:?run ci/github/android-sdk.sh first}"
 : "${ANDROID_BUILD_TOOLS:?run ci/github/android-sdk.sh first}"
 
-wrapper_jar_sha256=497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7 # gradle-9.6.1-wrapper.jar
-dist_url='https\://services.gradle.org/distributions/gradle-9.9.2-bin.zip'
-dist_sha256=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b
-
-got=$(sha256sum <"$gen/gradle/wrapper/gradle-wrapper.jar")
-[[ "${got%% *}" == "$wrapper_jar_sha256" ]] ||
-  { echo "::error::android-release-build: gradle-wrapper.jar is not the pinned Gradle wrapper (${got%% *})" >&2; exit 1; }
-props=$gen/gradle/wrapper/gradle-wrapper.properties
-[[ "$(sed -n 's/^distributionUrl=//p' "$props")" == "$dist_url" ]] ||
-  { echo "::error::android-release-build: gradle-wrapper.properties names another Gradle than $dist_url: update the pins here" >&2; exit 1; }
-if grep -q '^distributionSha256Sum=' "$props"; then
-  [[ "$(sed -n 's/^distributionSha256Sum=//p' "$props")" == "$dist_sha256" ]] ||
-    { echo "::error::android-release-build: gradle-wrapper.properties pins another distribution SHA-256" >&2; exit 1; }
-else
-  echo "distributionSha256Sum=$dist_sha256" >>"$props"
-fi
-if [[ -e "$gen/gradle/verification-metadata.xml" ]]; then
-  cmp -s "$gen/gradle/verification-metadata.xml" "$root/ci/android/verification-metadata.xml" ||
-    { echo "::error::android-release-build: gen/android/gradle/verification-metadata.xml differs from ci/android's" >&2; exit 1; }
-else
-  cp "$root/ci/android/verification-metadata.xml" "$gen/gradle/verification-metadata.xml"
-fi
-
-# Maven Central answers runners with 429 Too Many Requests at times: Gradle retries with backoff, worker count and
-# JVM heap are capped so Gradle neither floods Maven Central nor crowds the Rust link out of runner memory (#2422),
-# and buildSrc's dependencies (the first Gradle resolves) are fetched, verified against the same metadata, before
-# the long Rust build, so a refusal costs seconds and is retried here. That copy of buildSrc builds nothing.
-# Use a disposable Gradle home when the caller did not supply one so local runs never persist CI worker/heap limits
-# into $HOME/.gradle/gradle.properties.
-gradle_home_tmp=""
-once_dir=""
-cleanup() {
-  [[ -z "$once_dir" ]] || rm -rf "$once_dir"
-  if [[ -n "$gradle_home_tmp" ]]; then
-    "$gen/gradlew" --stop >/dev/null 2>&1 || true
-    rm -rf "$gradle_home_tmp"
-  fi
-}
-trap cleanup EXIT
-if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
-  gradle_home_tmp=$(mktemp -d)
-  export GRADLE_USER_HOME="$gradle_home_tmp"
-fi
-gradle_home=$GRADLE_USER_HOME
-mkdir -p "$gradle_home"
-# Kotlin compiles inside the Gradle daemon, so no separate Kotlin daemon stays resident for the rest of the build.
-cat >>"$gradle_home/gradle.properties" <<'PROPS'
-systemProp.org.gradle.internal.repository.max.retries=8
-systemProp.org.gradle.internal.repository.initial.backoff=10000
-org.gradle.workers.max=2
-org.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8
-org.gradle.vfs.watch=false
-kotlin.compiler.execution.strategy=in-process
-PROPS
-warm=$(mktemp -d)
-mkdir -p "$warm/gradle"
-cp -R "$gen/buildSrc/build.gradle.kts" "$gen/buildSrc/src" "$warm/"
-: >"$warm/settings.gradle.kts"
-cp "$root/ci/android/verification-metadata.xml" "$warm/gradle/"
-for attempt in 1 2 3 4 5 6; do
-  if "$gen/gradlew" --project-dir "$warm" --no-configuration-cache --max-workers=2 -q dependencies >/dev/null; then break; fi
-  ((attempt < 6)) || { echo "::error::android-release-build: buildSrc's dependencies did not resolve" >&2; exit 1; }
-  echo "android-release-build: buildSrc's dependencies did not resolve (attempt $attempt); again in $((attempt * 60)) s" >&2
-  sleep $((attempt * 60))
-done
-"$gen/gradlew" --project-dir "$warm" --stop >/dev/null 2>&1 || true
-rm -rf "$warm"
+# shellcheck source=ci/github/android-gradle-setup.sh
+source "$here/android-gradle-setup.sh"
 
 code=$("$here/mobile-version.sh" code "$version")
 config=$(jq -cn --arg v "$version" --argjson c "$code" '{version: $v, bundle: {android: {versionCode: $c}}}')
