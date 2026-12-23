@@ -12509,7 +12509,8 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-tertiary);
 }
 
-@media (max-width: 720px) {
+/* The icon over the word before the longest one ("Экранированный") would break beside it. */
+@media (max-width: 860px) {
   :where(:root:not([data-layout="compact"])) .receive-selector button {
     flex-direction: column;
     gap: var(--dw-space-xxs);
