@@ -78,8 +78,6 @@ export function usePhraseBackups(): ReadonlyMap<string, PhraseBackup> | undefine
     queryFn: async () => new Map((await b.phraseBackups()).map((e) => [e.walletId, e.state] as const)),
     staleTime: 0,
     retry: false,
-    // dw-app's own record: read with no network too.
-    networkMode: "always",
   });
   return query.data;
 }

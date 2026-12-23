@@ -46,8 +46,6 @@ export function useDeviceUnlockQuery(enabled = true) {
     // Back in the app the PIN's wait is read again: the time away counted there, not here.
     refetchOnWindowFocus: "always",
     refetchInterval: (query) => (rereadPinLength(query) ? 1_000 : false),
-    // The phone's own answer: read with no network too, or a new PIN set there would stay due.
-    networkMode: "always",
     enabled,
   });
 }
