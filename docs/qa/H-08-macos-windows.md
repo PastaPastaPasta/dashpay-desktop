@@ -479,8 +479,8 @@ enabled; the receiver is not under Pending Requests after the confirmation.
        no display name; **Change** goes back to the list.
 2. [ ] Enter 0.01 tDASH in the amount field (its label names the unit: `0.01` in tDASH, `10` in mtDASH) and the
        **Note** `h08 A to B`. Choose **Review**.
-3. [ ] Expected: the sheet "Confirm payment", "Do you want to send this payment?", with "Pay to" B, the "Amount",
-       the "Network fee" and the "Total". Choose **Send** (after the **Passphrase** if the sheet asks for it).
+3. [ ] Expected: the sheet "Confirm payment" with the amount, "Send to" B, the "Network fee" and the "Total", and
+       **Details** closed. Choose **Send** (after the **Passphrase** if the sheet asks for it).
 4. [ ] Expected: "Payment sent" with its "Transaction ID". Write the txid into the worksheet. Choose **Show in
        Activity**. Expected: "Transaction details" names B.
 5. [ ] On B, within a few minutes: the bell shows "<A> sent you a payment" (or "Received <amount>" under
@@ -654,8 +654,8 @@ passphrase. Turn it off again at the end if you prefer.
       one. Expected: the error is announced and tied to the field. Correct it: the sink address.
 - [ ] Type an amount larger than the balance. Expected: "The amount exceeds your balance." (or the fee variant)
       announced, and **Review** announced as unavailable with the reason. Correct it to 0.001 tDASH.
-- [ ] Choose **Review**. Expected: "Confirm payment" announced as a dialog; "Do you want to send this payment?",
-      then "Pay to", "Amount", "Network fee" and "Total", each with its value; the **Passphrase** field; **Send**.
+- [ ] Choose **Review**. Expected: "Confirm payment" announced as a dialog; the amount, then "Send to",
+      "Network fee" and "Total", each with its value; the **Details** button; the **Passphrase** field; **Send**.
       Press Escape. Expected: the sheet closes and the focus is back on **Review**. Choose **Review** again, enter
       the passphrase and choose **Send**.
 - [ ] Expected: "Payment sent" announced (the result sheet's title), with "Transaction ID", **Copy transaction

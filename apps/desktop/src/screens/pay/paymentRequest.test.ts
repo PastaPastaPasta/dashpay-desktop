@@ -14,6 +14,9 @@ import { ackNote, countdown, expiryText, failureText, paymentRequestRefused, req
 import { RequestPanel, requestSpec, type RequestView } from "./PaymentRequestPay";
 import type { DraftApi } from "./useDraft";
 
+// Details drawn open: what the review keeps there is in its markup too.
+vi.mock("../../components/DetailsSheet", () => ({ DetailsSheet: ({ children }: { children: ReactNode }) => children }));
+
 const NETWORK: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const NOW_SECS = NOW / 1000;
@@ -228,6 +231,7 @@ describe("payment request confirm sheet", () => {
       expect(t).toContain("in 15:00");
       expect(html).toContain(`<span class="address-full">${A}</span>`);
       expect(html).toContain(`<span class="address-full">${B}</span>`);
+      expect(html).toContain('data-testid="pay-confirm-fee-mode"');
       expect(html).not.toContain('data-testid="pay-confirm-unsigned"');
       expect(html).not.toContain('data-testid="pay-confirm-request-expired"');
     } finally {
