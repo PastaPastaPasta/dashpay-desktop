@@ -152,11 +152,11 @@ async function recordFrames(page: Page) {
   await page.waitForFunction(() => (window as unknown as { __cj: unknown[] }).__cj.length >= 3);
 }
 
-type Rise = { running: boolean; way: number[]; ended: boolean };
+type Rise = { running: boolean; length: number; way: number[]; ended: boolean };
 
-/** The title's glide from now on: whether it runs when it begins, the title's top at its start, a quarter, half,
- * three quarters and its end, and whether it ends by itself. Asked of the glide, not of painted frames: the first time a
- * fresh WebKit draws a running mix it paints nothing for longer than the glide takes. */
+/** The title's glide from now on: whether it runs when it begins, how long it takes, the title's top at its start, a
+ * quarter, half, three quarters and its end, and whether it ends by itself. Asked of the glide, not of painted frames:
+ * the first time a fresh WebKit draws a running mix it paints nothing for longer than the glide takes. */
 async function recordRise(page: Page) {
   await page.evaluate(() => {
     const w = window as unknown as { __rise: Rise[] };
@@ -165,9 +165,11 @@ async function recordRise(page: Page) {
     const moves = (e: Event) => (e.target as Element).contains(title) && (e as TransitionEvent).propertyName === "transform";
     document.addEventListener("transitionrun", (e) => {
       if (!moves(e)) return;
-      const glide = (e.target as Element).getAnimations().find((a) => (a as CSSTransition).transitionProperty === "transform")!;
+      const glide = (e.target as Element).getAnimations().find((a) => (a as CSSTransition).transitionProperty === "transform");
+      // Over before it was told of, on a page that stood still.
+      if (!glide) return void w.__rise.push({ running: false, length: 0, way: [], ended: false });
       const [at, length] = [glide.currentTime, glide.effect!.getComputedTiming().duration as number];
-      const rise: Rise = { running: glide.playState === "running", way: [], ended: false };
+      const rise: Rise = { running: glide.playState === "running", length, way: [], ended: false };
       // One ms before its end: at the end it would be over.
       for (const t of [0, length / 4, length / 2, (3 * length) / 4, length - 1]) {
         glide.currentTime = t;
@@ -194,9 +196,9 @@ async function stopFrames(page: Page) {
 }
 
 // Starting a mix moves nothing outside the card in any frame. Inside it, the title rises to its
-// place over the progress: in steps with motion, at once with reduced motion.
+// place over the progress: in a glide with motion, at once with reduced motion.
 for (const reduced of [false, true])
-  test(`a mix starting: the card and all under it hold still in every frame; the title ${reduced ? "moves at once (reduced motion)" : "rises in steps"}`, async ({ page }) => {
+  test(`a mix starting: the card and all under it hold still in every frame; the title ${reduced ? "moves at once (reduced motion)" : "glides up"}`, async ({ page }) => {
     if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
     await coinJoin(page);
     await page.getByTestId("coinjoin-explainer-open").tap();
@@ -226,8 +228,9 @@ for (const reduced of [false, true])
       expect(await rises(), "no glide").toEqual([]);
       return;
     }
-    const [{ running, way }] = await rises();
+    const [{ running, length, way }] = await rises();
     expect(running, "the glide runs as it begins").toBe(true);
+    expect(length, "its length in ms: long enough to be seen").toBeGreaterThanOrEqual(150);
     expect(Math.abs(way[0] - first), `it starts where the title stood (${way[0]}, ${first})`).toBeLessThanOrEqual(0.5);
     expect(Math.abs(way.at(-1)! - last), `it ends where the title stays (${way.at(-1)}, ${last})`).toBeLessThanOrEqual(0.5);
     for (const [i, top] of way.entries()) if (i > 0) expect(way[i - 1] - top, `the title rises all the way: ${way.join(" ")}`).toBeGreaterThan(0);
