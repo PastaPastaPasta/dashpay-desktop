@@ -848,11 +848,18 @@ impl NetworkSession {
         }
         check_destination(&dest)?;
         let mut addresses = self.addresses(wallet_id, AddressFilter::default()).await?;
-        let handed_out = self.issued_receive_addresses(wallet_id).await?;
+        let mut handed_out = self.issued_receive_addresses(wallet_id).await?;
+        handed_out.extend(self.core_tip_addresses(wallet_id).await?);
         for a in &mut addresses {
             a.used |= handed_out.contains(&a.address);
         }
-        let (external, internal) = self.stored_issued(wallet_id).await?.unwrap_or((0, 0));
+        // A range that can't be read marks the wallet as one only a file
+        // restores, so it must not stop one from being made.
+        let issued = self.stored_issued(wallet_id).await.unwrap_or_else(|e| {
+            tracing::warn!(%wallet_id, error = %e, "exporting without the range Dash Core handed out");
+            None
+        });
+        let issued = issued.unwrap_or((0, 0));
         let book = self.address_book(wallet_id, None, None).await?;
         let scan_height = self.wallet_scan_height(&wallet_id);
         let tip_time = self.sync_snapshot().ok().and_then(|s| s.tip_time);
@@ -890,6 +897,7 @@ impl NetworkSession {
                             &secret,
                             &master,
                             &addresses,
+                            issued,
                             &labels,
                             DumpHeader {
                                 created_by: format!(
@@ -913,23 +921,20 @@ impl NetworkSession {
                         (zeroizing_bytes(dump::write(&dump, network)), n)
                     }
                     CoreExportFormat::ImportDescriptorsJson => (
-                        zeroizing_bytes(descriptors_of(&master, &addresses, network)),
+                        zeroizing_bytes(descriptors_of(&master, &addresses, issued, network)),
                         1,
                     ),
                     CoreExportFormat::WalletDat => {
                         let export_addresses = addresses
                             .iter()
-                            .map(|a| {
-                                let (chain, issued) = match a.chain {
-                                    AddressChain::Receiving => (0, external),
-                                    AddressChain::Change => (1, internal),
-                                };
-                                dw_compat::walletdat::ExportAddress {
-                                    address: a.address.clone(),
-                                    chain,
-                                    index: a.index,
-                                    used: a.used || a.index < issued,
-                                }
+                            .map(|a| dw_compat::walletdat::ExportAddress {
+                                address: a.address.clone(),
+                                chain: match a.chain {
+                                    AddressChain::Receiving => 0,
+                                    AddressChain::Change => 1,
+                                },
+                                index: a.index,
+                                used: a.used || a.index < issued_on(issued, a.chain),
                             })
                             .collect::<Vec<_>>();
                         let export_labels = book
@@ -1186,11 +1191,12 @@ pub(crate) fn parse_issued(value: &str) -> Option<(u32, u32)> {
     (issued.0 <= MAX_ISSUED && issued.1 <= MAX_ISSUED).then_some(issued)
 }
 
-/// Whether the range setting `value` reaches past what a restore of the
-/// recovery phrase scans, so that the wallet's next addresses would be missed.
-/// One that does not parse counts as such.
+/// Whether the range setting `value` reaches so far that a restore of the
+/// recovery phrase could miss the wallet's next addresses: past the lookahead
+/// it scans, less 100 for addresses handed out and not paid. One that does not
+/// parse counts as such.
 pub(crate) fn issued_past_lookahead(value: &str) -> bool {
-    parse_issued(value).is_none_or(|(e, i)| e.max(i) >= CORE_COMPAT_LOOKAHEAD)
+    parse_issued(value).is_none_or(|(e, i)| e.max(i) >= CORE_COMPAT_LOOKAHEAD - 100)
 }
 
 /// The value stored for setting `key` when `stored` is there and `new` is
@@ -1603,13 +1609,15 @@ fn publish_after_fault(_dir: &Path) -> std::io::Result<()> {
 /// Dash Core's dumpwallet of the wallet's BIP44 account 0 keys: the HD
 /// header (phrase, passphrase, seed, master keys, chain counters) and one
 /// line per derived key, labelled as Core labels them (address-book entry →
-/// `label=`, unused key → `reserve=1`, used change key → `change=1`).
+/// `label=`, key not handed out → `reserve=1`, any other change key or one
+/// Dash Core handed out → `change=1`).
 /// Key birth times are written as Core writes keys without metadata
 /// (1970-01-01T00:00:01Z), so `importwallet` rescans from genesis.
 fn dump_of(
     secret: &WalletSecret,
     master: &ExtendedPrivKey,
     addresses: &[crate::receive::AddressInfo],
+    issued: (u32, u32),
     labels: &std::collections::HashMap<String, String>,
     header: DumpHeader,
     network: dashcore::Network,
@@ -1633,9 +1641,9 @@ fn dump_of(
         child.private_key.zeroize();
         let role = match (a.chain, labels.get(&a.address)) {
             (_, Some(l)) => KeyRole::Label(l.clone()),
-            (_, None) if !a.used => KeyRole::Reserve,
-            (AddressChain::Change, None) => KeyRole::Change,
-            (_, None) => KeyRole::Label(String::new()),
+            (AddressChain::Receiving, None) if a.used => KeyRole::Label(String::new()),
+            (_, None) if a.used || a.index < issued_on(issued, a.chain) => KeyRole::Change,
+            (_, None) => KeyRole::Reserve,
         };
         match a.chain {
             AddressChain::Change => internal = internal.max(a.index + 1),
@@ -1678,6 +1686,14 @@ fn dump_of(
     })
 }
 
+/// The counter of `chain` in a stored range.
+fn issued_on((external, internal): (u32, u32), chain: AddressChain) -> u32 {
+    match chain {
+        AddressChain::Receiving => external,
+        AddressChain::Change => internal,
+    }
+}
+
 /// Moves the bytes of a `Zeroizing<String>` into a `Zeroizing<Vec<u8>>`
 /// without making an unzeroed intermediate copy.
 fn zeroizing_bytes(mut text: Zeroizing<String>) -> Zeroizing<Vec<u8>> {
@@ -1691,6 +1707,7 @@ fn zeroizing_bytes(mut text: Zeroizing<String>) -> Zeroizing<Vec<u8>> {
 fn descriptors_of(
     master: &ExtendedPrivKey,
     addresses: &[crate::receive::AddressInfo],
+    issued: (u32, u32),
     network: dashcore::Network,
 ) -> Zeroizing<String> {
     let coin = if network == dashcore::Network::Mainnet {
@@ -1703,8 +1720,7 @@ fn descriptors_of(
             .iter()
             .filter(|a| a.chain == chain && (!used_only || a.used))
             .map(|a| a.index + 1)
-            .max()
-            .unwrap_or(0)
+            .fold(issued_on(issued, chain), u32::max)
     };
     let key = Zeroizing::new(master.to_string());
     let request =

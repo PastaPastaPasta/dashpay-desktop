@@ -416,6 +416,39 @@ fn test_qt_106_descriptor_wallet_reports_other_keys_and_covers_issued_addresses(
     assert!(receive.len() >= 2003, "{}", receive.len());
 }
 
+/// Every export for Dash Core keeps the range an imported file handed out.
+#[test]
+fn test_qt_109_exports_keep_the_range_dash_core_handed_out() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(&dir.path().join("a"));
+    let s = open(&e, None);
+    let id = e
+        .block_on(s.import_wallet_dat(
+            testdata("compat/walletdat/desc_core24_far.dat"),
+            None,
+            ImportOptions::default(),
+        ))
+        .unwrap()
+        .wallet_id;
+    let export = |format, name: &str| {
+        let path = dir.path().join(name);
+        let grant = reveal_grant(&e, &s, id, Credential::None);
+        e.block_on(s.export_for_core(id, format, path.clone(), grant))
+            .unwrap();
+        path
+    };
+    let dump = std::fs::read_to_string(export(CoreExportFormat::DumpWallet, "d.txt")).unwrap();
+    let dump = dw_compat::dump::parse(&dump).unwrap();
+    assert_eq!(dump.issued(), (1003, 0));
+    let dat = export(CoreExportFormat::WalletDat, "wallet.dat");
+    let dat = dw_compat::walletdat::read_sqlite(&dat).unwrap();
+    assert_eq!(dat.hd_accounts(), [(0, 1003, 0)]);
+    let json = std::fs::read(export(CoreExportFormat::ImportDescriptorsJson, "i.json")).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    assert_eq!(json[0]["next_index"], 1003);
+    assert_eq!(json[1]["next_index"], 0);
+}
+
 /// A `dumpwallet` file's keys outside the keypool reach past the lookahead
 /// too, and its keypool is not taken as handed out.
 #[test]
