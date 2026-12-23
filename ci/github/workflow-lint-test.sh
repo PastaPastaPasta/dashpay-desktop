@@ -324,6 +324,28 @@ on_pr fail "a pull request job on an indexed variable" "\${{ vars['DASH_LIGHT_RU
 on_pr fail "a pull request job on VARS" "\${{ VARS.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
 on_pr fail "a pull request job on another self-hosted label" gh-runner
 on_pr fail "a fork check with a pool label" "\${{ $fork && 'dash-x64-light' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
+# ci.yml's renderer and Android jobs: the build pool through the changes job's output, which must be the checked expression.
+build="\${{ fromJSON(needs.changes.outputs.short-runner || '\"ubuntu-24.04\"') }}"
+same="github.event.pull_request.head.repo.full_name == github.repository"
+output="\${{ steps.pool.outputs.short == 'true' && (github.event_name != 'pull_request' || $same && github.event.pull_request.user.type != 'Bot') && '{\"group\":\"dash-x64-build\",\"labels\":\"dash-x64-build\"}' || '\"ubuntu-24.04\"' }}"
+on_build() { # on_build <pass|fail> <name> <runner> <output> [line of the job] [event]
+  tree
+  printf '%s\n' "on:" "  ${6:-pull_request}:" "jobs:" "  changes:" "    runs-on: ubuntu-24.04" "    outputs:" \
+    "      short-runner: >-" "        $4" "  a:" "    runs-on: $3" "${5:-    needs: changes}" > "$work/t/$ci"
+  if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then got=pass; else got=fail; fi
+  if [[ $got == "$1" ]]; then echo "ok: $2"; else echo "FAIL: $2: expected $1, got $got"; cat "$work/err"; fail=1; fi
+}
+on_build pass "a job on the build pool" "$build" "$output"
+on_build fail "a build pool output without the fork check" "$build" "${output/$same && /}"
+on_build fail "a build pool output without the bot check" "$build" "${output/ && github.event.pull_request.user.type \!= \'Bot\'/}"
+on_build fail "a build pool output with another label" "$build" "${output//dash-x64-build/gh-runner}"
+on_build fail "a build pool job without a hosted default" "\${{ fromJSON(needs.changes.outputs.short-runner) }}" "$output"
+on_build fail "a build pool job with a secret" "$build" "$output" "    env: {K: '\${{ secrets.K }}'}"
+on_build fail "an always() build pool job" "$build" "$output" "    if: always()"
+for event in pull_request_target workflow_call workflow_run issue_comment; do
+  on_build fail "a build pool job on $event" "$build" "$output" "    needs: changes" "$event"
+done
+on_pr fail "a build pool job without the changes output" "$build"
 tree
 printf '%s\n' "on: workflow_call" "jobs:" "  a:" "    runs-on: $pool" > "$work/t/.github/workflows/sub.yml"
 if python3 -I "$lint" --root "$work/t" > /dev/null 2>&1; then

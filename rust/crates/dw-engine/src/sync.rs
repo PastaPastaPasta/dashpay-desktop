@@ -29,12 +29,33 @@ pub struct SyncPhaseProgress {
     pub done: bool,
 }
 
+/// The wallets' look through the blocks, while it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanProgress {
+    /// The last block that needed no look when this scan began.
+    pub from_height: u32,
+    /// How far the look has come. Ahead of what is stored: dash-spv stores
+    /// up to [`SCAN_WINDOW`] blocks at once, after many minutes in a wallet
+    /// with many transactions.
+    pub height: u32,
+    pub target_height: u32,
+    /// Blocks read for the wallets since SPV started.
+    pub blocks_read: u32,
+    /// It is below blocks this session had looked at already: a rescan, or a
+    /// new contact's addresses.
+    pub went_back: bool,
+    pub running_secs: u64,
+}
+
 /// Whole-network sync state. Raw values; damping is the host's job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncSnapshot {
     pub running: bool,
-    /// One row per phase, in [`SyncPhase`] order.
+    /// One row per phase, in [`SyncPhase`] order. The filters' height is
+    /// [`ScanProgress::height`] while the scan runs.
     pub phases: Vec<SyncPhaseProgress>,
+    /// `None` until the look begins, and once it is through.
+    pub scan: Option<ScanProgress>,
     /// The phase dash-spv is working on; `None` when idle or caught up.
     pub active_phase: Option<SyncPhase>,
     /// Best stored header height.
@@ -117,8 +138,10 @@ struct Readings {
     filter_headers: Option<PhaseReading>,
     filters: Option<PhaseReading>,
     masternodes: Option<PhaseReading>,
-    /// `Blocks` has no heights; only its state matters for `caught_up`.
+    /// `Blocks` has no target; only its state matters for `caught_up`.
     blocks_state: Option<SyncState>,
+    blocks_processed: u32,
+    last_block: u32,
     overall: SyncState,
     chainlock_height: Option<u32>,
 }
@@ -155,6 +178,8 @@ impl Readings {
                 missing_below: 0,
             }),
             blocks_state: p.blocks().ok().map(|b| b.state()),
+            blocks_processed: p.blocks().map_or(0, |b| b.processed()),
+            last_block: p.blocks().map_or(0, |b| b.last_processed()),
             overall: p.state(),
             chainlock_height: p
                 .chainlocks()
@@ -204,6 +229,37 @@ fn caught_up(r: &Readings) -> bool {
     phases_done && blocks_idle
 }
 
+/// How far past the stored height dash-spv works: 16 batches of 5,000 blocks
+/// (`MAX_LOOKAHEAD_BATCHES`, `BATCH_PROCESSING_SIZE`).
+const SCAN_WINDOW: u32 = 80_000;
+
+/// The scan under way ([`ScanProgress`]).
+#[derive(Debug, Clone, Copy)]
+struct Scan {
+    from: u32,
+    height: u32,
+    since: Instant,
+}
+
+impl Scan {
+    fn at(committed: u32) -> Self {
+        Self {
+            from: committed,
+            height: committed,
+            since: Instant::now(),
+        }
+    }
+
+    /// A block at `height` was read, with the scan stored to `filters`.
+    fn read(&mut self, height: u32, filters: PhaseReading, went_back_from: Option<u32>) {
+        let reach = (filters.current.saturating_add(SCAN_WINDOW)).min(filters.target);
+        let reach = went_back_from.map_or(reach, |from| reach.min(from));
+        if height <= reach {
+            self.height = self.height.max(height);
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PeerEntry {
     connected_since: u64,
@@ -219,6 +275,16 @@ pub(crate) struct SyncTracker {
     tip_time_height: Option<u32>,
     peers: BTreeMap<SocketAddr, PeerEntry>,
     filters_verified: u32,
+    scan: Option<Scan>,
+    /// The height the scan was at when it went back below it, until it has
+    /// passed it. The abandoned scan's blocks are still queued, all above:
+    /// they say nothing of where the new one is.
+    went_back_from: Option<u32>,
+    /// The blocks read since dash-spv's last count: it reports none while it
+    /// works through stored ones.
+    blocks_since: u32,
+    blocks_read: u32,
+    last_block_read: Option<u32>,
     last_progress: Instant,
     stall_notified: bool,
     /// Masternode and evonode counts of the synced list, with the
@@ -236,6 +302,11 @@ impl Default for SyncTracker {
             tip_time_height: None,
             peers: BTreeMap::new(),
             filters_verified: 0,
+            scan: None,
+            went_back_from: None,
+            blocks_since: 0,
+            blocks_read: 0,
+            last_block_read: None,
             last_progress: Instant::now(),
             stall_notified: false,
             masternode_counts: None,
@@ -270,6 +341,7 @@ impl SyncTracker {
             // previous run must not make it look caught up.
             self.readings = Readings::default();
             self.filters_verified = 0;
+            self.forget_scan();
             self.tip_time_height = None;
         } else {
             // The heights stay: they still describe the stored chain.
@@ -296,14 +368,84 @@ impl SyncTracker {
             .iter()
             .zip(self.readings.heights().iter())
             .any(|(n, o)| n > o);
+        let blocks_advanced = new.blocks_processed > self.readings.blocks_processed;
         // A sync_status read can observe the stall before the next notice tick.
         let was_stalled = !was_caught_up && self.last_progress.elapsed() >= STALL_AFTER;
-        if was_caught_up || filters_advanced || advanced || is_caught_up {
+        if was_caught_up || filters_advanced || advanced || blocks_advanced || is_caught_up {
             self.last_progress = Instant::now();
             self.stall_notified = false;
         }
+        if new.blocks_processed != self.readings.blocks_processed {
+            self.blocks_since = 0;
+            self.blocks_read = self.blocks_read.max(new.blocks_processed);
+        }
+        self.follow_scan(&new, is_caught_up);
         self.readings = new;
         changed || (was_stalled && !self.stall_notified)
+    }
+
+    /// Moves [`Self::scan`] on to `new`, which replaces the readings.
+    fn follow_scan(&mut self, new: &Readings, caught_up: bool) {
+        let Some(filters) = new
+            .filters
+            .filter(|f| f.target > 0 && !f.done() && !caught_up)
+        else {
+            self.scan = None;
+            self.went_back_from = None;
+            return;
+        };
+        let before = self.readings.filters.map(|f| f.current);
+        if let Some(before) = before.filter(|b| filters.current < *b) {
+            self.went_back_from = Some(self.went_back_from.map_or(before, |f| f.max(before)));
+            self.scan = None;
+        }
+        if self.went_back_from.is_some_and(|f| filters.current >= f) {
+            self.went_back_from = None;
+        }
+        // Not before it runs: until then its start is still being worked out,
+        // and older headers can be on their way. A lost connection later
+        // leaves it as it is.
+        if self.scan.is_none() && matches!(filters.state, SyncState::Syncing) {
+            self.scan = Some(Scan::at(filters.current));
+        }
+        let Some(scan) = &mut self.scan else { return };
+        scan.height = scan.height.max(filters.current);
+        // dash-spv's first `last_block` is where the last run left off.
+        if new.blocks_processed > self.readings.blocks_processed {
+            scan.read(new.last_block, filters, self.went_back_from);
+        }
+    }
+
+    fn forget_scan(&mut self) {
+        self.scan = None;
+        self.went_back_from = None;
+        self.blocks_since = 0;
+        self.blocks_read = 0;
+        self.last_block_read = None;
+    }
+
+    /// A wallet's event for the block at `height`: work, though dash-spv's
+    /// own report of it can be minutes away. Returns whether the snapshot
+    /// changed.
+    pub(crate) fn on_block_read(&mut self, height: u32) -> bool {
+        if !self.running || caught_up(&self.readings) {
+            return false;
+        }
+        self.last_progress = Instant::now();
+        self.stall_notified = false;
+        // One event per wallet the block concerns.
+        if self.last_block_read.replace(height) != Some(height) {
+            self.blocks_since = self.blocks_since.saturating_add(1);
+            self.blocks_read = self.blocks_read.max(
+                self.readings
+                    .blocks_processed
+                    .saturating_add(self.blocks_since),
+            );
+        }
+        if let (Some(scan), Some(filters)) = (&mut self.scan, self.readings.filters) {
+            scan.read(height, filters, self.went_back_from);
+        }
+        true
     }
 
     /// Applies a peer connect/disconnect. Returns whether the snapshot changed.
@@ -367,6 +509,11 @@ impl SyncTracker {
             .flatten()
     }
 
+    #[cfg(test)]
+    pub(crate) fn blocks_read(&self) -> u32 {
+        self.blocks_read
+    }
+
     /// Moves the header tip, as a progress report would, and reads as
     /// running and caught up (tests only).
     #[cfg(test)]
@@ -379,6 +526,24 @@ impl SyncTracker {
         });
         self.readings.overall = SyncState::Synced;
         self.running = true;
+    }
+
+    /// Headers synced below a `target` a peer claimed (tests only).
+    #[cfg(test)]
+    pub(crate) fn set_claimed_target(&mut self, target: u32) {
+        self.readings.headers.as_mut().expect("headers").target = target;
+    }
+
+    /// The filters at `current`, still syncing (tests only).
+    #[cfg(test)]
+    pub(crate) fn set_filters_syncing(&mut self, current: u32) {
+        self.readings.filters = Some(PhaseReading {
+            state: SyncState::Syncing,
+            current,
+            target: 1_000_000,
+            missing_below: 0,
+        });
+        self.readings.overall = SyncState::Syncing;
     }
 
     /// Headers at `current` of the peers' `target`, still syncing, as a
@@ -481,6 +646,13 @@ impl SyncTracker {
         self.running && caught_up(&self.readings)
     }
 
+    /// Whether the headers are synced, whatever the filters do. Not whether
+    /// they reached the best height a peer claimed: dash-spv keeps the highest
+    /// claim for good, a wrong peer's too.
+    pub(crate) fn headers_synced(&self) -> bool {
+        self.running && (self.readings.headers).is_some_and(|h| h.missing_below == 0 && h.done())
+    }
+
     /// The height the filter scan has committed, once caught up. A wallet
     /// whose own checkpoint is lower is still to be scanned up to it.
     pub(crate) fn scanned_to(&self) -> Option<u32> {
@@ -496,13 +668,27 @@ impl SyncTracker {
             target_height: reading.map(|p| p.target).filter(|t| *t > 0),
             done: reading.is_some_and(|p| p.missing_below == 0 && p.done()),
         };
+        let caught_up = self.caught_up();
+        let scan = (self.scan.zip(r.filters))
+            .filter(|_| self.running && !caught_up)
+            .map(|(scan, filters)| ScanProgress {
+                from_height: scan.from,
+                height: scan.height,
+                target_height: filters.target,
+                blocks_read: self.blocks_read,
+                went_back: self.went_back_from.is_some(),
+                running_secs: scan.since.elapsed().as_secs(),
+            });
+        let mut filters = row(SyncPhase::Filters, r.filters);
+        if let Some(scan) = scan {
+            filters.current_height = Some(scan.height);
+        }
         let phases = vec![
             row(SyncPhase::Headers, r.headers),
             row(SyncPhase::FilterHeaders, r.filter_headers),
-            row(SyncPhase::Filters, r.filters),
+            filters,
             row(SyncPhase::Masternodes, r.masternodes),
         ];
-        let caught_up = self.caught_up();
         let active_phase = if !self.running || caught_up {
             None
         } else {
@@ -521,6 +707,7 @@ impl SyncTracker {
         SyncSnapshot {
             running: self.running,
             phases,
+            scan,
             active_phase,
             tip_height: self.tip_height(),
             tip_time: self.current_tip_time(),
@@ -769,6 +956,173 @@ mod tests {
         p.update_filter_headers(filter_headers(SyncState::Synced, 1000, 1000));
         t.on_progress(&p);
         assert!(t.caught_up());
+    }
+
+    fn scanning(committed: u32, target: u32) -> FiltersProgress {
+        let mut f = FiltersProgress::default();
+        f.set_state(SyncState::Syncing);
+        f.update_target_height(target);
+        f.update_committed_height(committed);
+        f
+    }
+
+    /// The field case (rc.63): a wallet with 33,000 transactions reads blocks
+    /// for half an hour before dash-spv stores the first batch, and for
+    /// minutes between two of its reports.
+    #[test]
+    fn blocks_read_between_two_stored_batches_are_progress() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 2_593_143, 2_593_143));
+        p.update_filters(scanning(2_167_092, 2_593_143));
+        t.on_progress(&p);
+        t.last_progress = Instant::now() - STALL_AFTER;
+        assert!(t.on_block_read(2_180_781));
+        assert!(!t.check_stall(), "a wallet's block event is progress");
+        let s = t.snapshot();
+        let scan = s.scan.unwrap();
+        assert_eq!((scan.from_height, scan.height), (2_167_092, 2_180_781));
+        assert_eq!((scan.blocks_read, scan.went_back), (1, false));
+        assert_eq!(s.phases[2].current_height, Some(2_180_781));
+
+        t.on_block_read(2_180_781);
+        assert_eq!(t.snapshot().scan.unwrap().blocks_read, 1, "two wallets");
+
+        // A block that turned out not to concern the wallet has no event.
+        let mut blocks = dash_spv::BlocksProgress::default();
+        blocks.set_state(SyncState::Syncing);
+        blocks.add_processed(40);
+        blocks.update_last_processed(2_206_956);
+        p.update_blocks(blocks);
+        t.last_progress = Instant::now() - STALL_AFTER;
+        assert!(t.on_progress(&p));
+        assert!(!t.check_stall(), "dash-spv's own count is progress");
+        let scan = t.snapshot().scan.unwrap();
+        assert_eq!((scan.height, scan.blocks_read), (2_206_956, 40));
+
+        t.last_progress = Instant::now() - STALL_AFTER;
+        assert!(t.check_stall(), "no block, no filter: a stall");
+        assert!(t.on_block_read(2_207_000));
+        assert_eq!(t.stalled_for(), None);
+    }
+
+    /// A rewind leaves the abandoned scan's blocks queued: they are work, not
+    /// the place of the new scan.
+    #[test]
+    fn a_scan_that_went_back_starts_from_its_floor() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 2_593_143, 2_593_143));
+        p.update_filters(scanning(2_439_975, 2_593_143));
+        t.on_progress(&p);
+        t.on_block_read(2_477_044);
+        let mut waiting = scanning(2_363_409, 2_593_143);
+        waiting.set_state(SyncState::WaitForEvents);
+        p.update_filters(waiting);
+        t.on_progress(&p);
+        assert_eq!(t.snapshot().scan, None, "older headers first");
+        p.update_filters(scanning(2_363_409, 2_593_143));
+        t.on_progress(&p);
+        t.on_block_read(2_440_100);
+        let scan = t.snapshot().scan.unwrap();
+        assert_eq!((scan.from_height, scan.height), (2_363_409, 2_363_409));
+        assert!(scan.went_back);
+        t.on_block_read(2_370_000);
+        assert_eq!(t.snapshot().scan.unwrap().height, 2_370_000);
+        t.on_block_read(2_365_000);
+        assert_eq!(t.snapshot().scan.unwrap().height, 2_370_000, "never back");
+        p.update_filters(scanning(2_440_000, 2_593_143));
+        t.on_progress(&p);
+        t.on_block_read(2_441_000);
+        let scan = t.snapshot().scan.unwrap();
+        assert_eq!((scan.height, scan.went_back), (2_441_000, false));
+    }
+
+    /// dash-spv starts its count of blocks at 0 and its last block at the
+    /// wallets' own height, up to 80,000 past the stored one after a quit in
+    /// the middle, or another wallet's tip.
+    #[test]
+    fn where_the_last_run_left_off_is_no_progress() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 2_593_143, 2_593_143));
+        p.update_filters(scanning(2_167_092, 2_593_143));
+        let mut blocks = dash_spv::BlocksProgress::default();
+        blocks.set_state(SyncState::Syncing);
+        blocks.update_last_processed(2_239_000);
+        p.update_blocks(blocks.clone());
+        t.on_progress(&p);
+        assert_eq!(t.snapshot().scan.unwrap().height, 2_167_092);
+        blocks.add_processed(1);
+        blocks.update_last_processed(2_168_000);
+        p.update_blocks(blocks);
+        t.on_progress(&p);
+        assert_eq!(t.snapshot().scan.unwrap().height, 2_168_000);
+    }
+
+    #[test]
+    fn a_lost_connection_keeps_the_scans_start() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 1_000_000, 1_000_000));
+        p.update_filters(scanning(200_000, 1_000_000));
+        t.on_progress(&p);
+        let mut f = scanning(700_000, 1_000_000);
+        f.set_state(SyncState::WaitingForConnections);
+        p.update_filters(f.clone());
+        t.on_progress(&p);
+        f.update_committed_height(705_000);
+        p.update_filters(f);
+        t.on_progress(&p);
+        let scan = t.snapshot().scan.unwrap();
+        assert_eq!((scan.from_height, scan.height), (200_000, 705_000));
+    }
+
+    #[test]
+    fn a_scan_ends_with_the_sync_and_the_next_one_starts_there() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 1000, 1000));
+        let mut f = scanning(1000, 1000);
+        f.set_state(SyncState::Synced);
+        p.update_filters(f);
+        t.on_progress(&p);
+        assert!(t.caught_up());
+        assert_eq!(t.snapshot().scan, None);
+        assert!(!t.on_block_read(1000), "a new block says nothing");
+        p.update_headers(headers(SyncState::Synced, 1002, 1002));
+        p.update_filters(scanning(1000, 1002));
+        t.on_progress(&p);
+        let scan = t.snapshot().scan.unwrap();
+        assert_eq!((scan.from_height, scan.height), (1000, 1000));
+        assert_eq!((scan.target_height, scan.went_back), (1002, false));
+        t.set_running(false);
+        assert_eq!(t.snapshot().scan, None);
+    }
+
+    /// The wallet's height is known before what there is to scan: a new
+    /// wallet's scan starts at its birth, not at 0.
+    #[test]
+    fn a_scan_starts_where_the_filters_begin() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        let mut f = FiltersProgress::default();
+        f.update_target_height(5000);
+        p.update_filters(f);
+        t.on_progress(&p);
+        assert_eq!(t.snapshot().scan, None, "headers first");
+        p.update_filters(scanning(4000, 5000));
+        t.on_progress(&p);
+        let scan = t.snapshot().scan.unwrap();
+        assert_eq!((scan.from_height, scan.height), (4000, 4000));
+        // Only the masternode list is left.
+        let mut f = scanning(5000, 5000);
+        f.set_state(SyncState::Synced);
+        p.update_filters(f);
+        p.update_masternodes(masternodes(SyncState::Syncing, 100, 5000));
+        t.on_progress(&p);
+        assert!(!t.caught_up());
+        assert_eq!(t.snapshot().scan, None);
     }
 
     #[test]

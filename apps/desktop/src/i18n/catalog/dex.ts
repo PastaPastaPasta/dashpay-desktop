@@ -182,4 +182,22 @@ export const dex = {
     back: "Back to Swap",
     showTransaction: "Show transaction",
   },
+  /** Remove wallet and Delete all wallet data, for a wallet with a swap that may still pay out or be refunded. */
+  unfinished: {
+    goes: {
+      one: "A swap may not be finished, and its details are deleted with the wallet. Copy them first.",
+      other: "{count} swaps may not be finished, and their details are deleted with the wallet. Copy them first.",
+    },
+    /** Refunds of a sale, and what a purchase buys, go to an address of the wallet. */
+    needsPhrase: "Any Dash that still arrives here needs the recovery phrase or a backup.",
+    /** A wallet its recovery phrase can't bring back. */
+    needsBackup: "Any Dash that still arrives here needs a backup made before.",
+    /** A wallet this phone's PIN, biometric or lock protects: no backup file of it opens anywhere else. */
+    needsPhraseOnly: "Any Dash that still arrives here needs the recovery phrase.",
+    /** As above, a wallet whose phrase does not hold all of it (Dash Core's) or that has none. */
+    needsKeysOnly: "Any Dash that still arrives here needs the file or keys you added the wallet with, or an export for Dash Core.",
+    /** As above, wallets of both kinds, or one whose phrase is not known: right for each of them. */
+    needsPhraseOrKeys: "Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with, or an export for Dash Core.",
+    copy: "Copy swap details",
+  },
 } as const satisfies Tree;

@@ -423,7 +423,8 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       const asked = promptFor(world, cmd, (payload ?? {}) as Record<string, unknown>);
       if (asked && world.phone) await systemPrompt(world.phone, asked.prompt, asked.biometricOnly);
       const stages: MoveStage[] = ["checkTransfer"];
-      const callContext: Ctx = progress ? { ...ctx, moveStage: (stage) => stages.push(stage) } : ctx;
+      const answered: (() => void)[] = [];
+      const callContext: Ctx = { ...ctx, whenAnswered: (then) => void answered.push(then), ...(progress ? { moveStage: (stage) => stages.push(stage) } : {}) };
       let answer: FixtureAnswer;
       try {
         if (cls === "artifact" && progress) {
@@ -447,6 +448,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
         for (const stage of stages.splice(0, Math.max(1, pause + 1))) progress?.(stage, { kind: "running" });
         await release.promise;
       }
+      for (const then of answered) then();
       if (cmd === "app_connect_approve" && walletId) {
         const { linkId } = (payload ?? {}) as { linkId?: string };
         const link = linkId ? world.connect?.[linkId] : undefined;

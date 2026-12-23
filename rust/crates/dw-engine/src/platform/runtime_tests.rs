@@ -11,7 +11,7 @@ use platform_wallet::manager::startup::WalletStartupStatus;
 use zeroize::Zeroizing;
 
 use super::bringup::{CREATED_HERE_KEY, NO_IDENTITY_KEY};
-use super::runtime::{TestPause, guard, prompt_free};
+use super::runtime::{CONTACT_DRAIN_BACKOFF, TestPause, guard, prompt_free};
 use super::{PlatformCadence, SpvState, StartupStatus};
 use crate::{
     DashNetwork, Engine, EngineConfig, EngineError, EngineEvent, EventSink, ImportOptions,
@@ -1768,6 +1768,170 @@ fn queued_changesets_before_a_drain_make_one_drain() {
     });
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(drains_run(&s) - before, 1);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// The field case (rc.63): a bring-up out of time left the contact accounts
+/// to the session, which built them all, and the status still said it had not
+/// finished until a restart. It is Ready once they are built and a contact
+/// pass completes; until then the last try's failure shows.
+#[test]
+fn built_contact_accounts_settle_the_bring_up() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s, id) = started_with_identity(dir.path());
+    let dashpay = s.dashpay(id);
+    s.platform
+        .set_status(id, StartupStatus::PartialAccountsPending);
+
+    // Platform does not answer the pass.
+    queue_contact_account(&engine, &s, id);
+    wait_until("the failed pass", Duration::from_secs(40), || {
+        dashpay.sync_status().unwrap().contacts_paused
+    });
+    assert_eq!(queued_contact_work(&engine, &s, id), 0, "built");
+    assert_eq!(startup(&s, &id), StartupStatus::PartialAccountsPending);
+
+    // The session asks again by itself, with nothing new queued, but not at
+    // once.
+    s.platform
+        .contact_pass_completes
+        .store(true, Ordering::SeqCst);
+    let before = drains_run(&s);
+    let manager = s.manager().unwrap();
+    engine.block_on({
+        let s = Arc::clone(&s);
+        async move { s.ask_for_contact_pass(&manager).await }
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(drains_run(&s), before);
+    s.platform.contact_drains_unlocked();
+    let manager = s.manager().unwrap();
+    engine.block_on({
+        let s = Arc::clone(&s);
+        async move { s.ask_for_contact_pass(&manager).await }
+    });
+    wait_until("the settled bring-up", Duration::from_secs(40), || {
+        startup(&s, &id) == StartupStatus::Ready
+    });
+    assert!(!dashpay.sync_status().unwrap().contacts_paused);
+
+    // Nothing is left to ask for.
+    let before = drains_run(&s);
+    let manager = s.manager().unwrap();
+    engine.block_on({
+        let s = Arc::clone(&s);
+        async move { s.ask_for_contact_pass(&manager).await }
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(drains_run(&s), before);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A bring-up whose seed check ran out of time settles too, once a drain,
+/// which makes that check, built something; and an identity scan still on
+/// record as incomplete is what is left to say then, not Ready.
+#[test]
+fn a_drain_settles_an_unanswered_seed_check_but_no_open_identity_scan() {
+    let _serial = serial();
+    for scan_open in [false, true] {
+        let dir = dw_testutil::private_tempdir();
+        let (engine, s, id) = started_with_identity(dir.path());
+        s.platform
+            .contact_pass_completes
+            .store(true, Ordering::SeqCst);
+        if scan_open {
+            let manager = s.manager().unwrap();
+            engine.block_on(async move {
+                let wm = manager.wallet_manager_arc();
+                let mut wm = wm.write().await;
+                let info = wm.get_wallet_info_mut(&id.0).unwrap();
+                info.identity_manager.record_identity_scan(
+                    id.0,
+                    platform_wallet::changeset::IdentityScanStateEntry {
+                        complete: false,
+                        probed_from: 0,
+                        probed_through: 1,
+                        failed_indices: vec![0],
+                        ..Default::default()
+                    },
+                );
+            });
+        }
+        s.platform
+            .set_status(id, StartupStatus::SeedBindingUnverified);
+        queue_contact_account(&engine, &s, id);
+        let expected = if scan_open {
+            StartupStatus::IdentityScanIncomplete
+        } else {
+            StartupStatus::Ready
+        };
+        wait_until("the settled bring-up", Duration::from_secs(40), || {
+            startup(&s, &id) == expected
+        });
+        assert_eq!(
+            s.dashpay_startup(&id).unwrap().identity_scan_incomplete,
+            scan_open
+        );
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
+/// A drain that built something and left something waits out the back-off, as
+/// one that built nothing does, but only the latter reads as paused. Nothing
+/// drains sooner: not the changeset a sweep stores for a contact still
+/// without its accounts, not a sweep, not the session's own ask.
+#[test]
+fn a_drain_that_left_work_waits_and_reads_as_paused_once_it_builds_nothing() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s, id) = started_with_identity(dir.path());
+    std::thread::sleep(Duration::from_millis(500));
+    // Held, so that both are queued when it starts.
+    let pause = Arc::new(TestPause::default());
+    *guard(&s.platform.pause_contact_drain) = Some(Arc::clone(&pause));
+    let before = drains_run(&s);
+    queue_contact_account(&engine, &s, id);
+    wait_until("the drain job", Duration::from_secs(10), || {
+        pause.reached.load(Ordering::SeqCst)
+    });
+    // The contact's identity cannot be fetched: this one stays queued.
+    let unbuildable = || PendingContactCryptoOp::RegisterExternal {
+        encrypted_public_key: vec![1; 96],
+        our_decryption_key_index: 0,
+        contact_encryption_key_index: 0,
+    };
+    queue_contact_op(&engine, &s, id, unbuildable());
+    pause.release.notify_one();
+    wait_until("the drain's end", Duration::from_secs(90), || {
+        s.platform.contact_drain_backed_off(&id)
+    });
+    assert_eq!(queued_contact_work(&engine, &s, id), 1, "one was built");
+    let paused = || s.dashpay(id).sync_status().unwrap().contacts_paused;
+    assert!(!paused(), "it goes on");
+    assert_eq!(CONTACT_DRAIN_BACKOFF, Duration::from_secs(300));
+    for _ in 0..2 {
+        queue_contact_op(&engine, &s, id, unbuildable());
+        s.dashpay_sync_soon().unwrap();
+        let manager = s.manager().unwrap();
+        engine.block_on({
+            let s = Arc::clone(&s);
+            async move { s.ask_for_contact_pass(&manager).await }
+        });
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(drains_run(&s) - before, 1, "not before the back-off");
+    }
+    // An unlock drains at once, so the tries count from it.
+    let other = WalletId([9; 32]);
+    assert!(s.platform.contact_tries_stopped(&other, Some(0)));
+    s.platform.contact_drains_unlocked();
+    assert!(!s.platform.contact_tries_stopped(&other, Some(0)));
+    queue_contact_op(&engine, &s, id, unbuildable());
+    wait_until(
+        "a drain that builds nothing",
+        Duration::from_secs(90),
+        paused,
+    );
     engine.block_on(engine.shutdown()).unwrap();
 }
 
