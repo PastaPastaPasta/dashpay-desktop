@@ -174,7 +174,7 @@ red. Main is fixed before anything else merges; the issue says so, and the requi
 pull request checks do not enforce it. A forward fix on top is fine; a revert is
 not required. The issue stays open while a red run is being re-run, or when
 that re-run is cancelled. A
-cancelled run reports nothing, unless one of its jobs had already failed.
+cancelled run reports nothing, unless one of its jobs, or a step of one, had already failed.
 
 **Downloads are pinned and verified** before anything runs them:
 
@@ -550,7 +550,7 @@ release-check, fee bounds, fuzz, kill -9, WebKit/visual Playwright, phone UI, de
 A scheduled run ends with the job "Report the nightly's result" (not in the table: it tests nothing). If one of
 those ten jobs failed or ran out of time, it opens the issue "Nightly failure: GitHub Actions", labelled
 `nightly-failure`, or adds a comment to the open one; if all ten passed, it closes it
-(`ci/github/nightly-result.sh`). A night cancelled by hand before a job failed reports nothing. A run started by hand reports nothing, and neither does a rerun of a night
+(`ci/github/nightly-result.sh`). A night cancelled by hand before anything failed reports nothing. A run started by hand reports nothing, and neither does a rerun of a night
 that is no longer the latest scheduled run. If a rerun cannot read which scheduled run is the latest, it
 fails and leaves the issue as it is. The job can fail on its own (the checkout, or the issue API), which also
 turns the run red: then the ten jobs' results say whether the night passed.

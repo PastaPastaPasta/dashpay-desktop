@@ -4,10 +4,11 @@
 #   nightly-result.sh    reads GH_REPO, RESULTS (the results of the night's jobs), RUN, ATTEMPT, RUN_URL and GITHUB_SHA;
 #                        needs gh
 #
-# Red is a job that failed, or that GitHub stopped: one out of time also ends as "cancelled". A job somebody cancelled is
-# no failure: GitHub notes who did on each job it stopped, but not on every one that still waited for its turn, so a job
-# that never started goes with the others. A night with no other red job reports nothing: it proved nothing
-# either, so it closes no issue. If the jobs or their notes cannot be read, a cancelled job counts as red.
+# Red is a job that failed, had a failed step when it was stopped, or ran out of time, which also ends as "cancelled". A
+# job somebody cancelled is no failure: GitHub notes who did on each job it stopped, but not on every one that still
+# waited for its turn, so a job that never started goes with the others. A night with no other red job reports nothing:
+# it proved nothing either, so it closes no issue. If the jobs or their notes cannot be read, a cancelled job counts as
+# red.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source="GitHub Actions"
@@ -26,7 +27,8 @@ by_hand() { # by_hand JOB: somebody cancelled it
 red='' waiting='' cancelled=''
 if jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
   --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
-    | "\(.id) \(if .conclusion == "cancelled" and (.steps | length) == 0 then "waiting" else .conclusion end) - [\(.name)](\(.html_url))"'); then
+    | "\(.id) \(if .conclusion != "cancelled" then .conclusion elif any(.steps[]; .conclusion == "failure") then "failure"
+      elif .steps == [] then "waiting" else .conclusion end) - [\(.name)](\(.html_url))"'); then
   while read -r id conclusion line; do
     [[ -n $id ]] || continue
     if [[ $conclusion != failure && $conclusion != timed_out ]] && by_hand "$id"; then

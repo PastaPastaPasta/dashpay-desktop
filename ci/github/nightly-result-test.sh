@@ -56,6 +56,9 @@ expect "a night cancelled by hand reports nothing and closes nothing" "" "cancel
 start; job a failure; job b cancelled "$hand"; job c cancelled "$late"
 expect "after a failure, the jobs cancelled by hand are not listed" "failed [a] [c]" "failure cancelled cancelled"
 if grep -q "then cancelled by hand" "$F/messages"; then echo "ok: and the message says so"; else echo "FAIL: and the message says so"; fail=1; fi
+start; job a cancelled "$hand"; job b cancelled "$hand"
+jq '.jobs[0].steps = [{conclusion: "success"}, {conclusion: "failure"}, {conclusion: "cancelled"}]' "$F/jobs" > "$F/j"; mv "$F/j" "$F/jobs"
+expect "a job cancelled by hand after one of its steps had failed is reported" "failed [a]" "cancelled"
 start; job a cancelled none; job b cancelled "$hand"
 expect "a job that still waited then goes with the ones cancelled by hand" "" "cancelled"
 start; job a cancelled none; job b cancelled "$late"
