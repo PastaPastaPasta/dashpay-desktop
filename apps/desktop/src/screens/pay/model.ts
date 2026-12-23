@@ -584,9 +584,10 @@ export class PayFundingRefused extends Error {
 }
 
 /** What a refusal after a funding's `run` adds of where the Dash is (`PayFunding.moved`): nothing where another
- * payment already took it, or may have, since "nothing was paid" and "review again" would then be wrong. */
-export const movedNote = (e: unknown, moved: string): string =>
-  moved === "" || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
+ * payment already took it, or may have, since "nothing was paid" and "review again" would then be wrong; `said`, the
+ * refusal's own words, may be that an order is to be checked first (`orderNotSent`). */
+export const movedNote = (e: unknown, moved: string, said?: string): string =>
+  moved === "" || said === orderNotSent() || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
 
 /** How long a `spend` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
 export const GRANT_LIFE_MS = 120_000;

@@ -814,7 +814,7 @@ export function ConfirmSheet({
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
         const said = () => failureText(e, chain, amountUnit, toContact, syncing);
         const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
-        notSent(`${o.text}${movedNote(e, moved)}`, o.error);
+        notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error);
       }
       return;
     } finally {
@@ -845,7 +845,7 @@ export function ConfirmSheet({
       const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
-        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(`${o.text}${movedNote(e, moved)}`, o.error));
+        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error));
       } else attempt.outcome(accepted && o.kind === "unknown" ? { ...o, text: `${accepted} ${o.text}` } : o);
     } finally {
       // The lease ends with the first broadcast (dwcli's point): a retry needs none.

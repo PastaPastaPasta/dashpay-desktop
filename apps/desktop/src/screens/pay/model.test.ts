@@ -943,6 +943,8 @@ describe("a payment refused after its Dash moved", () => {
     expect(movedNote(err("uri.payment_request_expired"), moved)).toBe(` ${moved}`);
     expect(movedNote(null, moved)).toBe(` ${moved}`);
     for (const code of ["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const) expect(movedNote(err(code), moved)).toBe("");
+    // A gift card's order that may have been paid is to be checked first, never paid again.
+    expect(movedNote(err("invalid_argument"), moved, orderNotSent())).toBe("");
     // No Dash moved for it.
     expect(movedNote(err("uri.payment_request_expired"), "")).toBe("");
   });
