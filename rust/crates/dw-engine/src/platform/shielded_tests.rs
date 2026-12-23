@@ -640,6 +640,8 @@ pub(crate) struct FakeShielded {
     sync: Mutex<SyncState>,
     /// The locks of unknown consumption, as `app.sqlite` keeps them.
     unknown: Mutex<HashSet<Txid>>,
+    /// Platform uses each lock it is asked to apply, whatever the answer.
+    uses_locks: AtomicBool,
     /// The shield lock rows, when set: exactly these (else `locks` and
     /// `funded`, each with its status's proof, the payload's credit
     /// outputs counted by txid).
@@ -898,6 +900,7 @@ impl Default for FakeShielded {
                 ..SyncState::default()
             }),
             unknown: Mutex::default(),
+            uses_locks: AtomicBool::new(false),
             lock_rows: Mutex::default(),
             script: Mutex::new(Some(dashcore::ScriptBuf::new())),
             sign_next: Mutex::default(),
@@ -1974,6 +1977,9 @@ impl ShieldedLib for FakeShielded {
             .unwrap()
             .push(recipient.map(|to| to.address));
         self.applied.lock().unwrap().push(outpoint);
+        if self.uses_locks.load(Ordering::SeqCst) {
+            (self.spent_reads.lock().unwrap()).insert(outpoint, SpentRead::Consumed);
+        }
         if self.real_rows {
             let after = std::mem::take(&mut *self.row_after.lock().unwrap());
             self.change_row(outpoint, after).await;
@@ -4155,6 +4161,17 @@ fn a_move_platform_proved_used_is_settled() {
     assert_eq!(*lib.settles.lock().unwrap(), [txid]);
     assert!(pending_of(&fx, &lib).is_empty());
 
+    // Unused before its apply, and used after it.
+    for answer in [Applied::Taken, Applied::Unknown] {
+        let lib = new();
+        lib.consumed.store(false, Ordering::SeqCst);
+        lib.uses_locks.store(true, Ordering::SeqCst);
+        let state = resume_with(&fx, &lib, 1, Ok(answer));
+        assert!(matches!(state, ShieldState::Applied { .. }), "{state:?}");
+        assert_eq!(*lib.applied.lock().unwrap(), [own.outpoint]);
+        assert_eq!(*lib.settles.lock().unwrap(), [txid]);
+    }
+
     // Unread, it stays as it was, and "already consumed" settles nothing.
     let lib = new();
     (lib.spent_reads.lock().unwrap()).insert(own.outpoint, SpentRead::Unread);
@@ -4386,16 +4403,22 @@ fn a_used_payment_is_told_from_its_batch() {
         notes.paying(&to, LOCK, FEE, one)
     };
     let shield = || (vec![own(20, 3_000, None)], vec![out(20, me, 3_000, 5)]);
-    let spend = || {
+    let spend_with = |left: u64| {
         let spent = own(30, 5_000, None);
-        let change = own(31, 4_000, Some(spent.nullifier));
+        let change = own(31, left, Some(spent.nullifier));
         let spent = ShieldedNote {
             is_spent: true,
             ..spent
         };
-        (vec![spent, change], vec![out(31, me, 4_000, 5)])
+        (vec![spent, change], vec![out(31, me, left, 5)])
     };
-    for (what, (own, mut sent)) in [("a shield", shield()), ("a spend", spend())] {
+    let spend = || spend_with(4_000);
+    // A spend's change of what the lock could have made did not come of it.
+    for (what, (own, mut sent)) in [
+        ("a shield", shield()),
+        ("a spend", spend()),
+        ("a spend with change like it", spend_with(950)),
+    ] {
         sent.push(out(1, to, 950, 5));
         let scan = vec![(own, sent)];
         // Not known to be newer than the payment, it may be the spend's own.
@@ -4422,9 +4445,13 @@ fn a_used_payment_is_told_from_its_batch() {
 /// A payment to someone of 1,000,000 duffs whose apply went unanswered and
 /// whose lock Platform then proves used.
 fn used_payment(fx: &Fixture, lib: &Arc<FakeShielded>) -> OutPoint {
+    used_payment_to(fx, lib, stranger())
+}
+
+fn used_payment_to(fx: &Fixture, lib: &Arc<FakeShielded>, to: OrchardAddress) -> OutPoint {
     let wallet = fx.wallet;
     *lib.applies.lock().unwrap() = Some(Ok(Applied::Unknown));
-    let to = stranger().to_bech32m_string(Network::Regtest);
+    let to = to.to_bech32m_string(Network::Regtest);
     let at = run(fx, lib, move |s, lib| async move {
         let quote = pool::payment_quote(&s, &*lib, &to, 1_000_000).await;
         let quote = quote.unwrap();
@@ -4452,6 +4479,86 @@ fn checked_open(
     run(fx, lib, move |s, lib| async move {
         while crate::platform::shield_used::check_next(&s, wallet, &*lib, &checks).await {}
     });
+}
+
+/// The note, `cmx` its commitment, by which the payment at `at` arrives.
+fn delivered(lib: &FakeShielded, at: OutPoint, cmx: u8) -> ShieldedOutgoingNote {
+    let funded = lib.funded.lock().unwrap();
+    let lock = funded.iter().find(|l| l.outpoint == at).unwrap().amount;
+    ShieldedOutgoingNote {
+        cmx: [cmx; 32],
+        recipient: stranger().to_raw_bytes().to_vec(),
+        value: lock * 1_000 - lib.shield_fee().unwrap(),
+        memo: Vec::new(),
+        block_height: u64::from(cmx),
+    }
+}
+
+/// A used payment is not taken for another one like it: not for one from
+/// before it, not while a second one is open and one note shows, and not for
+/// one already named. Each takes a note of its own, which the check's scan
+/// finds.
+#[test]
+fn a_used_payment_takes_no_note_of_another_one_like_it() {
+    use crate::platform::shield_used::{Scan, check};
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let settles = |lib: &Arc<FakeShielded>, at: OutPoint| {
+        let wallet = fx.wallet;
+        run(&fx, lib, move |s, lib| async move {
+            check(&s, wallet, &*lib, at, Scan::Now).await.1
+        })
+    };
+    // The older note's payment is known only by the note.
+    let probe = used_payment(&fx, &lib);
+    let old = delivered(&lib, probe, 1);
+    lib.sent.lock().unwrap().push(old);
+    assert!(settles(&lib, probe));
+    assert_eq!(
+        lib.linked.lock().unwrap().pop().unwrap().1.note_cmxs,
+        [[1; 32]]
+    );
+
+    let (first, second) = (used_payment(&fx, &lib), used_payment(&fx, &lib));
+    for at in [first, second] {
+        assert!(!settles(&lib, at), "only the older note");
+    }
+    let found = |cmx: u8| {
+        let (note, scanned) = (delivered(&lib, first, cmx), Arc::clone(&lib));
+        *lib.on_sync.lock().unwrap() = Some(Box::new(move || {
+            scanned.sent.lock().unwrap().push(note);
+        }));
+    };
+    found(2);
+    assert!(!settles(&lib, first), "one note for two open payments");
+    assert!(!settles(&lib, second), "one note for two open payments");
+    found(3);
+    assert!(settles(&lib, second), "found by the check's own scan");
+    assert!(settles(&lib, first), "the note that is left");
+    let named: Vec<_> = (lib.linked.lock().unwrap().iter())
+        .map(|(txid, row)| (*txid, row.note_cmxs.clone()))
+        .collect();
+    let want = [(second.txid, vec![[2; 32]]), (first.txid, vec![[3; 32]])];
+    assert_eq!(named, want);
+    assert!(pending_of(&fx, &lib).is_empty());
+}
+
+/// A payment to the wallet's own Shielded address is a move of its own: used
+/// is enough.
+#[test]
+fn a_used_payment_to_the_wallet_itself_is_settled() {
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let own = OrchardAddress::from_raw_bytes(&fx.engine.block_on(lib.address()).unwrap()).unwrap();
+    let at = used_payment_to(&fx, &lib, own);
+    let syncs = lib.syncs.load(Ordering::SeqCst);
+    checked_open(&fx, &lib, &Arc::default());
+    assert_eq!(*lib.settles.lock().unwrap(), [at.txid]);
+    assert_eq!(
+        lib.syncs.load(Ordering::SeqCst),
+        syncs,
+        "nothing to look for"
+    );
 }
 
 /// The background check scans for a used payment once, without the lock a
@@ -4490,18 +4597,8 @@ fn the_check_of_a_used_payment_scans_once_and_holds_nothing_up() {
     assert_eq!((lib.syncs.load(Ordering::SeqCst), reads()), once);
     assert_eq!(pending_of(&fx, &lib).len(), 1);
 
-    let lock = (lib.funded.lock().unwrap().iter())
-        .find(|l| l.outpoint == at)
-        .unwrap()
-        .amount;
-    let delivered = lock * 1_000 - lib.shield_fee().unwrap();
-    lib.sent.lock().unwrap().push(ShieldedOutgoingNote {
-        cmx: [2; 32],
-        recipient: stranger().to_raw_bytes().to_vec(),
-        value: delivered,
-        memo: Vec::new(),
-        block_height: 2,
-    });
+    let note = delivered(&lib, at, 2);
+    lib.sent.lock().unwrap().push(note);
     checks.age(RECHECK_AFTER);
     checked_open(&fx, &lib, &checks);
     assert!(pending_of(&fx, &lib).is_empty(), "a later pass found it");

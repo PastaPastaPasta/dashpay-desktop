@@ -273,13 +273,16 @@ async fn payment(
     }
     let before = kept_before(session, wallet, at.txid).await?;
     let read = tokio::time::timeout(NOTES_WAIT, async {
+        // First: a pass may end between two reads, and a payment it found
+        // must not count without a note that came back with it.
+        let sent = lib.sent_notes().await?;
         let (rows, spent) = lib.known_history().await?;
         Ok::<_, PlatformError>(Notes {
             rows,
             spent,
             linked: linked.into_iter().map(|(_, row)| row).collect(),
             own: lib.all_notes().await?,
-            sent: lib.sent_notes().await?,
+            sent,
             before,
         })
     });
@@ -380,7 +383,11 @@ impl Notes {
         }
         let amount = lock.checked_sub(fee)?;
         self.sent.retain(|note| {
-            note.recipient == to[..] && note.value == amount && !accounted.contains(&note.cmx)
+            note.recipient == to[..]
+                && note.value == amount
+                && !accounted.contains(&note.cmx)
+                // Its row may be unreadable; its id is the note's.
+                && !self.linked.contains(&compute_activity_id(&[note.cmx]))
         });
         self.sent.sort_by_key(|note| (note.block_height, note.cmx));
         self.sent.dedup_by_key(|note| note.cmx);
