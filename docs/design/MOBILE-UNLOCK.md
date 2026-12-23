@@ -775,10 +775,13 @@ While a new PIN is due, neither the old PIN nor the phone's lock proves anything
 for one of them says so, asks the phone nothing and offers the new PIN instead; none leads to Forgot,
 as a restore replaces the whole vault and keeps only the wallet whose phrase is typed. The new PIN's
 sheet (`lostPin`) opens over the sheet that asked, which then goes on with the new PIN: a payment, a
-vote, wiping the wallet. An attempt that itself finds the key gone reads the status again and stays on
-its review. The places are named in `e2e/mobile/credentialPlaces.ts`: `credentialPlaces.test.ts` holds
-that list to the code, so a prompt added later fails it until it is named, and
-`e2e/mobile/new-pin-places.spec.ts` walks through each on both kinds of wallet.
+vote, wiping the wallet. The recovery phrase and the masternode keys are dialogs like it, so it takes
+their place, and the sheets that change the credential close: these are opened again. An attempt that
+itself finds the key gone reads the status again and stays where it was. The places are named, prompt
+by prompt, in `e2e/mobile/credentialPlaces.ts`: `credentialPlaces.test.ts` holds that list to the code,
+so a prompt added later fails it until it is named, and `e2e/mobile/new-pin-places.spec.ts` walks
+through them. The reviews and tools that ask by the one grant step (`GrantSheet`) are walked by seven
+of their sheets and pages, not by each.
 
 The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
 it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,

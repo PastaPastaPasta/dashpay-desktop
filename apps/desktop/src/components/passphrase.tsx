@@ -213,7 +213,7 @@ export function PinPrompt({
   }, [askAtOnce, bio, busy, disabled]);
   const countdown = useCountdown(usePinWaitUntil());
   const entry = usePinEntry({ length: pinLengthOf(status), onComplete: submitPin, disabled: disabled || busy || countdown !== null || rechecking, active: padShown });
-  if (status?.keyLost) return <PinGone testId={testId} />;
+  if (status?.keyLost || status?.newPinDue) return <PinGone testId={testId} />;
   if (!padShown)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-pin>
@@ -275,6 +275,11 @@ export function PassphrasePrompt({
   const unlock = useDeviceUnlock();
   const pin = isPinWallet(unlock);
   const newPinDue = unlock?.newPinDue === true;
+  // What an attempt said of the lost key goes with it: the new PIN's pad does not say it again.
+  const said = useRef<string | null>(null);
+  if (newPinDue) said.current = error;
+  else if (error !== said.current) said.current = null;
+  const problem = said.current === null ? error : null;
   const { recheck } = usePinRecheck();
   /** Asks the phone's lock; whether the phone still has the wallet's key is read again after it. */
   const submitDevice = async () => {
@@ -297,13 +302,13 @@ export function PassphrasePrompt({
     // Once, when the phone's lock is known to be this wallet's.
   }, [askAtOnce, unknown, pin, newPinDue, device, busy, disabled]);
   if (unknown) return <div className="secret-form" data-testid={`${testId}-form`} aria-busy="true" />;
-  if (pin) return <PinPrompt testId={testId} error={error} busy={busy} disabled={disabled} pinOnly={pinOnly} askAtOnce={askAtOnce} onSubmit={onSubmit} />;
+  if (pin) return <PinPrompt testId={testId} error={problem} busy={busy} disabled={disabled} pinOnly={pinOnly} askAtOnce={askAtOnce} onSubmit={onSubmit} />;
   if (newPinDue) return <PinGone testId={testId} />;
   if (device)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-device-lock>
         <p id={`${id}-error`} className="form-problem" role="alert" data-testid={`${testId}-error`}>
-          {error}
+          {problem}
         </p>
         <DashButton
           variant="filledBlue"
@@ -332,13 +337,13 @@ export function PassphrasePrompt({
           data-autofocus={(!disabled && !host.info.mobile) || undefined}
           value={text}
           disabled={disabled}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? `${id}-error` : undefined}
           onChange={(e) => setText(e.target.value)}
         />
       </div>
       <p id={`${id}-error`} className="form-problem" role="alert" data-testid={`${testId}-error`}>
-        {error}
+        {problem}
       </p>
       <DashButton
         type="submit"

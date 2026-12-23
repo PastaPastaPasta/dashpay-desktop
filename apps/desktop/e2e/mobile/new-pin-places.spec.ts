@@ -13,9 +13,14 @@ import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 // src/components/credentialPlaces.test.ts holds to the code) offers the new PIN instead, never the restore, and
 // then goes on with it from where it was.
 
-type Wallet = "pin-nobio" | "device";
-const WALLETS: readonly Wallet[] = ["pin-nobio", "device"];
+/** `unproven`: a PIN wallet that lost its key and was given a new PIN whose vault write may not have landed. No
+ * key is lost any more, but that PIN is not tried and a new one stays due. */
+type Wallet = "pin-nobio" | "device" | "unproven";
+const WALLETS: readonly Wallet[] = ["pin-nobio", "device", "unproven"];
+const PINS: readonly Wallet[] = ["pin-nobio", "unproven"];
 const NEW = "246810";
+/** The words of a restore, of a PIN that no longer opens the wallet and of a phone that lost it. */
+const OLD_WORDS = /with (its|your) recovery phrase|no longer opens|reopen the app/;
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 
 const newPin = (page: Page) => page.getByTestId("lost-pin");
@@ -26,9 +31,10 @@ type Place = {
   wallets?: readonly Wallet[];
   /** Opens the prompt, or the sheet it is in. */
   open: (page: Page) => Promise<void>;
-  /** The key goes only once `open` has run: `ask` then brings the prompt (a prompt already drawn needs none). */
-  lostOnceOpen?: true;
-  ask?: (page: Page) => Promise<void>;
+  /** The key goes only once `open` has run: `ask` then brings the prompt (a prompt already drawn needs none).
+   * `unheard`: the app hears it only from the attempt `ask` makes. */
+  lostOnceOpen?: true | "unheard";
+  ask?: (page: Page, wallet: Wallet) => Promise<void>;
   /** The prompt's test id. `null`: the place offers the new PIN itself, by the button `offer`. */
   prompt: string | null;
   offer?: string;
@@ -76,6 +82,33 @@ async function masternodes(page: Page, section: string) {
   await page.getByTestId(`masternodes-tabs-${section}`).tap();
 }
 
+/** The old credential given where the app does not know yet that it is gone: on the pad, or by the phone's prompt. */
+const attempt = (pad: string, device: string) => async (page: Page, wallet: Wallet) => {
+  if (wallet === "device") return press(device)(page);
+  await expect(page.getByTestId(`${pad}-key-1`)).toBeEnabled({ timeout: 20_000 });
+  await enterPin(page, pad, FIXTURE_PIN_DIGITS);
+};
+const REMOVE: Place = {
+  open: async (page) => {
+    await fromMore(page, "settings-wallets");
+    await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  },
+  prompt: "settings-remove-passphrase",
+  then: { pad: "settings-remove-passphrase-pin" },
+};
+const VOTE: Place = {
+  scenario: "governance",
+  open: async (page) => {
+    await masternodes(page, "governance");
+    await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+    await page.getByTestId("proposal-vote").tap();
+    await page.getByTestId("vote-outcome-yes").tap();
+  },
+  prompt: "vote-pin",
+  then: { pad: "vote-pin", press: press("vote-send") },
+  done: async (page) => expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 }),
+};
+
 const PLACES: Record<CredentialPlace, Place> = {
   phraseFromBackups: {
     open: async (page) => {
@@ -93,14 +126,7 @@ const PLACES: Record<CredentialPlace, Place> = {
     prompt: "recovery-passphrase",
     then: { pad: "recovery-passphrase-pin", press: tap("settings-backup-phrase") },
   },
-  removeWallet: {
-    open: async (page) => {
-      await fromMore(page, "settings-wallets");
-      await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
-    },
-    prompt: "settings-remove-passphrase",
-    then: { pad: "settings-remove-passphrase-pin" },
-  },
+  removeWallet: REMOVE,
   exportForCore: {
     open: async (page) => {
       await fromMore(page, "settings-advanced");
@@ -112,7 +138,7 @@ const PLACES: Record<CredentialPlace, Place> = {
   },
   securityButton: { open: security, prompt: null, offer: "settings-change-pin", then: { gone: "lost-pin" } },
   biometricUnlock: {
-    wallets: ["pin-nobio"],
+    wallets: PINS,
     open: async (page) => {
       await security(page);
       await page.getByTestId("settings-biometric-row").tap();
@@ -165,7 +191,7 @@ const PLACES: Record<CredentialPlace, Place> = {
     then: { gone: "settings-change-sheet" },
   },
   changePinOpen: {
-    wallets: ["pin-nobio"],
+    wallets: PINS,
     lostOnceOpen: true,
     open: async (page) => {
       await security(page);
@@ -173,10 +199,10 @@ const PLACES: Record<CredentialPlace, Place> = {
       await expect(page.getByTestId("settings-pin-keys")).toBeVisible();
     },
     prompt: "settings-pin",
-    then: { pad: "settings-pin" },
+    then: { gone: "settings-pin-sheet" },
   },
   usePassphraseOpen: {
-    wallets: ["pin-nobio"],
+    wallets: PINS,
     lostOnceOpen: true,
     open: async (page) => {
       await security(page);
@@ -185,7 +211,7 @@ const PLACES: Record<CredentialPlace, Place> = {
       await expect(page.getByTestId("settings-pin-keys")).toBeVisible();
     },
     prompt: "settings-pin",
-    then: { pad: "settings-pin" },
+    then: { gone: "settings-pin-sheet" },
   },
   deviceToPinOpen: {
     wallets: ["device"],
@@ -210,18 +236,7 @@ const PLACES: Record<CredentialPlace, Place> = {
     prompt: "mn-key-0-passphrase",
     then: { gone: "mn-key-sheet" },
   },
-  proposalVote: {
-    scenario: "governance",
-    open: async (page) => {
-      await masternodes(page, "governance");
-      await page.getByTestId("proposal-row-dash-incubator-nov").tap();
-      await page.getByTestId("proposal-vote").tap();
-      await page.getByTestId("vote-outcome-yes").tap();
-    },
-    prompt: "vote-pin",
-    then: { pad: "vote-pin", press: press("vote-send") },
-    done: async (page) => expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 }),
-  },
+  proposalVote: VOTE,
   usernameVote: {
     scenario: "names-vote-mixed",
     open: async (page) => {
@@ -246,6 +261,26 @@ const PLACES: Record<CredentialPlace, Place> = {
   },
   payment: { open: toReview, prompt: "pay-confirm-pin", then: { pad: "pay-confirm-pin" }, done: sent },
   paymentOpen: { open: toReview, lostOnceOpen: true, prompt: "pay-confirm-pin", then: { pad: "pay-confirm-pin" }, done: sent },
+  paymentFindsOut: { open: toReview, lostOnceOpen: "unheard", ask: attempt("pay-confirm-pin", "pay-confirm-send"), prompt: "pay-confirm-pin", then: { pad: "pay-confirm-pin" }, done: sent },
+  voteStepOpen: {
+    ...VOTE,
+    wallets: PINS,
+    lostOnceOpen: true,
+    open: async (page) => {
+      await VOTE.open(page);
+      await press("vote-send")(page);
+      await expect(page.getByTestId("vote-pin-keys")).toBeVisible();
+    },
+  },
+  voteFindsOut: {
+    ...VOTE,
+    lostOnceOpen: "unheard",
+    ask: async (page, wallet) => {
+      await press("vote-send")(page);
+      if (wallet !== "device") await attempt("vote-pin", "")(page, wallet);
+    },
+  },
+  removeFindsOut: { ...REMOVE, lostOnceOpen: "unheard", ask: attempt("settings-remove-passphrase-pin", "settings-remove-passphrase-device") },
   transfer: { open: toTransfer, ask: press("shielded-go"), ...grant },
   transferOpen: {
     open: async (page) => {
@@ -253,7 +288,7 @@ const PLACES: Record<CredentialPlace, Place> = {
       await press("shielded-go")(page);
       await expect(page.getByTestId("grant-sheet-form")).toBeVisible();
     },
-    wallets: ["pin-nobio"],
+    wallets: PINS,
     lostOnceOpen: true,
     ...grant,
   },
@@ -313,15 +348,23 @@ const PLACES: Record<CredentialPlace, Place> = {
   },
 };
 
-/** The key goes while the wallet is open and in use; the app hears it on its return. */
-async function loseKey(page: Page, wallet: Wallet) {
-  await page.evaluate((device) => {
+/** The key goes while the wallet is open and in use; the app hears it on its return (`hears`). */
+async function loseKey(page: Page, wallet: Wallet, hears = true) {
+  await page.evaluate((wallet) => {
     const w = window.__dwFixture!.world;
     w.phraseBackups = Object.fromEntries(w.lock.walletsWithSecrets.map((id) => [id, "pending" as const]));
-    if (device) w.phone!.keyLost = true;
+    if (wallet === "device") w.phone!.keyLost = true;
+    else if (wallet === "unproven") w.phone!.pinUnproven = true;
     else w.phone!.pinInvalidated = true;
-  }, wallet === "device");
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  }, wallet);
+  if (hears) await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+}
+const unlock = (wallet: Wallet) => `&unlock=${wallet === "device" ? "device" : "pin-nobio"}`;
+async function openWithout(page: Page, scenario: string, wallet: Wallet) {
+  await openPhone(page, scenario, "light", unlock(wallet));
+  await loseKey(page, wallet);
+  await newPin(page).getByRole("button", { name: "Close" }).tap();
+  await expect(newPin(page)).toHaveCount(0);
 }
 
 test.describe.configure({ timeout: 120_000 });
@@ -333,15 +376,12 @@ for (const [name, place] of Object.entries(PLACES))
     test(`${name} leads to the new PIN and goes on with it, never to a restore (${wallet})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       const scenario = place.scenario ?? "funded";
-      await openPhone(page, scenario, "light", `&unlock=${wallet}${place.lostOnceOpen ? "" : "&keyGone=1"}`);
-      if (!place.lostOnceOpen) {
-        await newPin(page).getByRole("button", { name: "Close" }).tap();
-        await expect(newPin(page)).toHaveCount(0);
-      }
+      if (place.lostOnceOpen) await openPhone(page, scenario, "light", unlock(wallet));
+      else await openWithout(page, scenario, wallet);
       const prompts = await world<number>(page, "phone.prompts");
       await place.open(page);
-      if (place.lostOnceOpen) await loseKey(page, wallet);
-      await place.ask?.(page);
+      if (place.lostOnceOpen) await loseKey(page, wallet, place.lostOnceOpen === true);
+      await place.ask?.(page, wallet);
       const offer = page.getByTestId(place.offer ?? `${place.prompt}-new-pin`);
       await expect(offer).toBeVisible({ timeout: 20_000 });
       await expect(offer).toHaveText("Set a new PIN");
@@ -349,7 +389,7 @@ for (const [name, place] of Object.entries(PLACES))
         await expect(page.getByTestId(`${place.prompt}-gone`)).toHaveText("The phone lost this wallet's key. Set a new PIN first.");
         await expect(page.getByTestId(`${place.prompt}-restore`)).toHaveCount(0);
       }
-      await expect(page.getByText("Restore with recovery phrase")).toHaveCount(0);
+      await expect(page.getByText(OLD_WORDS)).toHaveCount(0);
       // Nothing asked the phone for the credential it no longer has.
       expect(await world<number>(page, "phone.prompts")).toBe(prompts);
       await offer.scrollIntoViewIfNeeded();
@@ -364,6 +404,8 @@ for (const [name, place] of Object.entries(PLACES))
       else {
         await place.then.press?.(page);
         await expect(page.getByTestId(`${place.then.pad}-keys`)).toBeVisible({ timeout: 20_000 });
+        // What the attempt said of the old one is gone with it.
+        await expect(page.getByText(OLD_WORDS)).toHaveCount(0);
         if (place.done) {
           await expect(page.getByTestId(`${place.then.pad}-key-1`)).toBeEnabled();
           await enterPin(page, place.then.pad, NEW);
@@ -375,8 +417,7 @@ for (const [name, place] of Object.entries(PLACES))
 
 for (const wallet of WALLETS)
   test(`closed without a new PIN, the payment is still there and still asks for one (${wallet})`, async ({ page }) => {
-    await openPhone(page, "funded", "light", `&unlock=${wallet}&keyGone=1`);
-    await newPin(page).getByRole("button", { name: "Close" }).tap();
+    await openWithout(page, "funded", wallet);
     await toReview(page);
     await page.getByTestId("pay-confirm-pin-new-pin").tap();
     await expect(newPin(page)).toBeVisible();
@@ -386,22 +427,6 @@ for (const wallet of WALLETS)
     await expect(page.getByTestId("pay-confirm-pin-new-pin")).toBeVisible();
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
   });
-
-test("a payment whose own prompt finds the key gone stays, and offers the new PIN", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&unlock=pin-nobio");
-  await toReview(page);
-  // Lost with no word of it to the app yet.
-  await page.evaluate(() => {
-    const w = window.__dwFixture!.world;
-    w.phraseBackups = Object.fromEntries(w.lock.walletsWithSecrets.map((id) => [id, "pending" as const]));
-    w.phone!.pinInvalidated = true;
-  });
-  await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeEnabled();
-  await enterPin(page, "pay-confirm-pin", FIXTURE_PIN_DIGITS);
-  await expect(page.getByTestId("pay-confirm-pin-new-pin")).toBeVisible();
-  await expect(page.getByTestId("pay-confirm-total")).toBeVisible();
-  await expect(page.getByText(/recovery phrase/)).toHaveCount(0);
-});
 
 test("a link's sheet takes the place of the offered new PIN, and its own prompt offers it again", async ({ page }) => {
   await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio&keyGone=1");

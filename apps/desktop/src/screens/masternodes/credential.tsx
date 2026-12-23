@@ -110,7 +110,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const [padAsked, setPadAsked] = useState(false);
   const [pinLost, setPinLost] = useState(false);
   // A new PIN is due on a wallet the phone's lock opened too: nothing is asked before it is set.
-  const pinGone = status?.newPinDue === true || (pin && (pinLost || status?.keyLost === true));
+  const newPinDue = status?.newPinDue === true;
+  const pinGone = newPinDue || (pin && (pinLost || status?.keyLost === true));
   // A PIN's wait is the phone's (`pinWaitSecs`): the pad counts it down before the next try.
   const pinWaitUntil = usePinWaitUntil(active);
   const { rechecking, recheck } = usePinRecheck();
@@ -136,6 +137,10 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     return () => void (committedRevision.current = null);
   }, [active, revision]);
   const [error, setError] = useState<string | null>(null);
+  // What an attempt said of the lost key goes once the new PIN is set.
+  useLayoutEffect(() => {
+    if (!newPinDue) setError(null);
+  }, [newPinDue]);
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [waitKnown, setWaitKnown] = useState(false);
   const [, tick] = useState(0);
@@ -176,9 +181,10 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   // No longer a PIN wallet (a refusal said the wallet unlocks with the phone's lock, and its status read
   // so): a press waiting on the step ends with nothing, and no PIN is asked again. Only a status that
   // was read says so.
+  // Nor while a new PIN is due: the step's pad takes the one that is gone.
   useEffect(() => {
-    if (lastStatus.current !== undefined && !pin) answerStep(null);
-  }, [pin, answerStep]);
+    if (newPinDue || (lastStatus.current !== undefined && !pin)) answerStep(null);
+  }, [newPinDue, pin, answerStep]);
   useEffect(() => {
     if (retryAt === null) return;
     const t = window.setInterval(() => (monotonicMs() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);

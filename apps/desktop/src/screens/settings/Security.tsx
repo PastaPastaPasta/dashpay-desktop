@@ -14,7 +14,7 @@ import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProv
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePhraseOnly, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePhraseOnly, usePinOffer, usePinRecheck, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
@@ -646,6 +646,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
     if (model.done) onClose(true);
   }, [model.done, onClose]);
   const lost = useDeviceUnlock()?.newPinDue === true && device;
+  const { recheck } = usePinRecheck();
   const id = useId();
   const [current, setCurrent] = useState("");
   const [text, setText] = useState("");
@@ -656,7 +657,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
     setCurrent("");
     setText("");
     setConfirmation("");
-    void model.change(c, t, r);
+    void model.change(c, t, r).then(recheck);
   };
   const edit = (set: (v: string) => void) => (e: ChangeEvent<HTMLInputElement>) => {
     set(e.target.value);

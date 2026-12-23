@@ -186,11 +186,16 @@ export function ConfirmSheet({
   /** The last attempt took the PIN: only the recovery phrase opens the wallet now. Or the phone lost
    * the key, a PIN's or its lock's, and a new PIN is due: nothing is asked before it is set. */
   const [pinLost, setPinLost] = useState(false);
-  const pinGone = unlockStatus?.newPinDue === true || (pinWallet && (pinLost || unlockStatus?.keyLost === true));
+  const newPinDue = unlockStatus?.newPinDue === true;
+  const pinGone = newPinDue || (pinWallet && (pinLost || unlockStatus?.keyLost === true));
   /** The PIN's credential marker, from the pad's last digit to the authorize call. */
   const pinSecret = useRef<string | null>(null);
   const pinRefused = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // What an attempt said of the lost key goes once the new PIN is set.
+  useLayoutEffect(() => {
+    if (!newPinDue) setError(null);
+  }, [newPinDue]);
   const [busy, setBusy] = useState(false);
   /** Another balance funds this send first: it takes longer, and its status line says so. */
   const [funded, setFunded] = useState(false);
