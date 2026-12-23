@@ -398,7 +398,8 @@ export function ConfirmSheet({
         const stop = stops.sort((x, y) => x - y).find((at) => at >= need);
         const room = stop === undefined ? 0 : stop - need;
         if (room > 0) block.style.paddingBottom = `${room}px`;
-        body.scrollTop = need + room;
+        // A scroll is whole pixels: WebKit cuts the rest off, and what should have gone under the facts would show.
+        body.scrollTop = Math.round(need + room);
         // A sheet the room made taller rather than longer: the stop is out of reach (a scroll is whole pixels), so
         // the pad alone is scrolled in.
         if (body.scrollTop < need + room - 1) {
