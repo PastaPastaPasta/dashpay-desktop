@@ -1,4 +1,4 @@
-import { amountsOn, expectSwapPagesHidden, FROM, seedSwaps, SWAPS, TO } from "../hiddenSwaps";
+import { amountsOn, expectSwapPagesHidden, FROM, PAGE_GROUPS, seedSwaps, SWAPS, TO } from "../hiddenSwaps";
 import { expect, test, type Page } from "./base";
 import { openPhone } from "./phone";
 
@@ -16,14 +16,16 @@ async function openSwaps(page: Page) {
   await expect(page.locator(".dex-order-row")).toHaveCount(SWAPS.length);
 }
 
-test("hidden balances hide the amounts under Recent swaps and on a swap's page, except what a purchase still has to send", async ({ page }) => {
-  await open(page);
-  await page.getByTestId("compact-discreet").tap();
-  await openSwaps(page);
-  await expect(page.locator(".dex-order-row", { hasText: MASK })).toHaveCount(SWAPS.length);
-  expect(await amountsOn(page)).toEqual([]);
-  await expectSwapPagesHidden(page, MASK);
-});
+for (const { swaps, name } of PAGE_GROUPS) {
+  test(`hidden balances hide the amounts under Recent swaps and on a swap's page, except what a purchase still has to send: ${name}`, async ({ page }) => {
+    await open(page);
+    await page.getByTestId("compact-discreet").tap();
+    await openSwaps(page);
+    await expect(page.locator(".dex-order-row", { hasText: MASK })).toHaveCount(SWAPS.length);
+    expect(await amountsOn(page)).toEqual([]);
+    await expectSwapPagesHidden(page, MASK, swaps);
+  });
+}
 
 test("shown balances show the amounts under Recent swaps", async ({ page }) => {
   await open(page);

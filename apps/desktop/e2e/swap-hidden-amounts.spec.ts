@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl } from "./helpers";
-import { amountsOn, expectSwapPagesHidden, FROM, seedSwaps, SWAPS, TO } from "./hiddenSwaps";
+import { amountsOn, expectSwapPagesHidden, FROM, PAGE_GROUPS, seedSwaps, SWAPS, TO } from "./hiddenSwaps";
 
 // With balances hidden a swap's amounts are hidden wherever they show, as every other amount is.
 const MASK = "#.##";
@@ -23,11 +23,13 @@ test("hidden balances hide the amounts under Recent swaps", async ({ page }) => 
   expect(await amountsOn(page)).toEqual([FROM, ...TO]);
 });
 
-test("hidden balances hide the amounts on a swap's page, except what a purchase still has to send", async ({ page }) => {
-  await open(page);
-  await page.getByTestId("sidebar-swap").click();
-  await expectSwapPagesHidden(page, MASK);
-});
+for (const { swaps, name } of PAGE_GROUPS) {
+  test(`hidden balances hide the amounts on a swap's page, except what a purchase still has to send: ${name}`, async ({ page }) => {
+    await open(page);
+    await page.getByTestId("sidebar-swap").click();
+    await expectSwapPagesHidden(page, MASK, swaps);
+  });
+}
 
 test("hidden balances hide a swap's amount in Activity and in its transaction's details", async ({ page }) => {
   await open(page);

@@ -38,9 +38,12 @@ export async function seedSwaps(page: Page, ids: readonly string[] = SWAPS.map((
 export const amountsOn = (page: Page) =>
   page.evaluate((amounts) => amounts.filter((a) => document.documentElement.outerHTML.includes(a)), [FROM, ...TO, LEAST]);
 
-/** Opens each swap from the list and checks its page. */
-export async function expectSwapPagesHidden(page: Page, mask: string) {
-  for (const swap of SWAPS) {
+/** The swaps in groups whose pages one test can open in time. */
+export const PAGE_GROUPS = [SWAPS.slice(0, 4), SWAPS.slice(4, 8), SWAPS.slice(8)].map((swaps) => ({ swaps, name: swaps.map((s) => s.id).join(", ") }));
+
+/** Opens each of `swaps` from the list and checks its page. */
+export async function expectSwapPagesHidden(page: Page, mask: string, swaps: typeof SWAPS) {
+  for (const swap of swaps) {
     await page.getByTestId(`dex-order-${swap.id}`).click();
     await expect(page.getByTestId("dex-orders")).toHaveCount(0);
     const detail = page.locator("section[data-status]");
