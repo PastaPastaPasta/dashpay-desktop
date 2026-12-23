@@ -1,6 +1,7 @@
 // My masternodes' view model (MG-10 §1.2, §1.7, §1.9, §3.8): row names, chips, groups, the
 // summary, the pane's role and payout lines, credits, and the errors as sentences.
 
+import { errorMessage } from "../api/errorText";
 import { isAppError } from "../api/backend";
 import type { AttachedKeyRoleName, KeyCheckName, LockStateName, MasternodeDetail, MasternodeOverview, MasternodePayout, MasternodeRow, MasternodeStatusName, MasternodeTypeName, ProTxOperation } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
@@ -357,14 +358,14 @@ export function pendingWasSent(e: unknown, ops: readonly ProTxOperation[] | unde
   return blocker?.kind === "update_registrar" && blocker.state.kind === "sent";
 }
 
-/** A masternodes call's error as a sentence (§3.8); unknown codes keep the engine's message. `ops`: the wallet's
+/** A masternodes call's error as a sentence (§3.8); any other code reads as everywhere. `ops`: the wallet's
  * operations, which tell a sent pending update from one never sent. */
 export function mnErrorText(e: unknown, ops?: readonly ProTxOperation[]): string {
-  if (!isAppError(e)) return e instanceof Error ? e.message : String(e);
+  if (!isAppError(e)) return errorMessage(e);
   if (pendingWasSent(e, ops)) return t(`${P}.errors.update_pending_sent`);
   if (e.code === "masternodes.no_owner_key") return t(`${P}.errors.no_owner_key`);
   if (e.code === "vault.locked") return t(`${P}.errors.vault_locked`);
   if (e.code === "app.shared_send_off") return t("masternodes.shared.error.mainnet_send_off");
   const key = e.code.startsWith("masternodes.") ? e.code.slice("masternodes.".length) : null;
-  return key !== null && Object.hasOwn(ERRORS, key) ? ERRORS[key as (typeof ERROR_KEYS)[number]] : e.message;
+  return key !== null && Object.hasOwn(ERRORS, key) ? ERRORS[key as (typeof ERROR_KEYS)[number]] : errorMessage(e);
 }

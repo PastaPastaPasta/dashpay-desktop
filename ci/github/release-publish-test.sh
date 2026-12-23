@@ -2502,22 +2502,23 @@ PY
   check "windows_signer: nothing is left attached from the refused signature" \
     '[[ ! -e "$e2e/attached-signer-planted/signed-manifest.json" ]]'
 
-  # unpack-signatures.py: what release-sign.yml's signing job hands to the publish job
+  # unpack-signatures.py: what release-sign.yml's signing job hands to the publish job. Without COPYFILE_DISABLE, macOS
+  # tar adds a `._` member for each file with extended attributes.
   up=$e2e/unpack
   mkdir -p "$up/src/sigs/osx/DashPay Desktop.app" "$up/src/sigs/win" "$up/out-ok" "$up/out-link" "$up/out-outside" "$up/out-dotdot" "$up/src-outside/other"
   echo sums > "$up/src/sigs/unsigned.SHA256SUMS"
   echo m > "$up/src/sigs/osx/DashPay Desktop.app/manifest.json"
   echo p > "$up/src/sigs/win/setup.exe.pem"
-  tar -cf "$up/ok.tar" -C "$up/src" sigs
+  COPYFILE_DISABLE=1 tar -cf "$up/ok.tar" -C "$up/src" sigs
   up_rc=0
   python3 "$here/unpack-signatures.py" "$up/ok.tar" "$up/out-ok" > "$up/ok.out" 2>&1 || up_rc=$?
   check "unpack-signatures: unpacks the signature tree as packed" \
     '[[ $up_rc -eq 0 ]] && diff -r "$up/src/sigs" "$up/out-ok/sigs" >/dev/null'
   ln -s /etc/hosts "$up/src/sigs/win/link"
-  tar -cf "$up/link.tar" -C "$up/src" sigs
+  COPYFILE_DISABLE=1 tar -cf "$up/link.tar" -C "$up/src" sigs
   rm "$up/src/sigs/win/link"
   echo x > "$up/src-outside/other/file"
-  tar -cf "$up/outside.tar" -C "$up/src-outside" other
+  COPYFILE_DISABLE=1 tar -cf "$up/outside.tar" -C "$up/src-outside" other
   python3 - "$up/dotdot.tar" <<'PY'
 import io, sys, tarfile
 with tarfile.open(sys.argv[1], "w") as tar:
@@ -3618,8 +3619,11 @@ check "mobile version code: refuses what would overflow its fields or Google Pla
 check "mobile short version: X.Y.Z" '[[ $("$here/mobile-version.sh" short 1.2.3-rc.4) == 1.2.3 ]]'
 
 # --- release-version.sh
-cd "$here/../.."
-v() { env -i PATH="$PATH" GITHUB_ENV="$work/env" "$@" ci/github/release-version.sh > /dev/null 2>&1 && tail -1 "$work/env"; }
+# In a tree of its own at 1.0.0, so that a version bump leaves these cases as they are.
+mkdir -p "$work/version/ci/github" "$work/version/rust/crates/dw-app"
+cp "$here/release-version.sh" "$work/version/ci/github/"
+printf '{\n  "version": "1.0.0",\n}\n' > "$work/version/rust/crates/dw-app/tauri.conf.json"
+v() { env -i PATH="$PATH" GITHUB_ENV="$work/env" "$@" "$work/version/ci/github/release-version.sh" > /dev/null 2>&1 && tail -1 "$work/env"; }
 : > "$work/env"
 check "version: main push" '[[ $(v GITHUB_REF_TYPE=branch GITHUB_SHA=1234567890 GITHUB_RUN_NUMBER=5) == "VERSION=1.0.0-dev.5.g1234567" ]]'
 check "version: tag v1.0.0" '[[ $(v GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v1.0.0) == "VERSION=1.0.0" ]]'

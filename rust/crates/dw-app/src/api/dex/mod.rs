@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use dashcore::hashes::sha256;
 use dw_engine::{
     ChangePolicy, CoinSource, DashNetwork, EngineError, FeeMode, HistoryFilter, HistoryQuery, HistorySort, NetworkSession, PreparedOutput,
-    PreparedSummary, Recipient, SendFailure, TxCategory, TxRecord, TxStatusKind, TxType, WalletId,
+    PreparedSummary, Recipient, SMALL_CHANGE, SendFailure, TxCategory, TxRecord, TxStatus, TxStatusKind, TxType, WalletId,
 };
 use dw_vault::LockState;
 use serde::{Deserialize, Serialize};
@@ -55,9 +55,8 @@ const WALLET_MATCH_HISTORY_LIMIT: u32 = 200;
 /// made from it can still be broadcast or recorded once.
 const SELL_QUOTE_GRACE_SECS: u64 = 86_400;
 /// The fee a Sell deposit may pay beyond twice the minimum relay fee for
-/// its size: change below Dash Core's dust threshold for a P2PKH output
-/// (546 duffs) goes to the fee.
-const SELL_FEE_DUST_ALLOWANCE: u64 = 546;
+/// its size: change this small goes to the fee.
+const SELL_FEE_CHANGE_ALLOWANCE: u64 = SMALL_CHANGE;
 /// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
 /// minimum relay fee on SPV.
 const SELL_FEE_PER_KB: u64 = 1_000;
@@ -69,6 +68,22 @@ pub(crate) struct Dex {
     /// Live Sell quotes this app issued, by [`SellQuote::key`]: the only
     /// deposits a Sell draft may pay, and the terms its order is saved with.
     sell_quotes: Mutex<HashMap<[u8; 32], (SellQuote, SellTerms)>>,
+    /// Quotes whose deposit is being handed to the network.
+    sending: Mutex<HashSet<[u8; 32]>>,
+    /// Held while a Sell order's row is added or removed.
+    sell_rows: tokio::sync::Mutex<()>,
+    /// Tests: saving a Sell order fails, as on a full or read-only disk.
+    #[cfg(test)]
+    saves_fail: std::sync::atomic::AtomicBool,
+}
+
+/// A deposit being handed to the network ([`Dex::sending`]).
+struct Sending<'a>(&'a Dex, [u8; 32]);
+
+impl Drop for Sending<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight().remove(&self.1);
+    }
 }
 
 /// What an issued Sell quote swaps, for its order record: the provider, the
@@ -81,12 +96,15 @@ pub(crate) struct SellTerms {
     symbol: String,
     chain: String,
     to_address: String,
+    /// Where the provider returns the DASH; `None` for Maya, which returns it
+    /// to the address of the deposit's first coin.
+    refund_address: Option<String>,
     from_amount: String,
     expected_to_amount: String,
 }
 
 impl SellTerms {
-    fn of(quote: &DexQuote, asset: &DexAsset, to_address: &str) -> Self {
+    fn of(quote: &DexQuote, asset: &DexAsset, to_address: &str, refund_address: Option<&str>) -> Self {
         Self {
             provider: quote.provider,
             asset_id: quote.asset_id.clone(),
@@ -94,24 +112,9 @@ impl SellTerms {
             symbol: asset.symbol.clone(),
             chain: asset.chain.clone(),
             to_address: to_address.to_owned(),
+            refund_address: refund_address.map(str::to_owned),
             from_amount: quote.from_amount.clone(),
             expected_to_amount: quote.expected_to_amount.clone(),
-        }
-    }
-
-    /// Refuses an order record that names other terms than the quote's.
-    fn check_record(&self, input: &DexRecordSellInput) -> Result<(), AppError> {
-        let same = self.provider == input.provider
-            && self.asset_id == input.asset_id
-            && self.symbol == input.symbol
-            && self.chain == input.chain
-            && self.to_address == input.to_address.trim()
-            && self.from_amount == input.from_amount
-            && self.expected_to_amount == input.expected_to_amount;
-        if same {
-            Ok(())
-        } else {
-            Err(fail("The swap order does not match the quote that was sent."))
         }
     }
 }
@@ -134,6 +137,12 @@ impl SellQuote {
             memo: memo.map(str::trim).filter(|m| !m.is_empty()).map(str::to_owned),
             expires_at,
         }
+    }
+
+    /// The quote a saved Sell order's deposit pays.
+    fn of(order: &DexOrder) -> Option<Self> {
+        let amount = human_to_base_units(&order.from_amount, 8).ok()?.parse().ok()?;
+        Some(Self::new(&order.deposit_address, amount, order.deposit_memo.as_deref(), order.expires_at?))
     }
 
     /// The deposit's one-shot payment key: a second transaction for the
@@ -183,6 +192,10 @@ impl Default for Dex {
             clients: OnceLock::new(),
             cache: Mutex::new(None),
             sell_quotes: Mutex::new(HashMap::new()),
+            sending: Mutex::new(HashSet::new()),
+            sell_rows: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            saves_fail: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -235,8 +248,34 @@ impl Dex {
         self.quotes().get(key).map(|(q, _)| q.clone())
     }
 
-    fn sell_terms(&self, key: &[u8; 32]) -> Option<SellTerms> {
-        self.quotes().get(key).map(|(_, t)| t.clone())
+    fn issued_sell(&self, key: &[u8; 32]) -> Option<(SellQuote, SellTerms)> {
+        self.quotes().get(key).cloned()
+    }
+
+    fn in_flight(&self) -> std::sync::MutexGuard<'_, HashSet<[u8; 32]>> {
+        self.sending.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Saves the order of a deposit about to be sent, which is not sent
+    /// without it.
+    async fn save_unsent(&self, store: &DexStore, order: &DexOrder) -> Result<(), AppError> {
+        let _rows = self.sell_rows.lock().await;
+        let saved = store.save(order).await;
+        #[cfg(test)]
+        let saved = match self.saves_fail.load(std::sync::atomic::Ordering::SeqCst) {
+            true => Err(fail("")),
+            false => saved,
+        };
+        saved.map_err(|_| {
+            let mut unsaved = AppError::from(EngineError::Storage(String::new()));
+            unsaved.message = "The swap couldn't be saved, so nothing was sent.".into();
+            unsaved
+        })
+    }
+
+    /// `None` while the quote's deposit is already being handed over.
+    fn sending(&self, key: [u8; 32]) -> Option<Sending<'_>> {
+        self.in_flight().insert(key).then(|| Sending(self, key))
     }
 
     fn store_cache(&self, catalog: DexCatalog, dash_near_id: Option<String>) {
@@ -529,22 +568,6 @@ pub struct DexOrder {
     pub created_at: u64,
     pub expires_at: Option<u64>,
     pub updated_at: u64,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct DexRecordSellInput {
-    pub provider: DexProvider,
-    pub asset_id: String,
-    pub symbol: String,
-    pub chain: String,
-    pub from_amount: String,
-    pub expected_to_amount: String,
-    pub to_address: String,
-    pub deposit_address: String,
-    pub deposit_memo: Option<String>,
-    pub dash_txid: String,
-    pub expires_at: Option<u64>,
 }
 
 async fn open_mainnet(state: &AppState) -> Result<(Arc<NetworkSession>, u64), AppError> {
@@ -861,7 +884,7 @@ async fn quote_swap(
                     order_id: None,
                 };
                 if !request.dry {
-                    state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr), now);
+                    state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr, Some(&wallet_receive)), now);
                 }
                 return Ok(quote);
             }
@@ -911,7 +934,7 @@ async fn quote_swap(
                     order_id: None,
                 };
                 if !request.dry {
-                    state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr), now);
+                    state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr, None), now);
                 }
                 return Ok(quote);
             }
@@ -1607,7 +1630,8 @@ fn check_sell_draft(
 
 /// Points `draft` at `quote` again right before it is signed: its one
 /// recipient, the deposit for the quote's amount, the quote's memo, change
-/// back to the wallet and the wallet's ordinary coins. Refused once the quote
+/// back to the wallet and the wallet's ordinary coins, or the ones chosen for
+/// it (what a move from Shielded brought). Refused once the quote
 /// expired or a payment for it was recorded.
 pub(crate) async fn check_sell_before_prepare(
     state: &AppState,
@@ -1624,19 +1648,21 @@ pub(crate) async fn check_sell_before_prepare(
     d.set_recipients(vec![deposit_recipient(&quote)])?;
     d.set_swap_memo(quote.memo.map(String::into_bytes))?;
     d.set_change(ChangePolicy::Auto)?;
-    d.set_source(CoinSource::Any)?;
+    if !d.spends_chosen_coins() {
+        d.set_source(CoinSource::Any)?;
+    }
     d.set_fee(SELL_FEE_MODE)?;
     Ok(())
 }
 
 /// Refuses a deposit whose fee is more than a recommended-rate fee for its
-/// size and a dust change: what a CoinJoin-only source or a raised fee rate
+/// size and a small change: what a CoinJoin-only source or a raised fee rate
 /// set between the pre-signing reset and signing would pay.
 fn check_sell_fee(summary: &PreparedSummary) -> Result<(), AppError> {
     let normal = u64::from(summary.size_bytes)
         .saturating_mul(SELL_FEE_PER_KB)
         .div_ceil(1000);
-    if summary.fee > normal.saturating_mul(2).saturating_add(SELL_FEE_DUST_ALLOWANCE) {
+    if summary.fee > normal.saturating_mul(2).saturating_add(SELL_FEE_CHANGE_ALLOWANCE) {
         return Err(fail("The swap deposit pays more fee than expected. Review the swap again."));
     }
     Ok(())
@@ -1675,6 +1701,44 @@ fn deposit_recipient(quote: &SellQuote) -> Recipient {
     }
 }
 
+/// What the Dash wallet can put into a deposit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SellCapacity {
+    /// What the deposit may spend, its fee included.
+    spendable: u64,
+    /// The largest deposit that pays.
+    net: u64,
+}
+
+impl SellCapacity {
+    /// The largest deposit once `moved` duffs reach the Dash wallet from
+    /// Shielded, the room for the deposit's fee already taken off them. As
+    /// the renderer's `funding.ts` counts: a small coin the Dash wallet holds
+    /// is left alone, and nothing moves for a deposit the wallet pays alone.
+    fn with_moved(self, moved: u64) -> u64 {
+        let counted = if self.spendable > SMALL_CHANGE { self.spendable } else { 0 };
+        match moved {
+            0 => self.net,
+            _ => self.net.max(counted.saturating_add(moved)),
+        }
+    }
+}
+
+/// Whether the engine refused a deposit of the whole Dash wallet for holding
+/// too little: nothing, dust, or coins this route never spends. A move from
+/// Shielded then pays the deposit alone.
+fn holds_too_little(e: &EngineError) -> bool {
+    matches!(
+        e,
+        EngineError::Send(
+            SendFailure::DustAmount { .. }
+                | SendFailure::AmountTooSmallAfterFee { .. }
+                | SendFailure::AmountExceedsBalance { .. }
+                | SendFailure::AmountWithFeeExceedsBalance { .. }
+        )
+    )
+}
+
 /// Estimates a full-balance deposit with the engine's selector, output scripts and fee rate.
 async fn sell_capacity(
     session: &Arc<NetworkSession>,
@@ -1682,7 +1746,10 @@ async fn sell_capacity(
     spendable: u64,
     address: &str,
     memo: Option<&str>,
-) -> Result<u64, AppError> {
+) -> Result<SellCapacity, EngineError> {
+    if spendable == 0 {
+        return Ok(SellCapacity { spendable: 0, net: 0 });
+    }
     let estimate = |amount: u64| async move {
         let draft = session.new_tx_draft(wallet_id)?;
         let quote = SellQuote::new(address, amount, memo, 0);
@@ -1693,48 +1760,168 @@ async fn sell_capacity(
         draft.set_swap_memo(quote.memo.map(String::into_bytes))?;
         draft.estimate().await
     };
-    // A swap deposit never spends the CoinJoin account's denominations,
+    // A deposit with a memo never spends the CoinJoin account's coins,
     // which an ordinary payment's `spendable` may count: it then pays from
     // what the deposit reaches.
     match estimate(spendable).await {
         Err(EngineError::Send(
             SendFailure::AmountExceedsBalance { available }
             | SendFailure::AmountWithFeeExceedsBalance { available, .. },
-        )) if available > 0 && available < spendable => Ok(estimate(available).await?.total_sent),
-        estimated => Ok(estimated?.total_sent),
+        )) if available > 0 && available < spendable => {
+            Ok(SellCapacity { spendable: available, net: estimate(available).await?.total_sent })
+        }
+        estimated => Ok(SellCapacity { spendable, net: estimated?.total_sent }),
     }
 }
 
 /// Refuses a quote whose deposit was already paid by a transaction other
-/// than `txid`.
-async fn refuse_paid(session: &NetworkSession, key: [u8; 32], txid: Option<&str>) -> Result<(), AppError> {
+/// than `txid`; whether `txid` itself was handed over before.
+async fn refuse_paid(session: &NetworkSession, key: [u8; 32], txid: Option<&str>) -> Result<bool, AppError> {
     match session.invoice_payment(key).await? {
         Some(paid) if txid != Some(paid.as_str()) => Err(fail(
             "This swap was already sent. Its deposit address must not be paid again.",
         )),
-        _ => Ok(()),
+        paid => Ok(paid.is_some()),
     }
 }
 
-/// The order record names the quote the sent transaction paid, with the
-/// terms this app issued that quote with.
-async fn check_recorded_sell(
-    dex: &Dex,
-    session: &NetworkSession,
-    input: &DexRecordSellInput,
-) -> Result<SellTerms, AppError> {
-    let mismatch = || fail("The swap order does not match the sent transaction.");
-    let amount_duffs = human_to_base_units(&input.from_amount, 8)?
-        .parse::<u64>()
-        .map_err(|_| mismatch())?;
-    let expires_at = input.expires_at.ok_or_else(mismatch)?;
-    let quote = SellQuote::new(&input.deposit_address, amount_duffs, input.deposit_memo.as_deref(), expires_at);
-    let terms = dex.sell_terms(&quote.key()).ok_or_else(mismatch)?;
-    terms.check_record(input)?;
-    match session.invoice_payment(quote.key()).await? {
-        Some(txid) if txid == input.dash_txid => Ok(terms),
-        _ => Err(mismatch()),
+/// The order of a signed Sell deposit, saved before it is sent. It waits for
+/// its deposit until the network took it.
+fn sell_order(quote: &SellQuote, terms: SellTerms, deposit: &PreparedSummary, now: u64) -> DexOrder {
+    let explorer_url = match terms.provider {
+        DexProvider::Near => format!("https://explorer.near-intents.org/transactions/{}", quote.deposit_address),
+        DexProvider::Maya => format!("https://www.mayascan.org/tx/{}", deposit.txid.to_ascii_uppercase()),
+    };
+    let first_coin = || deposit.inputs.first().and_then(|i| i.address.clone());
+    DexOrder {
+        id: deposit.txid.clone(),
+        direction: DexDirection::Sell,
+        provider: terms.provider,
+        asset_id: terms.asset_id,
+        symbol: terms.symbol,
+        chain: terms.chain,
+        from_amount: terms.from_amount,
+        expected_to_amount: terms.expected_to_amount,
+        actual_to_amount: None,
+        to_address: terms.to_address,
+        refund_address: terms.refund_address.or_else(first_coin),
+        deposit_address: quote.deposit_address.clone(),
+        deposit_memo: quote.memo.clone(),
+        dash_txid: Some(deposit.txid.clone()),
+        outbound_tx_hash: None,
+        explorer_url: Some(explorer_url),
+        refund_reason: None,
+        status: DexOrderStatus::AwaitingDeposit,
+        created_at: now,
+        expires_at: Some(quote.expires_at),
+        updated_at: now,
     }
+}
+
+/// Moves order `id` from status `from` to `to`, unless it moved on meanwhile.
+async fn move_order(store: &DexStore, id: &str, from: DexOrderStatus, to: DexOrderStatus) -> Result<(), AppError> {
+    if let Some(mut order) = store.list().await?.into_iter().find(|o| o.id == id && o.status == from) {
+        order.status = to;
+        order.updated_at = now_secs();
+        store.save(&order).await?;
+    }
+    Ok(())
+}
+
+/// What the wallet knows of a Sell order's deposit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SellDeposit {
+    /// Never handed to the network: there is no swap.
+    NotSent,
+    /// Maybe sent, or sent and not seen locked or confirmed.
+    Unsettled,
+    /// Locked or in a block.
+    Seen,
+    /// Removed by the user, or beaten by another transaction.
+    Dropped,
+}
+
+async fn sell_deposit(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    order: &DexOrder,
+    key: [u8; 32],
+) -> Result<SellDeposit, AppError> {
+    if session.invoice_payment(key).await?.as_deref() != Some(order.id.as_str()) {
+        return Ok(SellDeposit::NotSent);
+    }
+    let detail = session.tx_detail(wallet, order.id.clone()).await;
+    Ok(detail.map_or(SellDeposit::Unsettled, |d| deposit_seen(&d.status)))
+}
+
+fn deposit_seen(tx: &TxStatus) -> SellDeposit {
+    if tx.instant_locked || tx.chain_locked || tx.confirmations > 0 {
+        return SellDeposit::Seen;
+    }
+    match tx.kind {
+        TxStatusKind::Abandoned | TxStatusKind::Conflicted | TxStatusKind::NotAccepted => SellDeposit::Dropped,
+        _ => SellDeposit::Unsettled,
+    }
+}
+
+/// A Sell order's next status from its deposit; `None` when it stays.
+fn sell_status(status: DexOrderStatus, deposit: SellDeposit) -> Option<DexOrderStatus> {
+    match (deposit, status) {
+        (SellDeposit::Seen, DexOrderStatus::AwaitingDeposit | DexOrderStatus::Expired) => Some(DexOrderStatus::Pending),
+        (SellDeposit::Dropped, DexOrderStatus::Pending) => Some(DexOrderStatus::AwaitingDeposit),
+        _ => None,
+    }
+}
+
+/// No sign of a Sell order's deposit an hour after its quote ended.
+fn sell_ended(order: &DexOrder, now: u64) -> bool {
+    order.direction == DexDirection::Sell
+        && order.status == DexOrderStatus::AwaitingDeposit
+        && order.expires_at.is_some_and(|exp| now > exp + 3_600)
+}
+
+/// Brings the Sell orders the provider has not taken up to what the wallet
+/// knows of their deposits, and removes those whose deposit never left: the
+/// app may have stopped, or locked, right after either was saved.
+async fn reconcile_sells(
+    dex: &Dex,
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    store: &DexStore,
+    orders: &mut Vec<DexOrder>,
+) -> Result<(), AppError> {
+    let open = |o: &DexOrder| {
+        o.direction == DexDirection::Sell
+            && matches!(o.status, DexOrderStatus::AwaitingDeposit | DexOrderStatus::Pending | DexOrderStatus::Expired)
+    };
+    if !orders.iter().any(open) {
+        return Ok(());
+    }
+    let _rows = dex.sell_rows.lock().await;
+    let mut kept = Vec::with_capacity(orders.len());
+    for mut order in std::mem::take(orders) {
+        let key = SellQuote::of(&order).filter(|_| open(&order)).map(|q| q.key());
+        let Some(key) = key.filter(|key| !dex.in_flight().contains(key)) else {
+            kept.push(order);
+            continue;
+        };
+        let deposit = sell_deposit(session, wallet, &order, key).await?;
+        // What can't be written, as on a full disk, is tried again at the next
+        // read: the list still loads.
+        if deposit == SellDeposit::NotSent
+            && order.status != DexOrderStatus::Pending
+            && store.remove(&order.id).await.is_ok()
+        {
+            continue;
+        }
+        if let Some(status) = sell_status(order.status, deposit) {
+            let _ = move_order(store, &order.id, order.status, status).await;
+            order.status = status;
+        }
+        kept.push(order);
+    }
+    *orders = kept;
+    Ok(())
 }
 
 commands! {
@@ -1783,6 +1970,9 @@ commands! {
 
     /// Quotes the largest Sell deposit the wallet can fund, including its network fee.
     /// Supplying a limit requests a live quote for the actual destination, up to that amount.
+    /// `moved`: what a move from Shielded can add to the Dash wallet for this deposit, in duffs,
+    /// less the room for the deposit's fee; `null` where nothing moves. `alone`: only that pays,
+    /// nothing of the Dash wallet's.
     #[facade(
         "NetworkSession::vault",
         "Vault::status",
@@ -1796,16 +1986,22 @@ commands! {
     )]
     fn dex_sell_max(
         state, wallet_id: String, asset_id: String, address: Option<String>, limit: Option<u64>,
+        moved: Option<u64>, alone: bool,
     ) -> Option<DexQuote> {
         let wid = check_wallet_id(&wallet_id)?;
         let (session, _) = open_mainnet(&state).await?;
-        let spendable = session.max_spendable(wid, CoinSource::Any, SELL_FEE_MODE).await?;
-        if spendable == 0 {
+        let spendable = if alone { 0 } else { session.max_spendable(wid, CoinSource::Any, SELL_FEE_MODE).await? };
+        let moved = moved.unwrap_or(0);
+        if spendable == 0 && moved == 0 {
             return Ok(None);
         }
 
+        let capacity = async |address: &str, memo: Option<&str>| match sell_capacity(&session, wid, spendable, address, memo).await {
+            Err(e) if moved > 0 && holds_too_little(&e) => Ok(moved),
+            own => Ok::<_, AppError>(own?.with_moved(moved)),
+        };
         let wallet_address = session.current_receive_address(wid).await?.address;
-        let plain = sell_capacity(&session, wid, spendable, &wallet_address, None).await?;
+        let plain = capacity(&wallet_address, None).await?;
         let mut amount = plain.min(limit.unwrap_or(plain));
         for _ in 0..4 {
             let request = DexQuoteRequest {
@@ -1831,7 +2027,7 @@ commands! {
             if memo.is_none() && deposit_address == wallet_address {
                 return Ok(Some(quote));
             }
-            let net = sell_capacity(&session, wid, spendable, deposit_address, memo).await?;
+            let net = capacity(deposit_address, memo).await?;
             if amount <= net {
                 return Ok(Some(quote));
             }
@@ -1847,6 +2043,8 @@ commands! {
         "NetworkSession::dex_rows",
         "NetworkSession::history_page",
         "NetworkSession::asset_unlock_txids",
+        "NetworkSession::invoice_payment",
+        "NetworkSession::tx_detail",
         "NetworkSession::write_dex_rows",
         "Vault::open_wallet_data",
         "Vault::seal_wallet_data"
@@ -1857,10 +2055,11 @@ commands! {
         let store = DexStore::new(Arc::clone(&session), wid);
         let mut orders = store.list().await?;
         let now = now_secs();
+        reconcile_sells(&state.dex, &session, wid, &store, &mut orders).await?;
         if orders.iter().any(|o| needs_buy_reconcile(o, now)) {
             let received = load_received_history(&session, wid).await;
             for idx in reconcile_buy_orders(&mut orders, &received, now) {
-                store.save(&orders[idx]).await?;
+                let _ = store.save(&orders[idx]).await;
             }
         }
         Ok(orders)
@@ -1966,6 +2165,10 @@ commands! {
             ProviderPoll::Maya(None) => {}
         }
 
+        if sell_ended(&orders[idx], now) {
+            orders[idx].status = DexOrderStatus::Expired;
+        }
+
         if needs_buy_reconcile(&orders[idx], now) {
             let received = load_received_history(&session, wid).await;
             for i in reconcile_buy_orders(&mut orders, &received, now) {
@@ -1992,7 +2195,8 @@ commands! {
         "NetworkSession::new_tx_draft",
         "TxDraft::set_recipients",
         "TxDraft::set_swap_memo",
-        "TxDraft::keep_out_of_address_book"
+        "TxDraft::keep_out_of_address_book",
+        "TxDraft::small_change_to_fee"
     )]
     fn dex_prepare_sell_draft(
         state,
@@ -2015,6 +2219,8 @@ commands! {
         let draft = session.new_tx_draft(wid)?;
         draft.set_recipients(vec![deposit_recipient(&quote)])?;
         draft.keep_out_of_address_book();
+        // Its Dash may have been moved in from Shielded for it.
+        draft.small_change_to_fee();
         if let Some(m) = memo {
             draft.set_swap_memo(Some(m.into_bytes()))?;
         }
@@ -2024,88 +2230,50 @@ commands! {
     /// Broadcasts a Sell deposit draft, at most one transaction per reviewed
     /// quote: the engine records the quote's payment before the hand-off and
     /// refuses a second transaction for it, and hands it off only before the
-    /// quote expires.
+    /// quote expires. The order, named by the transaction, is saved before
+    /// anything is sent; nothing is sent when it can't be (`storage`).
     #[facade(
         "NetworkSession::vault",
         "Vault::status",
         "PreparedTx::summary",
         "NetworkSession::invoice_payment",
+        "NetworkSession::write_dex_rows",
+        "Vault::seal_wallet_data",
         "TxDraft::broadcast_invoice_before"
     )]
     fn dex_sell_broadcast(state, draft: u64, prepared: u64) -> BroadcastOutcome {
         let not_swap = || fail("This draft is not a swap deposit.");
         let key = state.sends.invoice_key(draft)?.ok_or_else(not_swap)?;
-        let quote = state.dex.sell_quote(&key).ok_or_else(not_swap)?;
+        let (quote, terms) = state.dex.issued_sell(&key).ok_or_else(not_swap)?;
         let (session, _) = open_mainnet(&state).await?;
         let d = state.sends.for_payment(draft, Some(key))?;
         let tx = send::prepared_of(&state, draft, prepared)?;
         quote.check_outputs(&tx.summary().outputs)?;
         check_sell_fee(tx.summary())?;
-        refuse_paid(&session, key, Some(&tx.summary().txid)).await?;
+        let _sending = state.dex.sending(key).ok_or(EngineError::from(SendFailure::PreparedTxSpent))?;
+        let again = refuse_paid(&session, key, Some(&tx.summary().txid)).await?;
+        let store = DexStore::new(Arc::clone(&session), d.wallet_id());
+        let order = sell_order(&quote, terms, tx.summary(), now_secs());
+        if !again {
+            state.dex.save_unsent(&store, &order).await?;
+        }
         let deadline = sell_deadline(quote.expires_at, now_secs(), tokio::time::Instant::now());
         let sent = send::broadcast_before(&state, d, tx, prepared, key, deadline).await;
-        Ok(sent.map_err(|e| name_the_quote(e, quote.expires_at, now_secs()))?.into())
-    }
-
-    /// Persists a broadcast Sell order and (for NEAR Intents) submits the tx hash to
-    /// speed up deposit detection. Refused unless the order names the quote the sent
-    /// transaction paid.
-    #[facade(
-        "NetworkSession::vault",
-        "Vault::status",
-        "NetworkSession::invoice_payment",
-        "NetworkSession::write_dex_rows",
-        "Vault::seal_wallet_data"
-    )]
-    fn dex_record_sell_order(state, wallet_id: String, input: DexRecordSellInput) -> DexOrder {
-        let wid = check_wallet_id(&wallet_id)?;
-        let (session, _) = open_mainnet(&state).await?;
-        let terms = check_recorded_sell(&state.dex, &session, &input).await?;
-        let now = now_secs();
-        let explorer_url = match input.provider {
-            DexProvider::Near => Some(format!(
-                "https://explorer.near-intents.org/transactions/{}",
-                input.deposit_address
-            )),
-            DexProvider::Maya => Some(format!(
-                "https://www.mayascan.org/tx/{}",
-                input.dash_txid.to_ascii_uppercase()
-            )),
-        };
-        let order = DexOrder {
-            id: input.dash_txid.clone(),
-            direction: DexDirection::Sell,
-            provider: terms.provider,
-            asset_id: terms.asset_id,
-            symbol: terms.symbol,
-            chain: terms.chain,
-            from_amount: terms.from_amount,
-            expected_to_amount: terms.expected_to_amount,
-            actual_to_amount: None,
-            to_address: terms.to_address,
-            refund_address: None,
-            deposit_address: input.deposit_address.clone(),
-            deposit_memo: input.deposit_memo,
-            dash_txid: Some(input.dash_txid.clone()),
-            outbound_tx_hash: None,
-            explorer_url,
-            refund_reason: None,
-            status: DexOrderStatus::Pending,
-            created_at: now,
-            expires_at: input.expires_at,
-            updated_at: now,
-        };
-        DexStore::new(session, wid).save(&order).await?;
-
-        // Best-effort deposit hash submission for NEAR Intents (cuts detection latency).
-        if input.provider == DexProvider::Near
-            && let Ok(clients) = state.dex.clients()
-        {
-            let _ = clients
-                .near_submit_deposit(&input.dash_txid, &input.deposit_address)
-                .await;
+        // What isn't written here, as with the wallet locked meanwhile,
+        // `reconcile_sells` settles when the orders are next read.
+        if sent.is_ok() {
+            let _ = move_order(&store, &order.id, DexOrderStatus::AwaitingDeposit, DexOrderStatus::Pending).await;
+            if order.provider == DexProvider::Near && let Ok(clients) = state.dex.clients().cloned() {
+                // Only helps NEAR Intents see the deposit sooner.
+                tauri::async_runtime::spawn(async move {
+                    let _ = clients.near_submit_deposit(&order.id, &order.deposit_address).await;
+                });
+            }
+        } else if session.invoice_payment(key).await.is_ok_and(|paid| paid.as_deref() != Some(order.id.as_str())) {
+            let _rows = state.dex.sell_rows.lock().await;
+            let _ = store.remove(&order.id).await;
         }
-        Ok(order)
+        Ok(sent.map_err(|e| name_the_quote(e, quote.expires_at, now_secs()))?.into())
     }
 
     /// Opens an allowlisted swap explorer URL (NEAR Intents Explorer or MayaScan) in the browser.
@@ -2123,9 +2291,10 @@ commands! {
 }
 
 #[cfg(test)]
-mod tests {
-    use dw_engine::TxStatus;
+mod sell_order_tests;
 
+#[cfg(test)]
+mod tests {
     use super::providers::{NearSwapDetails, NearTxDetail};
     use super::*;
 
@@ -2229,6 +2398,7 @@ mod tests {
             symbol: "BTC".into(),
             chain: "BTC".into(),
             to_address: DEST.into(),
+            refund_address: None,
             from_amount: quote.from_amount.clone(),
             expected_to_amount: quote.expected_to_amount.clone(),
         }
@@ -2489,72 +2659,6 @@ mod tests {
         assert!(paid(Some(PAID_TXID)).is_ok(), "the sent transaction may be retried");
     }
 
-    #[test]
-    fn an_order_record_must_name_the_quote_that_was_paid() {
-        let demo = crate::ipc_tests::Demo::new();
-        let (session, quote, _) = sell_draft(&demo);
-        let state = demo.state();
-        dw_engine::test_support::bind_invoice_payment(&session, quote.key(), PAID_TXID);
-        let input = |memo: &str, txid: &str| DexRecordSellInput {
-            provider: DexProvider::Maya,
-            asset_id: "BTC.BTC".into(),
-            symbol: "BTC".into(),
-            chain: "BTC".into(),
-            from_amount: "1.5".into(),
-            expected_to_amount: "0.0005".into(),
-            to_address: DEST.into(),
-            deposit_address: DEPOSIT.into(),
-            deposit_memo: Some(memo.into()),
-            dash_txid: txid.into(),
-            expires_at: Some(quote.expires_at),
-        };
-        let check = |i: DexRecordSellInput| tauri::async_runtime::block_on(check_recorded_sell(&state.dex, &session, &i));
-        let kept = check(input(LIMITED, PAID_TXID)).unwrap();
-        assert_eq!(kept, terms(&sell_quote(Some(LIMITED), quote.expires_at)));
-        let refetched = LIMITED.replace("2717540", "2600000");
-        assert!(check(input(&refetched, PAID_TXID)).is_err(), "a re-fetched quote is not the one sent");
-        assert!(check(input(LIMITED, &"cd".repeat(32))).is_err());
-    }
-
-    #[test]
-    fn an_order_record_keeps_the_terms_the_quote_was_issued_with() {
-        let demo = crate::ipc_tests::Demo::new();
-        let (session, quote, _) = sell_draft(&demo);
-        let state = demo.state();
-        dw_engine::test_support::bind_invoice_payment(&session, quote.key(), PAID_TXID);
-        let paid = DexRecordSellInput {
-            provider: DexProvider::Maya,
-            asset_id: "BTC.BTC".into(),
-            symbol: "BTC".into(),
-            chain: "BTC".into(),
-            from_amount: "1.5".into(),
-            expected_to_amount: "0.0005".into(),
-            to_address: format!(" {DEST} "),
-            deposit_address: DEPOSIT.into(),
-            deposit_memo: Some(LIMITED.into()),
-            dash_txid: PAID_TXID.into(),
-            expires_at: Some(quote.expires_at),
-        };
-        let check = |i: &DexRecordSellInput| tauri::async_runtime::block_on(check_recorded_sell(&state.dex, &session, i));
-        check(&paid).unwrap();
-        let changed: [fn(&mut DexRecordSellInput); 6] = [
-            |i| i.provider = DexProvider::Near,
-            |i| i.asset_id = "ETH.ETH".into(),
-            |i| i.symbol = "ETH".into(),
-            |i| i.chain = "ETH".into(),
-            |i| i.to_address = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq".into(),
-            |i| i.expected_to_amount = "0.0006".into(),
-        ];
-        for change in changed {
-            let mut other = paid.clone();
-            change(&mut other);
-            let err = check(&other).unwrap_err();
-            assert!(err.message.contains("does not match"), "{other:?}: {}", err.message);
-        }
-        state.dex.quotes().clear();
-        assert!(check(&paid).is_err(), "a quote this app did not issue has no terms to record");
-    }
-
     fn summary(fee: u64, size_bytes: u32) -> PreparedSummary {
         PreparedSummary {
             txid: PAID_TXID.into(),
@@ -2572,12 +2676,38 @@ mod tests {
     }
 
     #[test]
-    fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_dust_change() {
+    fn max_counts_what_shielded_adds_to_the_dash_wallet() {
+        let wallet = |spendable, net| SellCapacity { spendable, net };
+        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(0), 4_999_774);
+        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(7_000_000), 12_000_000);
+        assert_eq!(wallet(0, 0).with_moved(7_000_000), 7_000_000, "an empty Dash wallet");
+        assert_eq!(wallet(SMALL_CHANGE, SMALL_CHANGE - 192).with_moved(7_000_000), 7_000_000, "a small coin is left alone");
+        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(u64::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn a_dash_wallet_that_holds_too_little_leaves_max_to_shielded() {
+        let refused = |f: SendFailure| holds_too_little(&EngineError::Send(f));
+        assert!(refused(SendFailure::AmountExceedsBalance { available: 0 }));
+        assert!(refused(SendFailure::AmountWithFeeExceedsBalance { fee: 226, available: 0 }));
+        assert!(refused(SendFailure::AmountTooSmallAfterFee { index: 0 }));
+        assert!(refused(SendFailure::DustAmount { index: 0 }));
+        assert!(!refused(SendFailure::Cancelled));
+    }
+
+    #[test]
+    fn a_sell_deposit_may_give_a_small_change_to_its_fee() {
+        // What the engine makes of it: one input and one output, all of the change in the fee.
+        check_sell_fee(&summary(192 + SMALL_CHANGE, 192)).unwrap();
+    }
+
+    #[test]
+    fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_small_change() {
         check_sell_fee(&summary(226, 226)).unwrap();
         check_sell_fee(&summary(226 + 545, 226)).unwrap();
-        check_sell_fee(&summary(2 * 226 + SELL_FEE_DUST_ALLOWANCE, 226)).unwrap();
+        check_sell_fee(&summary(2 * 226 + SELL_FEE_CHANGE_ALLOWANCE, 226)).unwrap();
         // A CoinJoin-only source pays everything above the deposit as fee.
-        for fee in [2 * 226 + SELL_FEE_DUST_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
+        for fee in [2 * 226 + SELL_FEE_CHANGE_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
             let err = check_sell_fee(&summary(fee, 226)).unwrap_err();
             assert!(err.message.contains("more fee than expected"), "{fee}: {}", err.message);
         }
@@ -2641,6 +2771,11 @@ mod tests {
             let after = estimate();
             assert!(!after.contains("automatic change"), "{after}");
         }
+        // The coins a move from Shielded brought stay the ones it spends.
+        let coin = dashcore::OutPoint::new(dashcore::Txid::all_zeros(), 0);
+        d.set_source(CoinSource::Outpoints(vec![coin])).unwrap();
+        prepare().unwrap();
+        assert!(d.spends_chosen_coins());
     }
 
     #[test]

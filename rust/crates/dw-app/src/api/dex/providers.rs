@@ -18,6 +18,7 @@ const NEAR_JWT_ENV: &str = "DW_NEAR_INTENTS_JWT";
 const NEAR_TOKENS_ATTEMPTS: u32 = 3;
 const NEAR_TOKENS_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(8);
 
+#[derive(Clone)]
 pub(super) struct DexClients {
     client: Client,
     near_base: Url,

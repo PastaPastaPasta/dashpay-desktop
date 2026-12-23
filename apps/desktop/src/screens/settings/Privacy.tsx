@@ -34,7 +34,8 @@ export function PrivacyCard() {
   );
 }
 
-/** D14: off, no other user's picture is read or fetched, and every list shows initials. */
+/** D14: on, the pictures of accepted contacts who are not hidden load (DP4-02 D44); off, no other user's is read or fetched,
+ * and every list shows initials. */
 function ContactPictures() {
   const t = useT();
   const setting = useContactPictures();

@@ -91,8 +91,8 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
     "Pending requests",
     "Hidden (2)",
   ]);
-  await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
-  await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "dave", "Erin"]);
+  await expect(names(page, "requests")).toHaveText(["@heidi", "Grace Hopper"]);
+  await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "@dave", "Erin"]);
   await expect(names(page, "pending")).toHaveText(["Frank"]);
   await expect(group(page, "requests").locator(".contact-row-note")).toHaveText(["Request received", "Request received"]);
   await expect(group(page, "pending").locator(".contact-row-note")).toHaveText(["Request sent"]);
@@ -126,21 +126,21 @@ test("AND-090 sorts My contacts and Hidden by the chosen order, for the session;
   await expect(page.getByTestId("contacts-sort-menu").getByRole("option")).toHaveText(["Name", "Username", "Date added", "Last activity"]);
   await sort.click();
   await sortBy("dateAdded");
-  await expect(names(page, "contacts")).toHaveText(["Carol", "Erin", "Bob Builder", "dave"]);
+  await expect(names(page, "contacts")).toHaveText(["Carol", "Erin", "Bob Builder", "@dave"]);
   // The last payment, else the contact's own time.
   await sortBy("lastActivity");
-  await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "Erin", "dave"]);
+  await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "Erin", "@dave"]);
   // Requests stay newest first whatever the sort: Heidi's came after Grace's, the reverse of their
   // name, username and id orders.
   for (const order of ["displayName", "username", "dateAdded", "lastActivity"]) {
     await sortBy(order);
-    await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
+    await expect(names(page, "requests")).toHaveText(["@heidi", "Grace Hopper"]);
   }
   // The choice outlives the page.
   await page.getByTestId("sidebar-home").click();
   await page.getByTestId("sidebar-contacts").click();
   await expect(page.getByTestId("contacts-sort")).toHaveAttribute("data-value", "lastActivity");
-  await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "Erin", "dave"]);
+  await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "Erin", "@dave"]);
 });
 
 test("IOS-072 filters the list as the user types, opens Hidden for matches, says when nothing matches, and Escape clears", async ({ page }) => {
@@ -156,7 +156,7 @@ test("IOS-072 filters the list as the user types, opens Hidden for matches, says
 
   // The first four characters of an identity id match it.
   await search(page).fill(IDENTITY.dave.slice(0, 4));
-  await expect(names(page, "contacts")).toHaveText(["dave"]);
+  await expect(names(page, "contacts")).toHaveText(["@dave"]);
 
   // No contact and no one else on DashPay: the one card says so, across the page, with its way out.
   await search(page).fill("zzz");
@@ -187,7 +187,7 @@ test("IOS-072 searches the network from two characters: three new usernames, Sho
   await search(page).fill("ma");
   const network = page.getByTestId("contacts-network");
   await expect(network.getByRole("heading")).toHaveText("Others on DashPay");
-  await expect(network.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Mallory", "Marta", "mateo"]);
+  await expect(network.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Mallory", "Marta", "@mateo"]);
   await expect(network.getByTestId("network-row").locator(".contact-row-username")).toHaveText(["@mallory", "@marta"]);
   await expect(network.getByTestId("network-row").locator(".chip")).toHaveCount(0);
   await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “ma”.");
@@ -248,13 +248,13 @@ test("a search only DashPay answers: rows with avatar, name, username and Add co
   await search(page).fill("234");
   const network = page.getByTestId("contacts-network");
   const rows = network.getByTestId("network-row");
-  await expect(rows.locator(".contact-row-name")).toHaveText(["234", "Priya Nair", "Tom Ruiz"]);
+  await expect(rows.locator(".contact-row-name")).toHaveText(["@234", "Priya Nair", "Tom Ruiz"]);
   // A user with no display name shows the username once.
   await expect(rows.nth(0).locator(".contact-row-username")).toHaveCount(0);
   await expect(rows.nth(1).locator(".contact-row-username")).toHaveText("@2345");
   await expect(rows.nth(2).locator(".contact-row-username")).toHaveText("@23456789876543234567");
-  // The pictures come the way a contact's do; a name with no letter falls back to "?".
-  await expect(rows.nth(1).locator(".contact-avatar[data-picture] img")).toBeVisible();
+  // They are no contacts, so initials stand for their pictures; a name with no letter falls back to "?".
+  await expect(rows.locator(".contact-avatar")).toHaveText(["?", "PN", "TR"]);
   await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “234”.");
   await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
   // Nothing is selected, so the results take the page's width.
@@ -275,7 +275,7 @@ test("a search only DashPay answers: rows with avatar, name, username and Add co
   await expect(row(page, "Priya Nair").locator(".contact-row-note")).toHaveText("Request sent");
   await search(page).fill("234");
   await expect(names(page, "pending")).toHaveText(["Priya Nair"]);
-  await expect(rows.locator(".contact-row-name")).toHaveText(["234", "Tom Ruiz"]);
+  await expect(rows.locator(".contact-row-name")).toHaveText(["@234", "Tom Ruiz"]);
   await expect(page.getByTestId("contacts-no-saved-match")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -388,7 +388,7 @@ test("a request row's Ignore during a search hands focus to the heading, not to 
   await openContacts(page);
   await addUser(page, { identity: "He1drunQ7mPq2RsT5uVw8YzA3bC6dE7fG1hJ4kL9nMp", username: "heidrun", displayName: "Heidrun" });
   await search(page).fill("hei");
-  await expect(names(page, "requests")).toHaveText(["heidi"]);
+  await expect(names(page, "requests")).toHaveText(["@heidi"]);
   await expect(page.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Heidrun"]);
   await page.getByTestId("contact-row-ignore").focus();
   await page.keyboard.press("Enter");
@@ -634,8 +634,8 @@ test("contact cards and detail show verified local data: avatars and fall back t
   const rowBox = await bobImg.boundingBox();
   expect(rowBox && rowBox.width <= 30.5 && rowBox.height <= 30.5).toBe(true);
 
-  const graceImg = row(page, "Grace Hopper").locator(".contact-avatar[data-picture] img.contact-avatar-img");
-  await expect(graceImg).toHaveAttribute("src", /^data:image\/png;base64,/);
+  // Grace's request is not accepted: her initials.
+  await expect(row(page, "Grace Hopper").locator(".contact-avatar:not([data-picture])")).toHaveText("GH");
 
   // Carol has no avatar; Erin's payload is invalid base64 so onError restores initials.
   await expect(row(page, "Carol").locator(".contact-avatar:not([data-picture])")).toHaveText("C");

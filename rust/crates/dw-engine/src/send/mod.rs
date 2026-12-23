@@ -1653,6 +1653,12 @@ impl TxDraft {
         Ok(())
     }
 
+    /// Whether the draft spends exactly the coins chosen for it
+    /// ([`CoinSource::Outpoints`]).
+    pub fn spends_chosen_coins(&self) -> bool {
+        matches!(self.state().source, CoinSource::Outpoints(_))
+    }
+
     /// Spends the chosen coins whole: no change output, and what they hold
     /// beyond the recipients is the fee (still capped by `absurd_fee`). For
     /// a payment whose coins were moved in for it, where change would be a

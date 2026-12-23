@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buyDepositStatus, buyRefreshOffered, quoteLive, swapQuoteRefused } from "./expiry";
+import { buyDepositStatus, buyRefreshOffered, quoteLive, sellUnconfirmed, swapQuoteRefused } from "./expiry";
 
 const NOW = 1_700_000_000_000;
 
@@ -29,6 +29,16 @@ describe("swap quote expiry", () => {
     expect(buyDepositStatus("awaitingDeposit", null, now)).toBe("awaitingDeposit");
     for (const funded of ["pending", "swapping", "completed", "refunded", "failed"] as const) {
       expect(buyDepositStatus(funded, now - 60, now)).toBe(funded);
+    }
+  });
+
+  it("never reads a Sell whose deposit may have gone out as awaiting one, and leaves a Buy that does", () => {
+    for (const status of ["awaitingDeposit", "expired"] as const) {
+      expect(sellUnconfirmed({ direction: "sell", status }), status).toBe(true);
+      expect(sellUnconfirmed({ direction: "buy", status }), status).toBe(false);
+    }
+    for (const status of ["incomplete", "pending", "swapping", "completed", "refunded", "failed"] as const) {
+      expect(sellUnconfirmed({ direction: "sell", status }), status).toBe(false);
     }
   });
 

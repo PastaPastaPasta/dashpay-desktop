@@ -17,11 +17,9 @@ const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const key = (k: string) => `amount-key-${k === "." ? "point" : k}`;
 
 async function typeAmount(page: Page, amount: string) {
-  // The keypad opens on the amount's tap; WebKit can miss the first one after a recipient lands.
-  await expect(async () => {
-    if (!(await page.getByTestId(key("0")).isVisible())) await page.getByTestId("pay-amount").tap({ timeout: 2_000 }).catch(() => undefined);
-    await expect(page.getByTestId(key("0"))).toBeVisible({ timeout: 2_000 });
-  }, "the keypad opens on a tap of the amount within 20 s").toPass({ intervals: [500, 1_000, 2_000], timeout: 20_000 });
+  // One tap, as a user aims it: nothing moves under it as the recipient is read.
+  await page.getByTestId("pay-amount").tap();
+  await expect(page.getByTestId(key("0")), "the keypad opens on one tap of the amount").toBeVisible();
   for (const k of amount) await page.getByTestId(key(k)).tap();
 }
 
@@ -34,7 +32,9 @@ async function closeOptionSheets(page: Page) {
 }
 
 async function sendForm(page: Page) {
+  // A busy browser can stand still halfway through a sheet's slide: a tap aimed then lands beside its row.
   await page.getByTestId("tab-money").tap();
+  await settle(page);
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").waitFor();
 }
@@ -70,6 +70,7 @@ const STATES: State[] = [
       await page.getByTestId("compact-title").tap();
       await typeAmount(page, "0.1");
       await page.getByTestId("pay-options-fold").tap();
+      await settle(page);
       await page.getByTestId("pay-more-options-toggle").tap();
       await page.getByTestId("coin-choice-row").tap();
       await page.getByTestId("coin-choice-selected").tap();
@@ -108,6 +109,7 @@ const STATES: State[] = [
       await page.getByTestId("compact-title").tap();
       await typeAmount(page, "0.1");
       await page.getByTestId("pay-options-fold").tap();
+      await settle(page);
       await page.getByTestId("pay-add-recipient").tap();
       await page.getByTestId("pay-more-2-address").fill(SECOND);
       await page.getByTestId("pay-more-2-amount").tap();
@@ -130,6 +132,7 @@ const STATES: State[] = [
       await page.getByTestId("contact-pay").tap();
       await typeAmount(page, "0.25");
       await page.getByTestId("pay-options-fold").tap();
+      await settle(page);
       await page.getByTestId("pay-add-note-toggle").tap();
       await page.getByTestId("pay-note").fill("For the plumber");
       await page.getByTestId("pay-add-note-done").tap();
@@ -192,6 +195,7 @@ const STATES: State[] = [
       await page.getByTestId("pay-recipient-chip").waitFor();
       await typeAmount(page, "0.1");
       await page.getByTestId("pay-options-fold").tap();
+      await settle(page);
       await page.getByTestId("pay-add-note-toggle").tap();
       await page.getByTestId("pay-note").fill("Rent for December");
       await page.getByTestId("pay-add-note-done").tap();

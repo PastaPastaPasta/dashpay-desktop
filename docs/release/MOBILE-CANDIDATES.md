@@ -15,7 +15,10 @@ mainnet by default, like the desktop app (no saved network choice reads as mainn
 and show the pre-release test-build warning, as every candidate does.
 
 A missing phone file never holds a candidate back, the same way a missing Flatpak does not. The candidate publishes
-everything else, the run shows a `::warning::`, and the notes name the missing file and the reason:
+everything else with a `::warning::`, and the notes name the missing file and the reason. The run ends red when a job
+failed, but not when only the candidate key is missing. When a job failed, `phone-candidate.yml` also opens the issue "Nightly failure: phone builds of a release candidate"
+(`ci/github/phone-candidate-issue.sh`) with links to the failed jobs, and the next candidate published with both apps closes
+it. The reasons:
 
 - **No APK because the candidate key is not configured.** None of the four secrets below is set, or they are set but
   the certificate pin `DW_ANDROID_RC_CERT_SHA256` is not (then `android-sign` also fails, saying how to set it). That
@@ -29,7 +32,7 @@ A stable tag `vX.Y.Z` builds no phone app, and neither does a candidate signed t
 are unchanged. The nightly schedule (on `main`), `workflow_dispatch`, dry-run tags (`v0.0.0-rel<N>`) and
 `-signcheck.N` rehearsals build both apps, so a breakage shows before a tag, and publish nothing. The unsigned APK and
 its SBOM are then the run's `android-unsigned-apk` artifact, and the IPA is in `release-v<version>`. Pull requests
-build neither. A push to `main` starts no Release run (`release.yml` triggers on tags, the schedule and dispatch); were
+build neither: they check that the phone code compiles ([`ci.md`](../ci.md), "The phone app"). A push to `main` starts no Release run (`release.yml` triggers on tags, the schedule and dispatch); were
 one to start, it would build no phone app (decide: `mobile`), so `continuous` never takes one.
 
 ## The jobs (`.github/workflows/release.yml`)
@@ -63,9 +66,9 @@ Android build choices:
 | Piece | Pin |
 | --- | --- |
 | Android platform 36, build tools 36.0.0, NDK r27b (27.1.12297006) | Google's zips, by SHA-256 in `ci/github/android-sdk.sh` (they also match the SHA-1s in Google's repository index). `sdkmanager` is not used, and the runner image's own SDK is deleted before the build. The SDK has no licence files, so the Android Gradle plugin cannot download a missing piece and fails instead. |
-| Gradle wrapper jar | `gradle/wrapper/gradle-wrapper.jar` must be Gradle 9.6.1's official wrapper jar (SHA-256 in `android-release-build.sh`). |
+| Gradle wrapper jar | `gradle/wrapper/gradle-wrapper.jar` must be Gradle 9.6.1's official wrapper jar (SHA-256 in `android-gradle-setup.sh`). |
 | Gradle distribution | 9.9.2, `distributionSha256Sum` written into this checkout's `gradle-wrapper.properties` before the wrapper runs. |
-| Every Gradle dependency | `ci/android/verification-metadata.xml` (Gradle dependency verification, SHA-256), copied into the project for the CI build only. It covers the Android Gradle plugin, Kotlin, aapt2, lint, the AndroidX and Material libraries, and the Tauri plugins' Android dependencies. |
+| Every Gradle dependency | `ci/android/verification-metadata.xml` (Gradle dependency verification, SHA-256), copied into the project for the CI build only. Google's mirror of Maven Central is asked first, since Central refuses busy runners (v1.0.0-rc.61 had no APK for it); the hashes are the same whoever serves the file. It covers the Android Gradle plugin, Kotlin, aapt2, lint, the AndroidX and Material libraries, and the Tauri plugins' Android dependencies. |
 | Swift packages | The only remote one is `swift-rs`, which Tauri's iOS API package requires (`from: "1.0.9"`). `ios-release-build.sh` seeds the iOS package lockfiles before Xcode starts and verifies the build resolves revision `207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8` (tag 1.0.9). |
 | JDK 17, Xcode | The runner supplies JDK 17. The iOS job pins `/Applications/Xcode_26.6.app` on `macos-26` and fails if it is absent. |
 | Rust, protoc, Tenderdash sources, npm packages | As for the desktop: `rust-toolchain.toml`, `pinned-sources`, `pnpm install --frozen-lockfile`. |
@@ -86,7 +89,7 @@ rm gradle/verification-metadata.xml
 
 Review the diff before you commit it: every new entry is code that runs at build time or ships in the APK. A new
 Gradle version needs its distribution SHA-256 (`https://services.gradle.org/distributions/gradle-<v>-bin.zip.sha256`)
-in `android-release-build.sh`. A new SDK piece needs its zip name, directory and SHA-256 in `android-sdk.sh`.
+in `android-gradle-setup.sh`. A new SDK piece needs its zip name, directory and SHA-256 in `android-sdk.sh`.
 
 SBOMs: the Rust SBOM (`--target all`) already lists the phone library's Rust dependencies, Android- and iOS-only crates
 included (`swift-rs` 1.0.9 among them), and the npm SBOM lists the renderer the phones share. The APK's Gradle SBOM

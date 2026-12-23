@@ -1787,6 +1787,35 @@ async fn an_unattributed_row_is_not_given_to_another_drafts_marker() {
     );
 }
 
+/// Another registration took the unattributed lock to its own index and has
+/// not created its identity: a step whose call may have been sent still reads
+/// `MaybeSent`, and is not funded again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lock_another_registration_took_leaves_a_marked_step_maybe_sent() {
+    const AT3: &str = "registration/3/funding";
+    let (t, _, _, src) = setup().await;
+    let l = begin(&t, W, 10_000, 0, 0).await.unwrap();
+    src.set_drafts(
+        W,
+        vec![DraftKey::registration(3, 3), DraftKey::registration(4, 6)],
+    );
+    t.refresh_funding(W).await;
+    maybe_sent(&t, &l, AT3, 3).await;
+    for index in [0, 6] {
+        let lock = row(1, index, R::RecoveredFromChain);
+        assert_eq!(lock.trusted, index == 6);
+        src.set_rows(W, vec![lock]);
+        t.refresh_funding(W).await;
+        assert_eq!(t.funding_status(W, AT3), Some(MaybeSent), "at {index}");
+        assert_eq!(
+            l.call_permit_step("funding", quote(10, 0), funding(AT3, 3))
+                .await
+                .unwrap_err(),
+            LeaseError::FundingBlocked(FundingBlock::Step(Some(MaybeSent)))
+        );
+    }
+}
+
 /// With no lock of the step known (a marker of a build before schema 7,
 /// OD-02), Repair refuses it, whatever a scan of the chain finds (reviews
 /// R1-01, P2b r4 R4-01). In the process that marked it, the marker is

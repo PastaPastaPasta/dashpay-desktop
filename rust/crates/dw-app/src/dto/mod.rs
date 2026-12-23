@@ -24,7 +24,8 @@ pub mod platform;
 pub mod protx;
 
 use dw_engine::{
-    DashNetwork, SyncPhase, SyncPhaseProgress, SyncSnapshot, WalletBalances, WalletInfo,
+    DashNetwork, ScanProgress, SyncPhase, SyncPhaseProgress, SyncSnapshot, WalletBalances,
+    WalletInfo,
 };
 use dw_vault::{LockState, VaultStatus};
 use serde::{Deserialize, Serialize};
@@ -567,6 +568,7 @@ impl From<VaultStatus> for LockStatus {
             mixing_continues,
             os_key_retirement_pending,
             replaced_vault_copies,
+            backup_key: _,
         } = s;
         LockStatus {
             state: state.into(),
@@ -625,6 +627,43 @@ impl From<SyncPhaseProgress> for SyncPhaseStatus {
     }
 }
 
+/// The wallets' look through the blocks, while it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStatus {
+    /// The last block that needed no look when this scan began.
+    pub from_height: u32,
+    /// How far the look has come, ahead of what is stored.
+    pub height: u32,
+    pub target_height: u32,
+    /// Blocks read for the wallets since the sync started.
+    pub blocks_read: u32,
+    /// It is below blocks already looked at: a rescan, or a new contact.
+    pub went_back: bool,
+    pub running_secs: u64,
+}
+
+impl From<ScanProgress> for ScanStatus {
+    fn from(s: ScanProgress) -> Self {
+        let ScanProgress {
+            from_height,
+            height,
+            target_height,
+            blocks_read,
+            went_back,
+            running_secs,
+        } = s;
+        ScanStatus {
+            from_height,
+            height,
+            target_height,
+            blocks_read,
+            went_back,
+            running_secs,
+        }
+    }
+}
+
 /// Raw sync state; the renderer derives the percentage (damping is the host's job).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -632,6 +671,7 @@ pub struct SyncStatus {
     pub running: bool,
     /// One row per phase, in phase order: at most [`MAX_SYNC_PHASES`].
     pub phases: Vec<SyncPhaseStatus>,
+    pub scan: Option<ScanStatus>,
     pub active_phase: Option<SyncPhaseName>,
     pub tip_height: Option<u32>,
     /// UNIX seconds of the best header.
@@ -647,6 +687,7 @@ impl From<SyncSnapshot> for SyncStatus {
         let SyncSnapshot {
             running,
             phases,
+            scan,
             active_phase,
             tip_height,
             tip_time,
@@ -662,6 +703,7 @@ impl From<SyncSnapshot> for SyncStatus {
                 .take(MAX_SYNC_PHASES)
                 .map(Into::into)
                 .collect(),
+            scan: scan.map(Into::into),
             active_phase: active_phase.map(Into::into),
             tip_height,
             tip_time,
@@ -829,6 +871,7 @@ mod tests {
             mixing_continues: false,
             os_key_retirement_pending: false,
             replaced_vault_copies: 0,
+            backup_key: false,
         };
         let clean = serde_json::to_value(LockStatus::from(base.clone())).unwrap();
         assert!(clean.get("osKeyRetirementPending").is_none(), "{clean}");

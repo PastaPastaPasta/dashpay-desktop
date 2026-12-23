@@ -343,8 +343,7 @@ impl ShieldPayee {
     pub(crate) fn valid(&self) -> bool {
         use dpp::platform_value::string_encoding::Encoding;
         dpp::prelude::Identifier::from_string(&self.identity, Encoding::Base58).is_ok()
-            && (self.username.as_deref())
-                .is_none_or(dash_sdk::platform::dpns_usernames::is_valid_username)
+            && (self.username.as_deref()).is_none_or(super::users::dpns_may_hold)
     }
 
     pub(crate) fn counterparty(self) -> Counterparty {

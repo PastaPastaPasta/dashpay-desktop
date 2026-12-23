@@ -169,6 +169,7 @@ export class IpcBackend implements Backend {
       () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
       () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
     );
+  replaceLostPin = (newPin: string) => cmd.replaceLostPin(newPin, devicePrompt("confirm"));
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;
@@ -369,7 +370,6 @@ export class IpcBackend implements Backend {
   dexRefreshOrder = cmd.dexRefreshOrder;
   dexPrepareSellDraft = cmd.dexPrepareSellDraft;
   dexSellBroadcast = cmd.dexSellBroadcast;
-  dexRecordSellOrder = cmd.dexRecordSellOrder;
   dexOpenExplorer = cmd.dexOpenExplorer;
   bip70Open = cmd.bip70Open;
   bip70Draft = cmd.bip70Draft;
@@ -487,6 +487,7 @@ export class IpcBackend implements Backend {
   quorumSource = () => cmd.quorumSource();
   trustedQuorumsOnly = () => cmd.trustedQuorumsOnly();
   searchUsers = cmd.searchUsers;
+  resolveUser = cmd.resolveUser;
   refreshUsernames = cmd.refreshUsernames;
   searchMarketplaceNames = cmd.searchMarketplaceNames;
   marketplaceNameState = cmd.marketplaceNameState;

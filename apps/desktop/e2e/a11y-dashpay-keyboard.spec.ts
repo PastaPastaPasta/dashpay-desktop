@@ -316,7 +316,7 @@ async function toBellAccept(page: Page) {
   await openBell(page, "Space");
   const heidi = popover.getByTestId("bell-request").filter({ hasText: "heidi" });
   const accept = heidi.getByTestId("bell-accept");
-  await expect(accept).toHaveAccessibleName("Accept heidi");
+  await expect(accept).toHaveAccessibleName("Accept @heidi");
   await tabTo(page, accept);
   return { bell, popover, heidi, accept };
 }
@@ -330,7 +330,7 @@ test("keyboard only: accept a contact request from the bell", async ({ page }) =
   // Shown inline while the popover is open (that a reader hears it is the "bell" test below);
   // focus goes to the request now in heidi's place.
   const outcome = page.locator(".toast-host");
-  await expect(outcome).toHaveText("You and heidi are now contacts.");
+  await expect(outcome).toHaveText("You and @heidi are now contacts.");
   await expect(outcome).toHaveAttribute("role", "status");
   await expect(heidi).toHaveCount(0);
   await expect(popover.getByTestId("bell-request").filter({ hasText: "Grace Hopper" }).locator(".bell-row-open")).toBeFocused();
@@ -339,7 +339,7 @@ test("keyboard only: accept a contact request from the bell", async ({ page }) =
   await escapeReturnsTo(page, popover, bell);
   await goTo(page, "contacts");
   await expect(page.getByTestId("page-contacts")).toBeVisible();
-  await expect(page.getByTestId("contacts-group-contacts").locator(".contact-row-name")).toContainText(["heidi"]);
+  await expect(page.getByTestId("contacts-group-contacts").locator(".contact-row-name")).toContainText(["@heidi"]);
   await expectAxeClean(page);
   expect(errors).toEqual([]);
 });
@@ -358,7 +358,7 @@ async function toPaneAccept(page: Page) {
   const announcer = await liveRegion(page, '[data-testid="contacts-announcer"]');
   await page.keyboard.press("Enter");
   await expect(heidi).toHaveAttribute("aria-current", "true");
-  await expectSaid(announcer, "polite", "heidi, Request received");
+  await expectSaid(announcer, "polite", "@heidi, Request received");
   await expect(page.getByTestId("contact-detail-relation")).toHaveText("Request received");
   await expectAxeClean(page);
 
@@ -376,11 +376,11 @@ test("keyboard only: accept a contact request in the contacts list", async ({ pa
   // The pane shows what happened (that a reader hears it is the "contact pane" test below) and
   // takes focus at what it offers now.
   const outcome = page.locator(".toast-host");
-  await expect(outcome).toHaveText("You and heidi are now contacts.");
+  await expect(outcome).toHaveText("You and @heidi are now contacts.");
   await expect(outcome).toHaveAttribute("role", "status");
   await expect(page.getByTestId("contact-pane-actions")).toBeFocused();
   await expect(page.getByTestId("contact-detail-relation")).toHaveText("Contact");
-  await expect(page.getByTestId("contacts-group-contacts").locator(".contact-row-name")).toContainText(["heidi"]);
+  await expect(page.getByTestId("contacts-group-contacts").locator(".contact-row-name")).toContainText(["@heidi"]);
   await expectAxeClean(page);
   expect(errors).toEqual([]);
 });
@@ -961,19 +961,19 @@ const OUTCOME_SITES: { where: string; region: string; said: string; reach: (page
   {
     where: "bell popover ▸ Accept (shared toast)",
     region: ".toast-host",
-    said: "You and heidi are now contacts.",
+    said: "You and @heidi are now contacts.",
     reach: async (page) => (await toBellAccept(page)).accept,
   },
   {
     where: "contact pane ▸ Accept (shared toast)",
     region: ".toast-host",
-    said: "You and heidi are now contacts.",
+    said: "You and @heidi are now contacts.",
     reach: toPaneAccept,
   },
   {
     where: "Notifications page ▸ Accept (shared toast)",
     region: ".toast-host",
-    said: "You and heidi are now contacts.",
+    said: "You and @heidi are now contacts.",
     reach: async (page) => {
       const { popover } = await openBell(page);
       await tabTo(page, popover.getByTestId("bell-see-all"));

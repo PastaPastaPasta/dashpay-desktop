@@ -204,12 +204,11 @@ function useKeyPages(walletId: string, role: MasternodeKeyRoleName, pages: numbe
   const keys = results.flatMap((r) => r.data ?? []);
   const last = results[results.length - 1];
   const error = failed !== null && !watchOnly ? keysErrorText(failed) : null;
-  // A page that never loaded drops its error while it is read again, and an offline read is paused
-  // rather than fetching: the retried error and an inert Try again stay until this role's read
-  // settles, and are forgotten once it does or the role changes.
+  // A page that never loaded drops its error while it is read again: the retried error and an inert
+  // Try again stay until this role's read settles, and are forgotten once it does or the role changes.
   const [retried, setRetried] = useState<{ role: MasternodeKeyRoleName; error: string } | null>(null);
   // A refetch dispatches its fetch synchronously, so the render after Try again already reads.
-  const reading = results.some((r) => r.isFetching || r.isPaused);
+  const reading = results.some((r) => r.isFetching);
   const retrying = retried !== null && retried.role === role && reading;
   useEffect(() => {
     if (retried !== null && !retrying) setRetried(null);

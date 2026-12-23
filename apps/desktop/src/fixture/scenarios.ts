@@ -8,7 +8,7 @@ import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { Bip70Failure, CtxInvoiceProblem } from "../api/generated/types";
-import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexOrder, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import type { EngineSignSheet, FixtureSign } from "./sign";
@@ -261,6 +261,8 @@ export interface World {
   giftCardQuoteUnconfirmed?: boolean;
   /** CTX's stored account and orders (giftCards.ts), kept across a relaunch. */
   ctxGiftCards?: CtxSaved;
+  /** The saved swap orders by wallet (dex.ts), kept across a relaunch. */
+  swapOrders?: Record<string, DexOrder[]>;
   /** CardsRelay's order read asks more than the card may cost (giftCards.ts); unset: it doesn't. */
   cardsrelayPriceChanged?: boolean;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
@@ -671,8 +673,8 @@ function withAvatar(t: ThemeName | null): World {
 /** Generated 256 x 256 portrait PNGs: the other users' thumbnails (DP4-03). */
 const PICTURES = PORTRAIT_AVATARS;
 
-/** `dashpay-avatar` with the history's counterparties (DP3-07) and everyone's picture but
- * Carol's; Erin's bytes do not decode. `on`: "Load contact pictures". */
+/** `dashpay-avatar` with the history's counterparties (DP3-07) and everyone publishing a picture but
+ * Carol; Erin's bytes do not decode. `on`: "Load contact pictures". */
 function withPictures(t: ThemeName | null, on: boolean): World {
   const w = withAvatar(t);
   attributeMore(w);
@@ -898,6 +900,14 @@ function withSyncInfo(t: ThemeName | null, trust: World["trust"], lastPass: Sync
   return w;
 }
 
+/** 56 contacts' accounts still to be built; `paused`: 2, and the last try got nowhere. */
+function withPendingContacts(t: ThemeName | null, paused: boolean): World {
+  const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
+  w.dashpay.startup = { ...w.dashpay.startup, startup: "partialAccountsPending", contactAccountsPending: paused ? 2 : 56 };
+  w.dashpay.contactsPaused = paused;
+  return w;
+}
+
 /** A pass that ended 5 s before FIXTURE_NOW after 3 s. */
 const pass = (found: Partial<SyncPassReport>): SyncPassReport => ({
   startedAt: secs(FIXTURE_NOW) - 8,
@@ -921,6 +931,21 @@ function syncing(): SyncStatus {
     }),
     activePhase: "filters",
     caughtUp: false,
+  };
+}
+
+/** A wallet with many transactions 100,000 blocks into a look through its past ones. */
+function scanning(wentBack = false): SyncStatus {
+  const s = caughtUp();
+  const target = s.tipHeight!;
+  const scan = { fromHeight: target - 400_000, height: target - 300_000, targetHeight: target, blocksRead: 12_840, wentBack, runningSecs: 1_800 };
+  return {
+    ...s,
+    phases: s.phases.map((p) => (p.phase === "filters" ? { ...p, currentHeight: scan.height, done: false } : p)),
+    scan,
+    activePhase: "filters",
+    caughtUp: false,
+    secondsSinceProgress: 0,
   };
 }
 
@@ -2225,6 +2250,12 @@ const SCENARIOS = {
     w.sync = syncing();
     return w;
   },
+  /** A long look through past blocks, and one that began again further back (sync.rs `ScanProgress`). */
+  "sync-long-scan": (t) => ({ ...base(t), sync: scanning() }),
+  "sync-scan-went-back": (t) => ({ ...base(t), sync: scanning(true) }),
+  /** Contact accounts the session goes on building after the bring-up, and a try that got nowhere. */
+  "platform-contacts-building": (t) => withPendingContacts(t, false),
+  "platform-contacts-paused": (t) => withPendingContacts(t, true),
   /** No wallet on the network yet, and no vault. */
   "no-wallet": (t) => {
     const w = base(t);
@@ -2382,10 +2413,26 @@ const SCENARIOS = {
     w.dashpayOf = { [SECOND_WALLET_ID]: noIdentity() };
     return w;
   },
-  /** DP4-03: `dashpay-avatar` with a picture for nearly everyone the lists show (contacts,
-   * requests, history counterparties, the frequent strip, the bell, the search): Carol has
-   * none (her initials), and Erin's thumbnail is not a PNG (the initials after it fails). */
+  /** DP4-03: `dashpay-avatar` with nearly everyone the lists name publishing a picture, of which the
+   * contacts' show: Carol has none (her initials), and Erin's thumbnail is not a PNG (the
+   * initials after it fails). */
   "dashpay-avatars": (t) => withPictures(t, true),
+  /** `dashpay-avatars` with names that do not tell people apart: a request from another "bob" and a
+   * contact who is another "Bob Builder", neither with a username, and Carol's name in Hebrew. */
+  "dashpay-same-names": (t) => {
+    const w = withPictures(t, true);
+    const rename = (id: string, displayName: string, username: string | null) => {
+      const c = w.dashpay.contacts.find((x) => x.summary.contact === id)!;
+      c.summary = { ...c.summary, displayName, username };
+      c.usernames = username ? [username] : [];
+    };
+    rename(IDENTITY.grace, "bob", null);
+    rename(IDENTITY.erin, "Bob Builder", null);
+    rename(IDENTITY.carol, "כרמל לוי", "carol");
+    const paid = w.wallets[0].rows.find((r) => r.counterparty?.identity === IDENTITY.dave)!;
+    paid.counterparty = { identity: IDENTITY.erin, username: null, displayName: "Bob Builder", avatarUrl: null };
+    return w;
+  },
   /** DP4-03 D13: `dashpay-avatars` with "Load contact pictures" off: only Alice's own picture. */
   "dashpay-pictures-off": (t) => withPictures(t, false),
   /** DP4-03 D5: `dashpay-registered` with an upload host, so a picture from a file can be set. */

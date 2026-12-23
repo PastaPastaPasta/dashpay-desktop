@@ -126,10 +126,17 @@ pub(crate) const WIDE_SCAN_SETTING: &str = "coinjoin.wide_scan";
 /// that finds no record and when the user starts a rescan.
 pub(crate) const UPGRADE_REPLAY_SETTING: &str = "coinjoin.upgrade_replay";
 
-/// What [`UPGRADE_REPLAY_SETTING`] holds for replay record `r`: a record
-/// any later rewind merged into, or a new one, does not match it.
+/// What [`UPGRADE_REPLAY_SETTING`] holds for replay record `r`.
 pub(crate) fn upgrade_mark(r: &crate::replay_record::ReplayRecord) -> String {
     format!("{}:{}", r.reached, r.target)
+}
+
+/// Whether `mark` ([`upgrade_mark`]) names replay record `r`, whose start
+/// has followed the replay since. A record a lower rewind merged into, or
+/// one with another target, does not match it.
+pub(crate) fn is_upgrade_replay(mark: &str, r: &crate::replay_record::ReplayRecord) -> bool {
+    let (start, target) = mark.split_once(':').unwrap_or_default();
+    start.parse().is_ok_and(|start: u32| start <= r.reached) && target.parse() == Ok(r.target)
 }
 
 /// What [`WIDE_SCAN_SETTING`] holds.
@@ -141,13 +148,14 @@ pub(crate) enum WideScan {
     From(u32),
     /// Blocks above the wallet's birth checkpoint may have been.
     Birth,
-    /// A height an older build stored ([`MARKER_VERSION`]): blocks above it
-    /// or the birth checkpoint, the lower, may have been. Stored bare, so it
-    /// stays owed from no higher than the birth.
+    /// As [`Self::From`], from the birth checkpoint when that is lower, and
+    /// the next open raises the lookahead first: what an older build stored,
+    /// or an attach with less than the whole one. Stored bare
+    /// ([`MARKER_VERSION`]), so it stays owed from no higher than the birth.
     Legacy(u32),
 }
 
-/// Prefixes every marker this build stores. Builds up to 0.3.0 stored
+/// Prefixes every marker this build stores but [`WideScan::Legacy`]. Builds up to 0.3.0 stored
 /// bare markers, and their upgrade gate could write `done` for a wallet an
 /// older build scanned without replaying it (#172); an unload then turned
 /// that `done` into a bare height. So a bare `done` reads as no marker, and
@@ -591,24 +599,31 @@ impl NetworkSession {
         let _op = self.enter().await?;
         self.manager()?;
         self.leases.wait_gates().await;
-        let (out, epoch_changed, unlocked) = self
+        let (out, epoch_changed, unlocked, backups_due) = self
             .rt
             .spawn_blocking(move || {
                 let before = this.vault.lock_state_with_origin();
+                let had_backup_key = this.vault.status().backup_key;
                 let epoch = this.vault.epoch();
                 let out = f(&this.vault);
                 this.emit_lock_state_change(before);
                 let unlocked = before.0 != LockState::Unlocked
                     && this.vault.lock_state() == LockState::Unlocked;
+                // The passphrase, to a vault a phone's biometric opened.
+                let backup_key_came = !had_backup_key && this.vault.status().backup_key;
                 let after = this.vault.epoch();
                 if after != epoch {
                     this.leases.epoch_changed(after);
                 }
-                (out.map_err(EngineError::from), after != epoch, unlocked)
+                let backups_due = unlocked || backup_key_came;
+                let out = out.map_err(EngineError::from);
+                (out, after != epoch, unlocked, backups_due)
             })
             .await?;
         if unlocked {
             crate::platform::shielded_metadata::migrate_best_effort(self).await;
+        }
+        if backups_due {
             self.back_up_every_wallet_once();
         }
         if epoch_changed {
@@ -975,6 +990,12 @@ impl NetworkSession {
         }
     }
 
+    /// Tests: while held, a wallet being added stops before its seed is stored.
+    #[cfg(all(debug_assertions, feature = "test-support"))]
+    pub async fn hold_wallet_adds_for_test(&self) -> impl Sized + '_ {
+        self.wallet_lifecycle.hold().await
+    }
+
     /// Creates a wallet from a fresh English phrase of `word_count` words
     /// (12, 15, 18, 21 or 24). The seed is stored in the vault exactly as
     /// [`Self::import_wallet`] stores it; the phrase is also returned so a
@@ -1216,7 +1237,11 @@ impl NetworkSession {
             } else {
                 earlier.into_iter().chain(owed).min().unwrap_or(birth)
             };
-            let (from, replaced) = (self.note_narrow_below(&manager, wallet_id, requested)).await?;
+            // As stored now: the attach can end before it stores its own.
+            let gap = self.stored_lookahead(wallet_id).await.ok().flatten();
+            let whole = gap == Some(CORE_COMPAT_LOOKAHEAD);
+            let (from, replaced) =
+                (self.note_narrow_below(&manager, wallet_id, requested, whole)).await?;
             undo = (previous_gap, None, replaced);
             // Lowered to the start the replay owes now, with the replay
             // marked, not once the keys are stored: a quit in between would
@@ -1332,12 +1357,12 @@ impl NetworkSession {
             if let Some((from, raised)) = attached {
                 // A stored range start-up left unapplied goes on before the
                 // replay, or the replay stays owed.
-                let (stored, ranges) = self.apply_stored_ranges(&manager, wallet_id, true).await;
-                if self.widen_published_wallet(&manager, wallet_id, from).await
-                    && raised
-                    && stored
-                    && ranges.is_ok()
-                {
+                let (_, ranges) = self.apply_stored_ranges(&manager, wallet_id, true).await;
+                let widened = self.widen_published_wallet(&manager, wallet_id, from).await;
+                let gap = self.stored_lookahead(wallet_id).await.ok().flatten();
+                // With less than the whole lookahead the marker stays: the
+                // next open raises it and replays.
+                if gap == Some(CORE_COMPAT_LOOKAHEAD) && widened && raised && ranges.is_ok() {
                     self.set_wide_scan(wallet_id, Some(WideScan::Done)).await;
                 }
                 // The replay it started holds spends: it shows as a rescan,
@@ -1985,7 +2010,9 @@ impl NetworkSession {
 
     /// Notes that wallet `id`'s blocks above `from` may be matched with
     /// narrow pools, unless its marker already names a start at or below it,
-    /// even one below the wallet's birth. Returns where a replay starts and
+    /// even one below the wallet's birth. Unless `whole` (the whole lookahead
+    /// is stored), it is a marker whose next open raises the lookahead too
+    /// ([`WideScan::Legacy`]). Returns where a replay starts and
     /// the marker replaced, if any. `Err` when the marker cannot be read or
     /// stored.
     async fn note_narrow_below(
@@ -1993,17 +2020,22 @@ impl NetworkSession {
         manager: &crate::session::Manager,
         id: WalletId,
         from: u32,
+        whole: bool,
     ) -> Result<(u32, Option<Option<WideScan>>), EngineError> {
         let marked = self.wide_scan(id).await?;
         let birth = birth_checkpoint(manager, id).await;
-        let lower = marked.and_then(|m| m.owed_from(birth));
-        match lower {
-            Some(h) if h <= from => Ok((h, None)),
-            _ => {
-                self.mark_pending(id, WideScan::From(from)).await?;
-                Ok((from, Some(marked)))
-            }
+        let lower = (marked.and_then(|m| m.owed_from(birth))).filter(|&h| h <= from);
+        let start = lower.unwrap_or(from);
+        if lower.is_some() && (whole || matches!(marked, Some(WideScan::Legacy(_)))) {
+            return Ok((start, None));
         }
+        let marker = if whole {
+            WideScan::From(start)
+        } else {
+            WideScan::Legacy(start)
+        };
+        self.mark_pending(id, marker).await?;
+        Ok((start, Some(marked)))
     }
 
     /// Applies wallet `id`'s stored ranges and widens its CoinJoin pools

@@ -361,7 +361,7 @@ fn shielded_metadata_dispatch_encrypts_and_settlement_deletes() {
         memo: Some(b"fixture memo".to_vec()),
         block_height,
         status,
-        created_at_ms: 0,
+        created_at_ms: 1_797_000_000_000,
         min_note_position: None,
         note_cmxs: Vec::new(),
         spent_nullifiers: spent.clone(),

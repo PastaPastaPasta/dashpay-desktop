@@ -311,7 +311,7 @@ fn row(
 
 /// The row kind, the public amount and the counterparty of the signed
 /// spend `st_bytes`.
-fn summary(st_bytes: &[u8]) -> (Kind, u64, Option<Vec<u8>>) {
+pub(super) fn summary(st_bytes: &[u8]) -> (Kind, u64, Option<Vec<u8>>) {
     match StateTransition::deserialize_from_bytes_trusted(st_bytes) {
         Ok(StateTransition::TokenShieldedTransferWithShieldedFee(t)) => {
             (Kind::TokenShieldedTransfer, 0, Some(t.token_id().to_vec()))
