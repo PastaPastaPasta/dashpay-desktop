@@ -2941,7 +2941,7 @@ export type MixedShieldQuote = { inputs: number, totalDuffs: number, feeDuffs: n
  */
 credits: string, fullyMixedDuffs: number, notFullyMixedDuffs: number, };
 
-export type MnCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unverified" | "spv_unsynced";
+export type MnCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unknown_protocol" | "unverified" | "spv_unsynced";
 
 export type MnDestination = { "kind": "fixed", address: string, } | { "kind": "checking", reason: MnCheckingReason, };
 

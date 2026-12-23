@@ -805,6 +805,36 @@ fn a_window_with_no_usable_transfer_key_is_withdrawal_no_payout_key() {
     assert!(fa.plat.sent().is_empty());
 }
 
+/// #2729: on a protocol version this build doesn't know, the owner key's
+/// destination says so and its withdrawal is refused; the payout key's is
+/// fixed and withdraws.
+#[test]
+fn an_unknown_protocol_version_holds_the_owner_key_only() {
+    let fa = Fa::new(true);
+    fa.plat.with(|w| w.protocol = 17);
+    let q = fa.quote().unwrap();
+    let reason = WithdrawalCheckingReason::UnknownProtocol;
+    assert_eq!(
+        q.owner_destination,
+        Some(WithdrawalDestinationCheck::Checking { reason })
+    );
+    assert!(matches!(
+        q.payout_destination,
+        Some(WithdrawalDestinationCheck::Fixed { .. })
+    ));
+    assert_eq!(
+        serde_json::to_value(reason).unwrap(),
+        serde_json::json!(reason.as_str())
+    );
+    match fa.withdraw(Key::Owner, AMOUNT, None).unwrap_err() {
+        MasternodesError::WithdrawalDestinationChecking { reason: r } => assert_eq!(r, reason),
+        e => panic!("{e:?}"),
+    }
+    assert!(fa.plat.sent().is_empty());
+    let r = fa.withdraw(Key::Payout, AMOUNT, None).unwrap();
+    assert_eq!(r.state, State::Sent);
+}
+
 #[test]
 fn each_failing_condition_is_withdrawal_destination_checking_with_its_reason() {
     let fa = Fa::new(true);

@@ -27,8 +27,9 @@ fault-inject = ["dw-appdb/fault-inject"]
 # `platform::fuzzing`: the avatar decoder and the invitation parser for
 # dw-fuzz's libFuzzer targets (H-02), enabled only by its `engine` feature.
 fuzzing = []
-# Drive's own storage, for the four tests that meter what Platform charges
-# against the fees the app shows (`ci/github/fee-bounds.sh`, run from rust/).
+# Drive's own storage, for the tests that compare the app with Drive itself: four
+# meter what Platform charges against the fees the app shows, one the address an
+# owner-key withdrawal pays (`ci/github/fee-bounds.sh`, run from rust/).
 # It builds RocksDB, so no default build has it.
 fee-meter = ["drive/full"]
 
@@ -38,6 +39,8 @@ platform-wallet-storage = { workspace = true, features = ["kv"] }
 # Decodes the InstantSend locks the wallet's store keeps, with the store's
 # own codec (the crate the graph already uses).
 bincode = { package = "grovedb-bincode", version = "=2.1.0", features = ["serde"] }
+# The byte order Drive keeps an identity's key ids in (its own encoder).
+integer-encoding = "4"
 dash-sdk = { workspace = true }
 dash-context-provider = { workspace = true }
 rs-sdk-trusted-context-provider = { workspace = true }
