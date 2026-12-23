@@ -93,8 +93,8 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
   const [adding, setAdding] = useState(false);
   const [sendActive, setSendActive] = useState(false);
   const lastOpened = useRef<TokenBalance | null>(null);
-  const openNow = useRef(open);
-  openNow.current = open;
+  const now = useRef({ open, sendActive });
+  now.current = { open, sendActive };
   const closeSheet = () => {
     setSendActive(false);
     lastOpened.current = null;
@@ -193,8 +193,8 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
           show={show}
           onSendActive={setSendActive}
           onClose={closeSheet}
-          // A removal that ends once another token's sheet is open leaves that one.
-          onRemoved={(token) => openNow.current === token && closeSheet()}
+          // A removal that ends once another token's sheet is open, or a send runs in this one, leaves it.
+          onRemoved={(token) => now.current.open === token && !now.current.sendActive && closeSheet()}
         />
       )}
       {adding && <AddTokenSheet walletId={walletId} rows={rows} onClose={() => setAdding(false)} />}
