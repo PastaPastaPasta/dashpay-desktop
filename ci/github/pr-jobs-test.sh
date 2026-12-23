@@ -10,7 +10,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 git init -q "$work/repo"
 cd "$work/repo"
 moves=rust/crates/dw-engine/src/platform/platform_moves.rs
-mkdir -p apps/desktop/src/{styles,screens,api/generated,fixture/vectors} \
+mkdir -p apps/desktop/{e2e/{mobile,visual.spec.ts-snapshots},src/{styles,screens,api/generated,fixture/vectors}} \
   rust/crates/{dw-engine/src/{platform,masternodes/withdrawal},dw-units/src,dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07} \
   docs/{contracts,release} ci/github .github/workflows
 printf '{\n  "name": "app",\n  "version": "1.0.0",\n  "dependencies": {\n    "a": "1.0.0"\n  }\n}\n' > apps/desktop/package.json
@@ -19,6 +19,7 @@ printf '[package]\n' > rust/crates/dw-units/Cargo.toml
 printf 'platform = { git = "https://github.com/o/platform", rev = "1" }\nserde = "1"\n' > rust/Cargo.toml
 printf 'fn a() {}\n/// What the fee source keeps: the band.\n    bound: (1, 2),\nfn label() {}\n' > "$moves"
 echo x | tee apps/desktop/src/styles/app.css apps/desktop/src/screens/Home.tsx apps/desktop/src/api/generated/commands.ts docs/ci.md \
+  apps/desktop/e2e/{home.spec.ts,axe.ts,mobile/{home.spec,phone}.ts,visual.spec.ts-snapshots/home.png} apps/desktop/playwright.config.ts \
   docs/contracts/a.md ci/a.sh ci/github/{release-a,rustc-one-large}.sh .github/workflows/{ci,nightly}.yml \
   apps/desktop/src/fixture/{handlers.ts,vectors/a.json} docs/release/{NOTES.md,release-key.asc} rust/crates/dw-units/{src/lib.rs,data.md} \
   rust/crates/{dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07}/a \
@@ -67,6 +68,14 @@ expect "a version bump in package.json does not" "renderer=true ui=false" "$pkg"
 expect "a dependency in package.json does" "ui=true" "$pkg" 's/"a": "1.0.0"/"a": "1.0.1"/'
 expect "so does a version bump with a dependency" "ui=true" "$pkg" 's/1\.0\.0/1.0.1/'
 expect "so does a nested version key" "ui=true" "$pkg" 's/    "a": "1.0.0"/    "version": "1.0.1"/'
+e2e=apps/desktop/e2e
+expect "a UI test runs the UI tests" "rust=false renderer=true ui=true" $e2e/home.spec.ts 's/x/y/'
+expect "a removed UI test does too" "ui=true" $e2e/home.spec.ts -
+expect "so does a helper of theirs" "ui=true" $e2e/axe.ts 's/x/y/'
+expect "so does their configuration" "ui=true" apps/desktop/playwright.config.ts 's/x/y/'
+expect "a phone test does not: that suite skips it" "renderer=true ui=false" $e2e/mobile/home.spec.ts 's/x/y/'
+expect "a phone helper does: that suite imports some" "ui=true" $e2e/mobile/phone.ts 's/x/y/'
+expect "a screenshot does not: only the nightly compares" "renderer=true ui=false" $e2e/visual.spec.ts-snapshots/home.png 's/x/y/'
 expect "a crate tests that crate" "rust=true crates=dw-units fees=false" rust/crates/dw-units/src/lib.rs 's/x/y/'
 expect "so does a document in it, which it may compile in" "rust=true lint=true crates=dw-units" rust/crates/dw-units/data.md 's/x/y/'
 expect "a fixture tests its own package and the one that reads it" "rust=true crates=dw-engine_dw-app" $engine/tests/fixtures/mg07/a 's/x/y/'

@@ -151,8 +151,9 @@ Three more jobs are picked by path, beside the table above:
 A new Rust test that reads another path adds it to `readers()` in `ci/github/pr-jobs.sh` and to this table. `pr-jobs-test.sh`,
 in `lint`, fails when Rust code names a file outside its package that would not run its tests.
 
-`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`) or the desktop dependency manifest, lockfile, or pnpm
-workspace configuration, unless the app's version is all that changed in `package.json`. Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is
+`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), the desktop dependency manifest, lockfile, or pnpm
+workspace configuration (unless the app's version is all that changed in `package.json`), or the UI tests themselves (`apps/desktop/e2e/` and
+`playwright.config.ts`, but not the phone specs, `e2e/mobile/*.spec.ts`, or the screenshot baselines, which this suite does not read). Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is
 `"true"` and a funds path changed: any `.rs` file, `rust/`, any renderer file but i18n catalogs, or a path whose lower-cased
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
@@ -163,7 +164,7 @@ cancelling a run while `changes` is pending skips the other `ci.yml` jobs, so `c
 changes") is itself a required check: cancelled or failed, it blocks the merge.
 
 **Drafts.** Open a pull request as a draft while you still push to it, and mark it ready (`gh pr ready <N>`) when it is
-finished: a change to styles or dependencies runs its UI tests then, and again on every later push. All other checks run
+finished: a change that needs the UI tests runs them then, and again on every later push. All other checks run
 on a draft as usual. GitHub counts a skipped required check as passed, so on a draft that needs the UI tests the required
 check "UI tests (Playwright, axe)" is missing, not skipped, and "UI tests wait for Ready for review" stands in its place.
 A draft's result can therefore never count for a merge. Neither can a dispatch of `ci.yml` on the branch, whose job is
