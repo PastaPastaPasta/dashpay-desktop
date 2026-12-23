@@ -50,7 +50,6 @@ vi.mock("../api/queries", async (original) => ({
   ...(await original<typeof import("../api/queries")>()),
   useBackend: () => ({ locale: "en-US" }),
   usePoolBalances: () => ({ platform: 0, shielded: 0, shieldedHold: null }),
-  useBalance: () => ({ data: null }),
 }));
 
 vi.mock("../onboarding/model", async (original) => ({
@@ -58,7 +57,7 @@ vi.mock("../onboarding/model", async (original) => ({
   useModel: (model: unknown) => model,
 }));
 
-vi.mock("../payments/coreGap", () => ({ useCoreGapText: () => null }));
+vi.mock("../payments/coreGap", () => ({ useCoreGapText: () => null, useDashElsewhere: () => undefined }));
 vi.mock("../dashpay/queries", async (original) => ({
   ...(await original<typeof import("../dashpay/queries")>()),
   useNameChecks: () => ({ check: mockState.check, availability: mockState.availability, pending: mockState.pending }),

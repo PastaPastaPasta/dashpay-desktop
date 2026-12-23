@@ -86,9 +86,11 @@ export async function setShielded(page: Page, world: Record<string, unknown>) {
   }, world);
 }
 
-/** The Dash wallet holds `duffs` alone, spendable or still `confirming`, as a payment that arrives says it. */
-export async function setDash(page: Page, duffs: number, confirming = false) {
-  await page.evaluate(({ duffs, confirming }) => {
+/** The Dash wallet holds `duffs` alone: spendable, still confirming as a payment that arrives, or locked. */
+export async function setDash(page: Page, duffs: number, how: "spendable" | "confirming" | "locked" = "spendable") {
+  await page.evaluate(({ duffs, how }) => {
+    const confirming = how === "confirming";
+    const spendable = how === "spendable";
     const f = window.__dwFixture!;
     const w = f.world.wallets[0];
     const zero = Object.fromEntries(Object.entries(w.summary.balances!).map(([k, v]) => [k, typeof v === "number" ? 0 : v])) as unknown as NonNullable<typeof w.summary.balances>;
@@ -102,22 +104,75 @@ export async function setDash(page: Page, duffs: number, confirming = false) {
       timestamp: null,
       instantLocked: !confirming,
       chainLocked: false,
-      userLocked: false,
+      userLocked: how === "locked",
       reserved: false,
       label: null,
       isChange: false,
       isCoinbase: false,
       coinjoinDenominated: false,
       coinjoinRounds: null,
-      spendable: !confirming,
-      assetLockSpendable: !confirming,
+      spendable,
+      assetLockSpendable: spendable,
       excluded: null,
       pendingUnproven: false,
       receivedUnconfirmed: confirming,
     }];
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: w.summary.balances });
-  }, { duffs, confirming });
+  }, { duffs, how });
 }
+
+/** Shielded funds that would pay, held by an earlier payment or not scanned yet. */
+export const WAITING_SHIELDED = {
+  held: { balance: "0", notes: undefined, held: [{ activityId: "h", transition: "1".repeat(64), credits: "30000000000" }], heldCredits: "30000000000" },
+  scanning: { balance: "0", notes: undefined, ready: false, scanning: true },
+};
+export const WAITING_SAYS = { held: "held by an earlier payment", scanning: "still syncing" };
+
+/** Runs `check` while every registration quote is asked again and none has answered. */
+export async function whileQuotesAreRead(page: Page, check: () => Promise<void>) {
+  const read = await page.evaluateHandle(() => {
+    const f = window.__dwFixture!;
+    const release = f.hold("registration_quote", undefined, true);
+    const from = f.calls.length;
+    f.emit({ kind: "eventsOverflowed" } as never);
+    return { release, from };
+  });
+  await expect.poll(() => read.evaluate(({ from }) => window.__dwFixture!.calls.slice(from).filter((c) => c === "registration_quote").length)).toBeGreaterThanOrEqual(3);
+  await page.waitForTimeout(300);
+  await check();
+  await read.evaluate(({ release }) => release());
+}
+
+/** Records the Join page's first button on every frame: whether it takes a press, its label and place. */
+export async function recordFirstButton(page: Page) {
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { __button: string[] }).__button = []) as string[];
+    const look = () => {
+      const b = document.querySelector<HTMLButtonElement>(".join-actions > .dash-button");
+      if (b && !b.disabled) {
+        const r = b.getBoundingClientRect();
+        const now = `${b.innerText.trim()} @${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+        if (seen.at(-1) !== now) seen.push(now);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  return () => page.evaluate(() => (window as unknown as { __button: string[] }).__button);
+}
+
+/** One Platform address holds `credits`, and every screen reads it again. */
+export async function setPlatform(page: Page, credits: string) {
+  await page.evaluate((c) => {
+    const f = window.__dwFixture!;
+    const p = f.world.pending.platform!;
+    p.addresses = p.addresses.map((a, i) => ({ ...a, credits: i === 0 ? c : "0" }));
+    f.emit({ kind: "eventsOverflowed" } as never);
+  }, credits);
+}
+
+/** What an identity alone takes from Platform, not a username (fixture/registration.ts). */
+export const IDENTITY_ONLY_CREDITS = "1000000000";
 
 /** From the Join page: the privacy step with the Shielded world changed by `world`, showing the
  * tip card `kind` (C-funding F16). */

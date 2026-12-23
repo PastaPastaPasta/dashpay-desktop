@@ -116,6 +116,8 @@ function sendPlan(p: PlatformWorld, credits: bigint): SendSource | null {
 export const nextRowAt = (p: PlatformWorld) => p.activity.reduce((at, a) => Math.max(at, a.at + 1), Math.floor(FIXTURE_NOW.getTime() / 1000));
 
 export interface PlatformWorld {
+  /** Platform does not answer what a registration paid from these addresses takes. */
+  quoteFails?: boolean;
   addresses: { address: string; credits: string }[];
   activity: PlatformActivity[];
   nextMove: MoveResult;

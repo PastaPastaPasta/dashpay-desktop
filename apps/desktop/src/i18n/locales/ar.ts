@@ -338,4 +338,6 @@ export const ar: Record<string, Message> = {
   "dashpay.join.shortfallDiscreet": "تحتاج إلى حوالي {amount} لإنشاء اسم مستخدم.",
   "dashpay.join.shortfallArriving": "Dash في الطريق إليك. يمكنك إنشاء اسم مستخدم بعد التأكيد.",
   "dashpay.topUp.shortfall.receive": "استلام Dash",
+  "dashpay.join.shortfallHeld": "لا يمكن استخدام Dash لهذا بعد: {parts}.",
+  "dashpay.registration.privacy.platformNote": "ستكون هذه الدفعة علنية",
 };

@@ -5,10 +5,10 @@
 
 import { hasCode } from "../api/backend";
 import type { RegistrationQuote, ShieldedReadiness } from "../api/generated/types";
-import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../api/pending";
+import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import { messageTable, t } from "../i18n";
-import { NOT_OFFERED, withTable } from "./status";
+import { NOT_OFFERED, shieldedWaits, withTable, type Funds } from "./status";
 
 export type PaySource = "core" | "platform" | "shielded";
 
@@ -21,7 +21,7 @@ export const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core
 const P = "dashpay.registration.privacy.tip";
 
 export const PRIVACY_COPY = withTable(
-  messageTable("dashpay.registration.privacy", ["title", "titleNoShielded", "shieldedNote", "coreNote", "advanced", "shieldFirst", "withoutPrivacy"]),
+  messageTable("dashpay.registration.privacy", ["title", "titleNoShielded", "shieldedNote", "coreNote", "platformNote", "advanced", "shieldFirst", "withoutPrivacy"]),
   {
     tip: {
       resting: (time: string) => ({ title: t(`${P}.restingTitle`), text: t(`${P}.resting`, { time }) }),
@@ -94,9 +94,7 @@ export function shieldedReason(
   switch (failed) {
     case "balance":
       if (readiness.denomination === null) return PAY_WITH_COPY.notOffered;
-      return hold !== null && balanceDuffs !== null && BigInt(balanceDuffs) * CREDITS_PER_DUFF + BigInt(hold.credits) >= BigInt(readiness.denomination)
-        ? PAY_WITH_COPY.held
-        : PAY_WITH_COPY.short(amount(creditsToDuffs(readiness.denomination)));
+      return waitText(shieldedWaits(readiness, hold, balanceDuffs)) ?? PAY_WITH_COPY.short(amount(creditsToDuffs(readiness.denomination)));
     case "noUnsettledSpend":
       return hold !== null ? PAY_WITH_COPY.held : PAY_WITH_COPY.unsettled;
     case "rested":
@@ -104,6 +102,19 @@ export function shieldedReason(
     default:
       return PAY_WITH_COPY.syncing;
   }
+}
+
+const waitText = (wait: ReturnType<typeof shieldedWaits>) => (wait === null ? null : PAY_WITH_COPY[wait]);
+
+/** Whether a Platform quote's error is an answer: too little, off here, or held by another move.
+ * Any other says nothing about the balance. */
+export const isPlatformRefusal = (e: unknown): boolean =>
+  hasCode(e, "platform.insufficient_credits") || hasCode(e, "platform.feature_off") || hasCode(e, "credits.move_pending");
+
+export function platformFunds(platform: PayWithInputs["platform"]): Funds {
+  if (platform === undefined) return "unread";
+  if ("quote" in platform) return "yes";
+  return isPlatformRefusal(platform.error) ? "no" : "unknown";
 }
 
 /** Why the Platform balance cannot pay, from its quote's refusal (C-funding F9): short of the
@@ -164,7 +175,7 @@ const NOTES = (n: number) => new Intl.NumberFormat().format(n);
 /** The tip for the first readiness check that fails (`null`: Shielded can pay, or is not offered
  * on this network at all). Discreet mode shows no balance, so a part-shielded balance reads as
  * the price alone. */
-export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" | "amount" | "clock" | "discreet" | "identityOnly">): PrivacyTip | null {
+export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" | "shieldedHold" | "amount" | "clock" | "discreet" | "identityOnly">): PrivacyTip | null {
   const r = i.readiness;
   const failed = r?.checks.find((c) => !c.ready)?.check;
   if (r === null || failed === undefined || NOT_OFFERED.includes(failed) || r.denomination === null) return null;
@@ -172,6 +183,8 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
   switch (failed) {
     case "balance": {
       const have = i.shieldedDuffs;
+      const wait = waitText(shieldedWaits(r, i.shieldedHold ?? null, have));
+      if (wait !== null) return { kind: "wait", ...PRIVACY_COPY.tip.wait(wait) };
       if (i.identityOnly && (have === null || have <= 0 || i.discreet))
         return { kind: "nothing", title: t(`${P}.nothingTitle`), text: t("dashpay.identityOnly.shieldFirst", { need: i.amount(need) }) };
       if (have === null || have <= 0) return { kind: "nothing", ...PRIVACY_COPY.tip.nothing(i.amount(need)) };
@@ -194,7 +207,8 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
  * Dash wallet always, Platform behind Advanced only when its quote covers the cost (its quote is
  * refused on mainnet). While Shielded cannot pay, a tip card replaces the sources; "Shield your
  * funds first" waits while the funds rest or the pool is too small. With neither the Dash wallet
- * nor Shielded holding enough, Platform is the one source, or nothing can pay. */
+ * nor Shielded holding enough, Platform is the one source, or nothing can pay; a Platform balance
+ * that could not be read is listed with that. */
 export function privacyStep(i: PayWithInputs): PrivacyStep {
   const live = i.live ?? LIVE_SOURCES;
   const [core, platform, shielded] = payWithRows(i);
@@ -205,8 +219,10 @@ export function privacyStep(i: PayWithInputs): PrivacyStep {
   const corePays = core.reason === null;
   const shieldedWaits = tip !== null && tip.kind !== "nothing" && tip.kind !== "partly";
   if (!corePays && shielded.reason !== null && !shieldedWaits) {
-    if (live.has("platform") && i.platform === undefined) return { kind: "loading", platform: null };
-    return advanced ? { kind: "sources", rows: [advanced], preselect: "platform", platform: null } : { kind: "short", platform: null };
+    const funds = live.has("platform") ? platformFunds(i.platform) : "no";
+    if (funds === "unread") return { kind: "loading", platform: null };
+    if (funds === "no") return { kind: "short", platform: null };
+    return { kind: "sources", rows: funds === "yes" ? [platform] : [core, platform], preselect: funds === "yes" ? "platform" : null, platform: null };
   }
   if (!shieldedLive) return { kind: "sources", rows: [core], preselect: null, platform: advanced };
   if (tip) return { kind: "tip", tip, corePays, shieldFirst: tip.kind !== "resting" && tip.kind !== "pool", platform: advanced };

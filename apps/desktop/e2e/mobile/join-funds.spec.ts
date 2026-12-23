@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { LANGUAGES } from "../../src/i18n";
-import { setDash, setShielded } from "../dashpay";
+import { IDENTITY_ONLY_CREDITS, setDash, setPlatform, setShielded, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
 import { trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle, tab } from "./phone";
 
@@ -34,7 +34,7 @@ test("with no Dash: what to add and Receive Dash; Dash that arrives moves nothin
   await setDash(page, 1_500_000);
   await expect(line).toContainText("0.016");
   expect(await places(page)).toEqual(before);
-  await setDash(page, 3_100_000, true);
+  await setDash(page, 3_100_000, "confirming");
   await expect(line).toHaveText("Your Dash is arriving. You can create a username once it confirms.");
   expect(await places(page)).toEqual(before);
   await setDash(page, 3_100_000);
@@ -51,11 +51,64 @@ test("Receive Dash opens Receive", async ({ page }) => {
   await expect(page.getByTestId("page-receive")).toBeVisible();
 });
 
-test("a Platform balance that alone can pay is chosen without asking", async ({ page }) => {
+test("a Platform balance that alone can pay is offered with its note, never chosen by itself", async ({ page }) => {
   await open(page, "empty");
   await setShielded(page, { balance: "0", notes: undefined });
   await page.getByTestId("join-create").tap();
+  await expect(page.getByTestId("pay-with-platform").getByRole("radio")).toBeChecked();
+  await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
+  await expect(page.getByTestId("pay-with-platform-note")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  await page.getByTestId("registration-next").tap();
   await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
+for (const why of ["held", "scanning"] as const) {
+  test(`A, Shielded funds ${why}: the phone waits and says so, with Platform behind Advanced`, async ({ page }) => {
+    await open(page, "empty");
+    await setShielded(page, WAITING_SHIELDED[why]);
+    await expect(page.getByTestId("join-shielded-readiness")).toBeVisible();
+    await page.getByTestId("join-create").tap();
+    await expect(page.getByTestId("privacy-tip")).toContainText(WAITING_SAYS[why]);
+    await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+    await expect(page.getByTestId("pay-with-platform")).toHaveCount(0);
+    await page.getByTestId("privacy-advanced").tap();
+    await expect(page.getByTestId("pay-with-platform-note")).toBeInViewport({ ratio: 1 });
+    expect(await horizontalOverflow(page)).toEqual([]);
+  });
+
+  test(`B, Shielded funds ${why} and nothing else: no Dash is asked for`, async ({ page }) => {
+    await open(page);
+    await setShielded(page, WAITING_SHIELDED[why]);
+    await expect(page.getByTestId("join-create")).toBeEnabled();
+    await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
+    await page.getByTestId("join-create").tap();
+    await expect(page.getByTestId("privacy-tip")).toContainText(WAITING_SAYS[why]);
+  });
+}
+
+test("while the prices are read again, Receive Dash and the focus stay", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("join-receive").focus();
+  await whileQuotesAreRead(page, async () => {
+    await expect(page.getByTestId("join-receive")).toBeFocused();
+    await expect(page.getByTestId("join-shortfall")).toBeVisible();
+  });
+});
+
+test("a Platform balance that covers an identity but not a username pays for the identity; with nothing the button is off", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("join-advanced").tap();
+  const identity = page.getByTestId("join-identity-only");
+  await expect(identity).toBeDisabled();
+  await setPlatform(page, IDENTITY_ONLY_CREDITS);
+  await expect(identity).toBeEnabled();
+  await expect(page.getByTestId("join-receive")).toBeVisible();
+  await identity.tap();
+  await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("registration-confirm")).toContainText("Confirm identity creation");
+  await expect(page.getByTestId("registration-fee")).toContainText("0.0048");
 });
 
 for (const [width, height] of [[390, 844], [320, 568]] as const)
@@ -65,10 +118,13 @@ for (const [width, height] of [[390, 844], [320, 568]] as const)
     await open(page);
     for (const { tag } of LANGUAGES) {
       await page.evaluate((l) => window.__dwFixture!.setLanguage(l), tag);
-      for (const [duffs, confirming] of [[0, false], [1_500_000, false], [3_100_000, true]] as const) {
-        await setDash(page, duffs, confirming);
+      const at: Record<string, unknown> = {};
+      for (const [duffs, how] of [[0, "spendable"], [1_500_000, "spendable"], [3_100_000, "confirming"]] as const) {
+        await setDash(page, duffs, how);
         await expect(page.getByTestId("join-receive")).toBeVisible();
         expect(await horizontalOverflow(page), `${tag} ${duffs}`).toEqual([]);
+        at[how + duffs] = await places(page);
       }
+      for (const [state, where] of Object.entries(at)) expect(where, `${tag} ${state}`).toEqual(at.spendable0);
     }
   });

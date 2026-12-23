@@ -338,4 +338,6 @@ export const tr: Record<string, Message> = {
   "dashpay.join.shortfallDiscreet": "Kullanıcı adı oluşturmak için yaklaşık {amount} gerekir.",
   "dashpay.join.shortfallArriving": "Dash yolda. Onaylandığında kullanıcı adı oluşturabilirsin.",
   "dashpay.topUp.shortfall.receive": "Dash al",
+  "dashpay.join.shortfallHeld": "Dash henüz bunun için kullanılamaz: {parts}.",
+  "dashpay.registration.privacy.platformNote": "Bu ödeme herkese açık olacak",
 };

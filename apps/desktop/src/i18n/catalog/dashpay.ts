@@ -233,6 +233,9 @@ export const dashpay = {
     shortfallDiscreet: "You need about {amount} to create a username.",
     /** What is still confirming will be enough. */
     shortfallArriving: "Your Dash is arriving. You can create a username once it confirms.",
+    /** The wallet's Dash would be enough, but the funding cannot spend it: `parts` says where it is
+     * ("0.05 tDASH locked", home.core.gap). */
+    shortfallHeld: "Your Dash can’t be used for this yet: {parts}.",
     create: "Create username",
     mixFirst: {
       title: "Mix Dash first",
@@ -375,6 +378,7 @@ export const dashpay = {
       titleNoShielded: "Pay for your username",
       shieldedNote: "Helps hide the link between your funds and your username",
       coreNote: "Funds will be traceable to your username",
+      platformNote: "This payment will be public",
       advanced: "Advanced",
       shieldFirst: "Shield your funds first",
       withoutPrivacy: "Continue without privacy",

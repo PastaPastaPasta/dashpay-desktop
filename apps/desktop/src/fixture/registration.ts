@@ -489,6 +489,7 @@ function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, 
   if (label) validLabel(label);
   if (mainnet) throw platformOff();
   if (p === null) throw fail("platform.feature_off", "platform", { kind: "feature", feature: "platform" });
+  if (p.quoteFails) throw fail("platform.unavailable", "DAPI did not answer");
   const held = p.activity.find(isHeldOp)?.id ?? dp.registrations.find(creating)?.draft;
   if (held !== undefined) throw fail("credits.move_pending", "a move is pending", { kind: "artifact", artifact: held });
   return registerPlan(p.addresses, costs(label).credits);

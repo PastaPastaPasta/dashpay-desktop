@@ -16,16 +16,15 @@ import { DashButton } from "../../components/basics";
 import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { CredentialPlace, focusIsLost, Sheet, useLayeredSheet } from "../../components/sheet";
-import { useBackend, useBalance, usePoolBalances } from "../../api/queries";
+import { useBackend, usePoolBalances } from "../../api/queries";
 import { creditsToDuffs, creditsToDuffsUp } from "../../api/pending";
-import { useCoreGapText } from "../../payments/coreGap";
+import { useCoreGapText, useDashElsewhere } from "../../payments/coreGap";
 import { PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
 import { FiatLine, timeText, useFiat } from "../../fiat/rates";
 import { useCompact } from "../../app/layout";
 import { placePageFocus } from "../../app/currentPage";
 import { useCostTable } from "../../dashpay/profileQueries";
 import { known } from "../../format/homeBalance";
-import { pendingCoreDuffs } from "../../format/spendable";
 import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuoteRead, useVoteFor } from "../../dashpay/queries";
 import { useDisplay } from "../../format/display";
 import { instantCheck, suggest } from "../../dashpay/instantName";
@@ -45,7 +44,7 @@ import {
   type ScreenActionKind,
   type ScreenModel,
 } from "../../dashpay/registration";
-import { isWaitingForSync, roundedCost, shortfallText, type CardStep, type StatusInputs } from "../../dashpay/status";
+import { isWaitingForSync, roundedCost, shortfallOf, type CardStep, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -750,7 +749,7 @@ function SourceChoice({ id, row, note, selected, wiz, onPick, regular = false }:
   );
 }
 
-const SOURCE_NOTE: Partial<Record<PaySource, () => string>> = { shielded: () => PRIVACY_COPY.shieldedNote, core: () => PRIVACY_COPY.coreNote };
+const SOURCE_NOTE: Partial<Record<PaySource, () => string>> = { shielded: () => PRIVACY_COPY.shieldedNote, core: () => PRIVACY_COPY.coreNote, platform: () => PRIVACY_COPY.platformNote };
 
 type CoreState = "reading" | "read" | "failed";
 
@@ -803,12 +802,13 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
 }
 
 /** A phone does not ask where a new username is paid from (owner: no user action needed for it):
- * Shielded when it can pay now, else the Dash wallet when it can, else Platform. `"wait"` while one
- * is still being read; `null` when none can pay, so the step shows why. The fee screen's "Pay with"
+ * Shielded when it can pay now, else the Dash wallet when it can. `"wait"` while one is still being
+ * read; `null` when neither can pay, so the step shows why, or Platform with its note that the
+ * payment is public. The fee screen's "Pay with"
  * row changes it. */
 export function autoSource(step: SourceStep, core: PaySourceRow, coreState: CoreState): PaySource | "wait" | null {
   if (step.kind === "loading") return "wait";
-  if (step.kind === "sources" && step.preselect !== null) return step.preselect;
+  if (step.kind === "sources" && step.preselect === "shielded") return "shielded";
   if (coreState === "reading") return "wait";
   return coreState === "read" && core.reason === null ? "core" : null;
 }
@@ -829,7 +829,8 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const compact = useCompact();
   const [advanced, setAdvanced] = useState(false);
   const { step, rows, coreState, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly);
-  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const elsewhere = useDashElsewhere(walletId, network, step.kind === "short" ? core?.availableDuffs ?? null : null);
+  const shortfall = step.kind === "short" && core !== null && elsewhere ? shortfallOf(inputs, core.totalDuffs, core.availableDuffs, elsewhere) : null;
   const waitingForSync = isWaitingForSync(inputs.status);
   const skips = compact && !wiz.sourceDeferred && !waitingForSync;
   const leaving = skips && autoPicked.has(wiz.mode);
@@ -907,13 +908,16 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
         )}
         {step.kind === "short" && core !== null && (
           <p className="registration-line" data-testid="registration-no-funds">
-            {waitingForSync ? REG_COPY.name.syncWait : wiz.identityOnly ? t("dashpay.identityOnly.short", { amount: inputs.amount(roundedCost(core.totalDuffs)) }) : shortfallText(inputs, core.totalDuffs, core.availableDuffs, pending)}
+            {waitingForSync ? REG_COPY.name.syncWait
+              : shortfall === null ? t("transfer.loading")
+              : wiz.identityOnly && shortfall.kind !== "held" ? t("dashpay.identityOnly.short", { amount: inputs.amount(roundedCost(core.totalDuffs)) })
+              : shortfall.text}
           </p>
         )}
         {offered.length > 0 && (
           <fieldset className={`${compact ? "topup-choices" : "pay-from"} pay-with-sources`} aria-labelledby={`${id}-title`}>
             {offered.map((r) => (
-              <SourceChoice key={r.source} id={id} row={r} note={wiz.identityOnly ? null : SOURCE_NOTE[r.source]?.() ?? null} selected={chosen === r} wiz={wiz} regular={!compact} />
+              <SourceChoice key={r.source} id={id} row={r} note={wiz.identityOnly && r.source !== "platform" ? null : SOURCE_NOTE[r.source]?.() ?? null} selected={chosen === r} wiz={wiz} regular={!compact} />
             ))}
           </fieldset>
         )}
@@ -959,7 +963,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
                 </DashButton>
               )}
             </>
-          ) : step.kind === "short" ? (
+          ) : step.kind === "short" ? shortfall?.kind !== "held" && (
             <DashButton variant="filledBlue" data-testid="registration-receive" onClick={() => navigate("receive")}>
               {t("dashpay.topUp.shortfall.receive")}
             </DashButton>

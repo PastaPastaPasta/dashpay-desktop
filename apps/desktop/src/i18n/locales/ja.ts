@@ -338,4 +338,6 @@ export const ja: Record<string, Message> = {
   "dashpay.join.shortfallDiscreet": "ユーザー名の作成には約 {amount} が必要です。",
   "dashpay.join.shortfallArriving": "Dash が届く途中です。承認されるとユーザー名を作成できます。",
   "dashpay.topUp.shortfall.receive": "Dash を受け取る",
+  "dashpay.join.shortfallHeld": "Dash はまだこの支払いに使えません：{parts}。",
+  "dashpay.registration.privacy.platformNote": "この支払いは公開されます",
 };

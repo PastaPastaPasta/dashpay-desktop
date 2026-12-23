@@ -128,6 +128,16 @@ export const STATES: Record<string, State> = {
       await page.getByTestId("join-shortfall").waitFor();
     },
   },
+  "join-locked": {
+    scenario: "empty-activity",
+    roots: ["page-joinDashPay"],
+    go: async (page) => {
+      await toJoin(page);
+      await setDash(page, 5_000_000, "locked");
+      await expect(page.getByTestId("join-create")).toBeDisabled();
+      await page.getByTestId("join-shortfall").waitFor();
+    },
+  },
   "no-funds": {
     scenario: "dashpay-no-identity-mainnet",
     roots: ["page-joinDashPay"],

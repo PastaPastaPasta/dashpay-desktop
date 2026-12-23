@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { notifyWhenRegistered, progressOffer } from "../../dashpay/alerts";
 import type { GrantRequest, IdentitySummary, NetworkInfo, ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
-import { useBackend, useBalance, usePoolBalances, useWallets } from "../../api/queries";
+import { useBackend, usePoolBalances, useWallets } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
 import { isExperimentalEnabled } from "../../settings/experimental";
 import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
@@ -22,15 +22,17 @@ import { PhoneDisclosure } from "../../components/PhoneDisclosure";
 import { grantCapDuffs, Sheet } from "../../components/sheet";
 import { useFormats } from "../ShieldedSheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
-import { useNamesRead, usePlatformSource, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
+import { useNamesRead, usePlatformSource, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuoteRead } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
 import { foundModel, isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
-import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, type CardActionKind } from "../../dashpay/status";
+import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, shortfallRoom, type CardActionKind, type Funds } from "../../dashpay/status";
 import { headerModel, PROFILE_COPY } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
 import { wizardFor } from "../../dashpay/wizard";
-import { pendingCoreDuffs } from "../../format/spendable";
+import { known } from "../../format/homeBalance";
+import { useDashElsewhere } from "../../payments/coreGap";
+import { platformFunds } from "../../dashpay/payWith";
 import { t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
@@ -194,24 +196,38 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const joining = status?.kind === "noIdentity" && status.reason !== "watchOnly";
   const compact = useCompact();
   const coinJoin = useCoinJoinStatus(walletId, joining);
-  const quote = useUsernameQuote(walletId, joining);
+  const quoteRead = useUsernameQuoteRead(walletId, joining);
+  const quote = quoteRead.data;
   const prefs = useUi((s) => s.prefs);
   const shieldedRegOn = isExperimentalEnabled(prefs, network, "shieldedRegistration");
-  const readiness = useShieldedReadiness(walletId, joining && shieldedRegOn);
-  const pools = usePoolBalances(walletId);
-  const shielded = shieldedRegOn ? shieldedFunds(readiness) : { enough: false };
   const platformRegOn = isExperimentalEnabled(prefs, network, "platformRegistration");
+  const readiness = useShieldedReadiness(walletId, joining && shieldedRegOn);
   const platform = usePlatformSource(walletId, joining && platformRegOn);
-  const platformPays = !platformRegOn ? false : platform === undefined ? null : "quote" in platform;
-  const pending = pendingCoreDuffs(useBalance(walletId).data);
-  const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, shielded, platformPays, pending);
-  const shortfall = model.kind === "join" ? model.shortfall : null;
-  // The line keeps its room once it was shown, so Dash arriving moves nothing.
-  const [shortfallRoom, setShortfallRoom] = useState(shortfall);
-  if (shortfall !== null && shortfall !== shortfallRoom) setShortfallRoom(shortfall);
-  // Shielded funds that will pay, now or once they rest or an earlier payment lets go of them.
-  const showReadiness = model.kind === "join" && (shielded?.enough === true || pools.shieldedHold !== null);
+  const pools = usePoolBalances(walletId);
+  const fundsOf = (r: ShieldedReadiness | null, p: typeof platform) => ({
+    shielded: shieldedRegOn ? shieldedFunds(r, pools.shieldedHold, known(pools.shielded) ? pools.shielded : null) : "no",
+    platform: platformRegOn ? platformFunds(p) : "no",
+  } as const);
+  const funds = fundsOf(readiness, platform);
+  const elsewhere = useDashElsewhere(walletId, network, quote && quote.availableDuffs < quote.totalDuffs ? quote.availableDuffs : null);
+  const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, funds, elsewhere, quoteRead.isFetched);
+  const join = model.kind === "join" ? model : null;
+  const shortfall = join?.shortfall ?? null;
+  // An identity alone can cost less than a username, so its button has its own price.
+  const identityQuote = useUsernameQuoteRead(walletId, shortfall !== null, true);
+  const identityReadiness = useShieldedReadiness(walletId, shortfall !== null && shieldedRegOn, true);
+  const identityPlatform = usePlatformSource(walletId, shortfall !== null && platformRegOn, true);
+  const identityCore: Funds = identityQuote.data ? (identityQuote.data.availableDuffs < identityQuote.data.totalDuffs ? "no" : "yes") : identityQuote.isFetched ? "unknown" : "unread";
+  const identityFunds: Funds[] = [identityCore, ...Object.values(fundsOf(identityReadiness, identityPlatform))];
+  const reading = join?.open === "reading";
+  const identityOff = join?.waiting || reading || (shortfall !== null && !identityFunds.some((f) => f === "yes" || f === "unknown"));
+  // The line keeps its room once it was shown or may come, so what is read later moves nothing.
+  const [roomKept, setRoomKept] = useState(false);
+  if (!roomKept && (shortfall !== null || join?.open === "unknown")) setRoomKept(true);
+  // Shielded funds that will pay, or may: resting, held by an earlier payment, or not scanned yet.
+  const showReadiness = join !== null && (funds.shielded === "yes" || funds.shielded === "unknown" || pools.shieldedHold !== null);
   const receiveDash = tr("dashpay.topUp.shortfall.receive");
+  const receives = shortfall !== null && shortfall.kind !== "held";
   const [sheet, setSheet] = useState<"faq" | "invitation" | null>(null);
   const [mixPrompt, setMixPrompt] = useState(false);
   const continueFromCore = () => {
@@ -422,19 +438,22 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {model.kind === "join" && (
           <>
             {!compact && <Intro />}
-            {shortfallRoom !== null && (
-              <p className="join-line join-shortfall" data-testid={shortfall === null ? undefined : "join-shortfall"} aria-hidden={shortfall === null || undefined}>
-                {shortfall ?? shortfallRoom}
+            {roomKept && quote && (
+              <p className="join-line join-shortfall" data-empty={shortfall === null || undefined}>
+                {shortfall && <span data-testid="join-shortfall">{shortfall.text}</span>}
+                {shortfallRoom(inputs, quote.totalDuffs).map((text) => (
+                  <span key={text} aria-hidden="true" className="join-shortfall-room">{text}</span>
+                ))}
               </p>
             )}
             <ActionBar className="join-actions">
               <DashButton
                 variant="filledBlue"
-                data-testid={shortfall === null ? "join-create" : "join-receive"}
-                disabled={model.waiting && !waitingForSync}
-                onClick={() => (shortfall === null ? wiz.begin({ kind: "core" }, waitingForSync ? "name" : "source", waitingForSync) : navigate("receive"))}
+                data-testid={receives ? "join-receive" : "join-create"}
+                disabled={(model.waiting && !waitingForSync) || reading || shortfall?.kind === "held"}
+                onClick={() => (receives ? navigate("receive") : wiz.begin({ kind: "core" }, waitingForSync ? "name" : "source", waitingForSync))}
               >
-                <SlotLabel label={shortfall === null ? JOIN_COPY.create : receiveDash} other={shortfall === null ? receiveDash : JOIN_COPY.create} />
+                <SlotLabel label={receives ? receiveDash : JOIN_COPY.create} other={receives ? JOIN_COPY.create : receiveDash} />
               </DashButton>
               {model.waiting && inputs.status && (
                 <button
@@ -456,7 +475,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
               <details className="join-advanced">
                 <summary data-testid="join-advanced">{tr("dashpay.identityOnly.advanced")}</summary>
                 <p className="join-line">{tr("dashpay.identityOnly.hint")}</p>
-                <DashButton variant="tintedGray" size="small" data-testid="join-identity-only" disabled={model.waiting || shortfall !== null} onClick={() => wiz.begin({ kind: "core", identityOnly: true }, "source")}>
+                <DashButton variant="tintedGray" size="small" data-testid="join-identity-only" disabled={identityOff} onClick={() => wiz.begin({ kind: "core", identityOnly: true }, "source")}>
                   {tr("dashpay.identityOnly.create")}
                 </DashButton>
               </details>
@@ -479,7 +498,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {joining && compact && model.kind === "join" && (
           <AdvancedDisclosure testId="join-advanced" summary={tr("dashpay.identityOnly.advanced")} className="join-advanced" icon="sliders">
             <p className="join-line">{tr("dashpay.identityOnly.hint")}</p>
-            <DashButton variant="tintedGray" data-testid="join-identity-only" disabled={model.waiting || shortfall !== null} onClick={() => wiz.begin({ kind: "core", identityOnly: true }, "source")}>
+            <DashButton variant="tintedGray" data-testid="join-identity-only" disabled={identityOff} onClick={() => wiz.begin({ kind: "core", identityOnly: true }, "source")}>
               {tr("dashpay.identityOnly.create")}
             </DashButton>
           </AdvancedDisclosure>

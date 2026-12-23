@@ -881,14 +881,6 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-/* Room for two lines, so a change of wording moves nothing. */
-[data-layout="compact"] .page-joinDashPay .join-shortfall {
-  display: grid;
-  align-content: center;
-  box-sizing: border-box;
-  min-height: calc(2 * var(--dw-type-subhead-line) + 2 * var(--dw-space-m));
-}
-
 /* Create username, or Receive Dash, is the one action, full width; an invitation is the quiet line under it. */
 [data-layout="compact"] .join-actions.action-bar {
   row-gap: var(--dw-space-xxs);

@@ -338,4 +338,6 @@ export const ko: Record<string, Message> = {
   "dashpay.join.shortfallDiscreet": "사용자 이름을 만들려면 약 {amount}가 필요합니다.",
   "dashpay.join.shortfallArriving": "Dash가 도착하는 중입니다. 확인되면 사용자 이름을 만들 수 있습니다.",
   "dashpay.topUp.shortfall.receive": "Dash 받기",
+  "dashpay.join.shortfallHeld": "Dash를 아직 여기에 사용할 수 없습니다: {parts}.",
+  "dashpay.registration.privacy.platformNote": "이 결제는 공개됩니다",
 };

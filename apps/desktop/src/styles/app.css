@@ -8359,7 +8359,18 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
-.join-shortfall[aria-hidden="true"] {
+/* The line, over the wordings it may change to: it keeps the longest one's room. */
+.join-shortfall {
+  display: grid;
+}
+
+.join-shortfall > span {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
+.join-shortfall-room,
+.join-shortfall[data-empty] {
   visibility: hidden;
 }
 

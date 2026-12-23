@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DashPayStatus, IdentitySummary, RegistrationFailure, RegistrationStatus, StartupStatus } from "../api/generated/types";
-import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, roundedCost, shieldedFunds, shortfallText, stepOf, VOTING_INFO, WAITS, type StatusInputs } from "./status";
+import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, roundedCost, shieldedFunds, shortfallOf, stepOf, VOTING_INFO, WAITS, type DashElsewhere, type Funds, type StatusInputs } from "./status";
 import type { ShieldedCheckName, ShieldedReadiness } from "../api/generated/types";
 import { t } from "../i18n";
 import { INSTANT_COPY, VOTE_COPY, type InstantInputs } from "./instantOffer";
@@ -333,25 +333,30 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
       kind: "join",
       shortfall: null,
       waiting: false,
+      open: null,
     });
-    expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_259)).toMatchObject({ shortfall: expect.any(String) });
+    expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_259)).toMatchObject({ shortfall: { kind: "add" } });
     // Exactly enough is enough.
     expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_260)).toMatchObject({ shortfall: null });
   });
 
-  it("a shortfall says what to add, how much more once the wallet holds some, or that what is arriving will do", () => {
-    const said = (available: number, pending = 0, discreet = false) => shortfallText(inputs(noIdentity(), { discreet }), 3_002_260, available, pending);
-    expect(said(0)).toBe("Add about 0.031 tDASH to create a username.");
-    expect(said(1_500_000)).toBe("Add about 0.016 tDASH more to create a username.");
+  it("a shortfall says what to add, how much more once the wallet holds some, that what is arriving will do, or where the Dash is", () => {
+    const said = (available: number, elsewhere: Partial<DashElsewhere> = {}, discreet = false) => shortfallOf(inputs(noIdentity(), { discreet }), 3_002_260, available, { arriving: 0, held: null, ...elsewhere });
+    expect(said(0)).toEqual({ kind: "add", text: "Add about 0.031 tDASH to create a username." });
+    expect(said(1_500_000)).toEqual({ kind: "add", text: "Add about 0.016 tDASH more to create a username." });
     // What it asks for is always enough.
     for (const have of [0, 1, 2_260, 1_500_000, 3_002_259]) expect(have + roundedCost(3_002_260 - have)).toBeGreaterThanOrEqual(3_002_260);
-    const arriving = "Your Dash is arriving. You can create a username once it confirms.";
-    expect(said(0, 3_100_000)).toBe(arriving);
-    expect(said(1_500_000, 1_600_000)).toBe(arriving);
-    expect(said(0, 1_000_000)).toBe("Add about 0.031 tDASH to create a username.");
+    const arriving = { kind: "arriving", text: "Your Dash is arriving. You can create a username once it confirms." };
+    expect(said(0, { arriving: 3_100_000 })).toEqual(arriving);
+    expect(said(1_500_000, { arriving: 1_600_000 })).toEqual(arriving);
+    expect(said(0, { arriving: 1_000_000 }).kind).toBe("add");
+    const held = { duffs: 5_000_000, text: "0.05 locked" };
+    expect(said(0, { held })).toEqual({ kind: "held", text: "Your Dash can’t be used for this yet: 0.05 locked." });
+    expect(said(0, { held: { ...held, duffs: 2_000_000 } }).kind).toBe("add");
+    expect(said(0, { held, arriving: 3_100_000 })).toEqual(arriving);
     // Discreet mode: the price, and the same words whatever the wallet holds.
-    for (const have of [0, 1_500_000]) expect(said(have, 0, true)).toBe("You need about 0.031 tDASH to create a username.");
-    expect(said(0, 3_100_000, true)).toBe(arriving);
+    for (const have of [0, 1_500_000]) expect(said(have, {}, true).text).toBe("You need about 0.031 tDASH to create a username.");
+    expect(said(0, { arriving: 3_100_000 }, true)).toEqual(arriving);
   });
 
   it("C-funding F16: no shortfall while the Shielded or the Platform balance can pay, or is unread", () => {
@@ -363,9 +368,9 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
       poolRequired: 250,
       change: null,
     });
-    const short = (r: ShieldedReadiness | null, platform: boolean | null = false) => {
-      const m = joinModel(inputs(noIdentity()), 3_002_260, 1_000_000, shieldedFunds(r), platform);
-      return m.kind === "join" ? m.shortfall : m.kind;
+    const short = (r: ShieldedReadiness | null, platform: Funds = "no") => {
+      const m = joinModel(inputs(noIdentity()), 3_002_260, 1_000_000, { shielded: shieldedFunds(r), platform });
+      return m.kind === "join" ? m.shortfall?.text ?? null : m.kind;
     };
     const more = JOIN_COPY.shortfallMore("0.021 tDASH");
     // Enough in Shielded, even while it rests: the privacy step says when it can pay.
@@ -373,20 +378,40 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     expect(short(ready({ rested: false }))).toBeNull();
     expect(short(null)).toBeNull();
     expect(short(ready({ balance: false }))).toBe(more);
-    expect(short(ready({ balance: false }), true)).toBeNull();
-    expect(short(ready({ balance: false }), null)).toBeNull();
+    for (const platform of ["yes", "unread", "unknown"] as const) expect(short(ready({ balance: false }), platform)).toBeNull();
+    // Not scanned yet, or a spend still being checked: it may have enough.
+    expect(short(ready({ balance: false, synced: false }))).toBeNull();
+    expect(short(ready({ balance: false, noUnsettledSpend: false }))).toBeNull();
     // A network without Shielded registrations, or a readiness quote that failed: not a balance that can pay.
     expect(short(ready({ poolActive: false }))).toBe(more);
     expect(short(ready({}, null))).toBe(more);
     expect(short(READINESS_FAILED)).toBe(more);
   });
 
+  it("the button waits only for a first read that decides what it is", () => {
+    const open = (cost: number | null, available: number | null, others: { shielded: Funds; platform: Funds }, read = true, elsewhere: DashElsewhere | undefined = { arriving: 0, held: null }) => {
+      const m = joinModel(inputs(noIdentity()), cost, available, others, elsewhere, read);
+      return m.kind === "join" ? m.open : m.kind;
+    };
+    const none = { shielded: "no", platform: "no" } as const;
+    expect(open(null, null, none, false)).toBe("reading");
+    expect(open(null, null, none, true)).toBeNull();
+    expect(open(3_002_260, 0, { ...none, platform: "unread" })).toBe("reading");
+    expect(open(3_002_260, 0, { ...none, shielded: "unread" })).toBe("reading");
+    // The Dash wallet has enough: nothing else decides.
+    expect(open(3_002_260, 10e8, { shielded: "unread", platform: "unread" })).toBeNull();
+    expect(open(3_002_260, 0, { shielded: "unread", platform: "yes" })).toBeNull();
+    expect(open(3_002_260, 0, { shielded: "unknown", platform: "unread" })).toBe("unknown");
+    expect(open(3_002_260, 0, { ...none, platform: "unknown" })).toBe("unknown");
+    expect(open(3_002_260, 0, none)).toBeNull();
+  });
+
   it("J2: Create username waits for sync, with no shortfall from a partial balance; J7: an unread or failed quote says only that votes cost more", () => {
     expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 10e8)).toMatchObject({ waiting: true });
     expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 0)).toMatchObject({ waiting: true, shortfall: null });
-    expect(joinModel(inputs(noIdentity()), null, 10e8)).toEqual({ kind: "join", shortfall: null, waiting: false });
+    expect(joinModel(inputs(noIdentity()), null, 10e8)).toEqual({ kind: "join", shortfall: null, waiting: false, open: null });
     // The status unread: the intro, its button held.
-    expect(joinModel(inputs(undefined), null, null)).toEqual({ kind: "join", shortfall: null, waiting: true });
+    expect(joinModel(inputs(undefined), null, null)).toEqual({ kind: "join", shortfall: null, waiting: true, open: null });
   });
 
   it("J3 watch-only; J4–J6 the Home card for the state (J6 a failed read); joined", () => {

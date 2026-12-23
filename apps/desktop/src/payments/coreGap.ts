@@ -8,26 +8,50 @@ import { useUi } from "../app/ui";
 import { useCoinJoinStatus } from "../coinjoin/queries";
 import { useDisplay } from "../format/display";
 import { homeBalance } from "../format/homeBalance";
-import { coreGap, coreGapParts, type CoreGapPart } from "../format/spendable";
-import { coinJoinMoney } from "./coinJoinMoney";
+import { arrivingDuffs, coreGap, coreGapParts, type CoreGapPart } from "../format/spendable";
+import type { DashElsewhere } from "../dashpay/status";
+import { coinJoinMoney, inCoinJoinText } from "./coinJoinMoney";
 import { t } from "../i18n";
 
 /** What of Home's Dash figure `offered` leaves out, in parts (`coreGapParts`); `null` hides it (unread, or not
  * this source). The CoinJoin part is `coinJoinMoney`'s figure, with its action beside it where the screen offers it. */
 export function useCoreGap(walletId: string, network: NetworkInfo, offered: number | null | undefined): CoreGapPart[] | null {
-  const balance = useBalance(walletId).data;
+  const parts = useGap(walletId, network, offered).parts;
+  return parts.length > 0 ? parts : null;
+}
+
+/** The wallet's Dash `offered` leaves out, for a payment short of it: what is confirming and will be
+ * spendable, and all of it by name, CoinJoin's included where Home shows that apart. `undefined`
+ * while unread; `offered` `null` reads no coins. */
+export function useDashElsewhere(walletId: string, network: NetworkInfo, offered: number | null): DashElsewhere | undefined {
+  const { gap, parts, apart, amount, coins, read } = useGap(walletId, network, offered, offered !== null);
+  if (offered === null || !read) return undefined;
+  const all = apart > 0 ? [...parts, { text: inCoinJoinText(amount(apart)) }] : parts;
+  const duffs = apart + (gap ? Object.values(gap).reduce((n, part) => n + part, 0) : 0);
+  return {
+    arriving: arrivingDuffs(coins),
+    held: all.length > 0 ? { duffs, text: all.map((p) => p.text).join(t("home.core.separator")) } : null,
+  };
+}
+
+function useGap(walletId: string, network: NetworkInfo, offered: number | null | undefined, enabled = true) {
+  const balanceRead = useBalance(walletId);
   const hero = useHeroSync(walletId);
-  const status = useCoinJoinStatus(walletId).data;
-  const coins = useUtxos(walletId, true).data;
+  const statusRead = useCoinJoinStatus(walletId);
+  const coinsRead = useUtxos(walletId, enabled);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  if (!balance) return null;
+  const balance = balanceRead.data;
+  const status = statusRead.data;
+  const coins = coinsRead.data;
+  const read = balanceRead.isFetched && statusRead.isFetched && coinsRead.isFetched;
   // As Overview draws it, its sync reading included (a scan in progress shows Dash whole).
-  const home = homeBalance(balance, "absent", "absent", status, hero, 0, shown.phone).pools;
+  const home = balance ? homeBalance(balance, "absent", "absent", status, hero, 0, shown.phone).pools.core : null;
   // Short amounts, as Home's own "0.20 pending": a phone's without the unit, a window's with it.
   const amount = (d: number) => (discreet ? shown.masked() : shown.phone ? shown.brief(d) : `${shown.brief(d)} ${shown.name}`);
-  const parts = coreGapParts(coreGap(home.core, offered, { balance, coins, coinjoin: coinJoinMoney(status, shown.phone) }), amount);
-  return parts.length > 0 ? parts : null;
+  const money = coinJoinMoney(status, shown.phone);
+  const gap = coreGap(home, offered, { balance, coins, coinjoin: money });
+  return { gap, parts: coreGapParts(gap, amount), apart: money && !money.inHomeDash ? money.duffs : 0, amount, coins, read };
 }
 
 /** The same, as one line ("0.20 pending · 2.22 in CoinJoin"). */

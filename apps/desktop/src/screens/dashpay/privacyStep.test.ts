@@ -26,9 +26,8 @@ vi.mock("../../api/queries", async (original) => ({
   ...(await original<typeof import("../../api/queries")>()),
   useBackend: () => ({ locale: "en-US" }),
   usePoolBalances: () => state.pools,
-  useBalance: () => ({ data: null }),
 }));
-vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null }));
+vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null, useDashElsewhere: (_w: string, _n: unknown, offered: number | null) => (offered === null ? undefined : { arriving: 0, held: null }) }));
 vi.mock("../../dashpay/queries", async (original) => ({
   ...(await original<typeof import("../../dashpay/queries")>()),
   useUsernameQuote: () => state.core,
@@ -161,9 +160,9 @@ describe("autoSource: a phone's choice of where a username is paid from", () => 
     expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, core, "read")).toBe("core");
   });
 
-  it("pays from Platform when it alone can", () => {
+  it("never picks Platform by itself: its payment is public, which the step says", () => {
     const platform = row("platform");
-    expect(autoSource({ kind: "sources", rows: [platform], preselect: "platform", platform: null }, row("core", "Not enough here."), "read")).toBe("platform");
+    expect(autoSource({ kind: "sources", rows: [platform], preselect: "platform", platform: null }, row("core", "Not enough here."), "read")).toBeNull();
   });
 
   it("waits while a source is still being read", () => {

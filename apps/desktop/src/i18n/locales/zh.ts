@@ -337,4 +337,6 @@ export const zh: Record<string, Message> = {
   "dashpay.join.shortfallDiscreet": "创建用户名约需 {amount}。",
   "dashpay.join.shortfallArriving": "您的 Dash 正在到账。确认后即可创建用户名。",
   "dashpay.topUp.shortfall.receive": "接收 Dash",
+  "dashpay.join.shortfallHeld": "您的 Dash 暂时无法用于此操作：{parts}。",
+  "dashpay.registration.privacy.platformNote": "这笔付款将是公开的",
 };

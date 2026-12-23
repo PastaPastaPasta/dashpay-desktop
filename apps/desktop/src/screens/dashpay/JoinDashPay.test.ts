@@ -11,13 +11,16 @@ import { JoinDashPayPage } from "./JoinDashPay";
 
 type PoolBalances = ReturnType<typeof usePoolBalances>;
 
+const REFUSED = vi.hoisted(() => ({ error: { code: "platform.insufficient_credits", message: "", data: null } }));
 const state = vi.hoisted(() => ({
   trezor: false,
   inputs: null as unknown as StatusInputs,
   quote: { totalDuffs: 3_002_260, availableDuffs: 1_000_000 } as { totalDuffs: number; availableDuffs: number } | undefined,
   readiness: null as ShieldedReadiness | null,
   pools: { platform: 0, shielded: 0, shieldedHold: null } as unknown as PoolBalances,
-  platform: { error: null } as PayWithInputs["platform"],
+  platform: undefined as PayWithInputs["platform"],
+  identity: { availableDuffs: 0, readiness: null as ShieldedReadiness | null, platform: undefined as PayWithInputs["platform"] },
+  identityReads: 0,
   pending: 0,
 }));
 
@@ -29,9 +32,9 @@ vi.mock("../../api/queries", async (original) => ({
   ...(await original<typeof import("../../api/queries")>()),
   useBackend: () => ({ locale: "en-US" }),
   usePoolBalances: () => state.pools,
-  useBalance: () => ({ data: { unconfirmed: state.pending, restoreHeld: 0 } }),
   useWallets: () => ({ data: [{ walletId: "w", trezor: state.trezor }] }),
 }));
+vi.mock("../../payments/coreGap", () => ({ useDashElsewhere: (_w: string, _n: unknown, offered: number | null) => (offered === null ? undefined : { arriving: state.pending, held: null }) }));
 vi.mock("../../coinjoin/queries", async (original) => ({
   ...(await original<typeof import("../../coinjoin/queries")>()),
   useCoinJoinStatus: () => ({ isSuccess: false, data: undefined }),
@@ -39,9 +42,12 @@ vi.mock("../../coinjoin/queries", async (original) => ({
 vi.mock("../../dashpay/queries", async (original) => ({
   ...(await original<typeof import("../../dashpay/queries")>()),
   useStatusInputs: () => ({ inputs: state.inputs, retry: () => undefined }),
-  useUsernameQuote: () => state.quote,
-  useShieldedReadiness: (_walletId: string, enabled = true) => (enabled ? state.readiness : null),
-  usePlatformSource: (_walletId: string, enabled = true) => (enabled ? state.platform : undefined),
+  useUsernameQuoteRead: (_walletId: string, enabled: boolean, identityOnly = false) => {
+    if (identityOnly && enabled) state.identityReads++;
+    return { isFetched: enabled, data: !enabled ? undefined : identityOnly ? { totalDuffs: 3_002_260, availableDuffs: state.identity.availableDuffs } : state.quote };
+  },
+  useShieldedReadiness: (_walletId: string, enabled = true, identityOnly = false) => (!enabled ? null : identityOnly ? state.identity.readiness : state.readiness),
+  usePlatformSource: (_walletId: string, enabled = true, identityOnly = false) => (!enabled ? undefined : identityOnly ? state.identity.platform : state.platform),
   useRegistrations: () => ({ data: [], isSuccess: true, isError: false, refetch: async () => ({ isSuccess: true, data: [] }) }),
   useNamesRead: () => undefined,
 }));
@@ -56,6 +62,7 @@ function renderPage(opts: {
   held?: boolean;
   platform?: PayWithInputs["platform"];
   pending?: number;
+  identity?: Partial<typeof state.identity>;
 } = {}) {
   const kind = opts.network ?? "mainnet";
   const unitName = kind === "mainnet" ? "DASH" : "tDASH";
@@ -74,8 +81,10 @@ function renderPage(opts: {
   state.quote = { totalDuffs: 3_002_260, availableDuffs: opts.availableDuffs ?? 1_000_000 };
   state.readiness = opts.readiness ?? null;
   state.pools = { platform: 0, shielded: 0, shieldedHold: opts.held ? { credits: "3000000000" } : null } as unknown as PoolBalances;
-  state.platform = "platform" in opts ? opts.platform : { error: null };
+  state.platform = "platform" in opts ? opts.platform : REFUSED;
   state.pending = opts.pending ?? 0;
+  state.identity = { availableDuffs: state.quote.availableDuffs, readiness: state.readiness, platform: state.platform, ...opts.identity };
+  state.identityReads = 0;
   return renderToStaticMarkup(
     createElement(JoinDashPayPage, {
       walletId: "w",
@@ -154,11 +163,36 @@ describe("JoinDashPayPage with no Dash", () => {
     expect(html).toMatch(/data-testid="join-identity-only"[^>]*disabled/);
   });
 
+  it("offers an identity without a username while a balance can pay for it, by its own price", () => {
+    const off = (opts: Parameters<typeof renderPage>[0]) => {
+      const html = renderPage({ ...broke, ...opts });
+      expect(has(html, "join-receive")).toBe(true);
+      return /data-testid="join-identity-only"[^>]*disabled/.test(html);
+    };
+    expect(off({})).toBe(true);
+    expect(off({ identity: { platform: { quote: {} as RegistrationQuote } } })).toBe(false);
+    expect(off({ identity: { readiness: readiness(null) } })).toBe(false);
+    expect(off({ identity: { readiness: readiness("rested") } })).toBe(false);
+    // It waits for the first read, and a read that failed says nothing against it.
+    expect(off({ identity: { platform: undefined } })).toBe(true);
+    expect(off({ identity: { readiness: null } })).toBe(true);
+    expect(off({ identity: { platform: { error: { code: "platform.unavailable", message: "", data: null } } } })).toBe(false);
+    // Mainnet takes no Shielded or Platform registration: the Dash wallet alone decides.
+    expect(off({ network: "mainnet", identity: { readiness: readiness(null), platform: { quote: {} as RegistrationQuote } } })).toBe(true);
+  });
+
+  it("reads an identity's price only under a username shortfall", () => {
+    renderPage(broke);
+    expect(state.identityReads).toBeGreaterThan(0);
+    renderPage({ ...broke, availableDuffs: 10e8 });
+    expect(state.identityReads).toBe(0);
+  });
+
   it("says Dash on its way is arriving", () => {
     expect(renderPage({ ...broke, pending: 3_100_000 })).toContain("Your Dash is arriving.");
   });
 
-  it("offers Create username when Platform or Shielded can pay, or while one is unread", () => {
+  it("shows Create username when Platform or Shielded can pay, and while one is unread", () => {
     for (const opts of [{ ...broke, platform: { quote: {} as RegistrationQuote } }, { ...broke, platform: undefined }, { ...broke, readiness: readiness(null) }, { ...broke, readiness: null }]) {
       const html = renderPage(opts);
       expect(has(html, "join-create")).toBe(true);
