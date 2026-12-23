@@ -9,14 +9,15 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 git init -q "$work/repo"
 cd "$work/repo"
 moves=rust/crates/dw-engine/src/platform/platform_moves.rs
-mkdir -p apps/desktop/src/{styles,screens,api/generated} rust/crates/{dw-engine/src/platform,dw-units/src} docs/contracts ci
+mkdir -p apps/desktop/src/{styles,screens,api/generated} rust/crates/{dw-engine/src/{platform,masternodes/withdrawal},dw-units/src} docs/contracts ci
 printf '{\n  "name": "app",\n  "version": "1.0.0",\n  "dependencies": {\n    "a": "1.0.0"\n  }\n}\n' > apps/desktop/package.json
 printf '[package]\nversion = "1"\n[features]\n# fuzzing\nfee-meter = ["drive/full"]\n' > rust/crates/dw-engine/Cargo.toml
 printf '[package]\n' > rust/crates/dw-units/Cargo.toml
 printf 'platform = { git = "https://github.com/o/platform", rev = "1" }\nserde = "1"\n' > rust/Cargo.toml
 printf 'fn a() {}\n/// What the fee source keeps: the band.\n    bound: (1, 2),\nfn label() {}\n' > "$moves"
 echo x | tee apps/desktop/src/styles/app.css apps/desktop/src/screens/Home.tsx apps/desktop/src/api/generated/commands.ts docs/ci.md \
-  docs/contracts/a.md ci/a.sh rust/crates/dw-units/src/lib.rs rust/crates/dw-engine/src/platform/{credit_costs,withdrawal}.rs > /dev/null
+  docs/contracts/a.md ci/a.sh rust/crates/dw-units/src/lib.rs rust/crates/dw-engine/src/platform/{credit_costs,withdrawal}.rs \
+  rust/crates/dw-engine/src/masternodes/withdrawal/drive.rs > /dev/null
 git add apps rust docs ci
 base=$(git commit-tree "$(git write-tree)" -m base)
 
@@ -58,6 +59,7 @@ expect "so does a nested version key" "ui=true" "$pkg" 's/    "a": "1.0.0"/    "
 expect "a crate tests that crate" "rust=true crates=dw-units fees=false" rust/crates/dw-units/src/lib.rs 's/x/y/'
 expect "a script tests the whole workspace" "rust=true crates=" ci/a.sh 's/x/y/'
 expect "a fee bound runs the fee tests" "crates=dw-engine fees=true" $engine/src/platform/credit_costs.rs 's/x/y/'
+expect "the withdrawal's copy of Drive's rule does too" "crates=dw-engine fees=true" $engine/src/masternodes/withdrawal/drive.rs 's/x/y/'
 expect "another engine file does not" "crates=dw-engine fees=false" $engine/src/platform/withdrawal.rs 's/x/y/'
 expect "a bound in platform_moves.rs does" "fees=true" "$moves" 's/(1, 2)/(1, 3)/'
 expect "its other code does not" "fees=false" "$moves" 's/fn label/fn name/'

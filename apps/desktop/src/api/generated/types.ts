@@ -1509,7 +1509,16 @@ screenBright?: boolean,
 /**
  * `device_locate` asks the OS where the device is.
  */
-locate?: boolean, };
+locate?: boolean,
+/**
+ * `device_share` takes `supportLog`: the app's log goes with the text.
+ */
+supportLog?: boolean,
+/**
+ * Settings lists the experimental features: a computer, and a phone's
+ * debug build.
+ */
+experiments?: boolean, };
 
 /**
  * What `device_info` answers.
@@ -2941,7 +2950,7 @@ export type MixedShieldQuote = { inputs: number, totalDuffs: number, feeDuffs: n
  */
 credits: string, fullyMixedDuffs: number, notFullyMixedDuffs: number, };
 
-export type MnCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unverified" | "spv_unsynced";
+export type MnCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unknown_protocol" | "unverified" | "spv_unsynced";
 
 export type MnDestination = { "kind": "fixed", address: string, } | { "kind": "checking", reason: MnCheckingReason, };
 
@@ -4807,7 +4816,12 @@ export type SettledByName = "abandon_tx" | "other_spend";
  * What `device_share` hands the share sheet: text, a link, a file, or
  * several of them.
  */
-export type ShareContent = { title?: string, text?: string, url?: string, file?: ShareFile, };
+export type ShareContent = { title?: string, text?: string, url?: string, file?: ShareFile,
+/**
+ * The text goes as the head of a file that holds the app's log
+ * (`capabilities.supportLog`), which dw-app reads.
+ */
+supportLog?: boolean, };
 
 /**
  * One share of a registration, from the wallet's history.
