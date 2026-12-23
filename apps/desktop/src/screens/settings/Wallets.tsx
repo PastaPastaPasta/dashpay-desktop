@@ -390,8 +390,24 @@ function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayN
   return (
     <>
       {row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question}
+      <TrezorPathWarning row={row} network={network} />
       <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
     </>
+  );
+}
+
+/** What a Trezor account past the first needs to be added again: removing the wallet forgets it. */
+function TrezorPathWarning({ row, network }: { row: WalletRow; network: NetworkInfo }) {
+  const t = useT();
+  if (row.trezorPath === null) return null;
+  const account = accountOf(network.kind, row.trezorPath);
+  if (account === 1) return null;
+  return (
+    <p className="sheet-warning" role="note" data-testid="settings-remove-trezor-path">
+      {account !== null
+        ? t("settings.wallets.removeTrezorAccount", { number: account })
+        : t.rich("settings.wallets.removeTrezorPath", { path: <bdi className="mono">{row.trezorPath}</bdi> })}
+    </p>
   );
 }
 

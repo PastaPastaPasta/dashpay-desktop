@@ -361,6 +361,8 @@ export const settings = {
     removeWatchOnlyQuestion: "Remove the watch-only wallet {name} from this computer? You can add it again with its extended public key.",
     "removeWatchOnlyQuestion@mobile": "Remove the watch-only wallet {name} from this device? You can add it again with its extended public key.",
     removeTrezorQuestion: "Remove {name} from this computer? Its local history and settings will be deleted. You can add the account again with your Trezor.",
+    removeTrezorAccount: "To add it again, choose account {number} under Advanced options.",
+    removeTrezorPath: "Write down its derivation path first: {path}. Without the path, you can't add this account again or find its funds.",
     removeFundedTrezor: "The {amount} in {name} will stay accessible with your Trezor.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",

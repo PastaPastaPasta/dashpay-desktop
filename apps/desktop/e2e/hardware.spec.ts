@@ -171,6 +171,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("hardware-advanced").locator("summary").click();
     await expect(account).toBeHidden();
     await expect(problem).toBeVisible();
+    await expect(page.getByTestId("hardware-advanced")).toContainText("Advanced options (customized)");
     await page.getByTestId("hardware-advanced").locator("summary").click();
     await account.fill("3");
     await expect(problem).toHaveCount(0);
@@ -197,6 +198,15 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("hardware-connect").click();
     await expect(page.getByTestId("onboarding-done")).toBeVisible();
     await openSettings();
+    const removal = page.getByTestId("settings-remove-trezor-path");
+    for (const [index, text] of [[0, null], [1, "choose account 3"], [2, "m/0'/7. Without the path"]] as const) {
+      await page.locator(".settings-wallet").nth(index).getByRole("button", { name: /remove/i }).click();
+      await expect(page.getByTestId("settings-remove-sheet")).toBeVisible();
+      if (text === null) await expect(removal).toHaveCount(0);
+      else await expect(removal).toContainText(text);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("settings-remove-sheet")).toHaveCount(0);
+    }
     const custom = page.locator(".settings-wallet").nth(2);
     await expect(custom).toContainText("m/0'/7");
     expect(await seriousAxeViolations(page)).toEqual([]);

@@ -404,10 +404,12 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
 function TrezorAccountChoice({ model }: { model: OnboardingModel }) {
   const t = useT();
   const id = useId();
+  const [open, setOpen] = useState(false);
   const byPath = model.trezorBy === "path";
   const path = model.trezorPath;
+  const custom = !open && path !== model.firstTrezorPath;
   return (
-    <AdvancedDisclosure testId="hardware-advanced" summary={t("onboarding.advanced")}>
+    <AdvancedDisclosure testId="hardware-advanced" summary={t(custom ? "onboarding.options.custom" : "onboarding.advanced")} onOpenChange={setOpen}>
       <form
         className="secret-form"
         onSubmit={(e) => {

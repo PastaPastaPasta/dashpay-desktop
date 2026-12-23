@@ -45,7 +45,7 @@ export const onboarding = {
       numberHint: "The number Trezor Suite shows, from 1 to {max}. Each account you add is its own wallet.",
       numberProblem: "Enter an account number from 1 to {max}.",
       path: "Derivation path",
-      pathHint: "DashPay receives at /0 and sends change to /1 under this path. For a path outside the Dash accounts, set safety checks to Prompt in Trezor Suite. Your Trezor then warns you each time.",
+      pathHint: "DashPay receives at /0 and sends change to /1 under this path. For a path outside the Dash accounts, set safety checks to Prompt in Trezor Suite. Your Trezor then warns you each time. Write the path down: your recovery words alone don't show where these funds are.",
       named: "Account {number}",
     },
     verify: "Verify on Trezor",
