@@ -216,9 +216,12 @@ pub(crate) fn is_a_forms_answer(command: &str, code: &str) -> bool {
 
 /// Logs that `command` was refused with `code`, for the log file: never
 /// the message, which may quote what the user typed. Not what a form was
-/// answered.
-pub(crate) fn log_failure(command: &'static str, code: &'static str) {
-    if is_a_forms_answer(command, code) {
+/// answered, nor what a locked wallet refuses ([`crate::locked`]): that never
+/// ran, and its name says what the user was at.
+pub(crate) fn log_failure(command: &'static str, e: &crate::error::AppError) {
+    let code = e.code.as_str();
+    if is_a_forms_answer(command, code) || matches!(e.data, Some(crate::error::ErrorData::LockGate))
+    {
         return;
     }
     static LAST: std::sync::Mutex<
@@ -277,7 +280,7 @@ macro_rules! commands {
                 // For the log file: which command was refused and its code.
                 // Never the message, which may quote what the user typed.
                 if let Err(e) = &result {
-                    $crate::ipc::log_failure(stringify!($name), e.code.as_str());
+                    $crate::ipc::log_failure(stringify!($name), e);
                 }
                 result
             }

@@ -1213,7 +1213,8 @@ async fn pin_secret(
     if cap == crate::pin_unlock::Cap::Destroys
         && let Err(e) = crate::phrase_backup::save_unsaved(session.data_dir(), turn.limit())
     {
-        tracing::warn!(error = %e, "a phrase backup is not saved: this attempt destroys nothing");
+        // At every PIN entry, a payment's too: `phrase_backup::confirm` warned of it once.
+        tracing::debug!(error = %e, "a phrase backup is not saved: this attempt destroys nothing");
         cap = crate::pin_unlock::Cap::Waits;
     }
     match state.device.pin_attempt(&turn, &slot, pin, cap).await {
