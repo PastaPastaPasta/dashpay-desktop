@@ -6,7 +6,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { ui, useUi } from "../../app/ui";
+import { usePhraseOnly } from "../../app/useDeviceUnlock";
 import { ActionOnPhone, CompactOnly, RegularOnly, SwitchRow } from "../../components/adaptive";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
@@ -312,6 +314,7 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
       <RemoveWarning row={row} displayName={displayName} network={network} />
+      <PhraseFirst row={row} onClose={onClose} />
       {model.encrypted ? (
         <PassphrasePrompt
           testId="settings-remove-passphrase"
@@ -335,14 +338,43 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
   );
 }
 
+/** A wallet only its phrase brings back, whose phrase was never checked: the phrase first. */
+function PhraseFirst({ row, onClose }: { row: WalletRow; onClose: () => void }) {
+  const t = useT();
+  const phraseOnly = usePhraseOnly();
+  const unchecked = phraseNotBackedUp(usePhraseBackups(), useWallets().data?.find((w) => w.walletId === row.walletId));
+  if (phraseOnly === false || !unchecked) return null;
+  return (
+    <>
+      <p className="sheet-text" data-testid="settings-remove-phrase-unchecked">
+        {t("settings.wallets.removePhraseUnchecked")}
+      </p>
+      <DashButton
+        variant="filledBlue"
+        size="large"
+        fill
+        data-testid="settings-remove-phrase"
+        onClick={() => {
+          onClose();
+          // The app drops a dialog while a sheet still holds the layer: a frame later this one has let go.
+          requestAnimationFrame(() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: row.walletId, recoveryBackup: true }));
+        }}
+      >
+        {t("settings.security.backUpPhrase")}
+      </DashButton>
+    </>
+  );
+}
+
 /** One warning (audit C-23): what an open wallet holds, when it holds something; otherwise the question.
  * A closed wallet's balance and swaps are not read. */
 function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
   const t = useT();
+  const phraseOnly = usePhraseOnly() !== false;
   const unfinished = useUnfinishedSwaps(row.loaded ? [row] : [], network);
   const question = (
     <p className="sheet-warning" role="note">
-      {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
+      {t.rich(removeQuestionKey(row, phraseOnly), { name: walletNamePart(displayName) })}
     </p>
   );
   return (
@@ -355,11 +387,12 @@ function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayN
 
 function FundedWarning({ row, displayName, network, question }: { row: WalletRow; displayName: string; network: NetworkInfo; question: ReactNode }) {
   const t = useT();
+  const phraseOnly = usePhraseOnly() !== false;
   const funded = useFundedAmount(row, network);
   if (!funded) return question;
   return (
     <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
-      {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount: funded })}
+      {t.rich(removeFundedKey(row, phraseOnly), { name: walletNamePart(displayName), amount: funded })}
     </p>
   );
 }

@@ -9,7 +9,7 @@
 // lease, ended once the first broadcast returned.
 
 import { AddressLine } from "../../components/AddressLine";
-import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { saysKeyLost, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { isPinCredential, isPinWallet, pinCredential, pinLengthOf } from "../../app/pin";
 import { device as host } from "../../app/device";
@@ -55,10 +55,12 @@ import {
   contactsUpdatingNotice,
   credentialPrompt,
   failureText,
+  foundKeyLost,
   fundedPromise,
   GRANT_LIFE_MS,
   GRANT_MARGIN_MS,
   notSentOutcome,
+  orderNotSent,
   PayFundingRefused,
   contactPrepareNotSent,
   isContact,
@@ -182,9 +184,10 @@ export function ConfirmSheet({
   const pinLength = pinLengthOf(unlockStatus);
   const pinBiometric = pinWallet && unlockStatus?.biometricUnlock === true && (host.info.capabilities.biometrics || unlockStatus.biometrics);
   const [padAsked, setPadAsked] = useState(false);
-  /** The last attempt took the PIN: only the recovery phrase opens the wallet now. */
+  /** The last attempt took the PIN: only the recovery phrase opens the wallet now. Or the phone lost
+   * the key, a PIN's or its lock's, and a new PIN is due: nothing is asked before it is set. */
   const [pinLost, setPinLost] = useState(false);
-  const pinGone = pinWallet && (pinLost || unlockStatus?.keyLost === true);
+  const pinGone = unlockStatus?.newPinDue === true || (pinWallet && (pinLost || unlockStatus?.keyLost === true));
   /** The PIN's credential marker, from the pad's last digit to the authorize call. */
   const pinSecret = useRef<string | null>(null);
   const pinRefused = useRef(false);
@@ -594,7 +597,13 @@ export function ConfirmSheet({
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
-      if (withDevice && (hasCode(e, "vault.quick_unlock_unavailable") || hasCode(e, "vault.passphrase_stale"))) {
+      if (foundKeyLost(e)) {
+        // Nothing was authorised: the review stays, and its prompt says what opens the wallet now.
+        attempt.release();
+        pinRefused.current = true;
+        setAskAnyway(true);
+        void recheck().then((status) => !saysKeyLost(status) && setError(failureText(e, chain, amountUnit)));
+      } else if (withDevice && (hasCode(e, "vault.quick_unlock_unavailable") || hasCode(e, "vault.passphrase_stale"))) {
         attempt.release();
         setAskAnyway(true);
         setError(t(hasCode(e, "vault.passphrase_stale") ? "settings.security.deviceStale" : "settings.security.deviceFailed"));
@@ -799,11 +808,8 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const said = () => {
-          const text = failureText(e, chain, amountUnit, toContact, syncing);
-          return toContact && isAppError(e) && text === e.message ? null : text;
-        };
-        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : undefined);
+        const said = () => failureText(e, chain, amountUnit, toContact, syncing);
+        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
         notSent(o.text, o.error);
       }
       return;
@@ -832,7 +838,7 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit)) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
         await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));
