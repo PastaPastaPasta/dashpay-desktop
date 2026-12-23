@@ -536,8 +536,8 @@ describe("event bridge", () => {
   it("clears cached Shielded details immediately when only mixing stays unlocked", async () => {
     const client = new QueryClient();
     const key = keys.shieldedHistory("w");
-    const sent = { id: "sent", kind: "sent", counterparty: "fixture recipient", memo: "fixture memo", credits: "42" };
-    const withdrawal = { id: "withdrawal", kind: "withdrawal", counterparty: "public output", memo: null, credits: "1000" };
+    const sent = { id: "sent", kind: "sent", counterparty: "fixture recipient", contact: { username: "fixture-name" }, memo: "fixture memo", credits: "42" };
+    const withdrawal = { id: "withdrawal", kind: "withdrawal", counterparty: "public output", contact: { username: "fixture-contact" }, memo: null, credits: "1000" };
     client.setQueryData(key, [sent, withdrawal]);
     let emit: (e: AppEvent) => void = () => undefined;
     const fake = {
@@ -548,7 +548,7 @@ describe("event bridge", () => {
     const read = new Promise((resolve) => { finishRead = resolve; });
     const inFlight = client.fetchQuery({ queryKey: key, queryFn: () => read }).catch(() => undefined);
     emit({ kind: "vaultLockState", network: "testnet", state: "unlockedMixingOnly" });
-    const generic = [{ ...sent, counterparty: null, memo: null }, withdrawal];
+    const generic = [{ ...sent, counterparty: null, contact: undefined, memo: null }, withdrawal];
     expect(client.getQueryData(key)).toEqual(generic);
     finishRead([sent, withdrawal]);
     await inFlight;

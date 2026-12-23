@@ -16,7 +16,7 @@ const codeOf = (p: Promise<unknown>) => p.then(() => "ok", (e: { code: string })
 const install = (scenario: ScenarioName, network?: "mainnet") => {
   vi.stubGlobal("window", globalThis);
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
-  installFixture({ scenario, network });
+  return installFixture({ scenario, network });
 };
 
 afterEach(() => {
@@ -115,6 +115,16 @@ describe("fixture tokens", () => {
     const tail = "z" + "q".repeat(76);
     expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "1", "tdash1" + tail))).toBe("shielded.invalid_address");
     expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "1", "dash1" + tail))).toBe("ok");
+  });
+
+  it("sends tokens only under a grant a passphrase was given for", async () => {
+    install("dashpay-tokens").world.paymentAuth = false;
+    const quick = async () => (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: "300000000" }, W, { kind: "unencrypted" })).id;
+    const to = "tdash1z" + "q".repeat(76);
+    expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gem, "1", IDENTITY.bob, "identity", null, await quick()))).toBe("platform.needs_grant");
+    expect(await codeOf(cmd.tokenTransfer(W, null, TOKEN.gem, "1", to, "shielded", null, await quick()))).toBe("platform.needs_grant");
+    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.gem)?.balance).toBe("1250000000000");
+    expect(await cmd.tokenTransfer(W, ME, TOKEN.gem, "1", IDENTITY.bob, "identity", null, await grant())).toMatchObject({ state: "done" });
   });
 
   it("refuses unreadable, invalid, and overdrawn token sends", async () => {

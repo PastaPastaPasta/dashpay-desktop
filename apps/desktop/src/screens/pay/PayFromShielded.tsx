@@ -14,7 +14,7 @@ import { shieldedPayWhy, useFormats } from "../ShieldedSheet";
 import { FormField } from "./form";
 import { fieldAmount } from "../../format/display";
 
-const MEMO_BYTES = 36;
+const MEMO_BYTES = 32;
 
 export const memoTooLong = (memo: string): boolean => new TextEncoder().encode(memo.trim()).length > MEMO_BYTES;
 

@@ -128,7 +128,7 @@ use dash_sdk::query_types::{NoParamQuery, ShieldedNotesCount};
 use dashcore::{Address, Network, OutPoint, Txid};
 use dpp::address_funds::{OrchardAddress, PlatformAddress};
 use dpp::balances::credits::CREDITS_PER_DUFF;
-use dpp::shielded::{compute_minimum_shielded_fee, compute_shielded_withdrawal_fee};
+use dpp::shielded::{ShieldedMemo, compute_minimum_shielded_fee, compute_shielded_withdrawal_fee};
 use dpp::version::PlatformVersion;
 use dw_appdb::dispatch::{
     ArtifactKind, ArtifactOrigin, ArtifactSettled, ArtifactStatus, NewShieldedArtifact,
@@ -169,10 +169,11 @@ use super::registration_flow::{
 };
 use super::requests::{leased, write_permit};
 use super::restore_hold::JournalHolds;
+use super::runtime::guard;
 use super::shield_drain::DrainCoin;
 use super::shielded::{
-    HeldSpend, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome, ShieldQuote, ShieldState,
-    ShieldedAccount, ShieldedActivity, ShieldedActivityKind, ShieldedActivityStatus,
+    HeldSpend, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome, ShieldPayee, ShieldQuote,
+    ShieldState, ShieldedAccount, ShieldedActivity, ShieldedActivityKind, ShieldedActivityStatus,
     ShieldedAddress, ShieldedDirection, ShieldedPendingReason, ShieldedRefusal,
     ShieldedScanProgress, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState,
     ShieldedStatus, ShieldedSyncInfo, UnrecordedSpend, UnresolvedSpend, UnshieldToPlatformOutcome,
@@ -1563,11 +1564,7 @@ pub(crate) fn activity(e: ShieldedActivityEntry, network: Network) -> ShieldedAc
         }
         _ => None,
     });
-    let memo = (e.memo.as_deref())
-        .map(|m| m.split(|b| *b == 0).next().unwrap_or_default())
-        .filter(|m| !m.is_empty())
-        .and_then(|m| std::str::from_utf8(m).ok())
-        .map(str::to_owned);
+    let memo = e.memo.as_deref().and_then(memo_text);
     ShieldedActivity {
         id: hex::encode(e.id),
         kind,
@@ -1683,15 +1680,31 @@ pub(super) fn core_address(network: Network, to: &str) -> Result<Address, Shield
     Ok(address)
 }
 
-/// The memo field of `memo`: at most 36 bytes of UTF-8, zero-padded.
+/// The memo field of `memo`, as every Dash wallet writes a text memo
+/// ([`ShieldedMemo`]): at most 32 bytes of UTF-8.
 fn memo_field(memo: Option<&str>) -> Result<[u8; MEMO_BYTES], ShieldedError> {
-    let bytes = memo.unwrap_or_default().as_bytes();
-    if bytes.len() > MEMO_BYTES {
-        return Err(invalid("the memo is over 36 bytes").into());
-    }
-    let mut field = [0; MEMO_BYTES];
-    field[..bytes.len()].copy_from_slice(bytes);
-    Ok(field)
+    let memo = match memo.filter(|m| !m.is_empty()) {
+        None => ShieldedMemo::Empty,
+        Some(text) => ShieldedMemo::text(text).map_err(|_| invalid("the memo is over 32 bytes"))?,
+    };
+    Ok(memo.to_bytes())
+}
+
+/// The text of a memo field, if it holds one. Builds before the memo's kind
+/// was written put the text at byte 0, so a field of no known kind reads as
+/// that when it is printable text.
+fn memo_text(memo: &[u8]) -> Option<String> {
+    let known = <&[u8; MEMO_BYTES]>::try_from(memo).map(ShieldedMemo::from_bytes);
+    let text = match &known {
+        Ok(ShieldedMemo::Empty) => return None,
+        Ok(ShieldedMemo::Text(text)) => text,
+        Ok(ShieldedMemo::PaymentRef(reference)) => ShieldedMemo::payment_ref_text(reference)?,
+        Ok(ShieldedMemo::Other { .. }) | Err(_) => {
+            let text = memo.split(|b| *b == 0).next().unwrap_or_default();
+            (std::str::from_utf8(text).ok()).filter(|t| !t.chars().any(char::is_control))?
+        }
+    };
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 /// What a spend of `credits` takes: Platform's fee for the notes the
@@ -2039,6 +2052,87 @@ impl Drop for IntentSlot<'_> {
         (self.session.platform.unshield_intents.lock())
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.wallet);
+    }
+}
+
+/// Who the wallet's next Shielded send pays, standing while this lives: the
+/// hook's accept keeps it beside the send's activity ([`keep_payee`]).
+pub(super) struct PayeeSlot<'a> {
+    session: &'a NetworkSession,
+    wallet: WalletId,
+}
+
+impl<'a> PayeeSlot<'a> {
+    pub(super) fn set(session: &'a NetworkSession, wallet: WalletId, payee: ShieldPayee) -> Self {
+        guard(&session.platform.shielded_payees).insert(wallet, payee);
+        Self { session, wallet }
+    }
+}
+
+impl Drop for PayeeSlot<'_> {
+    fn drop(&mut self) {
+        guard(&self.session.platform.shielded_payees).remove(&self.wallet);
+    }
+}
+
+const PAYEE_PREFIX: &str = "shielded_payee/";
+
+/// Keeps who the send of `activity` pays, sealed as its recipient is. Display
+/// only, so a failure never refuses the send.
+async fn keep_payee(session: &NetworkSession, wallet: WalletId, activity: [u8; 32]) {
+    let Some(payee) = guard(&session.platform.shielded_payees)
+        .get(&wallet)
+        .cloned()
+    else {
+        return;
+    };
+    let vault = session.vault().clone();
+    let id = wallet.to_string();
+    let kept = session
+        .appdb_op(move |db| {
+            let key = format!("{PAYEE_PREFIX}{}", hex::encode(activity));
+            let value = super::shielded_metadata::seal(&vault, &id, &key, &payee)?;
+            db.set_setting_durable(&dw_appdb::local_scope(&id), &key, Some(&value))
+        })
+        .await;
+    if let Err(e) = kept {
+        tracing::warn!(wallet_id = %wallet, error = %e, "who a shielded send pays was not kept");
+    }
+}
+
+/// Names the username each send of `rows` from the pool paid, where
+/// [`keep_payee`] kept one. None while the wallet may not show private details.
+pub(super) async fn name_sends(
+    session: &NetworkSession,
+    wallet: WalletId,
+    rows: &mut [ShieldedActivity],
+) {
+    let unnamed =
+        |r: &ShieldedActivity| r.kind == ShieldedActivityKind::Sent && r.contact.is_none();
+    if !super::shielded_metadata::can_show(session.vault()) || !rows.iter().any(unnamed) {
+        return;
+    }
+    let vault = session.vault().clone();
+    let id = wallet.to_string();
+    let kept = session
+        .appdb_op(move |db| {
+            let kept = db.settings_with_prefix(&dw_appdb::local_scope(&id), PAYEE_PREFIX)?;
+            Ok((kept.into_iter())
+                .filter_map(|(key, value)| {
+                    let payee: ShieldPayee =
+                        super::shielded_metadata::open(&vault, &id, &key, &value)?;
+                    let activity = key[PAYEE_PREFIX.len()..].to_owned();
+                    payee.valid().then(|| (activity, payee.counterparty()))
+                })
+                .collect::<HashMap<_, _>>())
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(wallet_id = %wallet, error = %e, "could not read who shielded sends paid");
+            HashMap::new()
+        });
+    for row in rows.iter_mut().filter(|r| unnamed(r)) {
+        row.contact = kept.get(&row.id).cloned();
     }
 }
 
@@ -2520,24 +2614,24 @@ pub(super) async fn unhooked(lib: &impl ShieldedLib) -> Result<(), ShieldedError
 pub(super) async fn journal_pending(
     session: &NetworkSession,
     wallet: WalletId,
-    account: u32,
 ) -> Result<bool, PlatformError> {
     session
         .leases
-        .shielded_spend_pending(wallet, account)
+        .shielded_spend_pending(wallet)
         .await
         .map_err(store_error)
 }
 
+/// Whether an earlier Shielded spend of `wallet`, from any of its accounts,
+/// may still go through.
 async fn spend_pending(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    account: u32,
 ) -> Result<bool, ShieldedError> {
     Ok(!lib.reservations().await?.is_empty()
         || !lib.unresolved().await?.is_empty()
-        || journal_pending(session, wallet, account).await?)
+        || journal_pending(session, wallet).await?)
 }
 
 async fn token_plan(
@@ -2572,7 +2666,7 @@ async fn token_settled(
     wallet: WalletId,
     lib: &impl ShieldedLib,
 ) -> Result<(), ShieldedError> {
-    if spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
+    if spend_pending(session, wallet, lib).await? {
         return Err(ShieldedError::SpendPending);
     }
     Ok(())
@@ -2591,6 +2685,8 @@ pub(super) async fn send_token(
     let _spending = lock.lock().await;
     confirm_unrecorded(session, wallet, false).await?;
     token_settled(session, wallet, lib).await?;
+    // The signing window's limit counts DASH, not tokens.
+    session.require_asked(grant).map_err(PlatformError::from)?;
     spend(session, wallet, lib, 0, grant, &to, [0; MEMO_BYTES]).await?;
     Ok(())
 }
@@ -2612,14 +2708,16 @@ pub(crate) async fn send(
     confirm_unrecorded(session, wallet, options.confirm_unrecorded).await?;
     // Recovery deliberately stores no recipient. A previous transfer could pay
     // this identity even if it has since changed its published address.
-    if options.tip && spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
+    if options.tip.is_some() && spend_pending(session, wallet, lib).await? {
         return Err(ShieldedError::TipPending);
     }
     // Before the grant, so a refusal keeps it; `spend` quotes again under
     // the hold.
     send_quote(lib, to, credits).await?;
     let to = To::Shielded(address, to.trim().to_owned());
+    let payee = (options.tip).map(|payee| PayeeSlot::set(session, wallet, payee));
     let spent = spend(session, wallet, lib, credits, grant, &to, memo).await?;
+    drop(payee);
     let To::Shielded(_, to) = to else {
         unreachable!("a send pays a shielded address")
     };
@@ -5302,6 +5400,9 @@ impl EngineDispatch {
             record_dispatch_activity(&session, wallet, payload.st_hash, activity)
                 .await
                 .map_err(refused)?;
+        }
+        if matches!(payload.kind, ShieldedDispatchKind::Transfer) {
+            keep_payee(&session, wallet, payload.activity_id).await;
         }
         match (session.leases.record_shielded_artifact(wallet, artifact)).await {
             Ok(true) => {}

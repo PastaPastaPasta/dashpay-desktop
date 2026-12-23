@@ -369,6 +369,28 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shield_payment"))).toHaveLength(1);
   });
 
+  test(`a payment to a username from Shielded is named in Activity, never by its address · ${theme}`, async ({ page }) => {
+    await open(page, "pay", theme);
+    const address = (await published(page, "mallory")).shielded!;
+    await payFrom(page, "shielded");
+    await page.getByTestId("pay-continue").click();
+    await armed(page.getByTestId("shielded-go"));
+    await page.getByTestId("shielded-go").click();
+    await authorize(page, "pending");
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("shielded_send"))).toBe(true);
+    await page.getByTestId("shielded-done").click();
+    await page.getByTestId("pay-contact-offer").getByRole("button", { name: "Not now" }).click();
+    await page.getByTestId("sidebar-activity").click();
+    const row = page.locator('button[data-txid^="shielded:sent:"]').first();
+    await expect(row).toContainText("@mallory");
+    await fontsReady(page);
+    await shot(page, theme, "activity-from-shielded");
+    await row.click();
+    await expect(page.getByTestId("source-detail-counterparty")).toContainText("@mallory");
+    await addressUnseen(page, address);
+    await shot(page, theme, "activity-from-shielded-details");
+  });
+
   test(`an open Dash wallet payment to a username holds a Shielded payment to them too · ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-registered", theme));
     await page.getByTestId("toolbar").waitFor();

@@ -975,6 +975,12 @@ impl NetworkSession {
         }
     }
 
+    /// Tests: while held, a wallet being added stops before its seed is stored.
+    #[cfg(all(debug_assertions, feature = "test-support"))]
+    pub async fn hold_wallet_adds_for_test(&self) -> impl Sized + '_ {
+        self.wallet_lifecycle.hold().await
+    }
+
     /// Creates a wallet from a fresh English phrase of `word_count` words
     /// (12, 15, 18, 21 or 24). The seed is stored in the vault exactly as
     /// [`Self::import_wallet`] stores it; the phrase is also returned so a
