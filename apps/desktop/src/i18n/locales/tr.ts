@@ -326,5 +326,5 @@ export const tr: Record<string, Message> = {
   "contacts.pane.moreActions": "Diğer işlemler",
   "activity.list.taxCategory": "Vergi kategorisi", "activity.list.allCategories": "Tüm kategoriler", "activity.tax.title": "Vergi kategorisi", "activity.tax.automatic": "Otomatik ({category})", "activity.tax.income": "Gelir", "activity.tax.expense": "Gider", "activity.tax.transferIn": "Gelen transfer", "activity.tax.transferOut": "Giden transfer", "activity.tax.internal": "Dahili", "activity.tax.failed": "Vergi kategorisi kaydedilemedi. Tekrar deneyin.",
   "settings.about.license.thirdPartyOpen": "Üçüncü taraf lisansları",
-  "settings.about.support.introLog": "Uygulamanın yaptıklarının bir günlüğünü içerir. Tutarlar, adresler, adlar ve anahtarlar dışarıda bırakılır. Ancak uygulamanın ne zaman kullanıldığını gösterir.",
+  "settings.about.support.introLog": "Uygulamanın yaptıklarının bir günlüğünü içerir. Tutarlar, adresler, adlar ve anahtarlar dahil edilmez. Ancak uygulamanın ne zaman kullanıldığını gösterir.",
 };

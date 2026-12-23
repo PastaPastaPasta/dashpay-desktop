@@ -325,5 +325,5 @@ export const zh: Record<string, Message> = {
   "contacts.pane.moreActions": "更多操作",
   "activity.list.taxCategory": "税务类别", "activity.list.allCategories": "所有类别", "activity.tax.title": "税务类别", "activity.tax.automatic": "自动（{category}）", "activity.tax.income": "收入", "activity.tax.expense": "支出", "activity.tax.transferIn": "转入", "activity.tax.transferOut": "转出", "activity.tax.internal": "内部", "activity.tax.failed": "无法保存税务类别。请重试。",
   "settings.about.license.thirdPartyOpen": "第三方许可证",
-  "settings.about.support.introLog": "包含应用操作的日志。不含金额、地址、名称和密钥。但会显示应用的使用时间。",
+  "settings.about.support.introLog": "包含应用操作的日志。不含金额、地址、名称和密钥。但会显示应用是在何时使用的。",
 };
