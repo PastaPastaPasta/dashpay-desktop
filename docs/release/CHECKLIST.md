@@ -15,7 +15,8 @@ Work through it top to bottom and tick each box in the release's tracking issue 
 
 - [ ] The commit is on `main`. The workflow publishes nothing for a commit that isn't an ancestor of `main`
       (`ci/github/release-decide.sh`, then `release-publish.sh` again).
-- [ ] CI is green on that commit, and Release is green on it. Release no longer runs on a `main` push: run
+- [ ] A full CI run is green on that commit (`gh workflow run ci.yml --ref <tag>`, or `--ref main` for its head; the run a merge starts is
+      usually the small suite, without Rust tests, Playwright or the Tauri E2E), and Release is green on it. Release no longer runs on a `main` push: run
       `gh workflow run release.yml --ref main` when the chosen commit is main's head (it builds, never
       publishes); for an older commit, tag a release candidate, or push a temporary branch at it and run
       release.yml on that branch (`--ref` takes a branch or tag, not a SHA). Nightly's latest run on `main` is green, or each red job has an issue that says

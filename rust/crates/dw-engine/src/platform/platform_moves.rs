@@ -2819,8 +2819,8 @@ pub(crate) trait MoveNet: Send + Sync {
     /// The network's protocol version, as the SDK last proved it.
     fn version(&self) -> &'static PlatformVersion;
     /// [`Self::version`], asked of Platform once first when it is below
-    /// address funds: the SDK starts at the network's floor until a proof
-    /// raises it, so a gate read before any proof is not refused on that.
+    /// address funds: the SDK can start below what the network runs until a
+    /// proof raises it, so a gate read before any proof is not refused on that.
     fn sends_version(&self) -> impl Future<Output = &'static PlatformVersion> + Send {
         std::future::ready(self.version())
     }

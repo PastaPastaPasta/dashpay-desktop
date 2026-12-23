@@ -598,24 +598,31 @@ impl NetworkSession {
         let _op = self.enter().await?;
         self.manager()?;
         self.leases.wait_gates().await;
-        let (out, epoch_changed, unlocked) = self
+        let (out, epoch_changed, unlocked, backups_due) = self
             .rt
             .spawn_blocking(move || {
                 let before = this.vault.lock_state_with_origin();
+                let had_backup_key = this.vault.status().backup_key;
                 let epoch = this.vault.epoch();
                 let out = f(&this.vault);
                 this.emit_lock_state_change(before);
                 let unlocked = before.0 != LockState::Unlocked
                     && this.vault.lock_state() == LockState::Unlocked;
+                // The passphrase, to a vault a phone's biometric opened.
+                let backup_key_came = !had_backup_key && this.vault.status().backup_key;
                 let after = this.vault.epoch();
                 if after != epoch {
                     this.leases.epoch_changed(after);
                 }
-                (out.map_err(EngineError::from), after != epoch, unlocked)
+                let backups_due = unlocked || backup_key_came;
+                let out = out.map_err(EngineError::from);
+                (out, after != epoch, unlocked, backups_due)
             })
             .await?;
         if unlocked {
             crate::platform::shielded_metadata::migrate_best_effort(self).await;
+        }
+        if backups_due {
             self.back_up_every_wallet_once();
         }
         if epoch_changed {
@@ -980,6 +987,12 @@ impl NetworkSession {
                 state,
             });
         }
+    }
+
+    /// Tests: while held, a wallet being added stops before its seed is stored.
+    #[cfg(all(debug_assertions, feature = "test-support"))]
+    pub async fn hold_wallet_adds_for_test(&self) -> impl Sized + '_ {
+        self.wallet_lifecycle.hold().await
     }
 
     /// Creates a wallet from a fresh English phrase of `word_count` words

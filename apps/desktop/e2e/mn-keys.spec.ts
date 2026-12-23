@@ -208,7 +208,7 @@ test("switching role while a key page retry runs shows no error from the other r
   await expect(sheet.getByTestId("mn-keys-role-platform_node")).toBeFocused();
 });
 
-test("a key page retried offline waits with its error and an inert Try again, and loads on reconnect", async ({ page, context }) => {
+test("a key page retried offline loads at once: the keys are the wallet's own", async ({ page, context }) => {
   await open(page, "light");
   const sheet = page.getByTestId("mn-keys");
   await sheet.getByTestId("mn-keys-role-operator").click();
@@ -219,9 +219,6 @@ test("a key page retried offline waits with its error and an inert Try again, an
   await page.evaluate(() => (window.__dwFixture!.world.masternodes.keyPagesFail = false));
   await context.setOffline(true);
   await sheet.getByTestId("mn-keys-retry").click();
-  await expect(sheet.getByTestId("mn-keys-failed")).toBeVisible();
-  await expect(sheet.getByTestId("mn-keys-retry")).toHaveAttribute("aria-disabled", "true");
-  await context.setOffline(false);
   await expect(sheet.getByTestId("mn-keys-list").locator("li")).toHaveCount(25);
   await expect(sheet.getByTestId("mn-keys-failed")).toHaveCount(0);
 });

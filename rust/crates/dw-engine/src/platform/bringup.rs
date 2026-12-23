@@ -826,6 +826,7 @@ impl NetworkSession {
         if identity.is_none() && no_identity && !rerun {
             self.platform
                 .record(id, DashPayStartup::new(StartupStatus::NotRun, false));
+            super::restored_locks::start(self, id);
             return;
         }
         // A seed not created here with no identity on file: a restore,
@@ -928,6 +929,7 @@ impl NetworkSession {
         if has_identity && let Some(crypto) = self.prompt_free_crypto(id).await {
             self.settle_later(id, crypto);
         }
+        super::restored_locks::start(self, id);
     }
 
     /// At the Platform pass's admission: a recovery phase starts (catch-up
@@ -1078,6 +1080,7 @@ impl NetworkSession {
                 .await;
         } else {
             self.drain_contact_crypto(manager, id, true).await;
+            super::restored_locks::start(self, id);
         }
         self.reconcile_rescan(manager, id).await;
     }
