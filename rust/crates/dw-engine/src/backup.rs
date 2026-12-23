@@ -1295,6 +1295,14 @@ impl NetworkSession {
         crate::coins::pause_at(&self.backups.pause).await;
         let result = async {
             let bytes = self.backup_bytes(id, None, true).await?;
+            #[cfg(test)]
+            self.backups.sealed.fetch_add(1, Ordering::SeqCst);
+            // The vault may have become device-bound since the check above.
+            // Its slot is written before its key changes, so a file sealed
+            // under the new key finds the slot here.
+            if self.vault_is_device_bound().await {
+                return Ok(false);
+            }
             let (data_dir, d) = (self.data_dir().to_path_buf(), dir.clone());
             tokio::task::spawn_blocking(move || -> Result<bool, EngineError> {
                 crate::fsutil::create_owned_dir(&data_dir, Path::new(BACKUP_DIR))?;
@@ -1413,9 +1421,10 @@ impl NetworkSession {
         }
     }
 
-    /// Asks `bound` before each automatic backup: a file sealed under a
-    /// secret only this device keeps opens nowhere else, and goes with the
-    /// wallet, so none is made. Once per session, before a wallet opens.
+    /// Asks `bound` before each automatic backup, and again once its bytes
+    /// are sealed: a file sealed under a secret only this device keeps opens
+    /// nowhere else, and goes with the wallet, so none is made. Once per
+    /// session, before a wallet opens.
     pub fn set_device_bound(&self, bound: DeviceBound) {
         let _ = self.backups.device_bound.set(bound);
     }
@@ -1448,17 +1457,24 @@ impl NetworkSession {
     /// Starts an automatic backup of every wallet in the background, once
     /// per session: at open (dash-qt backs a wallet up when it loads,
     /// QT-116), or while an encrypted vault is locked then, at its first
-    /// unlock. A wallet that finds the vault locked again ends the run, and
-    /// the next unlock starts it over (at once, if one came while the run
-    /// was ending).
+    /// unlock. A wallet that finds the vault locked again, or unlocked
+    /// without the key a backup is sealed with (a phone's biometric unlock,
+    /// [`Vault::unlock_quick`]), ends the run, and the next unlock, or the
+    /// passphrase given to the open vault, starts it over (at once, if one
+    /// came since the run started).
     pub(crate) fn back_up_every_wallet_once(self: &Arc<Self>) {
         if !matches!(
             self.vault.lock_state(),
             LockState::Unlocked | LockState::Unencrypted
-        ) || self.backups.started.swap(true, Ordering::SeqCst)
-        {
+        ) {
             return;
         }
+        // Before `started` is read, so a run that is ending can't miss it.
+        self.backups.asked_again.store(true, Ordering::SeqCst);
+        if self.backups.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.backups.asked_again.store(false, Ordering::SeqCst);
         #[cfg(test)]
         self.backups.runs.fetch_add(1, Ordering::SeqCst);
         let this = Arc::clone(self);
@@ -1473,7 +1489,9 @@ impl NetworkSession {
                     #[cfg(test)]
                     crate::coins::pause_at(&this.backups.pause_locked).await;
                     this.backups.started.store(false, Ordering::SeqCst);
-                    this.back_up_every_wallet_once();
+                    if this.backups.asked_again.load(Ordering::SeqCst) {
+                        this.back_up_every_wallet_once();
+                    }
                     break;
                 }
             }
@@ -1576,6 +1594,8 @@ pub(crate) enum AutomaticRun {
 pub(crate) struct BackupRuntime {
     /// [`NetworkSession::back_up_every_wallet_once`] ran.
     started: AtomicBool,
+    /// It was called again since that run started.
+    asked_again: AtomicBool,
     /// Orders `set_backup_policy` with each automatic backup.
     policy: tokio::sync::Mutex<()>,
     device_bound: std::sync::OnceLock<DeviceBound>,
@@ -1592,6 +1612,9 @@ pub(crate) struct BackupRuntime {
     scheduled: std::sync::atomic::AtomicUsize,
     #[cfg(test)]
     scheduled_done: std::sync::atomic::AtomicUsize,
+    /// Tests: how many automatic backups have had their bytes sealed.
+    #[cfg(test)]
+    pub(crate) sealed: std::sync::atomic::AtomicUsize,
     /// Tests: holds the next automatic backup after its same-minute check.
     #[cfg(test)]
     pub(crate) pause: std::sync::Mutex<Option<Arc<crate::coins::TestPause>>>,

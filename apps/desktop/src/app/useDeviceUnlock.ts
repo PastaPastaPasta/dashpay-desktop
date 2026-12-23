@@ -6,6 +6,7 @@ import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/gene
 import { keys, useBackend, useLockStatus, useWallets } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
+import { isPinWallet } from "./pin";
 import { monotonicMs } from "./monotonic";
 
 export const deviceUnlockKey = (lock: LockStatus | undefined) =>
@@ -142,20 +143,26 @@ export function usePinWaitUntil(enabled = true): number | null {
 }
 
 /** After a refused PIN: reads the status again (a wait it may have started, or the PIN gone);
- * `rechecking` holds the pad until the answer is in, so no key shows enabled that would be refused. */
-export function usePinRecheck(): { rechecking: boolean; recheck: () => Promise<void> } {
+ * `rechecking` holds the pad until the answer is in, so no key shows enabled that would be refused.
+ * `recheck` answers with the status as it then is. */
+export function usePinRecheck(): { rechecking: boolean; recheck: () => Promise<DeviceUnlockStatus | null | undefined> } {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState(0);
   const recheck = useCallback(async () => {
     setPending((n) => n + 1);
     try {
       await queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+      return queryClient.getQueryData<DeviceUnlockStatus | null>(deviceUnlockKey(queryClient.getQueryData<LockStatus>(keys.lockStatus)));
     } finally {
       setPending((n) => n - 1);
     }
   }, [queryClient]);
   return { rechecking: pending > 0, recheck };
 }
+
+/** The credential prompt says itself what opens the wallet now: a new PIN, or on a PIN wallet its recovery
+ * phrase. A wallet that opens with the phone's lock and whose phrase is backed up has no such prompt. */
+export const saysKeyLost = (status: DeviceUnlockStatus | null | undefined): boolean => status?.newPinDue === true || (isPinWallet(status) && status?.keyLost === true);
 
 /** The engine has not yet answered for the vault's current state. */
 export function useDeviceUnlockPending(): boolean {

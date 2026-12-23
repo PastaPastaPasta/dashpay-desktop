@@ -16,7 +16,7 @@
 // (`World.cut`), not derived from the leases.
 
 import { shieldedSeam } from "./shieldedSeam";
-import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus } from "./phone";
+import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus, refuseWithoutWayBack, wayBackIn } from "./phone";
 import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
 import type { TipKindName, NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
@@ -370,7 +370,8 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
     }
     case "device":
       // The phone's prompt passed (fixture/index.ts shows it first): its secret is the vault's.
-      if (!w.phone?.protected || w.phone.keyLost) throw notDeviceProtected();
+      if (!w.phone?.protected) throw notDeviceProtected();
+      if (w.phone.keyLost) throw fail("app.device_unlock_key_lost", "fixture: the phone lost the key");
       w.lock = { ...w.lock, failedAttempts: 0 };
       return;
     case "unencrypted":
@@ -739,6 +740,7 @@ export function recordPhraseBackup(world: World, walletId: string, state: "verif
 /** Adds the wallet of `phrase` (`NetworkSession::import_wallet`): a phrase of a watch-only wallet
  * gives it its keys back; one of a wallet with keys is `wallet_already_exists`. */
 function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
+  refuseWithoutWayBack(ctx.world);
   const { world } = ctx;
   if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
   if (world.lock.state === "locked") throw fail("vault.locked", "vault locked");
@@ -1033,6 +1035,17 @@ export const HANDLERS: Handlers = {
     phone.pinInvalidated = false;
     phone.pinFailed = 0;
     phone.pinWaitUntil = null;
+    return deviceUnlockStatus(world);
+  },
+  // dw-app `replace_lost_pin`: the phone's own lock first (fixture/index.ts), then the new PIN.
+  replace_lost_pin: ({ newPin }, { world }) => {
+    const phone = world.phone;
+    const way = wayBackIn(world);
+    if (!phone || way === "open") throw fail("app.pin_required", "fixture: the wallet still opens");
+    if (way === "phrase") throw fail("app.restore_needed", "fixture: a new PIN takes the recovery phrase here");
+    if (!isWellFormedPin(newPin)) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
+    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: false, pinFailed: 0, pinWaitUntil: null });
+    world.passphrase = pinCredential(newPin);
     return deviceUnlockStatus(world);
   },
   unlock_with_device: ({ mixingOnly }, ctx) => {

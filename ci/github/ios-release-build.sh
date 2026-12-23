@@ -11,7 +11,7 @@
 # under Payload/ as an .ipa.
 # SwiftPM resolves one remote package while the Tauri plugins' Swift code builds: swift-rs, which Tauri's iOS API
 # package names `from: "1.0.9"`. Every Package.resolved the build leaves must pin it, and anything else it resolves, to
-# a revision listed in SWIFT_PINS below, or the build fails before anything is staged.
+# a revision listed in SWIFT_PINS (ci/github/ios-swift-seed.sh), or the build fails before anything is staged.
 # Needs macOS with Xcode (DEVELOPER_DIR or xcode-select), rustup with rust/rust-toolchain.toml's toolchain and the
 # aarch64-apple-ios target, node and pnpm with apps/desktop's packages installed, and the pinned-sources protoc.
 # Signing for TestFlight or the App Store is not here: see "Signed iOS builds (later)" in MOBILE-CANDIDATES.md.
@@ -23,11 +23,6 @@ version=${2:?usage: $0 OUT_DIR VERSION}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 apple=$root/rust/crates/dw-app/gen/apple
-# repository revision (git commit) and version of every remote Swift package the build may resolve.
-SWIFT_PINS="https://github.com/brendonovich/swift-rs 207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
-SWIFT_RS_URL="https://github.com/Brendonovich/swift-rs"
-SWIFT_RS_REV="207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
-SWIFT_RS_VERSION="1.0.9"
 
 [[ "$(uname -s)" == Darwin ]] || { echo "ios-release-build: needs macOS" >&2; exit 1; }
 xcodebuild -version >&2
@@ -46,33 +41,8 @@ PROTOC=${PROTOC:-$(command -v protoc)} NODE_BINARY=${NODE_BINARY:-$(command -v n
 export PROTOC NODE_BINARY
 echo "ios-release-build: protoc $PROTOC, node $NODE_BINARY, pnpm $(command -v pnpm), cargo $(command -v cargo)" >&2
 
-# Pin swift-rs BEFORE SwiftPM resolves anything (#2283): unpack every iOS dependency crate with `cargo metadata`,
-# back up any pre-existing lockfile, and seed a Package.resolved v2 (identity "swift-rs") next to every Swift
-# package in the graph (Tauri's mobile/ios-api, the plugins' ios/, and rust/crates/tauri-plugin-dw-device/ios).
-# Restore pre-existing lockfiles and remove newly created ones on exit.
-seed_journal=$work/seed-journal.jsonl
-cleanup_seeded() {
-  python3 -I "$here/ios-swift-pins.py" restore --journal "$seed_journal"
-}
-trap cleanup_seeded EXIT
-
-cargo metadata --manifest-path "$root/rust/crates/dw-app/Cargo.toml" \
-  --filter-platform aarch64-apple-ios --locked --format-version 1 \
-  > "$work/ios-cargo-metadata.json"
-python3 -I "$here/ios-swift-pins.py" seed \
-  --metadata "$work/ios-cargo-metadata.json" \
-  --journal "$seed_journal" \
-  --backup-dir "$work/seed-backups" \
-  --url "$SWIFT_RS_URL" \
-  --rev "$SWIFT_RS_REV" \
-  --version "$SWIFT_RS_VERSION" \
-  > "$work/seeded-packages.txt"
-seeded=()
-while IFS= read -r f; do
-  [[ -n "$f" ]] && seeded+=("$f")
-done < "$work/seeded-packages.txt"
-((${#seeded[@]})) || { echo "::error::ios-release-build: seeded 0 Swift Package.resolved files before archive" >&2; exit 1; }
-echo "ios-release-build: seeded Package.resolved before resolution for ${#seeded[@]} Swift package(s)" >&2
+# shellcheck source=ci/github/ios-swift-seed.sh
+source "$here/ios-swift-seed.sh"
 
 # Create the build marker AFTER seeding so post-build verification requires actual build-time SwiftPM evidence
 # (workspace-state.json / checkout HEAD or build-written Package.resolved), never untouched seeds alone.
