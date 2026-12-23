@@ -327,4 +327,10 @@ export const ar: Record<string, Message> = {
   "activity.list.taxCategory": "الفئة الضريبية", "activity.list.allCategories": "كل الفئات", "activity.tax.title": "الفئة الضريبية", "activity.tax.automatic": "تلقائي ({category})", "activity.tax.income": "دخل", "activity.tax.expense": "مصروف", "activity.tax.transferIn": "تحويل وارد", "activity.tax.transferOut": "تحويل صادر", "activity.tax.internal": "داخلي", "activity.tax.failed": "تعذر حفظ الفئة الضريبية. حاول مرة أخرى.",
   "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
   "settings.about.support.introLog": "يتضمن سجلاً بما قام به التطبيق. لا يشمل المبالغ أو العناوين أو الأسماء أو المفاتيح، لكنه يُظهر أوقات استخدام التطبيق.",
+  "pay.request.fundedMoved": "لم يُدفع أي شيء. ما نُقل من رصيد Shielded موجود الآن في محفظة Dash أو في طريقه إليها. راجع الدفعة مرة أخرى لإرسالها.",
+  "dex.sell.fundedMoved": "لم تتم أي مبادلة. ما نُقل من رصيد Shielded موجود الآن في محفظة Dash أو في طريقه إليها. راجع المبادلة مرة أخرى لإرسالها.",
+  "pay.funds.any": "أي رصيد",
+  "pay.funds.shielded": "من رصيد Shielded الخاص بك.",
+  "pay.funds.core": "من محفظة Dash الخاصة بك.",
+  "pay.funds.both": "من رصيد Shielded ومحفظة Dash الخاصين بك.",
 };

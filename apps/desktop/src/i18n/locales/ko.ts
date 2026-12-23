@@ -327,4 +327,10 @@ export const ko: Record<string, Message> = {
   "activity.list.taxCategory": "세금 분류", "activity.list.allCategories": "모든 분류", "activity.tax.title": "세금 분류", "activity.tax.automatic": "자동({category})", "activity.tax.income": "소득", "activity.tax.expense": "지출", "activity.tax.transferIn": "이체 입금", "activity.tax.transferOut": "이체 출금", "activity.tax.internal": "내부", "activity.tax.failed": "세금 분류를 저장할 수 없습니다. 다시 시도하세요.",
   "settings.about.license.thirdPartyOpen": "타사 라이선스",
   "settings.about.support.introLog": "앱이 수행한 작업의 로그가 포함됩니다. 금액, 주소, 이름, 키는 제외됩니다. 단, 앱을 언제 사용했는지는 나타납니다.",
+  "pay.request.fundedMoved": "결제된 금액이 없습니다. Shielded 잔액에서 옮긴 금액은 Dash 지갑에 있거나 지갑으로 오는 중입니다. 보내려면 결제를 다시 검토하세요.",
+  "dex.sell.fundedMoved": "스왑된 금액이 없습니다. Shielded 잔액에서 옮긴 금액은 Dash 지갑에 있거나 지갑으로 오는 중입니다. 보내려면 스왑을 다시 검토하세요.",
+  "pay.funds.any": "모든 잔액",
+  "pay.funds.shielded": "Shielded 잔액에서 나갑니다.",
+  "pay.funds.core": "Dash 지갑에서 나갑니다.",
+  "pay.funds.both": "Shielded 잔액과 Dash 지갑에서 나갑니다.",
 };
