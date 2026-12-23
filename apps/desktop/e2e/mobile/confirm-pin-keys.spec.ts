@@ -427,6 +427,28 @@ for (const [name, how] of Object.entries(REVIEWS))
       }
     });
 
+// The window telling its new size before the page is laid out for it (as WebKit can): whether the card and the pad fit is
+// decided as for a change told in time.
+for (const from of [844, 915])
+  test(`three paid, the screen ${from} → 640 tall, told before the page is laid out for it: decided as when told in time`, async ({ page }, info) => {
+    await longReview(page, 390, from, "&safeTop=24&safeBottom=16", os(info.project.name), REVIEWS["three paid"]);
+    await page.waitForTimeout(1000);
+    const at640 = async () => {
+      await page.setViewportSize({ width: 390, height: 640 });
+      await page.waitForTimeout(1200);
+      const { pinTop, scroll, ch, sh } = await fitState(page);
+      return { pinTop, scroll, ch, sh };
+    };
+    const inTime = await at640();
+    await page.setViewportSize({ width: 390, height: from });
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => {
+      Object.defineProperty(window, "innerHeight", { get: () => 640, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(await at640()).toEqual(inTime);
+  });
+
 // A block above the pad that changes while the sheet slides is measured where the slide has it, a hair beside where it
 // ends: the review still scrolls to the whole pixel, and nothing of what goes under the facts shows below them.
 test("measured at any point of the sheet's slide, the review leaves nothing showing under its facts", async ({ page }, info) => {
