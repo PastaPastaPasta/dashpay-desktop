@@ -819,7 +819,8 @@ fn a_command_of_every_facade_over_ipc() {
         json!({ "kind": "noIdentity", "reason": "waitingForSync" })
     );
     // A lookup that gets no answer ends what an earlier one proved.
-    let names = &demo.state().proved_names;
+    let state = demo.state();
+    let names = &state.proved_names;
     names.note_lookup("bob", Some("their identity"));
     demo.call(
         "resolve_user",
