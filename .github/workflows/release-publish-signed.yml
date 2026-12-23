@@ -20,6 +20,8 @@
 # every check that can refuse runs before anything is attested or written, and a run that stopped half way is continued
 # by dispatching it again.
 name: Publish signed release
+# ship.sh finds the run by this title.
+run-name: ${{ inputs.sign_run_id && format('Publish {0} from signing run {1}', inputs.tag, inputs.sign_run_id) || format('Publish signed release {0}', inputs.tag) }}
 
 on:
   workflow_dispatch:

@@ -2,38 +2,46 @@
 # What stable-gate.sh (may the tag be signed?) and promotion-gate.sh (may the release become Latest?) both require.
 # Sourced, with `repo` set and a `die` that ends the script: whatever cannot be read is a refusal.
 
-# require_green COMMIT TAG: ci.yml and nightly.yml each have a run on the commit, and the newest of each succeeded. A
-# green ci.yml run counts only when its Rust, Playwright and Tauri E2E jobs passed: most merges run a small suite, and a
-# scheduled run may run nothing (docs/ci.md, "Main"). One of those is passed over for an older run.
-# Sets ci_run and nightly_run, the runs that count, and nightly_note, the earlier nightly runs that were not green.
-require_green() {
-  local wf runs run counted missing older=
+# The app tests a pre-release must pass: workflow, the start of the run's title, and a word for the command line.
+app_tests=("macos-qa.yml|macOS app test|macos" "rc-smoke.yml|Windows app test|windows" "linux-smoke.yml|Linux app test|linux")
+
+# counted_run WORKFLOW COMMIT: the newest run of ci.yml or nightly.yml on the commit goes to `counted` as "status
+# conclusion id", or empty when there is none. A green ci.yml run counts only when its Rust, Playwright and Tauri E2E jobs
+# passed: most merges run a small suite, and a scheduled run may run nothing (docs/ci.md, "Main"). One of those is passed
+# over for an older run. Sets nightly_note, the earlier nightly runs that were not green.
+counted_run() {
+  local wf=$1 runs run missing older=
   local full_ci='["Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)"]'
+  runs=$(gh api "repos/$repo/actions/workflows/$wf/runs?head_sha=$2&per_page=100" \
+    --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at) | reverse | .[] | "\(.status) \(.conclusion) \(.id)"') ||
+    die "cannot list the $wf runs on $2"
+  counted=${runs%%$'\n'*}
+  if [[ "$wf" == ci.yml ]]; then
+    counted=
+    while read -r run; do
+      if [[ "$run" == "completed success "* ]]; then
+        missing=$(gh api "repos/$repo/actions/runs/${run##* }/jobs?per_page=100" \
+          --jq "$full_ci - [.jobs[] | select(.conclusion == \"success\") | .name] | length") || die "cannot list the jobs of $wf run ${run##* }"
+        [[ "$missing" == 0 ]] || continue
+      fi
+      counted=$run
+      break
+    done <<< "$runs"
+  else
+    older=$(awk 'NR > 1 && $0 !~ /^completed success / { printf "%s%s (%s)", sep, $3, ($1 == "completed" ? $2 : $1); sep = ", " }' <<< "$runs")
+    nightly_note=${older:+earlier nightly runs on this commit that were not green: $older}
+  fi
+}
+
+# require_green COMMIT TAG: the runs of ci.yml and nightly.yml that count succeeded. They go to ci_run and nightly_run.
+require_green() {
+  local wf
   for wf in ci.yml nightly.yml; do
-    runs=$(gh api "repos/$repo/actions/workflows/$wf/runs?head_sha=$1&per_page=100" \
-      --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at) | reverse | .[] | "\(.status) \(.conclusion) \(.id)"') ||
-      die "cannot list the $wf runs on $1"
-    counted=${runs%%$'\n'*}
-    if [[ "$wf" == ci.yml ]]; then
-      counted=
-      while read -r run; do
-        if [[ "$run" == "completed success "* ]]; then
-          missing=$(gh api "repos/$repo/actions/runs/${run##* }/jobs?per_page=100" \
-            --jq "$full_ci - [.jobs[] | select(.conclusion == \"success\") | .name] | length") || die "cannot list the jobs of $wf run ${run##* }"
-          [[ "$missing" == 0 ]] || continue
-        fi
-        counted=$run
-        break
-      done <<< "$runs"
-      ci_run=${counted##* }
-    else
-      older=$(awk 'NR > 1 && $0 !~ /^completed success / { printf "%s%s (%s)", sep, $3, ($1 == "completed" ? $2 : $1); sep = ", " }' <<< "$runs")
-      nightly_run=${counted##* }
-    fi
-    [[ "$counted" != "completed success "* ]] || continue
-    die "$wf is not green on $1 (newest run that counts: ${counted:-none}); run it with: gh workflow run $wf --ref $2"
+    counted_run "$wf" "$1"
+    [[ "$counted" == "completed success "* ]] ||
+      die "$wf is not green on $1 (newest run that counts: ${counted:-none}); run it with: gh workflow run $wf --ref $2"
+    if [[ "$wf" == ci.yml ]]; then ci_run=${counted##* }; else nightly_run=${counted##* }; fi
   done
-  nightly_note=${older:+earlier nightly runs on this commit that were not green: $older}
 }
 
 # require_no_hold: no open issue is labelled release-blocker or release-hold.

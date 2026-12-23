@@ -89,9 +89,10 @@ app_test() { # app_test WORKFLOW TITLE COMMAND
   git merge-base --is-ancestor "$head" refs/remotes/origin/main || die "$2: run $rid did not run on a commit of main"
   apps+=("$2|$rid")
 }
-app_test macos-qa.yml "macOS app test" "gh workflow run macos-qa.yml --ref main"
-app_test rc-smoke.yml "Windows app test" "gh workflow run rc-smoke.yml --ref main"
-app_test linux-smoke.yml "Linux app test" "gh workflow run linux-smoke.yml --ref main"
+for test in "${app_tests[@]}"; do
+  IFS='|' read -r workflow name _ <<< "$test"
+  app_test "$workflow" "$name" "gh workflow run $workflow --ref main"
+done
 
 age=$(jq '((now - (.published_at | fromdate)) / 3600) | floor' "$work/release.json")
 back=$(gh api "repos/$repo/releases" --paginate --jq '.[] | select((.draft | not) and .prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))

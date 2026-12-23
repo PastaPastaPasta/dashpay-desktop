@@ -2,10 +2,11 @@
 # Their attestations, the signature of SHA256SUMS when the release has one, and their checksums; then
 # ci/linux-smoke/flow.py installs and drives them on testnet. The run spends fees from the shared testnet fixture.
 # Screenshots, the app logs and the step table land in the artifact linux-smoke-<tag>.
+# With update_to, only that the release's AppImage is offered that newer version, installs it and restarts into it.
 #   gh workflow run linux-smoke.yml -f tag=v1.0.0 -f sha=<commit the tag points at> [-f sums=<SHA-256 of its SHA256SUMS>]
 name: Linux release smoke
-# promotion-gate.sh finds the run by this title. A run of only some steps gets another one.
-run-name: ${{ inputs.sums && format('Linux app test{0} of {1}, SHA256SUMS {2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.sums) || format('Linux release smoke of {0}', inputs.tag) }}
+# promotion-gate.sh and ship.sh find the run by this title. A run of only some steps gets another one.
+run-name: ${{ inputs.sums && format('Linux app test{0} of {1}, SHA256SUMS {2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.sums) || inputs.update_to && format('Linux update test from {0} to v{1}', inputs.tag, inputs.update_to) || format('Linux release smoke of {0}', inputs.tag) }}
 
 on:
   workflow_dispatch:
@@ -26,14 +27,19 @@ on:
         description: Steps to run, a regex of step names with their prerequisites (empty runs every step)
         type: string
         default: ""
+      update_to:
+        description: Test only the update from this release's AppImage to this newer version, X.Y.Z
+        type: string
+        default: ""
 
 permissions:
   contents: read
   attestations: read
 
-# As macos-qa.yml: every run spends from the one testnet fixture wallet, one run at a time, never cancelled midway.
+# As macos-qa.yml: a run spends from the one testnet fixture wallet, so one at a time, never cancelled midway. The update
+# test spends nothing.
 concurrency:
-  group: macos-qa-testnet-fixture
+  group: ${{ inputs.update_to && format('linux-update-{0}', github.run_id) || 'macos-qa-testnet-fixture' }}
   cancel-in-progress: false
 
 defaults:
@@ -94,11 +100,26 @@ jobs:
           { echo "DEB=$PWD/$deb"; echo "APPIMAGE=$PWD/$appimage"; } >> "$GITHUB_ENV"
       - name: Install what drives the app
         run: ci/linux-smoke/setup.sh
+      - name: The newer version's AppImage, to compare the installed file with
+        if: ${{ inputs.update_to }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW: ${{ inputs.update_to }}
+        run: |
+          [[ "$NEW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::update_to must be X.Y.Z"; exit 1; }
+          mkdir "$RUNNER_TEMP/new" && cd "$RUNNER_TEMP/new"
+          file=dashpay-desktop-$NEW-linux-x86_64.AppImage
+          gh release download "v$NEW" -R "$REPO" -p "$file" -p SHA256SUMS
+          grep -E "  $file\$" SHA256SUMS | sha256sum -c -
+          { echo "NEW=$NEW"; echo "NEW_FILE=$PWD/$file"; } >> "$GITHUB_ENV"
       - name: Testnet flow on the installed app (WebKitWebDriver)
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: python3 ci/linux-smoke/flow.py --deb "$DEB" --appimage "$APPIMAGE" --out "$OUT/flow" --version "${TAG#v}" --only "$ONLY"
+        run: |
+          args=(--appimage "$APPIMAGE" --out "$OUT/flow" --version "${TAG#v}" --only "$ONLY")
+          if [[ -n "${NEW:-}" ]]; then args+=(--update-to "$NEW" --update-file "$NEW_FILE"); else args+=(--deb "$DEB"); fi
+          python3 ci/linux-smoke/flow.py "${args[@]}"
       - name: Summary
         if: always()
         run: |
@@ -107,6 +128,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: linux-smoke-${{ inputs.tag }}
+          name: linux-smoke-${{ inputs.tag }}${{ inputs.update_to && '-update' || '' }}
           path: ${{ runner.temp }}/linux-smoke/
           if-no-files-found: warn
