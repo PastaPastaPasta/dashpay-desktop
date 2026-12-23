@@ -199,7 +199,15 @@ export function ConfirmSheet({
   const [funded, setFunded] = useState(false);
   // Send takes no press for a moment after the sheet opens (QT-059: a double click or a held Enter
   // that opened the review must not also send). It looks ready all along: no number, no other label.
-  const countdown = useArmed() ? 0 : 1;
+  // The same again once Details closes: the second click of a double click beside it lands here.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsClosed, setDetailsClosed] = useState(0);
+  const opened = useArmed();
+  const countdown = useArmed(true, detailsClosed) ? 0 : 1;
+  const onDetails = (open: boolean) => {
+    setDetailsOpen(open);
+    if (!open) setDetailsClosed((n) => n + 1);
+  };
   const compact = useCompact();
   const [checkingContact, setCheckingContact] = useState(false);
   const [creatingUnsigned, setCreatingUnsigned] = useState(false);
@@ -304,16 +312,31 @@ export function ConfirmSheet({
   // The policy loads after the sheet opened: once it asks for nothing, Cancel takes the focus,
   // so Return does not send (U-03 D4). The passphrase field focuses itself when it appears.
   const cancel = useRef<HTMLButtonElement>(null);
+  // While Details covers the review the focus stays there, and goes where it was due once Details closes.
+  const due = useRef<{ current: HTMLElement | null } | null>(null);
+  const focusReview = (to: { current: HTMLElement | null }) => {
+    if (detailsOpen) due.current = to;
+    else to.current?.focus();
+  };
   useEffect(() => {
-    if (policyKnown && prompt === "none") cancel.current?.focus();
+    if (detailsOpen) return;
+    due.current?.current?.focus();
+    due.current = null;
+  }, [detailsOpen]);
+  useEffect(() => {
+    if (policyKnown && prompt === "none") focusReview(cancel);
   }, [policyKnown, prompt]);
   const unsignedButton = useRef<HTMLButtonElement>(null);
   const unsignedFailed = useRef(false);
   // The field was disabled while `authorize` ran: after a refusal, focus goes back to it.
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!busy && error && !unsignedFailed.current) field.current?.focus();
+    if (!busy && error && !unsignedFailed.current) focusReview(field);
   }, [busy, error]);
+  const fieldShown = policyKnown && prompt === "passphrase" && !deviceLock && !(hardware && busy);
+  useEffect(() => {
+    if (fieldShown && detailsOpen && !host.info.mobile) focusReview(field);
+  }, [fieldShown]);
   const form = useRef<HTMLFormElement>(null);
   const dialog = () => form.current?.closest<HTMLElement>('[role="dialog"]');
   const holdFocus = () => {
@@ -511,7 +534,7 @@ export function ConfirmSheet({
   const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   // The status line of a payment another balance funds says it takes longer; the buttons keep their words.
   const statusText = funded && !creatingUnsigned && !checkingContact ? t("pay.confirm.sendingFunded") : busyText;
-  const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
+  const pinBlocked = busy || !opened || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   // Total must have been on screen before hardware-keyboard PIN digits are accepted (#2486).
   const seenTotal = useRef(false);
   useEffect(() => {
@@ -556,6 +579,8 @@ export function ConfirmSheet({
       return !pinRefused.current;
     },
   });
+  // The last digit sends: it waits as Send does. The digits before it stay, and take no wait.
+  const padEntry = countdown > 0 && pinEntry.count === pinLength - 1 ? { ...pinEntry, press: () => undefined } : pinEntry;
   // Digits typed for a payee the review names otherwise now are typed again; a username that is only
   // confirmed keeps them.
   const typedFor = useRef(contact);
@@ -573,7 +598,7 @@ export function ConfirmSheet({
   // not run the accept, which cannot be undone, twice.
   const inFlight = useRef(false);
   const send = async (withDevice = false) => {
-    if (inFlight.current || !actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
+    if (inFlight.current || !actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || (pinSecret.current === null ? countdown > 0 : !opened)) return;
     if (withDevice && (!device || requestExpired)) return;
     if (!withDevice && prompt === "passphrase" && !deviceLock && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
@@ -1056,7 +1081,7 @@ export function ConfirmSheet({
         {(!feeShown || !usingShown || unsignedInDetails) && (
           // The confirm keeps to To, the fee and the total: how the fee was set, which coins pay and a
           // window's Create unsigned open as their own sheet, Details, moving nothing on the confirm.
-          <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details" className={compact ? undefined : "card-l1"}>
+          <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details" className={compact ? undefined : "card-l1"} onOpenChange={onDetails}>
             {(!feeShown || !usingShown) && (
               <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
                 {!feeShown && feeRow}
@@ -1124,7 +1149,7 @@ export function ConfirmSheet({
             // Sending, the pad's own heading says so in its place (B-03): nothing is added under it.
             title={busy ? busyText : t("lock.pin.enter")}
             testId="pay-confirm-pin"
-            entry={pinEntry}
+            entry={padEntry}
             disabled={pinBlocked}
             biometric={pinBiometric ? biometricKey : null}
             status={error}
@@ -1141,7 +1166,7 @@ export function ConfirmSheet({
           <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
         ) : (
           // A device-protected wallet: no field; Send names the phone's prompt it raises.
-          prompt === "passphrase" && !deviceLock && !(hardware && busy) && (
+          fieldShown && (
             <div className="form-field">
               <label htmlFor={fieldId}>{t(hardware ? "pay.confirm.trezor.passphrase" : "pay.confirm.passphrase")}</label>
               <input
@@ -1155,12 +1180,12 @@ export function ConfirmSheet({
                 aria-describedby={[error && `${fieldId}-error`, waitSecs > 0 && `${fieldId}-wait`].filter(Boolean).join(" ") || undefined}
                 // Mounted once the policy is known, or when the engine asks for it: focus it then (not on
                 // a phone, whose field waits for a tap: iOS takes no keys into a field a script focused).
-                autoFocus={!host.info.mobile}
+                autoFocus={!host.info.mobile && !detailsOpen}
                 disabled={busy}
                 onChange={(e) => setPassphrase(e.target.value)}
               />
               {device && actions.send && (
-                <DashButton type="button" variant="tintedBlue" data-testid="pay-confirm-device" disabled={busy || requestExpired || !waitKnown || retryAt !== null || countdown > 0} onClick={() => void send(true)}>
+                <DashButton type="button" variant="tintedBlue" data-testid="pay-confirm-device" arm armKey={detailsClosed} disabled={busy || requestExpired || !waitKnown || retryAt !== null} onClick={() => void send(true)}>
                   {t("settings.security.deviceSend", { provider: device })}
                 </DashButton>
               )}
@@ -1221,6 +1246,8 @@ export function ConfirmSheet({
               variant={actions.unsignedFirst ? "filledBlue" : "tintedBlue"}
               size="large"
               data-testid="pay-confirm-unsigned"
+              arm
+              armKey={detailsClosed}
               busy={creatingUnsigned}
               disabled={busy}
               onClick={() => void createUnsigned()}

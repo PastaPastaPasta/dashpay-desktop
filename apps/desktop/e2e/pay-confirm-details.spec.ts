@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createUnsignedFromDetails, fixtureUrl, fontsReady, openConfirmDetails, openPaySection, trackPageErrors } from "./helpers";
 import { PAYEE } from "./wallet";
 
@@ -9,9 +9,9 @@ const CHANGE = PAYEE.replace("Cd", "Ce");
 const SIZES = [{ width: 920, height: 600 }, { width: 1280, height: 820 }] as const;
 const PARTS = ["pay-confirm", "pay-confirm-amount", "pay-confirm-total", "pay-confirm-details", "pay-confirm-passphrase", "pay-confirm-cancel", "pay-confirm-send"];
 
-async function form(page: Page, amount = "1.5") {
+async function form(page: Page, amount = "1.5", scenario = "funded") {
   const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl("funded", "light"));
+  await page.goto(fixtureUrl(scenario, "light"));
   await page.getByTestId("toolbar").waitFor();
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(PAYEE);
@@ -19,10 +19,10 @@ async function form(page: Page, amount = "1.5") {
   return errors;
 }
 
-async function review(page: Page) {
+async function review(page: Page, action = "pay-confirm-send") {
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("pay-continue").click();
-  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
+  await expect(page.getByTestId(action)).toBeEnabled();
   await fontsReady(page);
 }
 
@@ -57,6 +57,7 @@ for (const viewport of SIZES)
       expect(await places(page)).toEqual(before);
 
       await field.fill("demo");
+      await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
       await field.press("Enter");
       await expect(page.getByTestId("pay-result-sent")).toBeVisible();
       expect(errors).toEqual([]);
@@ -119,3 +120,86 @@ test("a Create unsigned that fails says why on the review, which can still be se
   await page.getByTestId("pay-confirm-send").click();
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
 });
+
+const calls = (page: Page) => page.evaluate(() => window.__dwFixture!.calls);
+const SENDS = ["authorize", "draft_prepare", "draft_broadcast", "draft_create_unsigned"];
+
+/** The centre of `action`, where the dimming over the review takes the press while Details is open. */
+async function dimmed(page: Page, action: Locator) {
+  const box = (await action.boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await openConfirmDetails(page);
+  // The dimming takes no press for a moment after it shows.
+  await page.waitForTimeout(700);
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.className, at)).toBe("sheet-scrim");
+  return at;
+}
+
+for (const viewport of SIZES)
+  for (const [scenario, id, made] of [["unencrypted", "pay-confirm-send", "draft_broadcast"], ["watch-only", "pay-confirm-unsigned", "draft_create_unsigned"]] as const)
+    test(`a double click beside Details over ${id} only closes Details, and a click then works (${viewport.width} × ${viewport.height})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await form(page, "1.5", scenario);
+      await review(page, id);
+      const at = await dimmed(page, page.getByTestId(id));
+      const before = (await calls(page)).filter((c) => SENDS.includes(c));
+      await page.mouse.dblclick(at.x, at.y);
+      await expect(page.getByTestId("pay-confirm-details-sheet")).toHaveCount(0);
+      await page.waitForTimeout(700);
+      expect((await calls(page)).filter((c) => SENDS.includes(c))).toEqual(before);
+      await expect(page.getByTestId("pay-confirm")).toBeVisible();
+      await page.mouse.click(at.x, at.y);
+      await expect.poll(() => calls(page)).toContain(made);
+    });
+
+test("a double click on Create unsigned that fails at once sends nothing", async ({ page }) => {
+  await form(page, "1.5", "unencrypted");
+  await review(page);
+  await page.evaluate(() => window.__dwFixture!.fail("draft_create_unsigned", "rpc"));
+  const create = (await openConfirmDetails(page)).getByTestId("pay-confirm-unsigned");
+  await expect(create).toBeEnabled();
+  const box = (await create.boundingBox())!;
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByTestId("pay-confirm-error")).not.toBeEmpty();
+  await page.waitForTimeout(700);
+  expect(await calls(page)).not.toContain("draft_prepare");
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
+});
+
+/** Focus is in Details, over the review, and Escape closes Details alone; then `target` has the focus. */
+async function staysInDetails(page: Page, target: Locator) {
+  const details = page.getByTestId("pay-confirm-details-sheet");
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await details.evaluate((d) => d.contains(document.activeElement)), "focus in Details").toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(target).toBeFocused();
+}
+
+test("a wrong passphrase refused while Details is open leaves the focus there until it closes", async ({ page }) => {
+  await form(page);
+  await review(page);
+  const field = page.getByTestId("pay-confirm-passphrase");
+  await field.fill("not the passphrase");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+  await page.getByTestId("pay-confirm-send").click();
+  await expect.poll(() => calls(page)).toContain("authorize");
+  await openConfirmDetails(page);
+  await release.evaluate((go) => go());
+  await expect(page.getByTestId("pay-confirm-error")).not.toBeEmpty();
+  await staysInDetails(page, field);
+});
+
+for (const [scenario, id] of [["funded", "pay-confirm-passphrase"], ["unencrypted", "pay-confirm-cancel"]] as const)
+  test(`the payment settings read while Details is open leave the focus there until it closes (${scenario})`, async ({ page }) => {
+    await form(page, "1.5", scenario);
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("payment_authentication", undefined, true));
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-confirm-policy")).toBeVisible();
+    await openConfirmDetails(page);
+    await release.evaluate((go) => go());
+    await expect(page.getByTestId("pay-confirm-policy")).toHaveCount(0);
+    await staysInDetails(page, page.getByTestId(id));
+  });
