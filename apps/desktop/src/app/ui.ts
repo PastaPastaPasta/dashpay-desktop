@@ -5,6 +5,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { ChosenNetwork, ContactSortName, MasternodeKeyRoleName, PaymentRequestLink, Route, ThemeName, ToolsTab, UiSettings, WalletConnectOrigin } from "../api/generated/types";
 import type { StoreRefusedData } from "../api/storeOpen";
+import { device } from "./device";
 
 export type { Route, ToolsTab };
 export type ThemeChoice = ThemeName | null;
@@ -154,6 +155,8 @@ export interface UiState {
   switchRefusal: { network: ChosenNetwork; refusal: StoreRefusedData } | null;
   /** How many mounted views show a recovery phrase (`useSecretScreen`, U-02 D15). */
   secrets: number;
+  /** How many mounted views only keep the screen out of captures (`useCaptureGuard`). */
+  guards: number;
   /** Whether the content protection those views need is in effect (D27; set by the shell). */
   protection: Protection;
   /** Contacts (DP2-07): the selected contact (its identity id), whatever opened it (DP2-07 D11). */
@@ -252,6 +255,7 @@ let state: UiState = {
   switching: null,
   switchRefusal: null,
   secrets: 0,
+  guards: 0,
   protection: "off",
   contact: null,
   addContact: null,
@@ -347,20 +351,64 @@ export function useUi<T>(select: (s: UiState) => T): T {
  * kept out of screen captures where the OS allows (U-02 D15). Returns whether that is in effect:
  * the view renders its secret part only once it is `on` (D27). */
 export function useSecretScreen(active = true): Protection {
-  useEffect(() => {
-    if (!active) return;
-    ui.set({ secrets: ui.get().secrets + 1 });
-    // Released a frame after the view is gone, so no frame of it is drawn unprotected; a secret view
-    // that replaces this one counts before then, so the protection never drops between them.
-    return () => {
-      const release = () => ui.set({ secrets: ui.get().secrets - 1 });
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(release));
-      else release();
-    };
-  }, [active]);
+  useCounted("secrets", active);
   // Before the shell has heard of this view, whatever the store says is about the last one.
   return useUi((s) => (s.secrets > 0 ? s.protection : "pending"));
 }
+
+/** Counts a view in `key` while `active`. Released a frame after the view is gone, so no frame of it is
+ * drawn unprotected; a view that replaces it counts before then, so the protection never drops between
+ * them. */
+function useCounted(key: "secrets" | "guards", active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    ui.set({ [key]: ui.get()[key] + 1 });
+    return () => {
+      const release = () => ui.set({ [key]: ui.get()[key] - 1 });
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(release));
+      else release();
+    };
+  }, [key, active]);
+}
+
+/** Keeps the screen out of captures while a view takes a credential, and lets it draw at once: a lock
+ * screen never waits. On Android only: iOS can't keep a capture out, only cover the whole window, which
+ * would stop unlocking during a screen share, so there the page itself shows less while it is captured
+ * (`data-captured`, styles/pin.css); and a computer's window stays capturable (#2258). */
+export function useCaptureGuard(active = true) {
+  useCounted("guards", active && device.info.os === "android");
+}
+
+/** [`useCaptureGuard`] beside a field that comes and goes within its view. */
+export function CaptureGuard() {
+  useCaptureGuard();
+  return null;
+}
+
+/** The guard of a field whose text can itself be a secret, shown in the clear: a link that carries a key,
+ * a command's passphrase. A computer's window is kept out of captures too, while the field `holds` one;
+ * iOS masks it while the screen is captured (`CAPTURE_MASK`). */
+export function useClearTextGuard(holds: boolean) {
+  const { os } = device.info;
+  useCounted("guards", os === "android" || (holds && os !== "ios"));
+}
+
+/** The class of a field iOS masks while the screen is captured (styles/pin.css). */
+export const CAPTURE_MASK = "capture-mask";
+
+const isCaptured = () => document.documentElement.hasAttribute("data-captured");
+const onCaptured = (changed: () => void) => {
+  const watch = new MutationObserver(changed);
+  watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-captured"] });
+  return () => watch.disconnect();
+};
+
+/** Whether an iPhone's screen is recorded or shared now: a shown passphrase goes back to a password
+ * field, as the mask alone leaves the keyboard's own pop-ups. */
+export const useCaptured = () => useSyncExternalStore(onCaptured, isCaptured, () => false);
+
+/** Whether a mounted view needs the screen kept out of captures. */
+export const useCapturesOff = () => useUi((s) => s.secrets > 0 || s.guards > 0);
 
 /** Asks the shell for the content protection again after it failed. */
 export function retryProtection() {

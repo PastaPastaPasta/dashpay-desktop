@@ -11,7 +11,7 @@ import { errorMessage, hasCode } from "../../api/backend";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
-import { navigate, ui } from "../../app/ui";
+import { CAPTURE_MASK, navigate, ui, useClearTextGuard } from "../../app/ui";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { ActionBar } from "../../components/ActionBar";
@@ -237,6 +237,8 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  // The link carries the invitation's key.
+  useClearTextGuard(text !== "");
   const paste = async () => {
     setBusy(true);
     setProblem(null);
@@ -266,6 +268,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
           {CLAIM_COPY.paste.field}
           <textarea
             rows={3}
+            className={CAPTURE_MASK}
             data-testid="claim-paste-field"
             value={text}
             autoFocus

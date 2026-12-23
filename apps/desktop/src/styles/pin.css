@@ -184,7 +184,13 @@
   inset: calc(var(--pin-gap-y) / -2) calc(var(--pin-gap-x) / -2);
 }
 
-.pin-key:active:not(:disabled) {
+/* An iPhone can't keep a recording out. While the screen is recorded or shared (`data-captured`, set by the
+   plugin) no press is drawn, and text that is a secret in the clear is masked. */
+:root[data-captured] .capture-mask {
+  -webkit-text-security: disc;
+}
+
+:root:not([data-captured]) .pin-key:active:not(:disabled) {
   background: var(--pin-press-fill);
   color: var(--pin-press-ink);
   transition: none;
