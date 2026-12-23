@@ -85,7 +85,8 @@ DASHPAY §3.2 left these open; E0-05 implements them as below (rulings by pasta,
    unsettled"; "restore in progress" is defined nowhere. It runs for every wallet with keys unless the wallet has no
    identity on file and Platform proved, on this installation within the last 7 days, that its seed owns none (the
    wallet-local marker `dashpay.no_identity`, which a `.dwbackup` does not carry). After 7 days, and after DP6-01's
-   "find" (`forget_proven_absence`), discovery runs again.
+   "find" (`look_again`, marker `dashpay.look_again`), discovery runs again. The proof itself stays until an identity is
+   found: the status rests on it (BL-153 D3).
 2. **No identity signer.** §3.2 lists `identity_signer?`. The bring-up and the unlock drain pass none: the DIP-15
    auto-accept pass submits state transitions, which unattended work never does (§2.6, E0-04).
 3. **`IdentityUnsettled`.** Any non-`Ready` outcome of a bring-up without keys (a locked vault), or one the vault locked
