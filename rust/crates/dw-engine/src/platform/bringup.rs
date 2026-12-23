@@ -31,12 +31,15 @@ use dw_vault::{Credential, GrantKind, GrantPurpose};
 use platform_wallet::PlatformWalletError;
 use platform_wallet::manager::startup::{
     DEFAULT_STARTUP_BUDGET, ScanKeyError, WalletStartupOptions, WalletStartupOutcome,
+    WalletStartupStatus,
 };
+use platform_wallet::wallet::identity::network::IdentityDiscoveryOptions;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use super::balances::BALANCE_PASS_EVERY;
 use super::contest_watch;
+use super::recovery::{open_indexes, scan_is_incomplete, wallet_identities};
 use super::runtime::{PlatformSignal, RefreshAsk, Stamped, Supervisor, guard};
 use super::startup::StartupStatus;
 use super::startup_status::{DashPayStartup, SpvState};
@@ -1106,6 +1109,23 @@ impl NetworkSession {
                 gap_limit: None,
             },
         );
+        let mut before = None;
+        let call = async {
+            // The indexes the scan does not reach on its own.
+            let from = IdentityDiscoveryOptions::default().gap_limit;
+            let open = (open_indexes(manager, id).await.iter()).any(|index| *index >= from);
+            if open {
+                before = Some(wallet_identities(manager, id).await);
+            }
+            // The key is built only for these reads, as the library does.
+            match keys.filter(|_| open).map(|k| k.scan.resolve()) {
+                Some(Ok(master)) => {
+                    self.beside_open_indexes(manager, id, from, &master, call)
+                        .await
+                }
+                _ => call.await,
+            }
+        };
         let mut lock = self.platform.lock.subscribe();
         let locked = async {
             match keys {
@@ -1115,14 +1135,30 @@ impl NetworkSession {
         };
         // The lock first: a key the lock ended can make the call answer at
         // once, and both are then ready (review r1 M5).
-        tokio::select! {
+        let mut ended = tokio::select! {
             biased;
             () = locked => Ended::Locked,
             ended = tokio::time::timeout(budget + BUDGET_SLACK, call) => match ended {
                 Ok(result) => Ended::Done(result.map_err(EngineError::from)),
                 Err(_) => Ended::OverBudget,
             },
+        };
+        let Some(before) = before else {
+            return ended;
+        };
+        // The first identity gets the rest of a recovery from this bring-up;
+        // another one, or one this bring-up missed, from the next, as one
+        // that a search finds.
+        let first = before.is_empty()
+            && matches!(&ended, Ended::Done(Ok(outcome)) if outcome.identity_id.is_some());
+        let queued = !first && self.queue_discovered(manager, id, &before).await > 0;
+        if let Ended::Done(Ok(outcome)) = &mut ended
+            && !queued
+            && !scan_is_incomplete(manager, id).await
+        {
+            settle_scan(outcome);
         }
+        ended
     }
 
     /// The bring-up's providers, or `None` unless the vault is prompt-free.
@@ -1450,6 +1486,16 @@ impl NetworkSession {
         if let Err(e) = settled.await {
             tracing::warn!(wallet_id = %id, error = %e, "could not settle the search to run again");
         }
+    }
+}
+
+/// The last open identity index was answered after the library looked: what it
+/// would have said since. It ranks an open index last, so nothing else is
+/// left where it names that.
+pub(super) fn settle_scan(outcome: &mut WalletStartupOutcome) {
+    outcome.identity_scan_incomplete = false;
+    if outcome.status == WalletStartupStatus::IdentityScanIncomplete {
+        outcome.status = WalletStartupStatus::Ready;
     }
 }
 
