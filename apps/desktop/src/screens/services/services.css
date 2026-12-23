@@ -1,0 +1,41 @@
+/* The services a flow goes through: who on the start side, what each gets on the end side. */
+
+.services-rows {
+  display: grid;
+  margin: 0;
+}
+
+.services-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  column-gap: var(--dw-space-l);
+  padding-block: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+.services-row:last-child {
+  border-bottom: 1px solid var(--dw-role-separator);
+}
+
+.services-row dt {
+  color: var(--dw-role-text-primary);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.services-row dd {
+  display: grid;
+  gap: var(--dw-space-xxs);
+  align-content: start;
+  margin: 0;
+  color: var(--dw-role-text-primary);
+}
+
+.services-role {
+  display: block;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-weight);
+  line-height: var(--dw-type-footnote-line);
+}

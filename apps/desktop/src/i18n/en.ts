@@ -26,6 +26,7 @@ import { platform } from "./catalog/platform";
 import { rates } from "./catalog/rates";
 import { receive } from "./catalog/receive";
 import { routes } from "./catalog/routes";
+import { services } from "./catalog/services";
 import { settings } from "./catalog/settings";
 import { shell } from "./catalog/shell";
 import { storeUpgrade } from "./catalog/storeUpgrade";
@@ -48,6 +49,7 @@ export const en = {
   onboarding,
   dex,
   giftCards,
+  services,
   explore,
   walletconnect,
   home,

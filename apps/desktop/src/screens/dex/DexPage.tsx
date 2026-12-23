@@ -48,6 +48,7 @@ import { fundsRows, useChosenFunds, usePayFunds, type FundsChoice } from "../pay
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import type { DraftSpec } from "../pay/useDraft";
+import { SwapServicesSheet, useServicesSeen } from "../services/ServicesSheet";
 import "./dex.css";
 
 type Mode =
@@ -360,6 +361,10 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   const [buyRefund, setBuyRefund] = useState("");
   const [buyActiveOrderId, setBuyActiveOrderId] = useState<string | null>(null);
 
+  const [introduced, acceptServices] = useServicesSeen("swap");
+  // The preview off mainnet quotes example addresses, so there is nothing of the user's to say.
+  const introduce = !introduced && !preview && ((mode.kind === "sell") || (mode.kind === "buy" && mode.step !== "deposit"));
+
   const catalog = useDexAssets(walletId);
 
   const ordersQuery = useQuery({
@@ -507,7 +512,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
     );
   }
 
-  if (mode.kind === "sell") {
+  if (mode.kind === "sell" && !introduce) {
     return (
       <SellFlow
         key={handoffs}
@@ -564,7 +569,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
     );
   }
 
-  if (mode.kind === "buy") {
+  if (mode.kind === "buy" && !introduce) {
     const activeOrder = buyActiveOrderId ? orders.find((o) => o.id === buyActiveOrderId) ?? null : null;
     return (
       <BuyFlow
@@ -715,6 +720,15 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
             ))}
           </ul>
         </section>
+      )}
+      {introduce && (
+        <SwapServicesSheet
+          onContinue={acceptServices}
+          onClose={() => {
+            setPrefillBanner(null);
+            setMode({ kind: "portal" });
+          }}
+        />
       )}
     </div>
   );

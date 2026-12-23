@@ -9,6 +9,7 @@ import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo,
 import { useBackend } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { navigate, useUi } from "../../app/ui";
+import { GiftServicesSheet, useServicesSeen } from "../services/ServicesSheet";
 import { generalMoreTab } from "../settings/General";
 import { giftFavoritesKey } from "../../app/walletLocalState";
 import { useCompact } from "../../app/layout";
@@ -386,6 +387,7 @@ export function GiftBuyPane({
 }) {
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive, created } = useActiveOrder(catalog, wallet.walletId);
+  const [introduced, acceptServices] = useServicesSeen("giftCards");
   // The catalog may re-read while buying: the newest copy of this merchant, else the one chosen.
   const current = catalog.merchants.find((m) => m.key === merchant.key) ?? merchant;
   if (active)
@@ -410,22 +412,32 @@ export function GiftBuyPane({
       />
     );
   return (
-    <PurchasePane
-      key={current.key}
-      merchant={current}
-      wallet={wallet}
-      network={network}
-      piggyCatalogReady={catalog.piggyCatalogReady}
-      ctxAccount={catalog.ctxAccount.data ?? null}
-      piggyAccount={catalog.piggyAccount.data ?? null}
-      piggyStored={catalog.piggyStored.data ?? []}
-      bitrefillAccount={catalog.bitrefillAccount.data ?? null}
-      cardsrelayAccount={catalog.cardsrelayAccount.data ?? null}
-      onClose={onClose}
-      onOrderCreated={created}
-      details={details}
-      signInOffers={signInOffers}
-    />
+    <>
+      <PurchasePane
+        key={current.key}
+        merchant={current}
+        wallet={wallet}
+        network={network}
+        piggyCatalogReady={catalog.piggyCatalogReady}
+        ctxAccount={catalog.ctxAccount.data ?? null}
+        piggyAccount={catalog.piggyAccount.data ?? null}
+        piggyStored={catalog.piggyStored.data ?? []}
+        bitrefillAccount={catalog.bitrefillAccount.data ?? null}
+        cardsrelayAccount={catalog.cardsrelayAccount.data ?? null}
+        onClose={onClose}
+        onOrderCreated={created}
+        details={details}
+        signInOffers={signInOffers}
+      />
+      {!introduced && (
+        <GiftServicesSheet
+          sellers={{ ctx: catalog.ctxEnabled, piggy: catalog.piggySupported, bitrefill: catalog.bitrefillSupported, cardsrelay: catalog.cardsrelaySupported }}
+          onContinue={acceptServices}
+          onChoose={openGiftCardSettings}
+          onClose={onClose}
+        />
+      )}
+    </>
   );
 }
 
