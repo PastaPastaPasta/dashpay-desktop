@@ -96,6 +96,44 @@ for (const theme of FUNCTIONAL_THEMES) {
     await shot(page, theme, "removed");
   });
 
+  test(`the wallet's own news leaves the published addresses' buttons usable · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    const sheet = page.getByTestId("tip-sheet");
+    const publish = (kind: Kind) => page.getByTestId("tip-" + kind).getByRole("button", { name: "Publish" });
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "dashpay_tip_addresses").length);
+    const hold = () => page.evaluate(() => { (window as unknown as { answerTips: () => void }).answerTips = window.__dwFixture!.hold("dashpay_tip_addresses", undefined, true); });
+    const answer = () => page.evaluate(() => (window as unknown as { answerTips: () => void }).answerTips());
+    /** Resolves once the renderer has answered the news: the balance under the sheet is read again. */
+    const news = async () => {
+      const seen = () => page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "platform_addresses").length);
+      const before = await seen();
+      await page.evaluate(() => {
+        const f = window.__dwFixture!;
+        f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
+      });
+      await expect.poll(seen).toBeGreaterThan(before);
+    };
+    for (const kind of ["core", "platform", "shielded"] as const) await expect(publish(kind)).toBeEnabled();
+    const opened = await reads();
+    await hold();
+    await news();
+    for (const kind of ["core", "platform", "shielded"] as const) await expect(publish(kind)).toBeEnabled();
+    expect(await reads()).toBe(opened);
+    await publish("core").click();
+    await authorize(page, page.getByTestId("tip-confirm"));
+    await expect(sheet.getByRole("status")).toHaveText("Checking published addresses…");
+    await expect(publish("platform")).toBeDisabled();
+    await shot(page, theme, "checking");
+    await news();
+    expect(await reads()).toBe(opened + 1);
+    await answer();
+    await expect(sheet.getByRole("status")).toHaveText("Published addresses updated.");
+    await expect(publish("platform")).toBeEnabled();
+    await expect(page.getByTestId("tip-core").getByRole("button", { name: "Remove" })).toBeEnabled();
+    await shot(page, theme, "updated");
+  });
+
   for (const kind of ["core", "platform", "shielded"] as const) {
     test(`pay a username from the ${kind} balance · ${theme}`, async ({ page }) => {
       const contact = kind === "core";

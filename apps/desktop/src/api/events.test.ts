@@ -304,6 +304,26 @@ describe("event bridge", () => {
     expect(client.getQueryState(keys.dashpayStatus("b"))?.isInvalidated).toBe(false);
   });
 
+  it("a Platform change re-reads the wallet's own published addresses only after a failed read", async () => {
+    const client = new QueryClient();
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+    await bridged(fake, client, "testnet");
+    const published = vi.fn(async () => ({ revision: "1" }));
+    const shielded = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error("not synced")).mockResolvedValue("address");
+    const stops = [
+      new QueryObserver(client, { queryKey: keys.ownTipAddresses("a", "i"), queryFn: published, staleTime: Infinity, retry: false }).subscribe(() => undefined),
+      new QueryObserver<string>(client, { queryKey: keys.ownShieldedTipAddress("a", "i"), queryFn: shielded, staleTime: Infinity, retry: false }).subscribe(() => undefined),
+    ];
+    await vi.waitFor(() => expect(client.getQueryState(keys.ownShieldedTipAddress("a", "i"))?.status).toBe("error"));
+    for (const domain of ["shielded", "platformAddresses", "identities"] as const) emit({ kind: "platform", network: "testnet", walletId: "a", change: { domain } });
+    await vi.waitFor(() => expect(client.getQueryData(keys.ownShieldedTipAddress("a", "i"))).toBe("address"));
+    emit({ kind: "platform", network: "testnet", walletId: "a", change: { domain: "shielded" } });
+    expect(published).toHaveBeenCalledTimes(1);
+    expect(shielded).toHaveBeenCalledTimes(2);
+    stops.forEach((stop) => stop());
+  });
+
   it("a names or identities change rereads the wallet list, whose DPNS username names the wallet", async () => {
     for (const change of [{ domain: "names" }, { domain: "identities" }] as const) {
       const client = new QueryClient();

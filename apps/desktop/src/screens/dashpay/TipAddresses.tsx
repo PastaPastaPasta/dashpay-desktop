@@ -82,12 +82,12 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
   const [problem, setProblem] = useState("");
   const [saved, setSaved] = useState(false);
   const read = useQuery({
-    queryKey: keys.tipAddresses(walletId, identity),
+    queryKey: keys.ownTipAddresses(walletId, identity),
     queryFn: () => b.dashpayTipAddresses(walletId, identity, null),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
   const shielded = useQuery({
-    queryKey: keys.shieldedTipAddress(walletId, identity),
+    queryKey: keys.ownShieldedTipAddress(walletId, identity),
     queryFn: () => b.dashpayPreviewTipAddress(walletId, identity, "shielded"),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
@@ -158,9 +158,8 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
             </>
           ) : (
             <>
-              {saved && <p role="status" className="sheet-text">{t("dashpay.tips.saved")}</p>}
+              {(saved || read.isPending) && <p role="status" className="sheet-text">{t(read.isFetching ? "dashpay.tips.loading" : "dashpay.tips.saved")}</p>}
               {problem && <p role="alert" className="form-problem">{problem}</p>}
-              {read.isPending && <p role="status">{t("dashpay.tips.loading")}</p>}
 {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : hasCode(read.error, "platform.timeout") ? "common.tookTooLong" : "dashpay.tips.failed")}</p>}
               {list && !compact && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
               {list && <div className="tip-list">{kinds.map(kind => {
