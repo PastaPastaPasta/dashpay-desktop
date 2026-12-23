@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { SHIPPED_LOCALES } from "../src/i18n/locales";
 import { fixtureUrl } from "./helpers";
 import { PAYEE } from "./wallet";
 
@@ -114,6 +115,26 @@ for (const [name, open] of [["a merchant's request", request], ["three people pa
       const at = await foot(page);
       expect(at, "the foot closes the sheet, the form's gap under the facts").toEqual({ under: 0, sides: [0, 0], gap: at.formGap, formGap: at.formGap });
     });
+
+// The languages with the longest words, and the one written from the right.
+for (const { tag } of SHIPPED_LOCALES.filter((l) => ["de", "ru", "pl", "ar"].includes(l.tag)))
+  test(`in ${tag}, the passphrase, the buttons and Total stand in view, with room for the facts`, async ({ page }) => {
+    await page.setViewportSize({ width: 920, height: 600 });
+    await page.goto(fixtureUrl("funded", "light", `&lang=${tag}`));
+    await page.getByTestId("toolbar").waitFor();
+    await (await request(page)).click();
+    await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+    await page.waitForTimeout(1200);
+    await record(page);
+    await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(3);
+    expect((await frames(page)).at(-1)!.hidden).toEqual([]);
+    const { room, cut } = await page.locator(".pinned-foot").evaluate((el) => ({
+      room: el.getBoundingClientRect().top - el.closest(".sheet-body")!.getBoundingClientRect().top,
+      cut: [...el.querySelectorAll<HTMLElement>(".dash-button, label, p")].filter((e) => e.scrollWidth > e.clientWidth + 1 && !e.classList.contains("sr-only")).map((e) => e.textContent),
+    }));
+    expect(room, "px of the facts above the foot").toBeGreaterThan(150);
+    expect(cut, "words past their box").toEqual([]);
+  });
 
 test("the facts scroll behind the buttons, and a scroll of the user's stays", async ({ page }) => {
   await page.setViewportSize({ width: 920, height: 600 });

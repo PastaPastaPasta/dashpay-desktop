@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { SHIPPED_LOCALES } from "../src/i18n/locales";
 import { fixtureUrl, openTransfer, type TransferRoute } from "./helpers";
 
 // A move between balances in the smallest window: its passphrase step stands whole in view under a review of any length
@@ -96,3 +97,24 @@ for (const [name, route, amount, go] of MOVES) {
     expect(await frames(page), "no passphrase step").toEqual([]);
   });
 }
+
+// The languages with the longest words, and the one written from the right, on the longest review.
+for (const { tag } of SHIPPED_LOCALES.filter((l) => ["de", "ru", "pl", "ar"].includes(l.tag)))
+  test(`Shielded to Dash in ${tag}: the passphrase, Authorize and Cancel stand in view, with room for the review`, async ({ page }) => {
+    const [, route, amount, go] = MOVES[1];
+    await page.setViewportSize({ width: 920, height: 600 });
+    await page.goto(fixtureUrl("funded", "light", `&lang=${tag}`));
+    await review(page, route, amount, go);
+    await page.getByTestId(go).click();
+    await expect(page.getByTestId("grant-sheet").locator('input[type="password"]')).toBeFocused();
+    await page.waitForTimeout(1200);
+    await record(page);
+    await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(3);
+    expect((await frames(page)).at(-1)!.hidden).toEqual([]);
+    const { room, cut } = await page.locator(".pinned-foot").evaluate((el) => ({
+      room: el.getBoundingClientRect().top - el.closest(".sheet-body")!.getBoundingClientRect().top,
+      cut: [...el.querySelectorAll<HTMLElement>(".dash-button, label, p")].filter((e) => e.scrollWidth > e.clientWidth + 1 && !e.classList.contains("sr-only")).map((e) => e.textContent),
+    }));
+    expect(room, "px of the review above the step").toBeGreaterThan(100);
+    expect(cut, "words past their box").toEqual([]);
+  });
