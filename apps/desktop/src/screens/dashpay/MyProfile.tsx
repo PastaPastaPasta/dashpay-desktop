@@ -45,6 +45,7 @@ import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
 import { ShareSheet, useCanShareUsername } from "./ShareSheet";
 import { TransferUsername } from "../marketplace/TransferUsername";
 import { CheckTransfers } from "./IdentityTransfer";
+import { OldIdentityOffer, OldIdentitySheet } from "./OldIdentity";
 import { ConnectAppSheet } from "./ConnectAppSheet";
 import { MyCode } from "./MyCode";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
@@ -199,6 +200,8 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
   const [picking, setPicking] = useState<string | null>(null);
   const [giving, setGiving] = useState<string | null>(null);
   const usernames = useRef<HTMLDivElement>(null);
+  const [moving, setMoving] = useState(false);
+  const oldKey = useRef<HTMLButtonElement>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   useEffect(() => {
     setPickError(null);
@@ -269,6 +272,8 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
         ) : <p className="profile-username">{headerModel(main, contest).username}</p>}
         {pickError && <p className="form-problem" role="alert" data-testid="profile-primary-error">{pickError}</p>}
         {giving !== null && <TransferUsername walletId={walletId} identity={main.identity} label={giving} last={main.names.length === 1} after={() => usernames.current?.querySelector("button") ?? null} onClose={() => setGiving(null)} />}
+        <OldIdentityOffer buttonRef={oldKey} onOpen={() => setMoving(true)} />
+        {moving && <OldIdentitySheet walletId={walletId} identity={main.identity} returnFocus={() => oldKey.current} onClose={() => setMoving(false)} />}
       </div>
       {!usernamesOnly && <div className="profile-id" data-testid="profile-identity">
         {PROFILE_COPY.identity}

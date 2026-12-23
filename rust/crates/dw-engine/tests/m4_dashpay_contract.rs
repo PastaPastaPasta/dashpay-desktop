@@ -225,6 +225,9 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.delist_name",
     "DashPay.purchase_name",
     "DashPay.transfer_name",
+    // Moving a username with a raw key of its old identity.
+    "DashPay.old_identity_check",
+    "DashPay.old_identity_transfer",
     // Platform tokens.
     "DashPay.token_balances",
     "DashPay.token_history",
@@ -253,6 +256,7 @@ const FACADE: &[&str] = &[
     "marketplace.rs",
     "names.rs",
     "notifications.rs",
+    "old_identity.rs",
     "payments.rs",
     "platform_addresses.rs",
     "profile.rs",
@@ -356,6 +360,7 @@ const NOT_FACADE: &[&str] = &[
     "names_check.rs",
     "names_net.rs",
     "notifications_tests.rs",
+    "old_identity_tests.rs",
     "own_unlock_tests.rs",
     "payment_locks.rs",
     "payments_tests.rs",
@@ -1741,6 +1746,11 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.delist_name(s(), s(), s()).await.map(drop),
             dp.purchase_name(s(), s(), 1, s()).await.map(drop),
             dp.transfer_name(s(), s(), s(), s()).await.map(drop),
+            dp.old_identity_check(s(), BearerSecret::new(s()))
+                .await
+                .map(drop),
+            dp.old_identity_transfer(s(), s(), BearerSecret::new(s()))
+                .await,
         ] {
             assert_eq!(refused.unwrap_err().code(), "invalid_argument");
         }

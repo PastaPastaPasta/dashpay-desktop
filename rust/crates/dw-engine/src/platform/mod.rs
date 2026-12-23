@@ -74,6 +74,7 @@ mod names_check;
 mod notifications;
 #[cfg(test)]
 mod notifications_tests;
+mod old_identity;
 pub(crate) mod payment_locks;
 mod payments;
 #[cfg(test)]
@@ -218,6 +219,7 @@ pub use names::{
     UsernameCheck, UsernameRule, UsernameRuleCheck, check_username,
 };
 pub use notifications::{DashPayEvent, EventKind, EventPage, MAX_NEWS};
+pub use old_identity::OldIdentityCheck;
 pub use payments::{
     ActivityDirection, ActivityFilter, ActivityItem, ActivityPage, ContactPayOutcome,
     ContactPayQuote, Counterparty, LockResolution, PaymentLock, PaymentSource, PayoutState,

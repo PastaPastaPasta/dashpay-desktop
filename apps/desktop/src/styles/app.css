@@ -8344,6 +8344,33 @@ button.bell-row-open:focus-visible {
   max-width: 60ch;
 }
 
+.old-identity-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  margin-block: var(--dw-space-m);
+  padding-block-start: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.old-identity-offer-text {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
+.old-identity-note {
+  margin: 0;
+}
+
+/* Takes no room, and no gap of its stack, until it says something. */
+.form-stack > [data-testid="old-identity-problem"]:empty {
+  position: absolute;
+}
+
 .identity-transfer {
   display: flex;
   flex-direction: column;

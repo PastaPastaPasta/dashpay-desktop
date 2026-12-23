@@ -31,7 +31,7 @@ use self::credits::{
 use self::flows::{GrantAction, GrantRequest};
 use self::invitations::InvitationStatus;
 use self::keys::{FoundIdentity, IdentityDetail, IdentityRefresh, IdentitySummary};
-use self::marketplace::{MarketplaceHistoryEvent, MarketplaceName};
+use self::marketplace::{MarketplaceHistoryEvent, MarketplaceName, OldIdentityCheck};
 use self::names::{ContestStatus, NameAvailability, NameOutcome, UserHit, UsernameCheck};
 use self::platform_addresses::{
     IncomingTransfer, MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
@@ -564,6 +564,35 @@ commands! {
             .transfer_name(identity, name, recipient, grant)
             .await?;
         Ok(result.into())
+    }
+
+    /// What a private key of another identity can do for that identity's
+    /// usernames. The key is a secret: used for this call, never stored.
+    #[facade("DashPay::old_identity_check")]
+    fn old_identity_check(
+        state,
+        wallet_id: String,
+        identity: String,
+        key: String,
+    ) -> OldIdentityCheck {
+        let key = BearerSecret::new(key);
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.old_identity_check(identity, key).await?.into())
+    }
+
+    /// Moves a username to this wallet's `identity`, signed with a private
+    /// key of the identity that owns it.
+    #[facade("DashPay::old_identity_transfer")]
+    fn old_identity_transfer(
+        state,
+        wallet_id: String,
+        identity: String,
+        name: String,
+        key: String,
+    ) -> () {
+        let key = BearerSecret::new(key);
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.old_identity_transfer(identity, name, key).await?)
     }
 
     // Credits.

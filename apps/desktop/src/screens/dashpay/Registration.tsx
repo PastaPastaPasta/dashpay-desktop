@@ -57,6 +57,7 @@ import { ShareSheet } from "./ShareSheet";
 import { IdentityTopUp } from "./TopUpSheet";
 import { WelcomeSteps } from "./Welcome";
 import { IdentityTransfer } from "./IdentityTransfer";
+import { OldIdentityOffer, OldIdentitySheet } from "./OldIdentity";
 
 export function StepHeader({ n, title, id, titleRef }: { n: 1 | 2; title: string; id: string; titleRef?: RefObject<HTMLHeadingElement | null> }) {
   useT();
@@ -1059,6 +1060,8 @@ export function RegistrationScreen({
   useModel(wiz);
   const id = useId();
   const [votingInfo, setVotingInfo] = useState(false);
+  const [movingTo, setMovingTo] = useState<string | null>(null);
+  const oldKey = useRef<HTMLButtonElement>(null);
   const [sharing, setSharing] = useState(false);
   // As on My Profile, sharing follows the engine's link for the name shown. An open sheet closes
   // once that link is refused or the name is gone, and waits for another click.
@@ -1168,7 +1171,14 @@ export function RegistrationScreen({
           <RegistrationStepper step={step} claim={claim} kind={model.kind} />
         </CompactOnly>
       )}
-      {model.identity && <IdentityTransfer key={model.identity} walletId={wiz.walletId} identity={model.identity} />}
+      {model.identity && (
+        <>
+          <IdentityTransfer key={model.identity} walletId={wiz.walletId} identity={model.identity} />
+          <OldIdentityOffer buttonRef={oldKey} onOpen={() => setMovingTo(model.identity ?? null)} />
+        </>
+      )}
+      {/* Beside the offer, not in it: the first username to arrive takes the offer away, and the result stays. */}
+      {movingTo !== null && <OldIdentitySheet walletId={wiz.walletId} identity={movingTo} returnFocus={() => oldKey.current ?? title.current} onClose={() => setMovingTo(null)} />}
       {wiz.finished && (
         <p className="registration-line verbatim" role="status" data-testid="registration-finished">
           {REG_COPY.finished(wiz.finished)}

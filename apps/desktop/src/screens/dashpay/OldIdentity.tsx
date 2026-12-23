@@ -1,0 +1,213 @@
+// "Have a private key for an old identity?": moves a username here from an identity this wallet
+// doesn't hold (#2095). The key is asked for, used to look up the identity's usernames and to sign
+// the move, and dropped when the sheet goes back or closes. It is never stored.
+
+import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { keys, useBackend } from "../../api/queries";
+import { useStillOpen } from "../../app/stillOpen";
+import { DashButton } from "../../components/basics";
+import { CopyValue, DetailRow } from "../../components/detail";
+import { Sheet } from "../../components/sheet";
+import { checkErrorText, moveErrorText, refusalText, type FoundOldIdentity } from "../../dashpay/oldIdentity";
+import { PROFILE_COPY } from "../../dashpay/profile";
+import { useT } from "../../i18n";
+
+const P = "dashpay.oldIdentity";
+
+export function OldIdentityOffer({ buttonRef, onOpen }: { buttonRef: RefObject<HTMLButtonElement | null>; onOpen: () => void }) {
+  const t = useT();
+  return (
+    <div className="old-identity-offer" data-testid="old-identity-offer">
+      <div className="old-identity-offer-text">
+        <strong>{t(`${P}.offer.title`)}</strong>
+        <span className="field-hint">{t(`${P}.offer.text`)}</span>
+      </div>
+      <DashButton variant="tintedBlue" size="small" data-testid="old-identity-open" aria-haspopup="dialog" ref={buttonRef} onClick={onOpen}>
+        {t(`${P}.offer.action`)}
+      </DashButton>
+    </div>
+  );
+}
+
+export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: { walletId: string; identity: string; returnFocus: () => HTMLElement | null; onClose: () => void }) {
+  const t = useT();
+  const b = useBackend();
+  const queries = useQueryClient();
+  const id = useId();
+  const open = useStillOpen();
+  const [key, setKey] = useState("");
+  const [found, setFound] = useState<FoundOldIdentity | null>(null);
+  const [name, setName] = useState<string | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const run = async (act: () => Promise<void>, text: (e: unknown) => string) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await act();
+    } catch (e) {
+      if (open.current) setProblem(text(e));
+    } finally {
+      running.current = false;
+      if (open.current) setBusy(false);
+    }
+  };
+  const choose = (next: FoundOldIdentity) => {
+    setFound(next);
+    setName(next.names.length === 1 ? next.names[0] : null);
+  };
+  const find = (e: FormEvent) => {
+    e.preventDefault();
+    if (key.trim() === "") return;
+    void run(async () => {
+      const check = await b.oldIdentityCheck(walletId, identity, key.trim());
+      if (!open.current) return;
+      if (check.kind === "ready") choose(check);
+      else setProblem(refusalText(check));
+    }, checkErrorText);
+  };
+  const move = (label: string) =>
+    void run(async () => {
+      await b.oldIdentityTransfer(walletId, identity, label, key.trim());
+      setMoved(label);
+      // The name moved whether or not this read shows it yet; My profile can check again.
+      void b
+        .refreshUsernames(walletId, identity)
+        .catch(() => undefined)
+        .then(() => queries.invalidateQueries({ queryKey: keys.identities(walletId) }));
+    }, moveErrorText);
+  const back = () => {
+    setKey("");
+    setFound(null);
+    setProblem(null);
+  };
+  const line = (
+    <p className="form-problem" role="alert" id={`${id}-problem`} data-testid="old-identity-problem">
+      {problem}
+    </p>
+  );
+
+  const left = found?.names.filter((n) => n !== moved) ?? [];
+  const step = moved !== null ? "done" : found ? "choose" : "key";
+  return (
+    <Sheet title={t(step === "done" ? `${P}.done.title` : `${P}.title`)} width="small" testId="old-identity-sheet" focusKey={step} closable={!busy || step === "key"} returnFocus={returnFocus} onClose={onClose}>
+      {step === "done" ? (
+        <div className="form-stack" data-testid="old-identity-done">
+          <p className="sheet-text verbatim" role="status">
+            {t.rich(`${P}.done.text`, { username: <bdi dir="ltr">{`@${moved}`}</bdi> })}
+          </p>
+          <p className="field-hint old-identity-note">{t(`${P}.done.contacts`)}</p>
+          <div className="sheet-actions">
+            {left.length > 0 && (
+              <DashButton
+                variant="tintedBlue"
+                size="large"
+                data-testid="old-identity-another"
+                onClick={() => {
+                  choose({ ...found!, names: left });
+                  setMoved(null);
+                }}
+              >
+                {t(`${P}.done.another`)}
+              </DashButton>
+            )}
+            <DashButton variant="filledBlue" size="large" data-testid="old-identity-finish" data-result-action onClick={onClose}>
+              {t(`${P}.done.done`)}
+            </DashButton>
+          </div>
+        </div>
+      ) : found ? (
+        <form
+          className="form-stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name !== null) move(name);
+          }}
+        >
+          {found.names.length > 1 && (
+            <fieldset className="topup-choices old-identity-names" aria-labelledby={`${id}-names`} disabled={busy}>
+              <span className="field-hint" id={`${id}-names`}>
+                {t(`${P}.choose.title`)}
+              </span>
+              {found.names.map((label) => (
+                <label key={label} className="topup-choice" data-testid="old-identity-name" data-name={label}>
+                  <input type="radio" name={`${id}-name`} checked={name === label} onChange={() => setName(label)} />
+                  <bdi className="topup-choice-amount verbatim" dir="ltr">{`@${label}`}</bdi>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <dl className="detail-list card-l1">
+            {found.names.length === 1 && (
+              <DetailRow label={t(`${P}.choose.name`)} testId="old-identity-only-name">
+                <bdi className="verbatim" dir="ltr">{`@${found.names[0]}`}</bdi>
+              </DetailRow>
+            )}
+            <DetailRow label={t(`${P}.choose.from`)} testId="old-identity-from">
+              <CopyValue value={found.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
+            </DetailRow>
+            <DetailRow label={t(`${P}.choose.to`)} testId="old-identity-to">
+              <CopyValue value={identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
+            </DetailRow>
+          </dl>
+          <p className="sheet-text old-identity-note">{t(`${P}.only`)}</p>
+          <p className="field-hint old-identity-note">{t(`${P}.choose.fee`)}</p>
+          {line}
+          <div className="sheet-actions">
+            <DashButton variant="tintedGray" size="large" type="button" data-testid="old-identity-back" disabled={busy} onClick={back}>
+              {t("marketplace.back")}
+            </DashButton>
+            <DashButton variant="filledBlue" size="large" type="submit" data-testid="old-identity-move" arm data-autofocus={found.names.length === 1 || undefined} disabled={busy || name === null} aria-describedby={`${id}-problem`}>
+              {busy && <span className="spinner" aria-hidden="true" />}
+              {t(busy ? `${P}.choose.moving` : `${P}.choose.confirm`)}
+            </DashButton>
+          </div>
+        </form>
+      ) : (
+        <form className="form-stack" onSubmit={find}>
+          <p className="sheet-text old-identity-note">{t(`${P}.key.text`)}</p>
+          <p className="sheet-text old-identity-note">{t(`${P}.only`)}</p>
+          <div className="form-field">
+            <label htmlFor={`${id}-key`}>{t(`${P}.key.field`)}</label>
+            <input
+              id={`${id}-key`}
+              className="mono"
+              type="password"
+              data-testid="old-identity-key"
+              data-autofocus
+              value={key}
+              readOnly={busy}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={problem !== null || undefined}
+              aria-describedby={`${id}-hint ${id}-problem`}
+              onChange={(e) => {
+                setKey(e.target.value);
+                setProblem(null);
+              }}
+            />
+            <span className="field-hint" id={`${id}-hint`}>
+              {t(`${P}.key.hint`)}
+            </span>
+          </div>
+          {line}
+          <div className="sheet-actions">
+            <DashButton variant="tintedGray" size="large" type="button" onClick={onClose}>
+              {t("common.cancel")}
+            </DashButton>
+            <DashButton variant="filledBlue" size="large" type="submit" data-testid="old-identity-find" disabled={busy || key.trim() === ""}>
+              {busy && <span className="spinner" aria-hidden="true" />}
+              {t(busy ? `${P}.key.finding` : `${P}.key.find`)}
+            </DashButton>
+          </div>
+        </form>
+      )}
+    </Sheet>
+  );
+}
