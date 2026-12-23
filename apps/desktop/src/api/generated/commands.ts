@@ -1076,6 +1076,20 @@ export function resetPinWithBiometric(newPin: string, prompt: DevicePrompt): Pro
 }
 
 /**
+ * A new PIN for an open wallet whose key the phone lost, PIN or device
+ * lock, with no biometric left that opens it: after the next lock nothing
+ * would. Only while a phrase in the vault was never backed up and wrong
+ * PINs did not destroy the PIN (`newPinDue` in the status); otherwise
+ * `app.restore_needed`, or `app.pin_required` while the wallet still
+ * opens. The phone's own lock is asked first where it has one (one system
+ * prompt). The vault's passphrase becomes a new secret sealed under
+ * `newPin`, as `passphraseToPin` does, revoking every lease.
+ */
+export function replaceLostPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus | null> {
+  return invoke<DeviceUnlockStatus | null>("replace_lost_pin", { newPin, prompt });
+}
+
+/**
  * "Use a passphrase" on a PIN wallet: the PIN (counted), then the
  * vault's passphrase changes from the secret to `newPassphrase` (as
  * `changePassphrase` does, revoking every lease), and the PIN and
@@ -5682,6 +5696,7 @@ export type CommandArgs = {
   unlock_with_pin: { pin: string; mixingOnly: boolean };
   change_pin: { oldPin: string; newPin: string };
   reset_pin_with_biometric: { newPin: string; prompt: DevicePrompt };
+  replace_lost_pin: { newPin: string; prompt: DevicePrompt };
   pin_to_passphrase: { pin: string; newPassphrase: string };
   passphrase_to_pin: { passphrase: string; newPin: string };
   device_to_pin: { newPin: string; prompt: DevicePrompt };
@@ -6319,6 +6334,7 @@ export type CommandResults = {
   unlock_with_pin: LockStatus;
   change_pin: DeviceUnlockStatus | null;
   reset_pin_with_biometric: DeviceUnlockStatus;
+  replace_lost_pin: DeviceUnlockStatus | null;
   pin_to_passphrase: LockStatus;
   passphrase_to_pin: LockStatus;
   device_to_pin: DeviceUnlockStatus | null;
@@ -6958,6 +6974,7 @@ export const COMMANDS: Record<CommandName, string> = {
   unlock_with_pin: "vault",
   change_pin: "vault",
   reset_pin_with_biometric: "vault",
+  replace_lost_pin: "vault",
   pin_to_passphrase: "vault",
   passphrase_to_pin: "vault",
   device_to_pin: "vault",
@@ -7584,6 +7601,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.pin_rejected",
   "app.pin_unavailable",
   "app.pin_invalidated",
+  "app.new_pin_needed",
+  "app.restore_needed",
   "invalid_config",
   "invalid_argument",
   "network_not_open",
