@@ -30,8 +30,8 @@ for (const [kind, scenario, text] of RECIPIENTS)
     await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeChecked();
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.01");
     const seen = await placesSeen(page);
-    expect(seen.amount, "the amount's place in every frame").toHaveLength(1);
-    expect(seen.from, "the balances' place in every frame").toHaveLength(1);
+    expect(seen.amount, "the amount's place in every frame that shows it").toHaveLength(1);
+    expect(seen.from, "the balances' place in every frame that shows it").toHaveLength(1);
     expect(errors).toEqual([]);
   });
 
@@ -59,8 +59,8 @@ test("in a narrow window, with prices and an amount typed, reading a recipient m
     await page.getByTestId("pay-address").waitFor();
   }
   const seen = await placesSeen(page);
-  expect(seen.amount, "the amount's place in every frame").toHaveLength(1);
-  expect(seen.from, "the balances' place in every frame").toHaveLength(1);
+  expect(seen.amount, "the amount's place in every frame that shows it").toHaveLength(1);
+  expect(seen.from, "the balances' place in every frame that shows it").toHaveLength(1);
   // The room is let go with the window's width.
   await page.getByTestId("pay-address").fill(PLATFORM);
   await page.getByTestId("platform-send-intro").waitFor();
@@ -128,6 +128,26 @@ test("a Platform address: Max says nothing of what was typed, and typing or anot
   await page.getByTestId("pay-from-platform").getByRole("radio").check();
   await expect(max).toHaveAttribute("aria-pressed", "false");
   await expect(amount).toHaveValue("0.01");
+  expect(errors).toEqual([]);
+});
+
+test("a Platform address: everything sent with Max leaves nothing of a refused amount for the next payment", async ({ page }) => {
+  const errors = await openPriced(page);
+  await page.getByTestId("pay-address").fill(PLATFORM);
+  await page.getByTestId("platform-send-intro").waitFor();
+  const amount = page.getByTestId("pay-amount");
+  await page.getByTestId("pay-amount-toggle").click();
+  await amount.fill("1.234");
+  await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await page.getByTestId("pay-max").click();
+  await page.getByTestId("pay-continue").click();
+  await authorize(page, page.getByTestId("platform-send-go"));
+  await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
+  await page.getByTestId("platform-send-done").click();
+  await expect(page.getByTestId("platform-send-sheet")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await expect(amount).toHaveValue("");
+  await expect(amount).toHaveAttribute("aria-invalid", "false");
   expect(errors).toEqual([]);
 });
 

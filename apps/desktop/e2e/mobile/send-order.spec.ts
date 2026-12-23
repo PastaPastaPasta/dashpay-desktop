@@ -26,8 +26,8 @@ for (const [kind, scenario, text] of RECIPIENTS)
       }
       await settle(page);
       const seen = await placesSeen(page);
-      expect(seen.amount, "the amount's place in every frame").toHaveLength(1);
-      expect(seen.from, "From's place in every frame").toHaveLength(1);
+      expect(seen.amount, "the amount's place in every frame that shows it").toHaveLength(1);
+      expect(seen.from, "From's place in every frame that shows it").toHaveLength(1);
     });
 
 test("a Platform address: Max on shows no figure of what was typed, and says what it sends under From", async ({ page }, info) => {
@@ -48,5 +48,5 @@ test("a Platform address: Max on shows no figure of what was typed, and says wha
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.1");
   await expect(page.getByTestId("pay-amount-other")).toBeVisible();
   const seen = await placesSeen(page);
-  expect([seen.amount.length, seen.from.length], "the places in every frame").toEqual([1, 1]);
+  expect([seen.amount.length, seen.from.length], "the places in every frame that shows them").toEqual([1, 1]);
 });

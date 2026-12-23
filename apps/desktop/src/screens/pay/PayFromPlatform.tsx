@@ -272,6 +272,12 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   // Only an unanswered one waits here: a send that may still land is quoted (its exact retry passes; anything else is refused on the form).
   const waiting = hasUnansweredOp(activity.data);
   const [notice, setNotice] = useState<string | null>(null);
+  // An amount refused in a currency leaves the DASH text empty already: only the entry can drop it.
+  const clearAmount = () => {
+    if (amount.text === "") amount.fiat.onChange("");
+    else amount.setText("");
+    setMax(false);
+  };
   const asked = sendAmount(max, amount.settled ? amount.duffs : undefined);
   // Nothing is quoted behind a result: the send's own events would check its amount against what it left.
   const showing = flow.step === "done";
@@ -324,8 +330,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
     if (landing === null || landedAs === null || flow.step === "done" || flow.running || confirmed !== null) return;
     // The engine answers an address in its canonical lower case; bech32m is never mixed case.
     if (landedAs !== "refused" && landingEntry?.payInstance === payInstance && landing.to !== null && landing.to.toLowerCase() === to.trim().toLowerCase()) {
-      amount.setText("");
-      setMax(false);
+      clearAmount();
       onSent();
     }
     setLanding(null);
@@ -335,8 +340,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
     flow.reset();
     if (sent) {
       setLanding(null);
-      amount.setText("");
-      setMax(false);
+      clearAmount();
       onSent();
     }
   };
@@ -361,8 +365,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   useEffect(() => {
     if (sentInBackground) close(true);
     else if (went) {
-      amount.setText("");
-      setMax(false);
+      clearAmount();
     }
   }, [went, sentInBackground]); // eslint-disable-line react-hooks/exhaustive-deps
 
