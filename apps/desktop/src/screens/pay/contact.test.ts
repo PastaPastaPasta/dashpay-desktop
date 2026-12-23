@@ -319,7 +319,7 @@ describe("IOS-050 U-03's promise and refusals for a contact (D9, D13)", () => {
   });
 });
 
-describe("the review and the payment name the same payee (#644, #2778)", () => {
+describe("the review and the payment name the same payee (#2778)", () => {
   const pays: ContactRecipient = { identity: "me", contact: "carol", amount: 1, subtractFee: false, note: null };
   const drawn = (contact: string, username: string | null, identity = "me") => ({ identity, payee: payeeOf({ contact, alias: null, displayName: "Carol", username }) });
 
