@@ -770,3 +770,5 @@ each write. Nothing is signed by hand and no PGP key is involved before 1.0; see
 9. **The U-07 jobs have not run on GitHub yet.** `ui-playwright` and `e2e-tauri-linux` were run locally
    with the same commands (the Playwright image; a private X display on agentbox). Their first
    run on GitHub is the first push of U-07.
+
+<!-- throwaway: lower -->
