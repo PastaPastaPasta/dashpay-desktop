@@ -333,6 +333,34 @@ test("welcome on a phone: light status-bar icons on its blue; a first run's Adva
   await expect(page.locator("html")).toHaveAttribute("data-status-bar", "dark");
 });
 
+test("welcome on a phone: Testnet whose choice could not be saved stays Testnet on Create", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  const activeNetwork = () =>
+    page
+      .evaluate(async () => {
+        const ipc = (window as unknown as { __TAURI_INTERNALS__?: { invoke(c: string, a: unknown): Promise<{ dirName: string } | null> } }).__TAURI_INTERNALS__;
+        return ipc ? ((await ipc.invoke("active_network", {}))?.dirName ?? null) : null;
+      })
+      .catch(() => null);
+  await openPhone(page, "no-wallet-mainnet", "light", "", "android");
+  await page.evaluate(() => void (window.__dwFixture!.world.networkSwitch = { saveFails: true }));
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-network-testnet").tap();
+  await expect.poll(activeNetwork).toBe("testnet");
+  await expect(page.locator(".toast")).toContainText("The network choice could not be saved.");
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  await page.getByTestId("onboarding-advanced").tap();
+  await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("onboarding-advanced-sheet").locator(".sheet-close").tap();
+  await page.evaluate(() => void (window.__dwFixture!.world.networkSwitch = {}));
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  expect(await activeNetwork()).toBe("testnet");
+  expect(await page.evaluate(() => window.__dwFixture!.world.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
+  expect(errors).toEqual([]);
+});
+
 test("onboarding: a brand welcome with one primary action, the network under Advanced", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await expect(page.getByTestId("onboarding")).toHaveAttribute("data-hero", "true");
