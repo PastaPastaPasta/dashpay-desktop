@@ -128,13 +128,14 @@ export const WAITING_SHIELDED = {
 };
 export const WAITING_SAYS = { held: "held by an earlier payment", scanning: "still syncing" };
 
-/** Runs `check` while every registration quote is asked again and none has answered. */
+/** Runs `check` while every registration quote is asked again, as each pass over the Platform addresses
+ * asks them, and none has answered. */
 export async function whileQuotesAreRead(page: Page, check: () => Promise<void>) {
   const read = await page.evaluateHandle(() => {
     const f = window.__dwFixture!;
     const release = f.hold("registration_quote", undefined, true);
     const from = f.calls.length;
-    f.emit({ kind: "eventsOverflowed" } as never);
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
     return { release, from };
   });
   await expect.poll(() => read.evaluate(({ from }) => window.__dwFixture!.calls.slice(from).filter((c) => c === "registration_quote").length)).toBeGreaterThanOrEqual(3);
@@ -167,7 +168,7 @@ export async function setPlatform(page: Page, credits: string) {
     const f = window.__dwFixture!;
     const p = f.world.pending.platform!;
     p.addresses = p.addresses.map((a, i) => ({ ...a, credits: i === 0 ? c : "0" }));
-    f.emit({ kind: "eventsOverflowed" } as never);
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
   }, credits);
 }
 

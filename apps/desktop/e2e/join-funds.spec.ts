@@ -175,10 +175,11 @@ test("C, Dash locked in the wallet: the page and the step say where it is, not t
 });
 
 test("F, Platform does not answer: no Dash is asked for, and the step says which balance could not be read", async ({ page }) => {
-  await open(page, "empty-activity", "&hold=registration_quote");
+  await page.goto(fixtureUrl("empty-activity", "light"));
+  await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => {
     window.__dwFixture!.world.pending.platform!.quoteFails = true;
-    window.__dwFixture!.release("registration_quote");
+    return window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" });
   });
   await expect(create(page)).toBeEnabled();
   await expect(shortfall(page)).toHaveCount(0);
