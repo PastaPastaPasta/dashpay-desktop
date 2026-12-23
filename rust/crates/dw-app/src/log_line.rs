@@ -51,6 +51,9 @@ const NUMBER: &[&str] = &[
     "total", "transient", "version", "wallets",
 ];
 
+/// Of [`NUMBER`], those whose long numbers are no height of a scan's.
+const NO_HEIGHT: &[&str] = &["exit", "tip", "version"];
+
 #[rustfmt::skip]
 const ID: &[&str] = &[
     "activity_id", "conflicted_txid", "contact", "doc", "document", "from_identity", "id",
@@ -159,6 +162,8 @@ fn names_an_amount(before: &str) -> bool {
 /// address or a version is none.
 fn number(rest: &str, before: &str, digits_stay: bool) -> (usize, bool) {
     let mut len = run(rest, |b| b.is_ascii_digit() || b".,".contains(b));
+    // A range is two numbers.
+    len = rest[..len].find("..").unwrap_or(len);
     len -= rest[..len].len() - rest[..len].trim_end_matches(['.', ',']).len();
     let digits = rest[..len].bytes().filter(|b| b.is_ascii_digit()).count();
     let unit = rest[len..].trim_start_matches([' ', '\u{a0}']);
@@ -318,8 +323,8 @@ impl Numbers {
         }
     }
 
-    /// `number`, which may be a range (`5..10`), its heights as they may be
-    /// written; `named`: the text calls it one.
+    /// `number`, its heights as they may be written; `named`: the text calls
+    /// it one.
     fn write(self, number: &str, named: bool) -> String {
         let mut out = String::with_capacity(number.len());
         for part in number.split_inclusive(|c: char| !c.is_ascii_digit()) {
@@ -439,15 +444,14 @@ impl Fields<'_> {
         if self.result.is_err() || name.starts_with("log.") {
             return;
         }
-        let height = name.ends_with("height");
+        let no_height = NO_HEIGHT.contains(&name) || name.ends_with("_ms");
         let value = match shown(name) {
             _ if name == "message" => mask_value(value, self.numbers),
-            Show::Text | Show::Number if number && !height => value.to_owned(),
-            Show::Text => mask_value(value, self.numbers),
-            Show::Number => mask(
+            Show::Text if !number => mask_value(value, self.numbers),
+            Show::Text | Show::Number => mask(
                 value,
                 Numbers {
-                    long_is_height: height || name == "phases",
+                    long_is_height: !no_height,
                     heights: self.numbers.heights,
                     ..Numbers::STAY
                 },
@@ -665,6 +669,9 @@ mod tests {
             tracing::warn!(target: F, "heights {}..{} will never be scanned", height, height + 1);
             tracing::info!(target: "platform_wallet::manager::accessors", from_height = height, "SPV rescan: rewound wallet synced_height to arm a filter rescan");
             tracing::warn!(target: "dw_engine::platform", error = %"Asset Lock proof core chain height 2580770 is higher than the current consensus core height 2580769.", "refused");
+            tracing::info!(target: "dw_engine::platform::bringup", wallet_id = %TXID, floor = height, "DIP-15 rescan scheduled for new contact accounts");
+            tracing::warn!(target: "dw_engine::replay_record", value = "2580770:2593147", "unreadable replay record: spends wait for a rescan from the birth height");
+            tracing::warn!(target: "dw_engine::events", wallet = %TXID, height, regained = 1, removed = 2, "applied a fork truncation no event announced");
             tracing::info!(target: "dash_spv::sync::chainlock::manager", "ChainLock signature verified for height {}", height);
             tracing::info!(target: "dash_spv::sync::masternodes::manager", cycle_height = height, "Mining window missed");
         });
@@ -684,12 +691,68 @@ mod tests {
             "heights 258…..258… will never be scanned",
             "to arm a filter rescan from_height=258…",
             "core chain height 258… is higher than the current consensus core height 258….",
+            "floor=…",
+            "birth height value=…",
+            "height=258… regained=… removed=2",
             "ChainLock signature verified for height 2580770",
             "Mining window missed cycle_height=2580770",
         ]) {
             assert!(line.ends_with(end), "{line:?} does not end with {end:?}");
         }
-        assert_eq!(logged.len(), 11);
+        assert_eq!(logged.len(), 14);
+    }
+
+    /// A line added later, here or in a pinned crate, keeps to the rule too:
+    /// only a target named here may write a block's whole height. Add one only
+    /// if its heights say nothing of a wallet, a payment, a contact or a scan.
+    #[test]
+    fn only_the_chains_own_lines_write_a_whole_height() {
+        const H: u32 = 2_580_770;
+        macro_rules! whole {
+            ($($target:literal)*) => {[$((
+                $target,
+                lines(|| {
+                    tracing::info!(target: $target, height = H, "a");
+                    tracing::info!(target: $target, from_height = ?Some(H), scanned_to = H, found = H, detail = H, floor = H, "b");
+                    tracing::info!(target: $target, "block at height {H}, scan {H}-{H}, {H}..{H}, height={H} ({H})");
+                    tracing::info!(target: $target, "heights 999999..{H} and {H}..={H}");
+                    tracing::warn!(target: $target, error = %format!("no filter at height {H} of {H}"), "c");
+                })
+                .iter()
+                .any(|line| line.contains("2580")),
+            )),*]};
+        }
+        let whole = whole!(
+            "dash_spv" "dash_spv::client::lifecycle" "dash_spv::network"
+            "dash_spv::storage" "dash_spv::sync" "dash_spv::sync::block_headers"
+            "dash_spv::sync::blocks" "dash_spv::sync::chainlock"
+            "dash_spv::sync::filter_headers" "dash_spv::sync::filters"
+            "dash_spv::sync::masternodes" "dash_spv::sync::mempool"
+            "dash_spv::sync::sync_coordinator" "dash_sdk::platform" "key_wallet"
+            "key_wallet_manager" "platform_wallet" "platform_wallet::manager"
+            "platform_wallet::wallet::asset_lock" "platform_wallet::wallet::identity"
+            "platform_wallet::wallet::shielded" "platform_wallet_storage"
+            "dw_app" "dw_engine" "dw_coinjoin" "a_crate_added_later"
+        );
+        let whole: Vec<_> = whole.iter().filter(|(_, w)| *w).map(|(t, _)| *t).collect();
+        assert_eq!(
+            whole,
+            [
+                "dash_spv::sync::block_headers",
+                "dash_spv::sync::chainlock",
+                "dash_spv::sync::masternodes",
+            ]
+        );
+    }
+
+    /// The pinned crates name transactions, addresses and blocks at debug.
+    #[test]
+    fn the_file_keeps_nothing_below_info() {
+        for directive in crate::FILE_LOG_FILTER.split(',') {
+            let level = directive.rsplit('=').next().unwrap();
+            assert!(["info", "warn", "error"].contains(&level), "{directive}");
+        }
+        assert!(crate::FILE_LOG_FILTER.contains(",dash_spv::sync::blocks=warn"));
     }
 
     /// Texts the SDK, the wallet crate and Platform itself put in errors.

@@ -326,4 +326,5 @@ export const ja: Record<string, Message> = {
   "contacts.pane.moreActions": "その他の操作",
   "activity.list.taxCategory": "税区分", "activity.list.allCategories": "すべての区分", "activity.tax.title": "税区分", "activity.tax.automatic": "自動（{category}）", "activity.tax.income": "収入", "activity.tax.expense": "支出", "activity.tax.transferIn": "振替入金", "activity.tax.transferOut": "振替出金", "activity.tax.internal": "内部", "activity.tax.failed": "税区分を保存できませんでした。もう一度お試しください。",
   "settings.about.license.thirdPartyOpen": "サードパーティのライセンス",
+  "settings.about.support.introLog": "アプリの動作ログが含まれます。金額、アドレス、名前、鍵は含まれません。ただし、アプリを使用した日時はわかります。",
 };

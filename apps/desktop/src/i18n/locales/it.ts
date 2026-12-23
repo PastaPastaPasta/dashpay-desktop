@@ -326,4 +326,5 @@ export const it: Record<string, Message> = {
   "contacts.pane.moreActions": "Altre azioni",
   "activity.list.taxCategory": "Categoria fiscale", "activity.list.allCategories": "Tutte le categorie", "activity.tax.title": "Categoria fiscale", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Reddito", "activity.tax.expense": "Spesa", "activity.tax.transferIn": "Trasf. in entrata", "activity.tax.transferOut": "Trasf. in uscita", "activity.tax.internal": "Interna", "activity.tax.failed": "Impossibile salvare la categoria fiscale. Riprova.",
   "settings.about.license.thirdPartyOpen": "Licenze di terze parti",
+  "settings.about.support.introLog": "Include un registro di ciò che l'app ha fatto. Importi, indirizzi, nomi e chiavi sono esclusi. Mostra però quando l'app è stata usata.",
 };
