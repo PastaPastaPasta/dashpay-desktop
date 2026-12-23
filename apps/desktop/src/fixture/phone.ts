@@ -76,6 +76,8 @@ export interface PhoneWorld {
   pinDestroyed: boolean;
   /** The phone invalidated the PIN's store key (`app.pin_invalidated`); the biometric item is kept. */
   pinInvalidated?: boolean;
+  /** The vault can't be written (a full disk): a new PIN is not saved. */
+  vaultFull?: boolean;
   /** The phone lost the secret (its screen lock was removed). */
   keyLost: boolean;
   /** No secure hardware: no app PIN and no device lock can be kept (`pin=noHardware`). */

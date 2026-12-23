@@ -298,6 +298,10 @@ codes! {
         /// No wallet is added: nothing on this phone opens this vault again
         /// once it locks. Its recovery phrase restores it.
         RestoreNeeded = "app.restore_needed",
+        /// The new PIN of a wallet whose key the phone lost is not in the
+        /// vault: its write failed. Only the open app still has the wallet's
+        /// key, so the PIN is set again now; closing the app loses the wallet.
+        NewPinUnsaved = "app.new_pin_unsaved",
     }
 }
 

@@ -376,6 +376,8 @@ export const onboarding = {
       pin_invalidated: "This phone's security changed, so the PIN no longer opens this wallet.",
       /** Adding a wallet after the phone dropped the key: the open wallet comes first. */
       new_pin_needed: "Set a new PIN in Security first, then add the wallet.",
+      /** Its write failed, and only the open app still has the key: never say to close it. */
+      new_pin_unsaved: "The new PIN wasn't saved. Set it again in Security before the wallet locks.",
       restore_needed: "This phone can no longer open your wallet once it locks. Restore it with its recovery phrase first.",
       pin_biometric_changed: "Enter your PIN.",
       pin_biometric_unavailable: "Enter your PIN.",

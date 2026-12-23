@@ -7627,6 +7627,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.pin_invalidated",
   "app.new_pin_needed",
   "app.restore_needed",
+  "app.new_pin_unsaved",
   "invalid_config",
   "invalid_argument",
   "network_not_open",

@@ -45,6 +45,33 @@ for (const wallet of ["pin-nobio", "device"] as const) {
   });
 }
 
+test("a new PIN that could not be saved says so, sends nobody to a restart, and is set again", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await expect(sheet(page)).toBeVisible();
+  const key = page.getByTestId("lost-pin-new").getByRole("button", { name: "5", exact: true });
+  // Once the sheet has slid in.
+  let before = await key.boundingBox();
+  await expect(async () => {
+    const last = before;
+    before = await key.boundingBox();
+    expect(before).toEqual(last);
+  }).toPass({ intervals: [150] });
+  await page.evaluate(() => (window.__dwFixture!.world.phone!.vaultFull = true));
+  await setNewPin(page);
+  const error = sheet(page).getByRole("alert").filter({ hasText: "wasn't saved" });
+  await expect(error).toHaveText("The new PIN wasn't saved. Try again. If it fails again, free up space on this phone.");
+  await expect(sheet(page)).not.toContainText(/reopen|restart/i);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  // The pad starts over on the same sheet, with nothing of it off the screen.
+  await expect(page.getByRole("heading", { name: "New PIN", exact: true })).toBeVisible();
+  await expect(error).toBeInViewport({ ratio: 1 });
+  expect(await key.boundingBox()).toEqual(before);
+  expect(await world<string>(page, "lock.state")).toBe("unlocked");
+  await page.evaluate(() => (window.__dwFixture!.world.phone!.vaultFull = false));
+  await setNewPin(page);
+  await expect(sheet(page)).toHaveCount(0);
+});
+
 test("it is offered once; closed, it does not come back by itself, and Security opens it again", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();

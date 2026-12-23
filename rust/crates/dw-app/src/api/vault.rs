@@ -752,7 +752,7 @@ impl CredentialInput {
                         ));
                     }
                     let changes = state.device.changes().await;
-                    state.device.settled(session)?;
+                    settled(state, session).await?;
                     state
                         .device
                         .require_recovery_finished(session, SlotKind::Pin)
@@ -858,7 +858,7 @@ pub(crate) async fn create_pin_vault(
     pin: Zeroizing<String>,
 ) -> Result<LockStatus, AppError> {
     check_new_pin(&pin)?;
-    state.device.settled(session)?;
+    settled(state, session).await?;
     if session.vault().vault_id().is_some() {
         return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
     }
@@ -1052,8 +1052,42 @@ async fn require_new_pin_due(state: &AppState, session: &NetworkSession, _limit:
     match way_back_in(state, session).await? {
         WayBackIn::NewPin => Ok(()),
         WayBackIn::Open => Err(pin_required()),
-        WayBackIn::Phrase => Err(AppError::app(AppCode::RestoreNeeded, "a new PIN takes the recovery phrase here")),
+        WayBackIn::Phrase => Err(restore_needed()),
     }
+}
+
+/// No earlier vault write is in doubt ([`crate::device_unlock::DeviceUnlock::settled`]). A restart
+/// settles one, and drops the key of an open vault: it is asked for only where something still opens
+/// the vault after it. A locked vault has no key to drop.
+async fn settled(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
+    let Err(restart) = state.device.settled(session) else {
+        return Ok(());
+    };
+    if session.vault().lock_state() == dw_vault::LockState::Locked {
+        return Err(restart);
+    }
+    Err(match way_back_in(state, session).await? {
+        WayBackIn::Open => restart,
+        WayBackIn::NewPin => new_pin_unsaved(),
+        WayBackIn::Phrase => restore_needed(),
+    })
+}
+
+fn new_pin_unsaved() -> AppError {
+    AppError::app(AppCode::NewPinUnsaved, "the new PIN was not saved: set it again while the wallet is open")
+}
+
+/// The store did not keep the new PIN's entry, or not as written.
+fn pin_entry_unsaved(e: AppError) -> AppError {
+    if e.code_str() != AppCode::DeviceUnlockFailed.as_str() && !may_have_written(&e) {
+        return e;
+    }
+    tracing::warn!(error = %e, "the new PIN's entry was not kept");
+    new_pin_unsaved()
+}
+
+fn restore_needed() -> AppError {
+    AppError::app(AppCode::RestoreNeeded, "a new PIN takes the recovery phrase here")
 }
 
 async fn key_is_lost(state: &AppState, slot: &Slot) -> bool {
@@ -1084,7 +1118,7 @@ async fn pin_secret(
     // Its vault write failed: only a new session, which reads the vault from disk, tells whether it
     // takes this secret. Refused here it would be counted, and that write could undo the one before.
     if state.device.is_unproven(session, &slot) {
-        state.device.settled(session)?;
+        settled(state, session).await?;
     }
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
@@ -2427,7 +2461,7 @@ commands! {
     fn create_vault_with_device(state, prompt: DevicePrompt) -> LockStatus {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
@@ -2522,7 +2556,7 @@ commands! {
         let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         state.device.require_recovery_finished(&session, SlotKind::Device).await?;
         let (old, slot) = device_passphrase(&state, &session, prompt).await?;
         let dir = session.data_dir().to_owned();
@@ -2566,7 +2600,7 @@ commands! {
         let session = state.session().await?;
         session.wallet_info(&id)?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         let dir = session.data_dir().to_owned();
         // An index that can't be read is put back as it was if the recovery doesn't happen, so
         // the wallet still reads as device-protected and takes no typed guesses.
@@ -2819,7 +2853,7 @@ commands! {
         check_new_pin(&pin)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         let slot = pin_slot(&state, &session).await?.ok_or_else(pin_not_protected)?;
         if !state.device.pin_state(&slot, pin_cap(&session)).await?.invalidated {
             return Err(pin_required());
@@ -2857,7 +2891,7 @@ commands! {
         let _changes = state.device.changes().await;
         // An earlier try of this whose vault write failed is what this one makes good.
         if !pin_slot(&state, &session).await.is_ok_and(|pin| pin.is_some_and(|pin| state.device.is_unproven(&session, &pin))) {
-            state.device.settled(&session)?;
+            settled(&state, &session).await?;
         }
         let limit = state.device.pin_limit().await;
         require_new_pin_due(&state, &session, &limit).await?;
@@ -2881,14 +2915,14 @@ commands! {
             Ok(label) => label,
             Err(e) => {
                 restore(&state).await;
-                return Err(e);
+                return Err(pin_entry_unsaved(e));
             }
         };
         // Read back before the vault goes by it: nothing else will open this vault.
         if let Err(e) = state.device.reads_back(&turn, &label, &pin, &secret).await {
             state.device.abandon(&dir, SlotKind::Pin, label).await;
             restore(&state).await;
-            return Err(e);
+            return Err(pin_entry_unsaved(e));
         }
         drop(pin);
         if let Err(e) = session.change_lost_passphrase(secret.passphrase()).await {
@@ -2897,10 +2931,10 @@ commands! {
                 tracing::warn!(error = %e, "the passphrase change failed; its PIN slot stays pending and a new PIN due");
                 state.device.hold_unproven(label, old);
                 state.device.hold_unsettled(&session);
-            } else {
-                state.device.abandon(&dir, SlotKind::Pin, label).await;
-                restore(&state).await;
+                return Err(new_pin_unsaved());
             }
+            state.device.abandon(&dir, SlotKind::Pin, label).await;
+            restore(&state).await;
             return Err(e);
         }
         drop(secret);
@@ -2928,7 +2962,7 @@ commands! {
         let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         state.device.require_recovery_finished(&session, SlotKind::Pin).await?;
         let (old, slot) = pin_passphrase(&state, &session, pin).await?;
         let dir = session.data_dir().to_owned();
@@ -2988,7 +3022,7 @@ commands! {
         check_new_pin(&pin)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         refuse_typed(&state, &session).await?;
         let vault_id = session
             .vault()
@@ -3035,7 +3069,7 @@ commands! {
         check_new_pin(&pin)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         if is_pin_wallet(&state, &session).await? {
             return Err(pin_required());
         }
@@ -3066,7 +3100,7 @@ commands! {
         let session = state.session().await?;
         session.wallet_info(&id)?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         let dir = session.data_dir().to_owned();
         let (previous, unread) = match pin_slot(&state, &session).await {
             Ok(previous) => (previous, None),
