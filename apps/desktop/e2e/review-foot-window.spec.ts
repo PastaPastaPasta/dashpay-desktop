@@ -50,6 +50,14 @@ const foot = (page: Page) =>
     return { under: Math.round(body.bottom - box.bottom), sides: [Math.round(box.left - body.left), Math.round(body.right - box.right)], gap: Math.round(first.top - facts.bottom), formGap: parseFloat(getComputedStyle(el.parentElement!).rowGap) };
   });
 
+/** Whether what scrolls behind the foot shows through it. */
+const paint = (page: Page) =>
+  page.locator(".confirm-foot").evaluate((el) => {
+    const { backgroundColor: c, boxShadow } = getComputedStyle(el);
+    if (c === "rgba(0, 0, 0, 0)" && boxShadow === "none") return "clear";
+    return /^rgb\(/.test(c) && boxShadow !== "none" ? "solid" : `${c} ${boxShadow}`;
+  });
+
 /** A merchant's payment request, the longest review, opened from its link. */
 async function request(page: Page) {
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
@@ -123,4 +131,37 @@ test("the facts scroll behind the buttons, and a scroll of the user's stays", as
   const over = await page.getByTestId("pay-confirm-send").evaluate((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); });
   expect(over, "nothing over Send").toBe(true);
   expect(await foot(page), "nothing shows under the foot").toMatchObject({ under: 0, sides: [0, 0] });
+  expect(await paint(page), "the facts do not show through the foot").toBe("solid");
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => paint(page), "nothing is behind the foot").toBe("clear");
+});
+
+test("a window made smaller and larger again under an open review keeps its buttons and Total in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await (await many(page)).click();
+  await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+  const body = page.locator('[data-testid="pay-confirm"] .sheet-body');
+  const room = () => body.evaluate((b) => [b.scrollHeight - b.clientHeight, b.scrollHeight - b.clientHeight - b.scrollTop].map(Math.round));
+  expect((await room())[0], "it fits a large window").toBe(0);
+  const inView = async (what: string) => {
+    await record(page);
+    await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(3);
+    expect((await frames(page)).at(-1)!.hidden, what).toEqual([]);
+  };
+  await page.setViewportSize({ width: 920, height: 600 });
+  await expect.poll(async () => (await room())[0], "too long for the small one").toBeGreaterThan(20);
+  await expect.poll(async () => (await room())[1], "at its end").toBe(0);
+  await inView("in the small window");
+  expect(await paint(page)).toBe("clear");
+  // Scrolled up by the user, then all of it fits: nothing is behind the foot any more.
+  await body.hover();
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(() => paint(page)).toBe("solid");
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await expect.poll(() => paint(page), "all of it fits again").toBe("clear");
+  await inView("in the large window");
+  await page.setViewportSize({ width: 920, height: 600 });
+  await expect.poll(async () => { const [size, left] = await room(); return size > 20 && left === 0; }, "at its end again").toBe(true);
 });
