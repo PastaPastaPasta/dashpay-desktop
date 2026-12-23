@@ -83,9 +83,8 @@ pub struct TopUpOutcome {
 
 /// Where a top-up's asset lock stands once the call returns. Past the
 /// funding, nothing is lost: the lock stays tracked until Platform's
-/// proved apply takes it (or the user resolves an unknown one),
-/// `pending_top_ups` lists it and `resume_top_up` (or Tools ▸ Repair
-/// "Finish transfers") applies it.
+/// proof shows it used, `pending_top_ups` lists it and `resume_top_up`
+/// (or Tools ▸ Repair "Finish transfers") applies it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TopUpState {

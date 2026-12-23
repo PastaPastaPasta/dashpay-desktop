@@ -2899,7 +2899,7 @@ fn credit(f: &Fixture, coin: OutPoint) {
 }
 
 /// A top-up left possibly sent is Repair's to settle, however long ago: its
-/// lock, confirmed after all, is listed only while the step's record names it.
+/// lock, confirmed after all, is listed and Finish applies it.
 #[test]
 fn an_old_top_up_of_unknown_outcome_stays_listed_when_its_lock_confirms() {
     let mut f = fixture(false);

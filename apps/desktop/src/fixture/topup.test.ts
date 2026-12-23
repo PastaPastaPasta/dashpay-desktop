@@ -68,8 +68,13 @@ describe("credits top-up (DP1-06's calls, DP1-10)", () => {
   });
 
   it("one Platform shows unused, or does not answer for, keeps pending", async () => {
-    install("dashpay-top-up-unused");
+    const { world } = install("dashpay-top-up-unused");
     const [row] = await cmd.creditsPendingTopUps(W);
+    const credits = world.dashpay!.credits!;
+    credits.proves = "nothing";
+    expect(await code(cmd.creditsResolveTopUp(W, row.txid))).toBe("platform.unavailable");
+    expect(await cmd.creditsPendingTopUps(W)).toEqual([row]);
+    credits.proves = "unused";
     expect(await code(cmd.creditsResolveTopUp(W, row.txid))).toBe("credits.top_up_pending");
     expect(await cmd.creditsPendingTopUps(W)).toEqual([{ ...row, consumptionUnknown: false }]);
   });

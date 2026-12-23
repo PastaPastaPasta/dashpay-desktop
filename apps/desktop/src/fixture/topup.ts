@@ -408,7 +408,7 @@ export function topUpHandlers(d: TopUpDeps): Handlers {
       const c = creditsOf(d.dashpay(ctx.world, walletId));
       const row = c.pending.find((p) => p.txid === txid && p.proved);
       if (!row) throw fail("invalid_argument", "no pending top-up of that txid is proved", { kind: "reason", reason: "no pending top-up of that txid is proved" });
-      if (c.proves === "nothing") throw fail("platform.unavailable", "Platform did not answer");
+      if (c.proves === "nothing") throw fail("platform.unavailable", "fixture: no proved state");
       if (c.proves === "unused") {
         c.pending = c.pending.map((p) => (p === row ? { ...p, consumptionUnknown: false } : p));
         throw fail("credits.top_up_pending", "a top-up is pending", { kind: "txid", txid });
