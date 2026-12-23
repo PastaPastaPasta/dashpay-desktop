@@ -21,6 +21,7 @@ import { onMoveSettled, recordPlatformWithdrawalProgress } from "../platform/mov
 import { onRecoverySettled } from "../recovery/model";
 import { clearOptimisticShielded, moveEventsOverflowed, onShieldedSettled, recordMoveProgress } from "../shielded/flow";
 import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lockStateChanged, subscribeWalletGate, walletGateClosed } from "./lockGate";
+import { withoutPrivateDetails } from "./pending";
 import { keys, scanHeightsStale } from "./queries";
 import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
@@ -254,7 +255,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
         const history = { queryKey: keys.shieldedHistoryAll };
         void client.cancelQueries(history);
         client.setQueriesData<ShieldedActivity[] | null>(history, (rows) =>
-          rows?.map((row) => ({ ...row, counterparty: row.kind === "withdrawal" ? row.counterparty : null, memo: null })) ?? rows,
+          rows?.map(withoutPrivateDetails) ?? rows,
         );
       }
     }

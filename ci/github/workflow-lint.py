@@ -378,7 +378,7 @@ def runner_breaks(rel: pathlib.PurePath, doc, release: bool) -> list[str]:
                   or (FORK_SAFE_RUNNER if forks else POOL_RUNNER).match(runner)):
             errors.append(f"{where}: {runner}: name a GitHub-hosted runner, or use `vars.X || 'ubuntu-24.04'`"
                           + (", and the hosted runner for a fork's pull request" if forks else ""))
-        elif HOSTED.match(runner) and RUNS_WHEN_CANCELLED.search(str(job.get("if") or "")):
+        elif (HOSTED.match(runner) or hosted_matrix(runner)) and RUNS_WHEN_CANCELLED.search(str(job.get("if") or "")):
             errors.append(f"{where}: {runner}: this job runs in a cancelled run too, so it takes the light pool through "
                           "a variable with a hosted default")
     return errors

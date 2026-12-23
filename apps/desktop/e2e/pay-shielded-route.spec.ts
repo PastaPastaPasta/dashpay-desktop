@@ -40,7 +40,7 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.2");
     await expect(page.getByTestId("pay-max")).toBeVisible();
     await expect(page.getByTestId("pay-shielded-memo")).toBeVisible();
-    await expect(page.getByText("Up to 36 bytes. DashPay Desktop doesn't show incoming memos.")).toBeVisible();
+    await expect(page.getByText("Up to 32 bytes. DashPay Desktop doesn't show incoming memos.")).toBeVisible();
     // Nothing of a Core payment, and no second window or link.
     await expect(page.getByTestId("pay-add-note-toggle")).toHaveCount(0);
     await expect(page.getByTestId("pay-more-options-toggle")).toHaveCount(0);
@@ -80,7 +80,7 @@ test.describe("a Shielded address in Pay to", () => {
   test("sends the memo with the payment, and holds Review while it is too long", async ({ page }) => {
     await payTo(page, "funded", SHIELDED_ADDRESS, "0.2");
     const memo = page.getByTestId("pay-shielded-memo");
-    await memo.fill("x".repeat(37));
+    await memo.fill("x".repeat(33));
     await expect(memo).toHaveAttribute("aria-invalid", "true");
     await expect.poll(() => reasonOf(page, "pay-continue")).toBe("The memo is too long.");
     await memo.fill("Lunch");

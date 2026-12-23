@@ -25,7 +25,8 @@ pub(super) fn symbol_has_id_separator(symbol: &str) -> bool {
 
 fn native_symbol(chain: &str) -> &str {
     match chain {
-        "ARB" | "BASE" | "OP" => "ETH",
+        "ARB" | "BASE" | "OP" | "SCROLL" | "HOOD" => "ETH",
+        "PLASMA" => "XPL",
         "BSC" => "BNB",
         "TRON" => "TRX",
         "TON" => "GRAM",

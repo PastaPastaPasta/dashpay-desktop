@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, trackPageErrors, type Theme } from "./helpers";
 import { SIGN_APP_ID, SIGN_HOST, SIGN_LINKS, SIGN_TX_ID, type EngineSignSheet, type SignOutcome } from "../src/fixture/sign";
-import { OWN_SHEETS, SIGN_SHEETS } from "./signSheets";
+import { KEY_LIMITS_SHEET, OWN_SHEETS, SIGN_SHEETS } from "./signSheets";
 
 // `dashpay://sign` ("Review signing request") on the fixture backend:
 // review sheet, MASTER/fee/moves-funds/partial warnings, decoded fields, passphrase approval,
@@ -113,7 +113,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 
   for (const [name, own] of Object.entries(OWN_SHEETS)) {
-    test(`says what a request does to the user's own username or profile: ${name} (${theme})`, async ({ page }) => {
+    test(`says what a request does to the user's own username, profile or tokens: ${name} (${theme})`, async ({ page }) => {
       await openEngineSheet(page, own, theme);
       await expect(page.getByTestId("sign-summary")).toHaveText(own.summary);
       await expect(page.getByTestId("sign-warning-movesFunds")).toHaveText(
@@ -127,6 +127,18 @@ for (const theme of ["light", "dark"] as const) {
       expect(await seriousAxeViolations(page)).toEqual([]);
     });
   }
+
+  test(`says what a key that gets new limits can do (${theme})`, async ({ page }) => {
+    await openEngineSheet(page, KEY_LIMITS_SHEET, theme);
+    await expect(page.getByTestId("sign-item-warning")).toHaveText(KEY_LIMITS_SHEET.items[0].warning!);
+    await expect(page.getByTestId("sign-warning-masterKey")).toBeVisible();
+    await expect(page.getByTestId("sign-warning-movesFunds")).toHaveCount(0);
+    const fits = await page.getByTestId("sign-sheet").evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits).toBe(true);
+    await maybeShot(page, `key-limits-${theme}`);
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+  });
 
   test(`wraps a 4 KB document field without widening the sheet (${theme})`, async ({ page }) => {
     await openEngineSheet(page, SIGN_SHEETS.charterProposal, theme);
