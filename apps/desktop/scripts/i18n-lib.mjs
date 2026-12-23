@@ -195,7 +195,16 @@ const sentences = (text) => text.split(/[.!?。！？؟]+(?:\s|$|(?<=[。！？]
 function englishRun(text) {
   let rest = text.replace(/\{\w+\}|<\/?\w+>|https?:\/\/\S+/g, " | ");
   for (const [, re] of NAME_WORDS) rest = rest.replace(re, " | ");
-  return /(?:\b[a-z]{2,}\b[ ,]+){2}\b[a-z]{2,}\b/.exec(rest)?.[0];
+  return /(?:\b[a-z][a-z'’]+\b[ ,]+){2}\b[a-z][a-z'’]+\b/.exec(rest)?.[0];
+}
+
+/** A sentence of the English, three of its own words or more, that stands in the translation as it is. */
+function englishSentence(en, to) {
+  const said = ` ${bare(to).toLowerCase()} `;
+  return en
+    .split(/[.!?:]+(?:\s|$)/)
+    .map((s) => s.trim())
+    .find((s) => ownWords(s).length >= 3 && said.includes(` ${bare(s).toLowerCase()} `));
 }
 
 /** Placeholders a language may leave out: a Send button says only "Send" where the method's name does not fit. */
@@ -288,6 +297,7 @@ export function faults(tag, en, to, same = false, key = "") {
     else if (all.some(isSentence) && !STAYS_ENGLISH.has(key)) out.push("is a whole sentence: translate it");
   } else if (all.some(hasWords)) {
     if (texts(to).every((t) => alike.includes(bare(t))) || texts(to).some((t) => all.some((e) => nearlyEnglish(e, t)))) out.push('is still English (if this language really writes it so, answer {"same": true})');
+    else if (texts(to).some((t) => all.some((e) => englishSentence(e, t)))) out.push(`still says “${all.map((e) => texts(to).map((t) => englishSentence(e, t)).find(Boolean)).find(Boolean)}” in English`);
     else if (OWN_SCRIPT[tag]) {
       if (texts(to).some((t) => hasWords(t) && !OWN_SCRIPT[tag].test(t))) out.push("has no word in the language's own script");
       const run = texts(to).map(englishRun).find((r) => r && main.toLowerCase().includes(r.toLowerCase()));

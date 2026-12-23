@@ -156,6 +156,11 @@ describe("the check", () => {
       ["{count} / {total} DASH", "{count} / {total} DASH"],
     ];
     for (const [text, to] of right) expect(faults("de", text, to), to).toEqual([]);
+    // One sentence of several left as it was, in any script.
+    for (const [tag, to] of [["de", "Deine Zahlung wurde vielleicht gesendet. Don't pay again."], ["fr", "Votre paiement a peut-être été envoyé. Don’t pay again."], ["ru", "Платёж мог быть отправлен. Don't pay again."]] as const) {
+      const english = tag === "fr" ? "Your payment may have been sent. Don’t pay again." : "Your payment may have been sent. Don't pay again.";
+      expect(faults(tag, english, to), to).toEqual([expect.stringContaining("pay again")]);
+    }
     expect(faults("de", "Status", "Status")).toHaveLength(1);
     expect(faults("de", "Status", "Status", true)).toEqual([]);
     expect(faults("de", "Status", "Zustand", true)).toHaveLength(1);
