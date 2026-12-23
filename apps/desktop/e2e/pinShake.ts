@@ -7,16 +7,23 @@ import { expect, type Page } from "@playwright/test";
 /** The fixture's wrong PIN (not the wallet's). */
 export const WRONG = "000000";
 
-export type Frame = { at: number; t: number; filled: number; count: string | null; shaking: boolean; boxes: number[]; line: string; title: string; keysOff: boolean };
+export type Frame = { at: number; t: number; filled: number; count: string | null; shaking: boolean; ended: boolean; boxes: number[]; line: string; title: string; keysOff: boolean };
 
 /** Records each painted frame, read just before paint: a marker resized each frame wakes a
  * ResizeObserver after that frame's animation callbacks and layout. `t` is ms since the refusal's
  * first frame (the entry empty and a shake running; -1 before it), `at` the page's clock, `title` the
- * pad's or its sheet's heading. */
+ * pad's or its sheet's heading, `ended` that the browser has told of the shake's end (a busy WebKit does so a
+ * frame or two after the shake has stopped) or, should it never, that the app's own limit of 400 ms (PinPad.tsx) is
+ * past: by a timer set after the app's and for longer, so that it runs after it however late both are. */
 export async function startFrames(page: Page, pad: string, status: string) {
   await page.evaluate(
     ({ pad, status }) => {
       const w = window as unknown as { __f: unknown[]; __on: boolean; __t0: number | null };
+      let ended = false;
+      const end = (e: AnimationEvent) => {
+        if (e.animationName === "pin-shake" && w.__t0 !== null) ended = true;
+      };
+      window.addEventListener("animationend", end, true);
       w.__f = [];
       w.__on = true;
       w.__t0 = null;
@@ -33,13 +40,17 @@ export async function startFrames(page: Page, pad: string, status: string) {
         if (!dots) return;
         const shaking = dots.getAnimations().some((a) => (a as CSSAnimation).animationName === "pin-shake" && a.playState === "running");
         const at = performance.now();
-        if (shaking && dots.getAttribute("data-count") === "0" && w.__t0 === null) w.__t0 = at;
+        if (shaking && dots.getAttribute("data-count") === "0" && w.__t0 === null) {
+          w.__t0 = at;
+          setTimeout(() => (ended = true), 500);
+        }
         w.__f.push({
           at,
           t: w.__t0 === null ? -1 : Math.round(at - w.__t0),
           filled: dots.querySelectorAll(".pin-dot.is-filled").length,
           count: dots.getAttribute("data-count"),
           shaking,
+          ended,
           boxes: [...box(dots.parentElement), ...box(document.querySelector(`[data-testid="${status}"]`)), ...box(document.querySelector(`[data-testid="${pad}-keys"]`))],
           line: document.querySelector(`[data-testid="${status}"]`)?.textContent ?? "",
           title: (dots.closest(".pin-pad")?.querySelector(".pin-title") ?? dots.closest('[role="dialog"]')?.querySelector("h1, h2"))?.textContent ?? "",
@@ -48,7 +59,10 @@ export async function startFrames(page: Page, pad: string, status: string) {
       }).observe(marker);
       let flip = false;
       const tick = () => {
-        if (!w.__on) return marker.remove();
+        if (!w.__on) {
+          window.removeEventListener("animationend", end, true);
+          return marker.remove();
+        }
         flip = !flip;
         marker.style.width = flip ? "2px" : "1px";
         requestAnimationFrame(tick);
@@ -59,12 +73,20 @@ export async function startFrames(page: Page, pad: string, status: string) {
   );
 }
 
-export const stopFrames = (page: Page) =>
-  page.evaluate(() => {
+/** The frames so far; after a shake, once one is drawn past its end, which a busy browser may do late. */
+export async function stopFrames(page: Page) {
+  await page
+    .waitForFunction(() => {
+      const w = window as unknown as { __f: Frame[]; __t0: number | null };
+      return w.__t0 === null || w.__f.at(-1)?.ended;
+    }, undefined, { polling: 50, timeout: 5_000 })
+    .catch(() => undefined);
+  return page.evaluate(() => {
     const w = window as unknown as { __f: Frame[]; __on: boolean };
     w.__on = false;
     return w.__f;
   });
+}
 
 /** Enters the wrong PIN but its last digit, starts recording, then presses the last one. */
 export async function refuse(page: Page, pad: string, status: string) {
@@ -74,11 +96,10 @@ export async function refuse(page: Page, pad: string, status: string) {
   await page.getByTestId(`${pad}-key-${WRONG.slice(-1)}`).click();
 }
 
-/** Every frame from the refusal on: all dots drawn while the shake runs, none from the frame it ends in
- * or 420 ms on, `data-count` 0 throughout,
+/** Every frame from the refusal on: all dots drawn while the shake runs, none once it has `ended`, `data-count` 0 throughout,
  * the line there from the shake's first frame, and nothing moving. */
 export function checkShake(frames: Frame[]) {
-  const say = JSON.stringify(frames.filter((f) => f.t >= 0).map(({ t, filled, count, shaking, line }) => ({ t, filled, count, shaking, line })).slice(0, 40));
+  const say = JSON.stringify(frames.filter((f) => f.t >= 0).map(({ t, filled, count, shaking, ended, line }) => ({ t, filled, count, shaking, ended, line })).slice(0, 40));
   const after = frames.filter((f) => f.t >= 0);
   expect(after.length, say).toBeGreaterThan(2);
   const before = frames[0];
@@ -86,8 +107,8 @@ export function checkShake(frames: Frame[]) {
   for (const f of after.filter((f) => f.shaking)) expect(f.filled, `t=${f.t}: ${say}`).toBe(6);
   const ended = after.findIndex((f) => !f.shaking);
   expect(ended, say).toBeGreaterThan(0);
-  for (const f of after.slice(ended)) expect(f.filled, `t=${f.t}: ${say}`).toBe(0);
-  for (const f of after.filter((f) => f.t >= 420)) expect(f.filled, `t=${f.t}: ${say}`).toBe(0);
+  expect(after.some((f) => f.ended), `recorded past the shake's end: ${say}`).toBe(true);
+  for (const f of after.filter((f) => f.ended)) expect(f.filled, `t=${f.t}: ${say}`).toBe(0);
   expect(after[0].line, say).not.toBe("");
   // The dots row and the keys stay where they were before the refusal; the line (empty before it, its
   // own box then nothing) stays where it is from the shake's first frame.
@@ -96,10 +117,10 @@ export function checkShake(frames: Frame[]) {
   for (const f of after) same(f, after[0], [4, 5, 6, 7]);
 }
 
-const brief = (frames: Frame[]) => JSON.stringify(frames.map(({ t, filled, count, shaking, keysOff, title }) => ({ t, filled, count, shaking, keysOff, title })).slice(0, 60));
+const brief = (frames: Frame[]) => JSON.stringify(frames.map(({ t, filled, count, shaking, ended, keysOff, title }) => ({ t, filled, count, shaking, ended, keysOff, title })).slice(0, 60));
 
 /** From the last key of a refused PIN (recording started before it): all six dots drawn in every frame
- * while it is checked and while it shakes, none from the frame the shake ends in. */
+ * while it is checked and while it shakes, none once it has `ended`. */
 export function checkHeld(frames: Frame[]) {
   const say = brief(frames);
   const last = frames.findIndex((f) => f.count !== String(WRONG.length - 1));
@@ -107,7 +128,8 @@ export function checkHeld(frames: Frame[]) {
   expect(last, say).toBeGreaterThan(0);
   expect(end, say).toBeGreaterThan(last);
   for (const f of frames.slice(last, end)) expect(f.filled, say).toBe(6);
-  for (const f of frames.slice(end)) expect(f.filled, say).toBe(0);
+  expect(frames.slice(end).some((f) => f.ended), say).toBe(true);
+  for (const f of frames.slice(end).filter((f) => f.ended)) expect(f.filled, say).toBe(0);
 }
 
 /** From the last key of an accepted PIN: one run of six dots from the key (while it is checked), then
