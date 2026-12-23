@@ -76,6 +76,9 @@ fn contact_tries_count_as_stopped_after_two_back_offs() {
 pub(super) struct ContactDrains {
     /// A drain is asked for and its job has not started.
     requested: HashSet<WalletId>,
+    /// When the vault was last unlocked, UNIX seconds: every wallet is
+    /// drained then.
+    unlocked: Option<u64>,
     /// When the last queued-account drain ended, UNIX seconds.
     ended: HashMap<WalletId, u64>,
     /// The last queued-account drain left work and built nothing.
@@ -961,8 +964,11 @@ impl PlatformRuntime {
     /// Accounts are queued and nothing has tried them for a while: no sweep
     /// reaches Platform. `since`: when the bring-up ended, UNIX seconds.
     pub(super) fn contact_tries_stopped(&self, id: &WalletId, since: Option<u64>) -> bool {
-        let ended = guard(&self.contact_drains).ended.get(id).copied();
-        tries_stopped(since.max(ended), unix_now())
+        let drains = guard(&self.contact_drains);
+        let last = since
+            .max(drains.ended.get(id).copied())
+            .max(drains.unlocked);
+        tries_stopped(last, unix_now())
     }
 
     /// Tests: whether `id`'s last queued-account drain left work queued.
@@ -974,6 +980,7 @@ impl PlatformRuntime {
     /// An unlock drains every wallet: the back-offs end.
     pub(super) fn contact_drains_unlocked(&self) {
         let mut drains = guard(&self.contact_drains);
+        drains.unlocked = Some(unix_now());
         drains.failed.clear();
         drains.fruitless.clear();
         drains.unanswered.clear();

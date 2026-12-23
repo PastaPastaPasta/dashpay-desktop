@@ -1413,8 +1413,8 @@ export type DashPaySyncStatus = { startup: StartupStatus, lastPass: SyncPassRepo
  */
 pendingContactCrypto: number,
 /**
- * The last try at them, or at the pass that finds them, got nowhere;
- * the next comes in a few minutes.
+ * The last try at them, or at the pass that finds them, got nowhere, or
+ * none came for ten minutes. The session tries again by itself.
  */
 contactsPaused: boolean, loops: Array<SyncLoopStatus>, quorumSource: QuorumSource,
 /**

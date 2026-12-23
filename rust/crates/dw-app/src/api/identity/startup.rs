@@ -128,8 +128,8 @@ pub struct DashPaySyncStatus {
     /// Contact accounts still to be built. The session goes on building them
     /// while the vault is unlocked.
     pub pending_contact_crypto: u32,
-    /// The last try at them, or at the pass that finds them, got nowhere;
-    /// the next comes in a few minutes.
+    /// The last try at them, or at the pass that finds them, got nowhere, or
+    /// none came for ten minutes. The session tries again by itself.
     pub contacts_paused: bool,
     pub loops: Vec<SyncLoopStatus>,
     pub quorum_source: QuorumSource,

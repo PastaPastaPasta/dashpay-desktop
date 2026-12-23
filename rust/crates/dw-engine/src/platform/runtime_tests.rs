@@ -11,7 +11,7 @@ use platform_wallet::manager::startup::WalletStartupStatus;
 use zeroize::Zeroizing;
 
 use super::bringup::{CREATED_HERE_KEY, NO_IDENTITY_KEY};
-use super::runtime::{TestPause, guard, prompt_free};
+use super::runtime::{CONTACT_DRAIN_BACKOFF, TestPause, guard, prompt_free};
 use super::{PlatformCadence, SpvState, StartupStatus};
 use crate::{
     DashNetwork, Engine, EngineConfig, EngineError, EngineEvent, EventSink, ImportOptions,
@@ -1878,7 +1878,9 @@ fn a_drain_settles_an_unanswered_seed_check_but_no_open_identity_scan() {
 }
 
 /// A drain that built something and left something waits out the back-off, as
-/// one that built nothing does, but only the latter reads as paused.
+/// one that built nothing does, but only the latter reads as paused. Nothing
+/// drains sooner: not the changeset a sweep stores for a contact still
+/// without its accounts, not a sweep, not the session's own ask.
 #[test]
 fn a_drain_that_left_work_waits_and_reads_as_paused_once_it_builds_nothing() {
     let _serial = serial();
@@ -1907,14 +1909,23 @@ fn a_drain_that_left_work_waits_and_reads_as_paused_once_it_builds_nothing() {
     assert_eq!(queued_contact_work(&engine, &s, id), 1, "one was built");
     let paused = || s.dashpay(id).sync_status().unwrap().contacts_paused;
     assert!(!paused(), "it goes on");
-    let manager = s.manager().unwrap();
-    engine.block_on({
-        let s = Arc::clone(&s);
-        async move { s.ask_for_contact_pass(&manager).await }
-    });
-    std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(drains_run(&s) - before, 1, "not before the back-off");
+    assert_eq!(CONTACT_DRAIN_BACKOFF, Duration::from_secs(300));
+    for _ in 0..2 {
+        queue_contact_op(&engine, &s, id, unbuildable());
+        s.dashpay_sync_soon().unwrap();
+        let manager = s.manager().unwrap();
+        engine.block_on({
+            let s = Arc::clone(&s);
+            async move { s.ask_for_contact_pass(&manager).await }
+        });
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(drains_run(&s) - before, 1, "not before the back-off");
+    }
+    // An unlock drains at once, so the tries count from it.
+    let other = WalletId([9; 32]);
+    assert!(s.platform.contact_tries_stopped(&other, Some(0)));
     s.platform.contact_drains_unlocked();
+    assert!(!s.platform.contact_tries_stopped(&other, Some(0)));
     queue_contact_op(&engine, &s, id, unbuildable());
     wait_until(
         "a drain that builds nothing",

@@ -5914,8 +5914,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     (`AddressSync`: `pending` until a Platform-address pass ran for the wallet this session, then `failed` or
     `done` by its last pass); `PlatformChange::Startup` is marked when a wallet's outcome is first known or
     changes. The session goes on building the contact accounts a bring-up left queued: a drain that left work queued
-    waits five minutes for the next, and `contacts_paused` says that the last one got nowhere. With none left and a
-    contact pass complete, `partial_accounts_pending` becomes `ready` (or `identity_scan_incomplete`) without a restart.
+    waits five minutes for the next, and `contacts_paused` says that the last one got nowhere, or that none came
+    for ten minutes. With none left and a contact pass complete, `partial_accounts_pending` becomes `ready` (or `identity_scan_incomplete`) without a restart.
 
 110. **What a Core Max below the floor leaves arriving (version 99).** `CoreMaxShort` gains `arriving_duffs`, as
     `CoreMax`'s (the account's coins not final yet), and `arriving_clears`, both from the same plan read: the read
