@@ -84,7 +84,7 @@ export function GiftServicesSheet({ sellers, onContinue, onChoose, onClose }: { 
       title={t("services.giftCards.title")}
       names={SELLERS.filter((s) => sellers[s]).map(name)}
       points={[
-        { icon: "mail", title: t("services.giftCards.emailTitle"), text: t(sellers.piggy ? "services.giftCards.emailPiggy" : "services.giftCards.email") },
+        { icon: "mail", title: t("services.giftCards.emailTitle"), text: t("services.giftCards.email") },
         { icon: "giftCard", title: t("services.giftCards.orderTitle"), text: t("services.giftCards.order") },
         { icon: "globe", title: t("services.giftCards.ipTitle"), text: t(sellers.bitrefill ? "services.giftCards.ipBitrefill" : "services.giftCards.ip") },
       ]}

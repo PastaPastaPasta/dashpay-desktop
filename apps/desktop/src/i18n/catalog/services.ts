@@ -15,7 +15,6 @@ export const services = {
     title: "Who sees your order",
     emailTitle: "Your email",
     email: "Goes to the seller you buy from.",
-    emailPiggy: "Goes to the seller you buy from. PiggyCards also needs your name and US state.",
     orderTitle: "Your order and payment",
     order: "The same seller. Some also get a refund address.",
     ipTitle: "Your IP address",
