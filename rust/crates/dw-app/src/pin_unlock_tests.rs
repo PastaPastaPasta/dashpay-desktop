@@ -4617,8 +4617,10 @@ fn a_new_pin_whose_entry_the_store_does_not_keep_says_it_was_not_saved() {
         let (store, clock) = (FakeStore::new(), FakeClock::new());
         let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
         let before = pin_entries(&store).len();
-        (store.bound_failures.lock().unwrap())
-            .push_back((entry.into(), DeviceStoreError::Failed("no space left".into())));
+        (store.bound_write_failures.lock().unwrap()).push_back((
+            entry.into(),
+            DeviceStoreError::Failed("no space left".into()),
+        ));
         let e = replace_pin(demo.caller(), SHORT).unwrap_err();
         assert_eq!(code(&e), "app.new_pin_unsaved", "{entry}: {e}");
         assert_eq!(pin_entries(&store).len(), before, "{entry}");

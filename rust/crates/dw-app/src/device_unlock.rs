@@ -2477,6 +2477,8 @@ pub(crate) mod fake {
         pub state_error: Mutex<Option<DeviceStoreError>>,
         /// The next device-bound reads of labels with this prefix fail so.
         pub bound_failures: Mutex<VecDeque<(String, DeviceStoreError)>>,
+        /// The next device-bound writes of labels with this prefix fail so, and keep nothing.
+        pub bound_write_failures: Mutex<VecDeque<(String, DeviceStoreError)>>,
         /// The process ends at this device-bound write from now (1: the next
         /// one), before it is written: nothing after it in that task runs.
         pub stop_at_bound_write: Mutex<Option<usize>>,
@@ -2629,6 +2631,15 @@ pub(crate) mod fake {
         }
 
         fn bound_write(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
+            {
+                let mut failures = self.bound_write_failures.lock().unwrap();
+                let next = failures
+                    .iter()
+                    .position(|(prefix, _)| label.starts_with(prefix));
+                if let Some(at) = next {
+                    return Err(failures.remove(at).unwrap().1);
+                }
+            }
             assert!(valid_label(label), "{label}");
             if label == super::PIN_PROBE {
                 *self.probes.lock().unwrap_or_else(|p| p.into_inner()) += 1;
