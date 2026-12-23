@@ -65,7 +65,7 @@ export class RecoveryPhraseModel extends Model {
   /** dw-app's check from the reveal: the positions asked, and the ticket that records the answer. */
   #check: PhraseCheck | null = null;
   readonly #random: () => number;
-  /** Reads the backup record again wherever it is drawn; what comes after the check waits for it. */
+  /** Reads the backup record again wherever it is drawn. */
   readonly #recorded: () => Promise<unknown>;
   /** While a new PIN is due: the wallets whose phrase is not backed up. */
   #pending = new Set<string>();
@@ -129,7 +129,10 @@ export class RecoveryPhraseModel extends Model {
     try {
       if (!check || !this.api.confirmPhraseBackup) throw new Error("no check to answer");
       this.unsaved = (await this.api.confirmPhraseBackup(check.ticket, words)) === false;
-      await this.#recorded().catch(() => null);
+      const recorded = this.#recorded().catch(() => null);
+      // The new PIN's sheet is what comes back: it says what is true then. Elsewhere the sheet closes at once,
+      // and Home's own shortcut fades in where it is seen.
+      if (this.byPhone) await recorded;
       if (epoch !== this.#epoch) return;
       this.#go("verified");
     } catch (e) {

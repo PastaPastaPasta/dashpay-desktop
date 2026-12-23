@@ -194,7 +194,7 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   await expect(sheet(page)).toHaveCount(0);
 });
 
-test("with no network the written-down phrase is still said at once", async ({ page, context }) => {
+test("with no network the written-down phrase and the new PIN are still said at once", async ({ page, context }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();
   await context.setOffline(true);
@@ -202,6 +202,11 @@ test("with no network the written-down phrase is still said at once", async ({ p
   await expect(sheet(page)).toBeVisible();
   await expect(page.getByTestId("lost-pin-why")).toHaveText("Without one, this phone can't open the wallet again after it locks.");
   await expect(page.getByTestId("lost-pin-new-phrase")).toHaveCount(0);
+  // And the new PIN, once set, is no longer due.
+  await setNewPin(page);
+  await expect(sheet(page)).toHaveCount(0);
+  await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-change-pin")).toHaveText("Change PIN");
 });
 
 test("over a payment the phrase opens in the new PIN's place, and leads back to it and to the payment", async ({ page }) => {

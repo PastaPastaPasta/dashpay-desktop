@@ -257,6 +257,18 @@ describe("recovery phrase view model", () => {
       await vi.waitFor(() => expect(recorded).toHaveBeenCalledTimes(2));
     });
 
+    it("behind the PIN the backup is said at once, and the record read as well", async () => {
+      const w = world();
+      const recorded = vi.fn(() => new Promise<void>(() => {}));
+      const model = new RecoveryPhraseModel(w, { backup: true, recorded, random: () => 0.5 });
+      await model.load(WALLET_A);
+      await model.reveal("right");
+      model.confirmWrittenDown();
+      answer(model);
+      await vi.waitFor(() => expect(model.step).toBe("verified"));
+      expect(recorded).toHaveBeenCalledTimes(1);
+    });
+
     it("backed up though that could not be saved: it counts, and the sheet is told", async () => {
       for (const full of [false, true]) {
         const { w, model } = await lost(true);
