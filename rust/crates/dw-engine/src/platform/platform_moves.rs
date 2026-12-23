@@ -3182,20 +3182,37 @@ fn read_batches(
         .collect()
 }
 
-/// The registration fallbacks of `wallet` a create published
-/// ([`dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX`]).
+/// The registration fallbacks of `wallet` a create published: marked so by
+/// this install ([`dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX`]), or of a row
+/// that names an identity, as a restored one does without the mark.
 async fn published_fallbacks(
     session: &NetworkSession,
     wallet: WalletId,
 ) -> Result<BTreeSet<PlatformAddress>, PlatformError> {
+    use super::registration_rows::{Decoded, Funding};
     let prefix = dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX;
     let scope = dw_appdb::local_scope(&wallet.to_string());
-    let marked = session
-        .appdb_op(move |db| db.settings_with_prefix(&scope, prefix))
+    let id = wallet.to_string();
+    let (marked, rows) = session
+        .appdb_op(move |db| {
+            Ok((
+                db.settings_with_prefix(&scope, prefix)?,
+                db.registration_rows(&id)?,
+            ))
+        })
         .await
         .map_err(PlatformError::from)?;
+    let named = (rows.iter()).filter_map(|row| match Funding::decode(&row.funding) {
+        Decoded::Known(Funding::Shielded {
+            fallback,
+            identity: Some(_),
+            ..
+        }) => parse(&fallback),
+        _ => None,
+    });
     Ok((marked.iter())
         .filter_map(|(key, _)| key.strip_prefix(prefix).and_then(parse))
+        .chain(named)
         .collect())
 }
 

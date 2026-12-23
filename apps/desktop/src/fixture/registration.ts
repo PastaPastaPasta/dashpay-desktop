@@ -669,7 +669,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
    * that commits nothing until its create is named. */
   function startFromShielded(ctx: Ctx, walletId: string, request: RegistrationRequest, grantId: string, denomination: string): string {
     const { world } = ctx;
-    // Shielded-funded username registration remains separately gated on mainnet.
+    // Settings can turn a username paid from the Shielded balance off.
     if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
     const spendsOff = shieldedSpendsOff(world);
     if (spendsOff) throw spendsOff;

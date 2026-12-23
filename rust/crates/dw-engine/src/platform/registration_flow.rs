@@ -3157,6 +3157,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             denomination,
             fallback: fallback.clone(),
             identity,
+            named_by: row.updated_at,
         };
         let outcome = self.lib.shielded_fund(ask, lease.as_ref()).await;
         drop(in_call);
@@ -3195,7 +3196,9 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                     && let Err(error) =
                         (self.lib.search_identities(registration_look::FAR_GAP)).await
                 {
+                    // Its proof stands, so the next pass comes back here.
                     tracing::info!(draft = row.id, %error, "the identity another device registered was not searched for");
+                    return Ok(Step::Wait(RegistrationWait::PaymentUnknown));
                 }
                 match (self.lib.identities().await?)
                     .into_iter()

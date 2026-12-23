@@ -5555,6 +5555,7 @@ fn a_shielded_registration_refuses_before_the_pool_while_spends_are_off() {
             initial_profile: None,
         };
         let ask = |identity: Option<String>| ShieldedAsk {
+            named_by: 0,
             draft: 1,
             owner: 0,
             index: 0,

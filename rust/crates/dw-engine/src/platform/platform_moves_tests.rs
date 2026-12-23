@@ -5846,7 +5846,11 @@ fn a_published_fallback_is_read_in_a_request_of_its_own() {
     );
 
     let reads = w.net.read_sets.lock().unwrap().clone();
-    assert!(!reads.is_empty() && reads.len() % 3 == 0, "{}", reads.len());
+    assert!(
+        !reads.is_empty() && reads.len().is_multiple_of(3),
+        "{}",
+        reads.len()
+    );
     for address in published {
         let naming: Vec<_> = reads.iter().filter(|r| r.contains(&address)).collect();
         assert_eq!(naming.len(), reads.len() / 3);

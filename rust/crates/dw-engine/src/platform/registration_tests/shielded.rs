@@ -854,7 +854,7 @@ fn mainnet_registers_from_the_shielded_balance() {
 /// F12: another install registered with the same notes, at an index of its
 /// own: the wallet searches for that identity and the row fails
 /// `registration.registered_elsewhere`, not retryable, its name cleared and
-/// free to discard. The search failing changes nothing of the row. A
+/// free to discard. A search that fails leaves it waiting, to search again. A
 /// different identity of the seed at the row's own index is the row's.
 #[test]
 fn notes_another_device_registered_with_end_the_row_and_bring_its_identity() {
@@ -879,13 +879,24 @@ fn notes_another_device_registered_with_end_the_row_and_bring_its_identity() {
     let draft = f.insert(shielded_row(Some(created())));
     script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
     f.drive(&lib, draft, None, false);
+    let row = f.row(draft);
+    assert_eq!((row.error.as_deref(), named(&row)), (None, Some(created())));
+    assert_eq!(
+        f.status(&lib, draft).waiting,
+        Some(RegistrationWait::PaymentUnknown),
+        "searched for again at the next pass"
+    );
+
+    lib.w().unsearchable = None;
+    lib.w().elsewhere = vec![(3, created())];
+    script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
+    f.drive(&lib, draft, None, false);
     assert_eq!(
         f.row(draft).error.as_deref(),
         Some("registration.registered_elsewhere")
     );
     f.discard(&lib, draft).unwrap();
 
-    lib.w().unsearchable = None;
     let own = flow::b58(&dpp::prelude::Identifier::from([0x62u8; 32]));
     lib.w().identities = vec![(0, own.clone()), (3, created())];
     let draft = f.insert(shielded_row(Some(created())));

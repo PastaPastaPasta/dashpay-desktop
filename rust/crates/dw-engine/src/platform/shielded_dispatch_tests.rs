@@ -2678,6 +2678,9 @@ fn a_create_whose_dispatch_is_not_recorded_is_refused_unsent() {
     assert_eq!(h.row_funding(draft), shielded_funding(Some(name)));
 }
 
+/// When the tests' rows were named, in Unix seconds.
+const NAMED_BY: u64 = 1_700_000_000;
+
 /// Platform's proved reads, scripted: the height every nullifier reads
 /// spent at (`None`: none is, read at `unspent_at`), the height the anchor
 /// reads pruned at (`None`: still recorded), and the identity read; each
@@ -2698,6 +2701,8 @@ struct Evidence {
     wrong_index: std::sync::Mutex<bool>,
     /// Whose keys it holds cannot be told.
     unproved_index: std::sync::Mutex<bool>,
+    /// The anchors Platform holds, the read's height and its block's time.
+    anchors: std::sync::Mutex<AnchorsRead>,
     unverified: std::sync::Mutex<bool>,
     reads: std::sync::Mutex<Vec<&'static str>>,
 }
@@ -2729,6 +2734,11 @@ impl super::super::registration_shielded::CreateEvidence for Evidence {
             Some(at) => NullifierRead::Spent(at),
             None => NullifierRead::Unspent(*self.unspent_at.lock().unwrap()),
         })
+    }
+
+    async fn anchors(&self) -> Result<AnchorsRead, crate::platform::PlatformError> {
+        super::super::trust::note_lookup(!*self.unverified.lock().unwrap());
+        Ok(self.anchors.lock().unwrap().clone())
     }
 
     async fn anchor_recorded(
@@ -2773,7 +2783,7 @@ impl super::super::registration_shielded::CreateEvidence for Evidence {
 }
 
 use super::super::registration_shielded::{
-    IndexMatch, NullifierRead, ShieldedAsk, ShieldedOutcome,
+    AnchorsRead, IndexMatch, NullifierRead, ShieldedAsk, ShieldedOutcome,
 };
 
 impl Hooked {
@@ -2814,6 +2824,7 @@ impl Hooked {
         lib: &super::FakeShielded,
     ) -> ShieldedOutcome {
         let ask = ShieldedAsk {
+            named_by: NAMED_BY,
             draft,
             owner: 0,
             index: 0,
@@ -2832,6 +2843,21 @@ impl Hooked {
                 None,
             ))
             .unwrap()
+    }
+
+    /// Marks a note create `n` selected as spent in the journal.
+    fn mark_spent(&self, n: u8) {
+        let journal = (self.f.session.data_dir()).join(dw_appdb::dispatch::DISPATCH_DB_FILE);
+        let changed = rusqlite::Connection::open(journal)
+            .unwrap()
+            .execute(
+                "UPDATE shielded_artifact_note SET spent = 1
+                 WHERE wallet = ?1 AND activity = ?2 AND nullifier = (SELECT min(nullifier)
+                 FROM shielded_artifact_note WHERE wallet = ?1 AND activity = ?2)",
+                rusqlite::params![&self.f.wallet.0[..], &[n; 32][..]],
+            )
+            .unwrap();
+        assert_eq!(changed, 1);
     }
 
     /// Writes `key` in the wallet's local scope.
@@ -3042,6 +3068,7 @@ fn lock_order_shielded_register() {
     let pass = {
         let s = Arc::clone(&s);
         let ask = ShieldedAsk {
+            named_by: NAMED_BY,
             draft,
             owner: 0,
             index: 0,
@@ -3106,6 +3133,7 @@ impl Hooked {
         lease: &crate::platform::lease::Lease,
     ) -> Result<ShieldedOutcome, crate::platform::PlatformError> {
         let ask = ShieldedAsk {
+            named_by: NAMED_BY,
             draft,
             owner: 0,
             index: 0,
@@ -3665,7 +3693,7 @@ fn a_two_note_create_that_never_executes_frees_its_row() {
         *ev.identity.lock().unwrap() = (false, 100);
         ev
     };
-    let proofs: [(&str, Option<&str>); 5] = [
+    let proofs: [(&str, Option<&str>); 4] = [
         (
             "disposition_kind = 'not_executed', disposition_reason = 'refused'",
             None,
@@ -3675,7 +3703,6 @@ fn a_two_note_create_that_never_executes_frees_its_row() {
             None,
         ),
         ("disposition_kind = NULL", Some("pruned")),
-        ("disposition_kind = NULL", Some("conflicted")),
         ("disposition_kind = NULL", Some("failed")),
     ];
     for (disposition, proof) in proofs {
@@ -3706,7 +3733,7 @@ fn a_two_note_create_that_never_executes_frees_its_row() {
             ShieldedOutcome::Unsent,
             "{disposition} {proof:?}"
         );
-        assert_eq!(*ev.reads.lock().unwrap(), ["identity"]);
+        assert_eq!(*ev.reads.lock().unwrap(), ["identity", "spent"]);
         assert!(h.refunds().is_empty());
     }
 
@@ -3723,6 +3750,107 @@ fn a_two_note_create_that_never_executes_frees_its_row() {
         h.evidence(draft, &name, &unspent()),
         ShieldedOutcome::Unsent,
         "no dispatch was recorded, so nothing left the wallet"
+    );
+}
+
+/// A proof that this create never executes says nothing of another install's
+/// create of the same notes, which makes the same identity: an absence read
+/// below the height one of the notes was spent at decides nothing, however
+/// the proof reads, nor does a read of none spent once the journal, or the
+/// library's scan (`conflicted`), saw one taken. Else the row would pay for a
+/// second identity. Mutants: skip the nullifiers; ignore their height;
+/// ignore the taken note.
+#[test]
+fn a_stale_absence_never_frees_a_row_whose_notes_another_install_spent() {
+    for proof in ["failed", "conflicted", "pruned"] {
+        let h = Hooked::new();
+        let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+        h.rewrite(12, "status = 'not_executed'");
+        let hash = h.artifact(12).unwrap().st_hash.unwrap();
+        h.set(dw_appdb::dp_registration_proved(&hex::encode(hash)), proof);
+        let ev = Evidence::default();
+        *ev.identity.lock().unwrap() = (false, 99);
+        *ev.spent.lock().unwrap() = Some(100);
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Unknown,
+            "{proof}: all spent above the absence"
+        );
+        *ev.partly_spent.lock().unwrap() = Some(100);
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Unknown,
+            "{proof}: one spent above the absence"
+        );
+        *ev.identity.lock().unwrap() = (false, 100);
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Unsent,
+            "{proof}"
+        );
+        *ev.partly_spent.lock().unwrap() = None;
+        *ev.spent.lock().unwrap() = None;
+        *ev.unspent_at.lock().unwrap() = 100;
+        if proof == "conflicted" {
+            assert_eq!(
+                h.evidence(draft, &id, &ev),
+                ShieldedOutcome::Unknown,
+                "the scan saw a note taken: the node is behind"
+            );
+            continue;
+        }
+        assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unsent);
+        h.mark_spent(12);
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Unknown,
+            "{proof}: the journal saw a note taken"
+        );
+    }
+}
+
+/// F12: a row restored from a backup, or whose journal is lost, has no
+/// artifact here, so nothing says its create was never sent. It ends once no
+/// anchor that Platform held when it could have been signed is left, and its
+/// identity is absent at or above that: until then it waits. The anchors are
+/// kept from a verified read an hour past the row's naming only. Mutants:
+/// keep an unverified or an earlier read's anchors; drop the identity's
+/// height.
+#[test]
+fn a_named_row_with_no_artifact_ends_once_its_anchors_are_pruned() {
+    let anchors = |anchors: &[u8], height, after| AnchorsRead {
+        anchors: anchors.iter().map(|&a| [a; 32]).collect(),
+        height,
+        time: NAMED_BY + after,
+    };
+    let h = Hooked::new();
+    let draft = h.shielded_row();
+    let name = super::super::registration_flow::b58(&dpp::prelude::Identifier::new([0x44; 32]));
+    let ev = Evidence::default();
+    let look = |read: AnchorsRead, absent_at: u64| {
+        *ev.anchors.lock().unwrap() = read;
+        *ev.identity.lock().unwrap() = (false, absent_at);
+        h.evidence(draft, &name, &ev)
+    };
+    let wait = ShieldedOutcome::Unknown;
+    let kept = || h.setting(format!("dp_registration_anchors_seen/{name}"));
+    assert_eq!(look(anchors(&[1, 2], 100, 3_599), 100), wait);
+    assert_eq!(kept(), None, "its anchor may be newer than this read");
+    *ev.unverified.lock().unwrap() = true;
+    assert_eq!(look(anchors(&[1, 2], 110, 3_600), 110), wait);
+    assert_eq!(kept(), None, "an unverified read");
+    *ev.unverified.lock().unwrap() = false;
+    assert_eq!(look(anchors(&[1, 2], 120, 3_600), 120), wait);
+    assert!(kept().is_some());
+    assert_eq!(look(anchors(&[2, 3], 130, 9_000), 130), wait, "one is left");
+    assert_eq!(look(anchors(&[3], 119, 9_000), 130), wait, "a node behind");
+    *ev.unverified.lock().unwrap() = true;
+    assert_eq!(look(anchors(&[3], 140, 9_000), 140), wait, "unverified");
+    *ev.unverified.lock().unwrap() = false;
+    assert_eq!(look(anchors(&[3], 140, 9_000), 139), wait, "absent below");
+    assert_eq!(
+        look(anchors(&[3], 140, 9_000), 140),
+        ShieldedOutcome::Unsent
     );
 }
 
@@ -4369,6 +4497,7 @@ fn a_create_reads_its_notes_only_once_no_pass_runs() {
     let create = {
         let (s, lib) = (Arc::clone(&s), Arc::clone(&lib));
         let ask = ShieldedAsk {
+            named_by: NAMED_BY,
             draft,
             owner: 0,
             index: 0,

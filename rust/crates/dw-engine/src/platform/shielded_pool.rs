@@ -7178,9 +7178,29 @@ pub(crate) async fn settle_outcomes(
         // and its registration pays again only on a proof.
         if artifact.kind == Some(ArtifactKind::IdentityCreate)
             && status == ArtifactStatus::NotExecuted
-            && !super::registration_shielded::record_failed(session, wallet, st_hash).await
         {
-            continue;
+            let taken = {
+                let store = coordinator.store().read().await;
+                store.get_all_notes(subwallet).map(|notes| {
+                    (notes.iter()).any(|note| {
+                        note.is_spent
+                            && (artifact.selected.iter()).any(|(n, _)| *n == note.nullifier)
+                    })
+                })
+            };
+            let recorded = match taken {
+                Ok(taken) => {
+                    super::registration_shielded::record_failed(session, wallet, st_hash, taken)
+                        .await
+                }
+                Err(e) => {
+                    tracing::warn!(wallet_id = %wallet, error = %e, "a failed create's notes could not be read");
+                    false
+                }
+            };
+            if !recorded {
+                continue;
+            }
         }
         // The library's row goes with the process: what it proved is kept
         // before the journal has nothing open to rebuild it from.

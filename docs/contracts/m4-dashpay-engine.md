@@ -6021,15 +6021,16 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     first, for an identity at an index of its own. Once the notes read spent the engine writes its proof `consumed`,
     searches for the seed's identities, and the row adopts an identity of the seed at the row's index other than the
     one named, else fails `registration.registered_elsewhere` (not retryable). A padded create's identity cannot be
-    another's, so its mismatch waits.
-    A `not_executed` unpadded create reads its identity first: present, it answers as above. Absent, the row may pay
-    again only on a proof that the create never executes, never on the status alone: no dispatch was recorded; the
-    journal's disposition is `refused` or `pruned`; the engine's proof `dp_registration_proved` reads `pruned`,
-    `conflicted` (one of its notes was taken) or `failed` (the library failed it, written before the journal settles
-    it: the library fails only a create that was never delivered, that the hook refused, whose anchor it proved
-    pruned, or one of whose notes another transition took); or its nullifiers are proved all or partly spent at or
-    below the absence read. With none of these and its notes unspent, its anchor's prune decides as for an unresolved
-    one. An unresolved create whose nullifiers are proved partly spent at height h, its identity absent at or above
+    another's, so its mismatch waits. A search that fails leaves the row waiting, and the next pass searches again.
+    A `not_executed` unpadded create reads its identity first: present, it answers as above. Absent, its nullifiers are
+    read. Some or all spent, the row may pay again if they were at or below the absence read, else it waits: another
+    install's create of the same notes may have made the identity since. None spent counts only while neither the
+    journal nor the library's scan saw one of its notes spent, and only on a proof that the create never executes,
+    never on the status alone: no dispatch was recorded; the journal's disposition is `refused` or `pruned`; or the
+    engine's proof `dp_registration_proved` reads `pruned` or `failed` (the library failed it, written before the
+    journal settles it: the library fails only a create that was never delivered, that the hook refused, whose anchor
+    it proved pruned, or one of whose notes another transition took, which is written `conflicted`). With no such
+    proof its anchor's prune decides as for an unresolved one. An unresolved create whose nullifiers are proved partly spent at height h, its identity absent at or above
     h, never executes either: it settles `not_executed` with the proof `conflicted`. A proved-unsent artifact,
     or no artifact with the row named and no dispatch recorded, clears the name (a refused send fails it,
     retryable, so it never loops; so
@@ -6062,7 +6063,10 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     else (a dispatch recorded with no artifact, an unresolved artifact before that proof, an absence read below h, a
     failed read) is `waiting: payment_unknown`, and so stays a row whose anchor was never read recorded, or a pool so
     quiet that it keeps the anchor. With a dispatch recorded and no artifact, or a row restored from a backup, the
-    identity's proved presence still settles it. The engine's reading of the library's outcomes leaves a create to this evidence: its
+    identity's proved presence still settles it. Absent, the anchors of the first SPV-verified read whose block is an
+    hour past the row's last write are kept (`dp_registration_anchors_seen/<identity>`): once a later one holds none
+    of them and the identity reads absent at or above it, the create never executes and the row is `Unsent`. The
+    engine's reading of the library's outcomes leaves a create to this evidence: its
     unpadded spend read executed there would read here as Platform's fallback. A matching index permits registration to adopt the identity, while the
     local transition stays unattributed unless proof identifies it. An unresolved local transition whose
     nullifiers are proved spent can be recorded as consumed without being marked executed.
