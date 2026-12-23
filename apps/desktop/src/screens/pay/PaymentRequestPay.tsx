@@ -409,8 +409,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   const { isError: short, refetch: estimateAgain } = estimate;
   useEffect(() => {
     if (short && shieldedNow !== null) void estimateAgain();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shieldedNow]);
+  }, [short, shieldedNow, estimateAgain]);
   const problem = general ?? (estimate.isError ? sendFailureText(estimate.error, shown.chain, shown.amountUnit) : null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   // A phone's Back is its header (and the system's back): it does what the request's Back does, back to Send's form.

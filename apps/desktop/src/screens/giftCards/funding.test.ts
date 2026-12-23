@@ -33,8 +33,8 @@ const feeShort = (available: number) => appError("send.amount_with_fee_exceeds_b
 const status = (over: Partial<ShieldedStatus> = {}) => ({ active: true, ready: true, spendsAvailable: true, balance: "125000000000", ...over }) as ShieldedStatus;
 const paid: TxEstimate = { fee: 374, sizeBytes: 374, inputCount: 2, change: 1_600, totalSent: INVOICE, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false };
 const mixing = (fullyMixed: number) => ({ state: "idle", balances: { fullyMixed } }) as unknown as CoinJoinStatus;
-/** `n` coins the Dash wallet can spend, the first `mixed` of them CoinJoin denominations. */
-const coins = (n: number, mixed = 0) => Array.from({ length: n }, (_, i) => ({ spendable: true, coinjoinDenominated: i < mixed })) as unknown as Utxo[];
+/** `n` coins the Dash wallet can spend. */
+const coins = (n: number) => Array.from({ length: n }, () => ({ spendable: true })) as unknown as Utxo[];
 const moved = (state: "done" | "pending" | "stopped", movedCredits = "0") =>
   ({ view: { id: null, to: "core", address: "yOwn", credits: "1", feeCredits: "1", movedCredits, leftCredits: "5", remainingCredits: "0", state }, balance: "1", stopped: state === "stopped" ? "shielded.spend_refused" : null, unresolved: null, pendingReason: null, record: null }) as unknown as ShieldedMoveOutcome;
 
@@ -243,16 +243,6 @@ describe("a Dash wallet of many coins", () => {
 
 describe("a swap's deposit", () => {
   const held = appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 5_000_000 });
-
-  it("with a memo never spends the mixed coins: none are said, asked about or counted", async () => {
-    const a = api({ coinjoinStatus: vi.fn().mockRejectedValue(new Error("offline")), utxos: vi.fn(async () => coins(60, 59)) });
-    const shown = await estimateFunded(a, WALLET_A, spec(), held, true);
-    expect(shown?.spendsFullyMixed).toBe(false);
-    expect(shown?.fundedBy?.arrives).toBe(INVOICE - 5_000_000 + FEE_ROOM);
-    // Without one it is an ordinary payment, which spends them and says so.
-    const plain = await estimateFunded(api({ coinjoinStatus: vi.fn(async () => mixing(300_000)) }), WALLET_A, spec(), held);
-    expect(plain?.spendsFullyMixed).toBe(true);
-  });
 
   it("at Max counts what the largest move brings, less the room for the fee", async () => {
     const most = (whole: string) => vi.fn(async () => ({ whole }) as unknown as Awaited<ReturnType<Backend["shieldedMost"]>>);

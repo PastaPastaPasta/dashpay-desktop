@@ -176,25 +176,24 @@ const spendsFrom = (status: ShieldedStatus | null): status is ShieldedStatus => 
 
 type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos">;
 
-/** How many coins the Dash wallet can spend now; `keepsMixed`: less its CoinJoin denominations. */
-const spendableCoins = async (api: Pick<Backend, "utxos">, walletId: string, keepsMixed: boolean): Promise<number> =>
-  (await api.utxos(walletId, { includeLocked: false, fullyMixedOnly: false, minConfirmations: null })).filter((c) => c.spendable && !(keepsMixed && c.coinjoinDenominated)).length;
+/** How many coins the Dash wallet can spend now. */
+const spendableCoins = async (api: Pick<Backend, "utxos">, walletId: string): Promise<number> =>
+  (await api.utxos(walletId, { includeLocked: false, fullyMixedOnly: false, minConfirmations: null })).filter((c) => c.spendable).length;
 
 /** The estimate of a payment the Dash wallet refused as short (`refusal`) and the Shielded balance
- * covers, with what is already on its way counted in; `null` where it does not, or the refusal is another.
- * `keepsMixed`: a payment that never spends the mixed coins (a swap's deposit with a memo). */
-export async function estimateFunded(api: FundingApi, walletId: string, spec: DraftSpec, refusal: unknown, keepsMixed = false): Promise<FundedEstimate | null> {
+ * covers, with what is already on its way counted in; `null` where it does not, or the refusal is another. */
+export async function estimateFunded(api: FundingApi, walletId: string, spec: DraftSpec, refusal: unknown): Promise<FundedEstimate | null> {
   const amount = fundableAmount(spec);
   const named = amount === null ? null : paymentShortfall(refusal, amount);
   if (amount === null || named === null) return null;
   // The Dash wallet's own coins it takes, where the refusal names no fee for them.
-  const coins = named.needed === BigInt(amount) && counted(named) > 0n ? await spendableCoins(api, walletId, keepsMixed).catch(() => null) : 0;
+  const coins = named.needed === BigInt(amount) && counted(named) > 0n ? await spendableCoins(api, walletId).catch(() => null) : 0;
   if (coins === null) return null;
   /** The shortfall when the move lands as `landing` coins: each is an input of the payment. */
   const shortWith = (landing: number): Shortfall => ({ ...named, needed: named.needed + BigInt(feeBeyondRoom(coins + landing, 1 + spec.more.length)) });
   let short = shortWith(1);
   // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
-  const mixed = keepsMixed || short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
+  const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
   if (mixed === null) return null;
   const coming = arriving(walletId, short.available);
   const rest = () => lacks(short) - BigInt(coming);
@@ -305,7 +304,7 @@ export async function shieldedAdds(api: Pick<Backend, "shieldedStatus" | "shield
     if (most <= 0n) return 0;
     const { expectedDuffs, transitions } = await api.shieldedMoveQuote(walletId, "core", String(most * CREDITS_PER_DUFF));
     // Each transition's arrival is rounded down to a duff on its own, so a move sized for the same Dash can need a duff more for each.
-    const beyond = feeBeyondRoom((await spendableCoins(api, walletId, false)) + transitions);
+    const beyond = feeBeyondRoom((await spendableCoins(api, walletId)) + transitions);
     return Math.max(0, (expectedDuffs ?? 0) - transitions - FEE_ROOM - beyond);
   } catch {
     return 0;
@@ -323,7 +322,7 @@ export function useShieldedFunding<T extends DraftApi>(walletId: string, draft: 
   const fmt = useFormats(network);
   const live = useRef({ draft, expiresAt, fmt, moved });
   live.current = { draft, expiresAt, fmt, moved };
-  const { estimate, keepsMixed = false } = draft;
+  const { estimate } = draft;
   const funded = useMemo(() => {
     const said = (e: unknown) => shieldedErrorText(e, live.current.fmt.credits, live.current.fmt.duffs, "out");
     return {
@@ -331,7 +330,7 @@ export function useShieldedFunding<T extends DraftApi>(walletId: string, draft: 
         try {
           return await estimate(spec);
         } catch (e) {
-          const counted = await estimateFunded(b, walletId, spec, e, keepsMixed);
+          const counted = await estimateFunded(b, walletId, spec, e);
           if (!counted) throw e;
           return counted;
         }
@@ -353,6 +352,6 @@ export function useShieldedFunding<T extends DraftApi>(walletId: string, draft: 
         };
       },
     };
-  }, [b, client, walletId, estimate, keepsMixed]);
+  }, [b, client, walletId, estimate]);
   return useMemo(() => ({ ...draft, ...funded }), [draft, funded]);
 }

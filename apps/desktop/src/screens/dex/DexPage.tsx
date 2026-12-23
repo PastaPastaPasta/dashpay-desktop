@@ -154,7 +154,6 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     };
   }, [b, client, walletId, reviewed]);
   const expiresAt = reviewed?.expiresAt ?? null;
-  const keepsMixed = reviewed?.memo != null;
 
   const close = useCallback(async () => {
     if (!attempt) return;
@@ -253,7 +252,6 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
 
   return useMemo(() => ({
     dexSwap: true,
-    keepsMixed,
     dexExpiresAt: expiresAt,
     estimate,
     prepare,
@@ -274,7 +272,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     },
     dismissPayment: () => { if (attempt) attempt.dismissed = true; },
     finishPayment,
-  }), [expiresAt, keepsMixed, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
+  }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
 }
 
 /** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */
