@@ -180,21 +180,43 @@ pub(crate) fn failure_is_news(
     news
 }
 
-/// Whether `command` answers a form while it is filled in: its refusals say
-/// when a payment was written, not that something failed. What the form then
+/// Whether a refusal of `command` with `code` says that a payment was being
+/// written or approved, not that something failed: a form's answers while it is
+/// filled in, and a passphrase mistyped or a prompt closed. What the form then
 /// sends has a command of its own.
-pub(crate) fn answers_a_form(command: &str) -> bool {
+pub(crate) fn is_a_forms_answer(command: &str, code: &str) -> bool {
+    const TRY_AGAIN: [&str; 8] = [
+        "biometric",
+        "cancelled",
+        "locked_out",
+        "required",
+        "throttled",
+        "timeout",
+        "wait",
+        "wrong",
+    ];
+    if command.starts_with("authorize") {
+        return TRY_AGAIN.iter().any(|w| code.contains(w));
+    }
+    const FORM: [&str; 4] = [
+        "coin_selection_summary",
+        "dashpay_tip_addresses",
+        "resolve_user",
+        "search_users",
+    ];
     const PARTS: [&str; 7] = [
         "classify", "estimate", "max", "most", "parse", "preview", "quote",
     ];
-    command.starts_with("draft_set_") || command.split('_').any(|part| PARTS.contains(&part))
+    FORM.contains(&command)
+        || command.starts_with("draft_set_")
+        || command.split('_').any(|part| PARTS.contains(&part))
 }
 
 /// Logs that `command` was refused with `code`, for the log file: never
 /// the message, which may quote what the user typed. Not what a form was
 /// answered.
 pub(crate) fn log_failure(command: &'static str, code: &'static str) {
-    if answers_a_form(command) {
+    if is_a_forms_answer(command, code) {
         return;
     }
     static LAST: std::sync::Mutex<

@@ -253,10 +253,12 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
 pub const FILE_LOG_FILTER: &str = "warn,dw_app=info,dw_engine::engine=info,\
      dw_engine::platform::bringup=info,dw_engine::rates=info,\
      dw_engine::store_upgrade=info,dw_store_upgrade=info,\
-     dash_spv=info,dash_spv::client::event_handler=warn,dash_spv::sync::blocks=warn,\
+     dash_spv=info,dash_spv::client::event_handler=warn,\
+     dash_spv::client::transactions=error,dash_spv::sync::blocks=warn,\
      dash_spv::sync::filters::pipeline=error,dash_spv::sync::instantsend=warn,\
      dash_spv::sync::mempool=error,dash_sdk::platform::transition=error,\
      platform_wallet::wallet::asset_lock=error,\
+     platform_wallet::wallet::identity::network::registration=error,\
      platform_wallet::wallet::platform_addresses=error,\
      platform_wallet::wallet::shielded::fund_from_asset_lock=error,\
      platform_wallet::wallet::shielded::operations=error";

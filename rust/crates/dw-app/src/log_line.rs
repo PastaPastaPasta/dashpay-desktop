@@ -177,7 +177,9 @@ fn number(rest: &str, before: &str, digits_stay: bool) -> (usize, bool) {
     let unit = &unit[..run(unit, |b| b.is_ascii_alphabetic())];
     let of_money = ["dash", "tdash", "duff", "duffs", "credit", "credits"]
         .iter()
-        .any(|u| unit.eq_ignore_ascii_case(u));
+        .any(|u| unit.eq_ignore_ascii_case(u))
+        // At the tip, one still open can be a payment's block.
+        || rest[len..].starts_with(" request(s)");
     let dotted = rest[..len].matches('.').count() > 1;
     let amount = digits >= AMOUNT_DIGITS
         || names_an_amount(before)
@@ -500,8 +502,9 @@ impl Visit for Fields<'_> {
 /// The blocks dash-spv scans in one batch.
 const FULL_BATCH: u32 = 5_000;
 
-/// Warnings of the engine that an ordinary payment brings too: what it sent is
-/// not proved yet, or is recorded again. What fails is another line.
+/// Warnings of the engine and the wallet library that an ordinary payment
+/// brings too: what it sent is not proved yet, is recorded or sent again. What
+/// fails is another line.
 const ORDINARY: &[&str] = &[
     "a lock's apply may have executed",
     "a lock's apply was answered already consumed",
@@ -510,6 +513,10 @@ const ORDINARY: &[&str] = &[
     "a shield lock's apply unproved",
     "a shield's apply may have executed",
     "a shielded spend's result is unconfirmed",
+    "load: broadcast transport not ready",
+    "load: re-dispatch was not sent",
+    "load: transport refused the send",
+    "mempool tx produced gap-limit derivations",
     "CoinJoin funding transaction outcome unknown",
     "Platform reports a top-up's lock taken",
     "Platform's unproved",
@@ -518,6 +525,15 @@ const ORDINARY: &[&str] = &[
     "retrying the lock's record",
     "saved InstantSend lock has no record or mark yet",
     "the balance moved by more than this write",
+];
+
+/// What only the answer to something sent to Platform holds. The SDK and its
+/// client log it with a try that failed, also where the next one went well.
+const OF_A_SEND: &[&str] = &[
+    "possibly_accepted: true",
+    "AlreadyExists",
+    "state transition",
+    "StateTransition",
 ];
 
 /// Whether the info `message` of `target` is written. The filters' and the
@@ -550,14 +566,39 @@ fn told(target: &str, message: &str) -> bool {
     }
 }
 
-/// An event's message, as it was logged.
+/// An event as it was logged: its message, and all its fields say.
 #[derive(Default)]
-struct Message(String);
+struct Raw {
+    message: String,
+    all: String,
+}
 
-impl Visit for Message {
+impl Visit for Raw {
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        let value = format!("{value:?}");
+        self.all.push_str(&value);
         if field.name() == "message" {
-            self.0 = format!("{value:?}");
+            self.message = value;
+        }
+    }
+}
+
+impl Raw {
+    /// Whether an event of `level` and `target` is written, the filter apart.
+    fn is_written(&self, level: tracing::Level, target: &str) -> bool {
+        let platforms = ["dash_sdk", "rs_dapi_client"];
+        let of_a_send = || {
+            platforms.iter().any(|p| target.starts_with(p))
+                && OF_A_SEND.iter().any(|w| self.all.contains(w))
+        };
+        match level {
+            tracing::Level::INFO => told(target, &self.message),
+            tracing::Level::WARN => {
+                !ORDINARY.iter().any(|w| self.message.starts_with(w)) && !of_a_send()
+            }
+            tracing::Level::ERROR => !of_a_send(),
+            // Only `DW_LOG` asks for these.
+            _ => true,
         }
     }
 }
@@ -578,16 +619,10 @@ where
         event: &tracing::Event<'_>,
     ) -> fmt::Result {
         let meta = event.metadata();
-        if [tracing::Level::INFO, tracing::Level::WARN].contains(meta.level()) {
-            let mut message = Message::default();
-            event.record(&mut message);
-            let told = match *meta.level() {
-                tracing::Level::INFO => told(meta.target(), &message.0),
-                _ => !ORDINARY.iter().any(|w| message.0.starts_with(w)),
-            };
-            if !told {
-                return Ok(());
-            }
+        let mut raw = Raw::default();
+        event.record(&mut raw);
+        if !raw.is_written(*meta.level(), meta.target()) {
+            return Ok(());
         }
         SystemTime.format_time(&mut out)?;
         write!(out, " {:>5} {}: ", meta.level(), meta.target())?;
@@ -945,9 +980,32 @@ pub(crate) mod tests {
             tracing::info!(target: "dw_app::ipc", command = "send_prepared", code = "send.broadcast_rejected", "command failed");
             tracing::error!(target: "platform_wallet::wallet::asset_lock::sync::recovery", "the row was not stored");
             tracing::warn!(target: "dw_engine::platform::topup", error = %"timed out", "a top-up's apply failed; the lock stays tracked");
-            tracing::warn!(target: "dw_engine::platform::topup", outpoint = %TXID, "Platform reports a top-up's lock taken, unproved; it stays pending");
+            tracing::warn!(target: "rs_dapi_client::dapi_client", error = %"ExecutionError { possibly_accepted: false, inner: Transport(Unavailable) }", "retrying error with sleeping 0.5 secs");
+            tracing::info!(target: "dash_spv::network", "peer disconnected: {} | {} peers remaining | {} request(s) re-queued", "203.0.113.7:9999", 7, 1);
         });
-        assert_eq!(kept.len(), 3, "{kept:?}");
+        assert_eq!(kept.len(), 5, "{kept:?}");
+        assert!(
+            kept[4].ends_with("| 7 peers remaining | … request(s) re-queued"),
+            "{}",
+            kept[4]
+        );
+    }
+
+    /// Warnings and errors that payments which went well bring too.
+    #[test]
+    fn what_an_ordinary_payment_warns_of_is_left_out() {
+        let kept = kept(|| {
+            const REGISTRATION: &str = "platform_wallet::wallet::identity::network::registration";
+            tracing::warn!(target: "dw_engine::platform::topup", outpoint = %TXID, "Platform reports a top-up's lock taken, unproved; it stays pending");
+            tracing::warn!(target: REGISTRATION, "IS-lock did not propagate within 300s for funded identity top-up (tx {}), falling back to ChainLock proof", TXID);
+            tracing::warn!(target: "platform_wallet::manager::load", pending = 1, "load: broadcast transport not ready; leaving unconfirmed sends for the next launch");
+            tracing::warn!(target: "rs_dapi_client::dapi_client", error = %"ExecutionError { possibly_accepted: true, inner: Transport(Unavailable) }", "retrying error with sleeping 0.5 secs");
+            tracing::error!(target: "rs_dapi_client::dapi_client", error = %"Status { code: AlreadyExists }", "request failed");
+            tracing::warn!(target: "dash_sdk::sync", error = %"state transition already in mempool", "retrying request");
+            tracing::warn!(target: "dash_spv::client::transactions", "Sync event stream lagged by {} while awaiting broadcast result", 3);
+            tracing::warn!(target: "key_wallet_manager::process_block", leftover = 1, "mempool tx produced gap-limit derivations not covered by any emitted TransactionDetected record; ignoring");
+        });
+        assert_eq!(kept, [""; 0]);
     }
 
     /// What is left of a scan: where it starts and each full batch, never how

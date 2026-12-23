@@ -522,15 +522,19 @@ the short report as one text file for the share sheet (`device_share` with
   peers, headers, ChainLocks, masternode lists, prices, store upgrades, the end of a
   DashPay bring-up. A crate added later writes no info by itself. Warnings that an
   ordinary payment brings too (a lock's proof that takes long, a broadcast that waits
-  for a peer) are left out, and so are the refusals a form gets while it is filled in.
+  for a peer or is tried again, a payment sent again at the start) are left out, and so
+  are the refusals a form gets while it is filled in, a mistyped passphrase and a closed
+  prompt among them.
 - A block's height loses its last four digits, except the chain's own: headers,
   ChainLocks, masternode lists, the tip.
 - **What the file still shows:** when the app ran; what failed and when, a payment that
   failed included; how the sync went. Of a scan it has the start, a line every ten
   minutes, each full batch of 5,000 blocks (about nine days of the chain) with its time,
-  and when the app was first caught up. A batch takes longer where the wallets have more
-  payments, so it can show in which weeks there were many. A caught-up wallet that takes
-  in a new block leaves no line, unless it stalls there.
+  and when the app was first caught up; where it had fewer blocks than that to catch up
+  with, not before a minute has passed. A batch takes longer where the wallets have more
+  payments, so it can show in which weeks there were many. A scan that starts again
+  further back can mean a new contact. A caught-up wallet that takes in a new block leaves
+  no line, unless it stalls there.
 - A panic is logged with its thread, place and message. What the app cannot log
   itself is read at a later start and logged then: Android 11+ says how the last
   run ended (`ApplicationExitInfo`: a native crash, no memory, not responding),

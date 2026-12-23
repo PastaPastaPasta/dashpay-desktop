@@ -4549,7 +4549,7 @@ fn choose_file_path_passes_open_dialog_hint_and_accepts_trailing_space_name() {
 /// what it then sends does not.
 #[test]
 fn a_forms_refusals_are_not_logged() {
-    use crate::ipc::answers_a_form;
+    use crate::ipc::is_a_forms_answer;
     for form in [
         "draft_set_recipients",
         "draft_estimate",
@@ -4559,9 +4559,19 @@ fn a_forms_refusals_are_not_logged() {
         "send_route_quote",
         "shielded_most",
         "dex_preview_quote",
+        "resolve_user",
     ] {
-        assert!(answers_a_form(form), "{form}");
+        assert!(is_a_forms_answer(form, "internal"), "{form}");
     }
+    for mistyped in [
+        "vault.wrong_passphrase",
+        "app.pin_wrong",
+        "app.device_unlock_cancelled",
+    ] {
+        assert!(is_a_forms_answer("authorize_set", mistyped), "{mistyped}");
+        assert!(!is_a_forms_answer("unlock", mistyped), "{mistyped}");
+    }
+    assert!(!is_a_forms_answer("authorize", "storage"));
     for sent in [
         "draft_prepare",
         "draft_broadcast",
@@ -4571,7 +4581,7 @@ fn a_forms_refusals_are_not_logged() {
         "check_for_update",
         "create_wallet",
     ] {
-        assert!(!answers_a_form(sent), "{sent}");
+        assert!(!is_a_forms_answer(sent, "internal"), "{sent}");
     }
 }
 
