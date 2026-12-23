@@ -45,6 +45,7 @@ function api(over: Partial<Parameters<typeof estimateFunded>[0]> = {}) {
     shieldedMove: vi.fn(async () => moved("done")),
     coinjoinStatus: vi.fn(async () => mixing(0)),
     utxos: vi.fn(async () => coins(1)),
+    spendUnconfirmedChange: vi.fn(async () => true),
     ...over,
   };
 }
@@ -240,6 +241,14 @@ describe("a Dash wallet of many coins", () => {
     const of = (n: number) => estimateFunded(api({ utxos: vi.fn(async () => coins(n)) }), WALLET_A, spec(), held);
     expect(await of(499)).not.toBeNull();
     expect(await of(500)).toBeNull();
+    // Coins the engine would not pick are none of them: someone else's, or with the setting off its own, not final yet.
+    const [one, ...rest] = coins(500);
+    const final = { ...one, confirmations: 1 };
+    const received = rest.map((c) => ({ ...c, receivedUnconfirmed: true }));
+    expect(await estimateFunded(api({ utxos: vi.fn(async () => [final, ...received]) }), WALLET_A, spec(), held)).not.toBeNull();
+    const change = rest.map((c) => ({ ...c, confirmations: 0, instantLocked: false, chainLocked: false, receivedUnconfirmed: false }));
+    expect(await estimateFunded(api({ utxos: vi.fn(async () => [final, ...change]), spendUnconfirmedChange: vi.fn(async () => false) }), WALLET_A, spec(), held)).not.toBeNull();
+    expect(await estimateFunded(api({ utxos: vi.fn(async () => [final, ...change]) }), WALLET_A, spec(), held)).toBeNull();
   });
 
   it("says it spends mixed coins where the Dash wallet holds any", async () => {

@@ -67,6 +67,10 @@ describe("From's tiles", () => {
     for (const choice of ["auto", "shielded", "core"] as const) expect(fundsRows(funds(choice, 3 * DASH, 2 * DASH, false), core, amount, DASH)[0].balance).toBe("3");
   });
 
+  it("say what the first one would take, whatever is picked", () => {
+    for (const choice of ["auto", "shielded", "core"] as const) expect(fundsRows(funds(choice, 3 * DASH, 2 * DASH), core, amount, DASH)[0].detail).toBe("Comes from your Shielded balance.");
+  });
+
   it("keep the first one's figure whatever is picked, and say why an empty Shielded can't pay", () => {
     const rows = fundsRows(funds("core", 3 * DASH, null), core, amount, DASH);
     expect(rows[0].balance).toBe("3");

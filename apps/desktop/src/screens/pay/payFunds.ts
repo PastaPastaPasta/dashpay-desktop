@@ -37,6 +37,8 @@ export interface PayFunds {
   short(duffs: number): boolean;
   /** What pays `duffs`; `null` where nothing does, or while unread. */
   from(duffs: number): PaidFrom | null;
+  /** What would, were the choice left to the wallet. */
+  fromAny(duffs: number): PaidFrom | null;
 }
 
 /** `joined`: both balances may pay together (not while CoinJoin holds the Dash wallet to a budget). */
@@ -48,15 +50,17 @@ export function payFunds(
   const shielded = reach ?? 0;
   const any = own === undefined ? undefined : joined ? own + shielded : Math.max(own, shielded);
   const available = choice === "core" ? own : choice === "shielded" ? (reach === undefined ? undefined : shielded) : any;
+  const pays = (by: FundsChoice) => (duffs: number): PaidFrom | null => {
+    if (by !== "core" && (shielded >= duffs + FEE_ROOM || covered.alone(duffs))) return "shielded";
+    if (by === "shielded" || own === undefined || (by === "auto" && reach === undefined)) return null;
+    if (own >= duffs) return "core";
+    return by === "auto" && ((joined && own + shielded >= duffs) || covered.joined(duffs)) ? "both" : null;
+  };
   return {
     choice, own, reach, available, any, offered,
     short: (duffs) => available !== undefined && duffs > available && (choice === "core" || (reach !== undefined && !covered.alone(duffs) && (choice === "shielded" || !covered.joined(duffs)))),
-    from: (duffs) => {
-      if (choice !== "core" && (shielded >= duffs + FEE_ROOM || covered.alone(duffs))) return "shielded";
-      if (choice === "shielded" || own === undefined || (choice === "auto" && reach === undefined)) return null;
-      if (own >= duffs) return "core";
-      return choice === "auto" && ((joined && own + shielded >= duffs) || covered.joined(duffs)) ? "both" : null;
-    },
+    from: pays(choice),
+    fromAny: pays("auto"),
   };
 }
 
@@ -86,7 +90,7 @@ const FROM_TEXT: Record<PaidFrom, () => string> = {
 export function fundsRows(funds: PayFunds, core: Omit<FromRow, "source">, amount: (duffs: number) => string | null, duffs: number | null): FromRow<FundsChoice>[] {
   const own: FromRow<FundsChoice> = { ...core, source: "core" };
   if (!funds.offered) return [own];
-  const from = duffs === null || duffs <= 0 ? null : funds.from(duffs);
+  const from = duffs === null || duffs <= 0 ? null : funds.fromAny(duffs);
   return [
     { source: "auto", label: t("pay.funds.any"), balance: funds.any === undefined ? null : amount(funds.any), reason: null, ...(from && { detail: FROM_TEXT[from]() }) },
     { source: "shielded", label: sourceLabel("shielded"), balance: funds.reach === undefined ? null : amount(funds.reach ?? 0), reason: funds.reach === undefined || (funds.reach ?? 0) > 0 ? null : t("pay.contact.from.empty") },

@@ -101,6 +101,9 @@ test("while CoinJoin runs, external Pay takes one balance or the other, never bo
   await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("3.00000000 DASH");
   await page.getByTestId("dex-sell-amount").fill("4");
   await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await page.getByTestId("dex-sell-max").click();
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue(/^2\.99/);
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
 });
 
 test("Review round: external Pay blocks typed amounts above its mixing budget", async ({ page }) => {

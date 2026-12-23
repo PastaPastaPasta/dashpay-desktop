@@ -15,7 +15,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import type { Backend } from "../../api/backend";
 import { hasCode, isAppError } from "../../api/backend";
-import type { NetworkInfo, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
+import type { NetworkInfo, ShieldedSpendQuote, ShieldedStatus, TxEstimate, Utxo } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/queries";
 import { t } from "../../i18n";
@@ -193,11 +193,15 @@ export function fundableAmount(spec: DraftSpec): number | null {
 
 export const spendsFrom = (status: ShieldedStatus | null): status is ShieldedStatus => !!status?.active && status.ready && !shieldedSpendsOff(status);
 
-export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos">;
+export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos" | "spendUnconfirmedChange">;
+
+export const isFinal = (c: Utxo) => c.confirmations > 0 || c.instantLocked || c.chainLocked;
 
 /** How many coins the engine may pick for a payment now. */
-const spendableCoins = async (api: Pick<Backend, "utxos">, walletId: string): Promise<number> =>
-  (await api.utxos(walletId, { includeLocked: false, fullyMixedOnly: false, minConfirmations: null })).filter((c) => c.spendable && !c.receivedUnconfirmed).length;
+const spendableCoins = async (api: Pick<Backend, "utxos" | "spendUnconfirmedChange">, walletId: string): Promise<number> => {
+  const anyOwn = await api.spendUnconfirmedChange().catch(() => true);
+  return (await api.utxos(walletId, { includeLocked: false, fullyMixedOnly: false, minConfirmations: null })).filter((c) => c.spendable && !c.receivedUnconfirmed && (anyOwn || isFinal(c))).length;
+};
 
 /** The estimate of a payment the Dash wallet refused as short (`refusal`) and the Shielded balance
  * covers, with what is already on its way counted in; `null` where it does not, or the refusal is another. */
@@ -319,7 +323,7 @@ export function comingCovers(walletId: string, short: Shortfall): boolean {
 
 /** What Shielded can put into one swap at most, in duffs, on top of all the Dash wallet holds or `alone`: what
  * the largest move brings, less the room for the deposit's fee. 0 where the wallet can't spend from Shielded. */
-export async function shieldedAdds(api: Pick<Backend, "shieldedStatus" | "shieldedMost" | "shieldedMoveQuote" | "utxos">, walletId: string, alone = false): Promise<number> {
+export async function shieldedAdds(api: Pick<Backend, "shieldedStatus" | "shieldedMost" | "shieldedMoveQuote" | "utxos" | "spendUnconfirmedChange">, walletId: string, alone = false): Promise<number> {
   try {
     if (!spendsFrom(await api.shieldedStatus(walletId))) return 0;
     const most = BigInt((await api.shieldedMost(walletId, "core")).whole) / CREDITS_PER_DUFF;

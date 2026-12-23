@@ -239,6 +239,7 @@ export function useExternalPayAmount({
   } else if (prevChoice !== choice) {
     // Max, or its refusal, was the last balance's: the amount stays, as one typed.
     setPrevChoice(choice);
+    switcher.reset();
     setMaxRefusal(null);
     if (pinned?.mode === "floor") setPinned({ ...pinned, mode: "round" });
   }

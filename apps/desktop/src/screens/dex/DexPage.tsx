@@ -938,6 +938,8 @@ export function SellFlow({
   // Send's, while CoinJoin holds the Dash wallet to a budget: the two balances never pay together.
   const joined = prefillBanner?.maxBudget == null;
   const funds = usePayFunds(walletId, choice, spendable, !wallet.watchOnly, joined);
+  // Where the two never pay together, Max is the larger one's.
+  const maxOf: FundsChoice = joined || funds.choice !== "auto" ? funds.choice : (funds.reach ?? 0) > (funds.own ?? 0) ? "shielded" : "core";
   const pending = usePaymentPending(walletId).confirming;
   const [unit, setUnit] = useState<ExternalUnit>(prefillBanner?.externalAmount ? "asset" : "dash");
   const exactOutput = unit === "asset";
@@ -1013,7 +1015,7 @@ export function SellFlow({
   const liveQuote = useQuery({
     queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destination, exactOutput, reviewIdentity],
     queryFn: () => isMaxInput && shortfall === null
-      ? quoteSellMax(b, walletId, asset!, destination, duffs, maxInput.budget, funds.choice)
+      ? quoteSellMax(b, walletId, asset!, destination, duffs, maxInput.budget, maxOf)
       : b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
@@ -1095,7 +1097,7 @@ export function SellFlow({
     ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : errText(liveQuote.error, t("dex.sell.quoteError"))
     : liveQuote.isSuccess ? (liveQuote.data === null ? noMax : t("dex.sell.quoteError")) : null);
   const max = useMutation({
-    mutationFn: (selected: DexAsset) => quoteSellMax(b, walletId, selected, dryAddress, null, null, funds.choice),
+    mutationFn: (selected: DexAsset) => quoteSellMax(b, walletId, selected, dryAddress, null, null, maxOf),
   });
   const { reset: resetMaxResult } = max;
   const maxRequest = useRef(0);
