@@ -23,8 +23,7 @@ these allow it:
    macOS app in a writable folder update themselves.
 3. **The user.** Settings ▸ About ▸ Updates has "Check for updates automatically", off by default, and a "Check for
    updates" button. Nothing is fetched until the user turns the setting on (which checks once then) or presses the
-   button. On a release candidate it also has "Get release candidates", off by default, and the card always says
-   which track checks read.
+   button. On a release candidate it also has "Get release candidates", off by default.
 
 When a check finds a new version, **Update available** appears above Settings in the sidebar. It opens the
 Updates card without starting the download. After installation the shortcut changes to **Restart to update**
@@ -83,7 +82,9 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
 - On the release-candidate track one check reads both feeds at once, and the newer of what they offer is shown: a
   stable release `X.Y.Z` once it replaces its candidates, a candidate of a later version otherwise. A feed that fails
   or stalls does not hide the other's offer. When neither offers anything and one failed, the check fails: it does not
-  say "up to date".
+  say "up to date". A candidate's signature is checked at download, so whoever can write the `update-feed` branch can
+  put a made-up newer candidate, which never installs, in front of the stable offer; with "Get release candidates" off
+  the stable release is offered again.
 - The check gives up after 30 s and a download after 60 s without data, so a stalled connection never blocks the
   next check.
 - The request carries no wallet data and no identifier: it is the static URL, the updater's user agent and an
@@ -160,7 +161,7 @@ stable key is reachable only from `main`, after an approval.
   kept. Candidates with a feed publish one at a time (one concurrency group; GitHub cancels a pending one when a third
   arrives, and that tag's run is then re-run by hand). The write names the file version it replaces, so a feed that changed meanwhile is refused. A candidate signed on the detached path (`DW_SIGN_RC=1`), a signed dispatch and a rehearsal publish
   no feed; a rehearsal still signs with the candidate key, and no copy is ever offered a `-signcheck.N` version.
-- **Candidates up to 1.0.1-rc.1** have no stable manifest URL. They are never offered a stable release: with "Get
+- **Candidates up to 1.0.1-rc.2** have no stable manifest URL. They are never offered a stable release: with "Get
   release candidates" off the card says so and links to the releases page, and with it on they are offered candidates
   only. They take a stable release by hand, or through a later candidate.
 

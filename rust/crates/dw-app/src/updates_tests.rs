@@ -1946,6 +1946,17 @@ fn the_install_handoff_verifies_in_the_plugin() {
     );
     let e = handoff_update(builder(), &offer, b"bar").err().unwrap();
     assert_eq!(e.code_str(), "app.update_signature");
+    // A candidate of the same version takes it too.
+    let candidate = channel_builder(
+        app.updater_builder(),
+        STABLE,
+        Version::parse("1.0.1-rc.3").unwrap(),
+        "",
+    )
+    .unwrap()
+    .configure_client(|_| panic!("no request in tests"));
+    let update = handoff_update(candidate, &offer, b"foo").unwrap();
+    assert_eq!(update.version, "1.0.1");
     // A copy already on 1.0.1 installs nothing.
     let current = channel_builder(app.updater_builder(), STABLE, Version::new(1, 0, 1), "")
         .unwrap()

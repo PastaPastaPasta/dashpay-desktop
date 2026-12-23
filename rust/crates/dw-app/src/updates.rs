@@ -130,8 +130,7 @@ pub enum UpdateAvailability {
     NoStableFeed,
 }
 
-/// The update track: stable releases only, or release candidates as well
-/// ([`Updates::check`] then offers the newer of the two).
+/// The update track: stable releases only, or release candidates as well.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateChannel {

@@ -200,16 +200,16 @@ auto_lock() {
 updates() {
   settings_tab About || return 1
   "$ax" wait "$pid" '^Updates$' 30 || return 1
-  local r
-  if r=$("$ax" wait "$pid" '^This release candidate does not update itself' 5 2>/dev/null); then
-    echo "before opting in: $r"
-    "$ax" press "$pid" '^Get release candidates$' 30 AXCheckBox || return 1
+  # Only a release candidate has the checkbox, off in this fresh data folder.
+  local r track=off
+  if "$ax" press "$pid" '^Get release candidates$' 5 AXCheckBox 2>/dev/null; then
+    track=on
     sleep 2
   fi
   "$ax" press "$pid" '^Check for updates$' 60 AXButton || return 1
   r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|DashPay Desktop could not reach|No update information|This build of DashPay Desktop does not update itself|This build doesn.t update itself|This copy can.t update itself|Couldn.t reach the update server|DashPay Desktop is running from the disk image|The update did not pass)' 120) || return 1
   [[ "$r" == "DashPay Desktop is up to date." || "$r" == *"is available."* ]] || { echo "update check result: $r"; return 1; }
-  echo "update check with release candidates on: $r"
+  echo "update check with release candidates $track: $r"
 }
 # Opt-in (DW_QA_UPDATE_INSTALL=1, on an older release): download the update the check found,
 # install it and restart into it; the relaunched app must be the newer build.
