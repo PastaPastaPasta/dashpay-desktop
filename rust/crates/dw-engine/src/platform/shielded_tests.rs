@@ -4208,7 +4208,7 @@ fn the_check_of_open_shields_settles_the_used_ones() {
 /// the wallet.
 #[test]
 fn a_used_payment_is_paid_only_when_a_note_shows_it() {
-    use crate::platform::shield_used::Notes;
+    use crate::platform::shield_used::{Alike, Notes};
     const LOCK: u64 = 1_000;
     const FEE: u64 = 50;
     let to = [9; 43];
@@ -4234,7 +4234,8 @@ fn a_used_payment_is_paid_only_when_a_note_shows_it() {
         before: Some(HashSet::new()),
     };
     let paid = |n: Notes, open| {
-        (n.paying(&to, LOCK, FEE, open)).map(|row| {
+        let alike = Alike { open, settled: 0 };
+        (n.paying(&to, LOCK, FEE, alike)).map(|row| {
             assert_eq!(row.counterparty, Some(to.to_vec()));
             assert_eq!(row.direction, Direction::Out);
             row.id[0]
@@ -4272,16 +4273,18 @@ fn a_used_payment_is_paid_only_when_a_note_shows_it() {
     let mut settled = two();
     settled.linked = HashSet::from([[1; 32]]);
     assert_eq!(paid(settled, 1), Some(2));
-    let spent = ShieldedActivityEntry {
-        spent_nullifiers: vec![[7; 32]],
-        ..scanned(1)
+    // One settled without its note being named: a note is one of the two's.
+    let beside = |n: Notes| {
+        let alike = Alike {
+            open: 1,
+            settled: 1,
+        };
+        n.paying(&to, LOCK, FEE, alike).map(|row| row.id[0])
     };
-    let from_balance = notes(vec![sent(1, to, 950)], vec![spent]);
-    assert_eq!(
-        paid(from_balance, 1),
-        None,
-        "paid from the Shielded balance"
-    );
+    assert_eq!(beside(one()), None);
+    assert_eq!(beside(two()), Some(1));
+    assert_eq!(beside(since(None, two())), Some(1));
+    assert_eq!(beside(since(Some([1; 32]), two())), Some(2));
     let recorded = ShieldedActivityEntry {
         created_at_ms: 1,
         ..scanned(1)
@@ -4322,6 +4325,233 @@ fn a_used_payment_is_paid_only_when_a_note_shows_it() {
         ..landed
     });
     assert_eq!(paid(explained, 1), Some(1), "a move of the wallet's own");
+}
+
+/// A scan after a restart puts what one batch found in one row: a payment's
+/// note beside the wallet's own shield or spend still shows that it arrived,
+/// and a lock that came back beside a spend's change still shows that.
+#[test]
+fn a_used_payment_is_told_from_its_batch() {
+    use crate::platform::shield_used::{Alike, Notes};
+    use platform_wallet::wallet::shielded::{
+        activity::ScanDeriveInput, compute_activity_id, derive_activity_from_scan_data,
+    };
+    const LOCK: u64 = 1_000;
+    const FEE: u64 = 50;
+    let (to, me) = ([9u8; 43], [7u8; 43]);
+    let own = |cmx: u8, value, by: Option<[u8; 32]>| {
+        let mut note_data = vec![0; 115];
+        note_data[51..83].copy_from_slice(&by.unwrap_or([0xEE; 32]));
+        ShieldedNote {
+            block_height: 5,
+            note_data,
+            ..note(u64::from(cmx), value)
+        }
+    };
+    let out = |cmx: u8, recipient: [u8; 43], value, block_height| ShieldedOutgoingNote {
+        cmx: [cmx; 32],
+        recipient: recipient.to_vec(),
+        value,
+        memo: vec![0; 36],
+        block_height,
+    };
+    let paid = |passes: Vec<(Vec<ShieldedNote>, Vec<ShieldedOutgoingNote>)>| {
+        let (mut notes, mut outgoing) = (Vec::new(), Vec::new());
+        let mut rows: Vec<ShieldedActivityEntry> = Vec::new();
+        for (n, o) in passes {
+            notes.extend(n);
+            outgoing.extend(o);
+            let existing = (rows.iter())
+                .flat_map(|e| e.note_cmxs.iter().map(|c| (*c, e.id)))
+                .collect();
+            let input = ScanDeriveInput {
+                notes: notes.clone(),
+                outgoing: outgoing.clone(),
+                own_addresses: vec![me.to_vec()],
+            };
+            rows.extend(derive_activity_from_scan_data(&input, &existing).new_entries);
+        }
+        let notes = Notes {
+            rows,
+            spent: HashSet::new(),
+            linked: HashSet::new(),
+            own: notes,
+            sent: outgoing,
+            before: Some(HashSet::new()),
+        };
+        let one = Alike {
+            open: 1,
+            settled: 0,
+        };
+        notes.paying(&to, LOCK, FEE, one)
+    };
+    let shield = || (vec![own(20, 3_000, None)], vec![out(20, me, 3_000, 5)]);
+    let spend = || {
+        let spent = own(30, 5_000, None);
+        let change = own(31, 4_000, Some(spent.nullifier));
+        let spent = ShieldedNote {
+            is_spent: true,
+            ..spent
+        };
+        (vec![spent, change], vec![out(31, me, 4_000, 5)])
+    };
+    for (what, (own, mut sent)) in [("a shield", shield()), ("a spend", spend())] {
+        sent.push(out(1, to, 950, 5));
+        let row = paid(vec![(own, sent)]).unwrap_or_else(|| panic!("beside {what}"));
+        assert_eq!(row.id, compute_activity_id(&[[1; 32]]), "{what}");
+        assert_eq!(row.note_cmxs, [[1; 32]], "{what}");
+        assert_eq!((row.amount, row.memo), (950, None), "{what}");
+        assert_eq!(row.counterparty, Some(to.to_vec()), "{what}");
+        assert_eq!(row.status, Status::Confirmed, "{what}");
+    }
+
+    let (mut own_notes, mut sent) = spend();
+    own_notes.push(own(32, 950, None));
+    sent.push(out(32, me, 950, 5));
+    let later = (vec![], vec![out(1, to, 950, 6)]);
+    assert_eq!(paid(vec![(own_notes, sent), later]), None, "it came back");
+}
+
+/// A payment to someone of 1,000,000 duffs whose apply went unanswered and
+/// whose lock Platform then proves used.
+fn used_payment(fx: &Fixture, lib: &Arc<FakeShielded>) -> OutPoint {
+    let wallet = fx.wallet;
+    *lib.applies.lock().unwrap() = Some(Ok(Applied::Unknown));
+    let to = stranger().to_bech32m_string(Network::Regtest);
+    let at = run(fx, lib, move |s, lib| async move {
+        let quote = pool::payment_quote(&s, &*lib, &to, 1_000_000).await;
+        let quote = quote.unwrap();
+        let grant = payment_grant(&s, wallet, quote.total_duffs, quote.payment_plan);
+        let amount = FundAmount::Duffs { duffs: 1_000_000 };
+        let paid =
+            pool::shield_from(&s, wallet, &*lib, amount, &grant, Some(&to), None, None).await;
+        let txid = paid.unwrap().txid;
+        let open = pool::open_shields(&*lib).await.unwrap();
+        let at = open.iter().map(|o| o.lock.outpoint);
+        at.into_iter()
+            .find(|at| at.txid.to_string() == txid)
+            .unwrap()
+    });
+    (lib.spent_reads.lock().unwrap()).insert(at, SpentRead::Consumed);
+    at
+}
+
+fn checked_open(
+    fx: &Fixture,
+    lib: &Arc<FakeShielded>,
+    checks: &Arc<crate::platform::unfinished_auto::KindChecks>,
+) {
+    let (wallet, checks) = (fx.wallet, Arc::clone(checks));
+    run(fx, lib, move |s, lib| async move {
+        while crate::platform::shield_used::check_next(&s, wallet, &*lib, &checks).await {}
+    });
+}
+
+/// The background check scans for a used payment once, without the lock a
+/// payment the user starts needs, and then only looks at what later passes
+/// find.
+#[test]
+fn the_check_of_a_used_payment_scans_once_and_holds_nothing_up() {
+    use crate::platform::unfinished_auto::{KindChecks, RECHECK_AFTER};
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let syncs = lib.syncs.load(Ordering::SeqCst);
+    let at = used_payment(&fx, &lib);
+    assert_eq!(
+        lib.syncs.load(Ordering::SeqCst),
+        syncs,
+        "the payment itself waits for no scan"
+    );
+    let checks = Arc::new(KindChecks::default());
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    let free = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&free);
+    *lib.on_sync.lock().unwrap() = Some(Box::new(move || {
+        seen.store(
+            pool::wallet_lock(&s, wallet).try_lock().is_ok(),
+            Ordering::SeqCst,
+        );
+    }));
+    let reads = || lib.spent_asked.lock().unwrap().len();
+    checked_open(&fx, &lib, &checks);
+    assert!(free.load(Ordering::SeqCst), "the wallet's lock is free");
+    let once = (syncs + 1, reads());
+    for _ in 0..2 {
+        checks.age(RECHECK_AFTER);
+        checked_open(&fx, &lib, &checks);
+    }
+    assert_eq!((lib.syncs.load(Ordering::SeqCst), reads()), once);
+    assert_eq!(pending_of(&fx, &lib).len(), 1);
+
+    let lock = (lib.funded.lock().unwrap().iter())
+        .find(|l| l.outpoint == at)
+        .unwrap()
+        .amount;
+    let delivered = lock * 1_000 - lib.shield_fee().unwrap();
+    lib.sent.lock().unwrap().push(ShieldedOutgoingNote {
+        cmx: [2; 32],
+        recipient: stranger().to_raw_bytes().to_vec(),
+        value: delivered,
+        memo: Vec::new(),
+        block_height: 2,
+    });
+    checks.age(RECHECK_AFTER);
+    checked_open(&fx, &lib, &checks);
+    assert!(pending_of(&fx, &lib).is_empty(), "a later pass found it");
+}
+
+/// A stop between Platform's taking a payment and the wallet's noting it
+/// leaves the lock as one never applied. Once the check finds it used, it
+/// blocks no new shield.
+#[test]
+fn a_used_payment_the_check_finds_blocks_no_new_shield() {
+    let fx = Fixture::new(0);
+    let at = used_payment(&fx, &real_rows(&fx));
+    let restarted = Arc::new(FakeShielded {
+        locks: vec![LockInfo {
+            outpoint: at,
+            ..lock(1, LockStatus::InstantSendLocked)
+        }],
+        own: Some(HashSet::from([at.txid])),
+        ..FakeShielded::default()
+    });
+    (restarted.spent_reads.lock().unwrap()).insert(at, SpentRead::Consumed);
+    let quote = || {
+        run(&fx, &restarted, |s, lib| async move {
+            pool::shield_quote(&s, &*lib, 1_000_000).await.map(drop)
+        })
+    };
+    assert_eq!(code(quote()), "shielded.shield_pending");
+    checked_open(&fx, &restarted, &Arc::default());
+    assert_eq!(
+        pending_of(&fx, &restarted),
+        [(at.txid.to_string(), true, true)]
+    );
+    quote().unwrap();
+}
+
+/// What was sent before a payment is kept only when it can be known at once.
+#[test]
+fn a_payment_waits_for_no_running_scan() {
+    use crate::platform::shield_used::sent_before;
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let to = stranger().to_raw_bytes();
+    lib.sent.lock().unwrap().push(ShieldedOutgoingNote {
+        cmx: [3; 32],
+        recipient: to.to_vec(),
+        value: 1,
+        memo: Vec::new(),
+        block_height: 1,
+    });
+    let before = || {
+        run(&fx, &lib, move |_, lib| async move {
+            sent_before(&*lib, &to).await
+        })
+    };
+    assert_eq!(before(), Some(hex::encode([3; 32])));
+    lib.sync.lock().unwrap().syncing = true;
+    assert_eq!(before(), None);
 }
 
 /// DEC-1045 (c): Platform's "already consumed" is no settle evidence. A

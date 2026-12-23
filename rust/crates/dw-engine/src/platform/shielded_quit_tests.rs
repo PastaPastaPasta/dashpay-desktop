@@ -985,3 +985,20 @@ fn a_payments_note_is_known_by_the_journal_alone() {
         assert_eq!(known(), outputs, "{landed:?}");
     }
 }
+
+/// While a scan holds the notes, a payment reads what it can of them and goes
+/// on to its funding.
+#[test]
+fn a_payment_funds_beside_a_scan_that_holds_the_notes() {
+    let app = Relaunched::after_with("proved quit", no_kept_rows).unlocked();
+    let (s, wallet) = (Arc::clone(&app.session), app.wallet);
+    app.engine.block_on(async move {
+        let lib = pool::PwShielded::open(&s, wallet).await.unwrap();
+        let c = coordinator(&s).await;
+        let _scan = c.store().write().await;
+        let to = payee().to_raw_bytes();
+        let before = super::super::shield_used::sent_before(&lib, &to);
+        let before = tokio::time::timeout(std::time::Duration::from_secs(20), before).await;
+        assert_eq!(before.expect("waits for the scan"), None);
+    });
+}

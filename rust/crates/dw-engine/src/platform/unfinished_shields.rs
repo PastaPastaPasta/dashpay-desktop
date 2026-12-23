@@ -27,7 +27,7 @@ use dpp::version::PlatformVersion;
 
 use super::errors::{PlatformError, ShieldedError, ShieldedSyncWait};
 use super::flows::FlowKind;
-use super::shield_used;
+use super::shield_used::{self, Scan};
 use super::shielded::SHIELDED_ACTIVATION_VERSION;
 use super::shielded_pool::{self as pool, Applied, ShieldedLib};
 use super::unfinished_locks::{
@@ -256,7 +256,9 @@ impl<L: ShieldedLib> LockKind for ShieldLocks<'_, L> {
             // Platform's answer after the signature is unproved; its proved
             // state says whether the lock is used, or partly used (#402).
             let read = match own {
-                true => match shield_used::check(session, wallet, self.lib, outpoint).await {
+                true => match shield_used::check(session, wallet, self.lib, outpoint, Scan::Later)
+                    .await
+                {
                     (_, true) => return Ok(ApplyReply::Done),
                     (read, false) => read,
                 },

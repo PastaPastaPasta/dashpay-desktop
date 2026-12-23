@@ -407,6 +407,10 @@ pub(crate) trait ShieldedLib: Send + Sync {
     /// Returns the pass outcome, including a local history hold.
     /// `PassOutcome::Ran` means this pass scanned this wallet.
     fn sync_now(&self) -> impl Future<Output = PassOutcome> + Send;
+    /// The same, ended early for a spend that waits.
+    fn sync_yielding(&self) -> impl Future<Output = PassOutcome> + Send {
+        self.sync_now()
+    }
     /// Asks for a pass like [`Self::sync_now`]'s in the background, and
     /// returns at once; the sync reads say syncing until it ends.
     fn refresh_later(&self);
@@ -3034,11 +3038,10 @@ fn plan_quote(duffs: u64, fee_duffs: u64, pool_fee: u64) -> ShieldQuote {
 
 /// Refused while a shield lock that can still settle is open.
 async fn no_open_shield(lib: &impl ShieldedLib) -> Result<(), ShieldedError> {
-    // A lock whose consumption is unknown may never settle (only a proved
-    // apply does, and Platform answers a consumed lock "already consumed",
-    // unproved): it stays listed, resumable, and blocks nothing. The new
-    // shield funds a new lock from the wallet's coins; that outpoint is no
-    // coin of the wallet's.
+    // A lock whose consumption is unknown may never settle (a payment whose
+    // lock is used and whose arrival nothing shows): it stays listed and
+    // blocks nothing. The new shield funds a new lock from the wallet's
+    // coins; that outpoint is no coin of the wallet's.
     match (open_shields(lib).await?.iter()).find(|o| !o.consumption_unknown) {
         Some(open) => Err(ShieldedError::ShieldPending {
             txid: open.lock.outpoint.txid.to_string(),
@@ -3815,7 +3818,8 @@ pub(super) async fn apply(
             lib.mark_unknown(outpoint.txid).await;
             // A shield refused after a penalty leaves the lock partly used:
             // only a recover moves what is left (#402).
-            match super::shield_used::check(session, wallet, lib, outpoint).await {
+            use super::shield_used::{Scan, check};
+            match check(session, wallet, lib, outpoint, Scan::Later).await {
                 (_, true) => ShieldState::Applied {
                     balance: refresh_balance(lib).await,
                 },
@@ -3908,8 +3912,9 @@ pub(crate) async fn resume(
         return Ok(outcome(ShieldState::ProofWaiting));
     }
     // Used up, or partly: no apply of it can succeed, so none is signed.
+    use super::shield_used::{Scan, check};
     use super::unfinished_locks::SpentRead;
-    match super::shield_used::check(session, wallet, lib, pending.outpoint).await {
+    match check(session, wallet, lib, pending.outpoint, Scan::Now).await {
         (_, true) => {
             return Ok(outcome(ShieldState::Applied {
                 balance: refresh_balance(lib).await,
@@ -3990,6 +3995,17 @@ pub(crate) struct PwShielded {
 }
 
 impl PwShielded {
+    async fn scan(&self, trigger: PassTrigger) -> PassOutcome {
+        match pass(&self.pw.session, &self.manager, trigger, &|_| true).await {
+            PassRun::Ran(Some(summary)) if wallet_scanned(&summary, self.pw.wallet_id) => {
+                PassOutcome::Ran
+            }
+            PassRun::Ran(_) => PassOutcome::RanUnscanned,
+            PassRun::HeldImports => PassOutcome::HeldImports,
+            PassRun::Stopped => PassOutcome::Stopped,
+        }
+    }
+
     pub(super) async fn token_pools(
         &self,
         watches: impl Iterator<Item = (dpp::prelude::Identifier, dpp::prelude::Identifier, u16)> + Send,
@@ -6273,21 +6289,11 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn sync_now(&self) -> PassOutcome {
-        match pass(
-            &self.pw.session,
-            &self.manager,
-            PassTrigger::Forced,
-            &|_| true,
-        )
-        .await
-        {
-            PassRun::Ran(Some(summary)) if wallet_scanned(&summary, self.pw.wallet_id) => {
-                PassOutcome::Ran
-            }
-            PassRun::Ran(_) => PassOutcome::RanUnscanned,
-            PassRun::HeldImports => PassOutcome::HeldImports,
-            PassRun::Stopped => PassOutcome::Stopped,
-        }
+        self.scan(PassTrigger::Forced).await
+    }
+
+    async fn sync_yielding(&self) -> PassOutcome {
+        self.scan(PassTrigger::Yielding).await
     }
 
     fn refresh_later(&self) {
@@ -8875,7 +8881,7 @@ pub(crate) fn preemptible_passes(session: &NetworkSession) -> usize {
 }
 
 /// A pass's preemptible read phases (#2295). Only a background pass
-/// (periodic or on a receive) with no stored spend to redrive, while no
+/// (periodic, on a receive, or a check's) with no stored spend to redrive, while no
 /// move's refresh is asked for, and not owed a full pass, is preemptible.
 struct PassTurn<'a> {
     session: &'a NetworkSession,
@@ -9012,6 +9018,8 @@ pub(crate) enum PassOutcome {
 
 enum PassTrigger {
     Forced,
+    /// Runs as a forced one, and ends early for a spend, as a background one.
+    Yielding,
     Periodic(Option<(u64, u64)>),
     Receive(u64),
 }
@@ -9361,7 +9369,7 @@ async fn pass(
     // #2295: a spend arms a redrive only under its hold, so none is armed
     // while this pass holds `_spends`: with none now, the pass broadcasts
     // nothing, and a waiting spend may end its quorum waits.
-    let background = matches!(trigger, PassTrigger::Periodic(_) | PassTrigger::Receive(_));
+    let background = !matches!(trigger, PassTrigger::Forced);
     let turn = PassTurn::enter(
         session,
         background && no_pending_redrives(&*coordinator.store().read().await, &wallets),
