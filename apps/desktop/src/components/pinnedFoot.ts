@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { moreBelow } from "./sheet";
@@ -30,30 +30,33 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true): bo
   }, []);
   useLayoutEffect(() => {
     const el = find.current();
-    if (!pinned || !el) return;
+    // Read now: once the foot is out of the sheet, it no longer leads to the body.
+    const body = el?.closest<HTMLElement>(".sheet-body");
+    if (!pinned || !el || !body) return;
     el.classList.add("pinned-foot");
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    const watch = () => {
+      sizes?.disconnect();
+      sizes?.observe(body);
+      for (const part of body.children) sizes?.observe(part);
+    };
+    watch();
+    const added = typeof MutationObserver === "undefined" ? null : new MutationObserver(watch);
+    added?.observe(body, { childList: true });
+    body.addEventListener("scroll", place, { passive: true });
     return () => {
+      added?.disconnect();
+      sizes?.disconnect();
+      body.removeEventListener("scroll", place);
       atEnd.current = true;
       size.current = "";
       el.classList.remove("pinned-foot");
       el.removeAttribute("data-over");
-      el.closest(".sheet-body")?.removeAttribute("data-above");
+      body.removeAttribute("data-above");
     };
-  }, [pinned]);
+  }, [pinned, place]);
   useLayoutEffect(() => {
     if (pinned) place();
   });
-  useEffect(() => {
-    const body = find.current()?.closest<HTMLElement>(".sheet-body");
-    if (!pinned || !body) return;
-    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    sizes?.observe(body);
-    for (const part of body.children) sizes?.observe(part);
-    body.addEventListener("scroll", place, { passive: true });
-    return () => {
-      sizes?.disconnect();
-      body.removeEventListener("scroll", place);
-    };
-  }, [pinned, place]);
   return pinned;
 }

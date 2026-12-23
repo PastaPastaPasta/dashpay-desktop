@@ -184,4 +184,9 @@ test("a window made smaller and larger again under an open review keeps its butt
   await inView("in the large window");
   await page.setViewportSize({ width: 920, height: 600 });
   await expect.poll(async () => { const [size, left] = await room(); return size > 20 && left === 0; }, "at its end again").toBe(true);
+  // Narrower than the app lets a window be: the phone's layout, with nothing of the window's left on it.
+  await expect(page.locator(".sheet-body[data-above]")).toHaveCount(1);
+  await page.setViewportSize({ width: 600, height: 600 });
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await expect(page.locator(".pinned-foot, .sheet-body[data-above]")).toHaveCount(0);
 });

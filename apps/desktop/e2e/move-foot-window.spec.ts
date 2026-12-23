@@ -71,7 +71,7 @@ for (const [name, route, amount, go] of MOVES) {
     await page.getByTestId("grant-sheet-cancel").click();
     await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
     await expect(page.getByTestId(go)).toBeInViewport({ ratio: 1 });
-    await expect(page.locator(".pinned-foot")).toHaveCount(0);
+    await expect(page.locator(".pinned-foot, .sheet-body[data-above]")).toHaveCount(0);
   });
 
   test(`${name}, a wallet without a passphrase: Confirm is in view, and nothing is asked`, async ({ page }) => {
