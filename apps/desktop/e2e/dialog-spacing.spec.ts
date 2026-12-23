@@ -35,10 +35,6 @@ const enableGiftCards = async (page: Page, ...providers: ("PiggyCards" | "CTX" |
   await page.getByTestId("explore-scope-all").click();
 };
 const piggySignup = async (page: Page, within = page.getByTestId("piggy-account-panel")) => {
-  await within.getByLabel("First name").fill("Fixture");
-  await within.getByLabel("Last name").fill("Buyer");
-  await within.getByLabel("US state").click();
-  await within.getByTestId("gift-state-CA").click();
   await within.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await within.getByLabel("I accept the PiggyCards terms and conditions").check();
   await within.getByRole("button", { name: "Send email code" }).click();
@@ -88,7 +84,7 @@ const STATES: Record<string, State> = {
     go: async (page) => {
       await enableGiftCards(page, "PiggyCards");
       await openAccounts(page);
-      await page.getByLabel("First name").waitFor();
+      await page.getByLabel("Email", { exact: true }).waitFor();
     },
   },
   "gift-piggy-code": {

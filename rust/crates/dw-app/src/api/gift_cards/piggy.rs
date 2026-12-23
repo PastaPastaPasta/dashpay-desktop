@@ -7,12 +7,17 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::{GiftBrand, GiftBrandSummary, GiftCardProduct, GiftSignup, fail, logo};
+use super::{GiftBrand, GiftBrandSummary, GiftCardProduct, fail, logo};
 use crate::error::AppError;
 
 const BASE: &str = "https://api.piggy.cards/dash/v1/";
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const SERVICE_FEE_BPS: i64 = 150;
+/// PiggyCards' requests have fields for a name and US state. The buyer is not
+/// asked for either: these are the fixed values the mobile wallets send.
+const COUNTRY: &str = "US";
+const STATE: &str = "CA";
+const ORDER_NAME: &str = "none";
 pub(super) const ACCESS_REFUSED: &str =
     "PiggyCards refused access. Check your code or sign in again.";
 
@@ -272,16 +277,16 @@ impl Piggy {
             .await
     }
 
-    pub async fn signup(&self, info: &GiftSignup) -> Result<SignupResponse, AppError> {
+    pub async fn signup(&self, email: &str) -> Result<SignupResponse, AppError> {
         self.post(
             "signup",
             None,
             json!({
-                "firstName": info.first_name,
-                "lastName": info.last_name,
-                "email": info.email,
-                "country": "US",
-                "state": info.state,
+                "firstName": "",
+                "lastName": "",
+                "email": email,
+                "country": COUNTRY,
+                "state": STATE,
             }),
         )
         .await
@@ -419,18 +424,18 @@ impl Piggy {
         token: &str,
         product: u32,
         cents: u32,
-        info: &GiftSignup,
+        email: &str,
     ) -> Result<CreatedOrder, AppError> {
         self.post("orders", Some(token), json!({
             "orders": [{
                 "productId": product, "quantity": 1,
                 "denomination": f64::from(cents) / 100.0, "currency": "USD",
             }],
-            "recipientEmail": info.email,
+            "recipientEmail": email,
             "user": {
-                "name": format!("{} {}", info.first_name, info.last_name),
+                "name": ORDER_NAME,
                 "ip": "192.168.100.1",
-                "metadata": { "registeredSince": "2025-07-01", "country": "US", "state": info.state },
+                "metadata": { "registeredSince": "2025-07-01", "country": COUNTRY, "state": STATE },
             },
         })).await
     }
