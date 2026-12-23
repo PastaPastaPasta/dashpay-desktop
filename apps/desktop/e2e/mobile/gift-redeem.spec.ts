@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import jsQR from "jsqr";
 import { expect, test, type Page } from "./base";
 import { stubMapTiles, THEMES, type Theme } from "../helpers";
 import { fromMore, giftSignInOnPhone, horizontalOverflow, openGiftOnPhone, openPhone, settle } from "./phone";
+import { decodeQr } from "./qr";
 
 // A bought gift card on a phone, at the till: the code first and large, the number and PIN one
 // line each, the rest behind rows. One card per shape the fixture has: PiggyCards names Code 128;
@@ -36,23 +36,6 @@ async function bitrefillPaid(page: Page, theme: "light" | "dark", noBarcode = fa
   await page.getByTestId("gift-amount-2000").tap();
   await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
   await pay(page);
-}
-
-/** What a camera reads from the drawn QR: the element's screenshot, decoded. */
-async function decodeQr(page: Page, testId: string): Promise<string | null> {
-  const png = await page.getByTestId(testId).screenshot();
-  const { data, width, height } = await page.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(img, 0, 0);
-    return { data: [...ctx.getImageData(0, 0, canvas.width, canvas.height).data], width: canvas.width, height: canvas.height };
-  }, png.toString("base64"));
-  return jsQR(Uint8ClampedArray.from(data), width, height)?.data ?? null;
 }
 
 async function pay(page: Page) {

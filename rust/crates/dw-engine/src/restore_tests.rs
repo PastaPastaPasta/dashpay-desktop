@@ -2559,6 +2559,17 @@ fn keys_attached_with_a_lookahead_raise_it_and_replay_from_the_birth() {
         replay_record(&engine, &session, id),
         Some((synced, HEIGHT + 100))
     );
+    // Not the whole window: the next open raises it and replays.
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Legacy(synced))
+    );
+    let session = reopen(&engine, session);
+    assert_eq!(gap(&engine, &session, id, bip44()), 1_000);
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((synced, HEIGHT + 100))
+    );
     assert_eq!(
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::Done)
@@ -5191,6 +5202,8 @@ const PUT_BACK_PHRASE: &[u8] =
     b"turtle front uncle idea crush write shrug there lottery flower risk shell";
 const LATER_BIRTH_PHRASE: &[u8] =
     b"mammal actual flee path apple leaf mechanic right feed strategy trust sugar";
+const CUT_OFF_PHRASE: &[u8] =
+    b"scheme spot photo card baby mountain device kick cradle pact join borrow";
 const UNREADABLE_MARKER_PHRASE: &[u8] =
     b"surface boost boring system put where shoot duty coconut wine can square";
 
@@ -5287,7 +5300,7 @@ fn keys_attached_whose_birth_cannot_be_put_back_leave_the_replay_owed_for_a_retr
         assert_eq!(birth_height(&engine, &session, id), HEIGHT - 500, "{case}");
         assert_eq!(
             wide_scan(&engine, &session, id),
-            Some(crate::keys::WideScan::From(HEIGHT - 501)),
+            Some(crate::keys::WideScan::Legacy(HEIGHT - 501)),
             "{case}"
         );
         let session = if reopened {
@@ -5309,7 +5322,9 @@ fn keys_attached_whose_birth_cannot_be_put_back_leave_the_replay_owed_for_a_retr
             "{case}"
         );
         if let Some(lookahead) = retry_lookahead {
-            assert_eq!(gap(&engine, &session, id, bip44()), lookahead, "{case}");
+            // The reopen raised it to the whole window.
+            let kept = if reopened { 1_000 } else { lookahead };
+            assert_eq!(gap(&engine, &session, id, bip44()), kept, "{case}");
         }
     }
 }
@@ -5546,6 +5561,101 @@ fn a_wallet_born_below_the_stored_headers_is_reported_until_the_chain_data_is_re
         bip44(),
         VALUE,
     );
+}
+
+/// The folders a reset has set aside or given up in `data`.
+fn set_aside(data: &std::path::Path) -> Vec<String> {
+    (std::fs::read_dir(data).unwrap())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("spv-"))
+        .collect()
+}
+
+/// A reset whose replays cannot be stored deletes nothing, and the same one
+/// works once they can.
+#[test]
+fn a_reset_that_cannot_store_its_replays_keeps_the_chain_data() {
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, HEIGHT + 100);
+    store_header_anchor(&engine, &session, HEIGHT);
+    let data = session.data_dir().to_path_buf();
+    let start = || crate::tools::stored_header_start(&data.join("spv")).unwrap();
+
+    fail_replay_writes(&session, true);
+    engine.block_on(session.reset_chain_data()).unwrap_err();
+    assert_eq!(start(), Some(HEIGHT));
+    assert_eq!(set_aside(&data), [""; 0]);
+    fail_replay_writes(&session, false);
+    engine.block_on(session.reset_chain_data()).unwrap();
+    assert_eq!(start(), None);
+}
+
+/// An SPV start in the same session ends a reset that was cut short too,
+/// although dash-spv's config makes an empty chain folder before it.
+#[test]
+fn an_spv_start_puts_back_the_chain_data_set_aside() {
+    let (_dir, engine, session, _) = engine_wallet();
+    let data = session.data_dir().to_path_buf();
+    // dash-spv leaves this folder in its own alone.
+    std::fs::create_dir_all(data.join("spv-resetting/logs")).unwrap();
+    std::fs::write(data.join("spv-resetting/logs/mine"), b"x").unwrap();
+    std::fs::create_dir(data.join("spv-deleted-3")).unwrap();
+
+    start_offline_spv(&engine, &session);
+    engine.block_on(session.stop_spv()).unwrap();
+    assert!(data.join("spv/logs/mine").exists());
+    assert_eq!(set_aside(&data), [""; 0]);
+}
+
+/// "Reset chain data and resync" that the system refuses, or that ends
+/// halfway with the process. What the next open finds is the chain data as it
+/// was, or none; none only with the wallet's replay from its birth stored.
+#[test]
+fn a_reset_cut_short_leaves_the_chain_data_whole_or_gone() {
+    use dw_appdb::fault::{Stage, arm};
+    for (point, kept, recorded) in [
+        ("chain_reset.refused", true, false),
+        ("chain_reset.aside", true, false),
+        ("chain_reset.stored", true, true),
+        ("chain_reset.gone", false, true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, session) = open_spv_engine(dir.path().join("data"));
+        create_vault(&engine, &session);
+        let id = import_from_genesis(&engine, &session);
+        store_checkpoint(&engine, &session, id, HEIGHT + 100);
+        store_header_anchor(&engine, &session, HEIGHT);
+        let data = session.data_dir().to_path_buf();
+        let filters = |folder: &str| data.join(folder).join("filters");
+        std::fs::create_dir_all(filters("spv")).unwrap();
+        for file in ["a", "b"] {
+            std::fs::write(filters("spv").join(file), b"x").unwrap();
+        }
+
+        arm(&data, point, Stage::After);
+        let reset = engine.block_on(session.reset_chain_data());
+        assert_eq!(reset.is_err(), kept, "{point}: {reset:?}");
+        if point == "chain_reset.refused" {
+            assert!(filters("spv").join("a").exists());
+        }
+        if !kept {
+            // As far as the deletion came.
+            std::fs::remove_file(filters("spv-deleted-0").join("a")).unwrap();
+        }
+        let session = reopen(&engine, session);
+
+        assert_eq!(data.join("spv").exists(), kept, "{point}");
+        for file in ["a", "b"] {
+            assert_eq!(filters("spv").join(file).exists(), kept, "{point}");
+        }
+        assert_eq!(set_aside(&data), [""; 0], "{point}");
+        let birth = birth_height(&engine, &session, id).saturating_sub(1);
+        assert_eq!(
+            replay_record(&engine, &session, id),
+            recorded.then_some((birth, HEIGHT + 100)),
+            "{point}"
+        );
+    }
 }
 
 #[test]
@@ -5905,6 +6015,191 @@ fn keys_attached_while_the_window_cannot_be_raised_leave_the_replay_owed() {
     assert_eq!(
         replay_record(&engine, &session, id),
         Some((0, HEIGHT + 300))
+    );
+}
+
+/// As above, for a wallet an older build scanned with a lookahead of its own
+/// (dwcli's) below the whole window.
+#[test]
+fn keys_attached_over_a_smaller_stored_lookahead_leave_the_replay_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = import_from_genesis(&engine, &session);
+    assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+    scanned_by_an_older_build(&engine, &session, id, Some("100"));
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_LOOKAHEAD_WRITE, &data_dir, id, || {
+        reopen(&engine, session)
+    });
+
+    assert_eq!(import_from_genesis(&engine, &session), id);
+
+    assert_ne!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+    let session = reopen(&engine, session);
+    assert_eq!(gap(&engine, &session, id, bip32()), 1_000);
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((0, HEIGHT + 300))
+    );
+}
+
+/// An app that ends during an attach with less than the whole window, once
+/// that window is stored, still owes the full scan, whatever the wallet's
+/// marker said before: the next open raises the window and replays.
+#[test]
+fn an_attach_cut_off_with_a_smaller_window_stored_leaves_the_full_scan_owed() {
+    use crate::keys::WideScan;
+    for before in [WideScan::Done, WideScan::From(HEIGHT - 1), WideScan::Birth] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, session) = open_engine(dir.path().join("data"));
+        create_vault(&engine, &session);
+        let import = |lookahead| {
+            engine.block_on(session.import_wallet(
+                zeroize::Zeroizing::new(PHRASE.to_vec()),
+                zeroize::Zeroizing::new(Vec::new()),
+                crate::ImportOptions {
+                    birth_height: Some(HEIGHT),
+                    lookahead,
+                    ..Default::default()
+                },
+            ))
+        };
+        let id = import(Some(30)).unwrap();
+        assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+        commit_batch(&engine, &session, id, HEIGHT + 100);
+        set_wide_scan(&engine, &session, id, Some(before));
+        let appdb = session.data_dir().join(dw_appdb::APP_DB_FILE);
+        // Fails where the app would end, and puts nothing back.
+        dw_appdb::fault::arm(
+            &appdb,
+            crate::keys::IMPORT_ROWS,
+            dw_appdb::fault::Stage::After,
+        );
+
+        assert!(import(Some(200)).is_err(), "{before:?}");
+
+        dw_appdb::fault::disarm(&appdb);
+        assert_eq!(
+            engine.block_on(session.stored_lookahead(id)).unwrap(),
+            Some(200),
+            "{before:?}"
+        );
+        let session = reopen(&engine, session);
+        assert_eq!(gap(&engine, &session, id, bip44()), 1_000, "{before:?}");
+        assert_eq!(
+            replay_record(&engine, &session, id),
+            Some((HEIGHT - 1, HEIGHT + 100)),
+            "{before:?}"
+        );
+        assert_eq!(
+            wide_scan(&engine, &session, id),
+            Some(WideScan::Done),
+            "{before:?}"
+        );
+    }
+}
+
+/// The same for an attach with the whole window that ends before it stores
+/// it, over the marker of a wallet an older build scanned.
+#[test]
+fn an_attach_cut_off_before_its_window_is_stored_leaves_the_full_scan_owed() {
+    use crate::keys::WideScan;
+    for before in [None, Some(WideScan::Legacy(HEIGHT - 1))] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, session) = open_engine(dir.path().join("data"));
+        create_vault(&engine, &session);
+        let import = |birth, lookahead| {
+            engine.block_on(session.import_wallet(
+                zeroize::Zeroizing::new(CUT_OFF_PHRASE.to_vec()),
+                zeroize::Zeroizing::new(Vec::new()),
+                crate::ImportOptions {
+                    birth_height: Some(birth),
+                    lookahead: Some(lookahead),
+                    ..Default::default()
+                },
+            ))
+        };
+        let id = import(HEIGHT, 30).unwrap();
+        assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+        store_checkpoint(&engine, &session, id, HEIGHT + 100);
+        set_wide_scan(&engine, &session, id, before);
+
+        // Fails where the app would end; the second fault leaves the marker.
+        let cut_off = failing_in(
+            &crate::keys::FAIL_BIRTH_PUT_BACK,
+            session.data_dir(),
+            id,
+            || {
+                failing_in(
+                    &crate::keys::FAIL_LOOKAHEAD_WRITE,
+                    session.data_dir(),
+                    id,
+                    || import(HEIGHT - 500, 1_000),
+                )
+            },
+        );
+
+        assert!(cut_off.is_err(), "{before:?}");
+        assert_eq!(
+            engine.block_on(session.stored_lookahead(id)).unwrap(),
+            Some(30),
+            "{before:?}"
+        );
+        let session = reopen(&engine, session);
+        assert_eq!(gap(&engine, &session, id, bip44()), 1_000, "{before:?}");
+        assert_eq!(
+            replay_record(&engine, &session, id),
+            Some((HEIGHT - 501, HEIGHT + 100)),
+            "{before:?}"
+        );
+        assert_eq!(
+            wide_scan(&engine, &session, id),
+            Some(WideScan::Done),
+            "{before:?}"
+        );
+    }
+}
+
+/// Keys attached with the whole window, when one account's pools could not
+/// be raised to it, still owe the replay: the next open runs it.
+#[test]
+fn keys_attached_whose_window_is_only_stored_leave_the_replay_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = import_narrow(&engine, &session, PHRASE, HEIGHT);
+    assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+    store_checkpoint(&engine, &session, id, HEIGHT + 300);
+    insert_unraisable_account(&engine, &session, id);
+
+    let attached = engine.block_on(session.import_wallet(
+        zeroize::Zeroizing::new(PHRASE.to_vec()),
+        zeroize::Zeroizing::new(Vec::new()),
+        crate::ImportOptions {
+            birth_height: Some(HEIGHT),
+            lookahead: Some(1_000),
+            ..Default::default()
+        },
+    ));
+
+    assert_eq!(attached.unwrap(), id);
+    assert_ne!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+    let session = reopen(&engine, session);
+    assert_eq!(gap(&engine, &session, id, bip32()), 1_000);
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((HEIGHT - 1, HEIGHT + 300))
+    );
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
     );
 }
 
