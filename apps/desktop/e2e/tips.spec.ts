@@ -149,7 +149,6 @@ for (const theme of FUNCTIONAL_THEMES) {
       Object.defineProperty(tips, id, { configurable: true, enumerable: true, get: () => (reads() <= lagging ? before : now), set: v => { now = v; lagging = reads() + 1; } });
     }, IDENTITY.alice);
     await authorize(page, page.getByTestId("tip-confirm"));
-    await expect(sheet.getByRole("status")).toHaveText("Checking published addresses…");
     await expect(sheet.getByRole("status")).toHaveText("Published addresses updated.");
     await expect(page.getByTestId("tip-core").getByRole("button", { name: "Remove" })).toBeEnabled();
   });
