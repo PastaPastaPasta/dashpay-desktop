@@ -995,6 +995,10 @@ fn a_payment_funds_beside_a_scan_that_holds_the_notes() {
     app.engine.block_on(async move {
         let lib = pool::PwShielded::open(&s, wallet).await.unwrap();
         let c = coordinator(&s).await;
+        let checked = &s.platform.shielded_checked_at;
+        checked.store(1, std::sync::atomic::Ordering::Release);
+        let state = pool::ShieldedLib::sync_state(&lib);
+        assert!(state.last_sync_at.is_some() && !state.last_pass_failed && !state.syncing);
         let _scan = c.store().write().await;
         let to = payee().to_raw_bytes();
         let before = super::super::shield_used::sent_before(&lib, &to);

@@ -340,7 +340,9 @@ impl Notes {
     /// phrase may have finished the lock to itself.
     ///
     /// A row of the scan's says nothing of one note: it holds whatever one
-    /// batch found, a returned note beside another spend's change.
+    /// batch found, a returned note beside another spend's change. So a note
+    /// to `to` in a row with a spend may be that spend's: it counts only where
+    /// it is known to be newer than the payment.
     pub(super) fn paying(
         mut self,
         to: &[u8; 43],
@@ -355,8 +357,11 @@ impl Notes {
                 .flat_map(|row| row.note_cmxs.iter().copied())
                 .collect()
         };
-        let mut accounted =
-            notes_of(&|row| self.linked.contains(&row.id) || (recorded(row) && !from_a_lock(row)));
+        let mut accounted = notes_of(&|row| {
+            self.linked.contains(&row.id)
+                || (recorded(row) && !from_a_lock(row))
+                || (self.before.is_none() && !row.spent_nullifiers.is_empty())
+        });
         let mut explained = notes_of(&recorded);
         accounted.extend(&self.spent);
         explained.extend(&self.spent);

@@ -4355,7 +4355,7 @@ fn a_used_payment_is_told_from_its_batch() {
         memo: vec![0; 36],
         block_height,
     };
-    let paid = |passes: Vec<(Vec<ShieldedNote>, Vec<ShieldedOutgoingNote>)>| {
+    let paid = |passes: Vec<(Vec<ShieldedNote>, Vec<ShieldedOutgoingNote>)>, before| {
         let (mut notes, mut outgoing) = (Vec::new(), Vec::new());
         let mut rows: Vec<ShieldedActivityEntry> = Vec::new();
         for (n, o) in passes {
@@ -4377,7 +4377,7 @@ fn a_used_payment_is_told_from_its_batch() {
             linked: HashSet::new(),
             own: notes,
             sent: outgoing,
-            before: Some(HashSet::new()),
+            before,
         };
         let one = Alike {
             open: 1,
@@ -4397,7 +4397,11 @@ fn a_used_payment_is_told_from_its_batch() {
     };
     for (what, (own, mut sent)) in [("a shield", shield()), ("a spend", spend())] {
         sent.push(out(1, to, 950, 5));
-        let row = paid(vec![(own, sent)]).unwrap_or_else(|| panic!("beside {what}"));
+        let scan = vec![(own, sent)];
+        // Not known to be newer than the payment, it may be the spend's own.
+        let older = paid(scan.clone(), None);
+        assert_eq!(older.is_some(), what == "a shield", "{what}");
+        let row = paid(scan, Some(HashSet::new())).unwrap_or_else(|| panic!("beside {what}"));
         assert_eq!(row.id, compute_activity_id(&[[1; 32]]), "{what}");
         assert_eq!(row.note_cmxs, [[1; 32]], "{what}");
         assert_eq!((row.amount, row.memo), (950, None), "{what}");
@@ -4409,7 +4413,10 @@ fn a_used_payment_is_told_from_its_batch() {
     own_notes.push(own(32, 950, None));
     sent.push(out(32, me, 950, 5));
     let later = (vec![], vec![out(1, to, 950, 6)]);
-    assert_eq!(paid(vec![(own_notes, sent), later]), None, "it came back");
+    let scan = vec![(own_notes, sent), later];
+    for before in [None, Some(HashSet::new())] {
+        assert_eq!(paid(scan.clone(), before), None, "it came back");
+    }
 }
 
 /// A payment to someone of 1,000,000 duffs whose apply went unanswered and
