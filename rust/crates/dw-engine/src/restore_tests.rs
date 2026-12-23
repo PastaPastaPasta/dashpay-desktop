@@ -5441,6 +5441,15 @@ fn an_upgrade_replay_names_its_wallet_until_it_is_done() {
     assert_eq!(upgrading(&session), Some(vec![id]));
     let session = reopen(&engine, session);
     assert_eq!(upgrading(&session), Some(vec![id]));
+    commit_batch(&engine, &session, id, 200);
+    let stored = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while replay_record(&engine, &session, id) != Some((200, HEIGHT + 300)) {
+        assert!(std::time::Instant::now() < stored, "the progress is stored");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let session = reopen(&engine, session);
+    assert_eq!(synced_height(&engine, &session, id), 200);
+    assert_eq!(upgrading(&session), Some(vec![id]), "the same replay");
 
     store_checkpoint(&engine, &session, id, HEIGHT + 301);
     assert_eq!(replay_record(&engine, &session, id), None);
@@ -5818,7 +5827,8 @@ fn a_replay_with_the_whole_window_quit_midway_is_resumed() {
 
     assert_eq!(
         replay_record(&engine, &session, id),
-        Some((0, HEIGHT + 300))
+        Some((HEIGHT, HEIGHT + 300)),
+        "from what it stored"
     );
     let coins = coins_at(&engine, &session, id, 637, 10);
     scan(&engine, &session, id, &coins);
@@ -5896,4 +5906,119 @@ fn keys_attached_while_the_window_cannot_be_raised_leave_the_replay_owed() {
         replay_record(&engine, &session, id),
         Some((0, HEIGHT + 300))
     );
+}
+
+/// The power goes out in the middle of a rescan. app.sqlite is on disk as it
+/// stood; of wallet.sqlite only what was last synced is. The replay goes on
+/// from a height whose spends that store holds, so a coin the rescan had
+/// credited again is not left unspent.
+#[test]
+fn a_power_loss_in_a_replay_keeps_the_start_below_the_spends_the_store_lost() {
+    use platform_wallet::changeset::{
+        CoreChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
+    };
+    let (dir, engine, session, id) = engine_wallet();
+    let to = bip44_address(&engine, &session, id, 0);
+    let tx = pays(9, &to);
+    let coin = Utxo {
+        height: 150,
+        ..confirmed_coin(&tx, &to)
+    };
+    let store = |core: CoreChangeSet| {
+        let live = session.live().unwrap();
+        let changeset = PlatformWalletChangeSet {
+            core: Some(core),
+            ..Default::default()
+        };
+        live.store.store(id.0, changeset).unwrap();
+        live.store.flush(id.0).unwrap();
+    };
+    let credited = || CoreChangeSet {
+        new_utxos: vec![coin.clone()],
+        ..Default::default()
+    };
+    let spent = || CoreChangeSet {
+        spent_utxos: vec![coin.clone()],
+        ..Default::default()
+    };
+    store(credited());
+    store(spent());
+    {
+        let live = session.live().unwrap();
+        engine.block_on(live.replay.scan_starts(&live.manager));
+    }
+    store_checkpoint(&engine, &session, id, HEIGHT);
+    let network_dir = session.data_dir().to_path_buf();
+    let disk = dir.path().join("disk");
+    let files = |from: &std::path::Path, to: &std::path::Path| {
+        std::fs::create_dir_all(to)?;
+        for suffix in ["", "-wal"] {
+            let name = format!("{}{suffix}", crate::session::WALLET_DB_FILE);
+            std::fs::copy(from.join(&name), to.join(&name))?;
+        }
+        std::io::Result::Ok(())
+    };
+    let live = session.live().unwrap();
+    *live.replay.on_sync.lock().unwrap() = Some(Box::new({
+        let (network_dir, disk) = (network_dir.clone(), disk.clone());
+        move || files(&network_dir, &disk)
+    }));
+    let s = Arc::clone(&session);
+    engine
+        .block_on(session.on_runtime(async move { s.start_rescan(vec![id], 100, |_| 100).await }))
+        .unwrap();
+    let reached = |height: u32| {
+        commit_batch(&engine, &session, id, height);
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while replay_record(&engine, &session, id).is_none_or(|(reached, _)| reached != height) {
+            assert!(
+                std::time::Instant::now() < limit,
+                "the start follows to {height}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    store(credited());
+    reached(160);
+    store(spent());
+    reached(700);
+
+    copy_private(&dir.path().join("data"), &dir.path().join("after"));
+    let after = dir.path().join("after");
+    let left = after.join(network_dir.strip_prefix(dir.path().join("data")).unwrap());
+    let _ = std::fs::remove_file(left.join(format!("{}-shm", crate::session::WALLET_DB_FILE)));
+    files(&disk, &left).unwrap();
+    let (next, reopened) = open_engine(after);
+
+    assert_eq!(synced_height(&next, &reopened, id), 700);
+    let held = next.block_on(async {
+        let wm = reopened.manager().unwrap().wallet_manager_arc();
+        let wm = wm.read().await;
+        holders(
+            &wm.get_wallet_info(&id.0).unwrap().core_wallet,
+            &coin.outpoint,
+        )
+    });
+    assert_eq!(held, [], "the spent coin");
+}
+
+/// While the wallet store cannot be synced, a replay's start stays and its
+/// record does not go.
+#[test]
+fn a_store_that_cannot_be_synced_keeps_the_replays_start() {
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, HEIGHT);
+    let s = Arc::clone(&session);
+    engine
+        .block_on(session.on_runtime(async move { s.start_rescan(vec![id], 100, |_| 100).await }))
+        .unwrap();
+    let live = session.live().unwrap();
+    let fail = || Err(std::io::Error::other("no sync"));
+    *live.replay.on_sync.lock().unwrap() = Some(Box::new(fail));
+    store_checkpoint(&engine, &session, id, 700);
+    store_checkpoint(&engine, &session, id, HEIGHT + 1);
+    assert_eq!(replay_record(&engine, &session, id), Some((99, HEIGHT)));
+    *live.replay.on_sync.lock().unwrap() = None;
+    store_checkpoint(&engine, &session, id, HEIGHT + 2);
+    assert_eq!(replay_record(&engine, &session, id), None);
 }

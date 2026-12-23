@@ -60,6 +60,7 @@ import {
   GRANT_LIFE_MS,
   GRANT_MARGIN_MS,
   notSentOutcome,
+  orderNotSent,
   PayFundingRefused,
   contactPrepareNotSent,
   isContact,
@@ -807,11 +808,8 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const said = () => {
-          const text = failureText(e, chain, amountUnit, toContact, syncing);
-          return toContact && isAppError(e) && text === e.message ? null : text;
-        };
-        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : undefined);
+        const said = () => failureText(e, chain, amountUnit, toContact, syncing);
+        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
         notSent(o.text, o.error);
       }
       return;
@@ -840,7 +838,7 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit)) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
         await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));
