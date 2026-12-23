@@ -203,6 +203,7 @@ async function main() {
     await wd.fill(tid("pay-amount"), PAYMENT);
     await poll(TIMEOUT_MS, "the engine's estimate", async () => ((await disabled(tid("pay-continue"))) ? undefined : true));
     await wd.press(tid("pay-continue"));
+    await wd.press(tid("pay-confirm-details"));
     await wd.press(tid("pay-confirm-unsigned"));
     await wd.waitFor(tid("psbt-lines"), "the unsigned PSBT in Tools ▸ PSBT");
     evidence.unsigned = await textOf(tid("psbt-lines"));

@@ -133,7 +133,6 @@ export const ru: Record<string, Message> = {
   "pay.error.broadcastUnknown": "Платёж мог уйти: сеть не ответила вовремя.",
   "pay.result.to": "Кому: {name}",
   "pay.result.sendingTitle": "Отправка платежа",
-  "pay.confirm.question": "Отправить этот платёж?",
   "pay.request.review": "Проверить платёж",
   "pay.contact.from.notSent": "Платёж не отправлен. Этому контакту можно заплатить ещё раз.",
   "pay.contact.from.unknown": "Платёж не подтверждён. Он ещё может пройти. Не платите повторно до выяснения.",

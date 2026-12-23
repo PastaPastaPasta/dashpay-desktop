@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sendTerms } from "../src/fixture/pending";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
-import { armed, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, type Theme } from "./helpers";
+import { armed, authorize, createUnsignedFromDetails, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 
 async function open(page: Page, route: "contacts" | "profile" | "pay", theme: Theme) {
   await page.goto(fixtureUrl("dashpay-registered", theme));
@@ -266,7 +266,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect.poll(reads).toBeGreaterThan(before);
       await expect(page.getByTestId("pay-found-line")).toBeAttached();
       await expect(page.getByTestId("pay-confirm-user")).toContainText("@mallory");
-      await page.getByTestId(action).click();
+      await (action === "pay-confirm-unsigned" ? createUnsignedFromDetails(page) : page.getByTestId(action).click());
       await expect(page.getByText(/Could not confirm where this username receives payments/)).toBeVisible();
       const calls = await page.evaluate(() => window.__dwFixture!.calls);
       expect(calls.filter(c => ["draft_broadcast", "draft_create_unsigned", "create_unsigned"].includes(c))).toEqual([]);

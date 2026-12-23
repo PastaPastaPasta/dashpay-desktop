@@ -125,7 +125,7 @@ describe("shipped locales", () => {
   const everyTime = [
     "pay.confirm.title", "pay.request.title", "pay.result.title.sent", "pay.result.title.failed", "pay.result.title.unknown",
     "pay.route.pending.title",
-    "pay.confirm.question", "pay.request.review", "pay.result.sendingTitle",
+    "pay.request.review", "pay.result.sendingTitle",
     "pay.confirm.send", "pay.confirm.acceptAndPay", "lock.device.sendWith", "settings.security.deviceSend",
     "pay.result.close", "pay.result.retry", "pay.result.view", "pay.result.show",
     "pay.confirm.details",

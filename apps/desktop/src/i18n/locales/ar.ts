@@ -133,7 +133,6 @@ export const ar: Record<string, Message> = {
   "pay.error.broadcastUnknown": "ربما أُرسلت الدفعة: لم تستجب الشبكة في الوقت المناسب.",
   "pay.result.to": "إلى {name}",
   "pay.result.sendingTitle": "جارٍ إرسال الدفعة",
-  "pay.confirm.question": "هل تريد إرسال هذه الدفعة؟",
   "pay.request.review": "مراجعة الدفع",
   "pay.contact.from.notSent": "لم تُرسل الدفعة. يمكنك الدفع لجهة الاتصال هذه مرة أخرى.",
   "pay.contact.from.unknown": "تعذّر تأكيد الدفعة. قد تصل رغم ذلك. لا تدفع مجددًا حتى تتضح نتيجتها.",

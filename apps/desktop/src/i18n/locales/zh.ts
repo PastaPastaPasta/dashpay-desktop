@@ -132,7 +132,6 @@ export const zh: Record<string, Message> = {
   "pay.error.broadcastUnknown": "付款可能已发送：网络未及时响应。",
   "pay.result.to": "给 {name}",
   "pay.result.sendingTitle": "正在发送付款",
-  "pay.confirm.question": "要发送这笔付款吗？",
   "pay.request.review": "查看付款",
   "pay.contact.from.notSent": "付款未发送。你可以再次向此联系人付款。",
   "pay.contact.from.unknown": "无法确认这笔付款，它仍可能到账。结果确定前请勿再次付款。",

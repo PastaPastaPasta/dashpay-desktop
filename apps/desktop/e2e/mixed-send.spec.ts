@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, openConfirmDetails, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // U-06b: a payment from fully mixed coins says, on its confirm sheet, how many mixed coins it
@@ -197,7 +197,7 @@ test("U-06b any funds: a normal payment says nothing about mixed coins", async (
   await payee(page, "address");
   await page.getByTestId("pay-amount").fill("0.2");
   await review(page);
-  await expect(sheet(page)).toContainText("Any available funds");
   await expect(page.locator('[data-testid^="pay-confirm-mixed"]')).toHaveCount(0);
+  await expect((await openConfirmDetails(page)).getByTestId("pay-confirm-using")).toContainText("Any available funds");
   expect(errors).toEqual([]);
 });

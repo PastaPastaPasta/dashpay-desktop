@@ -133,7 +133,6 @@ export const pt: Record<string, Message> = {
   "pay.error.broadcastUnknown": "O pagamento pode ter sido enviado: a rede não respondeu a tempo.",
   "pay.result.to": "Para {name}",
   "pay.result.sendingTitle": "Enviando pagamento",
-  "pay.confirm.question": "Deseja enviar este pagamento?",
   "pay.request.review": "Revisar pagamento",
   "pay.contact.from.notSent": "O pagamento não foi enviado. Você pode pagar este contato de novo.",
   "pay.contact.from.unknown": "Ainda não sabemos se o pagamento vai chegar. Não pague de novo até se resolver.",

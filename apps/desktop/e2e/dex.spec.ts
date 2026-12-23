@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DexOrder, DexProvider } from "../src/api/generated/types";
-import { expectWatchOnlyPayment, fixtureUrl, selectWallet, FUNCTIONAL_THEMES } from "./helpers";
+import { expectNoCreateUnsigned, expectWatchOnlyPayment, fixtureUrl, selectWallet, FUNCTIONAL_THEMES } from "./helpers";
 
 const SHOTS_DIR = process.env.DW_DEX_SHOTS_DIR || "";
 
@@ -136,7 +136,7 @@ for (const theme of FUNCTIONAL_THEMES) {
 
     await page.getByTestId("dex-sell-confirm").click();
     await expect(page.getByTestId("pay-confirm")).toBeVisible();
-    await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+    await expectNoCreateUnsigned(page);
     const pass = page.getByTestId("pay-confirm-passphrase");
     if (await pass.isVisible()) await pass.fill("demo");
     await page.getByTestId("pay-confirm-send").click();

@@ -133,7 +133,6 @@ export const ko: Record<string, Message> = {
   "pay.error.broadcastUnknown": "결제가 전송되었을 수 있습니다. 네트워크가 제때 응답하지 않았습니다.",
   "pay.result.to": "수신: {name}",
   "pay.result.sendingTitle": "결제 보내는 중",
-  "pay.confirm.question": "이 결제를 보내시겠습니까?",
   "pay.request.review": "결제 검토",
   "pay.contact.from.notSent": "결제가 전송되지 않았습니다. 이 연락처에 다시 결제할 수 있습니다.",
   "pay.contact.from.unknown": "결제를 확인할 수 없습니다. 아직 처리될 수 있으니 확정될 때까지 다시 결제하지 마세요.",

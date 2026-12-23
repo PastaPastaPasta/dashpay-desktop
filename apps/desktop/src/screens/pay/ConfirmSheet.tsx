@@ -18,7 +18,7 @@ import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { TipChanged, tipName, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -29,7 +29,7 @@ import { AmountText, Chip, DashButton, VisuallyHidden } from "../../components/b
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { DetailsSheet } from "../../components/DetailsSheet";
-import { Sheet } from "../../components/sheet";
+import { Sheet, SheetClose } from "../../components/sheet";
 import { useArmed } from "../../components/arm";
 import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
@@ -55,6 +55,7 @@ import {
   contactConfirmActions,
   contactsUpdatingNotice,
   credentialPrompt,
+  DEFAULT_TARGET_BLOCKS,
   failureText,
   foundKeyLost,
   fundedPromise,
@@ -923,16 +924,20 @@ export function ConfirmSheet({
     navigate("tools", { toolsTab: "psbt", psbtPrefill: { psbt, copied } });
   };
 
-  const feeRows = (
-    <>
-      <DetailRow label={spec.fee.kind === "recommended" ? t("pay.confirm.feeTarget") : t("pay.confirm.feeRate")} testId="pay-confirm-fee-mode">
-        {spec.fee.kind === "recommended"
-          ? targetTitle(spec.fee.targetBlocks)
-          : t("pay.confirm.feeRateValue", { rate: full(spec.fee.duffsPerKb, false), unit: network.unitName })}
-      </DetailRow>
-      <DetailRow label={t("pay.confirm.usingLabel")} testId="pay-confirm-using">{draft.paidFrom?.(estimate) ?? coinsText(coins)}</DetailRow>
-    </>
+  const feeRow = (
+    <DetailRow label={spec.fee.kind === "recommended" ? t("pay.confirm.feeTarget") : t("pay.confirm.feeRate")} testId="pay-confirm-fee-mode">
+      {spec.fee.kind === "recommended"
+        ? targetTitle(spec.fee.targetBlocks)
+        : t("pay.confirm.feeRateValue", { rate: full(spec.fee.duffsPerKb, false), unit: network.unitName })}
+    </DetailRow>
   );
+  const usingRow = <DetailRow label={t("pay.confirm.usingLabel")} testId="pay-confirm-using">{draft.paidFrom?.(estimate) ?? coinsText(coins)}</DetailRow>;
+  // A window shows the fee and the coins with the other facts only where the user chose them.
+  const feeShown = !compact && (spec.fee.kind !== "recommended" || spec.fee.targetBlocks !== DEFAULT_TARGET_BLOCKS);
+  const usingShown = !compact && (coins.coins !== "any" || draft.paidFrom !== undefined);
+  const offersUnsigned = canCreateUnsigned && !hardware;
+  const unsignedInActions = offersUnsigned && (actions.unsignedFirst || walletUnknown);
+  const unsignedInDetails = offersUnsigned && !unsignedInActions && !compact;
 
   return (
     <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={close}>
@@ -947,7 +952,7 @@ export function ConfirmSheet({
         <div className="confirm-summary" data-testid="pay-confirm-amount">
           <AmountText className="confirm-amount" text={shown.exact(estimate.totalSent)} unitName={unit} glyphFactor={0.8} />
           {value(estimate.totalSent, "pay-confirm-fiat")}
-          {watchOnlyNote === null && (
+          {watchOnlyNote === null && (contact?.acceptsToo || hardware || actions.unsignedFirst) && (
             <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
               {contact?.acceptsToo
                 ? (
@@ -956,9 +961,7 @@ export function ConfirmSheet({
                   </KeepsRoom>
                 )
                 : hardware ? t("pay.confirm.trezor.review")
-                : actions.unsignedFirst
-                ? t("pay.confirm.unsignedQuestion")
-                : t("pay.confirm.question")}
+                : t("pay.confirm.unsignedQuestion")}
             </p>
           )}
         </div>
@@ -1010,7 +1013,8 @@ export function ConfirmSheet({
             <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
             {value(estimate.fee, "pay-confirm-fee-fiat")}
           </DetailRow>
-          {!compact && feeRows}
+          {feeShown && feeRow}
+          {usingShown && usingRow}
           {changeAddress !== null && (
             <DetailRow label={t("pay.confirm.changeTo")} testId="pay-confirm-change">
               <span className="address-full">{compact ? <AddressLine address={changeAddress} /> : changeAddress}</span>
@@ -1049,13 +1053,17 @@ export function ConfirmSheet({
             {t("pay.confirm.fullyMixed")}
           </p>
         )}
-        {compact && (
-          // A phone keeps the confirm to To, the fee and the total: how the fee was set and which
-          // coins pay open as their own sheet, Details, moving nothing on the confirm.
-          <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details">
-            <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
-              {feeRows}
-            </dl>
+        {(!feeShown || !usingShown || unsignedInDetails) && (
+          // The confirm keeps to To, the fee and the total: how the fee was set, which coins pay and a
+          // window's Create unsigned open as their own sheet, Details, moving nothing on the confirm.
+          <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details" className={compact ? undefined : "card-l1"}>
+            {(!feeShown || !usingShown) && (
+              <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
+                {!feeShown && feeRow}
+                {!usingShown && usingRow}
+              </dl>
+            )}
+            {unsignedInDetails && <UnsignedInDetails disabled={busy} onCreate={() => void createUnsigned()} />}
           </DetailsSheet>
         )}
         {many
@@ -1206,7 +1214,7 @@ export function ConfirmSheet({
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={close}>
             {t("common.cancel")}
           </DashButton>
-          {!hardware && canCreateUnsigned && (
+          {unsignedInActions && (
             <DashButton
               key="unsigned"
               ref={unsignedButton}
@@ -1249,6 +1257,29 @@ export function ConfirmSheet({
         />
       )}
     </Sheet>
+  );
+}
+
+/** Create unsigned as Details offers it: Details closes first, and the review says how it went. */
+function UnsignedInDetails({ disabled, onCreate }: { disabled: boolean; onCreate: () => void }) {
+  const t = useT();
+  const close = useContext(SheetClose);
+  return (
+    <div className="sheet-actions">
+      <DashButton
+        variant="tintedBlue"
+        size="large"
+        data-testid="pay-confirm-unsigned"
+        arm
+        disabled={disabled}
+        onClick={() => {
+          close?.();
+          onCreate();
+        }}
+      >
+        {t("pay.confirm.createUnsigned")}
+      </DashButton>
+    </div>
   );
 }
 

@@ -133,7 +133,6 @@ export const ja: Record<string, Message> = {
   "pay.error.broadcastUnknown": "ネットワークの応答がなく、送信された可能性があります。",
   "pay.result.to": "宛先：{name}",
   "pay.result.sendingTitle": "送金中",
-  "pay.confirm.question": "この支払いを送金しますか？",
   "pay.request.review": "支払いを確認",
   "pay.contact.from.notSent": "支払いは送信されませんでした。この連絡先にもう一度支払うことができます。",
   "pay.contact.from.unknown": "支払いが届くかまだ分かりません。確定するまで再度支払わないでください。",

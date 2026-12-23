@@ -133,7 +133,6 @@ export const de: Record<string, Message> = {
   "pay.error.broadcastUnknown": "Vielleicht gesendet: keine Antwort vom Netzwerk.",
   "pay.result.to": "An {name}",
   "pay.result.sendingTitle": "Zahlung wird gesendet",
-  "pay.confirm.question": "Möchtest du diese Zahlung senden?",
   "pay.request.review": "Zahlung prüfen",
   "pay.contact.from.notSent": "Die Zahlung wurde nicht gesendet. Du kannst diesem Kontakt erneut zahlen.",
   "pay.contact.from.unknown": "Noch unklar, ob die Zahlung ankommt. Zahle erst erneut, wenn es geklärt ist.",

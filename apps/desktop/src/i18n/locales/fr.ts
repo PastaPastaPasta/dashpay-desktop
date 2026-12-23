@@ -133,7 +133,6 @@ export const fr: Record<string, Message> = {
   "pay.error.broadcastUnknown": "Le paiement est peut-être parti : le réseau n’a pas répondu.",
   "pay.result.to": "À {name}",
   "pay.result.sendingTitle": "Envoi du paiement",
-  "pay.confirm.question": "Voulez-vous envoyer ce paiement ?",
   "pay.request.review": "Vérifier le paiement",
   "pay.contact.from.notSent": "Le paiement n’a pas été envoyé. Vous pouvez payer ce contact à nouveau.",
   "pay.contact.from.unknown": "On ne sait pas encore si le paiement aboutira. Ne repayez pas avant d’être fixé.",

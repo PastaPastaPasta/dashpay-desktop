@@ -133,7 +133,6 @@ export const tr: Record<string, Message> = {
   "pay.error.broadcastUnknown": "Ödeme gönderilmiş olabilir: ağ zamanında yanıt vermedi.",
   "pay.result.to": "Alıcı: {name}",
   "pay.result.sendingTitle": "Ödeme gönderiliyor",
-  "pay.confirm.question": "Bu ödeme gönderilsin mi?",
   "pay.request.review": "Ödemeyi incele",
   "pay.contact.from.notSent": "Ödeme gönderilmedi. Bu kişiye yeniden ödeme yapabilirsiniz.",
   "pay.contact.from.unknown": "Ödeme doğrulanamadı. Yine de ulaşabilir. Netleşene kadar tekrar ödemeyin.",
