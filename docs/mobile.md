@@ -531,7 +531,7 @@ the short report as one text file for the share sheet (`device_share` with
   amount, a name an error quotes, a gRPC status's metadata or a key's bytes. No link
   or part of one is written either (`dw_uri::redact`). What `DW_LOG` prints to a
   terminal is not touched.
-- Nothing marks a single payment that went well, nor the block it is in. Warnings and
+- Unless `DW_LOG` is set, nothing marks a single payment that went well, nor the block it is in. Warnings and
   errors come from every source, info only from those `FILE_LOG_FILTER` names, whose
   lines are the same with a payment and without: the app's start and refused commands,
   peers, headers, ChainLocks, masternode lists, prices, store upgrades, the end of a
