@@ -2552,7 +2552,7 @@
   "home.backupReminder.text": "Zapisz plik kopii zapasowej i przechowuj go razem z frazą odzyskiwania.",
   "home.backupReminder.title": "Zrób kopię zapasową portfela",
   "home.core.arriving": "W drodze: {amount}",
-  "home.core.gap.coinjoin": "W miksowaniu CoinJoin: {amount}",
+  "home.core.gap.coinjoin": "W CoinJoin: {amount}",
   "home.core.gap.locked": "Zablokowane: {amount}",
   "home.core.gap.reserved": "Zarezerwowane: {amount}",
   "home.core.gap.unavailable": "Teraz niedostępne: {amount}",
