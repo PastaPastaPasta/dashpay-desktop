@@ -134,8 +134,8 @@ async function padFrames(page: Page) {
   return frames;
 }
 
-/** What the review keeps on screen now: the last read of a body of the size it has now. The last painted frame can be one
- * from before the screen changed size: a busy browser draws none after it. */
+/** What the review keeps on screen now: the last read of a body of the size it has now. The last painted read can be from
+ * before the screen changed size: a frame is read only when the next one starts, and a busy browser may start none. */
 async function keepsNow(page: Page) {
   const read = () =>
     page.evaluate(() => {
@@ -416,16 +416,16 @@ const REVIEWS = {
   "three paid": { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", "yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A"], scale: "1" },
 };
 const CHANGES: [string, number, number, boolean][] = Object.keys(REVIEWS).flatMap((name) => ([[844, 640], [844, 560], [915, 640], [640, 844]] as const).map(([from, to]): [string, number, number, boolean] => [name, from, to, false]));
-// The browser drawing no frame after the change, as a busy one may: the last it drew is of the old size.
+// The page called back for no frame after the change, as in a busy browser: the last one read is of the old size.
 CHANGES.push(["three paid", 844, 560, true]);
-for (const [name, from, to, undrawn] of CHANGES)
-    test(`${name}, the screen ${from} → ${to} tall with the review open${undrawn ? ", no frame drawn after it" : ""}: what the review keeps on screen stays whole while a key shows`, async ({ page }, info) => {
+for (const [name, from, to, unread] of CHANGES)
+    test(`${name}, the screen ${from} → ${to} tall with the review open${unread ? ", no frame read after it" : ""}: what the review keeps on screen stays whole while a key shows`, async ({ page }, info) => {
       const how: { mixed?: boolean; payees: string[]; amount?: string; payeeAmount?: string; scale?: string } = REVIEWS[name as keyof typeof REVIEWS];
       const insets = "&safeTop=24&safeBottom=16";
       await longReview(page, 390, from, insets, os(info.project.name), how);
       await page.waitForTimeout(1000);
       await page.evaluate(() => void ((window as unknown as { __padFrames: unknown[] }).__padFrames.length = 0));
-      if (undrawn) {
+      if (unread) {
         await page.waitForFunction(() => (window as unknown as { __padFrames: { painted: boolean }[] }).__padFrames.some((f) => f.painted));
         await page.evaluate(() => void (window.requestAnimationFrame = () => 0));
       }
@@ -437,6 +437,7 @@ for (const [name, from, to, undrawn] of CHANGES)
       const off = frames.filter((f) => f.someKey && !(f.tail ? f.money : f.facts));
       expect(off.length, `frames with a key showing and what the review keeps not whole: ${JSON.stringify(off.slice(0, 2))}; ${state}`).toBe(0);
       const last = await keepsNow(page);
+      if (unread) expect(last.tail, "three paid and the pad do not fit at 560").toBe(true);
       if (!last.tail) {
         const payees = Array.from({ length: how.payees.length + 1 }, (_, i) => `pay-confirm-recipient-${i}`);
         const all = await seen(page, [...payees, "pay-confirm-fee", "pay-confirm-total"]);
