@@ -65,9 +65,14 @@ suite "a failed lookup on a push" full push "2:push:success" ""
 suite "a failed lookup on the schedule" full schedule "" "2:push:success"
 
 ok() { printf 'test platform::%s ... ok\n' "$@"; }
-five=(credit_costs::fee_bound_tests::fee_bound_covers_a_transfer credit_costs::fee_bound_tests::fee_bound_covers_a_top_up
+drive=(credit_costs::fee_bound_tests::fee_bound_covers_a_transfer credit_costs::fee_bound_tests::fee_bound_covers_a_top_up
   credit_costs::fee_bound_tests::fee_bound_covers_an_identity_create platform_fund_tests::single_output_asset_lock_funding_fee
-  withdrawal::tests::drive_answers::drive_pays_an_owner_key_withdrawal_as_recorded)
+  withdrawal::tests::drive_answers::drive_pays_an_owner_key_withdrawal_as_recorded
+  credit_costs::fee_bound_tests::fee_bound_covers_a_shield_into_a_new_pool_with_16_inputs
+  credit_costs::fee_bound_tests::fee_bound_covers_dashpay_to_core
+  credit_costs::fee_bound_tests::fee_bound_covers_a_move_to_dash_wallet_with_1_input
+  credit_costs::fee_bound_tests::fee_bound_covers_a_move_to_dash_wallet_with_16_inputs
+  credit_costs::fee_bound_tests::fee_bound_covers_dashpay_to_a_new_platform_address)
 fees() { # fees <name> <pass|fail> <cargo's exit status> <cargo's output>
   local got=pass
   echo "$4" > "$work/cargo"
@@ -75,15 +80,15 @@ fees() { # fees <name> <pass|fail> <cargo's exit status> <cargo's output>
   "$here/fee-bounds.sh" > /dev/null 2>&1 || got=fail
   if [[ $got == "$2" ]]; then echo "ok: $1"; else echo "FAIL: $1: expected $2, got $got"; fail=1; fi
 }
-fees "the five Drive tests passed" pass 0 "$(ok "${five[@]}")"
-fees "cargo failed" fail 101 "$(ok "${five[@]}")"
+fees "the ten Drive tests passed" pass 0 "$(ok "${drive[@]}")"
+fees "cargo failed" fail 101 "$(ok "${drive[@]}")"
 fees "no test ran" fail 0 "test result: ok. 0 passed"
-for i in 0 1 2 3 4; do
-  fees "without ${five[i]##*::}" fail 0 "$(ok "${five[@]:0:i}" "${five[@]:i+1}")"
+for i in "${!drive[@]}"; do
+  fees "without ${drive[i]##*::}" fail 0 "$(ok "${drive[@]:0:i}" "${drive[@]:i+1}")"
 done
-fees "as many tests, two of the five missing" fail 0 "$(ok "${five[@]:0:3}" \
+fees "as many tests, two of the ten missing" fail 0 "$(ok "${drive[@]:0:8}" \
   app_connect_tests::disconnect_fee_bound_covers_drives_metered_disable_charge \
   fees::tests::the_asset_lock_fee_bound_covers_every_input_at_its_largest)"
-fees "one ignored" fail 0 "$(ok "${five[@]:0:4}")
-test platform::${five[4]} ... ignored"
+fees "one ignored" fail 0 "$(ok "${drive[@]:0:9}")
+test platform::${drive[9]} ... ignored"
 exit "$fail"
