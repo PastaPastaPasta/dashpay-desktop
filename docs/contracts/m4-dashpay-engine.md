@@ -6064,9 +6064,10 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     failed read) is `waiting: payment_unknown`, and so stays a row whose anchor was never read recorded, or a pool so
     quiet that it keeps the anchor. With a dispatch recorded and no artifact, or a row restored from a backup, the
     identity's proved presence still settles it. Absent, the anchors of the first SPV-verified read whose block is an
-    hour past the row's last write are kept (`dp_registration_anchors_seen/<identity>`): once a later one holds none
-    of them and the identity reads absent at or above it, the create never executes and the row is `Unsent`. The
-    engine's reading of the library's outcomes leaves a create to this evidence: its
+    hour past the row's last write are kept for that write (`dp_registration_anchors_seen/<identity>`): once a later
+    one holds none of them and the identity reads absent at or above it, the create can execute no more. The row then
+    fails `registration.refunded`, with no refund record, when Platform holds its fallback address, and is `Unsent`
+    when a read at or above that height shows it does not. The engine's reading of the library's outcomes leaves a create to this evidence: its
     unpadded spend read executed there would read here as Platform's fallback. A matching index permits registration to adopt the identity, while the
     local transition stays unattributed unless proof identifies it. An unresolved local transition whose
     nullifiers are proved spent can be recorded as consumed without being marked executed.

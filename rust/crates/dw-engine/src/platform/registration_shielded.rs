@@ -377,6 +377,11 @@ pub(crate) struct AnchorsRead {
 /// Platform's proved reads a Shielded-funded create is settled by.
 pub(crate) trait CreateEvidence: Send + Sync {
     fn anchors(&self) -> impl Future<Output = Result<AnchorsRead, PlatformError>> + Send;
+    /// Whether Platform holds the address (bech32m), and the read's height.
+    fn address_exists(
+        &self,
+        address: &str,
+    ) -> impl Future<Output = Result<(bool, u64), PlatformError>> + Send;
     /// Whether `nullifiers` are spent, by one proved read.
     fn nullifiers(
         &self,
@@ -422,6 +427,10 @@ async fn checked_read<T>(
 impl<N: CreateEvidence> CreateEvidence for CheckedEvidence<'_, N> {
     async fn anchors(&self) -> Result<AnchorsRead, PlatformError> {
         checked_read(self.trust, self.net.anchors()).await
+    }
+
+    async fn address_exists(&self, address: &str) -> Result<(bool, u64), PlatformError> {
+        checked_read(self.trust, self.net.address_exists(address)).await
     }
 
     async fn nullifiers(&self, nullifiers: &[[u8; 32]]) -> Result<NullifierRead, PlatformError> {
@@ -661,6 +670,21 @@ impl CreateEvidence for SdkEvidence {
         })
     }
 
+    async fn address_exists(&self, address: &str) -> Result<(bool, u64), PlatformError> {
+        use dash_sdk::platform::FetchMany;
+        use dash_sdk::query_types::AddressInfo;
+        if !self.0.prove() {
+            return Err(PlatformError::Unavailable);
+        }
+        let address =
+            super::platform_moves::parse(address).ok_or_else(|| PlatformError::Internal {
+                detail: "the registration's fallback address does not parse".into(),
+            })?;
+        let asked = std::collections::BTreeSet::from([address]);
+        let (infos, at) = AddressInfo::fetch_many_with_metadata(&self.0, asked, None).await?;
+        Ok((infos.into_iter().any(|(_, info)| info.is_some()), at.height))
+    }
+
     async fn anchor_recorded(&self, anchor: [u8; 32]) -> Result<(bool, u64), PlatformError> {
         let read = self.anchors().await?;
         Ok((read.anchors.contains(&anchor), read.height))
@@ -880,6 +904,9 @@ async fn evidence(
 /// looked at ([`without_artifact`]), each cut to its first bytes.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct AnchorsSeen {
+    /// [`ShieldedAsk::named_by`] of the create they were kept for: a retry
+    /// with the same notes names the same identity again.
+    named_by: u64,
     height: u64,
     anchors: std::collections::BTreeSet<String>,
 }
@@ -899,8 +926,10 @@ const NAMED_MARGIN: u64 = 60 * 60;
 /// Platform holds when it is signed, and Platform prunes them. The anchors
 /// held an hour after the row was named, which include the create's unless
 /// it is pruned already, are kept from an SPV-verified read. Once a later
-/// one shows none of them, the create can never execute, and its identity
-/// absent at or above that read, no create of the same notes made it either.
+/// one shows none of them, the create can never execute any more, and its
+/// identity absent at or above that read, no create of the same notes made it
+/// either. It may have executed as Platform's fallback before: the row's own
+/// fallback, never handed out, is then on Platform.
 async fn without_artifact(
     session: &NetworkSession,
     wallet: WalletId,
@@ -927,16 +956,22 @@ async fn without_artifact(
                 now.anchors.iter().map(|a| hex::encode(&a[..8])).collect();
             let (at, seen_key) = (scope.clone(), key.clone());
             let seen = (session.appdb_op(move |db| db.setting(&at, &seen_key)).await)?
-                .and_then(|text| serde_json::from_str::<AnchorsSeen>(&text).ok());
+                .and_then(|text| serde_json::from_str::<AnchorsSeen>(&text).ok())
+                .filter(|seen| seen.named_by == ask.named_by);
             match seen {
                 Some(seen) => {
                     let pruned = now.height > seen.height && seen.anchors.is_disjoint(&held);
                     if pruned && absent_at >= now.height {
-                        return Ok(ShieldedOutcome::Unsent);
+                        return Ok(match net.address_exists(&ask.fallback).await {
+                            Ok((true, _)) => ShieldedOutcome::Fallback(identity.to_owned()),
+                            Ok((false, at)) if at >= now.height => ShieldedOutcome::Unsent,
+                            _ => ShieldedOutcome::Unknown,
+                        });
                     }
                 }
                 None if now.time >= ask.named_by.saturating_add(NAMED_MARGIN) => {
                     let seen = AnchorsSeen {
+                        named_by: ask.named_by,
                         height: now.height,
                         anchors: held,
                     };

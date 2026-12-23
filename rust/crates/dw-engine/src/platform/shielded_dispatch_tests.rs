@@ -2703,6 +2703,8 @@ struct Evidence {
     unproved_index: std::sync::Mutex<bool>,
     /// The anchors Platform holds, the read's height and its block's time.
     anchors: std::sync::Mutex<AnchorsRead>,
+    /// Whether Platform holds the fallback address, and the read's height.
+    fallback: std::sync::Mutex<(bool, u64)>,
     unverified: std::sync::Mutex<bool>,
     reads: std::sync::Mutex<Vec<&'static str>>,
 }
@@ -2739,6 +2741,18 @@ impl super::super::registration_shielded::CreateEvidence for Evidence {
     async fn anchors(&self) -> Result<AnchorsRead, crate::platform::PlatformError> {
         super::super::trust::note_lookup(!*self.unverified.lock().unwrap());
         Ok(self.anchors.lock().unwrap().clone())
+    }
+
+    async fn address_exists(
+        &self,
+        address: &str,
+    ) -> Result<(bool, u64), crate::platform::PlatformError> {
+        assert_eq!(
+            address,
+            own_platform().to_bech32m_string(dashcore::Network::Testnet)
+        );
+        super::super::trust::note_lookup(!*self.unverified.lock().unwrap());
+        Ok(*self.fallback.lock().unwrap())
     }
 
     async fn anchor_recorded(
@@ -3848,10 +3862,30 @@ fn a_named_row_with_no_artifact_ends_once_its_anchors_are_pruned() {
     assert_eq!(look(anchors(&[3], 140, 9_000), 140), wait, "unverified");
     *ev.unverified.lock().unwrap() = false;
     assert_eq!(look(anchors(&[3], 140, 9_000), 139), wait, "absent below");
+    *ev.fallback.lock().unwrap() = (false, 139);
+    let ended = || look(anchors(&[3], 140, 9_000), 140);
+    assert_eq!(ended(), wait, "an older read of its fallback");
+    *ev.fallback.lock().unwrap() = (true, 1);
     assert_eq!(
-        look(anchors(&[3], 140, 9_000), 140),
-        ShieldedOutcome::Unsent
+        ended(),
+        ShieldedOutcome::Fallback(name.clone()),
+        "Platform refunded it before its anchor went"
     );
+    assert!(h.refunds().is_empty(), "nothing here says how much is its");
+    *ev.fallback.lock().unwrap() = (false, 140);
+    assert_eq!(ended(), ShieldedOutcome::Unsent);
+
+    let earlier = kept().unwrap().replace(
+        &format!("\"named_by\":{NAMED_BY}"),
+        &format!("\"named_by\":{}", NAMED_BY - 1),
+    );
+    h.set(format!("dp_registration_anchors_seen/{name}"), &earlier);
+    assert_eq!(
+        ended(),
+        wait,
+        "kept for an earlier create of the same notes"
+    );
+    assert_ne!(kept().unwrap(), earlier, "its own are kept instead");
 }
 
 /// #1119: a two-note create an earlier build settled `not_executed` with no
