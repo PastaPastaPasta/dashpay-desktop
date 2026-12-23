@@ -1,6 +1,6 @@
 # ci/github/pool-runner.sh on a runner of the build pool; nothing on a GitHub-hosted one.
 name: Build pool runner
-description: What the Rust jobs take from GitHub's ubuntu-24.04 image, on a self-hosted runner
+description: What jobs that compile Rust take from GitHub's ubuntu-24.04 image, on a self-hosted runner
 outputs:
   rust:
     description: The Rust workspace, at the path its cache was saved under

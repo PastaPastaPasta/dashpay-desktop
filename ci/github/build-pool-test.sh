@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests ci/github/rust-pool.sh on made-up pool states.
+# Tests ci/github/build-pool.sh on made-up pool states.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
@@ -23,11 +23,14 @@ pools() { echo "{\"at\":\"$1\",\"pools\":[$2]}" > "$work/pools"; }
 pool() { # pool <online> <busy> [stale] [draining] [label]
   echo "{\"labels\":[\"self-hosted\",\"${5:-dash-x64-build}\"],\"online\":$1,\"busy\":$2,\"stale\":${3:-false},\"draining\":${4:-false}}"
 }
-queue() { echo "{\"at\":\"$1\",\"labels\":[{\"labels\":[\"ubuntu-24.04\"],\"waiting\":90},{\"labels\":[\"dash-x64-build\"],\"waiting\":$2}]}" > "$work/queue"; }
+queue() { # queue <at> <waiting for the pool> [waiting for ubuntu-24.04]
+  echo "{\"at\":\"$1\",\"labels\":[{\"labels\":[\"ubuntu-24.04\"],\"waiting\":${3:-0}},{\"labels\":[\"ubuntu-slim\"],\"waiting\":1},
+    {\"labels\":[\"macos-latest\"],\"waiting\":90},{\"labels\":[],\"waiting\":0},{\"labels\":[\"dash-x64-build\"],\"waiting\":$2}]}" > "$work/queue"
+}
 expect() { # expect <name> <true|false>
   local got
-  got=$("$here/rust-pool.sh" 2> /dev/null) || got="exit $?"
-  if [[ $got == "free=$2" ]]; then echo "ok: $1"; else echo "FAIL: $1: got $got"; fail=1; fi
+  got=$("$here/build-pool.sh" 2> /dev/null) || got="exit $?"
+  if [[ $got == "short=$2" ]]; then echo "ok: $1"; else echo "FAIL: $1: got $got"; fail=1; fi
 }
 
 queue "$now" 0
@@ -48,13 +51,32 @@ queue "$now" 3
 expect "waiting jobs take the idle runners" false
 queue "$now" 2
 expect "waiting jobs leave room" true
-queue "$old" 0
+pools "$now" "$(pool 12 12)"
+queue "$now" 12 40
+expect "a full pool with a short queue, hosted runners backed up" true
+queue "$now" 12 39
+expect "a full pool, hosted runners with a shorter queue" false
+queue "$now" 13 90
+expect "a full pool with a long queue, hosted runners backed up" false
+pools "$now" "$(pool 5 5)"
+queue "$now" 1 90
+expect "a small full pool, hosted runners backed up" false
+pools "$now" "$(pool 12 12 true)"
+queue "$now" 0 90
+expect "a stale pool, hosted runners backed up" false
+pools "$now" "$(pool 6 1)"
+queue "$old" 0 90
 expect "an old queue" false
 queue "$now" 0
 pools "$old" "$(pool 6 0)"
 expect "old pools" false
 pools "$now" ""
 expect "no pool" false
+pools "$now" "$(pool 12 2)"
+queue "$now" "\"online[\$(touch\${IFS}$work/ran)]\"" 90
+expect "a command in place of a number" false
+if [[ -e $work/ran ]]; then echo "FAIL: a command from the board ran"; fail=1; fi
+queue "$now" 0
 echo '<html>' > "$work/pools"
 expect "not JSON" false
 rm "$work/pools"

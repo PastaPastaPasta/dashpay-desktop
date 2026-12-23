@@ -118,10 +118,10 @@ jobs:
       guard: ${{ steps.diff.outputs.guard }}
       crates: ${{ steps.diff.outputs.crates }}
       fees: ${{ steps.diff.outputs.fees }}
-      # `runs-on` of the Rust jobs, as JSON: the build pool while it has room, but never for a fork or a bot
-      # (docs/ci.md, "Runners"; ci/github/workflow-lint.py holds this expression).
-      rust-runner: >-
-        ${{ steps.pool.outputs.free == 'true'
+      # `runs-on` of the jobs short enough for the build pool, as JSON: the pool while that is the shorter wait, but never
+      # for a fork or a bot (docs/ci.md, "Runners"; ci/github/workflow-lint.py holds this expression).
+      short-runner: >-
+        ${{ steps.pool.outputs.short == 'true'
         && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot')
         && '{"group":"dash-x64-build","labels":"dash-x64-build"}' || '"ubuntu-24.04"' }}
     steps:
@@ -160,17 +160,18 @@ jobs:
           fi
           printf 'lint=%s\nrust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=\nfees=false\n' \
             "$lint" "$rust" "$renderer" "$ui" "$guard" | tee -a "$GITHUB_OUTPUT"
-      # The repository variable DW_RUST_POOL=off keeps the Rust jobs on hosted runners. A dispatch has no checkout.
+      # The repository variable DW_BUILD_POOL=off keeps these jobs on hosted runners. A dispatch has no checkout. Whatever
+      # runs the lint or Android job runs the renderer job too.
       - id: pool
-        if: ${{ vars.DW_RUST_POOL != 'off' && github.event_name != 'workflow_dispatch' && steps.diff.outputs.lint == 'true' }}
+        if: ${{ vars.DW_BUILD_POOL != 'off' && github.event_name != 'workflow_dispatch' && steps.diff.outputs.renderer == 'true' }}
         continue-on-error: true
-        run: ci/github/rust-pool.sh | tee -a "$GITHUB_OUTPUT"
+        run: ci/github/build-pool.sh | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Rust lint (fmt, clippy)
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.lint == 'false') }}
-    runs-on: ${{ fromJSON(needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
     timeout-minutes: 60
     defaults:
       run:
@@ -193,7 +194,7 @@ jobs:
         run: python3 ci/github/funds-gate-test.py
       - name: Which jobs main and a pull request run, how a red main is reported, the fee test check and the build pool's room (docs/ci.md, "Main", "Runners")
         working-directory: .
-        run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh && ci/github/pr-jobs-test.sh && ci/github/rust-pool-test.sh
+        run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh && ci/github/build-pool-test.sh && ci/github/pr-jobs-test.sh
       - name: Drive Disconnect measurements match the workspace pin and fee-bound test
         working-directory: .
         run: |
@@ -305,7 +306,7 @@ jobs:
     name: Rust tests (Linux), library shard ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: [changes, rust-linux-build]
     if: ${{ !cancelled() && needs.rust-linux-build.result == 'success' }}
-    runs-on: ${{ fromJSON(needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
     # About 20 minutes on a hosted runner. The build pool stops a job after 90.
     timeout-minutes: 85
     strategy:
@@ -464,8 +465,9 @@ jobs:
     name: Tauri renderer (tokens, tsc, vitest)
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.renderer == 'false') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
+    # Three to five minutes on a hosted runner; the pool's slowest host takes about four times as long.
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -480,12 +482,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
+          # Not on the build pool: the entry, packed in the hosted runners' workspace, unpacks elsewhere there.
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm tokens:check
       - run: pnpm typecheck
-      - run: pnpm test
+      # Vitest stops a test after 5 seconds by default, too soon for the pool's slowest host.
+      - run: pnpm test --testTimeout=${{ runner.environment == 'self-hosted' && '30000' || '5000' }}
       # Each Playwright spec's imports, loaded as a fresh worker loads that spec first: a spec that
       # throws there lists no tests and runs none (issue 2370).
       - run: pnpm e2e:load-order
@@ -507,12 +511,15 @@ jobs:
         run: ci/github/selftest-judge-test.sh
       # rust-linux runs this with the workspace; a pull request that skips rust-linux runs it here,
       # because it scans apps/desktop/src for operator-key signing (MG-01).
+      - if: ${{ needs.changes.outputs.rust == 'false' }}
+        uses: ./.github/actions/pool-runner
       - name: Rust toolchain (rust-toolchain.toml)
         if: ${{ needs.changes.outputs.rust == 'false' }}
         working-directory: rust
         run: ../ci/github/rust-toolchain-only.sh
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        if: ${{ needs.changes.outputs.rust == 'false' }}
+        # Not on the build pool: its slowest host took 15 minutes to restore it, longer than compiling this one crate.
+        if: ${{ needs.changes.outputs.rust == 'false' && runner.environment == 'github-hosted' }}
         with:
           workspaces: rust -> target
           shared-key: ci-${{ runner.os }}
@@ -610,12 +617,22 @@ jobs:
     name: Android compile (phone app)
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && (needs.changes.outputs.android == 'false' || github.event_name != 'pull_request' && needs.changes.outputs.rust == 'false')) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
+    # Nine minutes on a hosted runner; the pool stops a job after 90.
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: runner
+        uses: ./.github/actions/pool-runner
+      # A hosted runner has it, at this variable.
+      - name: JDK 17
+        if: runner.environment == 'self-hosted'
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -qq -o Acquire::Retries=3 -o DPkg::Lock::Timeout=300 \
+            install -y --no-install-recommends openjdk-17-jdk-headless > /dev/null
+          echo "JAVA_HOME_17_X64=/usr/lib/jvm/java-17-openjdk-amd64" >> "$GITHUB_ENV"
       # Only that toolchain, as in Rust lint, plus the phone target.
       - name: Rust toolchain (rust-toolchain.toml) and aarch64-linux-android
         working-directory: rust
@@ -624,7 +641,7 @@ jobs:
       # saves nothing: the repository's caches already fill GitHub's 10 GB.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: rust -> target
+          workspaces: ${{ steps.runner.outputs.rust }} -> target
           shared-key: ci-${{ runner.os }}
           save-if: false
       - uses: ./.github/actions/pinned-sources

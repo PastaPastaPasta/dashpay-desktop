@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # .github/actions/pool-runner, on a runner of the build pool: a fresh ubuntu-24.04 VM with git, Node, jq and Docker,
-# but no compiler. Adds what the Rust jobs take from GitHub's ubuntu-24.04 image (docs/ci.md, "Runners").
+# but no compiler. Adds what jobs that compile Rust take from GitHub's ubuntu-24.04 image (docs/ci.md, "Runners").
 set -euo pipefail
 rustup=1.29.4
 rustup_sha256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
 
-# The linker and dw-engine's library tests (rustc-one-large.sh) come close to the VM's 16 GB, and it has no swap.
+# A Rust build can come close to the VM's 16 GB, and it has no swap.
 sudo fallocate -l 8G /swapfile
 sudo chmod 600 /swapfile
 sudo mkswap /swapfile > /dev/null
