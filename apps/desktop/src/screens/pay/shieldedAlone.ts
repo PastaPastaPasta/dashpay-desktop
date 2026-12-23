@@ -16,15 +16,24 @@ import { PayFundingRefused } from "./model";
 import type { DraftSpec } from "./useDraft";
 
 /** Dash moved for a payment that has not spent it: the coins at `address`, `duffs` in all. The engine gives each
- * move an address it never gave before, so they are that move's alone. The next payment from Shielded spends them instead of moving Dash again. Kept in memory. */
+ * move an address it never gave before, so they are that move's alone. The next payment from Shielded spends them
+ * instead of moving Dash again. Kept in memory. */
 interface Aside {
-  address: string;
+  /** `null` where the move's answer was lost, until the engine's row of it is found: one not in `known`. */
+  address: string | null;
+  known: ReadonlySet<string>;
+  /** Why the payment failed, for the next one that finds the address still unknown. */
+  lost: string;
   duffs: number;
   /** When Dash that never landed stops counting as on its way (ms). */
   until: number;
   landed: boolean;
+  /** A payment is waiting for this Dash, or paying with it: no other one counts on it. */
+  busy: boolean;
 }
-const asides = new Map<string, Aside>();
+const asides = new Map<string, Aside[]>();
+const kept = (walletId: string): readonly Aside[] => asides.get(walletId) ?? [];
+const drop = (walletId: string, aside: Aside) => void asides.set(walletId, kept(walletId).filter((a) => a !== aside));
 
 /** Tests: nothing was moved (a fresh app). */
 export const resetAsides = () => asides.clear();
@@ -32,58 +41,114 @@ export const resetAsides = () => asides.clear();
 /** How many of the latest Shielded rows are read to find a move whose answer was lost. */
 const RECENT = 50;
 
-/** The payment that spent the Dash went out. */
-export const asideSpent = (walletId: string) => void asides.delete(walletId);
-
 const ALL = { includeLocked: true, fullyMixedOnly: false, minConfirmations: null } as const;
 const sum = (coins: readonly Utxo[]) => coins.reduce((n, c) => n + c.amount, 0);
 
-const landedCoins = (coins: readonly Utxo[], aside: Aside) =>
-  coins.filter((c) => c.address === aside.address && c.spendable && !c.receivedUnconfirmed);
+/** What `aside`'s move brought so far: not a coin someone else sent there that could still go. */
+const brought = (coins: readonly Utxo[], aside: Aside) => coins.filter((c) => c.address === aside.address && !c.receivedUnconfirmed);
+const final = (c: Utxo) => c.confirmations > 0 || c.instantLocked || c.chainLocked;
 
-/** What an earlier move left for the next payment, in duffs and coins; `null` once spent elsewhere, or never landed. */
-async function waiting(api: Pick<Backend, "utxos">, walletId: string): Promise<{ duffs: number; coins: number } | null> {
-  const aside = asides.get(walletId);
-  if (!aside) return null;
-  const coins = landedCoins(await api.utxos(walletId, ALL), aside);
-  if (coins.length > 0) aside.landed = true;
-  const coming = Date.now() < aside.until;
-  if (coins.length === 0 && (aside.landed || !coming)) {
-    asides.delete(walletId);
-    return null;
+type AloneApi = FundingApi & Pick<Backend, "shieldedHistory" | "spendUnconfirmedChange">;
+
+/** The moves to the Dash wallet the engine has kept, by id, with the address each pays. */
+const withdrawals = async (api: Pick<Backend, "shieldedHistory">, walletId: string) =>
+  new Map(((await api.shieldedHistory(walletId, 0, RECENT)) ?? []).flatMap((a) => (a.kind === "withdrawal" && a.counterparty !== null && !a.contact ? [[a.id, a.counterparty] as const] : [])));
+
+/** Finds the address of each idle move whose answer was lost: the first row the engine kept after it. One that can't be read stays unknown. */
+async function nameLost(api: Pick<Backend, "shieldedHistory">, walletId: string, idle: readonly Aside[]) {
+  if (!idle.some((a) => a.address === null)) return;
+  const rows = await withdrawals(api, walletId).catch(() => null);
+  for (const aside of idle) {
+    if (aside.address !== null || !rows) continue;
+    const taken = new Set(kept(walletId).map((a) => a.address));
+    aside.address = [...rows].reverse().find(([id, address]) => !aside.known.has(id) && !taken.has(address))?.[1] ?? null;
   }
-  return { duffs: coming ? Math.max(sum(coins), aside.duffs) : sum(coins), coins: Math.max(1, coins.length) };
+}
+
+/** What a payment of `amount` to `outputs` recipients needs in all when it spends `coins` coins, `FEE_ROOM` aside. */
+const needs = (amount: number, spec: DraftSpec) => (coins: number) => BigInt(amount + feeBeyondRoom(coins, 1 + spec.more.length));
+
+/** Dash an earlier move left that no payment is using and that pays `need`, in duffs and coins; `null` for none.
+ * Throws where that can't be known: unread, or a move whose answer was lost and may still bring it. */
+async function leftFor(api: Pick<Backend, "utxos" | "shieldedHistory">, walletId: string, need: (coins: number) => bigint): Promise<{ aside: Aside; duffs: number; coins: number } | null> {
+  const idle = kept(walletId).filter((a) => !a.busy);
+  if (idle.length === 0) return null;
+  await nameLost(api, walletId, idle);
+  const all = await api.utxos(walletId, ALL);
+  let lost: string | null = null;
+  for (const aside of idle) {
+    if (aside.busy) continue;
+    const there = brought(all, aside);
+    if (there.length > 0) aside.landed = true;
+    const coming = Date.now() < aside.until;
+    if (there.length === 0 && (aside.landed || !coming)) {
+      drop(walletId, aside);
+      continue;
+    }
+    if (aside.address === null) {
+      lost = aside.lost;
+      continue;
+    }
+    const mine = there.filter((c) => c.spendable);
+    // A coin that is there and not usable is a payment's already, being signed or sent.
+    const duffs = sum(mine) + (coming ? Math.max(0, aside.duffs - sum(there)) : 0);
+    const coins = Math.max(1, mine.length);
+    if (BigInt(duffs) >= need(coins) + BigInt(FEE_ROOM)) return { aside, duffs, coins };
+  }
+  if (lost !== null) throw new PayFundingRefused(lost);
+  return null;
 }
 
 /** Whether Dash an earlier move left pays `duffs`: said without a read of the coins. */
-export function asideCovers(walletId: string, duffs: number): boolean {
-  const aside = asides.get(walletId);
-  return aside !== undefined && (aside.landed || Date.now() < aside.until) && aside.duffs >= duffs + FEE_ROOM;
-}
+export const asideCovers = (walletId: string, duffs: number): boolean =>
+  kept(walletId).some((a) => !a.busy && (a.landed || Date.now() < a.until) && a.duffs >= duffs + FEE_ROOM);
 
-/** `spec` as Shielded pays it alone, as the review shows it; `null` where it can't. */
-export async function estimateAlone(api: FundingApi, walletId: string, spec: DraftSpec): Promise<FundedEstimate | null> {
+/** `spec` as Shielded pays it alone, as the review shows it; `null` where it can't. Throws where Dash an earlier
+ * move left can't be read: a review that moved it again would be wrong. */
+export async function estimateAlone(api: AloneApi, walletId: string, spec: DraftSpec): Promise<FundedEstimate | null> {
   const amount = fundableAmount(spec);
   if (amount === null) return null;
-  const needed = (landing: number) => BigInt(amount + feeBeyondRoom(landing, 1 + spec.more.length));
-  const short = (landing: number) => ({ needed: needed(landing), available: 0n, quoted: true });
+  const need = needs(amount, spec);
+  const short = (landing: number) => ({ needed: need(landing), available: 0n, quoted: true });
   const alone = (e: FundedEstimate): FundedEstimate => ({ ...e, fundedBy: { ...e.fundedBy!, alone: true } });
-  const left = await waiting(api, walletId).catch(() => null);
-  if (left && BigInt(left.duffs) >= needed(left.coins) + BigInt(FEE_ROOM)) return alone(fundedEstimate(amount, short(left.coins), null, false, left.duffs));
+  const left = await leftFor(api, walletId, need);
+  if (left) return alone(fundedEstimate(amount, short(left.coins), null, false, left.duffs));
   if (!spendsFrom(await api.shieldedStatus(walletId).catch(() => null))) return null;
-  const move = await sizeLanding(api, walletId, (landing) => needed(landing) + BigInt(FEE_ROOM));
+  const move = await sizeLanding(api, walletId, (landing) => need(landing) + BigInt(FEE_ROOM));
   return move && alone(fundedEstimate(amount, short(move.quote.transitions), move, false));
 }
 
-type AloneApi = FundingApi & Pick<Backend, "shieldedHistory">;
+/** Moves `plan`'s Dash and keeps it for the payment that asked. */
+async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, credits: string, grantId: string, said: (e: unknown) => string, moved: string): Promise<Aside> {
+  // Unread, nothing moves: a move whose answer is lost could not be found again.
+  const known = new Set((await withdrawals(api, walletId)).keys());
+  const keep = (address: string | null, duffs: number, busy: boolean, lost = ""): Aside => {
+    const aside = { address, known, lost, duffs, until: Date.now() + ON_THE_WAY_MS, landed: false, busy };
+    asides.set(walletId, [...kept(walletId), aside]);
+    return aside;
+  };
+  let address: string | null = null;
+  try {
+    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false));
+    address = outcome.view.address;
+    moveSpend(outcome);
+    return keep(address, plan.arrives, true);
+  } catch (e) {
+    // Only what went, or may have, counts: a refused move brings nothing.
+    const went = e instanceof ShieldedMoveStopped ? creditsToDuffs(e.moved) : hasCode(e, "platform.broadcast_unknown") ? plan.arrives : 0;
+    if (went === 0) throw e;
+    const text = `${said(e)} ${moved}`;
+    await nameLost(api, walletId, [keep(address, went, false, text)]);
+    throw new PayFundingRefused(text);
+  } finally {
+    shieldedSettled();
+  }
+}
 
-/** The moves to the Dash wallet the engine has kept, by id, with the address each pays. */
-const withdrawals = async (api: AloneApi, walletId: string) =>
-  new Map(((await api.shieldedHistory(walletId, 0, RECENT)) ?? []).flatMap((a) => (a.kind === "withdrawal" && a.counterparty !== null ? [[a.id, a.counterparty] as const] : [])));
-
-/** Runs `plan`'s move under `grantId` and waits for its coins until `until` (ms): `spendOnly` holds the payment
- * to them, and the answer is its estimate then, and what a move made here cost. `said`: a refusal of the move in
- * words; `moved`: where the Dash is once it moved and the payment was not sent. */
+/** Runs `plan`'s move under `grantId`, or takes Dash an earlier one left, and waits for its coins until `until`
+ * (ms): `spendOnly` holds the payment to them. The answer is its estimate then, what a move made here cost, and
+ * `spent`, for when the payment went out. `said`: a refusal of the move in words; `moved`: where the Dash is once it
+ * moved and the payment was not sent. */
 export async function runAlone(
   api: AloneApi,
   walletId: string,
@@ -95,53 +160,37 @@ export async function runAlone(
   said: (e: unknown) => string,
   moved: string,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
-): Promise<{ estimate: TxEstimate; cost: number }> {
+): Promise<{ estimate: TxEstimate; cost: number; spent: () => void }> {
   const amount = fundableAmount(spec) ?? 0;
-  let cost = 0;
-  if (plan.credits !== null) {
-    asides.delete(walletId);
-    if (grantId === null) throw new PayFundingRefused(t("pay.error.changed"));
-    const credits = plan.credits;
-    // Unread, nothing moves: a move whose answer is lost could not be found again.
-    const known = await withdrawals(api, walletId).catch((e: unknown) => {
-      throw new PayFundingRefused(said(e));
-    });
-    const aside = (address: string, duffs: number): Aside => ({ address, duffs, until: Date.now() + ON_THE_WAY_MS, landed: false });
-    try {
-      const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false));
-      asides.set(walletId, aside(outcome.view.address, plan.arrives));
-      moveSpend(outcome);
-    } catch (e) {
-      // Only what went, or may have, counts: a refused move brings nothing. One whose answer was lost is named by
-      // the row the engine kept of it.
-      const lost = hasCode(e, "platform.broadcast_unknown");
-      const went = e instanceof ShieldedMoveStopped ? creditsToDuffs(e.moved) : 0;
-      const row = lost ? [...(await withdrawals(api, walletId).catch(() => known))].find(([id]) => !known.has(id)) : undefined;
-      const address = lost ? row?.[1] : asides.get(walletId)?.address;
-      if (address !== undefined && (lost || went > 0)) asides.set(walletId, aside(address, lost ? plan.arrives : went));
-      else asides.delete(walletId);
-      throw new PayFundingRefused(lost || went > 0 ? `${said(e)} ${moved}` : said(e));
-    } finally {
-      shieldedSettled();
-    }
-    cost = plan.cost;
-  }
-  const end = Math.min(until, Date.now() + ARRIVAL_LIMIT_MS);
-  for (;;) {
-    const aside = asides.get(walletId);
-    if (!aside) throw new PayFundingRefused(t("pay.error.changed"));
-    const coins = landedCoins(await api.utxos(walletId, ALL).catch(() => []), aside);
-    if (coins.length > 0) aside.landed = true;
-    if (sum(coins) >= amount) {
-      try {
-        await draft.spendOnly(coins.map((c) => c.outpoint));
-        return { estimate: await draft.estimate(spec), cost };
-      } catch (e) {
-        // Short of the fee: a later transition's coin is still to land.
-        if (paymentShortfall(e, amount) === null) throw new PayFundingRefused(`${said(e)} ${moved}`);
+  const refuse = (e: unknown): never => {
+    throw e instanceof PayFundingRefused ? e : new PayFundingRefused(said(e));
+  };
+  const left = await leftFor(api, walletId, needs(amount, spec)).catch(refuse);
+  // Another payment took it, or it went since the review.
+  if (left ? left.aside.busy : plan.credits === null || grantId === null) throw new PayFundingRefused(t("pay.error.changed"));
+  const aside = left?.aside ?? (await moveAside(api, walletId, plan, plan.credits!, grantId!, said, moved).catch(refuse));
+  aside.busy = true;
+  try {
+    const anyOwn = await api.spendUnconfirmedChange().catch(() => false);
+    const end = Math.min(until, Date.now() + ARRIVAL_LIMIT_MS);
+    for (;;) {
+      const there = brought(await api.utxos(walletId, ALL).catch(() => []), aside);
+      if (there.length > 0) aside.landed = true;
+      // With "Spend unconfirmed funds" off, the wallet spends no coin before it is final: coins named one by one skip the engine's own rule.
+      const coins = there.filter((c) => c.spendable && (anyOwn || final(c)));
+      if (sum(coins) >= amount) {
+        try {
+          await draft.spendOnly(coins.map((c) => c.outpoint));
+          return { estimate: await draft.estimate(spec), cost: left ? 0 : plan.cost, spent: () => drop(walletId, aside) };
+        } catch (e) {
+          // Short of the fee: a later transition's coin is still to land.
+          if (paymentShortfall(e, amount) === null) throw new PayFundingRefused(`${said(e)} ${moved}`);
+        }
       }
+      if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`);
+      await wait(ARRIVAL_POLL_MS);
     }
-    if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`);
-    await wait(ARRIVAL_POLL_MS);
+  } finally {
+    aside.busy = false;
   }
 }

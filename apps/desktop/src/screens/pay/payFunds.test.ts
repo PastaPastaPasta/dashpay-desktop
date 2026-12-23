@@ -38,8 +38,13 @@ describe("which balance pays", () => {
   });
 
   it("counts Dash an earlier move brought", () => {
-    const f = payFunds({ choice: "shielded", own: 0, reach: 0, offered: true }, (duffs) => duffs <= DASH);
+    const f = payFunds({ choice: "shielded", own: 0, reach: 0, offered: true }, { alone: (duffs) => duffs <= DASH, joined: () => false });
     expect([f.short(DASH), f.from(DASH), f.short(DASH + 1)]).toEqual([false, "shielded", true]);
+    const joined = { alone: () => false, joined: (duffs: number) => duffs <= DASH };
+    const both = payFunds({ choice: "auto", own: 0, reach: 0, offered: true }, joined);
+    expect([both.short(DASH), both.from(DASH)]).toEqual([false, "both"]);
+    const shielded = payFunds({ choice: "shielded", own: 0, reach: 0, offered: true }, joined);
+    expect([shielded.short(DASH), shielded.from(DASH)]).toEqual([true, null]);
   });
 });
 

@@ -3,7 +3,7 @@ import type { OutPoint, ShieldedActivity, ShieldedMoveOutcome, ShieldedSpendQuot
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
 import { FEE_ROOM, feeBeyondRoom } from "../giftCards/funding";
-import { asideCovers, asideSpent, estimateAlone, resetAsides, runAlone } from "./shieldedAlone";
+import { asideCovers, estimateAlone, resetAsides, runAlone } from "./shieldedAlone";
 import type { DraftSpec } from "./useDraft";
 
 const AMOUNT = 50_000_000;
@@ -20,10 +20,10 @@ const quoteOf = (credits: string, transitions = 1): ShieldedSpendQuote => ({
   grant: { maxDuffs: 0, maxCredits: String(BigInt(credits) + 275_000_000n) }, transitions,
 });
 const coin = (vout: number, amount: number, over: Partial<Utxo> = {}) =>
-  ({ outpoint: { txid: "ab".repeat(32), vout }, address: OWN, amount, spendable: true, receivedUnconfirmed: false, coinjoinDenominated: false, ...over }) as Utxo;
+  ({ outpoint: { txid: "ab".repeat(32), vout }, address: OWN, amount, spendable: true, confirmations: 0, instantLocked: false, chainLocked: false, receivedUnconfirmed: false, coinjoinDenominated: false, ...over }) as Utxo;
 const withdrawal = (id: string, counterparty: string) => ({ id, kind: "withdrawal", counterparty }) as ShieldedActivity;
-const outcome = (state: "done" | "stopped" = "done", movedCredits = "0") =>
-  ({ view: { id: null, to: "core", address: OWN, credits: "1", feeCredits: "1", movedCredits, leftCredits: "5", remainingCredits: "0", state }, balance: "1", stopped: state === "stopped" ? "shielded.spend_refused" : null, unresolved: null, pendingReason: null, record: null }) as unknown as ShieldedMoveOutcome;
+const outcome = (state: "done" | "stopped" = "done", movedCredits = "0", address = OWN) =>
+  ({ view: { id: null, to: "core", address, credits: "1", feeCredits: "1", movedCredits, leftCredits: "5", remainingCredits: "0", state }, balance: "1", stopped: state === "stopped" ? "shielded.spend_refused" : null, unresolved: null, pendingReason: null, record: null }) as unknown as ShieldedMoveOutcome;
 const paid = { fee: 2_000, totalSent: AMOUNT, change: null, inputCount: 1 } as TxEstimate;
 
 /** The Dash wallet holds 9 DASH elsewhere; `lands` are the coins each read finds beside it. */
@@ -36,6 +36,7 @@ function world(lands: Utxo[][] = [], over: object = {}) {
     shieldedMove: vi.fn(async () => outcome()),
     coinjoinStatus: vi.fn(),
     shieldedHistory: vi.fn(async () => [withdrawal("old", "yOlder")]),
+    spendUnconfirmedChange: vi.fn(async () => true),
     utxos: vi.fn(async () => [own, ...(lands[Math.min(read++, lands.length - 1)] ?? [])]),
     ...over,
   };
@@ -77,7 +78,7 @@ describe("paying from Shielded alone", () => {
   it("spends the coins the move brought and no other", async () => {
     const landed = coin(0, AMOUNT + FEE_ROOM);
     const w = world([[], [landed]]);
-    await expect(run(w)).resolves.toEqual({ estimate: paid, cost: 275_000 });
+    await expect(run(w)).resolves.toMatchObject({ estimate: paid, cost: 275_000 });
     expect(w.api.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", plan.credits, "g", false);
     expect(w.draft.spendOnly).toHaveBeenCalledExactlyOnceWith([landed.outpoint]);
     // Held to its coins before it is estimated.
@@ -117,11 +118,12 @@ describe("paying from Shielded alone", () => {
     const next = world([[landed]]);
     const shown = await estimateAlone(next.api, WALLET_A, spec);
     expect(shown?.fundedBy).toMatchObject({ credits: null, cost: 0, grant: null, alone: true });
-    await expect(run(next, shown!.fundedBy!)).resolves.toEqual({ estimate: paid, cost: 0 });
+    const ran = await run(next, shown!.fundedBy!);
+    expect(ran).toMatchObject({ estimate: paid, cost: 0 });
     expect(next.api.shieldedMove).not.toHaveBeenCalled();
     expect(next.draft.spendOnly).toHaveBeenCalledWith([landed.outpoint]);
     // Paid: the next payment moves again.
-    asideSpent(WALLET_A);
+    ran.spent();
     expect((await estimateAlone(world().api, WALLET_A, spec))?.fundedBy?.credits).not.toBeNull();
   });
 
@@ -144,10 +146,97 @@ describe("paying from Shielded alone", () => {
     const landed = coin(0, AMOUNT + FEE_ROOM);
     const w = world([[landed]]);
     await run(w);
+    expect((await estimateAlone(world([[landed]]).api, WALLET_A, spec))?.fundedBy?.credits).toBeNull();
     expect((await estimateAlone(world().api, WALLET_A, spec))?.fundedBy?.credits).not.toBeNull();
     await expect(run(world([[]]), plan, Date.now() + 1_000)).rejects.toBeDefined();
     vi.useFakeTimers({ now: Date.now() + 16 * 60_000 });
     expect(asideCovers(WALLET_A, AMOUNT)).toBe(false);
     expect((await estimateAlone(world().api, WALLET_A, spec))?.fundedBy?.credits).not.toBeNull();
+  });
+
+  it("whose move got no answer and can't be found: nothing more moves until it is, or a quarter of an hour passed", async () => {
+    const lost = world([], { shieldedMove: vi.fn().mockRejectedValue(appError("platform.broadcast_unknown")) });
+    await expect(run(lost)).rejects.toMatchObject({ text: "refused: platform.broadcast_unknown Dash moved." });
+    await expect(estimateAlone(world().api, WALLET_A, spec)).rejects.toMatchObject({ text: "refused: platform.broadcast_unknown Dash moved." });
+    const again = world();
+    await expect(run(again)).rejects.toMatchObject({ text: "refused: platform.broadcast_unknown Dash moved." });
+    expect(again.api.shieldedMove).not.toHaveBeenCalled();
+    // A move made since is not the lost one: the first row after it is.
+    const landed = coin(0, AMOUNT + FEE_ROOM);
+    const found = world([[landed]], { shieldedHistory: vi.fn(async () => [withdrawal("newer", "yNewer"), withdrawal("new", OWN), withdrawal("old", "yOlder")]) });
+    expect((await estimateAlone(found.api, WALLET_A, spec))?.fundedBy?.credits).toBeNull();
+    resetAsides();
+    await expect(run(lost)).rejects.toBeDefined();
+    vi.useFakeTimers({ now: Date.now() + 16 * 60_000 });
+    expect((await estimateAlone(world().api, WALLET_A, spec))?.fundedBy?.credits).not.toBeNull();
+  });
+
+  it("plans no second move while what the first one brought can't be read", async () => {
+    await expect(run(world([[]]), plan, Date.now() + 1_000)).rejects.toBeDefined();
+    const unread = world([], { utxos: vi.fn().mockRejectedValue(appError("internal")) });
+    await expect(estimateAlone(unread.api, WALLET_A, spec)).rejects.toMatchObject({ code: "internal" });
+    await expect(run(unread)).rejects.toMatchObject({ text: "refused: internal" });
+    expect(unread.api.shieldedMove).not.toHaveBeenCalled();
+  });
+
+  it("takes the Dash that landed since a review that planned to move it again", async () => {
+    await expect(run(world([[]]), plan, Date.now() + 1_000)).rejects.toBeDefined();
+    const w = world([[coin(0, AMOUNT + FEE_ROOM)]]);
+    await expect(run(w)).resolves.toMatchObject({ cost: 0 });
+    expect(w.api.shieldedMove).not.toHaveBeenCalled();
+  });
+
+  it("with unconfirmed funds not to be spent, waits until its coins are final", async () => {
+    const landed = coin(0, AMOUNT + FEE_ROOM);
+    const w = world([[landed], [landed], [{ ...landed, instantLocked: true }]], { spendUnconfirmedChange: vi.fn(async () => false) });
+    await run(w);
+    expect(w.api.utxos).toHaveBeenCalledTimes(3);
+    expect(w.draft.spendOnly).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("two payments from Shielded at once", () => {
+  /** A payment whose Dash moves to `address` and lands once `land` is called. */
+  const waitingFor = (address: string, amount = AMOUNT + FEE_ROOM) => {
+    let there = false;
+    const landed = coin(address.length, amount, { address });
+    const w = world([], { shieldedMove: vi.fn(async () => outcome("done", "0", address)), utxos: vi.fn(async () => (there ? [landed] : [])) });
+    const tick = () => new Promise<void>((done) => setTimeout(done, 1));
+    const paying = runAlone(w.api, WALLET_A, w.draft, spec, plan, "g", Date.now() + 600_000, said, "Dash moved.", tick);
+    return { w, paying, landed, land: () => void (there = true) };
+  };
+
+  it("each waits for its own Dash and pays with it, whichever lands first", async () => {
+    const a = waitingFor("yFirst");
+    await vi.waitFor(() => expect(a.w.api.utxos).toHaveBeenCalled());
+    const b = waitingFor("ySecond1");
+    await vi.waitFor(() => expect(b.w.api.utxos).toHaveBeenCalled());
+    b.land();
+    const paidB = await b.paying;
+    paidB.spent();
+    a.land();
+    await expect(a.paying).resolves.toMatchObject({ estimate: paid, cost: 275_000 });
+    expect([a.w.draft.spendOnly.mock.calls, b.w.draft.spendOnly.mock.calls]).toEqual([[[[a.landed.outpoint]]], [[[b.landed.outpoint]]]]);
+    expect([a.w.api.shieldedMove, b.w.api.shieldedMove].map((m) => m.mock.calls.length)).toEqual([1, 1]);
+  });
+
+  it("a second review counts none of the Dash the first one waits for", async () => {
+    const a = waitingFor("yFirst");
+    await vi.waitFor(() => expect(a.w.api.utxos).toHaveBeenCalled());
+    expect(asideCovers(WALLET_A, 1_000_000)).toBe(false);
+    expect((await estimateAlone(world([[a.landed]]).api, WALLET_A, spec))?.fundedBy?.credits).not.toBeNull();
+    a.land();
+    await a.paying;
+  });
+
+  it("only one takes the Dash an earlier move left", async () => {
+    await expect(run(world([[]]), plan, Date.now() + 1_000)).rejects.toBeDefined();
+    const left = { ...plan, credits: null, cost: 0, grant: null };
+    const landed = coin(0, AMOUNT + FEE_ROOM);
+    const [one, two] = [world([[landed]]), world([[landed]])];
+    const ended = await Promise.allSettled([run(one, left), run(two, left)]);
+    expect(ended.map((e) => e.status)).toEqual(["fulfilled", "rejected"]);
+    expect(two.draft.spendOnly).not.toHaveBeenCalled();
+    expect([one, two].flatMap((w) => w.api.shieldedMove.mock.calls)).toEqual([]);
   });
 });
