@@ -59,7 +59,9 @@ import {
   fundedPromise,
   GRANT_LIFE_MS,
   GRANT_MARGIN_MS,
+  knownFailureText,
   notSentOutcome,
+  orderNotSent,
   PayFundingRefused,
   contactPrepareNotSent,
   isContact,
@@ -149,7 +151,9 @@ export function ConfirmSheet({
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
   const request = draft.paymentRequest;
-  const invoice = draft.giftOrderId !== undefined || draft.dexSwap === true || request !== undefined;
+  const forOrder = draft.giftOrderId !== undefined || draft.dexSwap === true;
+  const invoice = forOrder || request !== undefined;
+  const notSentOtherwise = forOrder ? orderNotSent() : undefined;
   const canCreateUnsigned = !contact && !invoice;
   const watchOnlyNote = !canCreateUnsigned && watchOnlyKnown === true
     ? t(contact ? "pay.contact.watchOnly" : "pay.request.watchOnly")
@@ -592,7 +596,7 @@ export function ConfirmSheet({
     const refused = (e: unknown) => {
       setBusy(false);
       if (!mounted.current) {
-        attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
+        attempt.outcome(notSentOutcome(e, () => knownFailureText(e, chain, amountUnit), notSentOtherwise));
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
@@ -633,7 +637,7 @@ export function ConfirmSheet({
         setError(refusal.text);
         // The vault refuses every attempt until then: Send waits too (Sol r1).
         if (refusal.waitSecs > 0) setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
-      } else attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
+      } else attempt.outcome(notSentOutcome(e, () => knownFailureText(e, chain, amountUnit), notSentOtherwise));
     };
 
     // Accept and pay (DP3-06 D10): the accept runs first, under the lease the prepare takes.
@@ -785,7 +789,7 @@ export function ConfirmSheet({
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
         if (e instanceof PayFundingRefused) notSent(e.text);
         else {
-          const o = notSentOutcome(e, () => failureText(e, chain, amountUnit));
+          const o = notSentOutcome(e, () => knownFailureText(e, chain, amountUnit), notSentOtherwise);
           notSent(o.text, o.error);
         }
         return;
@@ -807,11 +811,7 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const said = () => {
-          const text = failureText(e, chain, amountUnit, toContact, syncing);
-          return toContact && isAppError(e) && text === e.message ? null : text;
-        };
-        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : undefined);
+        const o = notSentOutcome(e, () => knownFailureText(e, chain, amountUnit, toContact, syncing), toContact ? contactPrepareNotSent() : notSentOtherwise);
         notSent(o.text, o.error);
       }
       return;
@@ -840,7 +840,7 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit)) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? notSentOutcome(e, () => knownFailureText(e, chain, amountUnit), notSentOtherwise) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
         await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));

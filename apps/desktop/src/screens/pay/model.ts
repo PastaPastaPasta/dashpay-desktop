@@ -3,7 +3,7 @@
 // whether the signed transaction keeps that promise, and how a broadcast ended. A payment to a
 // DashPay contact (DP3-06) shares all of it; its own parts are in contact.ts.
 
-import { errorMessage, hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../../api/backend";
+import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../../api/backend";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
@@ -14,7 +14,7 @@ import { messageTable, t } from "../../i18n";
 import { wrongPinText } from "../../app/pin";
 import { en } from "../../i18n/en";
 import { requestErrorText } from "./paymentRequest";
-import { failureText as vaultFailureText } from "../../onboarding/model";
+import { knownFailureText as knownVaultFailureText, failureText as vaultFailureText } from "../../onboarding/model";
 
 /** The coins a payment may use (coin control, U-03 D7). */
 export type CoinChoice = "any" | "mixed" | "selected";
@@ -432,7 +432,7 @@ export function contactsUpdatingNotice(e: unknown, contact: boolean, accepted: s
 export function estimateRefusal(e: unknown, contact: boolean, refusal: string | null, syncing = true): { general: string | null; notice: PayNotice | null } {
   const notice = contactsUpdatingNotice(e, contact, null, syncing);
   if (notice) return { general: null, notice };
-  return { general: refusal ?? (contact ? contactDataText(e, syncing) : null) ?? errorMessage(e), notice: null };
+  return { general: refusal ?? (contact ? contactDataText(e, syncing) : null) ?? failureText(e, "main"), notice: null };
 }
 
 // ---------------------------------------------------------------- the payment policy (E0-13 D11)
@@ -762,11 +762,13 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
 
 /** The result sheet's sentence for a payment refused with each code (B-29): what happened and what
  * to do, never the title again. Any other code reads `general`. */
-const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general", "contactPrepare"]);
+const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general", "order", "contactPrepare"]);
 
 /** A contact payment's prepare step failed: it never hands anything to the network (an Accept and pay's
  * accept may have gone out, so it speaks of money only). */
 export const contactPrepareNotSent = () => NOT_SENT_TEXT.contactPrepare;
+/** A gift card order's or a swap's payment refused before its hand-off: it may have been paid before, so no "try again". */
+export const orderNotSent = () => NOT_SENT_TEXT.order;
 export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> = {
   "send.no_peers": "noPeers",
   "send.broadcast_rejected": "rejected",
@@ -783,8 +785,8 @@ export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> 
 };
 
 /** The result sheet's "failed" for the refusal `e`, its code and any reason the network gave under
- * Details. A code with no sentence of its own reads `unmapped` (the refusal's own words, `null` for none),
- * else `otherwise`, else `general`; an internal error never reads its engine message, which is under Details. */
+ * Details. A code with no sentence of its own reads `unmapped` (`knownFailureText`, `null` for none), else
+ * `otherwise`, else `general`. */
 export function notSentOutcome(e: unknown, unmapped?: () => string | null, otherwise?: string): Extract<Outcome, { kind: "failed" }> {
   const code = isAppError(e) ? e.code : null;
   // An internal error's message is the engine's, not a sentence for a person: it goes under Details only.
@@ -792,7 +794,7 @@ export function notSentOutcome(e: unknown, unmapped?: () => string | null, other
   const reason = code === "send.broadcast_rejected" && isAppError(e) && e.data?.kind === "reason" ? e.data.reason : internal;
   const outcome = { kind: "failed" as const, text: "", ...(code && { error: reason ? `${code}: ${reason}` : code }) };
   const key = code ? NOT_SENT_KEY[code] : undefined;
-  return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : (internal === null ? unmapped?.() : null) ?? otherwise ?? NOT_SENT_TEXT.general));
+  return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : unmapped?.() ?? otherwise ?? NOT_SENT_TEXT.general));
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
@@ -821,14 +823,27 @@ export function broadcastFailure(
   return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : failureText(e, chain, unit)));
 }
 
-/** `contact`: the payment pays a DashPay contact, whose data refusals say so (`contactDataText`). */
+/** Refusals the engine tells apart only by its English words (`invalid_argument`) and that must not be lost: an
+ * order whose payment was started, and coins a payment that has to arrive soon can't use. model.test.ts holds them to its source. */
+export const PROSE_REFUSALS = [
+  ["A payment was already started for this ", "pay.error.orderStarted"],
+  ["This swap was already sent.", "pay.error.orderStarted"],
+  ["This payment has to arrive within minutes.", "pay.error.waitsForIncoming"],
+] as const;
+const proseRefusalText = (e: unknown): string | null => {
+  const found = hasCode(e, "invalid_argument") ? PROSE_REFUSALS.find(([words]) => e.message.includes(words)) : undefined;
+  return found ? t(found[1]) : null;
+};
+
+/** The app's own words for the refusal `e`; `null` where it has none. `contact`: the payment pays a DashPay contact,
+ * whose data refusals say so (`contactDataText`). */
+export function knownFailureText(e: unknown, chain: Chain, unit: Unit = "DASH", contact = false, syncing = true): string | null {
+  return (contact ? contactDataText(e, syncing) : requestErrorText(e)) ?? sendErrorText(e, chain, unit)?.text ?? proseRefusalText(e) ?? knownVaultFailureText(e);
+}
+
+/** The same, else "Something went wrong" with the code: the engine's message is English and never shown. */
 export function failureText(e: unknown, chain: Chain, unit: Unit = "DASH", contact = false, syncing = true): string {
-  const data = contact ? contactDataText(e, syncing) : requestErrorText(e);
-  if (data) return data;
-  const send = sendErrorText(e, chain, unit);
-  if (send) return send.text;
-  if (isAppError(e)) return e.message;
-  return e instanceof Error ? e.message : String(e);
+  return knownFailureText(e, chain, unit, contact, syncing) ?? vaultFailureText(e);
 }
 
 /** A P2PKH input (the engine counts 148) and a change output, in bytes, and the most inputs a payment may carry. */
