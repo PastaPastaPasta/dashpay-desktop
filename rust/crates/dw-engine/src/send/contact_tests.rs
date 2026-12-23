@@ -543,6 +543,80 @@ impl Fixture {
     }
 }
 
+/// An approval of one contact's payment pays no other contact, no other
+/// amount and no address, and the address it takes is not one before that.
+#[test]
+fn a_contacts_approval_pays_only_that_contact() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(BOB);
+    let terms = f.engine.block_on(d.terms()).unwrap();
+    assert_eq!(
+        terms.payees,
+        [crate::PaymentPayee::Contact {
+            identity: b58(ME),
+            contact: b58(BOB),
+        }]
+    );
+    let grant = f.grant(GrantPurpose::Payment {
+        max_duffs: COIN,
+        payment: terms.id,
+    });
+    let prepare = |g: &str| (f.engine).block_on(d.prepare_approved(g.to_owned(), None));
+    f.establish(CAROL, false);
+    f.verify_contacts();
+    d.set_contact_recipient(f.pay(CAROL, AMOUNT)).unwrap();
+    assert_ne!(f.engine.block_on(d.terms()).unwrap().id, terms.id);
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    d.set_contact_recipient(f.pay(BOB, AMOUNT + 1)).unwrap();
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    let elsewhere = super::test_support::pay(super::test_support::FOREIGN, AMOUNT);
+    d.set_recipients(vec![elsewhere]).unwrap();
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    d.set_contact_recipient(f.pay(BOB, AMOUNT)).unwrap();
+    assert_eq!(
+        send_failure(prepare(&f.spend(COIN))),
+        SendFailure::GrantInvalid
+    );
+    assert!(f.reserved(BOB).is_none() && f.reserved(CAROL).is_none());
+    let paid_to = paid(&prepare(&grant).unwrap());
+    assert_eq!(f.reserved(BOB).unwrap().to_string(), paid_to);
+}
+
+/// An approval names the contact's identity, not the name shown for it: the
+/// contact loses the name to another after the approval, and it pays the
+/// contact all the same, never the one who goes by that name now.
+#[test]
+fn an_approval_pays_the_contact_it_named_whatever_name_they_go_by() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    show_username(&f.session, id(BOB), "bob");
+    let d = f.draft(BOB);
+    let terms = f.engine.block_on(d.terms()).unwrap();
+    let grant = f.grant(GrantPurpose::Payment {
+        max_duffs: COIN,
+        payment: terms.id,
+    });
+    hide_username(&f.session, id(BOB));
+    show_username(&f.session, id(CAROL), "bob");
+    assert_eq!(f.engine.block_on(d.terms()).unwrap(), terms);
+
+    // Carol can be paid, only not under this approval.
+    f.establish(CAROL, false);
+    f.verify_contacts();
+    let to_carol = f.draft(CAROL);
+    let carols = f.engine.block_on(to_carol.terms()).unwrap();
+    assert_ne!(carols.id, terms.id);
+    let other = (f.engine).block_on(to_carol.prepare_approved(grant.clone(), None));
+    assert_eq!(send_failure(other), SendFailure::GrantInvalid);
+    assert!(f.reserved(CAROL).is_none());
+
+    let sent = (f.engine)
+        .block_on(d.prepare_approved(grant, None))
+        .unwrap();
+    assert_eq!(f.reserved(BOB).unwrap().to_string(), paid(&sent));
+}
+
 /// The output paying the contact.
 fn paid(p: &PreparedTx) -> String {
     let out = p.summary().outputs.iter().find(|o| !o.is_change).unwrap();

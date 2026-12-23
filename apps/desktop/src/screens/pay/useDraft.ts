@@ -57,6 +57,8 @@ export interface DraftApi {
   /** What `estimate` (this draft's, of `spec`) counted on from another balance, to be moved before the
    * payment is signed (a gift card paid with the Shielded balance); `null`: the Dash wallet pays alone. */
   funding?(estimate: TxEstimate, spec: DraftSpec): PayFunding | null;
+  /** Writes `spec` into the draft and returns its handle: what the payment's approval names. */
+  open(spec: DraftSpec): Promise<number>;
   /** Writes `spec` into the draft and signs it with `grantId` (nothing is sent). */
   prepare(spec: DraftSpec, grantId: string): Promise<{ draft: number; prepared: PreparedTxHandle }>;
   /** Writes `spec` into the draft and returns it as an unsigned PSBT, base64 (Create Unsigned,
@@ -176,6 +178,14 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     [b, serial, write],
   );
 
+  const open = useCallback(
+    (spec: DraftSpec) => {
+      const gen = generation.current;
+      return serial(() => write(gen, spec, (d) => Promise.resolve(d), false));
+    },
+    [serial, write],
+  );
+
   // A signature is never retried on another draft: the confirm sheet showed this one's estimate.
   const prepare = useCallback(
     (spec: DraftSpec, grantId: string) => {
@@ -273,5 +283,5 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     if (locked) void close();
   }, [close, locked]);
 
-  return { giftOrderId, giftProvider, estimate, prepare, createUnsigned, broadcast, abandon, close, own };
+  return { giftOrderId, giftProvider, estimate, open, prepare, createUnsigned, broadcast, abandon, close, own };
 }

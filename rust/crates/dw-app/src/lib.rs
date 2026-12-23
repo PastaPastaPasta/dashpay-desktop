@@ -28,6 +28,7 @@ pub mod launch;
 pub mod logfile;
 #[cfg(test)]
 mod masternodes_tests;
+mod payment_words;
 pub mod phrase_backup;
 pub mod pin_unlock;
 #[cfg(test)]

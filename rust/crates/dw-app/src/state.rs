@@ -139,6 +139,8 @@ pub struct AppState {
     /// Orders "require authentication for every payment" against the
     /// grants issued under it (`api::vault`, D11).
     pub payment_policy: Arc<PaymentPolicy>,
+    /// Usernames as an approval prompt may say them.
+    pub(crate) proved_names: crate::payment_words::ProvedNames,
     /// The OS secure store of device-protected wallets (phones; none on the
     /// desktop) and the lock that keeps its prompts one at a time.
     pub device: crate::device_unlock::DeviceUnlock,
@@ -795,6 +797,7 @@ impl AppState {
             sends: SendHandles::default(),
             memory,
             payment_policy: Arc::default(),
+            proved_names: Default::default(),
             device: Default::default(),
             shell,
             chosen_files: Default::default(),
