@@ -327,7 +327,7 @@ function applyMainnetLook(world: World) {
 export function installFixture(opts: FixtureOptions): FixtureHandle {
   const carried = relaunchedWorld() ?? switchedWorld();
   const world = carried ?? buildWorld(opts.scenario, opts.theme ?? null);
-  if (!opts.servicesUnasked) for (const flow of ["swap", "giftCards"] as const) agreeToServices(flow);
+  if (!opts.servicesUnasked) agreeToServices(["swap", "ctx", "piggy", "bitrefill", "cardsrelay"]);
   // A new world is a fresh install: prices' once-per-install default (fiat/consent.tsx) is due again.
   if (!carried) forgetPricesDefault();
   if (!carried && opts.mainnetLook) applyMainnetLook(world);

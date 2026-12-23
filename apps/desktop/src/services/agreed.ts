@@ -1,56 +1,57 @@
-// Whether the user agreed, on this device, to a flow's outside services: Swap's (NEAR Intents, Maya
-// Protocol) and gift cards' (the sellers). Until then nothing is sent to them: the screens ask first
-// (screens/services/ServicesSheet.tsx), and `asks` refuses every call that would reach one.
+// Which outside services the user agreed to on this device: Swap's two (NEAR Intents and Maya
+// Protocol, always asked together) and each gift card seller. Until then nothing is sent to one: the
+// screens ask first (screens/services/ServicesSheet.tsx), naming it, and `asks` refuses every call
+// that would reach it. A seller added later, or turned on later, is asked about then.
 
 import { useSyncExternalStore } from "react";
 import type { AppError } from "../api/generated/types";
 
-export type ServiceFlow = "swap" | "giftCards";
+export type Service = "swap" | "ctx" | "piggy" | "bitrefill" | "cardsrelay";
 
-const key = (flow: ServiceFlow) => `dw.services.agreed.${flow}`;
-const askedKey = (flow: ServiceFlow) => `dw.services.asked.${flow}`;
+const key = (service: Service) => `dw.services.agreed.${service}`;
+const REFUSED = "dw.services.refused.giftCards";
 /** What this run knows, whether or not storage keeps it. */
-const kept = new Set<string>();
+const kept = new Map<string, string>();
 const listeners = new Set<() => void>();
 
-function read(name: string): boolean {
-  if (kept.has(name)) return true;
+function read(name: string): string | null {
   try {
-    return localStorage.getItem(name) === "1";
+    return kept.get(name) ?? localStorage.getItem(name);
   } catch {
-    return false;
+    return null;
   }
 }
 
-function write(name: string) {
-  kept.add(name);
+function write(name: string, value: string) {
+  kept.set(name, value);
   try {
-    localStorage.setItem(name, "1");
+    localStorage.setItem(name, value);
   } catch {
     // Without storage it is asked again on the next start.
   }
   for (const l of listeners) l();
 }
 
-export const servicesAgreed = (flow: ServiceFlow) => read(key(flow));
-export const agreeToServices = (flow: ServiceFlow) => write(key(flow));
+export const serviceAgreed = (service: Service) => read(key(service)) === "1";
+export const agreeToServices = (services: readonly Service[]) => services.forEach((s) => write(key(s), "1"));
 
-/** Whether the flow asked by itself once: after a no, only pressing something asks again. */
-export const servicesAsked = (flow: ServiceFlow) => read(askedKey(flow));
-export const setServicesAsked = (flow: ServiceFlow) => write(askedKey(flow));
+/** Whether Stores asked about exactly these sellers by itself and got a no: then only pressing
+ * something asks again. Other sellers are a new question. */
+export const sellersRefused = (sellers: readonly Service[]) => read(REFUSED) === sellers.join();
+export const refuseSellers = (sellers: readonly Service[]) => write(REFUSED, sellers.join());
 
-export function useServicesAgreed(flow: ServiceFlow): boolean {
+export function useServiceAgreed(service: Service): boolean {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => void listeners.delete(l);
     },
-    () => servicesAgreed(flow),
+    () => serviceAgreed(service),
   );
 }
 
-/** `call`, refused before it leaves the page until the user agreed to `flow`'s services. */
-export function asks<A extends unknown[], T>(flow: ServiceFlow, call: (...args: A) => Promise<T>): (...args: A) => Promise<T> {
+/** `call`, refused before it leaves the page until the user agreed to `service`. */
+export function asks<A extends unknown[], T>(service: Service, call: (...args: A) => Promise<T>): (...args: A) => Promise<T> {
   return (...args) =>
-    servicesAgreed(flow) ? call(...args) : Promise.reject({ code: "invalid_argument", message: "Agree to the services first.", data: null } satisfies AppError);
+    serviceAgreed(service) ? call(...args) : Promise.reject({ code: "invalid_argument", message: "Agree to this service first.", data: null } satisfies AppError);
 }

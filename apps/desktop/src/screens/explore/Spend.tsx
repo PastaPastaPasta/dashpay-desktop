@@ -27,7 +27,7 @@ import { MerchantLogo } from "../giftCards/MerchantLogo";
 import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
 import { useGiftSellers } from "../giftCards/sellers";
 import { GiftServicesSheet } from "../services/ServicesSheet";
-import { servicesAsked, setServicesAsked, useServicesAgreed } from "../../services/agreed";
+import { refuseSellers, sellersRefused } from "../../services/agreed";
 import { useGiftCardsAutoOn } from "./giftAutoOn";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView, MerchantPlaces, type GiftActions } from "./MerchantDetail";
@@ -91,8 +91,12 @@ export function SpendTab({
   // Until the user agrees to the gift card sellers, Stores is the directory alone. It asks by itself
   // once; after a no, a gift card's button asks again. Agreed, the sellers turn on (giftAutoOn.ts).
   const { sellers, ask } = useGiftSellers(network);
-  const [asking, setAsking] = useState(() => ask && !servicesAsked("giftCards"));
-  useGiftCardsAutoOn(network, useServicesAgreed("giftCards"));
+  const [asking, setAsking] = useState(false);
+  // Also when a seller not yet agreed to was turned on in Settings, once Stores shows again.
+  useEffect(() => {
+    if (ask && !sellersRefused(sellers)) setAsking(true);
+  }, [ask, sellers.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  useGiftCardsAutoOn(network, !ask);
   const catalog = useGiftCatalog(wallet, network);
   const spotKey = spot ? `${spot.at.lat},${spot.at.lon}` : "";
   useEffect(() => {
@@ -460,7 +464,7 @@ export function SpendTab({
           sellers={sellers}
           onAgreed={() => setAsking(false)}
           onClose={() => {
-            setServicesAsked("giftCards");
+            refuseSellers(sellers);
             setAsking(false);
           }}
         />

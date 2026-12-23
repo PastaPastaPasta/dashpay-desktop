@@ -36,25 +36,26 @@ describe("the outside services' agreement", () => {
     expect(invoke).toHaveBeenCalledTimes(FREE.length);
   });
 
-  it("opens only the flow that was agreed to", async () => {
-    agreeToServices("swap");
+  it("opens only the services that were agreed to", async () => {
+    agreeToServices(["swap", "ctx"]);
     await call("dexAssets");
-    await expect(call("ctxGiftCardMerchants")).rejects.toMatchObject({ code: "invalid_argument" });
-    expect(invoke).toHaveBeenCalledTimes(1);
-    agreeToServices("giftCards");
+    await call("ctxGiftCardMerchants");
+    for (const other of ["giftCardBrands", "bitrefillGiftCardMerchants", "cardsrelayGiftCardMerchants"]) await expect(call(other)).rejects.toMatchObject({ code: "invalid_argument" });
+    expect(invoke).toHaveBeenCalledTimes(2);
+    agreeToServices(["piggy", "bitrefill", "cardsrelay"]);
     for (const name of all) await call(name);
   });
 
   it("is kept for the next start, and for this one without storage", async () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
-    (await nextStart()).agreeToServices("swap");
+    (await nextStart()).agreeToServices(["swap"]);
     const next = await nextStart();
-    expect([next.servicesAgreed("swap"), next.servicesAgreed("giftCards")]).toEqual([true, false]);
+    expect([next.serviceAgreed("swap"), next.serviceAgreed("ctx")]).toEqual([true, false]);
     vi.stubGlobal("localStorage", undefined);
     const bare = await nextStart();
-    expect(bare.servicesAgreed("swap")).toBe(false);
-    bare.agreeToServices("swap");
-    expect(bare.servicesAgreed("swap")).toBe(true);
+    expect(bare.serviceAgreed("swap")).toBe(false);
+    bare.agreeToServices(["swap"]);
+    expect(bare.serviceAgreed("swap")).toBe(true);
   });
 });

@@ -58,7 +58,7 @@ export function SwapServicesSheet({ onAgreed, onClose }: { onAgreed: () => void;
       ]}
       testId="swap-services"
       onContinue={() => {
-        agreeToServices("swap");
+        agreeToServices(["swap"]);
         onAgreed();
       }}
       onClose={onClose}
@@ -80,7 +80,7 @@ export function GiftServicesSheet({ sellers, onAgreed, onClose }: { sellers: rea
       ]}
       testId="gift-services"
       onContinue={() => {
-        agreeToServices("giftCards");
+        agreeToServices(sellers);
         onAgreed();
       }}
       onClose={onClose}

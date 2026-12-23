@@ -71,7 +71,7 @@ import { TransferSheet } from "../TransferSheet";
 import { shieldedMostShort, useSendRouteQuote, useShieldedMost } from "../../api/queries";
 import { NotKept } from "../../app/KeptPage";
 import { SelectMenu } from "../../components/SelectMenu";
-import { useServicesAgreed } from "../../services/agreed";
+import { useServiceAgreed } from "../../services/agreed";
 import { SwapServicesSheet } from "../services/ServicesSheet";
 
 type PickedPayee = { payee: Payee };
@@ -934,6 +934,10 @@ export function Pay({
   const [externalPick, setExternalFunds] = useState<FundsChoice>("auto");
   const externalFunds = usePayFunds(walletId, externalPick, externalOwn ?? undefined, external !== null && network.kind === "mainnet" && !watchOnly && !trezor, externalMaxBudget === null);
   const externalAvailable = externalFunds.available;
+  // Another coin's address reads prices from the swap services: Continue asks for them first, and until
+  // then its prices are still to come.
+  const swapAgreed = useServiceAgreed("swap");
+  const asksForSwap = external !== null && network.kind === "mainnet" && !trezor && !watchOnly && !swapAgreed;
   const externalAmount = useExternalPayAmount({
     walletId,
     externalKey: external ? `${external.address}:${external.externalAmount ?? ""}` : null,
@@ -941,7 +945,7 @@ export function Pay({
     carryDashText: amount.text.trim(),
     shown,
     catalog: dexCatalog.data,
-    catalogPending: dexCatalog.isLoading,
+    catalogPending: dexCatalog.isLoading || asksForSwap,
     asset: externalCatalogAsset,
     assetId: externalChoice?.assetId ?? "",
     assetSymbol: externalChoice?.symbol ?? "",
@@ -980,9 +984,6 @@ export function Pay({
       detail: undefined,
     }),
   };
-  // Another coin's address reads prices from the swap services: Continue asks for them first.
-  const swapAgreed = useServicesAgreed("swap");
-  const asksForSwap = external !== null && network.kind === "mainnet" && !trezor && !watchOnly && !swapAgreed;
   const [askingSwap, setAskingSwap] = useState(false);
   const externalReason = asksForSwap ? null : externalBlocked;
   const continueInDex = () => {

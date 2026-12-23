@@ -3,7 +3,8 @@
 
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import * as cmd from "../api/generated/commands";
-import { useServicesAgreed } from "../services/agreed";
+import { useUi } from "../app/ui";
+import { useServiceAgreed } from "../services/agreed";
 import type { AtmQuery, Coord, ExploreStatus, MerchantQuery } from "../api/generated/types";
 
 const exploreKeys = {
@@ -14,7 +15,7 @@ const exploreKeys = {
   atms: (net: string, q: Omit<AtmQuery, "offset">) => ["explore", net, "atms", q] as const,
   places: (net: string, text: string) => ["explore", net, "places", text] as const,
   territories: (net: string) => ["explore", net, "territories"] as const,
-  logo: (net: string, id: string, sellers: boolean) => ["explore", net, "logo", id, sellers] as const,
+  logo: (net: string, id: string, ctx: boolean, piggy: boolean) => ["explore", net, "logo", id, ctx, piggy] as const,
 };
 
 // The sync reports "offline" itself, and starts these again: the network's return alone reads nothing.
@@ -134,13 +135,20 @@ export function useTerritories(net: string, enabled: boolean) {
   return useQuery({ queryKey: exploreKeys.territories(net), queryFn: () => cmd.exploreTerritories(), enabled, staleTime: Infinity, ...LOCAL });
 }
 
-/** A merchant's logo. Some are on a gift card seller's host: those wait for the user's agreement. */
+/** The gift card sellers whose logo hosts may be read: on for `net`, and agreed to. */
+function useLogoSellers(net: string) {
+  const ctx = useUi((s) => s.prefs.ctxGiftCardsNetworks.includes(net));
+  const piggy = useUi((s) => s.prefs.giftCardsNetworks.includes(net));
+  return { ctx: useServiceAgreed("ctx") && ctx, piggy: useServiceAgreed("piggy") && piggy };
+}
+
+/** A merchant's logo; one on a gift card seller's host only while that seller may be read. */
 export function useMerchantLogo(net: string, id: string, hasLogo: boolean) {
-  const sellers = useServicesAgreed("giftCards");
+  const { ctx, piggy } = useLogoSellers(net);
   return useQuery({
     ...LOCAL,
-    queryKey: exploreKeys.logo(net, id, sellers),
-    queryFn: () => cmd.exploreLogo(id, sellers),
+    queryKey: exploreKeys.logo(net, id, ctx, piggy),
+    queryFn: () => cmd.exploreLogo(id, ctx, piggy),
     enabled: hasLogo,
     staleTime: Infinity,
     gcTime: 30 * 60_000,
@@ -151,9 +159,9 @@ export function useMerchantLogo(net: string, id: string, hasLogo: boolean) {
 /** The logos already fetched for these merchants (rows fetch them as they scroll near view); never
  * fetches one itself. */
 export function useCachedLogos(net: string, ids: readonly string[]): Map<string, string> {
-  const sellers = useServicesAgreed("giftCards");
+  const { ctx, piggy } = useLogoSellers(net);
   const results = useQueries({
-    queries: ids.map((id) => ({ ...LOCAL, queryKey: exploreKeys.logo(net, id, sellers), queryFn: () => cmd.exploreLogo(id, sellers), enabled: false, staleTime: Infinity, gcTime: 30 * 60_000 })),
+    queries: ids.map((id) => ({ ...LOCAL, queryKey: exploreKeys.logo(net, id, ctx, piggy), queryFn: () => cmd.exploreLogo(id, ctx, piggy), enabled: false, staleTime: Infinity, gcTime: 30 * 60_000 })),
   });
   const out = new Map<string, string>();
   results.forEach((r, i) => {

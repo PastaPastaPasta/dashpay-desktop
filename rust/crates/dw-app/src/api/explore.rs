@@ -255,17 +255,20 @@ impl Explore {
             .map_err(|e| AppError::invalid_argument(e.to_string()))
     }
 
-    /// The logos of `url`'s host: the directory's own, and with `sellers` the gift card sellers'.
-    fn logos_at(&self, url: &Url, sellers: bool) -> Option<&Logos> {
-        let hosts = if sellers { &self.logos[..] } else { &self.logos[..1] };
-        hosts.iter().find(|(host, _)| host.allows(url)).map(|(_, logos)| logos)
+    /// The logos of `url`'s host: the directory's own, CTX's with `ctx`, PiggyCards' with `piggy`.
+    fn logos_at(&self, url: &Url, ctx: bool, piggy: bool) -> Option<&Logos> {
+        self.logos
+            .iter()
+            .zip([true, ctx, piggy])
+            .find(|((host, _), may_read)| *may_read && host.allows(url))
+            .map(|((_, logos), _)| logos)
     }
 
-    async fn logo(&self, net: ExploreNet, merchant_id: String, sellers: bool) -> Result<Option<String>, AppError> {
+    async fn logo(&self, net: ExploreNet, merchant_id: String, ctx: bool, piggy: bool) -> Result<Option<String>, AppError> {
         let id = merchant_id.clone();
         let Some(raw) = self.query(net, move |s| s.logo_url(&id)).await? else { return Ok(None) };
         let Ok(url) = Url::parse(raw.trim()) else { return Ok(None) };
-        let Some(logos) = self.logos_at(&url, sellers) else { return Ok(None) };
+        let Some(logos) = self.logos_at(&url, ctx, piggy) else { return Ok(None) };
         logos.merge_sources(HashMap::from([(merchant_id.clone(), url)])).await;
         let client = self.client()?;
         Ok(logos
@@ -512,16 +515,16 @@ commands! {
     }
 
     /// A merchant's logo as a PNG `data:` URL; `null` when it has none that loads. One on a gift
-    /// card seller's host (CTX's, PiggyCards') is fetched only with `sellers`: the user agreed to them.
+    /// card seller's host is fetched only with `ctx` or `piggy`: that seller is on and agreed to.
     #[facade()]
-    fn explore_logo(state, merchant_id: String, sellers: bool) -> Option<String> {
+    fn explore_logo(state, merchant_id: String, ctx: bool, piggy: bool) -> Option<String> {
         checked_id(&merchant_id)?;
         let net = net_of(&state.window_network());
         let ex = explore(&state.data_root);
         if !ex.consented() {
             return Ok(None);
         }
-        ex.logo(net, merchant_id, sellers).await
+        ex.logo(net, merchant_id, ctx, piggy).await
     }
 
     /// Opens a merchant's or ATM's website, phone number or directions in the
@@ -568,13 +571,13 @@ mod tests {
     fn a_sellers_logo_host_waits_for_the_users_agreement() {
         let dir = tempfile::tempdir().unwrap();
         let ex = explore(dir.path());
-        let at = |raw: &str, sellers| ex.logos_at(&Url::parse(raw).unwrap(), sellers).is_some();
+        let at = |raw: &str, ctx, piggy| ex.logos_at(&Url::parse(raw).unwrap(), ctx, piggy).is_some();
         let own = "https://storage.googleapis.com/dash-wallet-firebase.appspot.com/explore/a.png";
-        assert!(at(own, false) && at(own, true));
-        for theirs in ["https://ctx-spend.s3.us-west-2.amazonaws.com/0/abc", "https://piggy.cards/image/a.png"] {
-            assert!(!at(theirs, false), "{theirs}");
-            assert!(at(theirs, true), "{theirs}");
-        }
+        let ctx = "https://ctx-spend.s3.us-west-2.amazonaws.com/0/abc";
+        let piggy = "https://piggy.cards/image/a.png";
+        assert!(at(own, false, false));
+        assert!(at(ctx, true, false) && !at(ctx, false, true));
+        assert!(at(piggy, false, true) && !at(piggy, true, false));
     }
 
     #[test]

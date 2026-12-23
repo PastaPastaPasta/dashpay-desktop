@@ -496,8 +496,8 @@ export function exploreHandlers(): Handlers {
     explore_atms: ({ query }, { world }) => (installedOrThrow(world), atms(query)),
     explore_places: ({ text }, { world }) => (installedOrThrow(world), places(text)),
     explore_territories: (_a, { world }) => (installedOrThrow(world), [...new Set(BRANDS.flatMap((b) => b.rows.map((r) => r.territory)))].sort()),
-    // A merchant sold as gift cards has its logo on a seller's host: only `sellers` may fetch it.
-    explore_logo: ({ merchantId, sellers }, { world }) => (exploreOf(world).consented && (sellers || !SELLER_LOGOS.has(merchantId)) ? (LOGOS[merchantId] ?? null) : null),
+    // A merchant sold as gift cards has its logo on a seller's host: only a seller agreed to may be read.
+    explore_logo: ({ merchantId, ctx, piggy }, { world }) => (exploreOf(world).consented && (ctx || piggy || !SELLER_LOGOS.has(merchantId)) ? (LOGOS[merchantId] ?? null) : null),
     explore_open: ({ kind, id, action }, { world }) => {
       installedOrThrow(world);
       const c = contactOf(kind, id);

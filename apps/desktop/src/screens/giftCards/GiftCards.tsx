@@ -9,9 +9,8 @@ import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo,
 import { useBackend } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { useUi } from "../../app/ui";
-import { useServicesAgreed } from "../../services/agreed";
 import { GiftServicesSheet } from "../services/ServicesSheet";
-import { openGiftCardSettings, useGiftSellers } from "./sellers";
+import { openGiftCardSettings, useAgreedSellers, useGiftSellers } from "./sellers";
 import { giftFavoritesKey } from "../../app/walletLocalState";
 import { useCompact } from "../../app/layout";
 import { ActionOnPhone } from "../../components/adaptive";
@@ -58,16 +57,16 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
   const b = useBackend();
   const { walletId } = wallet;
   const where = useGiftCountry();
-  // A seller that is on is still not contacted until the user agreed to the sellers.
-  const agreed = useServicesAgreed("giftCards");
+  // A seller that is on is still not contacted until the user agreed to it.
+  const agreed = useAgreedSellers();
   const piggyOn = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName)) && network.kind === "mainnet";
   const ctxOn = useUi((s) => s.prefs.ctxGiftCardsNetworks.includes(network.dirName));
   const bitrefillOn = useUi((s) => s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName)) && network.kind === "mainnet";
   const cardsrelayOn = useUi((s) => s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)) && CARDSRELAY_NETWORKS.includes(network.kind);
-  const piggySupported = agreed && piggyOn;
-  const ctxEnabled = agreed && ctxOn;
-  const bitrefillSupported = agreed && bitrefillOn;
-  const cardsrelaySupported = agreed && cardsrelayOn;
+  const piggySupported = agreed.piggy && piggyOn;
+  const ctxEnabled = agreed.ctx && ctxOn;
+  const bitrefillSupported = agreed.bitrefill && bitrefillOn;
+  const cardsrelaySupported = agreed.cardsrelay && cardsrelayOn;
   const isUs = where === "US";
 
   const piggyAccount = useQuery({ queryKey: ["giftCards", walletId, "account"], queryFn: () => b.giftCardAccount(walletId), enabled: piggySupported, gcTime: 0, retry: false, ...WAITS_FOR_NETWORK });
@@ -445,7 +444,7 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
   const [accounts, setAccounts] = useState(false);
   const [again, setAgain] = useState<UnifiedMerchant | null>(null);
   const accountsButton = useRef<HTMLButtonElement>(null);
-  const { sellers, ask } = useGiftSellers(network);
+  const { sellers, none } = useGiftSellers(network);
   const compact = useCompact();
   const { walletId } = wallet;
   const c = catalog;
@@ -463,7 +462,7 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
       </div>
     );
 
-  if (ask) return <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={onBack} />;
+  if (none) return <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={onBack} />;
 
   const anySignedIn = c.piggySignedIn || c.ctxSignedIn || c.bitrefillSignedIn || c.cardsrelaySignedIn;
   if (again)

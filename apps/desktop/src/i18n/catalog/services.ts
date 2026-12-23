@@ -5,7 +5,7 @@ export const services = {
   swap: {
     title: "Who sees your swap",
     detailsTitle: "Coins, amount and addresses",
-    details: "When you sell, both can see them.",
+    details: "NEAR Intents sees them. When you sell, Maya can too.",
     ipTitle: "Your IP address",
     ip: "Both see it once you continue.",
     publicTitle: "The swap is public",

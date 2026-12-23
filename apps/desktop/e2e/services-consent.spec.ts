@@ -121,3 +121,37 @@ test("Choose sellers opens their switches without contacting one", async ({ page
   await expect(page.getByTestId("services-names")).toHaveText("CTX");
   expect(await contacts(page)).toEqual([]);
 });
+
+test("agreeing to one seller does not let in another turned on later", async ({ page }) => {
+  await open(page, "&network=mainnet&giftCards=on");
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("services-continue").click();
+  await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key="hudson market"]')).toBeVisible();
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-gift-cards-bitrefill").check();
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("services-names")).toHaveText("CTX and Bitrefill");
+  await close(page, "gift-services");
+  await settle(page);
+  const made = await contacts(page);
+  expect(made).toContain("ctx_gift_card_merchants");
+  expect(made.filter((c) => !c.startsWith("ctx_"))).toEqual([]);
+  // CTX's cards stay within reach.
+  await page.getByTestId("explore-my-cards").click();
+  await expect(page.getByTestId("gift-cards")).toBeVisible();
+});
+
+test("a payment link's own coin amount waits for the agreement without a false error", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(`bitcoin:${BTC}?amount=0.001`);
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.001");
+  await expect(page.getByTestId("pay-address-form").getByRole("alert")).toHaveCount(0);
+  await page.getByTestId("pay-continue-dex").click();
+  await page.getByTestId("services-continue").click();
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.001");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-review")).toContainText("0.001");
+});

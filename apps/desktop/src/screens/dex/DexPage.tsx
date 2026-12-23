@@ -48,7 +48,7 @@ import { fundsRows, useChosenFunds, usePayFunds, type FundsChoice } from "../pay
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import type { DraftSpec } from "../pay/useDraft";
-import { servicesAgreed, useServicesAgreed } from "../../services/agreed";
+import { serviceAgreed, useServiceAgreed } from "../../services/agreed";
 import { SwapServicesSheet } from "../services/ServicesSheet";
 import "./dex.css";
 
@@ -297,7 +297,7 @@ type Ask = (then: () => void) => void;
 
 export function DexPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const [asking, setAsking] = useState<{ then: () => void } | null>(null);
-  const ask: Ask = (then) => (servicesAgreed("swap") ? then() : setAsking({ then }));
+  const ask: Ask = (then) => (serviceAgreed("swap") ? then() : setAsking({ then }));
   return (
     <Page route="swap">
       {network.kind === "mainnet" ? <DexMainnet wallet={wallet} network={network} ask={ask} /> : <DexPreview wallet={wallet} network={network} ask={ask} />}
@@ -379,7 +379,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
 
   // Until the user agrees, nothing is read from the swap services: starting a swap asks, and a saved
   // swap's status is read again only when Refresh asks.
-  const agreed = useServicesAgreed("swap");
+  const agreed = useServiceAgreed("swap");
   const catalog = useDexAssets(walletId);
 
   const ordersQuery = useQuery({
@@ -457,7 +457,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
   const [refreshOks, setRefreshOks] = useState<Record<string, number>>({});
   const refreshSingleOrder = useCallback(
     async (orderId: string) => {
-      if (!servicesAgreed("swap") || inFlightOrders.current.has(orderId)) return;
+      if (!serviceAgreed("swap") || inFlightOrders.current.has(orderId)) return;
       inFlightOrders.current.add(orderId);
       try {
         await b.dexRefreshOrder(walletId, orderId);
