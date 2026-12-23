@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
+import { noShielded } from "./fixtureCoins";
 
 // Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
 test.slow();
@@ -17,14 +18,16 @@ const CASES: Case[] = [
   { name: "the estimate failing", before: (page) => page.evaluate(() => window.__dwFixture!.fail("draft_estimate" as never, "none")) },
   {
     name: "the estimate refusing the amount",
-    before: (page) =>
-      page.evaluate(() => {
+    before: async (page) => {
+      await noShielded(page);
+      await page.evaluate(() => {
         const f = window.__dwFixture!;
         const wallet = f.world.wallets[0];
         const c0 = wallet.coins[0];
         wallet.coins = [{ ...c0, outpoint: { ...c0.outpoint, vout: 900 }, amount: 1_000_000, spendable: true, confirmations: 10, coinjoinDenominated: false, coinjoinRounds: null }];
         f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId } as never);
-      }),
+      });
+    },
   },
 ];
 

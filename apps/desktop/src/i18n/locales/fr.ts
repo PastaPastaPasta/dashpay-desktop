@@ -327,4 +327,10 @@ export const fr: Record<string, Message> = {
   "activity.list.taxCategory": "Catégorie fiscale", "activity.list.allCategories": "Toutes les catégories", "activity.tax.title": "Catégorie fiscale", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Revenu", "activity.tax.expense": "Dépense", "activity.tax.transferIn": "Transfert entrant", "activity.tax.transferOut": "Transfert sortant", "activity.tax.internal": "Interne", "activity.tax.failed": "La catégorie fiscale n’a pas pu être enregistrée. Réessayez.",
   "settings.about.license.thirdPartyOpen": "Licences tierces",
   "settings.about.support.introLog": "Contient un journal de ce que l’application a fait. Les montants, adresses, noms et clés en sont exclus. Il montre toutefois quand l’application a été utilisée.",
+  "pay.request.fundedMoved": "Rien n'a été payé. Ce qui a quitté votre solde Shielded est maintenant dans votre portefeuille Dash, ou en route. Vérifiez à nouveau le paiement pour l'envoyer.",
+  "dex.sell.fundedMoved": "Rien n'a été échangé. Ce qui a quitté votre solde Shielded est maintenant dans votre portefeuille Dash, ou en route. Vérifiez à nouveau l'échange pour l'envoyer.",
+  "pay.funds.any": "N'importe quel solde",
+  "pay.funds.shielded": "Provient de votre solde Shielded.",
+  "pay.funds.core": "Provient de votre portefeuille Dash.",
+  "pay.funds.both": "Provient de votre solde Shielded et de votre portefeuille Dash.",
 };

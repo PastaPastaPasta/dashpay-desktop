@@ -19,6 +19,7 @@ import {
   failureText,
   firstBroadcastNotSent,
   NOT_SENT_KEY,
+  movedNote,
   notSentOutcome,
   contactPrepareNotSent,
   paysWithUnmixed,
@@ -48,6 +49,7 @@ import {
   receivedAmounts,
   withSubtractFee,
   orderNotSent,
+  PayFundingRefused,
 } from "./model";
 import { t } from "../../i18n";
 import { productName } from "../../i18n/deviceCopy";
@@ -933,5 +935,24 @@ describe("a payment to several recipients (QT-052)", () => {
       { address: "yOwnChange", amount: 10, isMine: true },
     ];
     expect(unsignedKeepsPromise(noSubtract, psbt(paid, 300))).toBe(false);
+  });
+});
+
+describe("a payment refused after its Dash moved", () => {
+  it("is said on the review too, when an earlier move stops the next one", () => {
+    expect(estimateRefusal(new PayFundingRefused("The move got no answer. The Dash may be on its way."), false, null).general).toBe("The move got no answer. The Dash may be on its way.");
+  });
+
+  it("says where the Dash is, unless another payment took it or may have", () => {
+    const moved = "Nothing was paid. Review again.";
+    expect(movedNote(err("uri.payment_request_expired"), moved)).toBe(` ${moved}`);
+    expect(movedNote(null, moved)).toBe(` ${moved}`);
+    for (const code of ["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const) expect(movedNote(err(code), moved)).toBe("");
+    const taken = { ...err("invalid_argument"), message: "invalid argument: This swap was already sent. Its deposit address must not be paid again." };
+    expect(movedNote(taken, moved)).toBe("");
+    // A gift card's order that may have been paid is to be checked first, never paid again.
+    expect(movedNote(err("invalid_argument"), moved, orderNotSent())).toBe("");
+    // No Dash moved for it.
+    expect(movedNote(err("uri.payment_request_expired"), "")).toBe("");
   });
 });
