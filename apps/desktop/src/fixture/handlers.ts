@@ -16,7 +16,7 @@
 // (`World.cut`), not derived from the leases.
 
 import { shieldedSeam } from "./shieldedSeam";
-import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus, refuseWithoutWayBack, wayBackIn } from "./phone";
+import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus, refuseWithoutWayBack, startOverDue, wayBackIn } from "./phone";
 import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
 import type { TipKindName, NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
@@ -1209,6 +1209,25 @@ export const HANDLERS: Handlers = {
     for (const id of walletsWithoutSecrets) ctx.emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: id, loaded: true });
     return { status: world.lock, walletsWithoutSecrets };
   },
+  // dw-app `start_over_with_pin`: the same with no wallet carried over.
+  start_over_with_pin: ({ pin }, ctx) => {
+    const { world } = ctx;
+    const phone = world.phone;
+    if (!startOverDue(world)) throw fail(wayBackIn(world) === "open" ? "app.pin_required" : "app.restore_needed", "fixture: only the recovery phrase opens this wallet");
+    if (!phone || phone.lock === "none") throw noScreenLock();
+    if (!isWellFormedPin(pin)) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
+    const walletsWithoutSecrets = world.lock.walletsWithSecrets;
+    for (const w of world.wallets)
+      if (walletsWithoutSecrets.includes(w.summary.walletId)) w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
+    world.passphrase = pinCredential(pin);
+    Object.assign(phone, { pinInvalidated: false, pinFailed: 0, pinWaitUntil: null });
+    revokeGrants(world);
+    const replacedVaultCopies = (world.lock.replacedVaultCopies ?? 0) + 1;
+    world.lock = { ...world.lock, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [], replacedVaultCopies };
+    setLock(ctx, "unlocked");
+    for (const id of walletsWithoutSecrets) ctx.emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: id, loaded: true });
+    return { status: world.lock, walletsWithoutSecrets };
+  },
   // Settings ▸ Security (U-04): the vault's credential.
   encrypt_vault: ({ newPassphrase, grantId }, ctx) => {
     const { world } = ctx;
@@ -1332,7 +1351,7 @@ export const HANDLERS: Handlers = {
       world.phone.pin = false;
     }
     world.paymentAuth = true;
-    world.lock = { ...world.lock, encrypted: false, quickUnlockEnrolled: false, legacyQuickUnlock: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
+    world.lock = { ...world.lock, encrypted: false, quickUnlockEnrolled: false, legacyQuickUnlock: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [], ...(world.phone ? { replacedVaultCopies: 0 } : {}) };
     setLock(ctx, "noVault");
     return world.lock;
   },

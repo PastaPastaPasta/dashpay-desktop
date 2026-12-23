@@ -162,7 +162,7 @@ function useHeldWhile<T>(value: T, held: boolean): T {
 /** `opening`: the vault opened and the wallet is drawn under this screen, which stays as it was, its
  * dots full (app/unlockCover.ts). `onTrying`: an unlock here is under way; `onOpened`: it succeeded;
  * each with the `epoch` it began in. */
-export function LockScreen({ network, walletId: walletRead, covered = false, opening = false, epoch = 0, onTrying, onOpened, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; opening?: boolean; epoch?: number; onTrying?: (trying: boolean, epoch: number) => void; onOpened?: (epoch: number) => void; onForgot: () => void }) {
+export function LockScreen({ network, walletId: walletRead, covered = false, opening = false, epoch = 0, onTrying, onOpened, onForgot, onStartOver }: { network: NetworkInfo; walletId: string | null; covered?: boolean; opening?: boolean; epoch?: number; onTrying?: (trying: boolean, epoch: number) => void; onOpened?: (epoch: number) => void; onForgot: () => void; onStartOver: () => void }) {
   const t = useT();
   // The wallet read under this screen while `opening` names the last wallet: the screen keeps its look.
   const walletId = useHeldWhile(walletRead, opening);
@@ -422,6 +422,9 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   const line = hidden ? faded : message;
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
+  const startOver = deviceUnlock?.startOverDue ? onStartOver : undefined;
+  // A vault left empty by a start over: there is no phrase to restore it with.
+  const emptyVault = !!startOver && !model.canRecover;
   if (compact && device.info.mobile) {
     const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
     return (
@@ -432,7 +435,8 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
           <QuickReceiveButton walletId={walletId} tile />
           {scanToPay}
         </>}
-        onForgot={model.canRecover || keyLost || gone ? onForgot : undefined}
+        onForgot={(pinWallet || model.canRecover || keyLost) && !emptyVault ? onForgot : undefined}
+        onStartOver={startOver}
         line={line} faded={hidden}
         pin={pinWallet ? {
           entry: shownEntry, wait: pinWait, attemptsLeft: deviceUnlock?.pinAttemptsLeft, gone,
@@ -491,9 +495,16 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
                 <h1 id="lock-title" className="sr-only">
                   {t("lock.title")}
                 </h1>
-                <DashButton variant="filledWhiteBlue" size="large" fill data-testid="lock-forgot" onClick={onForgot}>
-                  {t("lock.device.restore")}
-                </DashButton>
+                {!emptyVault && (
+                  <DashButton variant="filledWhiteBlue" size="large" fill data-testid="lock-forgot" onClick={onForgot}>
+                    {t("lock.device.restore")}
+                  </DashButton>
+                )}
+                {startOver && (
+                  <button type="button" className="pin-lock-link" data-testid="lock-start-over" onClick={startOver}>
+                    {t(emptyVault ? "onboarding.startOver.title" : "onboarding.startOver.open")}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="pin-lock-entry">
@@ -514,11 +525,9 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
                       {t("lock.pin.setNew")}
                     </button>
                   )}
-                  {model.canRecover && (
-                    <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
-                      {t("lock.pin.forgot")}
-                    </button>
-                  )}
+                  <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
+                    {t("lock.pin.forgot")}
+                  </button>
                   {mixingContinues && (
                     <p className="pin-lock-note" role="status" data-testid="lock-mixing-continues">
                       {t("lock.mixingContinues")}

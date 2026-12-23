@@ -1,0 +1,90 @@
+// Start over (docs/design/MOBILE-UNLOCK.md, "No recovery phrase"): a sheet over the lock screen of a
+// phone that lost a wallet's key. An empty vault under a new PIN takes the old one's place, which
+// opens the app, so the sheet stays over the shell to say what to add. dw-app decides whether it may
+// be, and asks the phone's own lock.
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useBackend } from "../api/queries";
+import { device } from "../app/device";
+import { ui } from "../app/ui";
+import { credentialChanged, useDeviceUnlock } from "../app/useDeviceUnlock";
+import { DashButton } from "../components/basics";
+import { NewPin } from "../components/PinPad";
+import { Sheet } from "../components/sheet";
+import { useT } from "../i18n";
+import { failureText } from "../onboarding/model";
+
+export function StartOverSheet({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const backend = useBackend();
+  const queryClient = useQueryClient();
+  const unlock = useDeviceUnlock();
+  const [step, setStep] = useState<"what" | "pin" | "done">("what");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const phoneLock = unlock?.available === true;
+  const start = async (pin: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await backend.startOver!(pin);
+      device.haptic("success");
+      credentialChanged(queryClient);
+      setStep("done");
+      return true;
+    } catch (e) {
+      setError(failureText(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title={t("onboarding.startOver.title")} width="medium" testId="start-over" focusKey={step} closable={!busy} onClose={onClose}>
+      {step === "what" && (
+        <>
+          <p className="sheet-text">{t("onboarding.startOver.lead")}</p>
+          <ul className="sheet-text start-over-facts" data-testid="start-over-facts">
+            <li>{t("onboarding.startOver.safe")}</li>
+            <li>{t("onboarding.startOver.keys")}</li>
+            <li>{t("onboarding.startOver.gone")}</li>
+            <li>{t("onboarding.startOver.kept")}</li>
+          </ul>
+          {!phoneLock && (
+            <p className="sheet-warning" role="note" data-testid="start-over-lock-first">
+              {t("onboarding.startOver.lockFirst")}
+            </p>
+          )}
+          <DashButton variant="filledBlue" size="large" fill disabled={!phoneLock} data-testid="start-over-continue" onClick={() => setStep("pin")}>
+            {t("onboarding.continue")}
+          </DashButton>
+        </>
+      )}
+      {step === "pin" && <NewPin testId="start-over-pin" title={t("lock.pin.new")} error={error} busy={busy} onPin={start} />}
+      {step === "done" && (
+        <>
+          <p className="sheet-text" role="status" data-testid="start-over-done">
+            {t("onboarding.startOver.done")}
+          </p>
+          <div className="sheet-actions">
+            <DashButton variant="tintedGray" data-testid="start-over-later" onClick={onClose}>
+              {t("onboarding.startOver.later")}
+            </DashButton>
+            <DashButton
+              variant="filledBlue"
+              data-autofocus
+              data-testid="start-over-add"
+              onClick={() => {
+                onClose();
+                ui.set({ onboarding: true });
+              }}
+            >
+              {t("onboarding.startOver.add")}
+            </DashButton>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}

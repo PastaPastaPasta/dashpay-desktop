@@ -1151,6 +1151,12 @@ impl Vault {
         }
     }
 
+    /// A vault with no record at all: no wallet's secrets, and no masternode
+    /// key added by hand. In-memory read.
+    pub fn holds_nothing(&self) -> bool {
+        (self.inner().file.as_ref()).is_some_and(|f| f.records.is_empty())
+    }
+
     /// Current state. In-memory read; also drops expired grants.
     pub fn status(&self) -> VaultStatus {
         let now = self.now();
@@ -3835,25 +3841,66 @@ impl Vault {
         if !old.records.contains_key(&record_id(wallet, REC_SEED)) {
             return Err(VaultError::RecoveryMismatch);
         }
-        let lost: Vec<WalletId> = old
+        let spend_limit_duffs = self.carried_spend_limit(&old);
+        let seed = encode_seed(&secret);
+        let payloads: [(String, &[u8]); 3] = [
+            (record_id(wallet, REC_MNEMONIC), &secret.mnemonic[..]),
+            (
+                record_id(wallet, REC_PASSPHRASE),
+                &secret.mnemonic_passphrase[..],
+            ),
+            (record_id(wallet, REC_SEED), &seed[..]),
+        ];
+        let mut lost = self.replace(writer, old, &pw, &payloads, spend_limit_duffs)?;
+        lost.retain(|w| w != wallet);
+        Ok(lost)
+    }
+
+    /// Start over: [`Self::recover_with_mnemonic`] with no wallet carried
+    /// over. The new vault is empty, and every wallet whose seed was in the
+    /// old one is returned: watch-only until its file, keys or phrase is
+    /// imported. The old file is kept aside in the same way. What only the
+    /// old data key opens does not come back
+    /// (`sealed_kinds_tests` lists it). The spending limit is 0
+    /// until the user sets one. Needs an existing encrypted vault
+    /// (`NoVault`, `NotEncrypted`) that is not unlocked (`InvalidArgument`):
+    /// an open one can give its wallets another passphrase instead. The
+    /// caller has made sure who may ask, and that nothing opens this vault.
+    pub fn start_over(&self, new_passphrase_bytes: &[u8]) -> Result<Vec<WalletId>, VaultError> {
+        let pw = new_passphrase(new_passphrase_bytes)?;
+        let writer = self.writer();
+        let old = self.file_copy(&writer)?;
+        if old.slot_p.is_none() {
+            return Err(VaultError::NotEncrypted);
+        }
+        if Self::state_of(&self.inner()) == LockState::Unlocked {
+            return Err(VaultError::InvalidArgument("the vault is open".into()));
+        }
+        self.replace(writer, old, &pw, &[], 0)
+    }
+
+    /// Replaces `old`, kept aside, with a vault that holds only `payloads`
+    /// under `pw`, unlocked. Returns the wallets whose seeds `old` held.
+    fn replace(
+        &self,
+        writer: WriteGuard<'_>,
+        old: VaultFile,
+        pw: &Zeroizing<Vec<u8>>,
+        payloads: &[(String, &[u8])],
+        spend_limit_duffs: u64,
+    ) -> Result<Vec<WalletId>, VaultError> {
+        let held: Vec<WalletId> = old
             .records
             .keys()
             .filter_map(|k| seed_record_wallet(k))
-            .filter(|w| w != wallet)
             .collect();
-        let spend_limit_duffs = self.carried_spend_limit(&old);
-
         let now = self.now();
         let tag = &self.shared.tag;
         let dek = crypto::random_key()?;
         let vault_id: [u8; 16] = crypto::random_array()?;
         let salt: [u8; SALT_LEN] = crypto::random_array()?;
-        let (kdf, kek) = crypto::derive_new_kek(
-            &pw,
-            &salt,
-            self.shared.config.kdf,
-            self.production_network(),
-        )?;
+        let (kdf, kek) =
+            crypto::derive_new_kek(pw, &salt, self.shared.config.kdf, self.production_network())?;
         let slot_p = PassphraseSlot {
             wrapped_dek: crypto::seal(
                 &kek,
@@ -3864,22 +3911,13 @@ impl Vault {
             salt: salt.to_vec(),
         };
         let backup_kek = BackupKek::of(kdf, &salt, &kek);
-        let seed = encode_seed(&secret);
-        let payloads: [(String, &[u8]); 3] = [
-            (record_id(wallet, REC_MNEMONIC), &secret.mnemonic[..]),
-            (
-                record_id(wallet, REC_PASSPHRASE),
-                &secret.mnemonic_passphrase[..],
-            ),
-            (record_id(wallet, REC_SEED), &seed[..]),
-        ];
         let mut records = BTreeMap::new();
         let mut manifest = Manifest {
             generation: 1,
             records: BTreeMap::new(),
             policy: Some(1),
         };
-        for (id, payload) in &payloads {
+        for (id, payload) in payloads {
             let sealed = crypto::seal(&dek, payload, &file::record_aad(&vault_id, tag, id))?;
             manifest
                 .records
@@ -3912,7 +3950,7 @@ impl Vault {
             )?),
         };
 
-        // The `lost` wallets' seeds go with the old vault: drained first
+        // The seeds not in `payloads` go with the old vault: drained first
         // (DP2-02, Sol r3), as `wipe_wallet_secret`.
         let ops = self.drain_ops(&writer);
         file::keep_replaced_copy(&self.shared.dir, now)?;
@@ -3937,7 +3975,7 @@ impl Vault {
         let disk = file::read(&self.shared.dir)?
             .ok_or_else(|| VaultError::Corrupt("vault file vanished after write".into()))?;
         verify_manifest(&disk, &dek, manifest.generation)?;
-        for (id, payload) in &payloads {
+        for (id, payload) in payloads {
             let read = disk.records.get(id).and_then(|sealed| {
                 crypto::open(&dek, sealed, &file::record_aad(&vault_id, tag, id))
             });
@@ -3953,7 +3991,7 @@ impl Vault {
         drop(writer);
         self.retire_device(device::enrollment(&old));
         self.try_retire_slot_o();
-        Ok(lost)
+        Ok(held)
     }
 
     /// The spending limit a recovery keeps from the vault it replaces. With
@@ -3971,6 +4009,18 @@ impl Vault {
             Ok(None) => DEFAULT_QUICK_UNLOCK_SPEND_LIMIT,
             Err(_) => 0,
         }
+    }
+
+    /// Deletes the copies kept of replaced vault files
+    /// ([`VaultStatus::replaced_vault_copies`]). Each may hold the only copy
+    /// of a wallet's seed: only a wipe on a phone asks for this.
+    pub fn remove_replaced_copies(&self) -> Result<VaultStatus, VaultError> {
+        let writer = self.writer();
+        let removed = file::remove_replaced_copies(&self.shared.dir);
+        self.inner().replaced_copies = file::replaced_copies(&self.shared.dir);
+        drop(writer);
+        removed?;
+        Ok(self.status())
     }
 
     /// Deletes the vault (IOS-009 "Delete All", IOS-109 wipe): the vault

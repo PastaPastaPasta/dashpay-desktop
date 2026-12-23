@@ -311,6 +311,30 @@ pub(crate) fn replaced_copies(dir: &Path) -> u32 {
     })
 }
 
+/// Deletes every replaced copy, then fsyncs the directory. One that can't be
+/// deleted is the error, after the others were tried.
+pub(crate) fn remove_replaced_copies(dir: &Path) -> Result<(), VaultError> {
+    let mut failed = None;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(REPLACED_PREFIX)
+            && let Err(e) = std::fs::remove_file(entry.path())
+        {
+            failed = Some(e);
+        }
+    }
+    sync_dir(dir)?;
+    failed.map_or(Ok(()), |e| Err(e.into()))
+}
+
 /// Deletes the vault file and its temp file, then fsyncs the directory.
 /// Replaced copies are kept. Missing files are not an error.
 pub(crate) fn remove_all(dir: &Path) -> Result<(), VaultError> {
@@ -321,6 +345,10 @@ pub(crate) fn remove_all(dir: &Path) -> Result<(), VaultError> {
             Err(e) => return Err(e.into()),
         }
     }
+    sync_dir(dir)
+}
+
+fn sync_dir(dir: &Path) -> Result<(), VaultError> {
     #[cfg(unix)]
     {
         match std::fs::File::open(dir) {
@@ -329,6 +357,8 @@ pub(crate) fn remove_all(dir: &Path) -> Result<(), VaultError> {
             Err(e) => return Err(e.into()),
         }
     }
+    #[cfg(not(unix))]
+    let _ = dir;
     Ok(())
 }
 

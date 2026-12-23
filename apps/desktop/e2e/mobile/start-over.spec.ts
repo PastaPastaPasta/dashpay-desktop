@@ -1,0 +1,145 @@
+import { expect, test, type Page } from "./base";
+import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
+import { seriousAxeViolations } from "../axe";
+import { trackPageErrors } from "../helpers";
+import { fromMore, horizontalOverflow, leaveAndReturn, openPhone } from "./phone";
+import { enterPin } from "./pin";
+
+// The phone lost the key of a locked wallet, and its owner has no recovery phrase
+// (docs/design/MOBILE-UNLOCK.md, "No recovery phrase"): an empty vault under a new PIN takes the old
+// one's place, and the wallet stays, watch-only, until its file, keys or phrase is added.
+
+const NEW = "246810";
+const world = <T,>(page: Page, read: string) => page.evaluate(`window.__dwFixture.world.${read}`) as Promise<T>;
+const entry = (page: Page) => page.getByTestId("lock-start-over");
+const sheet = (page: Page) => page.getByTestId("start-over");
+
+/** Locked, with the PIN's key gone. */
+async function lockLost(page: Page, extra = "") {
+  await openPhone(page, "funded", "light", `&unlock=pin-nobio${extra}`);
+  await page.evaluate(() => {
+    const { world: w } = window.__dwFixture!;
+    w.phone!.pinInvalidated = true;
+    w.phraseBackups = Object.fromEntries(w.lock.walletsWithSecrets.map((id) => [id, "pending" as const]));
+  });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+}
+
+async function startOver(page: Page) {
+  await entry(page).tap();
+  await page.getByTestId("start-over-continue").tap();
+  await enterPin(page, "start-over-pin", NEW);
+  await expect(page.getByRole("heading", { name: "Confirm PIN" })).toBeVisible();
+  await enterPin(page, "start-over-pin", NEW);
+}
+
+test.describe.configure({ timeout: 120_000 });
+
+test("without a recovery phrase a new PIN opens the app, and the wallet waits for its keys", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await lockLost(page);
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+  await expect(entry(page)).toHaveText("No recovery phrase?");
+  await entry(page).tap();
+  const facts = page.getByTestId("start-over-facts");
+  for (const words of ["Your Dash isn't lost", "file, keys or recovery phrase", "masternode keys", "until you wipe the wallet"]) await expect(facts).toContainText(words);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await sheet(page).getByRole("button", { name: "Close" }).tap();
+  await expect(sheet(page)).toHaveCount(0);
+
+  const prompts = await world<number>(page, "phone.prompts");
+  await startOver(page);
+  await expect(page.getByTestId("start-over-done")).toBeVisible();
+  expect(await world<number>(page, "phone.prompts")).toBe(prompts + 1);
+  await page.getByTestId("start-over-later").tap();
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  expect(await world<boolean>(page, "wallets[0].summary.watchOnly")).toBe(true);
+  // No phrase is offered for a wallet that has none here.
+  await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
+  await expect(page.locator(".is-backup-tile")).toHaveCount(0);
+  await leaveAndReturn(page);
+  await expect(page.getByTestId("lost-pin")).toHaveCount(0);
+  await fromMore(page, "lock");
+  await page.getByTestId("lock-screen").waitFor();
+  await expect(entry(page)).toHaveCount(0);
+  await enterPin(page, "lock-pin", NEW);
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  // Wipe says that the old wallet data goes too.
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveText("An earlier copy of your wallet data, kept by a restore or a start over, is deleted too.");
+  expect(errors).toEqual([]);
+});
+
+test("Add wallet opens the ways to add one", async ({ page }) => {
+  await lockLost(page);
+  await startOver(page);
+  await page.getByTestId("start-over-add").tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByTestId("onboarding")).toBeVisible();
+});
+
+test("it is offered only where the phone lost a key and no phrase is backed up", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+  await expect(entry(page)).toHaveCount(0);
+  for (const lost of ["pinInvalidated", "pinDestroyed"]) {
+    await page.goto("about:blank");
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await page.evaluate(
+      ([key, id]) => {
+        const { world: w } = window.__dwFixture!;
+        Object.assign(w.phone!, { [key]: true });
+        w.phraseBackups = { [id]: "verified" };
+      },
+      [lost, FIXTURE_WALLET_ID] as const,
+    );
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await expect(page.getByTestId("lock-forgot")).toHaveText(/Restore with recovery phrase/);
+    await expect(entry(page)).toHaveCount(0);
+  }
+});
+
+test("a phone without a screen lock is told to set one, and a cancelled prompt changes nothing", async ({ page }) => {
+  await lockLost(page, "&prompt=cancel");
+  await startOver(page);
+  await expect(sheet(page)).toContainText("Cancelled. Nothing changed.");
+  expect(await world<number>(page, "lock.walletsWithSecrets.length")).toBeGreaterThan(0);
+  await sheet(page).getByRole("button", { name: "Close" }).tap();
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.lock = "none"));
+  await leaveAndReturn(page);
+  await entry(page).tap();
+  await expect(page.getByTestId("start-over-lock-first")).toBeVisible();
+  await expect(page.getByTestId("start-over-continue")).toBeDisabled();
+});
+
+test("an empty wallet app whose key goes again offers only to start over; a forgotten PIN says to install again", async ({ page }) => {
+  await lockLost(page);
+  await startOver(page);
+  await page.getByTestId("start-over-later").tap();
+  await fromMore(page, "lock");
+  await page.getByTestId("lock-forgot").tap();
+  await expect(page.getByTestId("forgot-passphrase")).toContainText("delete the app and its data, install it again");
+  await page.getByTestId("forgot-passphrase").getByRole("button", { name: "Close" }).tap();
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinInvalidated = true));
+  await leaveAndReturn(page);
+  await expect(entry(page)).toHaveText("Start over");
+  await expect(page.getByTestId("lock-forgot")).toHaveCount(0);
+});
+
+test("every line is readable on a small phone with large text", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await lockLost(page, "&textScale=1.3");
+  await expect(entry(page)).toBeInViewport({ ratio: 1 });
+  expect((await entry(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await entry(page).tap();
+  const next = page.getByTestId("start-over-continue");
+  await next.scrollIntoViewIfNeeded();
+  await expect(next).toBeInViewport({ ratio: 1 });
+  expect(await horizontalOverflow(page)).toEqual([]);
+});

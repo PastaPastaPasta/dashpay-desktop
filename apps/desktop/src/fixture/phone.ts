@@ -179,6 +179,13 @@ export function wayBackIn(world: World): "open" | "newPin" | "phrase" {
   return world.lock.state === "unlocked" && !phone.pinDestroyed && (phone.newPinStays || !pinLastDestroys(world)) ? "newPin" : "phrase";
 }
 
+/** dw-app `start_over_allowed`: the phone lost a locked PIN wallet's key, and no phrase is backed up. */
+export function startOverDue(world: World): boolean {
+  const { phone, lock } = world;
+  if (!phone?.pin || lock.state === "unlocked" || phone.pinDestroyed || phone.pinInvalidated !== true || lock.quickUnlockEnrolled) return false;
+  return lock.walletsWithSecrets.every((id) => (world.phraseBackups?.[id] ?? "pending") === "pending");
+}
+
 const newPinDue = (world: World) => wayBackIn(world) === "newPin";
 
 /** Refuses a wallet that would go with the vault at its next lock, as dw-app's `adding_wallet`. */
@@ -209,6 +216,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
     ...(pin ? pinLengthRead(world) : {}),
     ...(newPinDue(world) ? { newPinDue: true } : {}),
+    ...(startOverDue(world) ? { startOverDue: true } : {}),
     // Only what the probe already answered: a status never starts it.
     pinUnknown: phone.pinProbed !== true,
     ...(phone.pinProbed && phone.noHardware ? { pinReason: "noHardware" as const } : {}),
@@ -316,6 +324,8 @@ export function promptFor(world: World, cmd: string, payload: Record<string, unk
     case "replace_lost_pin":
     case "reveal_lost_phrase":
       return prompt && wayBackIn(world) === "newPin" ? { prompt, biometricOnly: false } : null;
+    case "start_over_with_pin":
+      return prompt && startOverDue(world) ? { prompt, biometricOnly: false } : null;
     case "create_vault_with_device":
     case "recover_with_device":
       return prompt ? { prompt, biometricOnly: false } : null;

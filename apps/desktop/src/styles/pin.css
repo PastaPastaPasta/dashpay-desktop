@@ -555,3 +555,11 @@ html:not([data-layout="compact"]) .phrase-backup .home-join-dismiss {
   color: var(--dw-role-text-secondary);
   cursor: pointer;
 }
+
+/* Start over: four short facts, one under the other. */
+.start-over-facts {
+  display: grid;
+  gap: var(--dw-space-s);
+  margin: 0;
+  padding-inline-start: var(--dw-space-l);
+}

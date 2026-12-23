@@ -52,6 +52,8 @@ interface Props extends Feedback {
   pending: boolean;
   report: ReactNode;
   mixingContinues: boolean;
+  /** The phone lost the PIN's key, and the vault may give way to an empty one. */
+  onStartOver?: () => void;
   quick: ReactNode;
   pin?: Pin;
   unlock: Unlock;
@@ -67,17 +69,26 @@ function Dial({ children }: { children: ReactNode }) {
 
 /** The PIN lock: the entry, then the lock report (a payment signed before the lock may still go
  * out: it sits above the pad, as main's did, never pushed under it), then the pad. */
-function PinLock({ pin, scanned, line, faded, onForgot, report }: Feedback & { pin: Pin; report: ReactNode }) {
+function PinLock({ pin, scanned, line, faded, onForgot, onStartOver, report }: Feedback & { pin: Pin; onStartOver?: () => void; report: ReactNode }) {
   const t = useT();
   const status = faded ? null : line;
   if (pin.setup) return <><div className="phone-pin-setup" data-testid="lock-new-pin-step">{pin.setup}</div>{report}</>;
   if (pin.gone) return (
     <>
       <h1 className="sr-only">{t("lock.title")}</h1>
-      <button className="phone-unlock" type="button" data-testid="lock-forgot" onClick={onForgot}>
-        <Dial><VectorIcon name="key" size={60} stroke={1.35} /></Dial>
-        <span className="phone-unlock-label">{t("lock.device.restore")}</span>
-      </button>
+      <div className="phone-gone">
+        {onForgot && (
+          <button className="phone-unlock" type="button" data-testid="lock-forgot" onClick={onForgot}>
+            <Dial><VectorIcon name="key" size={60} stroke={1.35} /></Dial>
+            <span className="phone-unlock-label">{t("lock.device.restore")}</span>
+          </button>
+        )}
+        {onStartOver && (
+          <button className="phone-link" type="button" data-testid="lock-start-over" onClick={onStartOver}>
+            {t(onForgot ? "onboarding.startOver.open" : "onboarding.startOver.title")}
+          </button>
+        )}
+      </div>
       {report}
     </>
   );

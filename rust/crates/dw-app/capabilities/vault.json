@@ -55,6 +55,7 @@
     "allow-passphrase-to-pin",
     "allow-device-to-pin",
     "allow-recover-with-pin",
+    "allow-start-over-with-pin",
     "allow-set-pin-biometric",
     "allow-set-quick-unlock-spend-limit",
     "allow-recover-with-mnemonic",

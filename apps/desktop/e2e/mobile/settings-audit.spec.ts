@@ -82,12 +82,12 @@ test("Remove wallet offers a phrase never backed up first, where nothing else br
   await expect(page.locator('[data-testid^="recovery-"]').first()).toBeVisible();
 });
 
-test("Wipe wallet says an earlier copy of the vault a recovery left stays on the device", async ({ page }) => {
+test("Wipe wallet says that the kept copies of earlier wallet data go too", async ({ page }) => {
   await openPhone(page, "funded", "light", "&replacedVault=2");
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-wipe").tap();
   await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveText(
-    "2 earlier copies of the vault, left by resets with a recovery phrase, stay on this device. The vault's old passphrases protect their keys.",
+    "2 earlier copies of your wallet data, kept by a restore or a start over, are deleted too.",
   );
   await settle(page);
   expect(await horizontalOverflow(page)).toEqual([]);

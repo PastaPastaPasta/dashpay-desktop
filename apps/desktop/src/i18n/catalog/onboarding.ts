@@ -282,8 +282,24 @@ export const onboarding = {
     unnamedWallet: "Wallet {id}",
     resetting: "Resetting the passphrase…",
     unavailable: "There's no wallet here to recover.",
+    "unavailable@mobile": "There are no keys here to recover. To set a new PIN, delete the app and its data, install it again and add your wallet.",
     whichWallet: "Which wallet's recovery phrase do you have?",
     submit: "Reset passphrase",
+  },
+  /** A phone that lost a wallet's key, and no recovery phrase at hand: an empty vault takes the old one's place. */
+  startOver: {
+    title: "Start over",
+    /** The lock screen's second way, under "Restore with recovery phrase". */
+    open: "No recovery phrase?",
+    lead: "This phone lost the key to your wallet. You can go on with a new PIN and add your wallet again.",
+    safe: "Your Dash isn't lost. You still see your balance and can receive.",
+    keys: "To pay again, you need the wallet's file, keys or recovery phrase. Without one of them, nobody can move the Dash.",
+    gone: "These don't come back: masternode keys you added by hand, unused invitation links, and who your Shielded payments went to.",
+    kept: "The old wallet data stays on this phone until you wipe the wallet.",
+    lockFirst: "Set a screen lock in your phone's settings first.",
+    done: "Your new PIN is set. Add your wallet's file, keys or recovery phrase to pay again.",
+    later: "Later",
+    add: "Add wallet",
   },
   recovery: {
     title: "Recovery phrase",

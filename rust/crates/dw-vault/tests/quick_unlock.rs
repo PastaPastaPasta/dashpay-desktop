@@ -989,6 +989,77 @@ fn replaced_copies(fx: &Fixture) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     copies
 }
 
+/// Start over: an empty vault under a new passphrase, the old file kept
+/// beside it. What was sealed to a wallet's seed opens again once that
+/// wallet is back; what only the old key opened does not.
+#[test]
+fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    assert_eq!(v.start_over(OTHER), Err(VaultError::NoVault));
+    v.create(Some(PASS)).unwrap();
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    v.store_wallet_secret(&wallet(2), &secret(2)).unwrap();
+    let card = v
+        .seal_wallet_data(&wallet(1), "giftcards.order", b"code")
+        .unwrap();
+    let note = v.seal_shielded_metadata("w1", "row", b"for lunch").unwrap();
+    assert!(
+        matches!(v.start_over(OTHER), Err(VaultError::InvalidArgument(_))),
+        "an open vault"
+    );
+    v.lock();
+    let first = fx.raw();
+    assert!(matches!(
+        v.start_over(b""),
+        Err(VaultError::PassphraseRejected(_))
+    ));
+    assert_eq!(fx.raw(), first);
+
+    let id = v.vault_id();
+    assert_eq!(v.start_over(OTHER).unwrap(), vec![wallet(1), wallet(2)]);
+    assert_ne!(v.vault_id(), id);
+    let status = v.status();
+    assert_eq!(status.state, LockState::Unlocked);
+    assert_eq!(status.wallets_with_secrets, Vec::<[u8; 32]>::new());
+    assert!(v.holds_nothing());
+    assert_eq!(status.replaced_vault_copies, 1);
+    assert!(matches!(
+        v.open_wallet_data(&wallet(1), "giftcards.order", &card),
+        Err(VaultError::NoSecret)
+    ));
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    assert_eq!(
+        &v.open_wallet_data(&wallet(1), "giftcards.order", &card)
+            .unwrap()[..],
+        b"code"
+    );
+    assert!(v.open_shielded_metadata("w1", "row", &note).is_err());
+
+    // A second one, in the same second, keeps both files.
+    v.lock();
+    let second = fx.raw();
+    let reopened = fx.open();
+    assert_eq!(reopened.start_over(PASS).unwrap(), vec![wallet(1)]);
+    let mut kept: Vec<_> = replaced_copies(&fx)
+        .into_iter()
+        .map(|(_, raw)| raw)
+        .collect();
+    let mut old = vec![first, second];
+    (kept.sort(), old.sort());
+    assert_eq!(kept, old);
+    let reopened = fx.open();
+    reopened.unlock(PASS, UnlockScope::Full).unwrap();
+    assert_eq!(reopened.status().replaced_vault_copies, 2);
+
+    let status = reopened.remove_replaced_copies().unwrap();
+    assert_eq!(
+        (status.replaced_vault_copies, status.state),
+        (0, LockState::Unlocked)
+    );
+    assert!(replaced_copies(&fx).is_empty());
+}
+
 /// A phrase is no way into a vault that holds no seed for its wallet (one
 /// added watch-only, or none at all): the vault, its seeds and its
 /// passphrase stay as they were.

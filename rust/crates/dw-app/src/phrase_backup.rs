@@ -268,18 +268,21 @@ pub(crate) fn not_imported(
 
 /// The renderer's earlier "Later" list, taken once for the wallets made before this file: each of
 /// `wallets` with no fact is pending when `later` names it, `unlisted` otherwise. Once taken, never
-/// again: a wallet made since has its own fact or reads as pending.
+/// again: a wallet made since has its own fact or reads as pending. `phrase_only`: see
+/// [`Facts::phrase_only`].
 pub(crate) fn migrate(
     dir: &Path,
     wallets: &[String],
     later: &[String],
     unlisted: PhraseBackup,
+    phrase_only: bool,
     limit: &PinLimit<'_>,
 ) -> Result<Facts, String> {
     update(dir, limit, |f| {
         if f.migrated {
             return;
         }
+        f.phrase_only |= phrase_only;
         for w in wallets {
             let state = if later.contains(w) {
                 PhraseBackup::Pending
@@ -732,6 +735,7 @@ mod tests {
             &wallets,
             &["c".to_owned()],
             PhraseBackup::Verified,
+            false,
             &held(),
         )
         .unwrap();
@@ -745,6 +749,7 @@ mod tests {
             &["d".to_owned()],
             &[],
             PhraseBackup::Verified,
+            false,
             &held(),
         )
         .unwrap();
@@ -771,6 +776,7 @@ mod tests {
                 &["old".to_owned()],
                 &[],
                 PhraseBackup::Verified,
+                false,
                 &held(),
             );
             for wallet in ["new", "old"] {
@@ -797,6 +803,7 @@ mod tests {
             &["new".to_owned()],
             &[],
             PhraseBackup::Verified,
+            false,
             &held(),
         );
         assert_eq!(cap(&facts, &["new".into()]), Cap::Waits);

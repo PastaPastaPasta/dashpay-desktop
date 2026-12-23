@@ -1314,7 +1314,7 @@ fn check_approving_wallet(session: &NetworkSession, wid: &WalletId) -> Result<()
     }
     if !session.vault().has_wallet_secret(&wid.0) {
         return Err(AppError::invalid_argument(
-            "A watch-only wallet cannot connect to apps. Choose a wallet with a recovery phrase.",
+            "This wallet is watch-only. Add its file, keys or recovery phrase to connect it to apps.",
         ));
     }
     Ok(())
