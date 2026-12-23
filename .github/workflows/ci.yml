@@ -18,6 +18,9 @@
 #   axe, inside the pinned Playwright image and without Rust or the engine (U-07), in four shards
 #   (ui-playwright-shard) whose reports it merges. WebKit and visual baselines run in nightly.yml.
 #   Same commands locally: apps/desktop/scripts/e2e-docker.sh.
+# - android-check, ios-check and phone-ui: the phone app (docs/ci.md, "The phone app"). Its Rust, Kotlin and Swift
+#   compiled, picked by path on a pull request (phone-changes.sh); its Playwright suite in Android's browser and size
+#   with the full suite on main, and on a pull request that changes how it runs (phone-ui.yml; nightly.yml runs all of it).
 # - e2e-tauri-linux: tauri-driver drives the real app on the real engine (a dwcli regtest wallet)
 #   under Xvfb: apps/desktop/scripts/e2e-tauri.sh (launch link, second-launch forwarding, U-01).
 #
@@ -111,6 +114,9 @@ jobs:
       lint: ${{ steps.diff.outputs.lint }}
       rust: ${{ steps.diff.outputs.rust }}
       renderer: ${{ steps.diff.outputs.renderer }}
+      android: ${{ steps.phone.outputs.android }}
+      ios: ${{ steps.phone.outputs.ios }}
+      phone-suite: ${{ steps.phone.outputs.suite }}
       ui: ${{ steps.diff.outputs.ui }}
       guard: ${{ steps.diff.outputs.guard }}
       crates: ${{ steps.diff.outputs.crates }}
@@ -124,6 +130,10 @@ jobs:
       - name: Actions pinned by SHA, release builds without Rust or pnpm caches (ci/github/workflow-lint.py)
         if: ${{ github.event_name == 'pull_request' }}
         run: python3 -I ci/github/workflow-lint.py
+      # The phone app's checks. Empty on every other event: there they go with the Rust jobs.
+      - id: phone
+        if: ${{ github.event_name == 'pull_request' }}
+        run: ci/github/phone-changes.sh | tee -a "$GITHUB_OUTPUT"
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
@@ -750,3 +760,81 @@ jobs:
           name: e2e-tauri-linux
           path: e2e-tauri-out/
           if-no-files-found: warn
+
+  # The phone app for Android, compiled and not packed: Rust with cfg(mobile) and cfg(target_os = "android"), and the
+  # Kotlin with its unit tests (ci/github/android-compile-check.sh). No other pull request job builds a phone target:
+  # v1.0.0-rc.59 lost both phone builds to an import the desktop builds never missed (#2646).
+  android-check:
+    name: Android compile (phone app)
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && (needs.changes.outputs.android == 'false' || github.event_name != 'pull_request' && needs.changes.outputs.rust == 'false')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only that toolchain, as in Rust lint, plus the phone target.
+      - name: Rust toolchain (rust-toolchain.toml) and aarch64-linux-android
+        working-directory: rust
+        run: ../ci/github/rust-toolchain-only.sh && rustup target add aarch64-linux-android
+      # The Linux jobs' cache, for the registry, git checkouts and host build scripts. It
+      # saves nothing: the repository's caches already fill GitHub's 10 GB.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust -> target
+          shared-key: ci-${{ runner.os }}
+          save-if: false
+      - uses: ./.github/actions/pinned-sources
+      - name: Android platform, build tools and NDK (pinned zips, checked against their SHA-256)
+        run: ci/github/android-sdk.sh "$RUNNER_TEMP/android-sdk" all >> "$GITHUB_ENV"
+      - name: Rust, Kotlin and the device plugin's unit tests
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-home
+        run: JAVA_HOME=$JAVA_HOME_17_X64 ci/github/android-compile-check.sh
+
+  # The same for iOS, on a device and in the simulator, the Swift packages included (ci/github/ios-compile-check.sh).
+  # A macOS runner, so only on pull requests that change iOS code, and on a dispatch. Release's daily run archives the
+  # whole app, so a break this filter misses is found within a day.
+  ios-check:
+    name: iOS compile (phone app)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && !(needs.changes.result == 'success' && needs.changes.outputs.ios == 'false') }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Xcode (26.6, as release.yml's ios job)
+        run: |
+          xcode=/Applications/Xcode_26.6.app
+          [[ -d "$xcode" ]] || { echo "::error::pinned Xcode not found at $xcode"; exit 1; }
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Rust toolchain (rust-toolchain.toml)
+        working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust -> target
+          shared-key: ci-${{ runner.os }}
+          save-if: false
+      - uses: ./.github/actions/pinned-sources
+      - name: Rust and Swift, for a device and the simulator
+        # As nightly.yml's macOS job builds what its cache holds. On the step: rust-cache hashes CARGO* into its key.
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: ci/github/ios-compile-check.sh
+
+  phone-ui:
+    name: Phone UI tests
+    needs: changes
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'pull_request' && needs.changes.outputs.phone-suite == 'true'
+      || github.event_name != 'pull_request' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false')) }}
+    uses: ./.github/workflows/phone-ui.yml
+    with:
+      projects: android-chromium
+      # The two longest files, which measure every language and every width: nightly.yml runs them.
+      skip: review-locales|transfer-settle
+      shards: '[1, 2, 3, 4]'

@@ -116,6 +116,7 @@ mod requests;
 pub(crate) mod restore_hold;
 #[cfg(test)]
 mod restore_hold_tests;
+mod restored_locks;
 mod reverify;
 pub(crate) mod runtime;
 #[cfg(test)]
@@ -150,6 +151,8 @@ mod tokens_net;
 #[cfg(test)]
 mod tokens_tests;
 mod topup;
+#[cfg(test)]
+mod topup_restore_tests;
 #[cfg(test)]
 mod topup_tests;
 pub(crate) mod trust;

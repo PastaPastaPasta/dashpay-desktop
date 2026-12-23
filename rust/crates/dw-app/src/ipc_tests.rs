@@ -240,9 +240,31 @@ impl Demo {
         }
     }
 
+    /// A mainnet demo on `dir`, offline: its vault takes no test KDF.
+    pub(crate) fn mainnet_in(dir: tempfile::TempDir) -> Self {
+        let edit = |launch: &mut LaunchOptions, _: &std::path::Path| {
+            launch.network = DashNetwork::Mainnet;
+            launch.sync = Some(false);
+        };
+        Self::start(dir, edit, true, KdfParams::FLOOR)
+    }
+
+    /// Quits the app and hands over its data root, for the next launch.
+    pub(crate) fn quit(mut self) -> tempfile::TempDir {
+        std::mem::replace(&mut self._dir, dw_testutil::private_tempdir())
+    }
+
     /// Invokes `cmd` with `args` (a JSON object, camelCase keys).
     pub(crate) fn call(&self, cmd: &str, args: Value) -> Result<Value, Value> {
         invoke(&self.webview, self.app.invoke_key(), cmd, args)
+    }
+
+    /// [`Self::call`] from another thread, where the app itself can't go.
+    pub(crate) fn caller(
+        &self,
+    ) -> impl Fn(&str, Value) -> Result<Value, Value> + Copy + Send + Sync + '_ {
+        let (webview, key) = (&self.webview, self.app.invoke_key());
+        move |cmd, args| invoke(webview, key, cmd, args)
     }
 
     /// `call`, which must succeed.

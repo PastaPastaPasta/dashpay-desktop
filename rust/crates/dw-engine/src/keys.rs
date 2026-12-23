@@ -126,10 +126,17 @@ pub(crate) const WIDE_SCAN_SETTING: &str = "coinjoin.wide_scan";
 /// that finds no record and when the user starts a rescan.
 pub(crate) const UPGRADE_REPLAY_SETTING: &str = "coinjoin.upgrade_replay";
 
-/// What [`UPGRADE_REPLAY_SETTING`] holds for replay record `r`: a record
-/// any later rewind merged into, or a new one, does not match it.
+/// What [`UPGRADE_REPLAY_SETTING`] holds for replay record `r`.
 pub(crate) fn upgrade_mark(r: &crate::replay_record::ReplayRecord) -> String {
     format!("{}:{}", r.reached, r.target)
+}
+
+/// Whether `mark` ([`upgrade_mark`]) names replay record `r`, whose start
+/// has followed the replay since. A record a lower rewind merged into, or
+/// one with another target, does not match it.
+pub(crate) fn is_upgrade_replay(mark: &str, r: &crate::replay_record::ReplayRecord) -> bool {
+    let (start, target) = mark.split_once(':').unwrap_or_default();
+    start.parse().is_ok_and(|start: u32| start <= r.reached) && target.parse() == Ok(r.target)
 }
 
 /// What [`WIDE_SCAN_SETTING`] holds.
@@ -973,6 +980,12 @@ impl NetworkSession {
                 state,
             });
         }
+    }
+
+    /// Tests: while held, a wallet being added stops before its seed is stored.
+    #[cfg(all(debug_assertions, feature = "test-support"))]
+    pub async fn hold_wallet_adds_for_test(&self) -> impl Sized + '_ {
+        self.wallet_lifecycle.hold().await
     }
 
     /// Creates a wallet from a fresh English phrase of `word_count` words
