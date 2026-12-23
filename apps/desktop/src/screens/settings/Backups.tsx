@@ -407,9 +407,11 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
   );
 }
 
-function DoneLines({ done, onClose }: { done: ImportDone; onClose: () => void }) {
+/** No wallet added yet. */
+const NONE: readonly string[] = [];
+
+function DoneLines({ done, keepFile, onClose }: { done: ImportDone; keepFile: boolean; onClose: () => void }) {
   const t = useT();
-  const keepFile = useKeysAreItsBackup(done.walletIds);
   return (
     <>
       {done.lines.map((l, i) => (
@@ -438,9 +440,12 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const [browsing, setBrowsing] = useState(false);
   const id = useId();
   const plan = model.plan;
-  const confirming = model.step === "confirming";
-  const working = browsing || confirming || model.step === "inspecting" || model.step === "working";
-  const focusStep = model.step === "confirming" || model.step === "inspecting" ? "path" : model.step;
+  const keepFile = useKeysAreItsBackup(model.done?.walletIds ?? NONE);
+  // Done once it is known whether the file must be kept: the sheet does not close before that.
+  const step = model.step === "done" && keepFile === null ? "working" : model.step;
+  const confirming = step === "confirming";
+  const working = browsing || confirming || step === "inspecting" || step === "working";
+  const focusStep = step === "confirming" || step === "inspecting" ? "path" : step;
   const t = useT();
   // The system's open dialog fills the path; a cancel leaves it as it was.
   const browse = async () => {
@@ -466,7 +471,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const [browseProblem, setBrowseProblem] = useState<string | null>(null);
   return (
     <Sheet title={t("settings.backups.importFileTitle")} width="medium" testId="settings-import-file-sheet" focusKey={focusStep} closable={!working} onClose={onClose}>
-      {(model.step === "path" || confirming || model.step === "inspecting") && (
+      {(step === "path" || confirming || step === "inspecting") && (
         <form
           className="secret-form"
           onSubmit={async (e) => {
@@ -501,7 +506,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           </DashButton>
         </form>
       )}
-      {(model.step === "details" || model.step === "working") && plan && (
+      {(step === "details" || step === "working") && plan && (
         <form
           className="secret-form"
           onSubmit={(e) => {
@@ -556,7 +561,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       )}
-      {model.step === "done" && model.done && <DoneLines done={model.done} onClose={onClose} />}
+      {step === "done" && model.done && <DoneLines done={model.done} keepFile={keepFile === true} onClose={onClose} />}
     </Sheet>
   );
 }
@@ -570,14 +575,18 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [name, setName] = useState("");
   const id = useId();
+  const keepFile = useKeysAreItsBackup(model.done?.walletIds ?? NONE);
+  // As in the file's sheet: done once it is known whether the keys must be kept.
+  const done = model.done !== null && keepFile !== null;
+  const working = model.working || (model.done !== null && !done);
   // A seed or a private key: the sheet stays empty until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
   return (
-    <Sheet title={t("settings.backups.importKeysTitle")} width="medium" testId="settings-import-keys-sheet" focusKey={`${!!model.done} ${protection}`} closable={!model.working} onClose={onClose}>
+    <Sheet title={t("settings.backups.importKeysTitle")} width="medium" testId="settings-import-keys-sheet" focusKey={`${done} ${protection}`} closable={!working} onClose={onClose}>
       {protection !== "on" && protection !== "unavailable" ? (
         <ProtectionPending protection={protection} failedText={ProtectionText.failedKeys} />
-      ) : model.done ? (
-        <DoneLines done={model.done} onClose={onClose} />
+      ) : model.done && done ? (
+        <DoneLines done={model.done} keepFile={keepFile === true} onClose={onClose} />
       ) : (
         <>
         <form
@@ -615,7 +624,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
             <input id={`${id}-name`} data-testid="settings-keys-name" autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <Problem text={model.error} testId="settings-keys-error" />
-          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-keys-import" disabled={model.working}>
+          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-keys-import" disabled={working}>
             {t("settings.backups.importAction")}
           </DashButton>
         </form>

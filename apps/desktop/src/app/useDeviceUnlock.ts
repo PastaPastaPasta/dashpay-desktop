@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/generated/types";
-import { keys, useBackend, useLockStatus, useWallets } from "../api/queries";
+import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
 import { isPinWallet } from "./pin";
@@ -186,16 +186,22 @@ export function usePhraseOnly(): boolean | null {
 }
 
 /** One of `walletIds`, just added on a phone, comes back only from the file or keys it was added with: its
- * phrase does not bring all of it back, and no backup file is made of it ([`usePhraseOnly`]). `null`
- * until the phone has said how the wallets open now: what it said before a new PIN is not about it.
- * `pinJustSet`: they open with a PIN set just now, whatever the phone has yet to say. */
+ * phrase does not bring all of it back, and no backup file is made of it ([`usePhraseOnly`]). `null` while
+ * the wallets are read: nobody may leave the page yet. What stays unknown then counts as `true`: a wallet
+ * the list lacks, a list that failed, a phone that has not said how the wallets open now (what it said
+ * before a new PIN is not about it). `pinJustSet`: they open with a PIN set just now. */
 export function useKeysAreItsBackup(walletIds: readonly string[], pinJustSet = false): boolean | null {
-  const query = useDeviceUnlockQuery();
-  const added = (useWallets().data ?? []).filter((w) => walletIds.includes(w.walletId) && !w.watchOnly);
-  if (!device.info.mobile || added.every((w) => w.hasMnemonic && !w.legacyIssued)) return false;
-  if (pinJustSet) return true;
-  if (!query.isFetchedAfterMount) return null;
-  return query.data === undefined || query.data?.protected === true || query.data?.pin === true;
+  const backend = useBackend();
+  const unlock = useDeviceUnlockQuery();
+  const asked = device.info.mobile && walletIds.length > 0;
+  // A read of its own: the list on screen may still be the one from before the import.
+  const list = useQuery({ queryKey: ["addedWallets", ...walletIds], queryFn: () => backend.listWallets(), staleTime: 0, gcTime: 0, enabled: asked });
+  if (!asked) return false;
+  if (list.isPending) return null;
+  const covered = (id: string) => list.data?.some((w) => w.walletId === id && (w.watchOnly || (w.hasMnemonic && !w.legacyIssued))) === true;
+  if (walletIds.every(covered)) return false;
+  const said = unlock.isFetchedAfterMount && !unlock.isError ? unlock.data : undefined;
+  return pinJustSet || said === undefined || said?.protected === true || said?.pin === true;
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

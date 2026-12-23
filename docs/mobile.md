@@ -464,16 +464,18 @@ the app's temporary folder. `api::files` copies it into the cache's `picked/`
 (0700, a folder for each, the file 0600, no larger than the engine reads) and hands
 that path on, so what may be restored or imported is still only what the user
 picked. The copy may hold keys: it goes once the import ended or was given up
-(`forget_picked_file`), and at every start. A document that sends nothing for a
-minute is given up. iOS's own copy goes
-as soon as it is open. The picker filters by type only for pictures: neither OS
+(`forget_picked_file`), and at every start. One that cannot be deleted is tried
+again while the app runs. A document that sends nothing for a minute is given
+up; at most four such documents stay open until the app they come from answers.
+iOS's own copy goes as soon as it is open. The picker filters by type only for pictures: neither OS
 knows a type for `.dwbackup` or `.dat`, and what a file is its content tells.
 
 ### Shared files
 
 A file for the share sheet (an export: a CSV, a backup, a plaintext key
 export) is copied into the cache's `share/`, the only directory the
-`dwshare` FileProvider serves. `shell::mobile::forget_shared` deletes that
+`dwshare` FileProvider serves, in a folder of its own: a second share leaves
+the first one's file for the app that may still read it. `shell::mobile::forget_shared` deletes that
 directory once the app is back in front and stays there for two seconds after
 the sheet closes, whatever the outcome (Android resumes it for a moment as the
 chooser closes, before the app the file went to comes up and reads it, reports

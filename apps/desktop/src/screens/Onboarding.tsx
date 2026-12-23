@@ -392,7 +392,7 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
           {wallets.error ? ` ${errorMessage(wallets.error)}` : ""}
         </p>
       )}
-      <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid={listFailed ? "onboarding-list-retry" : "onboarding-open"} disabled={opening} onClick={open}>
+      <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid={listFailed ? "onboarding-list-retry" : "onboarding-open"} disabled={opening || keepFile === null} onClick={open}>
         {listFailed ? t("onboarding.ready.retry") : t("onboarding.ready.open")}
       </DashButton>
     </>

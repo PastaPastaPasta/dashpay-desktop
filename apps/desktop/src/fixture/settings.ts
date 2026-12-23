@@ -341,7 +341,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
   const coreImport = (ctx: Ctx, path: string, options: ImportOptions, f: FixtureFile | null): CoreImportReport => {
     needKey(ctx.world);
     const name = checkName(options.name);
-    const walletId = register(ctx, walletIdOf(`core-import ${path}`), name, `core import of ${path}`, false, !f || !("hasMnemonic" in f.info) || f.info.hasMnemonic);
+    const walletId = register(ctx, walletIdOf(`core-import ${path}`), name, `core import of ${path}`, false, !!f && (!("hasMnemonic" in f.info) || f.info.hasMnemonic));
     return { walletId, labelsImported: 0, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 0, ...f?.report, coreCompatSeed: true };
   };
   const warnings = (w: World, walletId: string): CoreExportWarningName[] =>

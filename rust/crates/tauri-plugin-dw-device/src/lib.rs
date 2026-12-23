@@ -96,24 +96,35 @@ pub struct LauncherShortcut {
     pub url: String,
 }
 
-/// `data` as `name` in the cache's `share/` directory, replacing what an
-/// earlier share left: the directory owner-only, the file new and owner-only.
+/// `data` as `name` in a folder of its own in the cache's `share/` directory,
+/// as the app an earlier share went to may still have to read that one: the
+/// folders owner-only, the file new and owner-only.
 fn write_shared(
     cache_dir: &std::path::Path,
     name: &str,
     data: &[u8],
 ) -> std::io::Result<std::path::PathBuf> {
     use std::io::Write as _;
-    let dir = cache_dir.join("share");
-    let _ = std::fs::remove_dir_all(&dir);
+    static SHARES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let share = cache_dir.join("share");
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(&dir)?;
+    builder.create(&share)?;
+    builder.recursive(false);
     let name = std::path::Path::new(name)
         .file_name()
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name"))?;
+    let dir = loop {
+        let n = SHARES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = share.join(n.to_string());
+        match builder.create(&dir) {
+            // An earlier run left it.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            made => break made.map(|()| dir)?,
+        }
+    };
     let target = dir.join(name);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -631,7 +642,7 @@ impl<R: Runtime> DwDevice<R> {
 
     /// The share sheet. `true` when the user picked a target. A file is
     /// written to the cache's `share/` directory first (the only place the
-    /// Android file provider serves), replacing what an earlier share left.
+    /// Android file provider serves). The caller deletes that directory.
     pub fn share(&self, share: Share, cache_dir: &std::path::Path) -> Result<bool> {
         let mut path = None;
         let mut mime_type = None;
@@ -711,6 +722,33 @@ fn native<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::{NativeBiometric, NativeInfo};
+
+    #[test]
+    fn a_second_share_leaves_the_first_file_as_it_is() {
+        let cache = std::env::temp_dir().join(format!("dw-device-share-{}", std::process::id()));
+        std::fs::create_dir_all(cache.join("share/0")).unwrap();
+        let share =
+            |data: &[u8]| super::write_shared(&cache, "../dashpay-report.txt", data).unwrap();
+        let (first, second) = (share(b"first"), share(b"second"));
+        assert_ne!(first, second);
+        for (path, data) in [(&first, "first"), (&second, "second")] {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), data);
+            assert_eq!(path.file_name().unwrap(), "dashpay-report.txt");
+            assert_eq!(
+                path.parent().unwrap().parent().unwrap(),
+                cache.join("share")
+            );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = |p: &std::path::Path| {
+                    std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+                };
+                assert_eq!((mode(path.parent().unwrap()), mode(path)), (0o700, 0o600));
+            }
+        }
+        std::fs::remove_dir_all(cache).unwrap();
+    }
 
     #[test]
     fn a_share_file_s_debug_leaves_its_bytes_out() {

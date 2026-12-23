@@ -8,6 +8,8 @@ use std::collections::VecDeque;
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex as StdMutex;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -141,13 +143,14 @@ commands! {
     }
 
     /// Deletes a phone's copy of a file it picked (`choose_file_path`'s
-    /// answer), once its import ended or was given up. The next start deletes
-    /// what is left. Nothing on a computer, which made no copy.
+    /// answer), once its import ended or was given up. One that cannot be
+    /// deleted is an error and is tried again while the app runs, and at the
+    /// next start. Nothing on a computer, which made no copy.
     #[facade()]
     fn forget_picked_file(state, path: String) -> () {
         let _ = state;
         #[cfg(mobile)]
-        forget(PathBuf::from(path)).await;
+        forget(PathBuf::from(path)).await?;
         #[cfg(not(mobile))]
         let _ = path;
         Ok(())
@@ -162,11 +165,13 @@ async fn copy_in(state: &AppState, document: &Path, purpose: FilePurpose) -> Res
     let document = utf8(document.to_owned())?;
     let picked = picked_dir()?;
     tauri::async_runtime::spawn_blocking(move || {
+        let reading = Reading::begin(&READERS)
+            .ok_or_else(|| AppError::app(AppCode::FileRead, "earlier documents have not answered yet"))?;
         // A cloud file while offline, or one the app may not open.
         let (file, name) = device
             .open_document(&document)
             .map_err(|e| AppError::app(AppCode::FileRead, AppError::from(e).message))?;
-        let document = Patient::new(file, DOCUMENT_WAIT);
+        let document = Patient::new(file, DOCUMENT_WAIT, reading);
         keep_picked(&picked, &name, document, purpose.max_picked_bytes())
     })
     .await
@@ -180,17 +185,45 @@ fn picked_dir() -> Result<PathBuf, AppError> {
 
 /// Deletes the copy at `path`, if a phone made it.
 #[cfg(mobile)]
-async fn forget(path: PathBuf) {
-    let gone = tauri::async_runtime::spawn_blocking(move || picked_dir().map(|dir| forget_pick(&dir, &path)));
-    if let Ok(Ok(Err(e))) = gone.await {
-        tracing::warn!(error = %e, "a picked file was not removed");
-    }
+async fn forget(path: PathBuf) -> Result<(), AppError> {
+    let picked = picked_dir()?;
+    tauri::async_runtime::spawn_blocking(move || forget_pick(&picked, &path))
+        .await
+        .map_err(|e| AppError::app(AppCode::FileWrite, e.to_string()))?
+        .map_err(|e| AppError::app(AppCode::FileWrite, e.to_string()))
 }
 
 /// How long a document that sends nothing is waited for: it may be in a
 /// cloud the phone cannot reach.
 #[cfg(mobile)]
-const DOCUMENT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+const DOCUMENT_WAIT: Duration = Duration::from_secs(60);
+
+/// Documents being read, those given up among them: each keeps a thread and an
+/// open file until the other app answers.
+#[cfg(mobile)]
+static READERS: AtomicUsize = AtomicUsize::new(0);
+#[cfg_attr(not(mobile), allow(dead_code))]
+const MAX_READERS: usize = 4;
+
+/// One of at most [`MAX_READERS`] places, free again when it is dropped.
+#[cfg_attr(not(mobile), allow(dead_code))]
+struct Reading(&'static AtomicUsize);
+
+#[cfg_attr(not(mobile), allow(dead_code))]
+impl Reading {
+    fn begin(readers: &'static AtomicUsize) -> Option<Self> {
+        readers
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < MAX_READERS).then_some(n + 1))
+            .ok()
+            .map(|_| Self(readers))
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// Another app's document, read on a thread of its own: a read that brings
 /// nothing for `wait` fails here, though the other app never lets it end.
@@ -199,14 +232,15 @@ struct Patient {
     chunks: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
     chunk: io::Cursor<Vec<u8>>,
     ended: bool,
-    wait: std::time::Duration,
+    wait: Duration,
 }
 
 #[cfg_attr(not(mobile), allow(dead_code))]
 impl Patient {
-    fn new(mut document: impl io::Read + Send + 'static, wait: std::time::Duration) -> Self {
+    fn new(mut document: impl io::Read + Send + 'static, wait: Duration, reading: Reading) -> Self {
         let (to, chunks) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
+            let _reading = reading;
             loop {
                 let mut chunk = vec![0; 256 * 1024];
                 let read = match document.read(&mut chunk) {
@@ -255,9 +289,9 @@ fn keep_picked(
     document: impl io::Read,
     max: u64,
 ) -> Result<PathBuf, AppError> {
-    static PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static PICKS: AtomicU64 = AtomicU64::new(0);
     let failed = |e: io::Error| AppError::app(AppCode::FileRead, e.to_string());
-    let pick = PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pick = PICKS.fetch_add(1, Ordering::Relaxed);
     let dir = picked.join(format!("{}-{pick}", std::process::id()));
     dw_fs::create_private_dir(&dir).map_err(failed)?;
     let path = dir.join(bare_file_name(name).map_or_else(|| "file".to_owned(), short_name));
@@ -266,7 +300,7 @@ fn keep_picked(
     if matches!(copied, Ok(bytes) if bytes < max) {
         return Ok(path);
     }
-    let _ = std::fs::remove_dir_all(dir);
+    let _ = remove_copy(dir);
     Err(copied.map_or_else(failed, |_| too_large(max)))
 }
 
@@ -282,10 +316,44 @@ fn short_name(name: String) -> String {
 fn forget_pick(picked: &Path, path: &Path) -> io::Result<()> {
     match path.parent() {
         Some(dir) if dir.parent() == Some(picked) && dir.file_name().is_some() => {
-            std::fs::remove_dir_all(dir)
+            remove_copy(dir.to_owned())
         }
         _ => Ok(()),
     }
+}
+
+/// Copies that could not be deleted. They may hold keys.
+static LEFT: StdMutex<Vec<PathBuf>> = StdMutex::new(Vec::new());
+
+/// Deletes a copy's folder. One that cannot go yet is an error here, and is
+/// tried again, less and less often, while the app runs.
+fn remove_copy(dir: PathBuf) -> io::Result<()> {
+    let removed = |dir: &Path| match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    let Err(e) = removed(&dir) else { return Ok(()) };
+    tracing::warn!(error = %e, "a picked file was not removed: trying again");
+    let mut left = LEFT.lock().unwrap_or_else(|e| e.into_inner());
+    let alone = left.is_empty();
+    if !left.contains(&dir) {
+        left.push(dir);
+    }
+    if alone {
+        std::thread::spawn(move || {
+            let mut pause = Duration::from_millis(if cfg!(test) { 20 } else { 2_000 });
+            loop {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_secs(300));
+                let mut left = LEFT.lock().unwrap_or_else(|e| e.into_inner());
+                left.retain(|dir| removed(dir).is_err());
+                if left.is_empty() {
+                    return;
+                }
+            }
+        });
+    }
+    Err(e)
 }
 
 fn too_large(max: u64) -> AppError {
@@ -324,8 +392,9 @@ pub(crate) async fn open(state: &AppState, purpose: FilePurpose) -> Result<Optio
     let max = purpose.spec().max_bytes;
     let read = path.clone();
     let data = tauri::async_runtime::spawn_blocking(move || read_capped(&read, max)).await;
+    // One that stays is tried again (`remove_copy`): what it holds is read.
     #[cfg(mobile)]
-    forget(path.clone()).await;
+    let _ = forget(path.clone()).await;
     let data = data.map_err(|e| AppError::app(AppCode::FileRead, e.to_string()))??;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     Ok(Some(OpenedFile { name, data }))
@@ -635,7 +704,9 @@ mod tests {
     #[test]
     fn a_document_that_sends_nothing_is_given_up() {
         let (reader, writer) = io::pipe().unwrap();
-        let mut document = Patient::new(reader, std::time::Duration::from_millis(200));
+        static OWN: AtomicUsize = AtomicUsize::new(0);
+        let reading = || Reading::begin(&OWN).unwrap();
+        let mut document = Patient::new(reader, Duration::from_millis(200), reading());
         (&writer).write_all(b"some").unwrap();
         let mut some = [0; 4];
         document.read_exact(&mut some).unwrap();
@@ -657,10 +728,62 @@ mod tests {
         }
         let root = dw_testutil::private_tempdir();
         let picked = root.path().join("picked");
-        let stuck = Patient::new(Stuck, std::time::Duration::from_millis(50));
+        let stuck = Patient::new(Stuck, Duration::from_millis(50), reading());
         let e = keep_picked(&picked, "wallet.dat", stuck, 4).unwrap_err();
         assert_eq!(e.code_str(), AppCode::FileRead.as_str());
         assert_eq!(std::fs::read_dir(&picked).unwrap().count(), 0);
+    }
+
+    fn soon(what: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while !what() {
+            assert!(std::time::Instant::now() < end, "not in time");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn documents_given_up_are_limited_until_they_answer() {
+        static OWN: AtomicUsize = AtomicUsize::new(0);
+        let mut writers = Vec::new();
+        while let Some(reading) = Reading::begin(&OWN) {
+            let (reader, writer) = io::pipe().unwrap();
+            let mut document = Patient::new(reader, Duration::from_millis(5), reading);
+            let e = document.read(&mut [0]).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+            writers.push(writer);
+        }
+        assert_eq!((writers.len(), OWN.load(Ordering::SeqCst)), (MAX_READERS, MAX_READERS));
+        // The other app answers one, or closes it: its place is free again.
+        writers.pop();
+        soon(|| OWN.load(Ordering::SeqCst) == MAX_READERS - 1);
+        assert!(Reading::begin(&OWN).is_some());
+        writers.clear();
+        soon(|| OWN.load(Ordering::SeqCst) == 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_that_cannot_go_yet_goes_later_in_the_same_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = dw_testutil::private_tempdir();
+        let picked = root.path().join("picked");
+        let copies = [(); 2].map(|()| keep_picked(&picked, "wallet.dat", &b"key"[..], 4).unwrap());
+        let mode = |path: &Path, mode| {
+            std::fs::set_permissions(path.parent().unwrap(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        for copy in &copies {
+            mode(copy, 0o500);
+            assert!(forget_pick(&picked, copy).is_err());
+        }
+        assert!(copies.iter().all(|c| c.exists()));
+        mode(&copies[0], 0o700);
+        soon(|| !copies[0].parent().unwrap().exists());
+        assert!(copies[1].exists());
+        mode(&copies[1], 0o700);
+        soon(|| !copies[1].parent().unwrap().exists());
+        // One that is gone already is no error.
+        forget_pick(&picked, &copies[1]).unwrap();
     }
 
     #[test]
