@@ -83,9 +83,10 @@ Each call reads the state from GitHub, does every step that is ready, and says w
 its own, so it can be stopped at any time and continued from another machine. `--wait` goes on by itself until a person
 is needed. It stops for two things: the Windows signature (it prints the command) and the approval of the second
 account. A failed build is re-run once, a stopped publication up to twice. Any other failure, and a run that somebody
-cancelled, is for a person to look at, and `--again <step>` then starts that step anew. After the promotion it has the
-version before update to the new one on macOS and Linux. If that fails, it prints the command that takes the version
-back, and does not run it.
+cancelled, is for a person to look at. `--again <step>` then starts the signing, the publication, an app test or the
+update test anew; the build, CI and Nightly are re-run on GitHub. After the promotion it has the version before update
+to the new one on macOS and Linux. If that fails, it prints the command that takes the version back, and does not run
+it.
 
 What it does, step by step, for when one has to be done by hand:
 

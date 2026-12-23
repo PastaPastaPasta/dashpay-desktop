@@ -221,6 +221,8 @@ somebody_else() {
   check "a version made Latest by hand, without its notice, is not released either" 'says 1 "--again windows"'
   to_released; set_state '.releases = [{id: 9, tag_name: "v1.1.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}] + .releases | .latest = 9'; n=$(count linux-smoke.yml); ship
   check "with a newer version out, a released one needs nothing more" 'says 0 "v1.1.0 came after it" && [[ $(count linux-smoke.yml) -eq $n ]]'
+  set_state '(.releases[] | select(.tag_name == "v1.0.1") | .body) = "<!-- under-test -->\nx\n<!-- /under-test -->\n"'; ship
+  check "but not one that somebody made a full release by hand" 'says 1 "never passed its gate. Take it back"'
   to_sign; set_state '.releases = [{id: 9, tag_name: "v1.1.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}] + .releases | .latest = 9'; ship
   check "and one that is not out yet cannot be released any more" 'says 1 "cannot be released any more"'
 }

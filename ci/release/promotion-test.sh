@@ -356,6 +356,12 @@ promoted_meanwhile() {
     MEANWHILE_CALL=$c promote --take-back v1.0.1 --reason "$bad"
     check "a promotion's late write goes over a take-back, $((c - at)) calls after it: it is taken back again" '[[ $rc -eq 0 ]] && undone'
   done
+  for old in 1 2; do # that write right before the first of the three checks, which GitHub then answers from before it
+    good; jq -n --arg body "$page" '{prerelease: false, make_latest: "true", body: $body}' > "$FAKE/late.json"
+    echo "unset MEANWHILE_CALL STALE; cp '$FAKE/state.json' '$FAKE/before.json'; gh api -X PATCH repos/o/r/releases/$(rel v1.0.1 .id) --input '$FAKE/late.json' --silent; echo $old > '$FAKE/stale-reads'" > "$FAKE/meanwhile"
+    MEANWHILE_CALL=$((calls - 2)) STALE=0 promote --take-back v1.0.1 --reason "$bad"
+    check "a promotion's late write goes over a take-back, and $old old answers hide it: it is taken back again" '[[ $rc -eq 0 ]] && undone'
+  done
 }
 
 old_answers() {
@@ -377,6 +383,12 @@ old_answers() {
     MEANWHILE_CALL=3 STALE=0 promote v1.0.1
     check "old answers: $old of them for a second person who promotes the same version again, and nothing changes" \
       '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.0.1 && $(state .writes) -eq $n ]]'
+  done
+  for old in 1 2 3 4; do # from the list of releases on, which is call 5 when another version is Latest
+    good; publish 1.1.0; tested 1.1.0; set_state '(.releases[] | select(.tag_name == "v1.1.0") | .published_at) = (now - 90000 | floor | todate)'
+    promote v1.0.1; STALE=0 promote v1.1.0; echo "echo $old > '$FAKE/stale-reads'" > "$FAKE/meanwhile"; MEANWHILE_CALL=5 STALE=0 promote v1.0.1
+    check "old answers: $old of them right after a newer version came out, and calling it for the older one leaves Latest alone" \
+      '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.1.0 ]]'
   done
   good; STALE=99 promote v1.0.1
   check "old answers: when they do not stop, it says so and leaves the promoted version" 'refused "does not show it yet" && [[ $(latest) == v1.0.1 ]]'
@@ -491,6 +503,9 @@ cp "$base/list" "$here"
 (cd "$base/repo" && vault 1 Refunded && save "a status" && git rm -q --cached ci/release/stored-formats.txt && git commit -q -m "no list" && git reset -q --hard HEAD)
 cp "$base/list" "$here"; run formats v1.0.1 main~1
 check "stored formats: a new variant of a stored enum counts" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs type:Stored" "$work/out"'
+mkdir "$base/cannot"; printf '#!/bin/sh\n[ "$1 $4" != "ls-tree ci/release/stored-formats.txt" ] || [ "$2" != "%s" ] || exit 128\nexec "%s" "$@"\n' "$(git -C "$base/repo" rev-parse "v1.0.1^{commit}")" "$(command -v git)" > "$base/cannot/git"; chmod +x "$base/cannot/git"
+PATH="$base/cannot:$PATH" run formats v1.0.1 main~1
+check "stored formats: a list that cannot be looked for is not a missing one" 'refused "cannot look for ci/release/stored-formats.txt"'
 run formats v1.0.1 main
 check "stored formats: a version without a list is refused" 'refused "has no ci/release/stored-formats.txt"'
 echo 'rust/crates/dw-vault/src/gone.rs FORMAT' >> "$here"; run formats v1.0.0 v1.0.1

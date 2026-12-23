@@ -17,7 +17,11 @@ list=ci/release/stored-formats.txt
 
 entries() { grep -vE '^(#|$)' || true; }
 die() { echo "::error::stored-formats: $*" >&2; exit 1; }
-has() { [[ -n "$(git ls-tree "$1" -- "$2")" ]]; } # has COMMIT PATH
+has() { # has COMMIT PATH
+  local there
+  there=$(git ls-tree "$1" -- "$2") || die "cannot look for $2 at $1"
+  [[ -n "$there" ]]
+}
 
 # definition NAME: the Rust struct or enum NAME from stdin with its serde attributes, without comments and other attributes.
 # Prints nothing when it is not there, and fails when it does not end.

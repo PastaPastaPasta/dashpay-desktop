@@ -130,8 +130,11 @@ page=$(jq -r '.body // ""' <<< "${release:-null}" | python3 -I "$here/release-pa
 latest=
 read_latest
 if [[ -n "$latest" ]] && newer "$latest" "$tag"; then
-  [[ -z "$release" || "$(jq .prerelease <<< "$release")" == true ]] ||
+  if [[ -n "$release" && "$(jq .prerelease <<< "$release")" == false ]]; then
+    [[ "$page" =~ ^(promoted|released)$ ]] ||
+      stop 1 "$tag is a full release, but never passed its gate. Take it back: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
     stop 0 "$tag was released, and $latest came after it. Nothing is left to do for $tag"
+  fi
   stop 1 "$latest is Latest already, so $tag cannot be released any more. Ship the next version"
 fi
 

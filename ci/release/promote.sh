@@ -119,6 +119,11 @@ settle() {
       latest_is "" || die "no version is released, but GitHub names $latest as Latest; check the releases page and run this again, or take $latest back too"
       continue
     fi
+    if [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$latest" != "$is_known_gone" ]] && newer "$latest" "$newest"; then
+      # Out since a moment, and not on the list yet?
+      release "$latest" > "$work/latest.json" || die "cannot read the release $latest"
+      if is_out "$work/latest.json"; then echo "promote: $latest is Latest"; return; fi
+    fi
     edit "$(jq .id "$work/newest.json")" '{make_latest: "true"}'
     latest_is "$newest" || true
     newest_released # another one can have come out in the meantime
@@ -143,9 +148,15 @@ if ((back)); then
     fi
     is_known_gone=$tag
     settle
-    for n in 1 2 3 4 5; do
-      ! is_taken_back || exit 0
-      [[ $n == 5 ]] || sleep "${DW_RETRY_SECONDS:-3}"
+    # One yes can be an answer from before such a write, so it takes three in a row.
+    yes=0 no=0
+    while ((no < 5)); do
+      if is_taken_back; then
+        ((++yes < 3)) || exit 0
+      else
+        yes=0 no=$((no + 1))
+      fi
+      sleep "${DW_RETRY_SECONDS:-3}"
     done
     echo "::warning::promote: $tag does not stay taken back (try $try of 3): is somebody promoting it?" >&2
   done
