@@ -213,6 +213,8 @@ pub(crate) struct PlatformRuntime {
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The checks of this install's open shields.
+    pub(super) own_shield_checks: super::shield_used::OwnChecks,
     /// The same for the identity locks a restore found (`restored_locks`).
     pub(super) identity_checks: super::restored_locks::IdentityChecks,
     /// The token adds checking now (`tokens.rs`).
@@ -699,6 +701,7 @@ impl PlatformRuntime {
             app_sign: Default::default(),
             not_own: Default::default(),
             auto_checks: Default::default(),
+            own_shield_checks: Default::default(),
             identity_checks: Default::default(),
             token_adds: Default::default(),
             #[cfg(test)]

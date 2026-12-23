@@ -952,9 +952,19 @@ stops fitting a transition from about 65 inputs. An apply refused before the loc
 is `NotApplied`: nothing reached Platform. A lock whose consumption is unknown ("Checking": the apply failed after its
 transition was signed, Platform answered "already consumed", which proves nothing, or a restore read one of the
 wallet's shield locks back from the chain) stays in `pending_shields` with `consumption_unknown`, recorded in
-`app.sqlite` across restarts, until a proved apply: the original call's, or `resume_shield` ("Check again"). Nothing
-else settles it: no unproved refusal, no missing record, no user's word (DEC-1045, SR1). It blocks no new shield, since
-it may never settle; a new shield funds a new lock from the Core balance, never that outpoint. The UI shows it as
+`app.sqlite` across restarts, until Platform's proof: of an apply (the original call's, or `resume_shield`, "Check
+again"), or of the lock's use. No unproved refusal, no missing record and no user's word settles it (DEC-1045, SR1).
+**A lock Platform proved used** (its spent-lock tree, for the exact outpoint) was used by this phrase, whose one-time
+credit key alone can. That settles the wallet's own move into Shielded (`shield_used.rs`; DEC-1045 amended 2026-12-23).
+It does not settle a payment to someone: the transition names the recipient, not the lock, so another device of the
+phrase may have finished the lock to itself. A payment is settled only when, after a whole scan made once the lock was
+used, the wallet's sent notes hold one to that recipient of exactly what the payment delivers that no other payment
+accounts for (settled ones, those from the Shielded balance, those from before the payment), one for each open payment
+like it, and the wallet itself holds no note the lock could have made. The note's row then names the payment. Without
+that it stays pending with `used: true`, which says only that nothing shows its arrival. The proved state is read before
+"Check again" signs (a used lock is never signed for), after an apply with no proved answer, and by a background check
+of this install's open shields, which signs nothing and reads each at most every 10 minutes. A pending lock blocks no
+new shield once its consumption is unknown, since it may never settle; a new shield funds a new lock from the Core balance, never that outpoint. The UI shows it as
 "Checking" with a detail such as "This amount may already be in your shielded balance. Choose Check again to confirm it.", so
 nobody reads the amount as available twice. A resume ("Check again") signs a new bundle (the pin keeps no shield bytes
 to re-send) for the identical asset-lock outpoint, with any proof the library derives for that outpoint, and never takes
@@ -5279,8 +5289,8 @@ renames or reshapes them takes the next version bump:
     signer works, and the engine persists it through the session's store (platform-wallet's shielded changeset) so a
     restart binds without the vault. A spend whose broadcast the library could not confirm is `pending` until the scan
     resolves it, and the facade offers no resend (E0-04 Q15, ruling (c) for 0.1; §2.13 "Unconfirmed spends"). Shield
-    locks spend at most 50 coins, and one whose consumption is unknown pends ("Checking") until a proved apply, blocking
-    no new shield. Its "Check again" reuses the identical outpoint with any proof platform-wallet derives for it, never
+    locks spend at most 50 coins, and one whose consumption is unknown pends ("Checking") until Platform proves an apply
+    or, where that says enough, its use (§2.13 "Shield locks"), blocking no new shield. Its "Check again" reuses the identical outpoint with any proof platform-wallet derives for it, never
     a new lock, new funding or other coins (DEC-1051, widening DEC-1045 (b); the proof paths in §2.13 "Shield locks").
 73. **Unrecorded shielded spends (DEC-1057, version 47).** A spend of unknown result whose record platform-wallet could
     not write is marked by the engine in `dispatch.sqlite` (schema 10) before the call returns, or the call is

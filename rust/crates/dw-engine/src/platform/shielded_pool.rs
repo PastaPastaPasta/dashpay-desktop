@@ -561,6 +561,26 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn holds(&self) -> impl Future<Output = Result<Vec<Hold>, PlatformError>> + Send;
     /// Every note of the account, spent ones too.
     fn all_notes(&self) -> impl Future<Output = Result<Vec<ShieldedNote>, PlatformError>> + Send;
+    /// The notes the account sent, which its viewing key recovered.
+    fn sent_notes(
+        &self,
+    ) -> impl Future<Output = Result<Vec<ShieldedOutgoingNote>, PlatformError>> + Send;
+    /// The payments from the Dash wallet whose row in the history is known,
+    /// by lock, with the row's id.
+    fn linked_payments(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(Txid, [u8; 32])>, PlatformError>> + Send;
+    /// Keeps `row` as the payment by lock `txid`, durably.
+    fn link_payment(
+        &self,
+        txid: Txid,
+        row: ShieldedActivityEntry,
+    ) -> impl Future<Output = Result<(), PlatformError>> + Send;
+    /// The pool's fee on a shield, in credits.
+    fn shield_fee(&self) -> Result<u64, PlatformError> {
+        let rules = rules_at(self.protocol_version()).map_err(|_| PlatformError::Unavailable)?;
+        shield_pool_fee(rules).map_err(|_| PlatformError::Unavailable)
+    }
     /// The wallet's [`RestClock`], kept in `app.sqlite`.
     fn rest_clock(&self) -> impl Future<Output = Result<RestClock, PlatformError>> + Send;
     /// [`write_rest_clock`] on the wallet's `app.sqlite`.
@@ -1001,6 +1021,7 @@ pub(crate) async fn marked_status(
                 pending.payment_plan = Some(resume_plan(session, wallet, txid, pending.duffs, &to));
                 pending.recipient = Some(to);
                 pending.recipient_user = payment_payee(session, wallet, txid).await;
+                pending.used = super::shield_used::is_used(session, wallet, txid).await;
             }
             Ok(None) => {}
             Err(error) => {
@@ -2910,6 +2931,7 @@ async fn pending_shields(lib: &impl ShieldedLib) -> Result<Vec<PendingShield>, S
                 o.lock.status.has_proof(),
             ),
             consumption_unknown: o.consumption_unknown,
+            used: false,
         })
         .collect();
     out.sort_by(|a, b| a.txid.cmp(&b.txid));
@@ -3531,13 +3553,21 @@ pub(crate) async fn shield_from(
             .map(serde_json::to_string)
             .transpose()
             .map_err(internal)?;
+        let before = match shielded_address(session.vault.network(), to) {
+            Ok(to) => super::shield_used::sent_before(lib, &to.to_raw_bytes()).await,
+            Err(_) => None,
+        };
         session
             .appdb_op(move |db| {
                 let scope = format!("shield-dispatch:{wallet}");
-                let payee_key = payee_key(&key);
+                let (payee_key, before_key) =
+                    (payee_key(&key), super::shield_used::before_key(&key));
                 let mut marks = vec![(scope.as_str(), key.as_str(), Some(value.as_str()))];
                 if let Some(payee) = &payee {
                     marks.push((scope.as_str(), payee_key.as_str(), Some(payee.as_str())));
+                }
+                if let Some(before) = &before {
+                    marks.push((scope.as_str(), before_key.as_str(), Some(before.as_str())));
                 }
                 db.set_scoped_settings_durable(&marks)
             })
@@ -3766,8 +3796,8 @@ pub(super) async fn apply(
                 balance: refresh_balance(lib).await,
             }
         }
-        // Neither settles (SR1): the lock pends, checking, until a proved
-        // apply.
+        // Neither settles (SR1): Platform's proved state does, when it shows
+        // the lock used and that says enough (`shield_used.rs`).
         Ok(how @ (Applied::Taken | Applied::Unknown)) => {
             tracing::warn!(
                 %outpoint,
@@ -3777,8 +3807,12 @@ pub(super) async fn apply(
             lib.mark_unknown(outpoint.txid).await;
             // A shield refused after a penalty leaves the lock partly used:
             // only a recover moves what is left (#402).
-            super::unfinished_shields::read_spent(session, wallet, lib, outpoint).await;
-            ShieldState::ConsumptionUnknown
+            match super::shield_used::check(session, wallet, lib, outpoint).await {
+                (_, true) => ShieldState::Applied {
+                    balance: refresh_balance(lib).await,
+                },
+                (_, false) => ShieldState::ConsumptionUnknown,
+            }
         }
         // Refused before the lock's key signed a transition: nothing
         // reached Platform.
@@ -3823,8 +3857,10 @@ pub(super) async fn apply(
 /// retries sign fresh bundles of the same outpoint and proof (`:378`,
 /// `:416`).
 ///
-/// Only a proved apply settles the lock; Platform's "already consumed" and
-/// a failure after signing leave it pending, `consumption_unknown` (SR1).
+/// Platform's proved state is read first: a used lock is settled when that
+/// says enough (`shield_used.rs`), and is never signed for again. Platform's
+/// "already consumed" and a failure after signing prove nothing and leave it
+/// pending, `consumption_unknown` (SR1).
 pub(crate) async fn resume(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -3862,6 +3898,20 @@ pub(crate) async fn resume(
             .await
     {
         return Ok(outcome(ShieldState::ProofWaiting));
+    }
+    // Used up, or partly: no apply of it can succeed, so none is signed.
+    use super::unfinished_locks::SpentRead;
+    match super::shield_used::check(session, wallet, lib, pending.outpoint).await {
+        (_, true) => {
+            return Ok(outcome(ShieldState::Applied {
+                balance: refresh_balance(lib).await,
+            }));
+        }
+        (SpentRead::Consumed | SpentRead::Remaining { .. }, false) => {
+            lib.mark_unknown(txid).await;
+            return Ok(outcome(ShieldState::ConsumptionUnknown));
+        }
+        (SpentRead::Unspent | SpentRead::Unread, false) => {}
     }
     let lease = match payment_recipient(session, wallet, txid).await? {
         Some(address) => {
@@ -6654,6 +6704,37 @@ impl ShieldedLib for PwShielded {
             rows.extend(store.get_all_notes(account).map_err(store_error)?);
         }
         Ok(rows)
+    }
+
+    async fn sent_notes(&self) -> Result<Vec<ShieldedOutgoingNote>, PlatformError> {
+        let store = self.coordinator.store().read().await;
+        (store.get_outgoing_notes(self.subwallet())).map_err(store_error)
+    }
+
+    async fn linked_payments(&self) -> Result<Vec<(Txid, [u8; 32])>, PlatformError> {
+        let wallet = self.pw.wallet_id;
+        let marks = self
+            .on_appdb(move |db| {
+                db.settings_with_prefix(&format!("shield-dispatch:{wallet}"), "activity:")
+            })
+            .await?;
+        Ok((marks.into_iter())
+            .filter_map(|(key, id)| {
+                let txid = key.strip_prefix("activity:")?.parse().ok()?;
+                Some((txid, hex::decode(id).ok()?.try_into().ok()?))
+            })
+            .collect())
+    }
+
+    async fn link_payment(
+        &self,
+        txid: Txid,
+        row: ShieldedActivityEntry,
+    ) -> Result<(), PlatformError> {
+        let wallet = self.pw.wallet_id;
+        let vault = self.pw.session.vault().clone();
+        self.on_appdb(move |db| super::shielded_kept::write_payment(db, &vault, wallet, txid, &row))
+            .await
     }
 
     async fn unresolved(&self) -> Result<Vec<UnresolvedSpend>, PlatformError> {

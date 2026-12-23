@@ -316,6 +316,11 @@ pub struct PendingShield {
     /// balance, unconfirmed. `resume_shield` checks again; only a proved
     /// apply clears it. It blocks no new shield.
     pub consumption_unknown: bool,
+    /// A payment to `recipient` whose lock Platform proved used, a whole scan
+    /// showing nothing of its arrival (`shield_used.rs`). Not a sign that it
+    /// failed: only the recipient can say.
+    #[serde(default)]
+    pub used: bool,
 }
 
 /// Who a payment to a Shielded address paid, as Send named them: the DashPay
@@ -721,6 +726,9 @@ impl DashPay {
             let status = pool::status(&lib).await?;
             if status.ready {
                 session.hub.note_shielded_ready(wallet);
+            }
+            if status.pending_shields.iter().any(|p| p.proved) {
+                super::shield_used::start(&session, wallet);
             }
             pool::marked_status(&session, wallet, status).await
         })

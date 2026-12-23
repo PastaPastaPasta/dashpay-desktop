@@ -1,0 +1,408 @@
+//! This install's Core → Shielded locks whose apply Platform was not seen to
+//! prove, once Platform's proved state shows them used (DEC-1045 as amended).
+//!
+//! Only the lock's one-time credit key can have used it, so this phrase did.
+//! What that says depends on what the lock was for:
+//!
+//! - **A move into the wallet's own Shielded balance** is there, whichever
+//!   device of the phrase applied it: it is settled.
+//! - **A payment to someone** need not have reached them. The transition
+//!   names the recipient, not the lock, so another device of the phrase,
+//!   which knows nothing of the payment, finishes the lock to itself. It is
+//!   settled only when the pool shows that the recipient was paid
+//!   ([`Notes::paying`]); its note's row is then the payment's in the
+//!   history. Otherwise it stays open, and lists `used` once a whole scan
+//!   showed nothing. That is no sign that it failed.
+//!
+//! It runs under the wallet's shielded lock: before "Check again" signs, after
+//! an apply with no proved answer, and in the background ([`start`]).
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use dashcore::{OutPoint, Txid};
+use dpp::balances::credits::CREDITS_PER_DUFF;
+use platform_wallet::wallet::shielded::{
+    ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedDirection as Direction,
+    ShieldedNote, ShieldedOutgoingNote,
+};
+
+use super::errors::PlatformError;
+use super::shielded_pool::{self as pool, PassOutcome, ShieldedLib};
+use super::unfinished_auto::{KindChecks, PACE};
+use super::unfinished_locks::{LockKindId, Mark, SpentRead, record};
+use super::unfinished_shields::read_spent;
+use crate::{NetworkSession, PlatformChange, WalletId};
+
+/// The mark, in the wallet's shield dispatch scope, of a payment whose lock
+/// Platform proved used and whose recipient is not known to be paid.
+fn used_key(txid: Txid) -> String {
+    format!("used:{txid}")
+}
+
+/// The mark, beside a payment step's address, of the notes like its own that
+/// the wallet had sent before it ([`sent_before`]).
+pub(super) fn before_key(step: &str) -> String {
+    format!("before:{step}")
+}
+
+/// The notes to `to` the wallet knows it sent, as [`before_key`] keeps them,
+/// before a new payment to it; `None` while its scan is not caught up, when
+/// one found later may be older.
+pub(super) async fn sent_before(lib: &impl ShieldedLib, to: &[u8; 43]) -> Option<String> {
+    let scanned = matches!(lib.ledger().await, Ok(Some(l)) if l.synced_index.is_some());
+    let state = lib.sync_state();
+    let recent = state.last_sync_at.is_some() && !state.last_pass_failed;
+    if !scanned || !recent || state.scan.is_some() {
+        return None;
+    }
+    let sent = lib.sent_notes().await.ok()?;
+    let like = sent.iter().filter(|note| note.recipient == to[..]);
+    Some(
+        like.map(|note| hex::encode(note.cmx))
+            .collect::<Vec<_>>()
+            .join(","),
+    )
+}
+
+/// What [`sent_before`] kept for the payment by lock `txid`; `None` when it
+/// kept nothing (a payment an earlier version made, one before the scan).
+async fn kept_before(
+    session: &NetworkSession,
+    wallet: WalletId,
+    txid: Txid,
+) -> Result<Option<HashSet<[u8; 32]>>, PlatformError> {
+    let step =
+        (session.leases.shield_payment_step(wallet, txid)?).ok_or(PlatformError::Unavailable)?;
+    let kept = session
+        .appdb_op(move |db| db.setting(&format!("shield-dispatch:{wallet}"), &before_key(&step)))
+        .await
+        .map_err(PlatformError::from)?;
+    Ok(kept.map(|kept| {
+        (kept.split(','))
+            .filter_map(|cmx| hex::decode(cmx).ok()?.try_into().ok())
+            .collect()
+    }))
+}
+
+/// Whether the payment by lock `txid` has that mark.
+pub(super) async fn is_used(session: &NetworkSession, wallet: WalletId, txid: Txid) -> bool {
+    let read = session
+        .appdb_op(move |db| db.setting(&format!("shield-dispatch:{wallet}"), &used_key(txid)))
+        .await;
+    read.unwrap_or_else(|error| {
+        tracing::warn!(%txid, %error, "a payment's mark could not be read");
+        None
+    })
+    .is_some()
+}
+
+/// Reads Platform's proved state of the lock at `at`, one of this install's,
+/// and settles it when it was used and that says enough (module doc).
+pub(super) async fn check(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    at: OutPoint,
+) -> (SpentRead, bool) {
+    let read = read_spent(session, wallet, lib, at).await;
+    let settled = read == SpentRead::Consumed && settle(session, wallet, lib, at).await;
+    (read, settled)
+}
+
+/// Settles the lock at `at`, which Platform proved used; whether it is
+/// settled now.
+async fn settle(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    at: OutPoint,
+) -> bool {
+    let shown = match pool::payment_recipient(session, wallet, at.txid).await {
+        Ok(None) => Ok(Shown::Arrived),
+        Ok(Some(to)) => {
+            let to = to.to_raw_bytes();
+            match lib.owns_address(to).await {
+                Some(true) => Ok(Shown::Arrived),
+                Some(false) => payment(session, wallet, lib, at, to).await,
+                None => Err(PlatformError::Unavailable),
+            }
+        }
+        Err(e) => Err(e),
+    };
+    let shown = shown.unwrap_or_else(|error| {
+        tracing::warn!(%at, %error, "whether a used lock's payment arrived could not be checked");
+        Shown::Unscanned
+    });
+    if shown == Shown::Unscanned {
+        return false;
+    }
+    if shown == Shown::Nothing {
+        tracing::warn!(%at, "a payment's lock is used, and nothing shows its recipient was paid");
+        let mark = session
+            .appdb_op(move |db| {
+                let scope = format!("shield-dispatch:{wallet}");
+                db.set_setting_durable(&scope, &used_key(at.txid), Some("1"))
+            })
+            .await;
+        if let Err(error) = mark {
+            tracing::warn!(%at, %error, "a payment's used lock could not be marked");
+        }
+        return false;
+    }
+    if let Err(error) = lib.settle(at.txid).await {
+        tracing::warn!(%at, %error, "could not record a used shield lock settled");
+        return false;
+    }
+    record(session, wallet, LockKindId::Shielded, Mark::Settled, at).await;
+    tracing::info!(%at, "a shield lock Platform proved used is settled");
+    true
+}
+
+/// What a scan of the pool shows of a used lock's payment.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// It reached whom it was for.
+    Arrived,
+    /// A whole scan after the use has no sign that it did.
+    Nothing,
+    /// The pool could not be scanned or read: nothing can be told.
+    Unscanned,
+}
+
+/// What the pool shows of the payment to `to` by the lock at `at`, used:
+/// read after a pass that began once the lock was used. Links the note that
+/// paid it, first, so a stop before the lock is settled loses nothing.
+async fn payment(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    at: OutPoint,
+    to: [u8; 43],
+) -> Result<Shown, PlatformError> {
+    let linked = lib.linked_payments().await?;
+    if linked.iter().any(|(txid, _)| *txid == at.txid) {
+        return Ok(Shown::Arrived);
+    }
+    if lib.sync_now().await != PassOutcome::Ran {
+        return Ok(Shown::Unscanned);
+    }
+    let settled = lib.settled_locks().await;
+    let payments =
+        (session.leases.shield_payment_txids(wallet)).ok_or(PlatformError::Unavailable)?;
+    let locks = lib.shield_locks().await;
+    let Some(amount) = (locks.iter().find(|l| l.outpoint == at)).map(|l| l.amount) else {
+        return Ok(Shown::Unscanned);
+    };
+    let mut open = 0;
+    for lock in &locks {
+        let txid = lock.outpoint.txid;
+        if lock.amount == amount
+            && payments.contains(&txid)
+            && !settled.contains(&txid)
+            && (pool::payment_recipient(session, wallet, txid).await?)
+                .is_some_and(|other| other.to_raw_bytes() == to)
+        {
+            open += 1;
+        }
+    }
+    let notes = Notes {
+        rows: lib.activity(0, u32::MAX).await?,
+        linked: linked.into_iter().map(|(_, row)| row).collect(),
+        own: lib.all_notes().await?,
+        sent: lib.sent_notes().await?,
+        before: kept_before(session, wallet, at.txid).await?,
+    };
+    let lock = amount.saturating_mul(CREDITS_PER_DUFF);
+    let Some(row) = notes.paying(&to, lock, lib.shield_fee()?, open) else {
+        return Ok(Shown::Nothing);
+    };
+    lib.link_payment(at.txid, row).await?;
+    Ok(Shown::Arrived)
+}
+
+/// What the wallet's scan of the pool found.
+pub(super) struct Notes {
+    pub(super) rows: Vec<ShieldedActivityEntry>,
+    /// The rows of payments already settled, by their id.
+    pub(super) linked: HashSet<[u8; 32]>,
+    pub(super) own: Vec<ShieldedNote>,
+    /// The notes this phrase sent, which its viewing key recovers.
+    pub(super) sent: Vec<ShieldedOutgoingNote>,
+    /// Those to the recipient that were there before the payment, if kept.
+    pub(super) before: Option<HashSet<[u8; 32]>>,
+}
+
+impl Notes {
+    /// The row of the note that paid `to` from a used lock of `lock` credits,
+    /// `open` payments of this install to `to` of that amount being open.
+    ///
+    /// `None` unless every one of them has a note to `to` of what a payment
+    /// delivers, the lock less the pool's `fee`, that no other payment
+    /// accounts for: a settled one, or one from the Shielded balance. Notes
+    /// from before the payment do not count; where they are not known, there
+    /// must be no note more than open payments, as one may be older. And none
+    /// while the wallet itself holds a note this lock could have made,
+    /// with up to twice today's fee taken: a device of this phrase may have
+    /// finished the lock to itself.
+    pub(super) fn paying(
+        mut self,
+        to: &[u8; 43],
+        lock: u64,
+        fee: u64,
+        open: usize,
+    ) -> Option<ShieldedActivityEntry> {
+        let from_a_lock = |row: &ShieldedActivityEntry| row.kind == Kind::ShieldFromAssetLock;
+        let spends = |row: &ShieldedActivityEntry| {
+            !row.spent_nullifiers.is_empty() || (row.created_at_ms != 0 && !from_a_lock(row))
+        };
+        let notes_of = |keep: &dyn Fn(&ShieldedActivityEntry) -> bool| -> HashSet<[u8; 32]> {
+            (self.rows.iter().filter(|row| keep(row)))
+                .flat_map(|row| row.note_cmxs.iter().copied())
+                .collect()
+        };
+        let accounted = notes_of(&|row| self.linked.contains(&row.id) || spends(row));
+        let explained =
+            notes_of(&|row| spends(row) || (row.created_at_ms != 0 && from_a_lock(row)));
+        let came_back = (self.own.iter()).any(|note| {
+            !explained.contains(&note.cmx)
+                && note.value < lock
+                && note.value >= lock.saturating_sub(fee.saturating_mul(2))
+        });
+        if came_back {
+            return None;
+        }
+        let amount = lock.checked_sub(fee)?;
+        self.sent.retain(|note| {
+            note.recipient == to[..]
+                && note.value == amount
+                && !accounted.contains(&note.cmx)
+                && !(self.before.as_ref()).is_some_and(|before| before.contains(&note.cmx))
+        });
+        self.sent.sort_by_key(|note| (note.block_height, note.cmx));
+        self.sent.dedup_by_key(|note| note.cmx);
+        let enough = match self.before {
+            Some(_) => self.sent.len() >= open,
+            None => self.sent.len() == open,
+        };
+        if open == 0 || !enough {
+            return None;
+        }
+        let paid = self.sent.first()?.cmx;
+        let mut row = (self.rows.into_iter()).find(|row| row.note_cmxs == [paid])?;
+        row.kind = Kind::Sent;
+        row.direction = Direction::Out;
+        row.amount = amount;
+        row.counterparty = Some(to.to_vec());
+        Some(row)
+    }
+}
+
+/// This install's open shield locks an apply could have used.
+async fn open(lib: &impl ShieldedLib) -> Vec<OutPoint> {
+    match pool::open_shields(lib).await {
+        Ok(open) => (open.into_iter())
+            .filter(|o| o.lock.status.has_proof())
+            .map(|o| o.lock.outpoint)
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Checks the first of this install's open shield locks no recent check
+/// answered; `false` when none is due.
+pub(super) async fn check_next(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    checks: &KindChecks,
+) -> bool {
+    if pool::gate(lib).await.is_err() || !lib.bind().await.is_ok_and(|a| a.is_bound()) {
+        return false;
+    }
+    let Some(at) = checks.first_due(&open(lib).await) else {
+        return false;
+    };
+    let lock = pool::wallet_lock(session, wallet);
+    let _held = lock.lock().await;
+    // A finish may have settled it meanwhile.
+    let due = open(lib).await;
+    if due.contains(&at) {
+        let (read, settled) = check(session, wallet, lib, at).await;
+        tracing::info!(%at, ?read, settled, "an open shield was checked");
+        if checks.note(at, read) {
+            checks.hold_due(&due);
+        }
+    }
+    true
+}
+
+/// Starts the background check of the wallet's open shields, unless one runs
+/// or waits. It takes no lease and signs nothing. While one stays open it
+/// looks again after [`super::unfinished_auto::RECHECK_AFTER`].
+pub(super) fn start(session: &Arc<NetworkSession>, wallet: WalletId) {
+    let own = &session.platform.own_shield_checks;
+    let checks = own.checks.of(wallet, LockKindId::Shielded);
+    let Some(running) = checks.begin() else {
+        return;
+    };
+    let weak = Arc::downgrade(session);
+    session.rt.spawn(async move {
+        let _running = running;
+        let mut looked = false;
+        let more = loop {
+            let Some(session) = weak.upgrade() else {
+                return;
+            };
+            let step = Arc::clone(&checks);
+            let looks = pool::on_pool(&session, wallet, move |s, lib| async move {
+                Ok(check_next(&s, wallet, &lib, &step).await)
+            })
+            .await;
+            match looks {
+                Ok(true) => looked = true,
+                Ok(false) => break checks.remembers(),
+                // The wallet or the session left.
+                Err(e) => {
+                    tracing::debug!(%wallet, code = e.code(), "the check of open shields ended");
+                    break false;
+                }
+            }
+            drop(session);
+            tokio::time::sleep(PACE).await;
+        };
+        let Some(session) = weak.upgrade() else {
+            return;
+        };
+        if looked {
+            (session.hub.pump).mark_platform(wallet, [PlatformChange::Shielded]);
+        }
+        let waiting = session.platform.own_shield_checks.waiting(wallet);
+        if more && !waiting.swap(true, Ordering::SeqCst) {
+            let (weak, delay) = (Arc::downgrade(&session), checks.next_wakeup());
+            session.rt.spawn(async move {
+                tokio::time::sleep(delay).await;
+                waiting.store(false, Ordering::SeqCst);
+                if let Some(session) = weak.upgrade() {
+                    start(&session, wallet);
+                }
+            });
+        }
+    });
+}
+
+/// The wallets' checks of their open shields in this session.
+#[derive(Default)]
+pub(crate) struct OwnChecks {
+    checks: super::unfinished_auto::AutoChecks,
+    waiting:
+        std::sync::Mutex<std::collections::HashMap<WalletId, Arc<std::sync::atomic::AtomicBool>>>,
+}
+
+impl OwnChecks {
+    fn waiting(&self, wallet: WalletId) -> Arc<std::sync::atomic::AtomicBool> {
+        let mut all = super::runtime::guard(&self.waiting);
+        Arc::clone(all.entry(wallet).or_default())
+    }
+}
