@@ -1222,6 +1222,27 @@ fn coin_control_keeps_a_coin_worth_less_than_its_input() {
     assert_eq!(p.summary().fee, estimate.fee);
 }
 
+/// Chosen coins that each barely pay for their own input: the builder covers
+/// the payment with one fewer, and what is left over is too small for a
+/// change output. Refused before the grant is used.
+#[test]
+fn a_choice_the_builder_would_not_spend_whole_fails_before_the_grant() {
+    let f = fixture(false);
+    let coins: Vec<_> = (1..=20).map(|n| f.credit(n, 15_100)).collect();
+    let draft = f.draft(vec![pay(FOREIGN, 1_250)]);
+    draft.set_source(CoinSource::Outpoints(coins)).unwrap();
+    let grant = f.spend_grant(COIN / 10);
+    assert!(matches!(
+        send_failure(f.engine.block_on(draft.prepare(grant.clone()))),
+        SendFailure::OutpointUnavailable(_)
+    ));
+    assert!(f.reserved().is_empty());
+    // The grant was not redeemed: it pays from another coin.
+    let big = f.credit(21, COIN);
+    draft.set_source(CoinSource::Outpoints(vec![big])).unwrap();
+    f.engine.block_on(draft.prepare(grant)).unwrap();
+}
+
 /// Max spends every coin at the recommended rate, one worth less than its
 /// own input included.
 #[test]

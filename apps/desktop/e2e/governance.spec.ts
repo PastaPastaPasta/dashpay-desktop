@@ -265,8 +265,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("create-review")).toBeVisible();
     await expect(page.getByTestId("create-review-payments")).toContainText("× 3");
     // The 1 DASH fee (burnt) and the network fee, apart and in all (D33).
-    await expect(page.getByTestId("create-review-fee")).toHaveText(/1\.00000000\s*tDASH \+ network fee 0\.00000227\s*tDASH/);
-    await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00000227\s*tDASH/);
+    await expect(page.getByTestId("create-review-fee")).toHaveText(/1\.00000000\s*tDASH \+ network fee 0\.00022700\s*tDASH/);
+    await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00022700\s*tDASH/);
     await expect(page.getByTestId("create-fee-warning")).toBeVisible();
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("create-passphrase").fill("demo");
@@ -353,14 +353,14 @@ test("create: a network fee that changed at Pay stops for a fresh confirm, then 
   await page.setViewportSize({ width: 920, height: 600 });
   await open(page, "governance");
   await toReview(page);
-  await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00000227\s*tDASH/);
+  await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00022700\s*tDASH/);
   // The coins moved after the review: Pay's re-read finds a higher network fee.
-  await page.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 4_500));
+  await page.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 45_000));
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
-  await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00004500 tDASH (1.00004500 tDASH in all). Nothing was paid.");
+  await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00045000 tDASH (1.00045000 tDASH in all). Nothing was paid.");
   await expect(page.getByTestId("create-fee-changed")).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00004500\s*tDASH/);
+  await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00045000\s*tDASH/);
   expect(await createCalls(page)).toBe(0);
   // The next press confirms the figures now shown; the fixture refuses a grant above them plus the margin.
   await page.getByTestId("create-passphrase").fill("demo");
@@ -378,15 +378,15 @@ test("create: a background re-read never changes the figures the review shows; P
   // The coins move and an engine event re-reads every governance query, the preview included.
   await page.evaluate(() => {
     const f = window.__dwFixture!;
-    f.world.governance.networkFee = 4_500;
+    f.world.governance.networkFee = 45_000;
     f.emit({ kind: "governance", network: f.world.launch.network.dirName });
   });
   await expect.poll(previews).toBeGreaterThan(before);
-  await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00000227\s*tDASH/);
+  await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00022700\s*tDASH/);
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
-  await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00004500 tDASH");
-  await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00004500\s*tDASH/);
+  await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00045000 tDASH");
+  await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00045000\s*tDASH/);
   expect(await createCalls(page)).toBe(0);
 });
 
