@@ -133,6 +133,7 @@ export const giftCards = {
   countryLabel: "Country",
   bitrefillName: "Bitrefill",
   howToUse: "How to use",
+  cardTerms: "Terms and conditions",
   redeemOnline: "Redeem online",
   redeemBarcode: "Barcode",
   redeemQr: "QR",

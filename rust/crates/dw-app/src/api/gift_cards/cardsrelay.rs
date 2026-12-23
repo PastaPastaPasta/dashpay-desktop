@@ -139,6 +139,20 @@ fn decimal_units(text: &str, max_whole: usize, decimals: usize) -> Option<u64> {
     units.checked_add(format!("{fraction:0<decimals$}").parse::<u64>().ok()?)
 }
 
+/// The most characters of a card's terms or instructions the app shows.
+const MAX_LONG_TEXT: usize = 20_000;
+
+/// A long text of the catalogue, its line breaks kept and other control
+/// characters dropped; `None` when it says nothing.
+fn long_text(value: &Value) -> Option<String> {
+    let mut kept = value.as_str()?.trim().chars().filter(|c| *c == '\n' || !c.is_control());
+    let mut text: String = kept.by_ref().take(MAX_LONG_TEXT).collect();
+    if kept.next().is_some() {
+        text.push('…');
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 /// A field CardsRelay may send as `null`: read as its default.
 fn nullable<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
     Option::<T>::deserialize(d).map(Option::unwrap_or_default)
@@ -177,6 +191,12 @@ pub(super) struct CatalogEntry {
     pub currency: Option<String>,
     #[serde(default)]
     pub countries: Value,
+    #[serde(default)]
+    pub terms: Value,
+    #[serde(default)]
+    pub terms_url: Value,
+    #[serde(default)]
+    pub redeem_instructions: Value,
     #[serde(default, deserialize_with = "nullable")]
     pub enabled: bool,
     #[serde(default)]
@@ -214,6 +234,20 @@ impl CatalogEntry {
         countries.sort_unstable();
         countries.dedup();
         countries
+    }
+
+    /// The card's terms, else the address of a page with them.
+    pub fn terms(&self) -> Option<String> {
+        let page = || long_text(&self.terms_url).filter(|url| url.starts_with("https://") && !url.contains(char::is_whitespace));
+        long_text(&self.terms).or_else(page)
+    }
+
+    /// How to redeem the card; `None` for the sentence CardsRelay gives a card
+    /// it has no steps for, which only points to the merchant.
+    pub fn instructions(&self) -> Option<String> {
+        long_text(&self.redeem_instructions).filter(|text| {
+            !(text.starts_with("To redeem, follow ") && text.ends_with(" redemption instructions and terms and conditions."))
+        })
     }
 
     pub fn orderable(&self) -> bool {
@@ -571,6 +605,29 @@ mod tests {
     }
 
     #[test]
+    fn a_catalogue_entry_gives_its_terms_and_real_instructions() {
+        let entry = |over: Value| -> CatalogEntry {
+            let mut entry = json!({ "id": "x-fixed", "name": "X" });
+            entry.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
+            serde_json::from_value(entry).unwrap()
+        };
+        let said = entry(json!({ "terms": " One.\r\nTwo.\u{7} ", "redeemInstructions": "1. Open the app.\n2. Enter the code." }));
+        assert_eq!(said.terms().as_deref(), Some("One.\nTwo."));
+        assert_eq!(said.instructions().as_deref(), Some("1. Open the app.\n2. Enter the code."));
+        let pointed = entry(json!({
+            "terms": "", "termsUrl": "https://example.com/terms",
+            "redeemInstructions": "To redeem, follow Adam & Eve's redemption instructions and terms and conditions.",
+        }));
+        assert_eq!(pointed.terms().as_deref(), Some("https://example.com/terms"));
+        assert_eq!(pointed.instructions(), None, "a sentence that gives no steps");
+        let long = entry(json!({ "terms": "a".repeat(MAX_LONG_TEXT + 1) })).terms().unwrap();
+        assert!(long.ends_with("a…") && long.chars().count() == MAX_LONG_TEXT + 1, "a cut is marked");
+        for odd in [json!({}), json!({ "terms": null, "termsUrl": "javascript:x", "redeemInstructions": 7 })] {
+            assert_eq!((entry(odd.clone()).terms(), entry(odd).instructions()), (None, None));
+        }
+    }
+
+    #[test]
     fn catalog_logos_come_only_from_cardsrelay_hosts() {
         let entry = |url: &str| CatalogEntry {
             id: "x-fixed".into(),
@@ -579,6 +636,9 @@ mod tests {
             logo_url: Some(url.into()),
             currency: Some("USD".into()),
             countries: Value::Null,
+            terms: Value::Null,
+            terms_url: Value::Null,
+            redeem_instructions: Value::Null,
             enabled: true,
             savings_percentage: None,
             delivery: None,

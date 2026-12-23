@@ -122,6 +122,22 @@ test("a price that got worse since it was shown places no order, and the new one
   await expect(page.getByTestId("gift-order-pane")).toBeVisible();
 });
 
+test("a card's instructions and terms can be read before it is paid", async ({ page }) => {
+  await openCardsRelay(page, "light");
+  await openGift(page, "fixture groceries");
+  await page.getByTestId("gift-buy-how").click();
+  await expect(page.getByTestId("gift-buy-how-sheet")).toContainText("Show the card's barcode at the till");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("gift-buy-terms").click();
+  await expect(page.getByTestId("gift-buy-terms-sheet")).toContainText("redeemable in the U.S. only");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("gift-buy-terms-sheet")).toHaveCount(0);
+  // A card without them shows no empty rows.
+  await openGift(page, "fixture barcode");
+  await page.getByTestId("gift-amount-1000").click();
+  await expect(page.getByTestId("gift-card-texts")).toHaveCount(0);
+});
+
 test("a redemption page opens on its own host and shows the code to enter", async ({ page }) => {
   await openCardsRelay(page, "dark");
   await openGift(page, "fixture groceries");

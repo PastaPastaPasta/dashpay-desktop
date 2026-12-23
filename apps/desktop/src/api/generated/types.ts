@@ -528,7 +528,16 @@ delayed: boolean, range: boolean,
  * The countries the card works in, as two-letter codes; `GLOBAL` for
  * any. Empty when CardsRelay doesn't say.
  */
-countries: Array<string>, };
+countries: Array<string>,
+/**
+ * The card's terms, or the address of a page with them; only with a
+ * merchant's details, as `instructions`.
+ */
+terms: string | null,
+/**
+ * How to redeem the card.
+ */
+instructions: string | null, };
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
