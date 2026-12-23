@@ -60,6 +60,7 @@ import {
   fundedPromise,
   GRANT_LIFE_MS,
   GRANT_MARGIN_MS,
+  movedNote,
   notSentOutcome,
   orderNotSent,
   PayFundingRefused,
@@ -401,7 +402,8 @@ export function ConfirmSheet({
         const stop = stops.sort((x, y) => x - y).find((at) => at >= need);
         const room = stop === undefined ? 0 : stop - need;
         if (room > 0) block.style.paddingBottom = `${room}px`;
-        body.scrollTop = need + room;
+        // A scroll is whole pixels: WebKit cuts the rest off, and what should have gone under the facts would show.
+        body.scrollTop = Math.round(need + room);
         // A sheet the room made taller rather than longer: the stop is out of reach (a scroll is whole pixels), so
         // the pad alone is scrolled in.
         if (body.scrollTop < need + room - 1) {
@@ -447,14 +449,27 @@ export function ConfirmSheet({
     // before the new size is painted (the scrim covers the screen, so it is resized with it and by nothing the fit
     // does). Only then: the sheet settling and what lies above the pad changing size keep the decision.
     let viewport = `${window.innerWidth} ${window.innerHeight}`;
+    // The window can tell its new size before the page is laid out for it: decided once more when the scrim has it.
+    let ahead = false;
+    const decide = () => {
+      whole = null;
+      fit();
+    };
     const resized = () => {
       const now = `${window.innerWidth} ${window.innerHeight}`;
       if (now !== viewport) {
         viewport = now;
-        whole = null;
-        fit();
+        ahead = true;
+        decide();
       }
       wake();
+    };
+    const laid = () => {
+      if (ahead) {
+        ahead = false;
+        decide();
+      }
+      resized();
     };
     window.addEventListener("resize", resized);
     const userScroll = () => {
@@ -468,7 +483,7 @@ export function ConfirmSheet({
     const intents = ["pointerdown", "touchstart", "wheel", "keydown"] as const;
     for (const type of intents) body.addEventListener(type, userScroll, { passive: true });
     body.addEventListener("scroll", scrolled, { passive: true });
-    const screen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
+    const screen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(laid);
     const scrim = body.closest(".sheet-scrim");
     if (scrim) screen?.observe(scrim);
     // What lies above the pad changing size (a note arriving): fitted again, then watched while it settles. The
@@ -773,11 +788,14 @@ export function ConfirmSheet({
     // the Dash wallet's estimate of the same payment (`fundedPromise`).
     let promised = confirmed;
     let moveCost = 0;
+    /** Dash moved for a payment that is then not sent: its result says where the Dash is. */
+    let moved = "";
     if (funding && grant) {
       setFunded(true);
       try {
         const fresh = await funding.run(moveGrant?.id ?? null);
         moveCost = fresh.cost;
+        moved = funding.moved;
         const kept = fundedPromise(confirmed, fresh.estimate, funding.cost);
         if (!kept) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
         promised = kept;
@@ -792,6 +810,7 @@ export function ConfirmSheet({
           authId = grant.id;
         }
       } catch (e) {
+        funding.giveUp?.();
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
         if (e instanceof PayFundingRefused) notSent(e.text);
         else {
@@ -819,7 +838,7 @@ export function ConfirmSheet({
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
         const said = () => failureText(e, chain, amountUnit, toContact, syncing);
         const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
-        notSent(o.text, o.error);
+        notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error);
       }
       return;
     } finally {
@@ -829,7 +848,7 @@ export function ConfirmSheet({
     if (!keepsPromise(promised, prepared.summary)) {
       await draft.abandon(d, prepared.handle);
       endLease();
-      const changed = t("pay.result.changed");
+      const changed = `${t("pay.result.changed")}${movedNote(null, moved)}`;
       attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true });
       return;
     }
@@ -850,7 +869,7 @@ export function ConfirmSheet({
       const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
-        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));
+        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error));
       } else attempt.outcome(accepted && o.kind === "unknown" ? { ...o, text: `${accepted} ${o.text}` } : o);
     } finally {
       // The lease ends with the first broadcast (dwcli's point): a retry needs none.
@@ -911,7 +930,7 @@ export function ConfirmSheet({
           ? targetTitle(spec.fee.targetBlocks)
           : t("pay.confirm.feeRateValue", { rate: full(spec.fee.duffsPerKb, false), unit: network.unitName })}
       </DetailRow>
-      <DetailRow label={t("pay.confirm.usingLabel")}>{coinsText(coins)}</DetailRow>
+      <DetailRow label={t("pay.confirm.usingLabel")} testId="pay-confirm-using">{draft.paidFrom?.(estimate) ?? coinsText(coins)}</DetailRow>
     </>
   );
 

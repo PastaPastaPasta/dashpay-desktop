@@ -3592,9 +3592,20 @@ fn interrupted<T: std::fmt::Debug>(r: &Result<T, EngineError>) -> bool {
 /// The replay has passed a coin's funding block, so the coin is credited
 /// again and stored unspent, and not yet the block that spent it, when
 /// the app quits. The reopened wallet holds the stored coin: spends wait
-/// for the resumed replay, which spends it again.
+/// for the resumed replay, which spends it again. The replay's start follows
+/// the store in the background, so it may have reached 160 at the quit, or
+/// not: the payment is refused either way until the spend is read again.
 #[test]
 fn a_quit_after_a_late_coin_replayed_holds_it_until_its_spend_replays() {
+    late_coin_held_over_a_quit(false);
+}
+
+#[test]
+fn a_late_coin_is_held_also_when_the_replays_start_is_past_it() {
+    late_coin_held_over_a_quit(true);
+}
+
+fn late_coin_held_over_a_quit(followed: bool) {
     use platform_wallet::changeset::CoreChangeSet;
     let f = fixture(false);
     let coin = f.late_coin(7, COIN, 150);
@@ -3616,6 +3627,13 @@ fn a_quit_after_a_late_coin_replayed_holds_it_until_its_spend_replays() {
     });
     f.advance(160);
     assert!(f.offers(coin.outpoint), "the replay credits the coin again");
+    if followed {
+        eventually("the start at 160", || {
+            f.commit(160).unwrap();
+            f.settle();
+            f.record().map(|r| r.reached) == Some(160)
+        });
+    }
     f.crash_on_close();
     let f = f.reopen();
     let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
@@ -3630,8 +3648,14 @@ fn a_quit_after_a_late_coin_replayed_holds_it_until_its_spend_replays() {
         payment.as_ref().map(|p| p.summary().inputs[0].outpoint)
     );
     assert!(offered, "the store keeps the replay's credit");
-    assert!(synced < 100, "resumed at {}, past the replay", synced + 1);
+    match followed {
+        true => assert_eq!(synced, 160),
+        false => assert!(synced <= 160, "resumed at {}, past the replay", synced + 1),
+    }
     assert!(replaying(payment), "the spent coin pays after a restart");
+    f.advance(699);
+    let payment = f.pay_from_the_draft(&draft);
+    assert!(replaying(payment), "its spend is not read again yet");
     f.see_spent(coin.outpoint);
     f.store_core(CoreChangeSet {
         spent_utxos: vec![coin.clone()],
@@ -3675,6 +3699,20 @@ impl Fixture {
         drop(records);
         self.settle();
     }
+
+    /// Scans to 1,001, above a replay's target of 1,000, and on until the
+    /// replay's record is gone; the height it reached. The store and the hub
+    /// hear of a height apart: when the store is first, the record goes with
+    /// a later block.
+    fn scan_past_the_replay(&self) -> u32 {
+        let mut height = 1_000;
+        eventually("the record's end", || {
+            height += 1;
+            self.scan_to(height);
+            self.record().is_none()
+        });
+        height
+    }
 }
 
 /// A rescan the app is closed in the middle of again and again: each
@@ -3699,9 +3737,8 @@ fn a_replay_interrupted_at_every_launch_keeps_its_progress() {
     }
     eprintln!("a replay to 1000 interrupted at 550, 700 and 850 starts at {starts:?}");
     assert_eq!(starts, [399, 550, 700, 850]);
-    f.scan_to(1_001);
-    assert_eq!(f.record(), None, "the replay is back and stored");
-    assert_eq!(f.guard().unwrap(), 1_001);
+    let back = f.scan_past_the_replay();
+    assert_eq!(f.guard().unwrap(), back);
 }
 
 /// Seams for a scan that runs while the checkpoint moves.
@@ -3846,8 +3883,8 @@ fn a_crash_after_each_step_of_a_replay_never_offers_a_spent_coin() {
     let (f, start) = f.relaunch_after_a_crash();
     assert_eq!(start, 710);
     assert!(!f.offers(coin.outpoint) && refused(&f));
-    f.scan_to(1_001);
-    assert_eq!((f.record(), f.guard().unwrap()), (None, 1_001));
+    let back = f.scan_past_the_replay();
+    assert_eq!(f.guard().unwrap(), back);
     assert!(!f.offers(coin.outpoint));
 }
 
@@ -3977,8 +4014,7 @@ fn a_replays_start_follows_the_first_batch_and_then_at_intervals() {
     assert_eq!(f.replay_start(), Some(600));
     every(crate::replay_record::FOLLOW_EVERY * 360);
     f.scan_to(700);
-    f.scan_to(1_001);
-    assert_eq!(f.record(), None);
+    f.scan_past_the_replay();
     assert_eq!(syncs.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
@@ -4254,8 +4290,8 @@ fn a_fork_below_the_noted_start_lowers_it() {
     assert_eq!((record.reached, record.target), (906, 906));
     let (f, start) = f.relaunch_after_a_crash();
     assert_eq!(start, 906);
-    f.scan_to(1_001);
-    assert_eq!((f.record(), f.guard().unwrap()), (None, 1_001));
+    let back = f.scan_past_the_replay();
+    assert_eq!(f.guard().unwrap(), back);
 }
 
 /// Once a store of the wallet failed, its later checkpoints are not
@@ -4429,12 +4465,12 @@ fn a_contacts_scan_cut_short_goes_on_at_the_next_launch() {
     f.scan_to(600);
     let (f, start) = f.relaunch_after_a_crash();
     assert_eq!((start, f.covered_from()), (600, Some(300)));
-    f.scan_to(1_001);
-    assert_eq!((f.record(), f.guard().unwrap()), (None, 1_001));
+    let back = f.scan_past_the_replay();
+    assert_eq!(f.guard().unwrap(), back);
     let (f, start) = f.relaunch_after_a_crash();
     assert_eq!(
         (start, f.record(), f.covered_from()),
-        (1_001, None, Some(300))
+        (back, None, Some(300))
     );
 }
 
