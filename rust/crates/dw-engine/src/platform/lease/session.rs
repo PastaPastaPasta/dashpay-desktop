@@ -752,6 +752,14 @@ impl NetworkSession {
         self.lock_now()
     }
 
+    /// [`Self::lock_vault_unadmitted`] at a quit: no Shielded spend goes out any more, and the vault
+    /// stays locked for the rest of the session (`Vault::end_unlocks`), an unlock under way included.
+    pub fn lock_for_quit(&self) -> VaultStatus {
+        self.platform.hook_fence.close();
+        self.vault.end_unlocks();
+        self.lock_vault_unadmitted()
+    }
+
     /// A lock without admission (the relock timer holds its own).
     pub(crate) fn lock_now(&self) -> VaultStatus {
         // A shielded pass admitted before the freeze ends before `Done`

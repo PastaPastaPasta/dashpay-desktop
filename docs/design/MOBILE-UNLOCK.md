@@ -577,6 +577,28 @@ iPhone's own does. Knowing it saves a guesser of a six-digit PIN nothing
 they did not have, and tells the guesser of a four-digit one which 10,000 to try; the waits below are
 what bounds them, and they are reckoned for someone who knows the length.
 
+### Screen captures
+
+The pad draws the key being pressed, so a recording or a shared screen shows the PIN as it is typed. A
+view that takes a credential therefore keeps the screen out of captures while it is mounted
+(`useCaptureGuard` in `app/ui.ts`): every PIN pad (`PinKeys`) and every passphrase field, on
+**Android** (`FLAG_SECURE`). Unlike the recovery phrase's views (`useSecretScreen`, U-02 D27) it never
+waits for the answer: a lock screen draws at once. The protection goes a frame after the last such view,
+also when the wallet locks, a screen fails or the page is loaded again.
+
+**iOS** can't keep a capture out, only cover the whole window, and then nobody could unlock while
+sharing the screen, nor close a sheet. There the page shows less while the screen is recorded, mirrored
+or shared (`data-captured` on its root, set by the plugin from `UIScreen.isCaptured`): the pad draws no
+pressed key, a passphrase shown on the lock screen goes back to dots (`useCaptured`), and a field that
+shows a secret in the clear is masked (`CAPTURE_MASK`). A capture still has the number of digits, their
+rhythm and wrong tries, and the keyboard's own pop-ups while such a masked field is typed by hand. A
+**computer's** window stays capturable (#2258).
+
+Three fields show a secret in the clear as it is typed (`useClearTextGuard`): an invitation link in Join
+DashPay and in Open URI, and the console's line once it reaches the arguments of a command dash-qt keeps
+out of its history. Android keeps captures out while they are on screen, a computer while they hold one.
+Nothing is said about it on screen.
+
 ### Importing a wallet with its PIN
 
 A native importer (the official wallets' data on this phone) that has checked the old wallet's PIN
@@ -786,8 +808,10 @@ of their sheets and pages, not by each.
 The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
 it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,
 whatever its write said. If it did not land the wallet stays open, the new PIN stays due and no wallet
-is added; the next try makes it good, and until then that PIN is not tried on the vault
-(`app.device_unlock_restart`). A crash between the seal and the vault write loses nothing that was not
+is added; the next try makes it good, and until then that PIN is not tried on the vault. Every prompt
+that is given it answers `app.new_pin_unsaved`, and none sends the user to a restart: only the open app
+still has the key. Once the wallet locked there is no key left to lose, and a new session, which reads the
+vault from disk, is all that can still help (`app.device_unlock_restart`). A crash between the seal and the vault write loses nothing that was not
 lost already: the old key is gone.
 
 Accepted: on a phone that has no lock left to ask, the open wallet is the only proof of who sets the new

@@ -510,7 +510,7 @@ export type AuthRefusal =
 
 const DEVICE_FINAL: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.device_unlock_not_protected"]);
 
-const KEY_LOST: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.pin_invalidated", "app.device_unlock_restart"]);
+const KEY_LOST: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.pin_invalidated", "app.device_unlock_restart", "app.new_pin_unsaved"]);
 /** The attempt found that the phone lost the wallet's key, or that its new PIN's vault write may not have
  * landed: the status is read again, as a new PIN may be due. */
 export const foundKeyLost = (e: unknown): boolean => isAppError(e) && KEY_LOST.has(e.code);

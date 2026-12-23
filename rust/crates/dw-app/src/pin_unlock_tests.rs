@@ -4598,19 +4598,21 @@ fn a_new_pin_whose_vault_write_landed_is_in_force_whatever_the_write_said() {
     assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
 }
 
-/// The vault can't be written at all: the wallet stays open, a new PIN stays due, no wallet is added,
-/// and the PIN that did not make it is not tried on the vault. The next try makes it good.
+/// The vault can't be written at all (a full disk): the wallet stays open, a new PIN stays due, no
+/// wallet is added, and the PIN that did not make it is not tried on the vault. Nothing sends the user
+/// to a restart, which would drop the only key; the next try makes it good.
 #[test]
 fn a_new_pin_whose_vault_write_failed_stays_due_and_the_next_one_makes_it_good() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
-    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let (demo, wallet, _) = open_with_a_lost_key(&store, &clock, false);
     let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
     let blocker = vault.join("vault.dwv.tmp");
     std::fs::create_dir(&blocker).unwrap();
-    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
-    assert_eq!(code(&e), "storage", "{e}");
-    std::fs::remove_dir(&blocker).unwrap();
-    assert!(new_pin_due(&demo));
+    for _ in 0..2 {
+        let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+        assert_eq!(code(&e), "app.new_pin_unsaved", "{e}");
+        assert!(new_pin_due(&demo));
+    }
     demo.err(
         "create_wallet",
         json!({ "wordCount": 12 }),
@@ -4618,9 +4620,32 @@ fn a_new_pin_whose_vault_write_failed_stays_due_and_the_next_one_makes_it_good()
     );
     let file = vault.join("vault.dwv");
     let before = std::fs::read(&file).unwrap();
-    let e = unlock_pin(&demo, SHORT).unwrap_err();
-    assert_eq!(code(&e), "app.device_unlock_restart", "{e}");
+    let pin = json!({ "kind": "pin", "pin": SHORT });
+    let spend = json!({ "kind": "spend", "maxDuffs": 1000 });
+    for (command, args) in [
+        (
+            "unlock_with_pin",
+            json!({ "pin": SHORT, "mixingOnly": false }),
+        ),
+        (
+            "authorize",
+            json!({ "purpose": spend, "walletId": wallet, "credential": pin }),
+        ),
+        ("change_pin", json!({ "oldPin": SHORT, "newPin": OTHER })),
+        (
+            "pin_to_passphrase",
+            json!({ "pin": SHORT, "newPassphrase": "a long new passphrase" }),
+        ),
+    ] {
+        demo.err(command, args, "app.new_pin_unsaved");
+        assert_eq!(
+            demo.ok("lock_status", json!({}))["state"],
+            "unlocked",
+            "{command}"
+        );
+    }
     assert_eq!(std::fs::read(&file).unwrap(), before);
+    std::fs::remove_dir(&blocker).unwrap();
     replace_pin(demo.caller(), NEW_PIN).unwrap();
     assert!(!new_pin_due(&demo));
     assert_eq!(pin_entries(&store).len(), 2, "a seal and its record");
@@ -4628,6 +4653,24 @@ fn a_new_pin_whose_vault_write_failed_stays_due_and_the_next_one_makes_it_good()
     demo.ok("close_network", json!({}));
     demo.open();
     assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
+}
+
+/// Locked with the new PIN unsaved, the app has no key left to lose: a new session reads what the disk
+/// holds, and that is what a restart is for.
+#[test]
+fn a_restart_is_asked_for_only_once_no_key_is_left_to_lose() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let blocker = session_dir(&demo)
+        .join(dw_vault::VAULT_DIR)
+        .join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap_err();
+    let open = unlock_pin(&demo, SHORT).unwrap_err();
+    assert_eq!(code(&open), "app.new_pin_unsaved", "{open}");
+    demo.ok("lock", json!({}));
+    let locked = unlock_pin(&demo, SHORT).unwrap_err();
+    assert_eq!(code(&locked), "app.device_unlock_restart", "{locked}");
 }
 
 /// While a lost PIN is replaced, the index names the new slot before it has a seal: the wallet still
@@ -4678,12 +4721,32 @@ fn a_new_pin_that_does_not_read_back_changes_nothing() {
         }),
     ));
     let e = replace_pin(demo.caller(), SHORT).unwrap_err();
-    assert_eq!(code(&e), "app.device_unlock_failed", "{e}");
+    assert_eq!(code(&e), "app.new_pin_unsaved", "{e}");
     assert_eq!(
         (std::fs::read(&file).unwrap(), pin_entries(&store).len()),
         before
     );
     assert!(new_pin_due(&demo));
+}
+
+/// The phone's store keeps nothing (a full disk): the same answer, and nothing changed.
+#[test]
+fn a_new_pin_whose_entry_the_store_does_not_keep_says_it_was_not_saved() {
+    for entry in ["dw-pin-", "dw-pinstate-"] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+        let before = pin_entries(&store).len();
+        (store.bound_write_failures.lock().unwrap()).push_back((
+            entry.into(),
+            DeviceStoreError::Failed("no space left".into()),
+        ));
+        let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+        assert_eq!(code(&e), "app.new_pin_unsaved", "{entry}: {e}");
+        assert_eq!(pin_entries(&store).len(), before, "{entry}");
+        assert!(new_pin_due(&demo), "{entry}");
+        replace_pin(demo.caller(), SHORT).unwrap();
+        assert!(!new_pin_due(&demo), "{entry}");
+    }
 }
 
 /// The phone's lock refused, or the phrase backed up while its prompt was up: no new PIN.
