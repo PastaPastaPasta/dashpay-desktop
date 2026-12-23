@@ -1836,10 +1836,10 @@ fn keeps_the_fuller_old_backup(before_reset: bool) {
             session.backups.settled() && listed(id).len() == 2
         });
     };
-    if before_reset {
+    let added_again = before_reset.then(|| {
         add_again();
-        rename(id, "2020-02-01");
-    }
+        rename(id, "2020-02-01").0
+    });
     engine
         .block_on(session.recover_vault(
             recovered.0,
@@ -1855,6 +1855,8 @@ fn keeps_the_fuller_old_backup(before_reset: bool) {
     engine.block_on(session.settle_old_copies());
 
     assert!(std::fs::read(&old).ok() == Some(bytes), "the old backup");
+    // The replaced vault's other backup holds nothing the new one does not.
+    assert!(added_again.is_none_or(|b| !b.exists()));
     assert_eq!(session.vault().status().replaced_vault_copies, 1);
     let (other, restored) = open(dir.path().join("b"), Arc::new(Notices::default()));
     let passphrase = Zeroizing::new(VAULT_PASSPHRASE.to_vec());

@@ -68,10 +68,11 @@ written, the slot of each older automatic one is rewritten for it (`reseal_backu
 and header line stay byte for byte, and the file is replaced whole). A version 1 bundle, which has
 no key of its own, is deleted instead, once a current backup is proved to hold the same secrets. After a recovery with a recovery phrase, the replaced vault's
 automatic backups and its file (`vault.dwv.replaced-*`) are deleted, each only when this vault is
-proved to hold the same keys: a wallet not added back keeps both. Neither goes while a backup is from before its
-wallet was last added (`wallets.created_at` later than the header's `created_at`): removing a wallet deletes its
-app.sqlite rows, so that backup may be the only copy of them. The current backup that stands in for a deleted one is
-no older than it. What could not be done is tried again after the next start. The vault says that copies are to follow in the write that sets the
+proved to hold the same keys: a wallet not added back keeps both. No backup is deleted here, a version 1 one
+included, that is from before its wallet was last added (`wallets.created_at` later than the header's `created_at`):
+removing a wallet deletes its app.sqlite rows, so it may be the only copy of them. The replaced vault's file stays with
+it; other backups don't. The current backup that stands in for a deleted one is no older than it. Rotation (QT-116) still
+counts and deletes a backup that stayed. What could not be done is tried again after the next start. The vault says that copies are to follow in the write that sets the
 passphrase (`slot_p.copies_follow`); `backup.copies_followed` in `settings_kv` holds the slot's salt once
 they have. While the vault counts as opened by a device's secret (`set_device_bound`: a phone that has not yet
 forgotten its old one) no backup is written, so nothing follows until it has. A slot an earlier version wrote does not say; it counts as
