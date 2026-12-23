@@ -87,7 +87,7 @@ def main():
         page = shorten(page, LIMIT - ROOM)
         page = block("taken-back", (
             "> [!CAUTION]\n"
-            f"> **Do not use {args.tag}: it was taken back.** {quote(args.reason)[:2000]}\n"
+            f"> **Do not use {args.tag}: it was taken back.** {quote(args.reason[:1500])}\n"
             f"> Installed copies are no longer offered it.{use} If you already run it, stay on it until the next version is out: an\n"
             "> older app may not open the wallet it wrote.")) + page
     limit = LIMIT - ROOM if args.do == "under-test" else LIMIT

@@ -13,7 +13,8 @@
 #      main whose title names the tag and the SHA-256 of its SHA256SUMS. GitHub sets the title from the run's inputs, and
 #      the run fails when the release's SHA256SUMS has another checksum, so no run of other files counts;
 #   5. no open issue is labelled release-blocker or release-hold;
-#   6. it has been out for 24 hours if a stored format of the wallet changed since Latest (stored-formats.sh).
+#   6. it has been out for 24 hours if a stored format of the wallet changed (stored-formats.sh) since Latest or since a
+#      version that was taken back after Latest: copies of those stay installed, and update to this one.
 #
 # --record writes the answer with the runs it relied on, as Markdown for the release page.
 set -euo pipefail
@@ -93,13 +94,22 @@ app_test rc-smoke.yml "Windows app test" "gh workflow run rc-smoke.yml --ref mai
 app_test linux-smoke.yml "Linux app test" "gh workflow run linux-smoke.yml --ref main"
 
 age=$(jq '((now - (.published_at | fromdate)) / 3600) | floor' "$work/release.json")
+back=$(gh api "repos/$repo/releases" --paginate --jq '.[] | select((.draft | not) and .prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+  and ((.body // "") | test("^<!-- taken-back -->"; "m"))) | .tag_name') || die "cannot list the versions that were taken back"
+# Those between Latest and this version, in order.
+back=$(printf '%s\n' "$latest" "$back" "$tag" | grep . | sort -t. -k1.2,1n -k2,2n -k3,3n -u |
+  awk -v from="$latest" -v to="$tag" '$0 == to { exit } from == "" || seen { print } $0 == from { seen = 1 }')
+compared=
 formats=
-if [[ -n "$latest" ]]; then
-  formats=$("$here/stored-formats.sh" changed "refs/tags/$latest" "$sha") || die "cannot compare the stored formats of $latest and $tag"
-  formats=$(paste -sd ';' - <<< "$formats" | sed 's/;/; /g')
-fi
+for old in $latest $back; do
+  git fetch --quiet origin "+refs/tags/$old:refs/tags/$old" || die "cannot fetch the tag $old"
+  changed=$("$here/stored-formats.sh" changed "refs/tags/$old" "$sha") || die "cannot compare the stored formats of $old and $tag"
+  compared+="${compared:+, }$old$([[ "$old" == "$latest" ]] || echo " (taken back)")"
+  [[ -z "$changed" ]] || formats+="${formats:+; }since $old: $(paste -sd ';' - <<< "$changed" | sed 's/;/; /g')"
+done
 [[ -z "$formats" ]] || ((age >= 24)) ||
-  die "a stored format of the wallet changed since $latest ($formats), so $tag needs 24 hours as a pre-release; it has been out for $age h"
+  die "a stored format of the wallet changed ($formats), so $tag needs 24 hours as a pre-release; it has been out for $age h"
+if [[ -z "$compared" ]]; then formats="nothing to compare with"; else formats="${formats:-no} (compared with $compared)"; fi
 
 echo "promotion-gate: $tag ($sha) may become Latest: CI $ci_run, Nightly $nightly_run, app tests ${apps[*]##*|}, out for $age h"
 if [[ -n "$record" ]]; then
@@ -119,7 +129,7 @@ if [[ -n "$record" ]]; then
     echo "| Nightly | $(run_link "$nightly_run")${nightly_note:+ ($nightly_note)} |"
     for app in "${apps[@]}"; do echo "| ${app%%|*} | $(run_link "${app##*|}") |"; done
     echo "| Version before | ${latest:-none} |"
-    echo "| Stored wallet formats changed | ${formats:-no} |"
+    echo "| Stored wallet formats changed | $formats |"
     echo "| Time as a pre-release | $age h |"
     echo
     echo "</details>"

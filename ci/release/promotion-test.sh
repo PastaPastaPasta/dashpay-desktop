@@ -194,11 +194,23 @@ promotion_gate() {
   gate v1.0.0
   check "gate: the Latest release itself is refused" 'refused "is the Latest release already"'
   good 1.1.0 0; gate v1.1.0
-  check "gate: a changed stored format needs 24 hours, and is named" 'refused "file.rs FORMAT), so v1.1.0 needs 24 hours as a pre-release; it has been out for 0 h"'
+  check "gate: a changed stored format needs 24 hours, and is named" 'refused "since v1.0.0: rust/crates/dw-vault/src/file.rs FORMAT), so v1.1.0 needs 24 hours as a pre-release; it has been out for 0 h"'
   good 1.1.0 25; gate v1.1.0
-  check "gate: after 24 hours it passes, and the record says what changed" '[[ $rc -eq 0 ]] && grep -q "Stored wallet formats changed | rust/crates/dw-vault/src/file.rs FORMAT" "$work/record.md"'
+  check "gate: after 24 hours it passes, and the record says what changed" '[[ $rc -eq 0 ]] && grep -qF "Stored wallet formats changed | since v1.0.0: rust/crates/dw-vault/src/file.rs FORMAT (compared with v1.0.0)" "$work/record.md"'
   good 1.0.1 0; gate v1.0.1
-  check "gate: without one there is no waiting time" '[[ $rc -eq 0 ]]'
+  check "gate: without one there is no waiting time" '[[ $rc -eq 0 ]] && grep -qF "changed | no (compared with v1.0.0)" "$work/record.md"'
+  # Copies of a version that was taken back stay installed.
+  good 1.1.0 0; promote --take-back v1.0.0 --reason "It loses the draft of a payment."; gate v1.1.0
+  check "gate: with nothing Latest, a changed format counts from the version that was taken back" 'refused "since v1.0.0: rust" && grep -q "needs 24 hours" "$work/out"'
+  good 1.1.0 25; promote --take-back v1.0.0 --reason "It loses the draft of a payment."; gate v1.1.0
+  check "gate: and the record names it" '[[ $rc -eq 0 ]] && grep -qF "(compared with v1.0.0 (taken back))" "$work/record.md"'
+  good 1.1.0 0; git tag v1.0.5 v1.1.0; git push -q origin v1.0.5
+  set_state '.releases += [{id: 5, tag_name: "v1.0.5", draft: false, prerelease: true, body: "<!-- taken-back -->\nx\n<!-- /taken-back -->\n", assets: []}]'; gate v1.1.0
+  check "gate: Latest counts beside a newer version that was taken back" 'refused "since v1.0.0: rust"'
+  set_state '.releases[0].published_at = "2026-01-01T00:00:00Z"'; gate v1.1.0
+  check "gate: and the record names both" '[[ $rc -eq 0 ]] && grep -qF "(compared with v1.0.0, v1.0.5 (taken back))" "$work/record.md"'
+  good 1.0.1 0; set_state '.releases |= map(select(.tag_name != "v1.0.0"))'; gate v1.0.1
+  check "gate: a first version has nothing to compare with, and the record says so" '[[ $rc -eq 0 ]] && grep -qF "changed | nothing to compare with |" "$work/record.md"'
 
 }
 
@@ -246,6 +258,9 @@ promoting() {
   check "take back: a version whose tests failed gets the warning too, and was never Latest" '[[ $rc -eq 0 ]] && never_latest v1.0.1 && rel v1.0.1 .body | grep -q "Do not use" && ! rel v1.0.1 .body | grep -q "under test"'
   good; promote v1.0.1; publish 1.1.0; tested 1.1.0; set_state "(.releases[0].published_at) = (now - 90000 | floor | todate)"; promote v1.1.0; promote --take-back v1.0.1 --reason "$bad"
   check "take back: an old version leaves a newer Latest alone" '[[ $rc -eq 0 && $(latest) == v1.1.0 && $(rel v1.0.1 .prerelease) == true ]]'
+  good; promote --take-back v1.0.1 --reason "$(printf 'x@%.0s' $(seq 1000))"
+  check "take back: a very long reason leaves no comment open" \
+    '[[ $rc -eq 0 && $(rel v1.0.1 .body | grep -o "<!--" | wc -l) -eq $(rel v1.0.1 .body | grep -o -- "-->" | wc -l) ]]'
   good; promote v1.0.1; promote --take-back v1.0.1 --reason "bad"
   check "take back: needs a reason users can read" 'refused "--reason must tell users" && [[ $(latest) == v1.0.1 ]]'
   fresh "$work/gh"; promote --take-back v1.0.0 --reason "$bad"

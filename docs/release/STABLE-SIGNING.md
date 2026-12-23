@@ -94,8 +94,9 @@ Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that 
 7. **Verify** as in [`CHECKLIST.md`](CHECKLIST.md) section 7, the update from the version before included: before the
    promotion no installed copy can be offered it, so the app tests cannot cover that.
 
-**A day's wait when the wallet's data changed.** If a stored format changed since the Latest version, the gate wants 24
-hours as a pre-release, because users may not be able to go back. `ci/release/stored-formats.sh` decides, by the
+**A day's wait when the wallet's data changed.** If a stored format changed since the Latest version, or since one that
+was taken back after it and may still be installed, the gate wants 24 hours as a pre-release, because users may not be
+able to go back. `ci/release/stored-formats.sh` decides, by the
 migrations and version constants listed in `ci/release/stored-formats.txt`. The Rust lint job fails when a version
 constant is missing from the list. It does not see a changed encoding whose version nobody raised, nor changes to
 `shielded.sqlite`, whose tables the pinned library changes without a version.
