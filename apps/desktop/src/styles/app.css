@@ -4811,7 +4811,9 @@ select.verbatim,
   outline: none;
 }
 
+/* A name a hair too wide for its card ("Экранированный") takes a little of the padding, not a second line. */
 .pay-from-name {
+  margin-inline-end: calc(-1 * var(--dw-space-xs));
   overflow-wrap: anywhere;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
