@@ -1421,17 +1421,24 @@ impl NetworkSession {
     /// Starts an automatic backup of every wallet in the background, once
     /// per session: at open (dash-qt backs a wallet up when it loads,
     /// QT-116), or while an encrypted vault is locked then, at its first
-    /// unlock. A wallet that finds the vault locked again ends the run, and
-    /// the next unlock starts it over (at once, if one came while the run
-    /// was ending).
+    /// unlock. A wallet that finds the vault locked again, or unlocked
+    /// without the key a backup is sealed with (a phone's biometric unlock,
+    /// [`Vault::unlock_quick`]), ends the run, and the next unlock, or the
+    /// passphrase given to the open vault, starts it over (at once, if one
+    /// came since the run started).
     pub(crate) fn back_up_every_wallet_once(self: &Arc<Self>) {
         if !matches!(
             self.vault.lock_state(),
             LockState::Unlocked | LockState::Unencrypted
-        ) || self.backups.started.swap(true, Ordering::SeqCst)
-        {
+        ) {
             return;
         }
+        // Before `started` is read, so a run that is ending can't miss it.
+        self.backups.asked_again.store(true, Ordering::SeqCst);
+        if self.backups.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.backups.asked_again.store(false, Ordering::SeqCst);
         #[cfg(test)]
         self.backups.runs.fetch_add(1, Ordering::SeqCst);
         let this = Arc::clone(self);
@@ -1446,7 +1453,9 @@ impl NetworkSession {
                     #[cfg(test)]
                     crate::coins::pause_at(&this.backups.pause_locked).await;
                     this.backups.started.store(false, Ordering::SeqCst);
-                    this.back_up_every_wallet_once();
+                    if this.backups.asked_again.load(Ordering::SeqCst) {
+                        this.back_up_every_wallet_once();
+                    }
                     break;
                 }
             }
@@ -1545,6 +1554,8 @@ pub(crate) enum AutomaticRun {
 pub(crate) struct BackupRuntime {
     /// [`NetworkSession::back_up_every_wallet_once`] ran.
     started: AtomicBool,
+    /// It was called again since that run started.
+    asked_again: AtomicBool,
     /// Orders `set_backup_policy` with each automatic backup.
     policy: tokio::sync::Mutex<()>,
     /// Wallets whose automatic backup is being written.
