@@ -136,6 +136,10 @@ describe("the status bar", () => {
   it("goes on with the contacts when the seed's check only ran out of time", () => {
     const unverified = (pendingContactCrypto: number, contactsPaused: boolean) => platformItem(platform({ startup: "seedBindingUnverified", pendingContactCrypto, contactsPaused }))!;
     expect(row(unverified(74, false))).toBe("Setting up contacts (74 left)");
+    for (const lock of ["locked", "unlockedMixingOnly"] as const) {
+      const locked = platformItem(platform({ startup: "seedBindingUnverified", pendingContactCrypto: 74 }), false, lock);
+      expect(locked?.state).toBe("incomplete");
+    }
     expect(row(unverified(74, true))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
   });
 

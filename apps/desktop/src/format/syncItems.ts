@@ -48,8 +48,11 @@ function contactsItem(s: DashPaySyncStatus, lock: LockStateName | undefined): Sy
   const contacts = s.pendingContactCrypto;
   // A seed that could not be checked in time leaves them queued too, and the next try checks it again.
   if (s.startup !== "partialAccountsPending" && !(s.startup === "seedBindingUnverified" && contacts > 0 && !s.contactsPaused)) return null;
-  if (lock === "locked") return item("platform", "unlock");
-  if (lock === "unlockedMixingOnly") return item("platform", "unlockFully");
+  if (lock === "locked" || lock === "unlockedMixingOnly") {
+    // It can also be another wallet's seed, which no unlock settles.
+    if (s.startup === "seedBindingUnverified") return null;
+    return item("platform", lock === "locked" ? "unlock" : "unlockFully");
+  }
   if (contacts > 0) return { ...item("platform", s.contactsPaused ? "incomplete" : "syncing"), contacts };
   return s.contactsPaused ? { ...item("platform", "incomplete"), pass: true } : item("platform", "syncing");
 }
