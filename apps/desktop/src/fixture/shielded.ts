@@ -144,6 +144,8 @@ export interface FixtureMove {
   /** `source`: the account a transition's notes are of, 0 or the tip account (1). */
   steps: { credits: string; fee: string; taken: string[]; done: boolean; activity?: string; source?: number }[];
   dismissed: boolean;
+  /** The gift card payment it is made for. */
+  purchase?: PurchaseIntent | null;
   /** A transition's notes were spent elsewhere: no more run. */
   blocked?: boolean;
   /** A note received since takes the next transition's notes' place: a finish would refuse. */
@@ -1080,6 +1082,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const address = to === "core" ? HANDLERS.current_receive_address!({ walletId }, ctx).address : ctx.world.pending.platform!.receive.address;
     const m: FixtureMove = { id: `move${(s.moves?.length ?? 0) + 1}`, to, address, createdAt: NOW, steps: steps.map((st) => ({ credits: String(st.credits), fee: String(st.fee), taken: st.taken.map(String), done: false, ...(st.source ? { source: st.source } : {}) })), dismissed: false };
     s.moves = [...(s.moves ?? []), m];
+    m.purchase = purchase;
     const stopped = runMove(ctx, walletId, s, m);
     linkPurchase(s, purchase, rows);
     return moveOutcome(s, m, stopped);
@@ -1092,8 +1095,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
   },
   stop_purchase_moves: ({ walletId, provider, order }: { walletId: string; provider: string; order: string }, ctx: Ctx): null => {
     const s = shieldedOf(ctx, walletId, "stop_purchase_moves");
-    const made = new Set((s.purchases ?? []).filter((p) => p.provider === provider && p.order === order).map((p) => p.activity));
-    for (const m of s.moves ?? []) if (m.steps.some((st) => st.activity && made.has(st.activity))) m.dismissed = true;
+    for (const m of s.moves ?? []) if (m.purchase?.provider === provider && m.purchase.order === order) m.dismissed = true;
     return null;
   },
   shielded_move_finish: ({ walletId, id, grant }: { walletId: string; id: string; grant: string }, ctx: Ctx): ShieldedMoveOutcome => {
@@ -1102,7 +1104,10 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const view = moveView(s, m);
     if (view.state !== "unfinished") return moveOutcome(s, m, null);
     spendGrant(ctx, walletId, grant, BigInt(view.remainingCredits));
-    return moveOutcome(s, m, runMove(ctx, walletId, s, m));
+    const rows = s.activity.length;
+    const stopped = runMove(ctx, walletId, s, m);
+    linkPurchase(s, m.purchase, rows);
+    return moveOutcome(s, m, stopped);
   },
   shielded_move_dismiss: ({ walletId, id }: { walletId: string; id: string }, ctx: Ctx): ShieldedMoveView => {
     const { s, m } = fixtureMove(ctx, walletId, id, "shielded_move_dismiss");
