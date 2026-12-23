@@ -131,7 +131,7 @@ Three more jobs are picked by path, beside the table above:
 - `phone-ui`: `phone-ui.yml`, `phone-suite.sh` or `playwright.mobile.config.ts`, which nothing else on a pull request would
   try. A change to the renderer or to a phone spec waits for `main`.
 
-**Files the Rust tests read** outside `rust/`, and the tests that read them:
+**Files the Rust tests read** outside their own package, and the tests that read them:
 
 | Path | Read by | Covered by |
 |---|---|---|
@@ -143,9 +143,13 @@ Three more jobs are picked by path, beside the table above:
 | `docs/design/E0-13-facade-coverage.md` | `dw-app` `coverage` (the table is current) | `rust-linux` for dw-app |
 | `docs/contracts/*.md` | `dw-engine`'s contract tests, and vitest | `rust-linux` for dw-engine; `desktop-renderer` |
 | `docs/release/*.asc`, `signing-identities.json` | `dw-app` `updates.rs` compiles the release keys in; `dw-update-manifest` checks them | `rust-linux` for both |
+| `rust/crates/dw-store-upgrade/data/`, `rust/crates/dw-uri/testdata/app_connect/` | `dw-engine` `store_repair_legacy_tests`, `app_connect_tests` | `rust-linux` for dw-engine and the package that holds them |
+| `rust/crates/dw-uri/testdata/link-corpus/` | `dw-fuzz` `seeds.rs` | `rust-linux` for dw-fuzz and dw-uri |
+| `rust/crates/dw-update-manifest/testdata/`, `rust/crates/dw-engine/tests/fixtures/mg07/` | `dw-app` `updates_tests`, `governance_vectors_tests` | `rust-linux` for dw-app and the package that holds them |
+| `rust/crates/dw-engine/tests/fixtures/main-store-*` | `dw-store-upgrade` `tests/restore.rs` | `rust-linux` for dw-store-upgrade and dw-engine |
 
 A new Rust test that reads another path adds it to `readers()` in `ci/github/pr-jobs.sh` and to this table. `pr-jobs-test.sh`,
-in `lint`, fails when Rust code names a file outside `rust/` that would not run its package's tests.
+in `lint`, fails when Rust code names a file outside its package that would not run its tests.
 
 `ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`) or the desktop dependency manifest, lockfile, or pnpm
 workspace configuration, unless the app's version is all that changed in `package.json`. Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is

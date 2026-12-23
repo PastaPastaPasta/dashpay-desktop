@@ -11,7 +11,7 @@ git init -q "$work/repo"
 cd "$work/repo"
 moves=rust/crates/dw-engine/src/platform/platform_moves.rs
 mkdir -p apps/desktop/src/{styles,screens,api/generated,fixture/vectors} rust/crates/{dw-engine/src/platform,dw-units/src} \
-  docs/{contracts,release} ci/github .github/workflows
+  rust/crates/{dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07} docs/{contracts,release} ci/github .github/workflows
 printf '{\n  "name": "app",\n  "version": "1.0.0",\n  "dependencies": {\n    "a": "1.0.0"\n  }\n}\n' > apps/desktop/package.json
 printf '[package]\nversion = "1"\n[features]\n# fuzzing\nfee-meter = ["drive/full"]\n' > rust/crates/dw-engine/Cargo.toml
 printf '[package]\n' > rust/crates/dw-units/Cargo.toml
@@ -19,7 +19,7 @@ printf 'platform = { git = "https://github.com/o/platform", rev = "1" }\nserde =
 printf 'fn a() {}\n/// What the fee source keeps: the band.\n    bound: (1, 2),\nfn label() {}\n' > "$moves"
 echo x | tee apps/desktop/src/styles/app.css apps/desktop/src/screens/Home.tsx apps/desktop/src/api/generated/commands.ts docs/ci.md \
   docs/contracts/a.md ci/a.sh ci/github/{release-a,rustc-one-large}.sh .github/workflows/{ci,nightly}.yml \
-  apps/desktop/src/fixture/{handlers.ts,vectors/a.json} docs/release/{NOTES.md,release-key.asc} rust/crates/dw-units/{src/lib.rs,data.md} rust/crates/dw-engine/src/platform/{credit_costs,withdrawal}.rs > /dev/null
+  apps/desktop/src/fixture/{handlers.ts,vectors/a.json} docs/release/{NOTES.md,release-key.asc} rust/crates/dw-units/{src/lib.rs,data.md} rust/crates/{dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07}/a rust/crates/dw-engine/src/platform/{credit_costs,withdrawal}.rs > /dev/null
 git add apps rust docs ci .github
 base=$(git commit-tree "$(git write-tree)" -m base)
 
@@ -42,6 +42,7 @@ expect() {
   fi
   for want in $2; do
     line=$(grep "^${want%%=*}=" <<< "$got")
+    line=${line// /_}
     [[ $line == "$want" ]] || { echo "FAIL: $1: expected $want, got $line"; fail=1; return; }
   done
   echo "ok: $1"
@@ -64,6 +65,8 @@ expect "so does a version bump with a dependency" "ui=true" "$pkg" 's/1\.0\.0/1.
 expect "so does a nested version key" "ui=true" "$pkg" 's/    "a": "1.0.0"/    "version": "1.0.1"/'
 expect "a crate tests that crate" "rust=true crates=dw-units fees=false" rust/crates/dw-units/src/lib.rs 's/x/y/'
 expect "so does a document in it, which it may compile in" "rust=true lint=true crates=dw-units" rust/crates/dw-units/data.md 's/x/y/'
+expect "a fixture tests its own package and the one that reads it" "rust=true crates=dw-engine_dw-app" $engine/tests/fixtures/mg07/a 's/x/y/'
+expect "a file of a package without a manifest tests the whole workspace" "rust=true crates=" rust/crates/dw-uri/testdata/link-corpus/a 's/x/y/'
 expect "a new script tests the whole workspace" "rust=true crates=" ci/a.sh 's/x/y/'
 expect "so does one the Rust jobs run" "rust=true crates=" ci/github/rustc-one-large.sh 's/x/y/'
 expect "so does ci.yml" "rust=true crates=" .github/workflows/ci.yml 's/x/y/'
@@ -80,15 +83,25 @@ expect "a new Platform revision does" "fees=true crates=" rust/Cargo.toml 's/rev
 expect "another dependency does not" "fees=false crates=" rust/Cargo.toml 's/serde = "1"/serde = "2"/'
 FUNDS_FULL_SUITE=true expect "the funds switch runs everything on a funds path" "rust=true ui=true crates=" rust/crates/dw-units/src/lib.rs 's/x/y/'
 
-# Every file outside rust/ that Rust code names runs the tests of the package that names it. Left out: testdata/, which
-# runs the whole workspace, and two of the scans that the Rust jobs run whichever packages changed (`scans` in rust-tests.sh).
+# Every file outside its package that Rust code names runs the tests of the package that names it. Left out: testdata/
+# but for its documents, which runs the whole workspace, and the scans that the Rust jobs run whichever packages changed
+# (rust-tests.sh).
 repo=$(git -C "$here" rev-parse --show-toplevel)
-named=$(git -C "$repo" grep -oE '"(\{[^}]*\})?/?(\.\./)*(apps/desktop|docs|ci|packaging|\.github|scripts|tools|probes)/[^" ]+' -- 'rust/**/*.rs' \
+named=$(git -C "$repo" grep -oE \
+  -e '"(\{[^}]*\})?/?(\.\./)*(apps/desktop|docs|ci|packaging|\.github|scripts|tools|probes|rust/(crates|bin)/[^/" ]+)/[^" ]+' \
+  -e '"(\{[^}]*\})?/?(\.\./){3,}(testdata/[^" ]+|[^/" ]+)\.md' \
+  -e '"(\{[^}]*\})?/?(\.\./)+(dw-[a-z-]+|dwcli)/[^" ]+' -- 'rust/**/*.rs' \
   ':!rust/crates/dw-protx/tests/no_operator_signing.rs' ':!rust/crates/dw-engine/tests/shielded_keyset_in_process.rs' |
-  sed -E 's#^rust/(crates|bin)/([^/]+)/[^:]*:"(\{[^}]*\})?/?(\.\./)*#\2 #' | sort -u)
+  sed -E 's#^rust/fuzz/#rust/crates/dw-fuzz/#; s#^rust/(crates|bin)/([^/]+)/[^:]*:"(\{[^}]*\})?/?(\.\./)*#\2 #
+    s# (dw-[a-z-]+/)# rust/crates/\1#; s# dwcli/# rust/bin/dwcli/#' | sort -u)
 checked=0 empty=$(git commit-tree "$(git mktree < /dev/null)" -m empty) blob=$(echo x | git hash-object -w --stdin)
+# The packages as they are: pr-jobs.sh runs the whole workspace for a file of a package without a manifest.
+while IFS= read -r file; do
+  mkdir -p "${file%/*}"
+  echo x > "$file"
+done < <(git -C "$repo" ls-files -- 'rust/crates/*/Cargo.toml' 'rust/bin/*/Cargo.toml')
 while read -r crate path; do
-  # A directory stands for its code, data and keys: not its documents, pictures or certificates.
+  # A directory outside rust/ stands for its code, data and keys: not its documents, pictures or certificates.
   while IFS= read -r file; do
     git read-tree --empty
     git update-index --add --cacheinfo "100644,$blob,$file"
@@ -100,8 +113,21 @@ while read -r crate path; do
       echo "FAIL: $crate reads $file, which does not run its tests: add it to readers() in ci/github/pr-jobs.sh"
       fail=1
     fi
-  done < <(git -C "$repo" ls-files -- "$path" | if [[ -d $repo/$path ]]; then grep -E '\.(rs|tsx?|js|mjs|json|toml|ya?ml|sh|py|asc)$'; else cat; fi)
+  done < <(git -C "$repo" ls-files -- "$path" | if [[ -d $repo/$path && $path != rust/* ]]; then grep -E '\.(rs|tsx?|js|mjs|json|toml|ya?ml|sh|py|asc)$'; else cat; fi)
 done <<< "$named"
-[[ $checked -ge 10 ]] || { echo "FAIL: found only $checked files outside rust/ that Rust code reads"; fail=1; }
-echo "ok: the packages that read $checked files outside rust/"
+[[ $checked -ge 10 ]] || { echo "FAIL: found only $checked files outside their package that Rust code reads"; fail=1; }
+echo "ok: the packages that read $checked files outside their own directory"
+
+# A scan is run by its name: one that was renamed would run in no pull request that leaves its package alone.
+scans=$(sed -n "s/^scans='\(.*\)'$/\1/p" "$here/rust-tests.sh" | grep -oE 'binary\(=[a-z0-9_]+' | cut -d= -f2)
+[[ $(wc -l <<< "$scans") -ge 4 ]] || { echo "FAIL: found no scans in rust-tests.sh"; fail=1; }
+for scan in $scans; do
+  compgen -G "$repo/rust/crates/*/tests/$scan.rs" > /dev/null || { echo "FAIL: no test file $scan.rs, which rust-tests.sh runs"; fail=1; }
+done
+scan=$(sed -n "s/^library_scans='package(=dw-app) & test(\/::\([a-z0-9_]*\)\$\/)'$/\1/p" "$here/rust-tests.sh")
+if [[ -z $scan ]] || ! git -C "$repo" grep -qF "fn $scan()" -- rust/crates/dw-app/src; then
+  echo "FAIL: dw-app has no test '$scan', which rust-tests.sh runs"
+  fail=1
+fi
+echo "ok: the scans that rust-tests.sh names"
 exit "$fail"

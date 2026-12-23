@@ -22,8 +22,8 @@ fee_lines() {
     *) return 1 ;;
   esac
 }
-# The packages whose tests read a file outside rust/ (docs/ci.md, "Files the Rust tests read"). pr-jobs-test.sh compares
-# this with the paths the tests name.
+# The packages whose tests read a file outside their own directory (docs/ci.md, "Files the Rust tests read").
+# pr-jobs-test.sh compares this with the paths the tests name.
 readers() {
   case $1 in
     apps/desktop/src/api/generated/* | apps/desktop/src/fixture/handlers.ts) echo dw-app ;;
@@ -31,6 +31,10 @@ readers() {
     apps/desktop/src/dashpay/editProfile.ts | docs/contracts/*.md) echo dw-engine ;;
     docs/design/E0-13-facade-coverage.md) echo dw-app ;;
     docs/release/*.asc | docs/release/signing-identities.json) echo dw-app dw-update-manifest ;;
+    rust/crates/dw-store-upgrade/data/* | rust/crates/dw-uri/testdata/app_connect/*) echo dw-engine ;;
+    rust/crates/dw-uri/testdata/link-corpus/*) echo dw-fuzz ;;
+    rust/crates/dw-update-manifest/testdata/* | rust/crates/dw-engine/tests/fixtures/mg07/*) echo dw-app ;;
+    rust/crates/dw-engine/tests/fixtures/main-store-*) echo dw-store-upgrade ;;
   esac
 }
 
@@ -68,9 +72,9 @@ while IFS= read -r -d '' f; do
     # any other file that runs it (manifests, the lock, scripts, testdata) runs the whole workspace.
     if [[ $f =~ ^rust/(crates|bin)/([^/]+)/ && -f rust/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/Cargo.toml ]]; then
       add_crate "${BASH_REMATCH[2]}"
-    elif [[ -n $read_by ]]; then for crate in $read_by; do add_crate "$crate"; done
-    else full=true
+    elif [[ $f == rust/* || -z $read_by ]]; then full=true
     fi
+    for crate in $read_by; do add_crate "$crate"; done
   fi
   if [[ $FUNDS_FULL_SUITE == true && $kind != docs && ! $f =~ $copy ]] \
     && [[ $f =~ $renderer_only || $f =~ $funds_tree || $(tr '[:upper:]' '[:lower:]' <<< "$f") =~ $funds_word ]]; then
