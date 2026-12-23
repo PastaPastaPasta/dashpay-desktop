@@ -190,7 +190,7 @@ pub enum ShieldedCmd {
         to: String,
         #[arg(long)]
         credits: u64,
-        /// At most 36 bytes.
+        /// At most 32 bytes.
         #[arg(long)]
         memo: Option<String>,
         #[arg(long)]
@@ -890,6 +890,7 @@ fn platform_params(e: &PlatformError) -> Value {
         | P::LeaseExpired
         | P::NetworkNotOpen
         | P::WalletNotFound
+        | P::GapLimit
         | P::RescanInterrupted
         | P::NotForSale
         | P::Identity(IdentityError::NotFound)
@@ -1871,7 +1872,7 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 grant,
                 dw_engine::platform::ShieldedSendOptions {
                     confirm_unrecorded,
-                    tip: false,
+                    tip: None,
                 },
             ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
@@ -1907,6 +1908,7 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 to,
                 grant,
                 confirm_unrecorded,
+                None,
                 None,
             ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
@@ -3077,7 +3079,7 @@ mod tests {
 
     /// A fresh wallet before `start_spv`: nothing ran, and quorum keys come
     /// from SPV only (strict mode, E0-10b).
-    const SYNC_STATUS: &str = r#"{"ok":true,"result":{"startup":"not_run","last_pass":null,"pending_contact_crypto":0,"loops":[{"sync_loop":"identity_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"dash_pay_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"dpns_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"platform_address_sync","running":false,"last_run_at":null,"next_run_at":null}],"quorum_source":"spv","platform_enabled":true,"addresses":"pending"}}"#;
+    const SYNC_STATUS: &str = r#"{"ok":true,"result":{"startup":"not_run","last_pass":null,"pending_contact_crypto":0,"contacts_paused":false,"loops":[{"sync_loop":"identity_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"dash_pay_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"dpns_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"platform_address_sync","running":false,"last_run_at":null,"next_run_at":null}],"quorum_source":"spv","platform_enabled":true,"addresses":"pending"}}"#;
 
     /// `I` and `C` are not identity ids.
     const NOT_BASE58: &str = r#"{"ok":false,"error":{"code":"invalid_argument","message":"invalid argument: not a Base58 identity id","params":{"detail":"not a Base58 identity id"}}}"#;

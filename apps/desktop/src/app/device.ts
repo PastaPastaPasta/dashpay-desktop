@@ -12,9 +12,8 @@
 // Adding a call: a `device_*` command in dw-app, an optional method on `DeviceBridge`, its native
 // wiring in `nativeBridge`, and a no-op-safe wrapper on `device`.
 
-import { invoke } from "@tauri-apps/api/core";
 import * as cmd from "../api/generated/commands";
-import type { DeviceInfo as NativeInfo, PastePlace, ShellTexts } from "../api/generated/types";
+import type { DeviceInfo as NativeInfo, PastePlace, ScannerStart, ShellTexts } from "../api/generated/types";
 import { overOwnSurface } from "./appPresence";
 
 export type DeviceOs = "macos" | "windows" | "linux" | "ios" | "android" | "web";
@@ -67,6 +66,10 @@ export interface DeviceCapabilities {
   /** `pasteButton` puts the system's one-tap Paste button (iOS 16+'s UIPasteControl) over the
    * renderer's own; its text arrives as the shell event `pasted`. */
   pasteButton?: boolean;
+  /** Settings lists the experimental features: a computer, and a phone's test build. */
+  experiments?: boolean;
+  /** `share` takes `supportLog`: the shell keeps a log it can hand over. */
+  supportLog?: boolean;
 }
 
 export type BiometricKind = "face" | "fingerprint";
@@ -106,6 +109,8 @@ export interface ShareContent {
   url?: string;
   /** A file (a CSV, a QR image); the native share sheet only. */
   file?: { name: string; mimeType: string; dataBase64: string };
+  /** The text goes as a file with the app's log after it (`capabilities.supportLog`). */
+  supportLog?: boolean;
 }
 
 export type NotificationPermission = "granted" | "denied" | "prompt";
@@ -115,8 +120,13 @@ export interface DeviceBridge {
   info: DeviceInfo;
   haptic?(kind: HapticKind): Promise<void>;
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
-  /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
-  scan?(): Promise<string[] | null>;
+  /** Starts the native live QR scanner preview behind the transparent web view; decoded codes
+   * arrive as the shell event `scanned`. */
+  scannerStart?(): Promise<ScannerStart>;
+  /** Stops the native live QR scanner and removes its preview view. */
+  scannerStop?(): Promise<void>;
+  /** Turns the active native scanner's torch on or off; answers the resulting state. */
+  scannerTorch?(on: boolean): Promise<boolean>;
   /** The OS's location fix (it asks the user for permission itself). */
   locate?(fresh: boolean): Promise<Located>;
   /** The clipboard's text (a native clipboard plugin). */
@@ -185,7 +195,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
     capabilities: {
       haptics: mobile && typeof nav?.vibrate === "function",
       share: mobile && typeof nav?.share === "function",
-      nativeScan: false,
+      // The fixture build's phone has a native scanner (`&nativeScan=1`): `fixtureScanner` stands in for it.
+      nativeScan: mobile && params.get("nativeScan") === "1",
       biometrics,
       systemBack: mobile,
       screenCapture: !mobile,
@@ -204,6 +215,10 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       locationSettings: mobile && params.get("locationSettings") === "1",
       // And the system Paste button (`&pasteButton=1`): `fixturePasteButton` records it.
       pasteButton: mobile && params.get("pasteButton") === "1",
+      // And it keeps a log, where it has a share sheet.
+      // Its test build's Settings list the experimental features (`&experiments=1`).
+      experiments: !mobile || params.get("experiments") === "1",
+      supportLog: mobile && forced !== null && typeof nav?.share === "function",
     },
   };
 }
@@ -223,18 +238,13 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     info,
     haptic: (kind) => cmd.deviceHaptic(kind).then(() => undefined),
     share: (content) => cmd.deviceShare(content),
-    // The official plugin keeps its Rust handle private: its own commands (capabilities/mobile.json).
-    scan: async () => {
-      const granted = await invoke<{ camera: string }>("plugin:barcode-scanner|request_permissions");
-      if (granted.camera !== "granted") return null;
-      try {
-        const read = await invoke<{ content: string }>("plugin:barcode-scanner|scan", { formats: ["QR_CODE"], windowed: false });
-        return [read.content];
-      } catch (e) {
-        if (String(e).toLowerCase().includes("cancel")) return null;
-        throw e;
-      }
-    },
+    ...(info.capabilities.nativeScan
+      ? {
+          scannerStart: () => cmd.deviceScannerStart(),
+          scannerStop: () => cmd.deviceScannerStop().then(() => undefined),
+          scannerTorch: (on: boolean) => cmd.deviceScannerTorch(on),
+        }
+      : {}),
     statusBar: (style) => cmd.deviceSetStatusBar(style).then(() => undefined),
     openMaps: (query) => cmd.deviceOpenMaps(query).then(() => undefined),
     notifications: (ask) => cmd.deviceNotifications(ask),
@@ -270,7 +280,7 @@ let pasteQueue: Promise<unknown> = Promise.resolve();
 let pasteAsked = 0;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = fixtureLocate(fixtureCovers(fixturePasteButton(fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) }))))));
+let bridge: DeviceBridge = fixtureLocate(fixtureCovers(fixturePasteButton(fixtureAppSettings(fixtureScanner(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) })))))));
 
 /** The fixture build's return cover (`&covers=1`): each `uncover` counts in `window.__dwUncovered`;
  * the e2e sends the presence events a shell would. */
@@ -291,6 +301,20 @@ function fixturePasteButton(web: DeviceBridge): DeviceBridge {
     ...web,
     pasteButton: async (place) => (w.__dwPastePlaces!.push(place), true),
     pasteHint: async () => w.__dwPasteHint !== false,
+  };
+}
+
+/** The fixture build's native scanner: live at once with a torch and no preview behind the page. Its
+ * starts and stops are counted on `window.__dwScanner`, whose `denied` refuses the camera; codes are the
+ * test's own `scanned` events. */
+function fixtureScanner(web: DeviceBridge): DeviceBridge {
+  if (!web.info.capabilities.nativeScan || typeof window === "undefined") return web;
+  const seen = ((window as { __dwScanner?: { starts: number; stops: number; denied: boolean } }).__dwScanner = { starts: 0, stops: 0, denied: false });
+  return {
+    ...web,
+    scannerStart: async () => ((seen.starts += 1), seen.denied ? { kind: "denied" } : { kind: "live", torch: true }),
+    scannerStop: async () => void (seen.stops += 1),
+    scannerTorch: async (on) => on,
   };
 }
 
@@ -657,10 +681,22 @@ export const device = {
     }
     void bridge.statusBar?.(style).catch(() => undefined);
   },
-  /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
-  async scan(): Promise<string[] | null> {
-    if (!bridge.info.capabilities.nativeScan || !bridge.scan) return null;
-    return overOwnSurface(() => bridge.scan!()).catch(() => null);
+  /** Starts the native live QR scanner preview behind the transparent web view; only where
+   * `capabilities.nativeScan`. */
+  async scannerStart(): Promise<ScannerStart> {
+    if (!bridge.info.capabilities.nativeScan || !bridge.scannerStart) return { kind: "unavailable" };
+    // The first call may show the OS camera permission dialog: a surface of ours.
+    return overOwnSurface(() => bridge.scannerStart!()).catch((): ScannerStart => ({ kind: "unavailable" }));
+  },
+  /** Stops the native live QR scanner and removes its preview view. */
+  async scannerStop(): Promise<void> {
+    if (!bridge.scannerStop) return;
+    await bridge.scannerStop().catch(() => undefined);
+  },
+  /** Toggles the active native scanner's torch; answers the resulting state. */
+  async scannerTorch(on: boolean): Promise<boolean> {
+    if (!bridge.scannerTorch) return false;
+    return bridge.scannerTorch(on).catch(() => false);
   },
   /** Whether the OS shows notifications; with `ask`, asks the user once. "denied" where there are none. */
   async notifications(ask = false): Promise<NotificationPermission> {

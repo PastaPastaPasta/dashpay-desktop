@@ -1045,6 +1045,10 @@ export const dashpay = {
     /** Under a non-read-only whole-contract binding whose document types declare token costs now, and
      * where a future contract update could add more. */
     tokenCostKnownMutable: "This key can spend up to {charges} per action, and the contract can add more. The funding limit doesn't apply to tokens.",
+    /** Under the DashPay profile key's row, which is off until the user turns it on. */
+    profileNote: "With this key, the app can change the addresses people pay you at.",
+    /** As `cannot`, when the app asks for the DashPay profile key. */
+    cannotProfile: "It can't spend Dash that's already in this wallet or change your other keys. It can spend your DashPay balance up to the funding limit.",
     cannot: "It can't spend Dash from this wallet or change your other keys. It can spend your DashPay balance up to the funding limit.",
     limit: "Funding limit (Dash)",
     limitHint: "The most this app can spend from your DashPay balance.",
@@ -1220,7 +1224,7 @@ export const dashpay = {
     warn: {
       masterKey: "Uses or modifies a MASTER key. A MASTER key has full control over this identity and can disable or replace every other key.",
       feeIncrease: "This request sets a non-zero processing fee increase (+{percent}%).",
-      movesFunds: "This transition moves funds or tokens out of your identity.",
+      movesFunds: "This request spends, sells or gives away something of value, or changes where you get paid.",
       partialDescription: "Some fields in this transition cannot be summarized completely. Inspect the full decoded fields below before approving.",
     },
     approve: "Sign & broadcast",
@@ -1239,6 +1243,7 @@ export const dashpay = {
       stale: "This signing request has expired or its nonce is out of date. Ask the app for a new one.",
       unknownIdentity: "This signing request is for an identity ({identity}) that isn't in any wallet on this network.",
       wrongWallet: "This signing request is for {who}, which belongs to wallet “{wallet}”. Switch wallets to review and sign it.",
+      feeTooHigh: "This signing request sets a fee far above normal, so it can't be signed. Ask the app for a new one.",
       noEligibleKey: "This identity has no eligible unbound key that can sign this transition.",
       answered: "You've already answered this signing request. Ask the app for a new one.",
       credits: "You need {amount} more in your DashPay balance. Top up, then try again.",

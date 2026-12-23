@@ -10,7 +10,7 @@ use crate::ipc::commands;
 use crate::shell::notices::ShellTexts;
 use crate::shell::device::{
     BarStyle, DeviceError, DeviceInfo, HapticKind, Located, NativeDevice, NotificationPermission,
-    PasteHint, PastePlace, ShareContent, ShareOutcome,
+    PasteHint, PastePlace, ScannerStart, ShareContent, ShareOutcome,
 };
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
@@ -31,7 +31,6 @@ impl From<DeviceError> for AppError {
 /// export: `save_file_as`, `backup_wallet`, `export_for_core` under
 /// `cfg(mobile)`). `true` when the user picked a target. `holds_keys`: a
 /// plaintext key export ([`crate::shell::device::ShareFile::holds_keys`]).
-#[cfg_attr(not(mobile), allow(dead_code))]
 pub(crate) async fn share_file(
     state: &crate::state::AppState,
     name: &str,
@@ -49,10 +48,14 @@ pub(crate) async fn share_file(
             data_base64: ::base64::engine::general_purpose::STANDARD.encode(data),
             holds_keys,
         }),
+        support_log: None,
     };
     let outcome = native(state.shell.device(), move |d| d.share(content)).await?;
     Ok(outcome == ShareOutcome::Shared)
 }
+
+/// What the shared report and log are called.
+const SUPPORT_FILE: &str = "dashpay-report.txt";
 
 /// A file's type for the receiving app, by its extension.
 fn mime_type(name: &str) -> &'static str {
@@ -103,6 +106,20 @@ commands! {
     /// The OS share sheet with `content`; answers once it closed.
     #[facade()]
     fn device_share(state, content: ShareContent) -> ShareOutcome {
+        if content.support_log == Some(true) {
+            let root = state.data_root.clone();
+            let head = content.text.unwrap_or_default();
+            let report = tauri::async_runtime::spawn_blocking(move || {
+                // A log that ended (a full disk) begins again for the next report.
+                let _ = crate::logfile::ensure(&root);
+                crate::logfile::report(&root, &head)
+            })
+            .await
+                .map_err(|e| AppError::new(AppCode::Device, e.to_string()))?;
+            return share_file(&state, SUPPORT_FILE, &report, false).await.map(|sent| {
+                if sent { ShareOutcome::Shared } else { ShareOutcome::Cancelled }
+            });
+        }
         if content.text.is_none() && content.url.is_none() && content.file.is_none() {
             return Err(AppError::new(AppCode::Device, "nothing to share"));
         }
@@ -241,5 +258,24 @@ commands! {
     #[facade()]
     fn device_set_texts(state, texts: ShellTexts) -> () {
         native(state.shell.device(), move |d| d.set_texts(texts)).await
+    }
+
+    /// Starts the phone's native live QR scanner preview behind the transparent
+    /// web view. Decoded codes arrive as `ShellEvent::Scanned`.
+    #[facade()]
+    fn device_scanner_start(state) -> ScannerStart {
+        native(state.shell.device(), |d| d.scanner_start()).await
+    }
+
+    /// Stops the phone's native live QR scanner and removes its preview view.
+    #[facade()]
+    fn device_scanner_stop(state) -> () {
+        native(state.shell.device(), |d| d.scanner_stop()).await
+    }
+
+    /// Toggles the active native scanner's torch; answers the resulting state.
+    #[facade()]
+    fn device_scanner_torch(state, on: bool) -> bool {
+        native(state.shell.device(), move |d| d.scanner_torch(on)).await
     }
 }

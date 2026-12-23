@@ -3,7 +3,7 @@
 // registered identity with contacts in every relation and channel state, pending requests in
 // both directions, and a notification journal.
 
-import type { TipAddresses, ActivityFilterName, ChannelStateName, ContactActivityItem, ContactActivityPage, ContactDetailInfo, ContactList, ContactQueryArgs, ContactSectionName, ContactSortName, ContactSummaryInfo, AvatarSourceArgs, DashPayProfile, DashPayStartupInfo, DashPayEventInfo, DashPayStatus, EventKindName, IdentitySummary, RegistrationStatus, SyncLoopStatus, SyncPassReport, AddressSync, UserHit, UserRelation } from "../api/generated/types";
+import type { TipAddresses, TipKindName, ActivityFilterName, ChannelStateName, ContactActivityItem, ContactActivityPage, ContactDetailInfo, ContactList, ContactQueryArgs, ContactSectionName, ContactSortName, ContactSummaryInfo, AvatarSourceArgs, DashPayProfile, DashPayStartupInfo, DashPayEventInfo, DashPayStatus, EventKindName, IdentitySummary, RegistrationStatus, SyncLoopStatus, SyncPassReport, AddressSync, UserHit, UserRelation } from "../api/generated/types";
 import type { IdentitiesWorld } from "./identities";
 import type { PlatformCreateOutcome, PlatformRegisterPlan, ShieldedCreateOutcome } from "./registration";
 import type { CreditsWorld } from "./topup";
@@ -11,6 +11,8 @@ import { FIXTURE_NOW, secs } from "./wallet";
 
 export interface DashPayWorld {
   tips?: Record<string, TipAddresses>;
+  /** The kinds whose address in an own profile is not the wallet's, by identity. */
+  unowned?: Record<string, TipKindName[]>;
   platformTipIndex?: number;
   status: DashPayStatus;
   startup: DashPayStartupInfo;
@@ -77,6 +79,8 @@ export interface DashPayWorld {
   lastPass?: SyncPassReport;
   /** The wallet's last Platform-address pass; absent: done. */
   addresses?: AddressSync;
+  /** The last try at the contacts' accounts got nowhere (`contactsPaused`). */
+  contactsPaused?: boolean;
   /** `dashpay_sync_status` fails (the status bar's read of it). */
   syncStatusFails?: boolean;
   /** H-09: how a contact payment's `prepare` ends for a contact whose data is `unverified`, under
@@ -394,7 +398,7 @@ const ORDERS: Record<ContactSortName, (a: ContactSummaryInfo, b: ContactSummaryI
  * four characters the start of the identity id. */
 function matches(c: ContactSummaryInfo, text: string): boolean {
   const t = text.toLowerCase();
-  return [c.username, c.displayName, c.alias].some((v) => v?.toLowerCase().includes(t)) || (text.length >= 4 && c.contact.startsWith(text));
+  return [c.username, c.displayName, c.alias].some((v) => v?.toLowerCase().includes(t.replace(/^@/, ""))) || (text.length >= 4 && c.contact.startsWith(text));
 }
 
 /** What `dashpay_contacts` answers: the sections asked for (empty = all; each once, in the query's

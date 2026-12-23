@@ -592,7 +592,9 @@ function validateDexAddressShape(chain: string, raw: string): string | null {
   if (!s) return t("dex.address.enter");
   if (isDashLike(s)) return t("dex.address.dash");
   const c = chain.toUpperCase();
-  const evm = new Set(["ETH", "ARB", "BASE", "OP", "POL", "BSC", "AVAX", "GNO"]);
+  const evm = new Set([
+    "ETH", "ARB", "BASE", "OP", "POL", "BSC", "AVAX", "GNO", "BERA", "MONAD", "XLAYER", "SCROLL", "PLASMA", "HOOD", "ADI",
+  ]);
   if (evm.has(c)) {
     return /^0x[0-9a-fA-F]{40}$/.test(s) ? null : t("dex.address.evm");
   }

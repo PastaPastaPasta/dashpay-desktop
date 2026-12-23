@@ -48,8 +48,8 @@ pub struct DeviceCapabilities {
     pub haptics: bool,
     /// `device_share` opens the OS share sheet.
     pub share: bool,
-    /// The official barcode scanner plugin is there and the device has a
-    /// camera (`plugin:barcode-scanner|scan`, from `app/device.ts` only).
+    /// The native live QR scanner (`device_scanner_start`) is available on this
+    /// device (a phone with a camera).
     pub native_scan: bool,
     /// The OS has a back gesture or button that reaches the renderer's history.
     pub system_back: bool,
@@ -98,6 +98,15 @@ pub struct DeviceCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub locate: Option<bool>,
+    /// `device_share` takes `supportLog`: the app's log goes with the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub support_log: Option<bool>,
+    /// Settings lists the experimental features: a computer, and a phone's
+    /// debug build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub experiments: Option<bool>,
 }
 
 /// What `device_info` answers.
@@ -142,6 +151,7 @@ impl DeviceInfo {
                 launch_at_login: cfg!(desktop),
                 screen_capture: cfg!(desktop),
                 self_update: cfg!(desktop),
+                experiments: cfg!(desktop).then_some(true),
                 ..DeviceCapabilities::default()
             },
         }
@@ -172,6 +182,11 @@ pub struct ShareContent {
     pub url: Option<String>,
     #[ts(optional)]
     pub file: Option<ShareFile>,
+    /// The text goes as the head of a file that holds the app's log
+    /// (`capabilities.supportLog`), which dw-app reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub support_log: Option<bool>,
 }
 
 /// A file for the share sheet (a CSV, a QR image).
@@ -315,6 +330,25 @@ pub struct PasteHint {
     pub has_text: bool,
 }
 
+/// What `device_scanner_start` answers (`ScannerStart` in app/device.ts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ScannerStart {
+    /// Camera preview is live behind the transparent web view; `torch` is true
+    /// when the active camera has a torch flash.
+    Live { torch: bool },
+    /// Camera permission was denied or restricted.
+    Denied,
+    /// No camera is available on this device.
+    NoCamera,
+    /// The camera could not start.
+    Unavailable,
+}
+
 /// Why a native call did not run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeviceError {
@@ -405,6 +439,21 @@ pub trait NativeDevice: Send + Sync {
     /// view (notifications, launcher shortcuts).
     fn set_texts(&self, _texts: super::notices::ShellTexts) -> DeviceResult<()> {
         Ok(())
+    }
+
+    /// Starts the native live QR scanner preview behind the transparent web view.
+    fn scanner_start(&self) -> DeviceResult<ScannerStart> {
+        unsupported()
+    }
+
+    /// Stops the native live QR scanner and removes its preview view.
+    fn scanner_stop(&self) -> DeviceResult<()> {
+        unsupported()
+    }
+
+    /// Toggles the active native scanner's torch and returns the resulting state.
+    fn scanner_torch(&self, _on: bool) -> DeviceResult<bool> {
+        unsupported()
     }
 }
 
@@ -532,5 +581,21 @@ mod tests {
         // Absent flags stay absent: the desktop reports none of the new calls.
         let caps = serde_json::to_value(DeviceInfo::desktop().capabilities).unwrap();
         assert!(caps.get("locate").is_none() && caps.get("pasteButton").is_none());
+        assert_eq!(
+            serde_json::to_value(ScannerStart::Live { torch: true }).unwrap(),
+            serde_json::json!({"kind": "live", "torch": true})
+        );
+        assert_eq!(
+            serde_json::to_value(ScannerStart::Denied).unwrap(),
+            serde_json::json!({"kind": "denied"})
+        );
+        assert_eq!(
+            serde_json::to_value(ScannerStart::NoCamera).unwrap(),
+            serde_json::json!({"kind": "noCamera"})
+        );
+        assert_eq!(
+            serde_json::to_value(ScannerStart::Unavailable).unwrap(),
+            serde_json::json!({"kind": "unavailable"})
+        );
     }
 }

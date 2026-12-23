@@ -273,10 +273,14 @@ Tauri's config does not reach:
 
 ### Still open on iOS
 
+The Keychain store is in place (`tauri-plugin-dw-device` `SecureStore.swift`): it holds an app PIN's
+seal and attempt record, the biometric items and a device-protected wallet's secret
+([design/MOBILE-UNLOCK.md](design/MOBILE-UNLOCK.md), which also lists what still needs a real iPhone).
+A vault with no passphrase at all, the desktop's OS-keyring choice, has no iOS store and is offered on
+no phone.
+
 | Seam | State |
 | --- | --- |
-| OS secret store | `platform-wallet-storage` has no iOS keychain arm, so a vault without a passphrase fails closed (`vault.os_store_unavailable`). A passphrase wallet works. |
-| Biometric unlock | Needs the keychain-backed quick unlock (`NSFaceIDUsageDescription` is set). The Security page still says "Touch ID or Windows Hello … this computer". |
 | File open and save | The `dialog` plugin returns security-scoped URLs, not paths; exports suit the share sheet better. |
 | Background sync | iOS suspends the process a few seconds after it leaves the screen: SPV, the Auto-Lock timer and "payment received" notifications stop until it returns (see Background sync below). |
 
@@ -299,7 +303,7 @@ mobile OSes is under `cfg(mobile)`; only what differs between them uses
 | Cargo: `tauri-plugin-window-state`, `open` | Linux, macOS, Windows | — |
 | Cargo: `rfd` | macOS, Windows | — |
 | Cargo: `tauri-plugin-single-instance` | Linux, Windows | — |
-| Cargo: `tauri-plugin-opener`, `-haptics`, `-barcode-scanner`, `-deep-link`, `-notification`, `tauri-plugin-dw-device` | — | Android, iOS |
+| Cargo: `tauri-plugin-opener`, `-haptics`, `-deep-link`, `-notification`, `tauri-plugin-dw-device` | — | Android, iOS |
 
 Outside dw-app:
 
@@ -364,8 +368,8 @@ in `ios/`, the same methods on both).
 | `info` | `device_info` | `DevicePlugin.info` (vibrator, camera) | `DevicePlugin.info` |
 | `haptic(kind)` | `device_haptic` | `tauri-plugin-haptics` | `tauri-plugin-haptics` |
 | `copied()` | `device_haptic("light")` | Android 13+ also shows its clipboard notice | |
-| `share({title,text,url,file})` | `device_share` | `DevicePlugin.share`: `ACTION_SEND` chooser, a file through the `${applicationId}.dwshare` FileProvider (cache `share/` only) | `UIActivityViewController` |
-| `scan()` | `plugin:barcode-scanner\|scan` (its Rust handle is private; `capabilities/mobile.json`, Android and iOS only); off by default (`nativeScan: false`, see Scanning) | ML Kit, full screen | AVFoundation |
+| `share({title,text,url,file,supportLog})` | `device_share` | `DevicePlugin.share`: `ACTION_SEND` chooser, a file through the `${applicationId}.dwshare` FileProvider (cache `share/` only) | `UIActivityViewController` |
+| `scannerStart()` / `scannerStop()` / `scannerTorch(on)` | `device_scanner_start`, `device_scanner_stop`, `device_scanner_torch` (and shell event `scanned`) | CameraX (`PreviewView` behind WebView) + open-source ZXing-C++ (`io.github.zxing-cpp:android`, Apache-2.0, zero Play Services) | `AVFoundation` (`AVCaptureSession` + `AVCaptureMetadataOutput` behind WebView, multi-camera macro support) |
 | `statusBar(style)` (`app/statusBar.ts`) | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | `setStatusBarStyle` (`UIViewControllerBasedStatusBarAppearance` = false) |
 | `openMaps(query)` | `device_open_maps` | `geo:0,0?q=` through the opener | `maps.apple.com/?q=` |
 | `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
@@ -418,22 +422,32 @@ send reads `false`.
 
 ### Scanning
 
-Phones scan with the renderer's camera sheet (`getUserMedia` in the web view),
-the same one the desktop uses: the web view's camera request goes through
-`shell::camera` (granted to the app's page; Android then asks for `CAMERA` at
-first use) and the sheet decodes the frames. It was proved on the emulator's
-virtual camera. `device_info` reports `nativeScan: false` on purpose:
+Phones with a camera scan through `tauri-plugin-dw-device`'s native live QR
+scanner (`nativeScan: true`, backed by `AVFoundation` on iOS and `CameraX` +
+open-source Apache-2.0 `zxing-cpp` on Android). The native camera preview
+mounts directly behind the web view while `ScanScreen`'s chrome (close, title,
+torch, viewfinder cutout, inline error alert, Paste and Choose image) sits on
+top, and decoded codes arrive continuously as `ShellEvent::Scanned` so a
+rejected QR shows its error inline without restarting the camera.
 
-- the official scanner's full-screen mode draws the preview over the web view
-  with no close control, and back does not cancel it (the user is stuck until
-  a code is read);
-- on Android it decodes with Play services' unbundled ML Kit module, which is
-  downloaded on first use: on the test image it never arrived, and phones
-  without Google Play have none.
+While the preview is live, everything between it and the scanner is clear: the
+page through `html[data-native-scan]` (app.css), and on iOS the web view's own
+background colour too, which `shell/ios.rs` sets to `LaunchBackground` and
+`Scanner.swift` puts back. The preview goes only once the page has painted over
+it. Leaving the app pauses a live camera; a start under way runs to its answer,
+because Android's permission prompt is itself an activity over the app. A
+camera that fails or that another app takes ends as `ShellEvent::ScannerLost`,
+as does an Android decoder that cannot run (its library does not load, or every
+frame fails), and a page load stops a scanner the page before it left open.
 
-`device.scan()` stays wired (and `capabilities/mobile.json` grants it) for a
-screen that brings its own overlay in `windowed: true` mode, or for iOS
-(AVFoundation, no download) once the iOS lane has tried it.
+Desktops, simulators without a camera, the web fixture build, and image/screen
+scans decode in Rust via `dw-desktop`: `rqrr`, then `rxing`'s port of
+ZXing-C++'s detector for dense codes photographed off a screen.
+
+To try it on the emulator, start it with `-camera-back virtualscene`, put a QR
+code on the wall with `adb emu virtualscene-image wall <png>` and walk there
+with `adb emu automation play
+$ANDROID_HOME/emulator/resources/macros/Walk_to_image_room`.
 
 The web view's permission request reaches `shell::camera` on Android's UI
 thread, where `Webview::url()` would wait for that same thread (and wry then
@@ -486,6 +500,49 @@ Copy; on Android 13 and 14 a Core export's chooser offers no text preview, and
 if it offers Copy, the pasted clip shows no preview and stays out of Gboard's
 clipboard history, while a backup's chooser is unchanged.
 
+### Logs
+
+A phone keeps the desktop's log file (`<data root>/logs/app.log`, set aside
+three times, 1 MiB each), owner-only, in the data root and so out of every
+backup. Nothing is sent by itself: Help & support, Report a problem puts it under
+the short report as one text file for the share sheet (`device_share` with
+`supportLog`; `logfile::report`).
+
+- The file is made to be sent on, on a computer too, and the pinned wallet and
+  Platform crates log a payment with its payee, amount, address and transaction id.
+  `log_line` writes an event's fields by an allow-list (any other reads `name=…`),
+  and in every value and message a tag stands for an id (`#3fa2c1`: the same for the
+  same id while the app runs, made with a key that is never kept), and `…` for an
+  amount, a name an error quotes, a gRPC status's metadata or a key's bytes. No link
+  or part of one is written either (`dw_uri::redact`). What `DW_LOG` prints to a
+  terminal is not touched.
+- Unless `DW_LOG` is set, nothing marks a single payment that went well, nor the block it is in. Warnings and
+  errors come from every source, info only from those `FILE_LOG_FILTER` names, whose
+  lines are the same with a payment and without: the app's start and refused commands,
+  peers, headers, ChainLocks, masternode lists, prices, store upgrades, the end of a
+  DashPay bring-up. A crate added later writes no info by itself. Warnings that an
+  ordinary payment brings too (a lock's proof that takes long, a broadcast that waits
+  for a peer or is tried again, a payment sent again at the start) are left out, and so
+  are the refusals a form gets while it is filled in, a mistyped passphrase and a closed
+  prompt among them.
+- A block's height loses its last four digits, except the chain's own: headers,
+  ChainLocks, masternode lists, the tip.
+- **What the file still shows:** when the app ran; what failed and when, a payment that
+  failed included, or a fault beside one that went well; how the sync went. Of a scan it
+  has the start, a line every ten minutes, each full batch of 5,000 blocks (about nine
+  days of the chain) with its time, and when the app was first caught up; where it had
+  fewer blocks than that to catch up with, at least a minute later than it was. A batch
+  takes longer where the wallets have more payments, so it can show in which weeks there
+  were many. A scan that starts again further back can mean a new contact. A caught-up
+  wallet that takes in a new block leaves no line, unless it stalls there.
+- A panic is logged with its thread, place and message. What the app cannot log
+  itself is read at a later start and logged then: Android 11+ says how the last
+  run ended (`ApplicationExitInfo`: a native crash, no memory, not responding),
+  iOS hands over its own crash reports (MetricKit), with the crashed thread's
+  frames as `binary+offset`. No third-party crash service.
+- Unless `DW_LOG` is set, a release build prints only startup times, short status lines and panics
+  (cut at a link) to logcat or the unified log, and on Android a plugin's own warnings.
+
 ### Deep links and shortcuts
 
 `tauri-plugin-deep-link` registers `dash`, `pay`, `dashwallet`, `dashpay` and
@@ -514,7 +571,8 @@ size by itself. It is read at start.
 
 - The signing window (payments up to the limit, in total, with no second
   prompt after an unlock; a phone's has no deadline, a computer's lasts 5
-  minutes) ends when the user leaves the app: the plugin's
+  minutes; giving a username away, listing one or sending tokens always asks)
+  ends when the user leaves the app: the plugin's
   `away` (`shell/vault_lock.rs` `window_after_presence`). The app's own
   prompts and the system surfaces opened from inside it (the biometric
   prompt, a permission alert, the share sheet, Paste, the photo picker, the
@@ -682,17 +740,27 @@ To sync in the background, and after the OS kills the process:
 - Both need a Rust entry that runs the engine without Tauri's window, and a
   per-network lock so it never runs beside the app.
 
-### Android check (by hand)
+### What CI runs for the phone app
 
-No workflow runs this yet: run it by hand before pushing Rust the phone builds.
+| Check | Pull request | Push to `main` | Daily |
+| --- | --- | --- | --- |
+| Android: clippy, the Kotlin, the device plugin's unit tests (`ci/github/android-compile-check.sh`) | when Rust, Kotlin, the Gradle project or its pins change | with the full suite | — |
+| iOS: `cargo check` for a device and the simulator, the Swift (`ci/github/ios-compile-check.sh`) | when Swift, `gen/apple`, the lockfile or Rust with iOS code changes | no | — |
+| The phone Playwright suite (`phone-ui.yml`) | when how the suite runs changes, as on `main` | `android-chromium`, less two long files, with the full suite | all three projects (`nightly.yml`) |
+| The release APK and IPA (`release.yml`) | no | no | yes, and on every release candidate |
+
+[`ci.md`](ci.md), "The phone app", has the times, and what happens when one of them fails. None of these starts the
+app: no device, emulator or simulator runs in CI.
+
+### Android check
+
+`android-check.sh` type-checks and lints dw-app and tauri-plugin-dw-device for an Android target with the NDK's clang
+for C dependencies, without Gradle or an APK. Run it before pushing Rust the phone builds:
 
 ```sh
 apps/desktop/scripts/android-check.sh            # check + clippy -D warnings, aarch64
 apps/desktop/scripts/android-check.sh check x86_64
 ```
-
-It type-checks and lints dw-app and tauri-plugin-dw-device for an Android
-target with the NDK's clang for C dependencies, without Gradle or an APK.
 
 ### iOS: what was checked on a simulator
 
@@ -732,9 +800,9 @@ Built and run on an iOS 27 simulator (Mac Studio, 2026-12-11), release build:
 
 Still to check on a device: a real notification tap (warm and cold), the
 quick actions' labels after a change of language, the cover in the app
-switcher, the web camera sheet in WKWebView (`getUserMedia` needs the usage
-description), and whether the official scanner's iOS full-screen mode can be
-closed (then `nativeScan` could be true on iOS only).
+switcher, and `tauri-plugin-dw-device`'s native AVFoundation live QR scanner
+(`Scanner.swift`, including macro lens switching and `UIPasteControl` over the
+transparent web view in light and dark mode).
 
 ### iOS on a device
 

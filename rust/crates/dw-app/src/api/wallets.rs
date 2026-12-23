@@ -10,16 +10,23 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
+use crate::api::vault::adding_wallet;
 use crate::dto::{Balances, WalletSummary, mirror_enum};
 use crate::error::AppError;
 use crate::ipc::commands;
 use crate::phrase_backup;
 use crate::state::parse_wallet_id;
 
-pub(crate) const EXCLUDED: &[(&str, &str)] = &[(
-    "NetworkSession::clear_home_pools",
-    "internal: a PIN destroyed at its last attempt clears Home's last figures with it (api/vault.rs)",
-)];
+pub(crate) const EXCLUDED: &[(&str, &str)] = &[
+    (
+        "NetworkSession::clear_home_pools",
+        "internal: a PIN destroyed at its last attempt clears Home's last figures with it (api/vault.rs)",
+    ),
+    (
+        "NetworkSession::hold_wallet_adds_for_test",
+        "test-only (`test-support`): stops a wallet being added before its seed is stored",
+    ),
+];
 
 /// A wallet made by `createWallet`. The phrase is secret: the UI shows it
 /// once and checks the user wrote it down (QT-103, IOS-004).
@@ -527,7 +534,7 @@ fn verify(
 
 /// The id of the wallet of this phrase. `None`: the phrase is refused, as the
 /// import then says.
-async fn wallet_id_of(
+pub(crate) async fn wallet_id_of(
     session: &NetworkSession,
     mnemonic: &Zeroizing<Vec<u8>>,
     bip39_passphrase: &Zeroizing<Vec<u8>>,
@@ -579,7 +586,9 @@ commands! {
     /// key. The phrase comes back so the UI can show it; it is secret.
     #[facade("NetworkSession::create_wallet")]
     fn create_wallet(state, word_count: u8) -> CreatedWallet {
-        Ok(state.session().await?.create_wallet(word_count).await?.into())
+        let session = state.session().await?;
+        let _limit = adding_wallet(&state, &session).await?;
+        Ok(session.create_wallet(word_count).await?.into())
     }
 
     /// Adds the wallet of a phrase and BIP39 passphrase (seed-safety order:
@@ -599,9 +608,11 @@ commands! {
         let dir = session.data_dir();
         // Not backed up until the wallet is there and its record says otherwise
         // (src/phrase_backup.rs): without this saved the wallet is not added.
-        let recorded = match wallet_id_of(&session, &mnemonic, &bip39_passphrase, options.core_compat).await? {
+        let id = wallet_id_of(&session, &mnemonic, &bip39_passphrase, options.core_compat).await?;
+        let limit = adding_wallet(&state, &session).await?;
+        let recorded = match id {
             Some(id) => {
-                let earlier = phrase_backup::importing(dir, &id).map_err(EngineError::Storage)?;
+                let earlier = phrase_backup::importing(dir, &id, &limit).map_err(EngineError::Storage)?;
                 Some((id, earlier))
             }
             None => None,
@@ -610,7 +621,7 @@ commands! {
             Ok(id) => id.to_string(),
             Err(e) => {
                 if let Some((id, earlier)) = recorded
-                    && let Err(e) = phrase_backup::not_imported(dir, &id, earlier)
+                    && let Err(e) = phrase_backup::not_imported(dir, &id, earlier, &limit)
                 {
                     tracing::warn!(error = %e, "the phrase backup record of a wallet not added stays pending");
                 }
@@ -618,7 +629,7 @@ commands! {
             }
         };
         // Checked when generated here, "Later" when generated and not checked, a restore otherwise.
-        if let Err(e) = phrase_backup::imported(dir, &id, &phrase) {
+        if let Err(e) = phrase_backup::imported(dir, &id, &phrase, &limit) {
             tracing::warn!(error = %e, "the new wallet's phrase backup was not recorded; it stays pending");
         }
         Ok(id)
@@ -701,7 +712,8 @@ commands! {
         let result = session.remove_wallet(id, grant_id).await;
         if result.is_ok() {
             state.walletconnect.wallet_removed(&session, id).await;
-            if let Err(e) = crate::phrase_backup::forget(session.data_dir(), &id.to_string()) {
+            let limit = state.device.pin_limit().await;
+            if let Err(e) = phrase_backup::forget(session.data_dir(), &id.to_string(), &limit) {
                 tracing::warn!(error = %e, "the removed wallet's phrase backup record stays");
             }
         }

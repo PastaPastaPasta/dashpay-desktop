@@ -27,7 +27,7 @@ import { exportHistory } from "../history/exportCsv";
 import { exportTax } from "../history/taxCsv";
 import { TAX_CATEGORIES, taxClassOf, taxClassTitle, useTxNotes, type TaxClass } from "../history/taxCategory";
 import { ExportHistorySheet, type ExportFormat } from "./ExportHistorySheet";
-import { dexOrdersByTxid } from "../dex/link";
+import { dexOrdersByTxid, orderShown } from "../dex/link";
 import { RouteSheet, useRouteHistory } from "./RoutePending";
 import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
@@ -115,7 +115,8 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     return tax === "all" ? routed : routed.filter((r) => keepTax(r));
   }, [shieldedOnly, history.data, routeFilter, shielded.data, shieldedStatus.data, payouts.data, tax, notes.data]);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
-  const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
+  const amountMask = useUi((s) => s.discreet) ? shown.masked() : null;
+  const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data?.map((o) => orderShown(o, amountMask))), [dexOrdersQuery.data, amountMask]);
   const pendingShields = useMemo(
     () => pendingShieldDispatches(shieldedStatus.data, shieldedStatus.isError),
     [shieldedStatus.data, shieldedStatus.isError],

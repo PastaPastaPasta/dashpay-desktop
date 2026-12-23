@@ -119,7 +119,7 @@ test("General keeps the look and the language; Local currency is its own page; h
   await noSideways(page);
 });
 
-test("Reset options asks first, as the window does, and leaves the user where they were; CoinJoin's Restore defaults acts at once", async ({ page }) => {
+test("Reset options asks first, as the window does, and leaves the user where they were; CoinJoin's Restore defaults asks first too", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-reset").tap();
@@ -140,6 +140,7 @@ test("Reset options asks first, as the window does, and leaves the user where th
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-coinjoin");
   await page.getByTestId("settings-coinjoin-restore").tap();
+  await page.getByTestId("settings-coinjoin-restore-confirm").tap();
   await expect(page.getByTestId("settings-coinjoin-restore-sheet")).toHaveCount(0);
   await expect(page.getByTestId("settings-coinjoin-done")).toBeVisible();
 });
@@ -438,8 +439,36 @@ test("More's search leaves the masternode keys out while Show Masternodes is Off
   await expect(page.getByTestId("more-find-mn-keys")).toHaveCount(0);
 });
 
-test("Advanced exposes experimental feature overrides and Restore defaults without sideways overflow", async ({ page }) => {
+test("Advanced lists no experimental features on a release phone", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-reset").waitFor();
+  await expect(page.getByTestId("settings-experimental")).toHaveCount(0);
+});
+
+for (const [feature, on] of [["protxSending", true], ["shieldedSpends", false]] as const)
+  test(`Advanced shows them on a release phone whose ${feature} was turned ${on ? "on" : "off"}, and turns it back`, async ({ page }) => {
+    await page.addInitScript(
+      ([feature, on]) => {
+        Object.defineProperty(window, "__dwFixture", {
+          configurable: true,
+          set(fixture: NonNullable<typeof window.__dwFixture>) {
+            fixture.world.settings.ui = { ...fixture.world.settings.ui, experimentalOverrides: { mainnet: { [feature]: on } } };
+            Object.defineProperty(window, "__dwFixture", { value: fixture, writable: true });
+          },
+        });
+      },
+      [feature, on] as const,
+    );
+    await openPhone(page, "funded", "light", "&network=mainnet");
+    await fromMore(page, "settings-advanced");
+    await page.getByTestId("settings-experimental-reset").tap();
+    await expect(page.getByTestId(`settings-experimental-${feature}`)).toBeChecked({ checked: !on });
+    await expect(page.getByTestId("settings-experimental")).toBeVisible();
+  });
+
+test("Advanced exposes experimental feature overrides and Restore defaults without sideways overflow", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet&experiments=1");
   await fromMore(page, "settings-advanced");
   const card = page.getByTestId("settings-experimental");
   await expect(card).toBeVisible();
@@ -462,7 +491,7 @@ test("Advanced exposes experimental feature overrides and Restore defaults witho
 });
 
 test("Backups: Off asks nothing, and a count chosen after it that would prune the backups kept meanwhile asks first", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-backups");
   await page.getByTestId("page-settings").waitFor();
   const keep = () => page.evaluate(() => window.__dwFixture!.world.settings.keep);

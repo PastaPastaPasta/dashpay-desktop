@@ -15,7 +15,7 @@ use tokio::task::{AbortHandle, JoinHandle};
 use super::registration::RegistrationWait;
 use super::startup::{StartupStatus, SyncLoop, SyncLoopStatus};
 use super::startup_status::{DashPayStartup, PlatformCadence, SpvState};
-use crate::events::SessionHub;
+use crate::events::{SessionHub, unix_now};
 use crate::session::Manager;
 use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
 
@@ -52,12 +52,40 @@ pub(super) const STARTUP_RETRY_MAX: Duration = Duration::from_secs(600);
 /// next one a changeset asks for (#84). An unlock drains whenever.
 pub(super) const CONTACT_DRAIN_BACKOFF: Duration = Duration::from_secs(300);
 
+/// How long a contact-request pass that Platform left unanswered waits before
+/// the session asks again: it can hold the supervisor for its whole budget.
+const CONTACT_PASS_RETRY: Duration = Duration::from_secs(120);
+
+/// Whether a try at `last` is too long ago for the tries to be going on: two
+/// back-offs, as the sweep that asks after one has its own pace.
+fn tries_stopped(last: Option<u64>, now: u64) -> bool {
+    last.is_some_and(|at| now.saturating_sub(at) > 2 * CONTACT_DRAIN_BACKOFF.as_secs())
+}
+
+#[cfg(test)]
+#[test]
+fn contact_tries_count_as_stopped_after_two_back_offs() {
+    assert!(!tries_stopped(None, 5_000));
+    assert!(!tries_stopped(Some(4_400), 5_000));
+    assert!(tries_stopped(Some(4_399), 5_000));
+}
+
 /// The queued-account drains asked of the supervisor (#84): a sweep stores
 /// the queue again for every contact still without its accounts.
 #[derive(Default)]
 pub(super) struct ContactDrains {
     /// A drain is asked for and its job has not started.
     requested: HashSet<WalletId>,
+    /// When the vault was last unlocked, UNIX seconds: every wallet is
+    /// drained then.
+    unlocked: Option<u64>,
+    /// When the last queued-account drain ended, UNIX seconds.
+    ended: HashMap<WalletId, u64>,
+    /// The last queued-account drain left work and built nothing.
+    fruitless: HashSet<WalletId>,
+    /// When the last contact-request pass after a drain ended without an
+    /// answer.
+    unanswered: HashMap<WalletId, Instant>,
     /// When the wallet's last such drain left work queued.
     failed: HashMap<WalletId, Instant>,
 }
@@ -208,9 +236,13 @@ pub(crate) struct PlatformRuntime {
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
     pub(crate) app_sign: super::app_sign::PendingSignBroadcasts,
+    /// Addresses an own profile published that were judged not the wallet's.
+    pub(crate) not_own: super::tips::NotOwn,
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The same for the identity locks a restore found (`restored_locks`).
+    pub(super) identity_checks: super::restored_locks::IdentityChecks,
     /// The token adds checking now (`tokens.rs`).
     pub(crate) token_adds: super::tokens::TokenAdds,
     /// Tests: `bounded_read::READ_BUDGET` while `None`.
@@ -327,11 +359,15 @@ pub(crate) struct PlatformRuntime {
     /// The addresses each wallet's running fund applies hold
     /// (`platform_moves::FundHold`).
     pub(crate) fund_holds: super::platform_moves::FundHolds,
-    /// Each wallet's unshield to a Platform address about to sign
-    /// (`shielded_pool::UnshieldIntent`).
     /// The activities of the Shielded spends the dispatch hook is answering
     /// now: a saved record of one has no artifact yet and is not held (#1716).
     pub(crate) shielded_dispatching: std::sync::Mutex<std::collections::HashSet<[u8; 32]>>,
+    /// Who each wallet's Shielded send about to sign pays
+    /// (`shielded_pool::PayeeSlot`).
+    pub(crate) shielded_payees:
+        std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded::ShieldPayee>>,
+    /// Each wallet's unshield to a Platform address about to sign
+    /// (`shielded_pool::UnshieldIntent`).
     pub(crate) unshield_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded_pool::UnshieldIntent>>,
     /// Each wallet's Shielded-funded registration create about to sign
@@ -423,6 +459,10 @@ pub(crate) struct PlatformRuntime {
     /// Tests: how many contact-crypto drains ran (`bringup.rs`).
     #[cfg(test)]
     pub(super) contact_drains_run: AtomicU64,
+    /// Tests: the contact pass that settles a bring-up completes, as one
+    /// that Platform answers does.
+    #[cfg(test)]
+    pub(super) contact_pass_completes: AtomicBool,
     /// Tests: holds the next queued-account drain job before it starts.
     #[cfg(test)]
     pub(super) pause_contact_drain: Mutex<Option<Arc<TestPause>>>,
@@ -689,7 +729,9 @@ impl PlatformRuntime {
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             app_sign: Default::default(),
+            not_own: Default::default(),
             auto_checks: Default::default(),
+            identity_checks: Default::default(),
             token_adds: Default::default(),
             #[cfg(test)]
             read_budget: Mutex::new(None),
@@ -738,6 +780,7 @@ impl PlatformRuntime {
             shielded_calls: std::sync::Mutex::default(),
             shielded_moving: std::sync::Mutex::default(),
             fund_holds: Arc::default(),
+            shielded_payees: std::sync::Mutex::default(),
             unshield_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
@@ -782,6 +825,8 @@ impl PlatformRuntime {
             contact_drains: Mutex::default(),
             #[cfg(test)]
             contact_drains_run: AtomicU64::new(0),
+            #[cfg(test)]
+            contact_pass_completes: AtomicBool::new(false),
             #[cfg(test)]
             pause_contact_drain: Mutex::new(None),
         }
@@ -872,14 +917,58 @@ impl PlatformRuntime {
         guard(&self.contact_drains).requested.remove(&id);
     }
 
-    /// The job's drain ended; `drained`: it left nothing queued.
-    pub(super) fn contact_drain_ended(&self, id: WalletId, drained: bool) {
+    /// The job's drain ended; `drained`: it left nothing queued;
+    /// `built`: it built an account.
+    pub(super) fn contact_drain_ended(&self, id: WalletId, drained: bool, built: bool) {
         let mut drains = guard(&self.contact_drains);
+        drains.ended.insert(id, unix_now());
+        if built {
+            drains.unanswered.remove(&id);
+        }
+        if drained || built {
+            drains.fruitless.remove(&id);
+        } else {
+            drains.fruitless.insert(id);
+        }
         if drained {
             drains.failed.remove(&id);
         } else {
             drains.failed.insert(id, Instant::now());
         }
+    }
+
+    /// The contact-request pass that settles `id`'s bring-up ended.
+    pub(super) fn contact_pass_ended(&self, id: WalletId, complete: bool) {
+        let mut drains = guard(&self.contact_drains);
+        if complete {
+            drains.unanswered.remove(&id);
+        } else {
+            drains.unanswered.insert(id, Instant::now());
+        }
+    }
+
+    /// The contact pass that ended without an answer is not due again yet.
+    pub(super) fn contact_pass_waits(&self, id: &WalletId) -> bool {
+        guard(&self.contact_drains)
+            .unanswered
+            .get(id)
+            .is_some_and(|at| at.elapsed() < CONTACT_PASS_RETRY)
+    }
+
+    /// `id`'s last try at its contacts got nowhere; the next comes later.
+    pub(super) fn contact_work_paused(&self, id: &WalletId) -> bool {
+        let drains = guard(&self.contact_drains);
+        drains.fruitless.contains(id) || drains.unanswered.contains_key(id)
+    }
+
+    /// Accounts are queued and nothing has tried them for a while: no sweep
+    /// reaches Platform. `since`: when the bring-up ended, UNIX seconds.
+    pub(super) fn contact_tries_stopped(&self, id: &WalletId, since: Option<u64>) -> bool {
+        let drains = guard(&self.contact_drains);
+        let last = since
+            .max(drains.ended.get(id).copied())
+            .max(drains.unlocked);
+        tries_stopped(last, unix_now())
     }
 
     /// Tests: whether `id`'s last queued-account drain left work queued.
@@ -890,7 +979,11 @@ impl PlatformRuntime {
 
     /// An unlock drains every wallet: the back-offs end.
     pub(super) fn contact_drains_unlocked(&self) {
-        guard(&self.contact_drains).failed.clear();
+        let mut drains = guard(&self.contact_drains);
+        drains.unlocked = Some(unix_now());
+        drains.failed.clear();
+        drains.fruitless.clear();
+        drains.unanswered.clear();
     }
 
     /// A new supervisor: nothing is asked of it yet.
@@ -1249,8 +1342,12 @@ impl PlatformRuntime {
             let mut drains = guard(&self.contact_drains);
             drains.requested.remove(id);
             drains.failed.remove(id);
+            drains.ended.remove(id);
+            drains.fruitless.remove(id);
+            drains.unanswered.remove(id);
         }
         self.recovery.forget(id);
+        self.identity_checks.forget(id);
         self.contacts.forget(id);
         self.users.scans.forget(id);
         self.registrations.forget_wallet(*id);
@@ -1260,6 +1357,7 @@ impl PlatformRuntime {
         self.payments.forget(id);
         self.absence_expiries.forget(id);
         self.app_sign.clear_wallet(*id);
+        self.not_own.clear_wallet(*id);
     }
 
     /// Takes wallet `id` out of `manager` (a removal, an unload, a restore's

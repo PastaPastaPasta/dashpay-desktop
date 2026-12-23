@@ -588,8 +588,8 @@ pub(crate) fn wakes_auto_finish(event: &crate::bridge::AppEvent) -> bool {
 pub(crate) async fn auto_finish(session: Arc<NetworkSession>) {
     for (_, id, outcome) in session.route_auto_finish().await {
         match outcome {
-            Ok(_) => tracing::info!(route = %id, "a two-step payment's step 2 ran on its own"),
-            Err(e) => tracing::info!(route = %id, error = %e, "a two-step payment's automatic step 2 was refused"),
+            Ok(_) => tracing::debug!(route = %id, "a two-step payment's step 2 ran on its own"),
+            Err(e) => tracing::warn!(route = %id, error = %e, "a two-step payment's automatic step 2 was refused"),
         }
     }
 }
@@ -609,6 +609,7 @@ mod tests {
             status: SyncStatus {
                 running: true,
                 phases: Vec::new(),
+                scan: None,
                 active_phase: None,
                 tip_height: None,
                 tip_time: None,

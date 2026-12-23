@@ -65,6 +65,13 @@ export const dex = {
     depositAddress: "Deposit address",
     depositMemo: "Swap memo",
     networkFee: "Dash network fee",
+    swapFee: "Swap fee (included)",
+    valueSent: "Value sent",
+    valueReceived: "Value received",
+    valueLess: "You get about {percent}% less than you send.",
+    valueSame: "You get about what you send.",
+    valueUnknown: "The value of this swap could not be checked.",
+    shortRefund: "Not enough arrived. It will be refunded to this wallet, less a fee.",
     preparing: "Estimating fee…",
     confirmAndSend: "Confirm & send",
     refreshQuote: "Refresh quote",
@@ -75,6 +82,8 @@ export const dex = {
     maxAboveMaximum: "The swap maximum is {amount}.",
     maxUnavailable: "Could not calculate Max. Try again.",
     exceedsBalance: "More than your available balance.",
+    /** After Dash moved from Shielded for the swap, when the deposit was not sent. */
+    fundedMoved: "Nothing was swapped. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the swap again to send it.",
     stageSent: "Sent",
     stageSwapping: "Swapping",
     stageDone: "Done",
@@ -113,6 +122,8 @@ export const dex = {
     stageDeposit: "Deposit",
     stageSwapping: "Swapping",
     stageDone: "Done",
+    exactAmount: "Exactly {amount} {symbol} must arrive, after your exchange's fee.",
+    shortRefund: "Not enough arrived. It will be refunded to your refund address, less a fee.",
     copyUri: "Copy payment URI",
     copyAddress: "Copy address",
     copyMemo: "Copy memo",
@@ -143,6 +154,7 @@ export const dex = {
     buyReceivedBanner: "Received {amount} DASH in this wallet.",
     status: {
       awaitingDeposit: "Awaiting deposit",
+      incomplete: "Not enough arrived",
       pending: "Pending",
       swapping: "Swapping",
       completed: "Completed",
@@ -177,12 +189,28 @@ export const dex = {
     rowLabel: "Swap",
   },
   sent: {
-    title: "Swap sent",
-    unrecorded: "Your Dash was sent to the swap, but it isn't listed under Recent swaps. Don't send to the deposit address again.",
     unknownTitle: "Swap may have been sent",
     unknown: "We couldn't confirm your Dash was sent. Check the transaction before you start another swap, and don't send to the deposit address again.",
     stillSending: "Waiting for the network…",
     back: "Back to Swap",
     showTransaction: "Show transaction",
+  },
+  /** Remove wallet and Delete all wallet data, for a wallet with a swap that may still pay out or be refunded. */
+  unfinished: {
+    goes: {
+      one: "A swap may not be finished, and its details are deleted with the wallet. Copy them first.",
+      other: "{count} swaps may not be finished, and their details are deleted with the wallet. Copy them first.",
+    },
+    /** Refunds of a sale, and what a purchase buys, go to an address of the wallet. */
+    needsPhrase: "Any Dash that still arrives here needs the recovery phrase or a backup.",
+    /** A wallet its recovery phrase can't bring back. */
+    needsBackup: "Any Dash that still arrives here needs a backup made before.",
+    /** A wallet this phone's PIN, biometric or lock protects: no backup file of it opens anywhere else. */
+    needsPhraseOnly: "Any Dash that still arrives here needs the recovery phrase.",
+    /** As above, a wallet whose phrase does not hold all of it (Dash Core's) or that has none. */
+    needsKeysOnly: "Any Dash that still arrives here needs the file or keys you added the wallet with, or an export for Dash Core.",
+    /** As above, wallets of both kinds, or one whose phrase is not known: right for each of them. */
+    needsPhraseOrKeys: "Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with, or an export for Dash Core.",
+    copy: "Copy swap details",
   },
 } as const satisfies Tree;

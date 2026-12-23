@@ -22,7 +22,9 @@ const openUri = async (page: Page, uri: string) => {
 
 const fetches = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "bip70_open").length);
 
+/** Pays from the Dash wallet: what the merchant answers does not depend on the balance (swap-shielded.spec.ts pays from Shielded). */
 async function confirmAndSend(page: Page) {
+  await page.getByTestId("pay-from-core").click();
   await page.getByTestId("pay-request-review").click();
   const send = page.getByTestId("pay-confirm-send");
   await expect(send).toBeEnabled({ timeout: 10_000 });
@@ -139,6 +141,8 @@ test("IOS-049 a pasted request is offered on Send and fetched only once opened",
 
 for (const theme of THEMES) {
   test(`IOS-049 payment request states (${theme})`, async ({ page }, info) => {
+    // Thirteen requests, each photographed.
+    test.slow();
     await page.clock.setFixedTime(new Date(2026, 11, 6, 12, 0, 0));
     await openFunded(page, theme);
     const shot = async (name: string, testId = "pay-request") => {

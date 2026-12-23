@@ -37,7 +37,7 @@ use self::platform_addresses::{
     IncomingTransfer, MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
     PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PlatformFundOutcome,
     PlatformFundQuote, PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote,
-    PlatformShieldOutcome, PlatformShieldQuote, TipBinding,
+    PlatformShieldOutcome, PlatformShieldQuote, TipBinding, TopUpIntent,
 };
 use self::registration::{
     FaucetLockKey, FinishReport, RegistrationQuote, RegistrationRequest, RegistrationStatus,
@@ -1313,7 +1313,8 @@ commands! {
         Ok(dashpay.shielded_send_quote(to, credits).await?.into())
     }
 
-    /// Shielded → Shielded: sends `credits` to `to` under `grant`.
+    /// Shielded → Shielded: sends `credits` to `to` under `grant`. `tip`: the
+    /// username whose published address `to` is.
     #[facade("DashPay::shielded_send")]
     fn shielded_send(
         state,
@@ -1323,12 +1324,12 @@ commands! {
         memo: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
-        tip: bool,
+        tip: Option<ShieldPayee>,
     ) -> ShieldedSpendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip })
+            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip: tip.map(Into::into) })
             .await?
             .into())
     }
@@ -1381,7 +1382,8 @@ commands! {
     }
 
     /// Shielded → Platform: unshields `credits` to the wallet's own Platform
-    /// address `to` under `grant`.
+    /// address `to` under `grant`; `top_up` when it is the first step of an
+    /// identity top-up, which its `fromShielded` activity row then names.
     #[facade("DashPay::unshield_to_platform")]
     fn unshield_to_platform(
         state,
@@ -1391,11 +1393,19 @@ commands! {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        top_up: Option<TopUpIntent>,
     ) -> UnshieldToPlatformOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .unshield_to_platform(credits, to, grant, confirm_unrecorded, progress_id)
+            .unshield_to_platform(
+                credits,
+                to,
+                grant,
+                confirm_unrecorded,
+                progress_id,
+                top_up.map(Into::into),
+            )
             .await?
             .into())
     }

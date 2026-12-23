@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxCategoryName, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
-import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, lockArrived, phoneChip, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, TxTitle, typeTitle, type TxIcon } from "./tx";
+import { contactAside, purposeTitle, txNoteLine, contactHandle, contactLetters, contactLine, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, lockArrived, phoneChip, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, TxTitle, typeTitle, type TxIcon } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -25,17 +25,17 @@ describe("titles", () => {
     expect(txTitle({ ...row, label: "Rent" })).toBe("Rent");
   });
 
-  it("names a DashPay counterparty after the label, never by its identity id (DP3-02)", () => {
+  it("names a DashPay counterparty after the label, by its short identity id while it has no name (DP3-02)", () => {
     const bob = { identity: "8GopL", username: "bob", displayName: "Bob Builder", avatarUrl: null };
     const recv = { txType: "recvWithAddress", category: "received", amount: 1, label: null } as const;
     expect(contactName(bob)).toBe("Bob Builder");
     expect(contactName({ ...bob, displayName: null })).toBe("@bob");
-    expect(contactName({ ...bob, displayName: "", username: null })).toBeNull();
+    expect(contactName({ ...bob, displayName: "", username: null })).toBe("8GopL");
     expect(contactName({ ...bob, displayName: "  Bob  " })).toBe("Bob");
     expect(contactName({ ...bob, displayName: " \t " })).toBe("@bob");
     expect(contactName(undefined)).toBeNull();
     expect(txTitle({ ...recv, counterparty: bob })).toBe("Bob Builder");
-    expect(txTitle({ ...recv, counterparty: { ...bob, displayName: null, username: null } })).toBe("Received");
+    expect(txTitle({ ...recv, counterparty: { ...bob, displayName: null, username: null } })).toBe("8GopL");
     expect(txTitle({ ...recv, label: "Rent", counterparty: bob })).toBe("Rent");
     expect(txTitle({ ...recv, label: "Rent", counterparty: bob }, true)).toBe("Bob Builder");
     expect(txTitle({ ...recv, label: "Rent", counterparty: undefined }, true)).toBe("Rent");
@@ -45,7 +45,15 @@ describe("titles", () => {
     expect(txTitle({ ...recv, label: "Rent", counterparty: undefined })).toBe("Rent");
     expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null } })).toBe("@bob");
     expect(rowParty({ label: "Rent", address: "yAddr", counterparty: bob })).toBe("Rent");
-    expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null, username: null } })).toBe("yAddr");
+    expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null, username: null } })).toBe("8GopL");
+    expect(rowParty({ label: null, address: "yAddr", counterparty: bob })).toBe("Bob Builder (@bob)");
+    expect(rowParty({ label: null, address: "yAddr", counterparty: undefined })).toBe("yAddr");
+    expect(contactHandle(bob)).toBe("@bob");
+    expect(contactHandle({ ...bob, username: null })).toBe("8GopL");
+    expect(contactHandle({ ...bob, displayName: null })).toBeNull();
+    expect(contactHandle(undefined)).toBeNull();
+    expect(contactLine(bob)).toBe("Bob Builder (@bob)");
+    expect(contactLine(undefined)).toBeNull();
   });
 
   it("IOS-029 a named counterparty's avatar letters; none without a name, so the type icon stays (DP3-07 D1)", () => {
@@ -65,9 +73,9 @@ describe("titles", () => {
     expect(contactAside({ amount: 5, counterparty: bob }, "Coffee refund")).toBe("from Bob Builder");
     expect(contactAside({ amount: -5, counterparty: bob }, "Lunch")).toBe("to Bob Builder");
     expect(contactAside({ amount: -5, counterparty: { ...bob, displayName: null } }, "Lunch")).toBe("to @bob");
-    // The title already names the contact, or there is no name to say.
+    expect(contactAside({ amount: 5, counterparty: { ...bob, displayName: null, username: null } }, "Lunch")).toBe("from 8GopL");
+    // The title already names the contact, or there is no contact.
     expect(contactAside({ amount: 5, counterparty: bob }, "Bob Builder")).toBeNull();
-    expect(contactAside({ amount: 5, counterparty: { ...bob, displayName: null, username: null } }, "Received")).toBeNull();
     expect(contactAside({ amount: 5, counterparty: undefined }, "Coffee refund")).toBeNull();
   });
 

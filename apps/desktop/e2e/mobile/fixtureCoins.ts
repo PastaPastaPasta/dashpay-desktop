@@ -12,3 +12,12 @@ export async function onePlainCoin(page: Page, duffs: number) {
     fixture.emit({ kind: "balances", walletId: wallet.summary.walletId, network: fixture.world.launch.network.dirName, balances });
   }, duffs);
 }
+
+/** Leaves nothing in Shielded, which a swap and a payment request pay from first. */
+export async function noShielded(page: Page) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.balance = "0";
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+  });
+}

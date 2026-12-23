@@ -549,9 +549,13 @@ pub(crate) struct FakeMoves {
     calls: AtomicUsize,
     /// The addresses each read asked for, in order.
     pub(crate) read_sets: Mutex<Vec<BTreeSet<PlatformAddress>>>,
+    /// What the network does right after each of the next reads.
+    after_reads: Mutex<VecDeque<AfterRead>>,
     /// The protocol version each signed call was handed to build at.
     pub(crate) built_at: Mutex<Vec<u32>>,
 }
+
+type AfterRead = Box<dyn FnOnce(&FakeMoves) + Send>;
 
 impl FakeMoves {
     pub(crate) fn new() -> Arc<Self> {
@@ -589,6 +593,7 @@ impl FakeMoves {
             withdrawal_reads: AtomicUsize::new(0),
             calls: AtomicUsize::new(0),
             read_sets: Mutex::default(),
+            after_reads: Mutex::default(),
             built_at: Mutex::default(),
         })
     }
@@ -953,11 +958,28 @@ impl MoveNet for FakeMoves {
         }
         trust::note_lookup(!self.unverified.load(Ordering::SeqCst));
         self.read_sets.lock().unwrap().push(addresses.clone());
-        let state = self.state.lock().unwrap();
-        let infos = (addresses.into_iter())
-            .map(|a| (a, state.get(&a).copied()))
-            .collect();
-        Ok((self.height.load(Ordering::SeqCst), infos))
+        // Drive's refusal (rs-drive-abci `addresses_infos/v0`).
+        let most = PlatformVersion::latest()
+            .drive_abci
+            .query
+            .max_returned_elements;
+        if addresses.len() > usize::from(most) {
+            return Err(PlatformError::Internal {
+                detail: format!("trying to get {} addresses infos", addresses.len()),
+            });
+        }
+        let infos = {
+            let state = self.state.lock().unwrap();
+            (addresses.into_iter())
+                .map(|a| (a, state.get(&a).copied()))
+                .collect()
+        };
+        let read = (self.height.load(Ordering::SeqCst), infos);
+        let after = self.after_reads.lock().unwrap().pop_front();
+        if let Some(after) = after {
+            after(self);
+        }
+        Ok(read)
     }
 
     async fn withdraw(
@@ -4592,6 +4614,42 @@ fn incoming_total(activity: &[PlatformActivity]) -> u64 {
         .sum()
 }
 
+/// A move made for an identity top-up names it on its row, pending and
+/// done, read from the store each time (as after a restart); a record of
+/// an earlier build names none and still reads.
+#[test]
+fn a_from_shielded_row_names_the_top_up_it_was_made_for() {
+    use dw_appdb::dispatch::ArtifactStatus;
+    let w = World::new();
+    let to = w.address(0);
+    let top_up = TopUpIntent {
+        identity: "an identity".into(),
+        credits: DASH,
+    };
+    w.arm_unshield(1, to, DASH).unwrap();
+    w.arm_unshield(2, to, 2 * DASH).unwrap();
+    let (s, id) = (Arc::clone(&w.f.s), w.f.wallet);
+    let stored = (w.f.engine).block_on(async move { from_shielded_records(&s, id).await });
+    let old = stored.iter().find(|r| r.credits == DASH).unwrap();
+    assert!(serde_json::to_value(old).unwrap().get("top_up").is_none());
+    let mut named = (stored.iter().find(|r| r.credits == 2 * DASH).unwrap()).clone();
+    named.top_up = Some(top_up.clone());
+    w.commit(vec![from_shielded_write(&named).unwrap()]);
+
+    assert_eq!(w.shielded_row(1).top_up, None);
+    let row = w.shielded_row(2);
+    assert_eq!(
+        (row.state, row.top_up),
+        (PlatformActivityState::Pending, Some(top_up.clone()))
+    );
+    w.settle_unshield(2, ArtifactStatus::Executed);
+    let row = w.shielded_row(2);
+    assert_eq!(
+        (row.state, row.top_up),
+        (PlatformActivityState::Done, Some(top_up))
+    );
+}
+
 /// Before the hook's accept a rise of the address is `incoming`. Once the
 /// record is armed it absorbs the rise, up to its credits: no `incoming`
 /// row for it, the excess `incoming`. An artifact read `not_executed` fails
@@ -5648,4 +5706,136 @@ fn the_fee_source_keeps_the_fee_bound() {
     );
     let p = transfer_plan(&balances(&[(1, DASH)]), WithdrawAmount::All, &send).unwrap();
     assert!(p.credits() >= send.min + send.fee_bound(p.inputs.len()));
+}
+
+/// Marks the payment account's first `used` addresses used, as payments to
+/// them do, and returns them all with the window past them, by index.
+fn use_addresses(w: &World, used: u32) -> Vec<PlatformAddress> {
+    w.call(move |_, _, wallet, _| async move {
+        use key_wallet::account::AccountType;
+        let mut wm = wallet.wallet_manager().write().await;
+        let (core, info) = (wm.get_wallet_mut_and_info_mut(&wallet.wallet_id())).unwrap();
+        let source = core.key_source_for_account(AccountType::PlatformPayment {
+            account: 0,
+            key_class: 0,
+        });
+        let pool = &mut (info.core_wallet)
+            .platform_payment_managed_account_at_index_mut(0)
+            .unwrap()
+            .addresses;
+        for index in 0..used {
+            let address = pool.address_at_index(index).unwrap();
+            pool.mark_used(&address);
+            pool.maintain_gap_limit(&source).unwrap();
+        }
+        let addresses = pool.all_addresses();
+        Ok((addresses.iter())
+            .map(|a| {
+                PlatformAddress::P2pkh(PlatformP2PKHAddress::from_address(a).unwrap().to_bytes())
+            })
+            .collect())
+    })
+    .unwrap()
+}
+
+/// #587: a wallet's reads cover its used addresses and the 20 past them, and
+/// Drive answers for 100 at once: from the 81st used address on, every
+/// quote and move failed. The balance is still quoted whole and moved, from
+/// the first request's address and the last one's.
+#[test]
+fn a_wallet_with_many_platform_addresses_still_moves_its_balance() {
+    for used in [80, 81, 100, 101, 250] {
+        let w = World::new();
+        let addresses = use_addresses(&w, used);
+        assert_eq!(addresses.len(), used as usize + 20, "{used}");
+        // Requests go by address, so these are in the first and the last.
+        let mut funded = addresses[..used as usize].to_vec();
+        funded.sort();
+        let (first, last) = (funded[0], funded[used as usize - 1]);
+        w.net.fund(first, 3 * DASH);
+        w.net.fund(last, 2 * DASH);
+
+        let quote = w.quote(WithdrawAmount::All).unwrap();
+        assert_eq!(quote.credits, 5 * DASH, "{used}");
+        let out = w.move_all(&w.f.grant(5 * DASH)).unwrap();
+        assert_eq!(out.state, PlatformActivityState::Done, "{used}");
+        let sent = w.net.sent();
+        assert_eq!(sent.len(), 1, "{used}");
+        let from: BTreeSet<_> = sent[0].keys().copied().collect();
+        assert_eq!(from, BTreeSet::from([first, last]), "{used}");
+
+        let reads = w.net.read_sets.lock().unwrap().clone();
+        assert!(
+            reads.iter().all(|r| r.len() <= MAX_READ_ADDRESSES),
+            "{used}"
+        );
+        let read: BTreeSet<_> = reads.into_iter().flatten().collect();
+        assert_eq!(read, addresses.iter().copied().collect(), "{used}");
+    }
+}
+
+/// A block between two requests moves credits from an address of the first to
+/// one of the second. Read as they came they would count twice: the request
+/// left behind is asked again, and what is returned is one block's state.
+#[test]
+fn requests_proved_at_different_heights_are_never_mixed() {
+    let w = World::new();
+    let addresses = use_addresses(&w, 150);
+    let mut sorted = addresses.clone();
+    sorted.sort();
+    let (first, second) = (sorted[0], sorted[MAX_READ_ADDRESSES]);
+    w.net.fund(first, 3 * DASH);
+    let moved: AfterRead = Box::new(move |net| {
+        let mut state = net.state.lock().unwrap();
+        state.insert(first, (1, 0));
+        state.insert(second, (0, 3 * DASH));
+        net.tick();
+    });
+    w.net.after_reads.lock().unwrap().push_back(moved);
+
+    let all: BTreeSet<_> = addresses.into_iter().collect();
+    let asked = all.clone();
+    let (height, infos) = w
+        .call(move |net, _, _, _| async move { Ok(read_at_one_height(&*net, asked).await?) })
+        .unwrap();
+
+    assert_eq!(height, w.height());
+    assert_eq!(infos.keys().copied().collect::<BTreeSet<_>>(), all);
+    assert_eq!(infos[&first], Some((1, 0)));
+    assert_eq!(infos[&second], Some((0, 3 * DASH)));
+    let reads: Vec<_> = (w.net.read_sets.lock().unwrap().iter())
+        .map(BTreeSet::len)
+        .collect();
+    assert_eq!(reads, [100, 70, 100], "only the one left behind again");
+}
+
+/// Blocks that keep coming between the requests: the move is refused with
+/// nothing signed and its grant unused, never planned on a mixed state. It
+/// goes through once they settle.
+#[test]
+fn a_move_whose_reads_never_meet_at_one_height_signs_nothing() {
+    let w = World::new();
+    let addresses = use_addresses(&w, 100);
+    w.net.fund(addresses[0], 3 * DASH);
+    let ticks = |_| -> AfterRead { Box::new(|net| net.tick()) };
+    *w.net.after_reads.lock().unwrap() = (0..100).map(ticks).collect();
+    let grant = w.f.grant(3 * DASH);
+
+    let refused = w.move_all(&grant).unwrap_err();
+    assert_eq!(refused.code(), "platform.unavailable");
+    assert!(w.net.sent().is_empty() && w.moves().is_empty());
+    assert!(w.f.unused(&grant));
+
+    w.net.after_reads.lock().unwrap().clear();
+    let out = w.move_all(&grant).unwrap();
+    assert_eq!(out.state, PlatformActivityState::Done);
+}
+
+/// Drive's limit at every version this build knows.
+#[test]
+fn a_request_asks_for_no_more_addresses_than_drive_answers() {
+    for version in 1..=PlatformVersion::latest().protocol_version {
+        let query = &PlatformVersion::get(version).unwrap().drive_abci.query;
+        assert!(MAX_READ_ADDRESSES <= usize::from(query.max_returned_elements));
+    }
 }

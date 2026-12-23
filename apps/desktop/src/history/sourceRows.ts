@@ -12,7 +12,7 @@ import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
 import { isolated } from "../format/amount";
-import { contactName, figureType, isProblem, lockArrived, shownAmount, TxTitle, UNSHIELD_LABEL } from "../format/tx";
+import { contactHandle, contactName, figureType, isProblem, lockArrived, shownAmount, TxTitle, UNSHIELD_LABEL } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
 import { finishableFunds } from "../transfer/pendingFinish";
@@ -232,6 +232,9 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
   };
 }
 
+/** The username a payment to a Shielded address was sent to, which names it as a contact payment is named, never the address. */
+export const paidUserOf = (a: Pick<ShieldedActivity, "kind" | "contact">) => (a.kind === "sent" ? a.contact : undefined);
+
 /** A shielded activity row as a history row. Adding to the pool is an internal move (no sign). An
  * `unshield` pays a Platform address and a `withdrawal` a Dash address (E1's contract): each is a
  * payment out unless the engine says it is a self-transfer (a withdrawal it can't name the address
@@ -251,8 +254,7 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
   const mayLand = a.status !== "confirmed" && (a.refusal ? a.refusal === "held" : (held?.has(a.id) ?? failedSpend));
   const kind = a.status === "confirmed" ? "confirmed" : a.status === "failed" && !mayLand ? "notAccepted" : "unconfirmed";
   const withFee = a.direction === "out" && !internal && kind !== "notAccepted" && a.feeCredits !== null;
-  // A payment the Dash wallet made to a username names them, as a contact payment does, never the address.
-  const paidUser = a.paidFromCore && a.contact ? a.contact : undefined;
+  const paidUser = paidUserOf(a);
   const amount = toSelf
     ? kind === "notAccepted" || a.feeCredits === null
       ? 0
@@ -638,7 +640,7 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   const tag = sourceTag(source);
   return {
     title,
-    ...(party ? { party } : {}),
+    ...(party ? { party, handle: contactHandle(row.counterparty) } : {}),
     // "Received in Shielded" says it already: one statement, not the title and a chip. A move
     // between the wallet's own balances (Shield, Unshield, Top Up, Withdraw) carries no pool chip:
     // its name says where the money went.

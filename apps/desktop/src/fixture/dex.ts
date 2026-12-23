@@ -11,6 +11,8 @@ const NEAR_DASH_DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const MAYA_DASH_VAULT = "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u";
 const NEAR_BUY_MINIMUMS: Record<string, number> = { "BTC.BTC": 0.000083 };
 const XRP_ADDRESS = "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh";
+/** Where the fixture wallet takes a Sell swap's refund. */
+const SELL_REFUND_ADDRESS = "XpESxaUmonkq8RaLLp46Brx2K39ggQe226";
 /** The product's own name for it: a production build is checked for the fixture's words (check-bundle.mjs). */
 const XRP_NAME = detectExternalCrypto(XRP_ADDRESS)!.chainName;
 const evmChoiceId = (chain: string, symbol: string) =>
@@ -245,10 +247,9 @@ const FIXTURE_ASSETS: DexAsset[] = [
 ];
 
 type DexState = {
-  orders: Map<string, DexOrder[]>;
   seq: number;
   /** Live Sell quotes issued, by `sellQuoteKey`. */
-  quotes: Set<string>;
+  quotes: Map<string, { quote: DexQuote; toAddress: string; symbol: string; chain: string }>;
   /** Sell deposit drafts: draft handle → quote key. */
   drafts: Map<number, string>;
   /** The transaction that paid each quote (the engine's invoice binding). */
@@ -270,29 +271,27 @@ function dexState(world: World): DexState {
   }
   let s = states.get(world);
   if (!s) {
-    s = { orders: new Map(), seq: 0, quotes: new Set(), drafts: new Map(), paid: new Map() };
+    s = { seq: 0, quotes: new Map(), drafts: new Map(), paid: new Map() };
     states.set(world, s);
   }
   return s;
 }
 
-function walletOrders(state: DexState, walletId: string): DexOrder[] {
-  let list = state.orders.get(walletId);
-  if (!list) {
-    list = [];
-    state.orders.set(walletId, list);
-  }
-  return list;
+function walletOrders(world: World, walletId: string): DexOrder[] {
+  const saved = (world.swapOrders ??= {});
+  return (saved[walletId] ??= []);
 }
 
 function fmtAmount(n: number, maxDecimals = 6): string {
   return n.toFixed(maxDecimals).replace(/\.?0+$/, "") || "0";
 }
 
-function nextStatus(status: DexOrder["status"]): DexOrder["status"] {
+function nextStatus(status: DexOrder["status"], short: boolean): DexOrder["status"] {
   switch (status) {
     case "awaitingDeposit":
-      return "pending";
+      return short ? "incomplete" : "pending";
+    case "incomplete":
+      return "refunded";
     case "pending":
       return "swapping";
     case "swapping":
@@ -389,7 +388,7 @@ function quoteWith(world: World, state: DexState, walletId: string, request: Dex
         expiresAt,
         updatedAt: now,
       };
-      walletOrders(state, walletId).unshift(order);
+      walletOrders(world, walletId).unshift(order);
       orderId = id;
     }
 
@@ -402,6 +401,7 @@ function quoteWith(world: World, state: DexState, walletId: string, request: Dex
       minToAmount: fmtAmount(minDash, 6),
       estimatedSeconds: 45,
       feeSummary: null,
+      assetPriceUsd: asset.priceUsd,
       requiresMemo: false,
       depositAddress: request.dry ? null : depositAddr,
       depositMemo: null,
@@ -416,7 +416,7 @@ function quoteWith(world: World, state: DexState, walletId: string, request: Dex
     if (err) throw fail(err);
   }
   if (request.exactOutput && !asset.nearAssetId) throw fail("Fixed receive amounts require a NEAR Intents route.");
-  const rate = DASH_PRICE_USD / asset.priceUsd * 0.994;
+  const rate = DASH_PRICE_USD / asset.priceUsd * (world.dexPayoutShare ?? 0.994);
   const fromAmount = request.exactOutput ? fmtAmount(Math.ceil(amt / rate * 1.02 * 1e8) / 1e8, 8) : fmtAmount(amt, 8);
   const expectedOut = amt * rate;
   const minOut = expectedOut * 0.99;
@@ -434,9 +434,7 @@ function quoteWith(world: World, state: DexState, walletId: string, request: Dex
   const destAddr = request.address?.trim() || asset.exampleAddress || "";
   const memo = useMaya ? `=:${asset.chain}.${asset.symbol}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
   const depositAddress = useMaya ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT;
-  if (!request.dry) state.quotes.add(sellQuoteKey(depositAddress, amountDuffs, memo, expiresAt));
-
-  return {
+  const quote: DexQuote = {
     direction: "sell",
     provider,
     assetId: asset.id,
@@ -444,12 +442,49 @@ function quoteWith(world: World, state: DexState, walletId: string, request: Dex
     expectedToAmount: request.exactOutput ? request.amount : fmtAmount(expectedOut, 6),
     minToAmount: request.exactOutput ? request.amount : fmtAmount(minOut, 6),
     estimatedSeconds: useMaya ? 120 : 35,
-    feeSummary: useMaya ? `0.02 ${asset.symbol}` : null,
+    feeSummary: `${fmtAmount((request.exactOutput ? amt : expectedOut) * 0.004, 8)} ${asset.symbol}`,
+    assetPriceUsd: asset.priceUsd,
     requiresMemo: memo !== null,
     depositAddress: request.dry ? null : depositAddress,
     depositMemo: memo,
     expiresAt,
     orderId: null,
+  };
+  if (!request.dry) {
+    state.quotes.set(sellQuoteKey(depositAddress, amountDuffs, memo, expiresAt), { quote, toAddress: destAddr, symbol: asset.symbol, chain: asset.chain });
+  }
+  return quote;
+}
+
+/** The order dw-app saves before it sends a Sell deposit. */
+function sellOrder(state: DexState, key: string, txid: string): DexOrder {
+  const { quote, toAddress, symbol, chain } = state.quotes.get(key)!;
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    id: txid,
+    direction: "sell",
+    provider: quote.provider,
+    assetId: quote.assetId,
+    symbol,
+    chain,
+    fromAmount: quote.fromAmount,
+    expectedToAmount: quote.expectedToAmount,
+    actualToAmount: null,
+    toAddress,
+    refundAddress: SELL_REFUND_ADDRESS,
+    depositAddress: quote.depositAddress!,
+    depositMemo: quote.depositMemo,
+    dashTxid: txid,
+    outboundTxHash: null,
+    explorerUrl:
+      quote.provider === "near"
+        ? `https://explorer.near-intents.org/transactions/${quote.depositAddress}`
+        : `https://www.mayascan.org/tx/${txid.toUpperCase()}`,
+    refundReason: null,
+    status: "awaitingDeposit",
+    createdAt: now,
+    expiresAt: quote.expiresAt,
+    updatedAt: now,
   };
 }
 
@@ -470,12 +505,20 @@ export function dexHandlers(send: Handlers): Handlers {
     // The preview on a network where swaps don't run: the same assets, a dry quote, nothing kept.
     dex_preview_assets: (): DexCatalog => ({ assets: FIXTURE_ASSETS, dashPriceUsd: DASH_PRICE_USD, mayaGlobalHalt: false, nearError: null }),
     dex_preview_quote: ({ request }, { world }) =>
-      quoteWith(world, { orders: new Map(), seq: 0, quotes: new Set(), drafts: new Map(), paid: new Map() }, "preview", { ...request, dry: true }),
+      quoteWith(world, { seq: 0, quotes: new Map(), drafts: new Map(), paid: new Map() }, "preview", { ...request, dry: true }),
 
-    dex_sell_max: ({ walletId, assetId, address, limit }, ctx) => {
-      const gross = send.max_spendable!({ walletId, source: { kind: "any" }, fee: { kind: "recommended", targetBlocks: 6 } }, ctx);
-      if (gross === 0) return null;
+    dex_sell_max: ({ walletId, assetId, address, limit, moved, alone }, ctx) => {
+      const gross = alone ? 0 : send.max_spendable!({ walletId, source: { kind: "any" }, fee: { kind: "recommended", targetBlocks: 6 } }, ctx);
+      const extra = moved ?? 0;
+      if (gross === 0 && extra === 0) return null;
       const capacity = (depositAddress: string, memo: string | null) => {
+        const counted = gross > 10_000 ? gross : 0;
+        if (extra === 0) return ownCapacity(depositAddress, memo);
+        // Too little for a deposit of its own (dust): Shielded pays alone, as dw-app's `holds_too_little`.
+        if (counted === 0) return extra;
+        return Math.max(ownCapacity(depositAddress, memo), counted + extra);
+      };
+      const ownCapacity = (depositAddress: string, memo: string | null) => {
         const draft = send.new_tx_draft!({ walletId }, ctx);
         try {
           send.draft_set_recipients!({ draft, recipients: [{
@@ -507,18 +550,19 @@ export function dexHandlers(send: Handlers): Handlers {
     },
 
     dex_orders: ({ walletId }, { world }) => {
-      const state = dexState(world);
-      const list = walletOrders(state, walletId);
+      dexState(world);
+      const list = walletOrders(world, walletId);
       reconcileFixtureBuyOrders(list, walletId, world);
       return list.map((o) => ({ ...o }));
     },
 
     dex_refresh_order: ({ walletId, orderId }, { world }) => {
-      const state = dexState(world);
-      const list = walletOrders(state, walletId);
+      dexState(world);
+      const list = walletOrders(world, walletId);
       const order = list.find((o) => o.id === orderId);
       if (!order) throw fail("Swap order not found for this wallet.");
-      order.status = nextStatus(order.status);
+      order.status = nextStatus(order.status, world.dexShortDeposit === true);
+      if (order.status === "refunded") order.refundReason = "PARTIAL_DEPOSIT";
       order.updatedAt = Math.floor(Date.now() / 1000);
       if (order.status === "completed") {
         order.actualToAmount = order.expectedToAmount;
@@ -539,6 +583,7 @@ export function dexHandlers(send: Handlers): Handlers {
       const handle = send.new_tx_draft!({ walletId }, ctx);
       state.drafts.set(handle, key);
       if (memo) ctx.world.send.drafts[handle].swapMemo = memo;
+      ctx.world.send.drafts[handle].smallChangeToFee = true;
       send.draft_set_recipients!(
         {
           draft: handle,
@@ -564,48 +609,21 @@ export function dexHandlers(send: Handlers): Handlers {
       if (key === undefined || !tx || tx.draft !== draft) throw fail("This draft is not a swap deposit.");
       const paid = state.paid.get(key);
       if (paid && paid !== tx.summary.txid) throw fail(ALREADY_PAID);
-      state.paid.set(key, tx.summary.txid);
+      const { txid } = tx.summary;
+      const orders = walletOrders(ctx.world, ctx.world.send.drafts[draft].walletId);
+      if (!orders.some((o) => o.id === txid)) orders.unshift(sellOrder(state, key, txid));
+      state.paid.set(key, txid);
       try {
-        return send.draft_broadcast!({ draft, prepared }, ctx);
+        const outcome = send.draft_broadcast!({ draft, prepared }, ctx);
+        orders.find((o) => o.id === txid)!.status = "pending";
+        return outcome;
       } catch (e) {
-        if (!tx.handedOver) state.paid.delete(key);
+        if (!tx.handedOver) {
+          state.paid.delete(key);
+          orders.splice(orders.findIndex((o) => o.id === txid), 1);
+        }
         throw e;
       }
-    },
-
-    dex_record_sell_order: ({ walletId, input }, { world }) => {
-      const state = dexState(world);
-      const key = sellQuoteKey(input.depositAddress, toDuffs(input.fromAmount), input.depositMemo, input.expiresAt ?? 0);
-      if (state.paid.get(key) !== input.dashTxid) throw fail("The swap order does not match the sent transaction.");
-      const now = Math.floor(Date.now() / 1000);
-      const order: DexOrder = {
-        id: input.dashTxid,
-        direction: "sell",
-        provider: input.provider,
-        assetId: input.assetId,
-        symbol: input.symbol,
-        chain: input.chain,
-        fromAmount: input.fromAmount,
-        expectedToAmount: input.expectedToAmount,
-        actualToAmount: null,
-        toAddress: input.toAddress,
-        refundAddress: null,
-        depositAddress: input.depositAddress,
-        depositMemo: input.depositMemo,
-        dashTxid: input.dashTxid,
-        outboundTxHash: null,
-        explorerUrl:
-          input.provider === "near"
-            ? `https://explorer.near-intents.org/transactions/${input.depositAddress}`
-            : `https://www.mayascan.org/tx/${input.dashTxid.toUpperCase()}`,
-        refundReason: null,
-        status: "pending",
-        createdAt: now,
-        expiresAt: input.expiresAt,
-        updatedAt: now,
-      };
-      walletOrders(state, walletId).unshift(order);
-      return order;
     },
 
     dex_open_explorer: ({ url }, { world }) => {

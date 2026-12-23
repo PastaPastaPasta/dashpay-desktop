@@ -5,7 +5,9 @@ use nusb::transfer::{In, Interrupt, Out};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use nusb::{Endpoint, MaybeFuture};
 use prost::Message;
-use zeroize::{Zeroize, Zeroizing};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::{Error, Interaction, Prompt, Reply, Result, proto, unlock::Unlock};
 

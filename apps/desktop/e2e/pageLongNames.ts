@@ -26,8 +26,8 @@ function host(n: number) {
 export const HOSTS = { 71: `${LONG_NAME}.example`, 253: host(253), 499: host(499) };
 const TOKEN_25 = "Abcdefghjkmnpqrstuvwxyzab";
 
-async function open(w: Where, scenario: string) {
-  await w.page.goto(fixtureUrl(scenario, "light", `${w.phone ? (w.extra ?? "") : ""}${w.lang === "en" ? "" : `&lang=${w.lang}`}`));
+async function open(w: Where, scenario: string, more = "") {
+  await w.page.goto(fixtureUrl(scenario, "light", `${w.phone ? (w.extra ?? "") + more : ""}${w.lang === "en" ? "" : `&lang=${w.lang}`}`));
   await w.page.locator(w.phone ? '[data-testid="compact-topbar"]' : '[data-testid="toolbar"]').waitFor();
 }
 const press = (w: Where, id: string) => (w.phone ? w.page.getByTestId(id).first().tap() : w.page.getByTestId(id).first().click());
@@ -57,7 +57,8 @@ async function sheetFits(page: Page, where: string) {
 
 export const CASES: Record<string, (w: Where) => Promise<void>> = {
   "Backups: a 64-character wallet name in a failed backup's sentence, and cut by its ellipsis in the automatic-backup list on a phone": async (w) => {
-    await open(w, "funded");
+    // A phone lists backup files for a passphrase wallet only.
+    await open(w, "funded", "&unlock=passphrase");
     await w.page.evaluate((n) => {
       const f = window.__dwFixture!;
       const wallet = f.world.wallets[0].summary;

@@ -8,7 +8,9 @@
 #   1. the tag's commit is on main, and the pinned identities on main are the ones at the tag;
 #   2. a release candidate vX.Y.Z-rc.N of that very commit is published, and has been out for 48 hours. --expedite with a
 #      reason lowers that to 2 hours, for a security fix, a broken stable release or the first release;
-#   3. ci.yml and nightly.yml each have a run on that commit, and the newest of each succeeded;
+#   3. ci.yml and nightly.yml each have a run on that commit, and the newest of each succeeded.
+#      A green ci.yml run counts only when its Rust, Playwright and Tauri E2E jobs passed: most merges run a small suite,
+#      and a scheduled run may run nothing (docs/ci.md, "Main"). One of those is passed over for an older run;
 #   4. release.yml's run --run-id built that tag and succeeded;
 #   5. no open issue is labelled release-blocker or release-hold.
 set -euo pipefail
@@ -64,13 +66,31 @@ done < <(git tag --list "$tag-rc.*")
 age=$(jq -rn --arg at "$published" '((now - ($at | fromdate)) / 3600) | floor')
 ((age >= soak_hours)) || die "$candidate has been out for $age h; $tag needs $soak_hours h"
 
+nightly_older=
+full_ci='["Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)"]'
 for wf in ci.yml nightly.yml; do
-  run=$(gh api "repos/$repo/actions/workflows/$wf/runs?head_sha=$sha&per_page=100" \
-    --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at) | last | select(. != null) | "\(.status) \(.conclusion) \(.id)"') ||
+  runs=$(gh api "repos/$repo/actions/workflows/$wf/runs?head_sha=$sha&per_page=100" \
+    --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at) | reverse | .[] | "\(.status) \(.conclusion) \(.id)"') ||
     die "cannot list the $wf runs on $sha"
-  [[ "$run" == "completed success "* ]] ||
-    die "$wf is not green on $sha (newest run: ${run:-none}); run it with: gh workflow run $wf --ref $tag"
+  counted=${runs%%$'\n'*}
+  if [[ "$wf" == ci.yml ]]; then
+    counted=
+    while read -r run; do
+      if [[ "$run" == "completed success "* ]]; then
+        missing=$(gh api "repos/$repo/actions/runs/${run##* }/jobs?per_page=100" \
+          --jq "$full_ci - [.jobs[] | select(.conclusion == \"success\") | .name] | length") || die "cannot list the jobs of $wf run ${run##* }"
+        [[ "$missing" == 0 ]] || continue
+      fi
+      counted=$run
+      break
+    done <<< "$runs"
+  else
+    nightly_older=$(awk 'NR > 1 && $0 !~ /^completed success / { printf "%s%s (%s)", sep, $3, ($1 == "completed" ? $2 : $1); sep = ", " }' <<< "$runs")
+  fi
+  [[ "$counted" != "completed success "* ]] || continue
+  die "$wf is not green on $sha (newest run that counts: ${counted:-none}); run it with: gh workflow run $wf --ref $tag"
 done
+nightly_note=${nightly_older:+earlier nightly runs on this commit that were not green: $nightly_older}
 
 run=$(gh api "repos/$repo/actions/runs/$run_id" --jq '[.path, .event, .head_branch, .head_sha, .conclusion] | @tsv') ||
   die "cannot read run $run_id"
@@ -84,6 +104,7 @@ for label in release-blocker release-hold; do
 done
 
 echo "stable-gate: $tag ($sha) may be signed: $candidate out for $age h (needs $soak_hours h), CI and Nightly green, no hold"
+[[ -z "$nightly_note" ]] || echo "::warning::stable-gate: $nightly_note"
 [[ -z "$expedite" ]] || echo "::warning::stable-gate: expedited: ${expedite//$'\n'/ }"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "tag_sha=$sha" >> "$GITHUB_OUTPUT"; fi
 # What the approver of the signing job reads first.
@@ -95,6 +116,7 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo "|---|---|"
     echo "| Commit | \`$sha\` |"
     echo "| Tested as | $candidate, out for $age h (needs $soak_hours h) |"
+    [[ -z "$nightly_note" ]] || echo "| Nightly | $nightly_note |"
     echo "| Expedited | ${expedite:+yes: }$(tr -d '\n\r|<>\`' <<<"${expedite:-no}") |"
     echo "| Release run | $run_id |"
     echo "| Windows signature | \`${WIN_REF:-not given}\` |"

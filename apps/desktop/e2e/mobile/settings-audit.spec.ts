@@ -15,12 +15,12 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   const go = page.getByTestId("settings-wipe-continue");
   await expect(go).toBeDisabled();
   await expect(page.getByTestId("settings-wipe-phrase")).toBeVisible();
-  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backups and exports on this device are kept.");
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
   await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveCount(0);
   await expect(sheet).not.toContainText("/");
   // The warning still says what goes and that the phrase is the only way back.
   await expect(sheet.locator(".settings-wipe-warning")).toContainText("its recovery phrase");
-  await expect(sheet.locator(".settings-wipe-warning")).toContainText("only the recovery phrase or a backup brings them back");
+  await expect(sheet.locator(".settings-wipe-warning")).toContainText("only the recovery phrase brings them back");
   const field = page.getByTestId("settings-wipe-sentence");
   await field.fill("I accept");
   await expect(go).toBeDisabled();
@@ -28,6 +28,58 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   await expect(go).toBeEnabled();
   await go.tap();
   await expect(page.getByTestId("settings-wipe-continue")).toHaveCount(0);
+});
+
+test("Wipe wallet names the keys too where a wallet holds some no phrase brings back", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const w = world.wallets[1].summary;
+    w.hasMnemonic = false;
+    emit({ kind: "walletCreated", network: world.launch.network.dirName, walletId: w.walletId });
+  });
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back");
+});
+
+test("a wallet with a passphrase still names its backups in Wipe wallet", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backups and exports on this device are kept.");
+  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase or a backup brings them back");
+});
+
+test("Backups shows a PIN wallet its recovery phrase in the place of backup files", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-backups");
+  const card = page.getByTestId("settings-phrase-card");
+  await expect(card).toContainText("Your recovery phrase is this wallet's backup.");
+  for (const id of ["settings-backup", "settings-automatic-backups", "settings-backup-list"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  await page.getByTestId("settings-backups-phrase").tap();
+  await expect(page.locator('[data-testid^="recovery-"]').first()).toBeVisible();
+});
+
+test("Remove wallet offers a phrase never backed up first, where nothing else brings the wallet back", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await page.evaluate(() => {
+    const w = window.__dwFixture!.world;
+    w.phraseBackups = { ...w.phraseBackups, [w.wallets[0].summary.walletId]: "pending" };
+  });
+  await fromMore(page, "settings-wallets");
+  const remove = (n: number) => page.locator(".settings-wallet").nth(n).getByText("Remove wallet").tap();
+  await remove(1);
+  await page.getByTestId("settings-remove-sheet").waitFor();
+  await expect(page.getByTestId("settings-remove-phrase")).toHaveCount(0);
+  await page.getByTestId("settings-remove-sheet").locator(".sheet-close").tap();
+  await remove(0);
+  const sheet = page.getByTestId("settings-remove-sheet");
+  await expect(sheet).toContainText("You haven't backed up its recovery phrase yet.");
+  await expect(sheet).not.toContainText(/or a backup/);
+  await page.getByTestId("settings-remove-phrase").tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator('[data-testid^="recovery-"]').first()).toBeVisible();
 });
 
 test("Wipe wallet says an earlier copy of the vault a recovery left stays on the device", async ({ page }) => {
@@ -67,7 +119,8 @@ test("C-63, C-39, C-38: Settings lists every settings page once (Security is Mor
   const list = page.getByTestId("more-list-settings");
   await expect(list.getByTestId("more-settings-security")).toHaveCount(0);
   await expect(list.getByTestId("more-settings-currency")).toBeVisible();
-  await expect(list.getByTestId("more-settings-coinjoin")).toBeVisible();
+  // CoinJoin's row is there only for a wallet that asked for CoinJoin (more-hub.spec.ts).
+  await expect(list.getByTestId("more-settings-coinjoin")).toHaveCount(0);
   const glyphs = (root: Locator) => root.locator(".more-row-icon svg").evaluateAll((els) => els.map((e) => e.innerHTML));
   for (const g of [await glyphs(list)]) expect(new Set(g).size, "glyphs in Settings").toBe(g.length);
   await page.getByTestId("compact-back").tap();

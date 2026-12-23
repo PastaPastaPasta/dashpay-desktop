@@ -16,6 +16,7 @@ import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncD
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
+import { readUnowned, type UnownedRead } from "../dashpay/ownAddresses";
 import { pendingCoreDuffs } from "../format/spendable";
 import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
@@ -144,6 +145,7 @@ export const keys = {
   /** Every DashPay read below: a `platform` or `dashPayNews` signal makes them all stale. */
   dashpayAll: ["dashpay"] as const,
   tipAddresses: (walletId: string, identity: string, username?: string | null) => ["dashpay", "tipAddresses", walletId, identity, username ?? null, username === undefined] as const,
+  unownedAddresses: (walletId: string, identities: string) => ["dashpay", "unownedAddresses", walletId, identities] as const,
   shieldedTipAddress: (walletId: string, identity: string) => ["dashpay", "shieldedTipAddress", walletId, identity] as const,
   protocolCompatibility: ["dashpay", "protocolCompatibility"] as const,
   /** Every wallet's DashPay status: sync moves `noIdentity`'s `waitingForSync` (BL-153 D9). */
@@ -1082,6 +1084,39 @@ export function mainSummaryOf(
   return identities.isError ? undefined : identities.data?.find((i) => i.identity === main);
 }
 
+/** How soon a profile that could not be read is read again. */
+const UNREAD_AGAIN_MS = 60_000;
+
+/** The wallet's identities whose profile publishes an address that isn't the wallet's. The engine can't judge
+ * every address before the sync catches up or while the wallet is locked, so both ends are read again. */
+export function useUnownedAddresses(walletId: string) {
+  const b = useBackend();
+  const client = useQueryClient();
+  const canJudge = useSyncStatus().raw?.caughtUp === true;
+  const unlocked = useLockStatus().data?.state === "unlocked";
+  const joined = useDashPayShell(walletId).main !== undefined;
+  const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: joined }).data ?? [];
+  const queryKey = keys.unownedAddresses(walletId, identities.map((i) => i.identity).join());
+  const read = useQuery({
+    queryKey,
+    queryFn: () => readUnowned(b, walletId, identities, client.getQueryData<UnownedRead>(queryKey)),
+    enabled: identities.length > 0,
+    refetchInterval: (query) => (query.state.data?.unread ? UNREAD_AGAIN_MS : false),
+    retry: false,
+  });
+  const { refetch } = read;
+  const known = read.data !== undefined;
+  const before = useRef({ canJudge, unlocked });
+  useEffect(() => {
+    // Until the first answer the change is still to come: that read may have begun before it.
+    if (!known) return;
+    const was = before.current;
+    before.current = { canJudge, unlocked };
+    if ((canJudge && !was.canJudge) || (unlocked && !was.unlocked)) void refetch();
+  }, [canJudge, unlocked, known, refetch]);
+  return read;
+}
+
 /** The identity chip's, the sidebar's and the bell's DashPay state (DASHPAY §4
  * `DashPayStatusModel`): the status, the main identity's summary, its unread events and the
  * contact requests waiting. Each read is `undefined` while unknown or when it fails, a refetch
@@ -1278,15 +1313,16 @@ export function useProtocolCompatibility() {
   return useQuery({ queryKey: keys.protocolCompatibility, queryFn: () => b.protocolCompatibility() });
 }
 
-export function useDexOrders(walletId: string, enabled = true) {
-  const b = useBackend();
-  return useQuery({
+export const dexOrdersQuery = (b: Backend, walletId: string) =>
+  queryOptions({
     queryKey: keys.dexOrders(walletId),
     queryFn: () => (typeof b.dexOrders === "function" ? b.dexOrders(walletId) : Promise.resolve([])),
-    enabled,
     staleTime: 15_000,
     retry: false,
   });
+
+export function useDexOrders(walletId: string, enabled = true) {
+  return useQuery({ ...dexOrdersQuery(useBackend(), walletId), enabled });
 }
 
 export function useDexAssets(walletId: string, enabled = true) {

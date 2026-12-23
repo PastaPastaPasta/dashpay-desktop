@@ -4,7 +4,7 @@
 
 import { createElement, type ReactNode } from "react";
 import type { TxCategoryName, TxCounterparty, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
-import { initials } from "../contacts/model";
+import { avatarLetters, fullName, publicly, shownName, subtitle } from "../contacts/model";
 import { t } from "../i18n";
 
 export const TxTitle = {
@@ -160,19 +160,26 @@ export function purposeTitleNode(purpose: TxPurpose | undefined): ReactNode | nu
   return purposeTitle(purpose);
 }
 
-/** How a DashPay counterparty (DP3-02) is named: its display name (trimmed; the contact chose
- * it), else `@username`; `null` while neither is known (the username lands later), never the
- * identity id. */
+/** How a DashPay counterparty (DP3-02) is named: its display name (the contact chose it), else
+ * `@username`, else the shortened identity id. */
 export function contactName(c: TxCounterparty | undefined): string | null {
-  if (!c) return null;
-  return c.displayName?.trim() || (c.username ? `@${c.username}` : null);
+  return c ? shownName(publicly(c)) : null;
+}
+
+/** The counterparty in one line, where nothing stands beside the name (contacts' `fullName`). */
+export function contactLine(c: TxCounterparty | undefined): string | null {
+  return c ? fullName(publicly(c)) : null;
+}
+
+/** Who that counterparty is, beside its display name (contacts' `subtitle`); `null` when it is the name. */
+export function contactHandle(c: TxCounterparty | undefined): string | null {
+  return c ? subtitle(publicly(c)) : null;
 }
 
 /** The initials avatar's letters for a counterparty (DP3-07 D1): those of the name `contactName`
  * shows; `null` while it has none, or a name with no letter, so the row keeps its type icon. */
 export function contactLetters(c: TxCounterparty | undefined): string | null {
-  const name = contactName(c);
-  const letters = name === null ? null : initials(name);
+  const letters = c ? avatarLetters(publicly(c)) : "?";
   return letters === "?" ? null : letters;
 }
 
@@ -282,7 +289,7 @@ export function tableTypeTitle(type: TxTypeName): string {
 /** Table mode's Address / Label column (dash-qt): the label, else the DashPay contact's name
  * (DP3-02, U-03 D14), else the address, else "(n/a)". */
 export function rowParty(row: Pick<TxRow, "address" | "label" | "counterparty">): string {
-  return labelTitle(row) || contactName(row.counterparty) || row.address || t("activity.tx.notAvailable");
+  return labelTitle(row) || contactLine(row.counterparty) || row.address || t("activity.tx.notAvailable");
 }
 
 // ---------------------------------------------------------------- filters

@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { hasCode } from "../../api/backend";
-import type { BroadcastOutcome, ChangePolicy, CoinSource, FeeMode, PreparedTxHandle, AppError, TxEstimate } from "../../api/generated/types";
+import type { OutPoint, BroadcastOutcome, ChangePolicy, CoinSource, FeeMode, PreparedTxHandle, AppError, TxEstimate } from "../../api/generated/types";
 import { closeSendDraft } from "../../api/send";
 import { subscribeWalletGate, walletGateClosed } from "../../api/lockGate";
 import { ui } from "../../app/ui";
@@ -57,6 +57,10 @@ export interface DraftApi {
   /** What `estimate` (this draft's, of `spec`) counted on from another balance, to be moved before the
    * payment is signed (a gift card paid with the Shielded balance); `null`: the Dash wallet pays alone. */
   funding?(estimate: TxEstimate, spec: DraftSpec): PayFunding | null;
+  /** What pays `estimate`, in words, where the payment chose its balance (payFunds.ts); else the coins say it. */
+  paidFrom?(estimate: TxEstimate): string;
+  /** Holds the payment to exactly `coins`; `null` gives it any again. */
+  spendOnly?(coins: OutPoint[] | null): Promise<void>;
   /** Writes `spec` into the draft and signs it with `grantId` (nothing is sent). */
   prepare(spec: DraftSpec, grantId: string): Promise<{ draft: number; prepared: PreparedTxHandle }>;
   /** Writes `spec` into the draft and returns it as an unsigned PSBT, base64 (Create Unsigned,

@@ -81,7 +81,7 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
     enabled: list.isSuccess && !locked && !wallet.watchOnly && phase === "choose",
     // Read again while an evonode still waits on Platform or the sync; a quote that changes under a review is caught at the send.
     refetchInterval: (query) => (query.state.data?.some((entry) => entry.kind === "skipped" && WAITING.includes(entry.reason)) ? PLATFORM_REFRESH_MS : false),
-    refetchOnMount: "always", staleTime: 0, gcTime: 0, retry: false, networkMode: "always",
+    refetchOnMount: "always", staleTime: 0, gcTime: 0, retry: false, refetchOnReconnect: false,
   });
   const entries = quotes.data ?? [];
   const ready = entries.filter((entry): entry is Ready => entry.kind === "ready");

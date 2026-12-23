@@ -176,8 +176,9 @@ export interface FixtureHandle {
   /** Makes `command` reject with a sample of `cls` from now on (`null` clears it). */
   fail(command: CommandName, cls: ErrorClass | null): void;
   /** Holds the next call of `command`: it answers from the world as it is when called, a result
-   * or an error, but only once the returned function is called (a reply that arrives late). */
-  hold(command: CommandName, atMoveStage?: MoveStage): () => void;
+   * or an error, but only once the returned function is called (a reply that arrives late).
+   * `untilReleased`: every call until then, not the next alone. */
+  hold(command: CommandName, atMoveStage?: MoveStage, untilReleased?: boolean): () => void;
   /** Delays the next successful move's settled event while allowing its reply through. */
   holdMoveSettlement(): () => void;
   /** Releases the call a `hold=` URL option held at the start (no-op when none is out). */
@@ -422,7 +423,8 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       const asked = promptFor(world, cmd, (payload ?? {}) as Record<string, unknown>);
       if (asked && world.phone) await systemPrompt(world.phone, asked.prompt, asked.biometricOnly);
       const stages: MoveStage[] = ["checkTransfer"];
-      const callContext: Ctx = progress ? { ...ctx, moveStage: (stage) => stages.push(stage) } : ctx;
+      const answered: (() => void)[] = [];
+      const callContext: Ctx = { ...ctx, whenAnswered: (then) => void answered.push(then), ...(progress ? { moveStage: (stage) => stages.push(stage) } : {}) };
       let answer: FixtureAnswer;
       try {
         if (cls === "artifact" && progress) {
@@ -446,6 +448,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
         for (const stage of stages.splice(0, Math.max(1, pause + 1))) progress?.(stage, { kind: "running" });
         await release.promise;
       }
+      for (const then of answered) then();
       if (cmd === "app_connect_approve" && walletId) {
         const { linkId } = (payload ?? {}) as { linkId?: string };
         const link = linkId ? world.connect?.[linkId] : undefined;
@@ -617,8 +620,11 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     lock: oneOf(p, "phoneLock", PHONE_LOCKS) ?? "biometric",
     wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "pin",
     answers,
+    shortPin: oneOf(p, "pinDigits", ["4", "6"] as const) === "4" || undefined,
+    pinLengthUnread: p.has("pinLengthUnread") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinLengthUnread"))) || 0)) : undefined,
     pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     pinInvalidated: p.get("pinInvalidated") === "1" || undefined,
+    keyGone: p.get("keyGone") === "1" || undefined,
     noHardware: oneOf(p, "pin", PIN_OPTIONS) === "noHardware" || undefined,
     pinUnknownReads: p.has("pinUnknown") ? Math.max(0, Math.min(20, Math.trunc(Number(p.get("pinUnknown"))) || 0)) : undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,

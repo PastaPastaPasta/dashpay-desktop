@@ -9,7 +9,7 @@ import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import type { AuthGrant, MoveToCoreOutcome, MoveToCoreQuote, PlatformActivity, WithdrawAmount } from "../api/generated/types";
 import { platformOp } from "../dashpay/topup";
-import { contactName, shortAddress } from "../format/tx";
+import { contactLine, shortAddress } from "../format/tx";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
@@ -193,8 +193,8 @@ export const MOVE_COPY = {
   },
 };
 
-/** Who a held payment from Platform pays, as its row shows it: the contact, else the shortened address. */
-export const recipientOf = (a: PlatformActivity): string => contactName(a.contact) ?? (a.to ? shortAddress(a.to) : "");
+/** Who a held payment from Platform pays, the contact, named with who they are, else the shortened address. */
+export const recipientOf = (a: PlatformActivity): string => contactLine(a.contact) ?? (a.to ? shortAddress(a.to) : "");
 
 /** What a move is the exit of (`MoveToCoreQuote.exitOf`), from Activity's rows: a held send, a held cancel
  * beside the move or contact payment it cancels (`held`), or a held move or contact payment too small to

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import { keys, useBackend, usePaymentPending } from "../../api/queries";
 import { useShownSync } from "../../api/syncDisplay";
 import { device } from "../../app/device";
@@ -748,6 +748,7 @@ export function PhoneAmountRow({
   describedBy,
   max,
   onValue,
+  field,
   children,
 }: {
   shown: Shown;
@@ -761,6 +762,8 @@ export function PhoneAmountRow({
   max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null; on?: boolean };
   /** What a key does to the text: the entry's own change by default. */
   onValue?: (text: string) => void;
+  /** What the field shows in place of the typed amount (Max), and whether it takes keys. */
+  field?: { value?: string; placeholder?: string; disabled?: boolean };
   children?: ReactNode;
 }) {
   const t = useT();
@@ -783,6 +786,7 @@ export function PhoneAmountRow({
           aria-invalid={!!said}
           aria-describedby={said ? [`${id}-error`, describedBy].filter(Boolean).join(" ") : `${id}-sub`}
           onValue={onValue ?? fiat.onChange}
+          {...field}
         />
       </label>
       {max && (

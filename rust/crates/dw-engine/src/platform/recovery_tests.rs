@@ -2329,6 +2329,17 @@ fn an_unlock_settle_needs_a_verified_seed_binding() {
     });
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(state(BOB), Some(PublishState::Published));
+    // Another try at the queued contact work changes nothing.
+    let drains = || s.platform.contact_drains_run.load(Ordering::SeqCst);
+    let before = drains();
+    s.platform.contact_drains_unlocked();
+    s.platform.contact_accounts_queued(id);
+    wait_until("the try", || drains() > before);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        s.dashpay_startup(&id).unwrap().startup,
+        StartupStatus::SeedBindingUnverified
+    );
     engine.block_on(engine.shutdown()).unwrap();
 }
 

@@ -6,12 +6,12 @@ import { summaryMark } from "../../components/stepSummary";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { tipName, type TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { hasCode } from "../../api/backend";
 import type { NetworkInfo, PlatformActivity, PlatformSendOutcome, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
 import { creditsToDuffs } from "../../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, usePlatformSendQuote } from "../../api/queries";
 import { openActivity, useUi } from "../../app/ui";
-import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { reviewDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
@@ -22,7 +22,9 @@ import { addressSendsOff, MAINNET_OFF_COPY, platformAddressSendsDisabledInSettin
 import { hasUnansweredOp } from "../../platform/move";
 import { canRetry, heldSend, retryAsks, sendAmount, sendCanRetry, sendErrorText, sendFor, sendOutcomeCopy, sendRefusalText, sendWent, settledBy, staleConfirm, SEND_COPY as C, type PlatformSendFlow, type Settled } from "../../platform/send";
 import { GrantSheet } from "../tools/common";
-import { FormField, type useAmountField } from "./form";
+import type { usePayAmount } from "./form";
+import type { AmountLine } from "./model";
+import { BalanceAmount } from "./PayFromBalance";
 import { platformHoldText } from "../../api/platformHold";
 import { NotKept } from "../../app/KeptPage";
 
@@ -123,7 +125,7 @@ function SendSheet({
   // Refused for good: nothing is held, so the payment can be sent again from the form.
   const notSent = settled === "refused" || (outcome?.state === "failed" && !outcome.mayLand);
   return (
-    <Sheet title={C.title} width="small" testId="platform-send-sheet" grants={flow.grants} onClose={finish} closable={!flow.running || step === "running"}>
+    <Sheet title={C.title} width="small" testId="platform-send-sheet" stepKey={step} stepHolds={step === "running"} grants={flow.grants} onClose={finish} closable={!flow.running || step === "running"}>
       <div className="form-stack" data-testid="platform-send-body" data-step={step}>
         {step === "confirm" && q && confirmed && (
           <>
@@ -257,7 +259,7 @@ export const platformSendMayLand = (walletId: string) => landingSends.has(wallet
 /** The Platform half of the address form: shown below "Pay to" once it holds a Platform address.
  * `amount` is the form's own field, so what was typed before the address was recognised stays. */
 
-export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, onLeave, recipientBusy, recipientRevision, payInstance, inputRef }: { tip?: TipRecipient; walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; onLeave?: (paid?: TipRecipient) => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
+export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, onLeave, recipientBusy, recipientRevision, payInstance, inputRef, amountSlot, amountLine }: { tip?: TipRecipient; walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof usePayAmount>; onSent: () => void; onLeave?: (paid?: TipRecipient) => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement>; amountSlot: HTMLElement | null; amountLine: AmountLine | null }) {
   const t = useT();
   const b = useBackend();
   const prefs = useUi((s) => s.prefs);
@@ -270,6 +272,12 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   // Only an unanswered one waits here: a send that may still land is quoted (its exact retry passes; anything else is refused on the form).
   const waiting = hasUnansweredOp(activity.data);
   const [notice, setNotice] = useState<string | null>(null);
+  // An amount refused in a currency leaves the DASH text empty already: only the entry can drop it.
+  const clearAmount = () => {
+    if (amount.text === "") amount.fiat.onChange("");
+    else amount.setText("");
+    setMax(false);
+  };
   const asked = sendAmount(max, amount.settled ? amount.duffs : undefined);
   // Nothing is quoted behind a result: the send's own events would check its amount against what it left.
   const showing = flow.step === "done";
@@ -280,7 +288,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   const sheetOpen = flow.running ? !flow.dismissed : confirmed !== null || flow.step !== "confirm";
 
   const q = quote.data;
-  const problem = waiting ? C.waiting : quote.isError ? (hasCode(quote.error, "platform.timeout") ? t("common.tookTooLong") : (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data))) : (amount.error ?? null);
+  const problem = waiting ? C.waiting : quote.isError ? (hasCode(quote.error, "platform.timeout") ? t("common.tookTooLong") : (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data))) : max ? null : (amount.error ?? null);
   // An operation is single use: after an attempt, Confirm waits for a quote taken since.
   const ready = !flow.running && !recipientBusy && !waiting && !!q && !quote.isFetching && !quote.isError && asked !== null && !flow.isSpent(q.operation);
   const requote = quote.refetch;
@@ -322,8 +330,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
     if (landing === null || landedAs === null || flow.step === "done" || flow.running || confirmed !== null) return;
     // The engine answers an address in its canonical lower case; bech32m is never mixed case.
     if (landedAs !== "refused" && landingEntry?.payInstance === payInstance && landing.to !== null && landing.to.toLowerCase() === to.trim().toLowerCase()) {
-      amount.setText("");
-      setMax(false);
+      clearAmount();
       onSent();
     }
     setLanding(null);
@@ -333,8 +340,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
     flow.reset();
     if (sent) {
       setLanding(null);
-      amount.setText("");
-      setMax(false);
+      clearAmount();
       onSent();
     }
   };
@@ -359,8 +365,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   useEffect(() => {
     if (sentInBackground) close(true);
     else if (went) {
-      amount.setText("");
-      setMax(false);
+      clearAmount();
     }
   }, [went, sentInBackground]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -386,10 +391,22 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   // A send unanswered, its result not closed, or closed on a result that may still land, settles Send's
   // form only while Send shows: Send is not kept until it settles.
   const notKept = <NotKept when={flow.running || flow.step === "done" || landing !== null} />;
+  // In the form's own place for the amount, above From. Where nothing can be sent it still stands there, so From keeps its place.
+  const pays = !off && !empty;
+  const setTo = (all: boolean) => {
+    setNotice(null);
+    setMax(all);
+  };
+  const typed = { ...amount, fiat: { ...amount.fiat, onChange: (text: string) => { setTo(false); amount.fiat.onChange(text); } } };
+  const amountField = amountSlot && createPortal(
+    <BalanceAmount shown={shown} amount={typed} inputRef={inputRef} line={amountLine} noticeId="pay-amount-notice" disabled={flow.running} hint={pays && max ? C.max : pays && balance.data && !amount.fiat.toggle.shown ? C.from(credits(balance.data.credits)) : null} max={pays ? { run: () => setTo(!max), disabled: flow.running, on: max, everything: max } : undefined} />,
+    amountSlot,
+  );
   if (off)
     return (
       <>
         {notKept}
+        {amountField}
         <p className="field-hint" role="status" data-testid="platform-send-mainnet-off">
           {platformAddressSendsDisabledInSettings(prefs, network) ? t("settings.experimental.disabledInSettings") : MAINNET_OFF_COPY.moveAndSend}
         </p>
@@ -402,6 +419,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
     return (
       <>
         {notKept}
+        {amountField}
         <p className="form-problem" role="alert" data-testid="platform-send-empty">
           {C.empty}
         </p>
@@ -412,37 +430,12 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   return (
     <>
       {notKept}
-      {!tip && (
+      {amountField}
+      {(!tip || (max && shown.phone)) && (
         <p className="placeholder-note" data-testid="platform-send-intro">
-          {C.intro}
+          {max && shown.phone ? C.max : C.intro}
         </p>
       )}
-      <FormField label={t("pay.form.amount", { unit: shown.name })} error={amount.error} hint={max ? C.max : balance.data ? C.from(credits(balance.data.credits)) : null}>
-        {(p) => (
-          <span className="amount-entry">
-            <AmountInput
-              {...p}
-              inputRef={inputRef}
-              data-testid="pay-amount"
-              disabled={flow.running}
-              value={max ? "" : amount.text}
-              autoComplete="off"
-              placeholder={max ? t("pay.form.max") : shown.placeholder}
-              onValue={(text) => {
-                setNotice(null);
-                setMax(false);
-                amount.setText(text);
-              }}
-            />
-            <DashButton variant={max ? "filledBlue" : "tintedBlue"} size="small" data-testid="pay-max" aria-pressed={max} disabled={flow.running} onClick={() => {
-                setNotice(null);
-                setMax(!max);
-              }}>
-              {t("pay.form.max")}
-            </DashButton>
-          </span>
-        )}
-      </FormField>
       {earlier}
       {notice && (
         <p className="field-hint" role="status" data-testid="platform-send-notice">

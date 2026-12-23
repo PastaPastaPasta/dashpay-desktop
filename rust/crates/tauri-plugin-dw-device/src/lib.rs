@@ -243,6 +243,24 @@ pub enum Located {
     Unavailable,
 }
 
+/// What [`DwDevice::scanner_start`] answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ScannerStart {
+    /// Camera preview is live behind the transparent web view.
+    Live {
+        /// Whether the active camera has a torch flash.
+        #[serde(default)]
+        torch: bool,
+    },
+    /// Camera permission was denied or restricted.
+    Denied,
+    /// No camera is available on this device.
+    NoCamera,
+    /// The camera could not start.
+    Unavailable,
+}
+
 /// The native side of the plugin.
 pub struct DwDevice<R: Runtime> {
     #[cfg(mobile)]
@@ -332,6 +350,29 @@ impl<R: Runtime> DwDevice<R> {
         Ok(())
     }
 
+    /// Calls `reported` with each account the OS kept of how an earlier run
+    /// of the app ended (a crash, no memory): Android 11+ of the last run, at
+    /// once; iOS (MetricKit) of crashes, some time after the start.
+    #[cfg(mobile)]
+    pub fn on_exit_report(&self, reported: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Event {
+            text: String,
+        }
+        #[derive(Deserialize)]
+        struct Reply {
+            reports: Vec<String>,
+        }
+        let reported = std::sync::Arc::new(reported);
+        let later = reported.clone();
+        self.listen("exitReport", move |e: Event| later(e.text))?;
+        self.call::<Reply>("exitReports", ())?
+            .reports
+            .into_iter()
+            .for_each(&*reported);
+        Ok(())
+    }
+
     /// Calls `changed` each time the user enters or leaves the app, or a
     /// system surface of its own covers it ([`Presence`]). On the platform's
     /// main thread, as [`Self::on_notification_tap`].
@@ -370,6 +411,48 @@ impl<R: Runtime> DwDevice<R> {
             id: u64,
         }
         self.listen("pasteBegan", move |e: Event| began(e.id))
+    }
+
+    /// Calls `scanned` with the QR texts each time the native live scanner
+    /// decodes one or more codes. Texts may carry bearer keys, so never log them.
+    #[cfg(mobile)]
+    pub fn on_scanned(&self, scanned: impl Fn(Vec<String>) + Send + Sync + 'static) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Event {
+            texts: Vec<String>,
+        }
+        self.listen("scanned", move |e: Event| {
+            if !e.texts.is_empty() {
+                scanned(e.texts);
+            }
+        })
+    }
+
+    /// Calls `lost` when the live scanner's camera failed or another app took
+    /// it. The native side has already removed the preview.
+    #[cfg(mobile)]
+    pub fn on_scanner_lost(&self, lost: impl Fn() + Send + Sync + 'static) -> Result<()> {
+        self.listen("scannerLost", move |_: serde_json::Value| lost())
+    }
+
+    /// Starts the native live QR scanner preview behind the transparent web view.
+    pub fn scanner_start(&self) -> Result<ScannerStart> {
+        self.call("scannerStart", ())
+    }
+
+    /// Stops the native live QR scanner and removes its preview view.
+    pub fn scanner_stop(&self) -> Result<()> {
+        self.call::<serde_json::Value>("scannerStop", ()).map(drop)
+    }
+
+    /// Turns the active scanner camera's torch on or off; returns the actual state.
+    pub fn scanner_torch(&self, on: bool) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Reply {
+            on: bool,
+        }
+        self.call::<Reply>("scannerTorch", serde_json::json!({ "on": on }))
+            .map(|r| r.on)
     }
 
     #[cfg(mobile)]
@@ -653,5 +736,27 @@ mod tests {
         assert_eq!(read("\"browsing\""), Presence::Browsing);
         assert_eq!(read("\"away\""), Presence::Away);
         assert!(serde_json::from_str::<Presence>("\"browser\"").is_err());
+    }
+
+    #[test]
+    fn scanner_start_reads_every_native_outcome() {
+        let read = |s: &str| serde_json::from_str::<super::ScannerStart>(s).unwrap();
+        assert_eq!(
+            read(r#"{"kind":"live","torch":true}"#),
+            super::ScannerStart::Live { torch: true }
+        );
+        assert_eq!(
+            read(r#"{"kind":"live"}"#),
+            super::ScannerStart::Live { torch: false }
+        );
+        assert_eq!(read(r#"{"kind":"denied"}"#), super::ScannerStart::Denied);
+        assert_eq!(
+            read(r#"{"kind":"noCamera"}"#),
+            super::ScannerStart::NoCamera
+        );
+        assert_eq!(
+            read(r#"{"kind":"unavailable"}"#),
+            super::ScannerStart::Unavailable
+        );
     }
 }

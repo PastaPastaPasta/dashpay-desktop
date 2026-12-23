@@ -206,6 +206,8 @@ export interface Pools {
   mixed?: { duffs: number; movable: number; held: number; mixing: boolean };
   /** The Mixing balance (not fully mixed yet): a destination only, never a source. */
   mixing?: { duffs: number };
+  /** False on a phone whose wallet never asked for CoinJoin (app/coinJoinAsked.ts): Mixing is no destination. */
+  toMixing?: boolean;
   /** `null`: this dw-app has no Shielded commands; `undefined`: still being read. `duffs` is `null`
    * while it is no reading. `spendsOff`: this build cannot spend from it (shielded/spends.ts). */
   shielded: { active: boolean; syncing: boolean; wait?: ShieldedWait | null; duffs: number | null; spendsOff?: boolean } | null | undefined;
@@ -292,11 +294,11 @@ export function offeredAsSource(pool: Pool, pools: Pools): boolean {
 }
 
 /** List the available pools, excluding the source from To. Mixing is a destination of the Dash wallet only. */
-export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core", compact = false): Pool[] {
+export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core", compact = false, toMixing = true): Pool[] {
   // A phone lists Mixed while it has something to move (or is the choice): never as "Mixed 0.00", nor as coins held
   // after mixing that it cannot move (those are in CoinJoin, said with their action under From). A window, always.
   const mixed = !!pools.mixed && (!compact || pools.mixed.movable > 0 || from === "mixed");
-  const available: Pool[] = ["core", ...(end === "from" && mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+  const available: Pool[] = ["core", ...(end === "from" && mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" && toMixing ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
   return end === "to" ? available.filter((pool) => pool !== from) : available;
 }
 

@@ -51,6 +51,12 @@ only when all of these hold, and otherwise rejects the run and says why:
    checkout.
 4. The tag is annotated and signed by a known key: `git verify-tag vX.Y.Z`.
 5. An expedite reason, if there is one, is true.
+6. The summary's Nightly row, if there is one, is accounted for: open every earlier run it names and know why each was not
+   green.
+7. If the tag's Release run warns that a Linux bundle ships a library the third-party license notice does not cover, you
+   know which library it is and that its license allows shipping it, and an issue to cover it before the next release is
+   open (`docs/third-party-licenses.md`). The warning is an annotation on the job "Linux AppImage and .deb", not a red
+   step.
 
 ## Cut a stable release
 
@@ -59,8 +65,10 @@ only when all of these hold, and otherwise rejects the run and says why:
 1. **Prepare.** `docs/release/X.Y.Z-notes.md` was final in the candidate: a later edit would be another commit, and need
    another candidate. The file holds both wordings between markers, and publishing picks the right one
    (`stable_notes` in `release-publish.sh`). CI and Nightly are green on the commit. Run
-   them on the candidate's tag if they have not run there: `gh workflow run ci.yml --ref <candidate tag>`, and the same
-   for `nightly.yml`.
+   them on the candidate's tag: `gh workflow run ci.yml --ref <candidate tag>`, and the same for `nightly.yml`. The run
+   a merge started is usually CI's small suite, which the gate does not count (`docs/ci.md`, "Main").
+   If the commit is still the head of `main`, the schedule may start a full run on it, and the gate then waits for that
+   one, as the newest.
 2. **Tag** the candidate's commit with a signed, annotated tag and push it. `release.yml` builds, signs the macOS app,
    attests everything and publishes nothing.
 3. **Sign Windows** on the machine that has the YubiKey, from a checkout of the tag. Agents ask for the PIN through a
@@ -72,7 +80,7 @@ only when all of these hold, and otherwise rejects the run and says why:
    ci/release/fetch-unsigned.sh --tag "$TAG" --tag-sha "$SHA" --run-id "$RUN" --repo "$R" --unsigned-dir "$W/unsigned" --sigs-dir "$W/sigs"
    ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$W/unsigned" --sigs-dir "$W/sigs" --out-dir "$W/out" \
      --pkcs11-module "$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib" \
-     --pkcs11-cert "pkcs11:id=%01;type=cert" --pkcs11-key "pkcs11:id=%01;type=private" \
+     --pkcs11-cert "pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert" --pkcs11-key "pkcs11:id=%01;type=private" \
      --chain docs/release/windows-chain.pem --tsa http://timestamp.digicert.com
    WIN=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$W/sigs")
    ```

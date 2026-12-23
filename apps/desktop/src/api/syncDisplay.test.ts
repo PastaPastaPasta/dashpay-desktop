@@ -7,6 +7,7 @@ const owner = {};
 const status = (caughtUp: boolean, behind = 0): SyncStatus => ({
   running: true,
   phases: [{ phase: "headers", currentHeight: 1000 - behind, targetHeight: 1000, done: caughtUp }],
+  scan: null,
   activePhase: null,
   tipHeight: 1000,
   tipTime: null,
@@ -35,16 +36,65 @@ describe("overall sync progress", () => {
         { phase: "filters", currentHeight: filters, targetHeight: 1000, done: false },
         { phase: "masternodes", currentHeight: 1000, targetHeight: 1000, done: true },
       ],
+      scan: { fromHeight: 0, height: filters, targetHeight: 1000, blocksRead: 0, wentBack: false, runningSecs: 0 },
     });
     feedSync(owner, reading(1000, 504));
-    expect(shown()).toBeCloseTo(87.6);
+    expect(shown()).toBeCloseTo(97.64);
     const dip = reading(900, 508);
     feedSync(owner, dip);
-    expect(syncPercent(rawSync(owner)!)).toBeCloseTo(85.2);
+    expect(syncPercent(rawSync(owner)!)).toBeCloseTo(94.48);
     expect(shownSync(owner)?.phases).toEqual(dip.phases);
-    expect(shown()).toBeCloseTo(87.6);
+    expect(shown()).toBeCloseTo(97.64);
     feedSync(owner, reading(1000, 520));
-    expect(shown()).toBeCloseTo(88);
+    expect(shown()).toBeCloseTo(97.71);
+  });
+
+  it("counts anew when the first peer names the real target, and when the look begins again", () => {
+    const TIP = 2_593_000;
+    const at = (from: number, height: number, target: number): SyncStatus => ({
+      ...status(false),
+      phases: [
+        { phase: "headers", currentHeight: target, targetHeight: target, done: true },
+        { phase: "filters", currentHeight: height, targetHeight: target, done: false },
+        { phase: "masternodes", currentHeight: target - 10, targetHeight: target, done: false },
+      ],
+      scan: { fromHeight: from, height, targetHeight: target, blocksRead: 0, wentBack: false, runningSecs: 0 },
+    });
+    feedSync(owner, { ...at(TIP - 93_000, TIP - 93_000, TIP - 93_000), scan: null });
+    expect(shown()).toBeGreaterThan(99);
+    feedSync(owner, at(TIP - 93_000, TIP - 93_000, TIP));
+    expect(shown()).toBeLessThan(20);
+    feedSync(owner, at(TIP - 93_000, TIP - 20_000, TIP));
+    const far = shown();
+    // One more block on the chain is the same sync.
+    feedSync(owner, at(TIP - 93_000, TIP - 20_000, TIP + 1));
+    expect(shown()).toBe(far);
+    feedSync(owner, at(TIP - 200_000, TIP - 200_000, TIP + 1));
+    expect(shown()).toBeLessThan(20);
+  });
+
+  it("does not read nearly done when a wallet is opened again in the middle, or loses its peers", () => {
+    const TIP = 2_593_143;
+    const at = (headers: number, height: number, activePhase: SyncStatus["activePhase"], scanFrom?: number): SyncStatus => ({
+      ...status(false),
+      activePhase,
+      phases: [
+        { phase: "headers", currentHeight: headers, targetHeight: TIP, done: headers === TIP },
+        { phase: "filterHeaders", currentHeight: headers, targetHeight: TIP, done: headers === TIP },
+        { phase: "filters", currentHeight: height, targetHeight: TIP, done: false },
+        { phase: "masternodes", currentHeight: TIP, targetHeight: TIP, done: true },
+      ],
+      scan: scanFrom === undefined ? null : { fromHeight: scanFrom, height, targetHeight: TIP, blocksRead: 0, wentBack: false, runningSecs: 0 },
+    });
+    const FROM = 2_167_092;
+    const seq = [at(TIP, FROM, null), at(TIP, FROM, "headers"), at(TIP, FROM, "filters", FROM), at(TIP, FROM + 213_100, "filters", FROM), at(TIP, TIP - 42_600, "filters", FROM)];
+    const read = (s: SyncStatus) => (feedSync(owner, s), Math.floor(shown()! + 1e-6));
+    expect(seq.map(read)).toEqual([10, 10, 10, 55, 91]);
+    resetSync(owner);
+    const restore = [at(TIP / 2, 200_000, "headers"), at(TIP / 2, 200_000, null), at(TIP, 200_000, "filters", 200_000)].map(read);
+    expect(restore[0]).toBeLessThan(10);
+    expect(restore[1]).toBe(restore[0]);
+    expect(restore[2]).toBe(10);
   });
 
   it("starts from the live reading when the selected wallet changes", () => {
@@ -75,15 +125,17 @@ describe("overall sync progress", () => {
         { phase: "filterHeaders", currentHeight: headers, targetHeight: 1000, done: false },
         { phase: "filters", currentHeight: filters, targetHeight: 1000, done: false },
       ],
+      scan: { fromHeight: 0, height: filters, targetHeight: 1000, blocksRead: 0, wentBack: false, runningSecs: 0 },
     });
     feedSync(owner, reading(1000, 800));
-    expect(shown()).toBe(90);
+    const first = shown();
     feedSync(owner, reading(900, 800));
-    expect(shown()).toBe(90);
+    expect(shown()).toBe(first);
     feedSync(owner, reading(1000, 200));
-    expect(shown()).toBe(60);
+    const again = shown();
+    expect(again).toBeLessThan(first!);
     feedSync(owner, reading(900, 210));
-    expect(shown()).toBe(60);
+    expect(shown()).toBe(again);
   });
 
   it("caps a held peak at 99.9 short of the target", () => {

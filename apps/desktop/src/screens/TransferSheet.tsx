@@ -4,6 +4,7 @@
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useCoinJoinAsked } from "../app/coinJoinAsked";
 import { revealRow, useCompact } from "../app/layout";
 import { handlingUserEvent, takesText } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
@@ -107,6 +108,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   // Home's Dash figure, as Overview draws it (a phone folds CoinJoin into Dash while it is idle).
   const gapParts = useCoreGap(walletId, network, rescanHold ? null : core);
   const phone = useCompact();
+  const asked = useCoinJoinAsked(walletId);
   const spends = !!status?.active && status.ready && !shieldedSpendsOff(status);
   const mostCore = useShieldedMost(walletId, "core", spends);
   const mostPlatform = useShieldedMost(walletId, "platform", spends);
@@ -128,6 +130,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
       mixing: !!coinjoin && coinjoin.state !== "idle",
     } : undefined,
     mixing: { duffs: typeof split?.mixing === "number" ? split.mixing : 0 },
+    toMixing: !phone || asked,
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
     shieldedMost: { core: mostCore.data === undefined ? undefined : shieldedMostShort(mostCore.data, false), platform: mostPlatform.data === undefined ? undefined : shieldedMostShort(mostPlatform.data, false) },
     shieldedRest: { core: shieldedMostRest(mostCore.data), platform: shieldedMostRest(mostPlatform.data) },
@@ -225,7 +228,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const shown = end === "to" && receive !== null ? `+${fmt(receive)}` : balance === null ? T.unknownBalance : fmt(balance);
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
-  const options = listedPools(pools, end, t.from, compact).map((p): DropdownOption<Pool> => {
+  const options = listedPools(pools, end, t.from, compact, pools.toMixing !== false).map((p): DropdownOption<Pool> => {
     const amount = endBalance(p, pools);
     return {
       value: p,
