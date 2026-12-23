@@ -669,7 +669,7 @@ mod tests {
             tracing::warn!(target: F, "heights {}..{} will never be scanned", height, height + 1);
             tracing::info!(target: "platform_wallet::manager::accessors", from_height = height, "SPV rescan: rewound wallet synced_height to arm a filter rescan");
             tracing::warn!(target: "dw_engine::platform", error = %"Asset Lock proof core chain height 2580770 is higher than the current consensus core height 2580769.", "refused");
-            tracing::info!(target: "dw_engine::platform::bringup", wallet = %TXID, floor = height, "contact payments");
+            tracing::info!(target: "dw_engine::platform::bringup", wallet_id = %TXID, floor = height, "DIP-15 rescan scheduled for new contact accounts");
             tracing::warn!(target: "dw_engine::replay_record", value = "2580770:2593147", "unreadable replay record: spends wait for a rescan from the birth height");
             tracing::warn!(target: "dw_engine::events", wallet = %TXID, height, regained = 1, removed = 2, "applied a fork truncation no event announced");
             tracing::info!(target: "dash_spv::sync::chainlock::manager", "ChainLock signature verified for height {}", height);
