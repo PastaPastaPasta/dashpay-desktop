@@ -59,6 +59,8 @@ class NativeScanner(
   private var camera: Camera? = null
   /** Answers a start still waiting for its camera to open. */
   private var pending: (() -> Unit)? = null
+  /** Ends the running scan as lost, with the reason for the log. */
+  private var loseCamera: ((String) -> Unit)? = null
   private val main = Handler(Looper.getMainLooper())
   /** Runs when the camera has not been open for too long. */
   private var waiting: Runnable? = null
@@ -71,6 +73,7 @@ class NativeScanner(
   private var lastGeneration: Long = -1L
   private var lastTexts: List<String> = emptyList()
   private var lastSentAt: Long = 0L
+  private var failures = DecodeFailures()
 
   fun start(webView: WebView?, invoke: Invoke) {
     activity.runOnUiThread {
@@ -165,6 +168,7 @@ class NativeScanner(
       if (answered) onLost()
       teardownUiOnly()
     }
+    loseCamera = lose
     fun waitForOpen() {
       val late = object : Runnable {
         override fun run() {
@@ -236,6 +240,7 @@ class NativeScanner(
     stopWaiting()
     pending?.invoke()
     pending = null
+    loseCamera = null
     (activity as? LifecycleOwner)?.let { camera?.cameraInfo?.cameraState?.removeObservers(it) }
     camera?.let { bound ->
       if (bound.cameraInfo.hasFlashUnit()) {
@@ -262,7 +267,20 @@ class NativeScanner(
   private fun analyzeFrame(mine: Long, image: ImageProxy) {
     image.use { proxy ->
       if (generation != mine) return
-      val results = runCatching { reader.read(proxy) }.getOrNull() ?: return
+      if (mine != lastGeneration) {
+        lastGeneration = mine
+        lastTexts = emptyList()
+        lastSentAt = 0L
+        failures = DecodeFailures()
+      }
+      val results = runCatching { reader.read(proxy) }.getOrElse { e ->
+        if (failures.failed(e)) {
+          Log.w(TAG, "native scanner cannot decode", e)
+          activity.runOnUiThread { if (generation == mine) loseCamera?.invoke("cannot decode") }
+        }
+        return
+      }
+      failures.read()
       if (results.isEmpty()) return
       val seen = LinkedHashSet<String>(results.size)
       // The code nearest the middle of the view first. Positions are in the crop, turned upright.
@@ -283,11 +301,6 @@ class NativeScanner(
       if (seen.isEmpty()) return
       val texts = seen.toList()
       val now = SystemClock.elapsedRealtime()
-      if (mine != lastGeneration) {
-        lastGeneration = mine
-        lastTexts = emptyList()
-        lastSentAt = 0L
-      }
       if (texts == lastTexts && now - lastSentAt < DEDUPE_MS) return
       lastTexts = texts
       lastSentAt = now

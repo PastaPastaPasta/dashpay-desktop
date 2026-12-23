@@ -437,7 +437,8 @@ background colour too, which `shell/ios.rs` sets to `LaunchBackground` and
 it. Leaving the app pauses a live camera; a start under way runs to its answer,
 because Android's permission prompt is itself an activity over the app. A
 camera that fails or that another app takes ends as `ShellEvent::ScannerLost`,
-and a page load stops a scanner the page before it left open.
+as does an Android decoder that cannot run (its library does not load, or every
+frame fails), and a page load stops a scanner the page before it left open.
 
 Desktops, simulators without a camera, the web fixture build, and image/screen
 scans decode in Rust via `dw-desktop`: `rqrr`, then `rxing`'s port of
@@ -697,17 +698,27 @@ To sync in the background, and after the OS kills the process:
 - Both need a Rust entry that runs the engine without Tauri's window, and a
   per-network lock so it never runs beside the app.
 
-### Android check (by hand)
+### What CI runs for the phone app
 
-No workflow runs this yet: run it by hand before pushing Rust the phone builds.
+| Check | Pull request | Push to `main` | Daily |
+| --- | --- | --- | --- |
+| Android: clippy, the Kotlin, the device plugin's unit tests (`ci/github/android-compile-check.sh`) | when Rust, Kotlin, the Gradle project or its pins change | with the full suite | — |
+| iOS: `cargo check` for a device and the simulator, the Swift (`ci/github/ios-compile-check.sh`) | when Swift, `gen/apple`, the lockfile or Rust with iOS code changes | no | — |
+| The phone Playwright suite (`phone-ui.yml`) | when how the suite runs changes, as on `main` | `android-chromium`, less two long files, with the full suite | all three projects (`nightly.yml`) |
+| The release APK and IPA (`release.yml`) | no | no | yes, and on every release candidate |
+
+[`ci.md`](ci.md), "The phone app", has the times, and what happens when one of them fails. None of these starts the
+app: no device, emulator or simulator runs in CI.
+
+### Android check
+
+`android-check.sh` type-checks and lints dw-app and tauri-plugin-dw-device for an Android target with the NDK's clang
+for C dependencies, without Gradle or an APK. Run it before pushing Rust the phone builds:
 
 ```sh
 apps/desktop/scripts/android-check.sh            # check + clippy -D warnings, aarch64
 apps/desktop/scripts/android-check.sh check x86_64
 ```
-
-It type-checks and lints dw-app and tauri-plugin-dw-device for an Android
-target with the NDK's clang for C dependencies, without Gradle or an APK.
 
 ### iOS: what was checked on a simulator
 

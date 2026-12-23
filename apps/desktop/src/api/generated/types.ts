@@ -5090,7 +5090,7 @@ txid: string, state: ShieldState,
 pendingDispatch?: PendingDispatch, };
 
 /**
- * Who a payment from the Dash wallet to a Shielded address pays, as Send
+ * Who a payment to a Shielded address pays, as Send
  * names them: the identity whose published address it is, and its
  * username. Display only.
  */
@@ -5159,8 +5159,7 @@ export type ShieldedActivity = { id: string, kind: ShieldedActivityKind, directi
 pendingDispatch?: PendingDispatch, createdAt: number | null,
 /**
  * The DashPay contact a withdrawal paid, when it was a contact
- * payment; for a payment the Dash wallet made (`paidFromCore`), the
- * username Send paid.
+ * payment; for a send, the username it paid.
  */
 contact?: TxCounterparty,
 /**

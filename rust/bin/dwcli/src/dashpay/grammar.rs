@@ -115,8 +115,8 @@ fn value_type(cmd: &str, arg: &str) -> Option<Ty> {
         // DP5-02 T2's test-only `invite create`.
         ("create", "phrase_file" | "out") => Ty::Path,
         (_, "display_name" | "alias" | "text") => Ty::Text(256),
-        // Orchard's memo field.
-        ("send", "memo") => Ty::Text(36),
+        // The text of Orchard's memo field, after its kind.
+        ("send", "memo") => Ty::Text(32),
         (_, "public_message" | "note") => Ty::Text(1024),
         // `profile show`'s JSON: texts, an avatar URL (2048) and its hashes.
         ("set", "baseline") => Ty::Text(4096),

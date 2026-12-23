@@ -709,6 +709,20 @@ fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
     }
 }
 
+/// What the last wrong PIN does ([`Cap`]) stays as it is while this is held: every wallet whose
+/// keys the vault gets, and every backup record written (src/phrase_backup.rs), holds it, and so
+/// does a PIN attempt from reading the limit to the end of what the last one deletes.
+///
+/// Lock order: [`DeviceUnlock::changes`], then a prompt or a PIN attempt, then this. Nothing takes
+/// either of those while it holds this, and nothing shows a prompt under it.
+pub(crate) struct PinLimit<'a>(#[allow(dead_code)] tokio::sync::MutexGuard<'a, ()>);
+
+/// One PIN attempt's turn ([`DeviceUnlock::pin_turn`]).
+pub(crate) struct PinTurn<'a> {
+    _limit: PinLimit<'a>,
+    _prompt: tokio::sync::MutexGuard<'a, ()>,
+}
+
 /// The app's device store and the lock that keeps its prompts one at a time.
 pub struct DeviceUnlock {
     store: RwLock<Arc<dyn DeviceSecretStore>>,
@@ -718,6 +732,8 @@ pub struct DeviceUnlock {
     /// the same attempt count.
     prompt: tokio::sync::Mutex<()>,
     changes: tokio::sync::Mutex<()>,
+    /// See [`PinLimit`].
+    limit: tokio::sync::Mutex<()>,
     unsettled: Mutex<Weak<NetworkSession>>,
     /// What the PIN probe knows ([`Self::pin_probe`]).
     pin_probe: Arc<Mutex<ProbeCache>>,
@@ -734,6 +750,7 @@ impl Default for DeviceUnlock {
             clock: RwLock::new(Arc::new(SystemBootClock)),
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
+            limit: tokio::sync::Mutex::new(()),
             unsettled: Mutex::new(Weak::new()),
             pin_probe: Arc::new(Mutex::new(ProbeCache::default())),
             seal_length: Arc::default(),
@@ -946,6 +963,27 @@ impl DeviceUnlock {
     /// recover, add a passphrase, wipe), so two never interleave.
     pub(crate) async fn changes(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.changes.lock().await
+    }
+
+    /// See [`PinLimit`].
+    pub(crate) async fn pin_limit(&self) -> PinLimit<'_> {
+        PinLimit(self.limit.lock().await)
+    }
+
+    /// Whether something holds the [`PinLimit`] now.
+    #[cfg(test)]
+    pub(crate) fn pin_limit_held(&self) -> bool {
+        self.limit.try_lock().is_err()
+    }
+
+    /// The turn of one PIN attempt, once any prompt or attempt before it is over. What the attempt
+    /// goes by (its slot, its limit) is read only after this: the wait may be a system prompt's.
+    pub(crate) async fn pin_turn(&self) -> PinTurn<'_> {
+        let prompt = self.prompt.lock().await;
+        PinTurn {
+            _limit: self.pin_limit().await,
+            _prompt: prompt,
+        }
     }
 
     /// A vault write of `session` failed in a way that may have replaced the
@@ -2012,14 +2050,14 @@ impl DeviceUnlock {
     /// before the PIN is tried, refused during a wait, the items destroyed at
     /// the cap. The PIN is zeroed when this returns.
     /// `cap` says whether the last attempt destroys (every wallet backed
-    /// up) or only waits.
+    /// up) or only waits, as read in this `turn`.
     pub(crate) async fn pin_attempt(
         &self,
+        _turn: &PinTurn<'_>,
         slot: &Slot,
         pin: Zeroizing<String>,
         cap: Cap,
     ) -> Result<DeviceSecret, AppError> {
-        let _one = self.prompt.lock().await;
         let store = self.store();
         let clock = self.clock();
         let label = slot.label.clone();
@@ -2324,6 +2362,8 @@ pub(crate) mod fake {
         pub serial: Mutex<bool>,
         main_worker: Mutex<()>,
         probe_worker: Mutex<()>,
+        /// The next system prompt stays open until this is sent to, or [`HELD`] passes.
+        prompt_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
         /// The next PIN probe's write holds its worker until this is sent to, or [`HELD`] passes.
         pub probe_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
         /// A held probe's write is parked now.
@@ -2384,6 +2424,13 @@ pub(crate) mod fake {
             *self.serial.lock().unwrap() = true;
             let (tx, rx) = std::sync::mpsc::channel();
             *self.probe_gate.lock().unwrap() = Some(rx);
+            tx
+        }
+
+        /// The next system prompt stays open while the returned sender lives.
+        pub fn hold_prompt(&self) -> std::sync::mpsc::Sender<()> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            *self.prompt_gate.lock().unwrap() = Some(rx);
             tx
         }
 
@@ -2521,6 +2568,10 @@ pub(crate) mod fake {
                 return Err(DeviceStoreError::Unavailable(reason));
             }
             self.prompts.lock().unwrap().push(prompt.title.clone());
+            let gate = self.prompt_gate.lock().unwrap().take();
+            if let Some(gate) = gate {
+                let _ = gate.recv_timeout(HELD);
+            }
             match self
                 .script
                 .lock()

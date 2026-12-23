@@ -1759,14 +1759,10 @@ impl LeaseTable {
         self.read_shielded_artifacts(wallet, true).await
     }
 
-    pub(crate) async fn shielded_spend_pending(
-        &self,
-        wallet: WalletId,
-        account: u32,
-    ) -> Result<bool, String> {
+    pub(crate) async fn shielded_spend_pending(&self, wallet: WalletId) -> Result<bool, String> {
         let backend = self.journal.get().ok_or("the journal is closed")?;
         self.rt
-            .spawn_blocking(move || backend.shielded_spend_pending(&wallet.0, account))
+            .spawn_blocking(move || backend.shielded_spend_pending(&wallet.0))
             .await
             .map_err(|e| e.to_string())?
     }
