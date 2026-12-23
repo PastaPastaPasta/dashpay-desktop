@@ -7,6 +7,9 @@ import { PAYEE } from "./wallet";
 // settled or long after. Left to the browser, the field's focus scrolled WebKit's review to one of two places, one of
 // them with both buttons below the window's edge.
 
+// A WebKit just started takes most of 30 s to get to a review.
+test.slow();
+
 const IDS = ["pay-confirm-total", "pay-confirm-passphrase", "pay-confirm-cancel", "pay-confirm-send"];
 type Frame = { top: number; places: Record<string, [number, number] | null>; hidden: string[] };
 
@@ -42,7 +45,7 @@ const frames = (page: Page) => page.evaluate(() => (window as unknown as { __rev
  * form's parts from each other. */
 const foot = (page: Page) =>
   page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>(".confirm-foot")!;
+    const el = document.querySelector<HTMLElement>(".pinned-foot")!;
     const body = el.closest(".sheet-body")!.getBoundingClientRect();
     const facts = document.querySelector('[data-testid="pay-confirm"] .detail-list')!.getBoundingClientRect();
     const box = el.getBoundingClientRect();
@@ -52,7 +55,7 @@ const foot = (page: Page) =>
 
 /** Whether what scrolls behind the foot shows through it. */
 const paint = (page: Page) =>
-  page.locator(".confirm-foot").evaluate((el) => {
+  page.locator(".pinned-foot").evaluate((el) => {
     const { backgroundColor: c, boxShadow } = getComputedStyle(el);
     if (c === "rgba(0, 0, 0, 0)" && boxShadow === "none") return "clear";
     return /^rgb\(/.test(c) && boxShadow !== "none" ? "solid" : `${c} ${boxShadow}`;
@@ -120,9 +123,26 @@ test("the facts scroll behind the buttons, and a scroll of the user's stays", as
   await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
   const body = page.locator('[data-testid="pay-confirm"] .sheet-body');
   const send = await page.getByTestId("pay-confirm-send").boundingBox();
+  // Who is paid is scrolled out above: what is cut there fades out, so it does not look like the beginning.
+  const fades = () => body.evaluate((b) => getComputedStyle(b).maskImage !== "none");
+  expect(await fades(), "more above").toBe(true);
+  // Drawn again after the scroll, before the browser tells of it.
+  const top = await body.evaluate(async (b) => {
+    const field = b.querySelector<HTMLInputElement>('input[type="password"]')!;
+    b.scrollTop = 0;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "d");
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    const at = b.scrollTop;
+    b.scrollTop = b.scrollHeight;
+    return at;
+  });
+  expect(top, "the user's scroll wins").toBe(0);
+  await expect.poll(() => paint(page)).toBe("clear");
   await body.hover();
   await page.mouse.wheel(0, -2000);
   await expect.poll(() => body.evaluate((b) => b.scrollTop)).toBe(0);
+  await expect.poll(fades, "the beginning").toBe(false);
   // The request's expiry counts down: the review is drawn again every second.
   await page.waitForTimeout(2200);
   expect(await body.evaluate((b) => b.scrollTop), "where the user left it").toBe(0);

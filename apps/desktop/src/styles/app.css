@@ -5278,29 +5278,37 @@ select.verbatim,
   gap: var(--dw-space-l);
 }
 
-/* A window's review: the passphrase and the actions stay in view while the facts scroll behind them (ConfirmSheet's
-   ReviewFoot). Its padding is the sheet's own and the form's gap, so a review that fits is drawn as before. */
-.confirm-foot {
+/* The last part of a window's sheet, its passphrase and actions, stays in view while the rest scrolls behind it
+   (components/pinnedFoot.ts). Its padding is the sheet's own and the gap above it, so a sheet that fits is drawn as
+   before. */
+.pinned-foot {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: var(--dw-space-l);
   margin: calc(-1 * var(--dw-space-l)) calc(-1 * var(--dw-layout-page-padding-h)) calc(-1 * var(--dw-layout-page-padding-h));
   padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
 }
 
-/* Not in a window so low that it would leave the facts no room. */
+/* Not in a window so low that it would leave the rest no room. */
 @media (min-height: 480px) {
-  .confirm-foot {
+  .pinned-foot {
     position: sticky;
     /* From inside the sheet's padding, which it covers. */
     bottom: calc(-1 * var(--dw-layout-page-padding-h));
     z-index: var(--z-raised);
   }
 
-  /* Facts are behind it. */
-  .confirm-foot[data-over] {
+  /* Something is behind it. */
+  .pinned-foot[data-over] {
     background: var(--dw-role-card);
     box-shadow: 0 -1px 0 var(--dw-role-separator);
+  }
+
+  /* There is more above: it fades out under the title. */
+  .sheet-body[data-above] {
+    -webkit-mask-image: linear-gradient(transparent, #000 var(--dw-space-xxxl));
+    mask-image: linear-gradient(transparent, #000 var(--dw-space-xxxl));
   }
 }
 

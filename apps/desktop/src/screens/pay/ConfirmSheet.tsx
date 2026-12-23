@@ -18,7 +18,7 @@ import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { TipChanged, tipName, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -29,7 +29,8 @@ import { AmountText, Chip, DashButton, VisuallyHidden } from "../../components/b
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { DetailsSheet } from "../../components/DetailsSheet";
-import { moreBelow, Sheet } from "../../components/sheet";
+import { usePinnedFoot } from "../../components/pinnedFoot";
+import { Sheet } from "../../components/sheet";
 import { useArmed } from "../../components/arm";
 import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
@@ -1254,38 +1255,11 @@ export function ConfirmSheet({
   );
 }
 
-/** The passphrase and the actions of a review. In a window they stay in view, whatever its length: the facts scroll
- * behind them, and a review too long for the window opens at its end, its Total right above them, and stays there as the
- * policy is read, a line comes or the window changes its size, until the user scrolls. Left to the browser, the field's
- * focus chose the place. A phone lays them out itself, and a tablet's review, whose field takes no focus, opens at its
- * top. */
+/** The passphrase and the actions of a review: pinned in a window, laid out by the phone's own styles on a phone. */
 function ReviewFoot({ children }: { children: ReactNode }) {
-  const compact = useCompact();
-  const plain = compact || host.info.mobile;
   const foot = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
-  const place = useCallback((keep: boolean) => {
-    const body = foot.current?.closest<HTMLElement>(".sheet-body");
-    if (!body) return;
-    if (keep && atEnd.current) body.scrollTop = body.scrollHeight;
-    atEnd.current = !moreBelow(body);
-    foot.current!.toggleAttribute("data-over", !atEnd.current);
-  }, []);
-  useLayoutEffect(() => place(true));
-  useEffect(() => {
-    const body = foot.current?.closest<HTMLElement>(".sheet-body");
-    if (!body) return;
-    const scrolled = () => place(false);
-    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => place(true));
-    sizes?.observe(body);
-    for (const part of body.children) sizes?.observe(part);
-    body.addEventListener("scroll", scrolled, { passive: true });
-    return () => {
-      sizes?.disconnect();
-      body.removeEventListener("scroll", scrolled);
-    };
-  }, [plain, place]);
-  return plain ? <>{children}</> : <div ref={foot} className="confirm-foot">{children}</div>;
+  const pinned = usePinnedFoot(() => foot.current);
+  return pinned ? <div ref={foot}>{children}</div> : <>{children}</>;
 }
 
 /** A payment request's rows (BIP70): who asks, from where, its message and its expiry. */
