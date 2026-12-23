@@ -18,7 +18,7 @@ import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { TipChanged, tipName, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -1098,6 +1098,7 @@ export function ConfirmSheet({
             {t(fullyMixed ? "pay.confirm.unmixedSome" : "pay.confirm.unmixed")}
           </p>
         )}
+        <ReviewFoot>
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
         <div ref={credential} className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
@@ -1235,6 +1236,7 @@ export function ConfirmSheet({
             </DashButton>
           )}
         </div>
+        </ReviewFoot>
       </form>
       {contact?.acceptsToo && shortfall !== null && (
         <IdentityTopUp
@@ -1250,6 +1252,31 @@ export function ConfirmSheet({
       )}
     </Sheet>
   );
+}
+
+/** The passphrase and the actions of a review. In a window they stay in view, whatever its length: the facts scroll
+ * behind them, and a review too long for the window opens at its end, its Total right above them, and stays there as the
+ * policy is read or a line comes, until the user scrolls. Left to the browser, the field's focus chose the place. A phone
+ * lays them out itself. */
+function ReviewFoot({ children }: { children: ReactNode }) {
+  const compact = useCompact();
+  const foot = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  useLayoutEffect(() => {
+    const body = foot.current?.closest<HTMLElement>(".sheet-body");
+    if (body && atEnd.current) body.scrollTop = body.scrollHeight;
+  });
+  useEffect(() => {
+    const body = foot.current?.closest<HTMLElement>(".sheet-body");
+    if (!body) return;
+    const scrolled = () => {
+      atEnd.current = body.scrollHeight - body.clientHeight - body.scrollTop <= 1;
+      foot.current?.toggleAttribute("data-over", !atEnd.current);
+    };
+    body.addEventListener("scroll", scrolled, { passive: true });
+    return () => body.removeEventListener("scroll", scrolled);
+  }, [compact]);
+  return compact ? <>{children}</> : <div ref={foot} className="confirm-foot">{children}</div>;
 }
 
 /** A payment request's rows (BIP70): who asks, from where, its message and its expiry. */

@@ -5278,6 +5278,32 @@ select.verbatim,
   gap: var(--dw-space-l);
 }
 
+/* A window's review: the passphrase and the actions stay in view while the facts scroll behind them (ConfirmSheet's
+   ReviewFoot). Its padding is the sheet's own and the form's gap, so a review that fits is drawn as before. */
+.confirm-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+  margin: calc(-1 * var(--dw-space-l)) calc(-1 * var(--dw-layout-page-padding-h)) calc(-1 * var(--dw-layout-page-padding-h));
+  padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
+}
+
+/* Not in a window so low that it would leave the facts no room. */
+@media (min-height: 480px) {
+  .confirm-foot {
+    position: sticky;
+    /* From inside the sheet's padding, which it covers. */
+    bottom: calc(-1 * var(--dw-layout-page-padding-h));
+    z-index: var(--z-raised);
+  }
+
+  /* Facts are behind it. */
+  .confirm-foot[data-over] {
+    background: var(--dw-role-card);
+    box-shadow: 0 -1px 0 var(--dw-role-separator);
+  }
+}
+
 .confirm-summary,
 .result {
   align-items: center;
