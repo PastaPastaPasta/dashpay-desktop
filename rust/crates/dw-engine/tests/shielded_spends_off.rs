@@ -1,11 +1,11 @@
 //! The shipped engine spends from Shielded on mainnet and testnet. Devnet and
 //! regtest remain disabled. This is built as the app links it, without the
-//! test-only switch override. Shielded to a Platform address runs on both;
-//! on mainnet a Shielded-funded registration stays off by its own flag.
+//! test-only switch override. Shielded to a Platform address and a
+//! Shielded-funded registration run on both.
 
 use std::sync::Arc;
 
-use dw_engine::platform::{RegistrationFunding, RegistrationRequest};
+use dw_engine::platform::{RegistrationFunding, RegistrationRequest, ShieldedCheck};
 use dw_engine::{
     DashNetwork, Engine, EngineConfig, EngineEvent, EventSink, ImportOptions, SessionOptions,
 };
@@ -84,21 +84,6 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
             funding: RegistrationFunding::Shielded { denomination: 0 },
             initial_profile: None,
         };
-        let refuses_registration = |code: &str| {
-            let registration = [
-                engine.block_on(dp.registration_quote(req())).map(drop),
-                engine
-                    .block_on(dp.start_registration(req(), "no-grant".into()))
-                    .map(drop),
-            ];
-            for refused in registration {
-                assert_eq!(
-                    refused.unwrap_err().code(),
-                    code,
-                    "{network:?}: no Shielded registration"
-                );
-            }
-        };
         if on {
             let address = engine.block_on(dp.shielded_receive_address());
             assert!(address.is_ok(), "{network:?}: receive address");
@@ -109,9 +94,21 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
                 "shielded.not_synced",
                 "{network:?}: Shielded to Platform reaches the pool"
             );
-            if matches!(network, DashNetwork::Mainnet) {
-                refuses_registration("platform.feature_off");
-            }
+            let quote = engine.block_on(dp.registration_quote(req())).unwrap();
+            let unready = (quote.readiness.unwrap().checks.into_iter())
+                .filter(|c| !c.ready)
+                .map(|c| c.check)
+                .collect::<Vec<_>>();
+            assert!(
+                unready.contains(&ShieldedCheck::Balance),
+                "{network:?}: only this empty wallet holds a registration back: {unready:?}"
+            );
+            let start = engine.block_on(dp.start_registration(req(), "no-grant".into()));
+            assert_eq!(
+                start.unwrap_err().code(),
+                "registration.shielded_not_ready",
+                "{network:?}: a Shielded registration reaches the pool"
+            );
             engine.block_on(engine.close_network(network)).unwrap();
             continue;
         }
@@ -132,7 +129,19 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
                 "{network:?}: no quote"
             );
         }
-        refuses_registration("platform.unavailable");
+        let registration = [
+            engine.block_on(dp.registration_quote(req())).map(drop),
+            engine
+                .block_on(dp.start_registration(req(), "no-grant".into()))
+                .map(drop),
+        ];
+        for refused in registration {
+            assert_eq!(
+                refused.unwrap_err().code(),
+                "platform.unavailable",
+                "{network:?}: no Shielded registration"
+            );
+        }
         engine.block_on(engine.close_network(network)).unwrap();
     }
 }
