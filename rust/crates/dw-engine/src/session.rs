@@ -470,27 +470,35 @@ where
     .await
 }
 
-/// Tests: the threads [`blocking_io`] ran its work on, by network directory.
+/// Tests: whether [`blocking_io`] ran its work on a thread that ran async
+/// tasks just then, by network directory. A thread of the blocking pool can
+/// become the async worker later (`block_in_place` hands the worker's job to
+/// one), so its id would not tell.
 #[cfg(test)]
 pub(crate) mod disk_probe {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
-    use std::thread::ThreadId;
 
-    static SEEN: Mutex<Vec<(PathBuf, &'static str, ThreadId)>> = Mutex::new(Vec::new());
+    static SEEN: Mutex<Vec<(PathBuf, &'static str, bool)>> = Mutex::new(Vec::new());
+
+    /// tokio lets a thread that runs async tasks block on nothing.
+    pub(crate) fn runs_async_tasks() -> bool {
+        let handle = tokio::runtime::Handle::current();
+        std::panic::catch_unwind(|| handle.block_on(std::future::ready(()))).is_err()
+    }
 
     pub(crate) fn note(dir: &Path, site: &'static str) {
         (SEEN.lock().unwrap_or_else(|p| p.into_inner())).push((
             dir.to_path_buf(),
             site,
-            std::thread::current().id(),
+            runs_async_tasks(),
         ));
     }
 
-    pub(crate) fn seen(dir: &Path) -> Vec<(&'static str, ThreadId)> {
+    pub(crate) fn seen(dir: &Path) -> Vec<(&'static str, bool)> {
         (SEEN.lock().unwrap_or_else(|p| p.into_inner()).iter())
             .filter(|(d, ..)| d == dir)
-            .map(|(_, site, thread)| (*site, *thread))
+            .map(|(_, site, on_async)| (*site, *on_async))
             .collect()
     }
 }

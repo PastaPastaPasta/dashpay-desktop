@@ -41,11 +41,15 @@ fn fixture(encrypted: bool) -> Fixture {
 }
 
 fn fixture_on(network: DashNetwork, encrypted: bool) -> Fixture {
+    fixture_with(network, encrypted, 2)
+}
+
+fn fixture_with(network: DashNetwork, encrypted: bool, worker_threads: usize) -> Fixture {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
             data_root: dir.path().join("data"),
-            worker_threads: Some(2),
+            worker_threads: Some(worker_threads),
             vault: VaultConfig {
                 kdf: KdfPolicy::Fixed(KdfParams::TEST),
                 os_store: Arc::new(MemoryOsStore::new()),
@@ -4736,6 +4740,38 @@ fn a_contacts_rewind_above_a_forks_old_chain_replays_to_where_the_wallet_was() {
     let f = f.reopen();
     assert_eq!((f.synced(), f.covered_from()), (1_060, Some(300)));
     assert!(replaying(f.guard()));
+}
+
+/// The library stores a contact's coverage from an async task, while another
+/// holds the replay records and needs the engine's only worker to go on. The
+/// store lends it the worker and gets through; so does the task.
+#[test]
+fn a_contacts_coverage_waits_for_the_records_with_one_worker() {
+    let f = fixture_with(DashNetwork::Regtest, false, 1);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    let (records, held) = (f.records(), Arc::new(tokio::sync::Notify::new()));
+    let holds = Arc::clone(&held);
+    let holder = f.engine.block_on(f.session.on_runtime(async move {
+        Ok(tokio::spawn(async move {
+            let _records = records.hold().await;
+            holds.notify_one();
+            for _ in 0..20 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            std::time::Instant::now()
+        }))
+    }));
+    f.engine.block_on(held.notified());
+    f.cover_a_contact(300, Some(300)).unwrap();
+    let stored = std::time::Instant::now();
+    let let_go = f.engine.block_on(holder.unwrap()).unwrap();
+    assert!(
+        stored > let_go,
+        "stored while another task held the records"
+    );
+    assert_eq!(f.record().map(|r| r.reached), Some(300));
 }
 
 /// The checkpoint a rewind stores is no commit of the scan: it neither ends
