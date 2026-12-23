@@ -99,12 +99,12 @@ pub(crate) enum Applied {
 /// What a tracked top-up lock is to the gates (module doc).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Standing {
-    /// Out with no proof yet, or proved and not applied (an earlier
-    /// install's: proved unused): it pends and blocks the identity's
+    /// Out with no proof yet, or proved and not applied (one read back
+    /// from the chain: proved unused): it pends and blocks the identity's
     /// top-ups.
     Open,
     /// A lock a dw top-up funded, final, its consumption unknown: it pends
-    /// and blocks until a proved apply or the user's resolution.
+    /// and blocks until Platform's proof says which.
     ConsumptionUnknown,
     /// Applied with proof or resolved by the user (recorded in the
     /// journal), or an earlier install's not known to be unused.
@@ -122,7 +122,7 @@ struct Known {
     settled: HashSet<Txid>,
     /// The earlier installs' locks Platform proved used, for good.
     used: HashSet<OutPoint>,
-    /// Those it proved unused.
+    /// The locks it proved unused, this install's too.
     unused: HashSet<OutPoint>,
     /// The least a lock must hold for Platform to take it as a top-up;
     /// `None` when it cannot be read.
@@ -168,7 +168,9 @@ impl Known {
                     false => Standing::Settled,
                 }
             }
-            LockStatus::RecoveredFromChain => Standing::ConsumptionUnknown,
+            LockStatus::RecoveredFromChain if !self.unused.contains(&lock.outpoint) => {
+                Standing::ConsumptionUnknown
+            }
             _ => Standing::Open,
         }
     }
@@ -833,7 +835,10 @@ pub(crate) async fn resolve<L: TopUpLib>(
     match lib.spent(lock.outpoint).await {
         SpentRead::Consumed => {}
         SpentRead::Unread => return Err(PlatformError::Unavailable.into()),
-        SpentRead::Unspent | SpentRead::Remaining { .. } => {
+        read @ (SpentRead::Unspent | SpentRead::Remaining { .. }) => {
+            if read == SpentRead::Unspent {
+                restored_locks::note_unused(session, wallet, lock.outpoint);
+            }
             return Err(CreditsError::TopUpPending {
                 txid: txid.to_string(),
             });

@@ -2642,8 +2642,8 @@ export function creditsResumeTopUp(walletId: string, txid: string, grant: string
 }
 
 /**
- * Resolves the pending top-up `txid` whose consumption is unknown (the
- * user saw its credits arrive): it no longer blocks the identity's
+ * Settles the pending top-up `txid`, whose credits the user saw arrive,
+ * once Platform proves it used: it no longer blocks the identity's
  * top-ups.
  */
 export function creditsResolveTopUp(walletId: string, txid: string): Promise<null> {

@@ -951,7 +951,7 @@ unresolved set too, not only the coins: an input the wallet already reads spent 
   transaction. It runs before each quote and funding, and in the background while the session is open: each minute, and
   up to an hour apart while a step stays. A lock a peer took is mined within minutes, so what is left is a peer that
   kept it from everyone for a day: it then moves the coins to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197, and
-  top-ups to Repair: a top-up's lock that confirmed after all is listed only while its step's record names it.
+  top-ups to Repair.
   Until then the inputs are held for Repair's self-spend (O-2). **Residual:** a second wallet instance on the same seed
   can still spend them.
 - A catch-up resume that returned an error stops blocking the funding gate, as any returned attempt (review L-1).
@@ -997,7 +997,7 @@ lock, and the call still reads `MaybeSent`. **Liveness cost:** a call that relea
 or was killed, before its store reads `MaybeSent` with no known lock, and Repair refuses (`NoKnownLock`). A top-up, a
 shield or a Platform address fund passes such a step of an earlier process once the synced chain is an hour past the
 release (`lease/unsent.rs`): it holds no coin, and a lock that the one unstored path below sent is mined by then and
-found by the scan: an add or a shield is listed as unfinished, a top-up is only offered by "Finish transfers". For a registration the user starts a new draft. Repair adoption of a registration lock is deferred (DEC-198):
+found by the scan: an add or a shield is listed as unfinished, a top-up once Platform proves it unused. For a registration the user starts a new draft. Repair adoption of a registration lock is deferred (DEC-198):
 at the pin the credit key is the next pool address, chosen after signing and persisted best-effort, so a lock can't
 be tied to its step; the Q15 wedge exits through DEC-197's start override; BL-108 tracks the pin change. **Not
 prevented at the pin:** the send itself. A removal of

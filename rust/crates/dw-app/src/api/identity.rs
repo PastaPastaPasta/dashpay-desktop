@@ -627,8 +627,8 @@ commands! {
         Ok(dashpay.resume_top_up(txid, grant).await?.into())
     }
 
-    /// Resolves the pending top-up `txid` whose consumption is unknown (the
-    /// user saw its credits arrive): it no longer blocks the identity's
+    /// Settles the pending top-up `txid`, whose credits the user saw arrive,
+    /// once Platform proves it used: it no longer blocks the identity's
     /// top-ups.
     #[facade("DashPay::resolve_top_up")]
     fn credits_resolve_top_up(state, wallet_id: String, txid: String) -> () {

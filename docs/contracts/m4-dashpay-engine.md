@@ -4647,7 +4647,7 @@ renames or reshapes them takes the next version bump:
       funding marker leaves the step unused, and the next top-up funds under it; one before the funding signature
       passes its step; one after the lock is tracked leaves it pending (`resume_top_up` waits for its proof and
       applies it); one before the apply leaves it proved (Finish or resume applies it); one after Platform took it
-      reads `ConsumptionUnknown`, with the credits added once, and pends until resolved. A vault Lock before the
+      reads `ConsumptionUnknown`, with the credits added once, and pends until Platform's proved state settles it. A vault Lock before the
       funding refuses the call with nothing funded; one after leaves the lock pending (`NotApplied`), and a new
       grant resumes it. These scripted crashes keep the fake library's state; a storage-backed fake keeps its locks
       in the wallet's own store, so its restarts read them, their identity index and a `RecoveredFromChain` mark

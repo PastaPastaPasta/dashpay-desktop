@@ -67,6 +67,13 @@ describe("credits top-up (DP1-06's calls, DP1-10)", () => {
     expect(await cmd.creditsPendingTopUps(W)).toEqual([]);
   });
 
+  it("one Platform shows unused, or does not answer for, keeps pending", async () => {
+    install("dashpay-top-up-unused");
+    const [row] = await cmd.creditsPendingTopUps(W);
+    expect(await code(cmd.creditsResolveTopUp(W, row.txid))).toBe("credits.top_up_pending");
+    expect(await cmd.creditsPendingTopUps(W)).toEqual([{ ...row, consumptionUnknown: false }]);
+  });
+
   it("D16: a stuck funding refuses the identity's top-ups, before the grant, until Repair resolves its step", async () => {
     install("dashpay-top-up-stuck");
     const step = topUpStep(0, 1);

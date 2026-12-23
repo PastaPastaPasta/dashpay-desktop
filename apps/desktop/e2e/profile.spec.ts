@@ -396,6 +396,16 @@ test("IOS-069 D15: Credits arrived resolves a proved lock whose consumption is u
   await expect(page.getByTestId("profile-top-up")).toBeEnabled();
 });
 
+test("Credits arrived is refused for a top-up Platform shows unused, which is then ready to add", async ({ page }) => {
+  await openProfile(page, "dashpay-top-up-unused");
+  await page.getByTestId("profile-pending-arrived").click();
+  await expect(page.getByTestId("profile-pending-result")).toHaveText("Finish the pending top-up first.");
+  await expect(page.getByTestId("profile-pending-arrived")).toHaveCount(0);
+  await authorize(page, page.getByTestId("profile-pending-finish"));
+  await expect(page.getByTestId("profile-pending-finish")).toHaveCount(0);
+  await expect(page.getByTestId("profile-top-up")).toBeEnabled();
+});
+
 test("D16: a stuck top-up funding routes to Tools ▸ Repair, which resolves it", async ({ page }) => {
   await openProfile(page, "dashpay-top-up-stuck");
   await expect(page.getByTestId("profile-top-up")).toBeDisabled();

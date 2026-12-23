@@ -111,7 +111,7 @@ impl IdentityChecks {
         Arc::clone(all.entry(wallet).or_default())
     }
 
-    /// The restored identity locks Platform proved unused in this session.
+    /// The identity locks Platform proved unused in this session.
     pub(super) fn unused(&self, wallet: WalletId) -> HashSet<OutPoint> {
         guard(&self.of(wallet).unused).clone()
     }
@@ -559,6 +559,12 @@ pub(super) async fn record_used(session: &NetworkSession, wallet: WalletId, at: 
     {
         tracing::warn!(wallet_id = %wallet, %at, error = %e, "a used identity lock could not be recorded");
     }
+}
+
+/// Platform just proved the lock `at` unused.
+pub(super) fn note_unused(session: &NetworkSession, wallet: WalletId, at: OutPoint) {
+    let checks = session.platform.identity_checks.of(wallet);
+    guard(&checks.unused).insert(at);
 }
 
 /// Reads Platform's proved state of the first of `locks`, every lock

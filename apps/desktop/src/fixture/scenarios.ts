@@ -2893,6 +2893,8 @@ const SCENARIOS = {
   "dashpay-top-up-pending": (t) => withCredits(base(t), { pending: [topUpLock({ proved: false })] }),
   /** A top-up lock Platform answered "already consumed" for, proved (C6). */
   "dashpay-top-up-unknown": (t) => withCredits(base(t), { pending: [topUpLock({ proved: true, consumptionUnknown: true })] }),
+  /** The same, which Platform's proved state shows unused. */
+  "dashpay-top-up-unused": (t) => withCredits(base(t), { pending: [topUpLock({ proved: true, consumptionUnknown: true })], proves: "unused" }),
   /** A top-up funding whose outcome is unknown: Repair resolves it (C7, D16). */
   "dashpay-top-up-stuck": (t) =>
     withCredits(base(t), { stuck: [{ step: topUpStep(0, 1), identityIndex: 0, identity: IDENTITY.alice, state: "maybeSent" }] }),

@@ -31,13 +31,12 @@
 //! boundary"). So the next funding passes the step once the synced chain
 //! is an hour past the signature ([`UNRECORDED_FOR`]), DEC-197's rule for a
 //! registration without its question: a lock sent that way is mined by
-//! then and found by the scan, which lists an add or a shield as unfinished;
-//! a top-up is only offered by "Finish transfers".
+//! then and found by the scan, which lists an add or a shield as unfinished,
+//! and a top-up once Platform proves it unused (`restored_locks.rs`).
 //!
 //! The chain settles no registration's lock, which has its own rules
 //! (DEC-197, DP1-02 §8.1): its row names it, and the user starts past it. Nor
-//! a top-up's: a lock of it that confirmed after all is listed only while the
-//! step's record names it (`topup.rs`), so Repair settles it.
+//! a top-up's, which Repair settles.
 //!
 //! The wait is measured in block times from the release's own, which is
 //! bounded by the tip's when it is written (`LeaseTable::release_time`). A

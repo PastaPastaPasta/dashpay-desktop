@@ -1981,13 +1981,17 @@ fn funds_that_did_not_arrive_cannot_be_said_to_have() {
         out.txid
     };
     let txid = unapplied();
+    // Without a proved answer it still reads as possibly used, no longer
+    // once Platform shows it unused.
     for (proves, code) in [
         (false, "platform.unavailable"),
         (true, "credits.top_up_pending"),
     ] {
         lib.w().proves_spent = proves;
         assert_eq!(f.resolve(&lib, &txid).unwrap_err().code(), code);
-        assert_eq!(f.pending(&lib).len(), 1);
+        let pending = f.pending(&lib);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].consumption_unknown, !proves);
     }
     f.check(&lib);
     assert_eq!(f.pending(&lib).len(), 1);
@@ -2001,6 +2005,56 @@ fn funds_that_did_not_arrive_cannot_be_said_to_have() {
     lib.w().consumed.insert(lock);
     f.resolve(&lib, &txid).unwrap();
     assert!(f.pending(&lib).is_empty());
+}
+
+/// The background check says which an own lock read back from the chain is:
+/// one proved unused is ready to add, not possibly used.
+#[test]
+fn an_own_top_up_proved_unused_reads_ready_to_add() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::IsTimeout);
+    let out = f.top_up(&lib, DUFFS).unwrap();
+    lib.mark(&out.txid, LockStatus::RecoveredFromChain);
+    assert!(f.pending(&lib)[0].consumption_unknown);
+    lib.w().proves_spent = true;
+    assert_eq!(f.check(&lib), [true]);
+    let pending = f.pending(&lib);
+    assert_eq!(pending.len(), 1);
+    assert!(pending[0].proved && !pending[0].consumption_unknown);
+    assert!(matches!(
+        f.top_up(&lib, DUFFS),
+        Err(CreditsError::TopUpPending { txid }) if txid == out.txid
+    ));
+}
+
+/// An own lock with no proof yet was never applied: the check neither asks
+/// about it nor looks again for its sake.
+#[test]
+fn an_own_top_up_without_its_proof_is_not_checked() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::IsTimeout);
+    f.top_up(&lib, DUFFS).unwrap();
+    let due = (f.engine).block_on(topup::to_check(&f.session, f.wallet, &*lib));
+    assert_eq!(due, restored_locks::Restored::default());
+}
+
+/// The check settles an own lock in the journal, which outlives the wallet,
+/// not only in the wallet's own settings.
+#[test]
+fn an_own_top_up_the_check_settled_is_recorded_in_the_journal() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::IsTimeout);
+    let out = f.top_up(&lib, DUFFS).unwrap();
+    lib.mark(&out.txid, LockStatus::RecoveredFromChain);
+    let at = lib.lock(&out.txid).outpoint;
+    lib.w().consumed.insert(at);
+    lib.w().proves_spent = true;
+    assert_eq!(f.check(&lib), [true]);
+    let settled = (f.engine).block_on(f.session.leases.top_ups_settled(f.wallet));
+    assert!(settled.unwrap().contains(&at.txid));
 }
 
 /// A crash once the library marked the lock `Consumed`, before the
