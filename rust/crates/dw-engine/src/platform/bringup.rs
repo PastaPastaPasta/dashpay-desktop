@@ -108,6 +108,9 @@ pub(crate) const CREATED_HERE_KEY: &str = "dashpay.created_here";
 /// Platform proved that the seed owns no identity: later starts skip the
 /// bring-up until the wallet has one on file (§3.2).
 pub(crate) const NO_IDENTITY_KEY: &str = "dashpay.no_identity";
+/// The user searched for the seed's identities ("find") after that proof: the
+/// next bring-up looks again, though the proof still says what is known.
+pub(crate) const LOOK_AGAIN_KEY: &str = "dashpay.look_again";
 
 /// The keys of an unattended bring-up, built only while the vault is
 /// prompt-free and dropped when it ends (§3.2 "Signers at startup").
@@ -1141,6 +1144,7 @@ impl NetworkSession {
         );
         if startup.startup == StartupStatus::NoIdentity {
             self.set_bring_up_marker(id, NO_IDENTITY_KEY).await;
+            self.settle_look_again(id).await;
         }
         if startup.startup.is_incomplete() && last != Some(startup.startup) {
             self.notice_incomplete(id, startup.startup);
@@ -1481,15 +1485,20 @@ impl NetworkSession {
     }
 
     /// (created here, Platform proved no identity within
-    /// [`NO_IDENTITY_TTL`]) from the wallet's local settings. A read error
+    /// [`NO_IDENTITY_TTL`] and the user has not searched since) from the
+    /// wallet's local settings. A read error
     /// counts as neither: the longer budget, and a bring-up that runs.
     async fn bring_up_markers(&self, id: WalletId) -> (bool, bool) {
-        let read = self.appdb_op(move |db| read_bring_up_markers(db, id)).await;
-        read.map(|(created_here, until)| (created_here, until.is_some()))
-            .unwrap_or_else(|e| {
-                tracing::warn!(wallet_id = %id, error = %e, "could not read the bring-up markers");
-                (false, false)
-            })
+        let read = self.appdb_op(move |db| {
+            let (created_here, until) = read_bring_up_markers(db, id)?;
+            let scope = dw_appdb::local_scope(&id.to_string());
+            let again = db.setting(&scope, LOOK_AGAIN_KEY)?.is_some();
+            Ok((created_here, until.is_some() && !again))
+        });
+        read.await.unwrap_or_else(|e| {
+            tracing::warn!(wallet_id = %id, error = %e, "could not read the bring-up markers");
+            (false, false)
+        })
     }
 
     async fn set_bring_up_marker(&self, id: WalletId, key: &'static str) {
@@ -1510,13 +1519,30 @@ impl NetworkSession {
         self.set_bring_up_marker(id, CREATED_HERE_KEY).await;
     }
 
-    /// Forgets that Platform proved `id` owns no identity, so the next
-    /// bring-up runs discovery again: `discover_identities`, DP6-01's "find"
-    /// (E0-05 r1 ruling).
+    /// Forgets that Platform proved `id` owns no identity: a search found one.
     pub(crate) async fn forget_proven_absence(&self, id: WalletId) -> Result<(), EngineError> {
         let scope = dw_appdb::local_scope(&id.to_string());
         self.appdb_op(move |db| db.set_setting(&scope, NO_IDENTITY_KEY, None))
             .await
+    }
+
+    /// The next bring-up of `id` runs discovery again: `discover_identities`,
+    /// DP6-01's "find" (E0-05 r1 ruling). The proof stays until something is
+    /// found, or a find that finds nothing would take the offer to register
+    /// away.
+    pub(crate) async fn look_again(&self, id: WalletId) -> Result<(), EngineError> {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        self.appdb_op(move |db| db.set_setting(&scope, LOOK_AGAIN_KEY, Some("1")))
+            .await
+    }
+
+    /// A bring-up answered [`Self::look_again`].
+    async fn settle_look_again(&self, id: WalletId) {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        let settled = self.appdb_op(move |db| db.set_setting(&scope, LOOK_AGAIN_KEY, None));
+        if let Err(e) = settled.await {
+            tracing::warn!(wallet_id = %id, error = %e, "could not settle the search to run again");
+        }
     }
 }
 

@@ -40,7 +40,8 @@ use super::reverify::{Held, Recorded, ShownProfile, confirmed, held_unverified, 
 use super::runtime::{TestPause, guard};
 use super::runtime_tests::names_only_stuck_loops;
 use super::{
-    DashPay, DashPayStartup, IdentitySummary, NamesCheck, PlatformCadence, SpvState, StartupStatus,
+    DashPay, DashPayStartup, DashPayStatus, IdentitySummary, NamesCheck, PlatformCadence, SpvState,
+    StartupStatus,
 };
 use crate::session::Manager;
 use crate::{
@@ -330,6 +331,8 @@ struct Platform {
     names: Vec<([u8; 32], Vec<Name>)>,
     /// Identities only `discover_identities` finds.
     discovered: Vec<([u8; 32], u32)>,
+    /// That search leaves an index unanswered.
+    search_incomplete: bool,
     /// Labels a later bring-up (not the first) finds for an identity.
     replayed_names: Vec<([u8; 32], &'static str)>,
     /// (identity, contact) pairs the bring-up's DashPay pass establishes.
@@ -386,6 +389,10 @@ impl Drop for Flag {
 }
 
 impl MockPlatform for Platform {
+    fn scan_incomplete(&self) -> bool {
+        self.search_incomplete
+    }
+
     fn bring_up(
         &self,
         manager: Arc<Manager>,
@@ -2055,6 +2062,125 @@ fn discovery_forgets_the_proven_absence_and_recovers_what_it_finds() {
     assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2);
     assert_eq!(s.platform.recovery.names_passes.load(Ordering::SeqCst), 1);
     assert!(marker().is_none());
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// The search before a registration pays takes no grant: an unlocked vault
+/// answers it, and a locked one refuses rather than finding nothing.
+#[test]
+fn a_search_before_paying_needs_only_an_unlocked_vault() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        discovered: vec![(ALICE, 3)],
+        ..Platform::default()
+    });
+    let (engine, s) = session_with(dir.path(), Arc::clone(&platform), Some(PASSPHRASE));
+    let id = restore(&engine, &s);
+    s.lock_vault_sync().unwrap();
+    assert_eq!(
+        engine.block_on(s.search_identities_of(id, 5)),
+        Err(PlatformError::SignerUnavailable)
+    );
+    engine
+        .block_on(s.vault_op(move |v| v.unlock(PASSPHRASE, UnlockScope::Full)))
+        .unwrap();
+    assert_eq!(engine.block_on(s.search_identities_of(id, 5)), Ok(1));
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A search that found nothing with an index unanswered cannot say there is
+/// nothing to find; one that found an identity can say so.
+#[test]
+fn a_search_with_an_unanswered_index_finds_or_fails() {
+    for found in [0, 1] {
+        let dir = dw_testutil::private_tempdir();
+        let platform = Arc::new(Platform {
+            discovered: vec![(ALICE, 3); found],
+            search_incomplete: true,
+            ..Platform::default()
+        });
+        let (engine, s) = session(dir.path(), Arc::clone(&platform));
+        let id = restore(&engine, &s);
+        let searched = engine.block_on(s.search_identities_of(id, 5));
+        let expected = [Err(PlatformError::Unavailable), Ok(1)];
+        assert_eq!(searched, expected[found]);
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
+/// The search before a registration pays is not the user's "find": one that
+/// found nothing, or could not be done, leaves the wallet as it was, with its
+/// proof of no identity and the offer to register. What it finds ends both.
+#[test]
+fn a_search_before_paying_keeps_the_proven_absence_until_it_finds() {
+    for (found, search_incomplete) in [(0, false), (0, true), (1, false)] {
+        let dir = dw_testutil::private_tempdir();
+        let platform = Arc::new(Platform {
+            discovered: vec![(ALICE, 3); found],
+            search_incomplete,
+            ..Platform::default()
+        });
+        let (engine, s) = session(dir.path(), Arc::clone(&platform));
+        let id = restore(&engine, &s);
+        let scope = dw_appdb::local_scope(&id.to_string());
+        let db = s.live().unwrap().appdb;
+        let now = crate::events::unix_now().to_string();
+        db.set_setting(&scope, NO_IDENTITY_KEY, Some(&now)).unwrap();
+        let before = s.dashpay_status_of(id).unwrap();
+        let none = |status: &_| matches!(status, DashPayStatus::NoIdentity { .. });
+        assert!(none(&before), "{before:?}");
+
+        let searched = engine.block_on(s.search_identities_of(id, 5));
+        assert_eq!(searched.is_err(), search_incomplete);
+        let proof = db.setting(&scope, NO_IDENTITY_KEY).unwrap();
+        assert_eq!(proof.is_some(), found == 0);
+        if found == 0 {
+            assert_eq!(s.dashpay_status_of(id).unwrap(), before);
+        }
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
+/// DP6-01's "find" that finds nothing leaves the offer to register: with the
+/// bring-up skipped on Platform's proof, that proof alone gives the status.
+/// The next start looks again in spite of it, once.
+#[test]
+fn a_find_that_finds_nothing_keeps_the_offer_and_looks_again_at_the_next_start() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform::default());
+    let (engine, s) = session(dir.path(), Arc::clone(&platform));
+    let id = restore(&engine, &s);
+    let looks = || platform.bring_ups.load(Ordering::SeqCst);
+    let starts = |ends: StartupStatus| {
+        start(&engine, &s);
+        wait_until("the start", || {
+            s.dashpay_startup(&id).unwrap().startup == ends
+        });
+    };
+    starts(StartupStatus::NoIdentity);
+    stop(&engine, &s);
+    starts(StartupStatus::NotRun);
+    assert_eq!(looks(), 1, "skipped on the proof");
+    // Waited for: a read while the library writes shows the last snapshot.
+    let offered = |when: &str| {
+        wait_until(when, || {
+            let status = s.dashpay_status_of(id).unwrap();
+            matches!(status, DashPayStatus::NoIdentity { .. })
+        });
+    };
+    offered("the offer to register");
+
+    let scan = grant(&engine, &s, id, GrantPurpose::IdentityScan);
+    let found = engine.block_on(s.dashpay(id).discover_identities(scan));
+    assert_eq!(found, Ok(0));
+    offered("the offer to register after the find");
+
+    stop(&engine, &s);
+    starts(StartupStatus::NoIdentity);
+    assert_eq!(looks(), 2, "the start after a find looks");
+    stop(&engine, &s);
+    starts(StartupStatus::NotRun);
+    assert_eq!(looks(), 2, "answered: skipped again");
     engine.block_on(engine.shutdown()).unwrap();
 }
 

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { NameAvailability, RegistrationFailure, RegistrationQuote, RegistrationStatus, UsernameCheck } from "../api/generated/types";
 import { appError } from "../onboarding/testWorld";
 import {
+  foundModel,
   availabilityLine,
   canChoose,
   confirmModel,
@@ -299,6 +300,10 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
   });
 
   it("R7, R8: failed for good: another username if nothing is committed, else the recovery copy and Repair", () => {
+    // The wallet's own identity was found: it is shown, and no new one is offered.
+    expect(foundModel("alice")).toMatchObject({ lines: ["Your username is @alice.", expect.stringMatching(/Nothing was paid\.$/)], actions: [{ kind: "profile" }] });
+    expect(foundModel(null).lines).toHaveLength(1);
+    expect(kinds(row({ phase: "failed", waiting: null, fundsCommitted: false, failure: failure("registration.identity_found", { retryable: false }) }))).toEqual(["found", "profile"]);
     expect(kinds(row({ phase: "failed", waiting: null, fundsCommitted: false, failure: failure("registration.unsupported", { retryable: false }) }))).toEqual([
       "failed",
       "another",
@@ -397,6 +402,12 @@ describe("refusals of a start", () => {
     );
     expect(startErrorText(appError("registration.funding_unknown_recent", { kind: "draftWait", draft: "d", waitSecs: null }), amount)).toMatch(/can't yet tell/);
     expect(startErrorText(appError("name.taken"), amount)).toBe("Username taken. Choose another one.");
+    expect(startErrorText(appError("registration.identity_found"), amount)).toMatch(/already has a DashPay identity.*Nothing was paid\.$/);
+    expect(startErrorText(appError("registration.identity_out_of_reach"), amount)).toMatch(/can't be opened here.*you'll pay again\.$/);
+    expect(kinds(row({ phase: "failed", waiting: null, fundsCommitted: false, failure: failure("registration.identity_out_of_reach", { retryable: true }) }))).toEqual(["retry", "continue", "another"]);
+    const claim = row({ phase: "failed", waiting: null, fundsCommitted: false, invitation: { linkId: "l1", inviter: null, requestFailure: null }, failure: failure("registration.identity_out_of_reach", { retryable: true }) });
+    expect(screenModel(claim, I).lines.join(" ")).toMatch(/use the invitation to create a new one\./);
+    expect(startErrorText(appError("registration.identity_unchecked"), amount)).toMatch(/couldn't check.*Nothing was paid\. Try again\.$/);
     expect(startErrorText(new Error("boom"), amount)).toBe("Something went wrong.");
   });
 

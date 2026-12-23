@@ -67,7 +67,7 @@ use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::util::strings::convert_to_homograph_safe_chars;
 use dw_uri::text::{profile_message, profile_name};
-use dw_vault::{GrantKind, KeyHold, ScanKey, Vault, VaultError};
+use dw_vault::{Credential, GrantKind, GrantPurpose, KeyHold, ScanKey, Vault, VaultError};
 use platform_wallet::changeset::{DpnsNameSaleStatus, DpnsNameStateEntry};
 use platform_wallet::key_wallet_manager::WalletManager;
 use platform_wallet::manager::startup::DEFAULT_STARTUP_BUDGET;
@@ -366,6 +366,10 @@ pub(super) trait MockPlatform: Send + Sync {
     /// answer. By default it owns none.
     fn owns_a_name(&self, _id: WalletId, _identity: String) -> BoxedFuture<Option<bool>> {
         Box::pin(async { Some(false) })
+    }
+    /// Whether that search left an index unanswered.
+    fn scan_incomplete(&self) -> bool {
+        false
     }
     /// `discover_from_master`: the number of identities found.
     fn discover(
@@ -832,9 +836,9 @@ impl NetworkSession {
 
     /// `DashPay::discover_identities`: same-seed discovery past the wallet's
     /// highest known identity index, under an `IdentityScan` grant; the
-    /// number of identities it stored. Forgets the proven-absence marker
-    /// first, so the next start's bring-up runs discovery too even if this
-    /// one finds nothing (E0-05 r1 ruling: DP6-01's "find").
+    /// number of identities it stored. The next start's bring-up runs
+    /// discovery too, even if this one finds nothing (E0-05 r1 ruling:
+    /// DP6-01's "find").
     ///
     /// The key work follows the bring-up's rules: counted by `key_work`, and
     /// dropped (`Cancelled`) if the vault locks meanwhile. The wallet's
@@ -851,6 +855,49 @@ impl NetworkSession {
         grant: String,
     ) -> Result<u32, PlatformError> {
         let _op = self.enter().await?;
+        let options = IdentityDiscoveryOptions::default();
+        self.discover_with(id, Some(grant), options).await
+    }
+
+    /// [`Self::discover_identities_of`] from index 0 until `gap` indexes in a
+    /// row are empty, with no grant: the vault must answer without a prompt.
+    /// One that found nothing with a read unanswered is `Unavailable`. Run in
+    /// a registration's call, which holds the session's admission, or in a
+    /// task that a close aborts.
+    pub(super) async fn search_identities_of(
+        self: &Arc<Self>,
+        id: WalletId,
+        gap: u32,
+    ) -> Result<u32, PlatformError> {
+        let options = IdentityDiscoveryOptions {
+            start_index: Some(0),
+            gap_limit: gap,
+        };
+        let found = self.discover_with(id, None, options).await?;
+        if found == 0 && self.identity_scan_incomplete(id).await? {
+            return Err(PlatformError::Unavailable);
+        }
+        Ok(found)
+    }
+
+    /// Whether the wallet's last search left an index unanswered.
+    async fn identity_scan_incomplete(&self, id: WalletId) -> Result<bool, PlatformError> {
+        #[cfg(test)]
+        if let Some(mock) = self.platform.recovery.mock() {
+            return Ok(mock.scan_incomplete());
+        }
+        let wallet = self.wallet(&id).await?;
+        let info = crate::wallet_read::info_of(&wallet).await?;
+        Ok(info.identity_manager.identity_scan_is_incomplete(&id.0))
+    }
+
+    /// The caller holds the session's admission, or a close aborts it.
+    async fn discover_with(
+        self: &Arc<Self>,
+        id: WalletId,
+        grant: Option<String>,
+        options: IdentityDiscoveryOptions,
+    ) -> Result<u32, PlatformError> {
         // Admitted before the wallet is checked, so a removal from here on
         // waits for this call.
         let (mut ending, generation) = self
@@ -867,12 +914,17 @@ impl NetworkSession {
             biased;
             // The wallet is leaving: nothing of this call applies.
             () = until(&mut ending, |ending| *ending) => Err(PlatformError::Cancelled),
-            ended = self.discover(&manager, id, grant) => {
+            ended = self.discover(&manager, id, grant, options) => {
                 // Bound to the generation it was admitted for.
                 if !self.platform.recovery.admits(id, generation) {
                     return Err(PlatformError::Cancelled);
                 }
                 let stored = self.queue_discovered(&manager, id, &before).await;
+                if stored > 0
+                    && let Err(e) = self.forget_proven_absence(id).await
+                {
+                    tracing::warn!(wallet_id = %id, error = %e, "could not forget that the wallet has no identity");
+                }
                 match ended {
                     // Over budget, perhaps in the names enrichment after it
                     // stored what it found: that counts.
@@ -888,20 +940,30 @@ impl NetworkSession {
         self: &Arc<Self>,
         manager: &Arc<Manager>,
         id: WalletId,
-        grant: String,
+        grant: Option<String>,
+        options: IdentityDiscoveryOptions,
     ) -> Result<u32, PlatformError> {
         let locks = self.platform.lock.borrow().locks;
+        let asked = grant.is_some();
         // A refused grant is the caller's answer, not failed key work.
         let (scan, _hold) = self
             .platform
             .key_work
             .run(self.vault.clone(), move |vault| {
-                Ok(scan_key_for(vault, id, &grant))
+                let grant = match grant {
+                    Some(grant) => Ok(grant),
+                    None => vault
+                        .authorize(GrantPurpose::IdentityScan, Some(&id.0), Credential::None)
+                        .map(|grant| grant.id),
+                };
+                Ok(grant.and_then(|grant| scan_key_for(vault, id, &grant)))
             })
             .await
             .ok_or(PlatformError::Cancelled)??;
         let scan = VaultScanKey::new(scan);
-        self.forget_proven_absence(id).await?;
+        if asked {
+            self.look_again(id).await?;
+        }
         let wallet = manager
             .get_wallet(&id.0)
             .await
@@ -915,9 +977,7 @@ impl NetworkSession {
             if let Some(mock) = self.platform.recovery.mock() {
                 return Ok(mock.discover(Arc::clone(manager), id).await);
             }
-            let found = wallet
-                .identity()
-                .discover_from_master(IdentityDiscoveryOptions::default(), &master);
+            let found = wallet.identity().discover_from_master(options, &master);
             tokio::time::timeout(DISCOVERY_BUDGET, found)
                 .await
                 .map(|found| found.map(|f| f.len()).map_err(PlatformError::from))
