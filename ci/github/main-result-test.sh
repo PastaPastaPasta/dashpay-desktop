@@ -107,6 +107,12 @@ late() { # late NOTE: run 2 was cancelled, and its Playwright shard stopped afte
 }
 late "The job has exceeded the maximum execution time of 1h0m0s"
 expect "a run that ended as cancelled because a job ran out of time is red" "failed runs/2"
+if grep -qF -- '- [Playwright / shard 2 of 4](null) (ran out of time)' "$F/messages"; then echo "ok: the issue names that job"
+else echo "FAIL: the issue does not name the job that ran out of time"; fail=1; fi
+start; run 1 full success; run 2 full cancelled
+jq '.jobs = [{id: 9, name: "What this run builds and publishes", conclusion: "cancelled", started_at: "2026-01-01T00:00:00Z", completed_at: "2026-01-01T00:05:02Z"}]' \
+  "$F/jobs-2" > "$F/j"; mv "$F/j" "$F/jobs-2"; echo '[{"message": "The job has exceeded the maximum execution time of 5m0s"}]' > "$F/notes-9"
+expect "so is one whose only sign is a job with the shortest limit" "failed runs/2"
 late "The run was canceled by @somebody."
 expect "a long job cancelled by hand is not" "green runs/1"
 start; run 1 full success; run 2 full null 2; run 3 small success; known 2
