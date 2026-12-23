@@ -1,16 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl } from "./helpers";
+import { fixtureUrl, network } from "./helpers";
 import { FROM, seedSwaps } from "./hiddenSwaps";
 
 // Removing a wallet deletes its swaps' records: with one that isn't finished, Remove wallet and Delete all
 // wallet data say so first, and copy what following it takes.
 const DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 
-async function open(page: Page, tab: "wallets" | "security", swaps?: readonly string[], network = "&network=mainnet", change: { expiresAt?: number; summary?: { watchOnly?: boolean; hasMnemonic?: boolean } } = {}) {
+async function open(page: Page, tab: "wallets" | "security", swaps?: readonly string[], query = "&network=mainnet", change: { expiresAt?: number; summary?: { watchOnly?: boolean; hasMnemonic?: boolean } } = {}) {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void ((window as unknown as { copied: string }).copied = text) } });
   });
-  await page.goto(fixtureUrl("funded", "light", network));
+  await page.goto(fixtureUrl("funded", "light", query));
   await page.getByTestId("toolbar").waitFor();
   await seedSwaps(page, swaps);
   await page.evaluate(({ expiresAt, summary }) => {
@@ -96,3 +96,15 @@ test("Delete all wallet data names the unfinished swaps, and copying them leaves
   await expect(page.getByTestId("settings-wipe-sentence")).toBeVisible();
   await expect(page.getByTestId("settings-wipe-error")).toHaveCount(0);
 });
+
+for (const tab of ["wallets", "security"] as const)
+  test(`with no network, ${tab === "wallets" ? "Remove wallet" : "Delete all wallet data"} still names a swap not read before`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+    await page.getByTestId("toolbar").waitFor();
+    await network(page, false);
+    await seedSwaps(page, ["sell-pending"]);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+    await page.getByTestId(`settings-tabs-${tab}`).click();
+    await (tab === "wallets" ? removeButton(page) : page.getByTestId("settings-wipe")).click();
+    await expect(page.getByTestId("unfinished-swaps")).toContainText("A swap may not be finished");
+  });
