@@ -1222,7 +1222,7 @@ fn marked_spend_after_a_relaunch(on: bool, want: impl Fn(bool) -> (&'static str,
             "g".into(),
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: confirmed,
-                tip: false,
+                tip: None,
             },
         ));
         let unshielded =
@@ -1872,6 +1872,9 @@ mod status_lock_tests;
 
 #[path = "shielded_history_restart_tests.rs"]
 mod history_restart_tests;
+
+#[path = "shielded_quit_tests.rs"]
+mod quit_tests;
 
 /// #178: a periodic pass skips the library's note scan while Platform's
 /// proved note count shows the pool unchanged (`shielded_pool::guarded_pass`).

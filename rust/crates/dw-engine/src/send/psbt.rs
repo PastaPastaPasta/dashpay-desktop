@@ -364,7 +364,7 @@ pub struct PsbtAnalysis {
     /// What leaves the wallet: its inputs minus the outputs paying it (the
     /// outputs not paying it plus the fee when every input is the wallet's;
     /// every output plus the fee without a wallet); `None` like `fee`. A
-    /// signing `Spend` grant must cover it.
+    /// signing `Payment` (or `Spend`) grant must cover it.
     pub total: Option<u64>,
     pub unsigned_inputs: u32,
     pub status: Status,

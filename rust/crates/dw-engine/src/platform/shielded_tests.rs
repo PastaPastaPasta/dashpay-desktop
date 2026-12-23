@@ -20,6 +20,7 @@ use dpp::address_funds::{OrchardAddress, PlatformAddress};
 use dpp::identity::state_transition::asset_lock_proof::InstantAssetLockProof;
 use dpp::identity::state_transition::asset_lock_proof::chain::ChainAssetLockProof;
 use dpp::prelude::AssetLockProof;
+use dpp::shielded::ShieldedMemo;
 use dpp::version::PlatformVersion;
 use dw_appdb::dispatch::{ArtifactKind, ArtifactOrigin, NewShieldedArtifact};
 use dw_vault::VaultError;
@@ -101,7 +102,7 @@ fn platform_text(address: PlatformAddress) -> String {
     address.to_bech32m_string(Network::Regtest)
 }
 
-fn core_address(n: u8) -> Address {
+pub(super) fn core_address(n: u8) -> Address {
     Address::new(
         Network::Regtest,
         Payload::PubkeyHash(PubkeyHash::from_byte_array([n; 20])),
@@ -201,7 +202,7 @@ pub(super) fn signed_spend(
                 binding_signature,
                 core_fee_per_byte: 1,
                 pooling: dpp::withdrawal::Pooling::Never,
-                output_script: CoreScript::from_bytes(vec![0x76, 0xa9, 0x14]),
+                output_script: CoreScript::new_p2pkh([n; 20]),
             },
         )),
         K::IdentityTopUp { identity_id } => StateTransition::IdentityTopUpFromShieldedPool(
@@ -2198,9 +2199,9 @@ fn fee_of(credits: u64, kind: ShieldedFeeKind) -> u64 {
 #[test]
 fn the_activation_is_platforms_and_testnet_and_mainnet_are_past_it() {
     assert_eq!(SHIELDED_ACTIVATION_VERSION, 12);
-    // The SDK's floor for both (`dash_sdk::sdk::min_protocol_version`).
-    for network in [Network::Mainnet, Network::Testnet] {
-        assert!(dash_sdk::sdk::min_protocol_version(network) >= SHIELDED_ACTIVATION_VERSION);
+    for network in [DashNetwork::Mainnet, DashNetwork::Testnet] {
+        let starts_at = crate::platform::protocol::public_network_version(&network).unwrap();
+        assert!(starts_at.protocol_version >= SHIELDED_ACTIVATION_VERSION);
     }
 }
 
@@ -2693,6 +2694,49 @@ fn an_unshield_quote_follows_platforms_withdrawal_rules() {
     );
 }
 
+fn username_payee() -> crate::platform::ShieldPayee {
+    crate::platform::ShieldPayee {
+        identity: dpp::prelude::Identifier::new([0x42; 32])
+            .to_string(dpp::platform_value::string_encoding::Encoding::Base58),
+        username: Some("alice".into()),
+    }
+}
+
+/// A send to a username names it to the hook while the library signs, and
+/// only then; a plain send names no one.
+#[test]
+fn a_tip_names_its_payee_to_the_hook() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    let wallet = fx.wallet;
+    for tip in [Some(username_payee()), None] {
+        let (s, want) = (Arc::clone(&fx.s), tip.clone());
+        *lib.probe.lock().unwrap() = Some(Box::new(move || {
+            s.platform.shielded_payees.lock().unwrap().get(&wallet) == want.as_ref()
+        }));
+        let l = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
+        run(&fx, &lib, move |s, lib| async move {
+            let options = crate::platform::ShieldedSendOptions {
+                confirm_unrecorded: false,
+                tip,
+            };
+            pool::send(
+                &s,
+                wallet,
+                &*lib,
+                (&payee_text(), NOTE / 2),
+                None,
+                &l,
+                options,
+            )
+            .await
+        })
+        .unwrap();
+        assert!(fx.s.platform.shielded_payees.lock().unwrap().is_empty());
+    }
+    assert_eq!(lib.probed.lock().unwrap().as_slice(), [true, true]);
+}
+
 #[test]
 fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
     let fx = Fixture::new(0);
@@ -2711,7 +2755,7 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             &g,
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: true,
-                tip: true,
+                tip: Some(username_payee()),
             },
         )
         .await
@@ -2730,7 +2774,7 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             &lease,
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: false,
-                tip: true,
+                tip: Some(username_payee()),
             },
         )
         .await
@@ -2791,7 +2835,7 @@ fn a_token_send_takes_only_a_grant_a_credential_was_given_for() {
     let paid = run(&fx, &lib, move |s, lib| async move {
         let options = crate::platform::ShieldedSendOptions {
             confirm_unrecorded: false,
-            tip: false,
+            tip: None,
         };
         let to = (&*payee_text(), NOTE);
         pool::send(&s, wallet, &*lib, to, None, &lease, options).await
@@ -2883,7 +2927,7 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
     let wallet = fx.wallet;
     let grant = fx.grant(10 * NOTE);
     for (to, credits, memo) in [
-        (payee_text(), NOTE, Some("x".repeat(37))),
+        (payee_text(), NOTE, Some("x".repeat(33))),
         (ABANDON_MAINNET.to_owned(), NOTE, None),
         (payee_text(), 0, None),
         (payee_text(), 2 * NOTE, None),
@@ -2934,8 +2978,7 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
     let fee = fee_of(NOTE, ShieldedFeeKind::Base);
     assert_eq!(fx.credits_spent(&lease), NOTE + fee);
     let fvk = fx.s.vault.shielded_viewing_key(&wallet.0).unwrap();
-    let mut memo = b"thanks".to_vec();
-    memo.resize(36, 0);
+    let memo = ShieldedMemo::text("thanks").unwrap().to_bytes().to_vec();
     assert_eq!(
         lib.spent(),
         [Spent {
@@ -3164,6 +3207,59 @@ fn an_unshield_pays_the_address_given_or_a_fresh_receive_address() {
             ("withdraw", want, credits)
         );
     }
+}
+
+/// A memo reads as the text its writer put in it: one of any Dash wallet, a
+/// payment reference that is text, and one a build before the memo's kind
+/// wrote from byte 0. A kind this build does not know shows nothing.
+#[test]
+fn history_reads_every_text_memo() {
+    let fx = Fixture::new(0);
+    let raw = |text: &[u8]| {
+        let mut memo = text.to_vec();
+        memo.resize(36, 0);
+        memo
+    };
+    let cases = [
+        (
+            ShieldedMemo::text("a".repeat(32))
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+            Some("a".repeat(32)),
+        ),
+        (
+            ShieldedMemo::payment_ref(b"INV-42")
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+            Some("INV-42".into()),
+        ),
+        (raw(b"lunch"), Some("lunch".into())),
+        (raw(b"a"), Some("a".into())),
+        (
+            raw("\u{1f355} Freitag".as_bytes()),
+            Some("\u{1f355} Freitag".into()),
+        ),
+        (raw(&[b'b'; 36]), Some("b".repeat(36))),
+        (raw(&[3, 0, 0, 0, b'x']), None),
+        (raw(&[2, 0, 0, 0, 0xff]), None),
+        (raw(&[]), None),
+    ];
+    let lib = Arc::new(FakeShielded {
+        activity: (cases.iter())
+            .map(|(memo, _)| ShieldedActivityEntry {
+                memo: Some(memo.clone()),
+                ..entry(Kind::Sent, 100, Status::Confirmed)
+            })
+            .collect(),
+        ..FakeShielded::default()
+    });
+    let shown = run(&fx, &lib, |_, lib| async move {
+        pool::history(&*lib, 0, 500).await.unwrap()
+    });
+    let shown: Vec<_> = shown.into_iter().map(|a| a.memo).collect();
+    assert_eq!(shown, cases.map(|(_, text)| text));
 }
 
 #[test]
@@ -3870,7 +3966,7 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                     &l,
                     crate::platform::ShieldedSendOptions {
                         confirm_unrecorded: true,
-                        tip: false,
+                        tip: None,
                     },
                 )
                 .await
@@ -3897,7 +3993,7 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                 &l,
                 crate::platform::ShieldedSendOptions {
                     confirm_unrecorded: true,
-                    tip: false,
+                    tip: None,
                 },
             )
             .await,
@@ -5385,7 +5481,7 @@ fn the_spends_off_refusals_wait_for_no_pass() {
                 String::new(),
                 crate::platform::ShieldedSendOptions {
                     confirm_unrecorded: true,
-                    tip: false
+                    tip: None
                 }
             )),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
@@ -7308,6 +7404,13 @@ fn a_shield_payee_is_a_base58_identity_with_a_valid_username() {
     assert!(
         ShieldPayee {
             username: None,
+            ..alice()
+        }
+        .valid()
+    );
+    assert!(
+        ShieldPayee {
+            username: Some("a--b".into()),
             ..alice()
         }
         .valid()

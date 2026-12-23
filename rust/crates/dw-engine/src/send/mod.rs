@@ -405,7 +405,7 @@ pub struct PreparedSummary {
     /// Paid to scripts the wallet does not own.
     pub external_sent: u64,
     /// `external_sent + fee`: inputs minus outputs back to the wallet; the
-    /// figure the `Spend` grant caps.
+    /// figure the grant caps.
     pub total_debit: u64,
     /// It spends a coin someone else sent that is neither locked nor
     /// confirmed (coin control's choice): it waits for that payment to
@@ -1939,7 +1939,7 @@ impl TxDraft {
             .await
     }
 
-    /// Plans, signs through the vault with a `Spend` grant and reserves the
+    /// Plans, signs through the vault with a `Payment` or `Spend` grant and reserves the
     /// inputs. Never broadcasts. The grant is redeemed only after the plan
     /// and an unsigned dry-run build of it succeeded, so a balance error or
     /// an unbuildable coin-control choice does not consume it.

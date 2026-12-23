@@ -340,7 +340,8 @@ commands! {
     /// The user with exactly this username, if any.
     #[facade("DashPay::resolve_user")]
     fn resolve_user(state, wallet_id: String, username: String) -> Option<UserHit> {
-        let hit = state.dashpay(&wallet_id).await?.resolve_user(username).await?;
+        let hit = state.dashpay(&wallet_id).await?.resolve_user(username.clone()).await?;
+        state.proved_names.note_lookup(&username, hit.as_ref().map(|h| h.identity.as_str()));
         Ok(hit.map(Into::into))
     }
 
@@ -892,8 +893,8 @@ commands! {
     }
 
     /// Step 2 of a ready two-step payment: pays the recipient the route's
-    /// amount from the Dash wallet under `grant` (a `payment` grant naming
-    /// the route), at most once.
+    /// amount from the Dash wallet under `grant` (a `payment` grant for
+    /// the route's payment), at most once.
     #[facade("NetworkSession::route_finish", "NetworkSession::route_draft", "NetworkSession::route_send")]
     fn send_route_finish(state, wallet_id: String, id: String, grant: String) -> SendRouteView {
         let wallet = parse_wallet_id(&wallet_id)?;
@@ -1313,7 +1314,8 @@ commands! {
         Ok(dashpay.shielded_send_quote(to, credits).await?.into())
     }
 
-    /// Shielded → Shielded: sends `credits` to `to` under `grant`.
+    /// Shielded → Shielded: sends `credits` to `to` under `grant`. `tip`: the
+    /// username whose published address `to` is.
     #[facade("DashPay::shielded_send")]
     fn shielded_send(
         state,
@@ -1323,12 +1325,12 @@ commands! {
         memo: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
-        tip: bool,
+        tip: Option<ShieldPayee>,
     ) -> ShieldedSpendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip })
+            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip: tip.map(Into::into) })
             .await?
             .into())
     }

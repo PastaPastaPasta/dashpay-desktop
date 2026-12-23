@@ -87,6 +87,8 @@ export const ar: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "الحد الأدنى للمبادلة هو {amount}.",
   "dex.sell.maxAboveMaximum": "الحد الأقصى للمبادلة هو {amount}.",
   "dex.sell.maxUnavailable": "تعذّر حساب الحد الأقصى. أعد المحاولة.",
+  "dex.sent.unknownTitle": "ربما تم إرسال المبادلة",
+  "dex.sent.unknown": "تعذّر علينا تأكيد إرسال Dash. تحقق من المعاملة قبل بدء مبادلة أخرى، ولا ترسل إلى عنوان الإيداع مرة أخرى.",
   "lock.mixingContinues": "مقفلة، والخلط مستمر. تُقفل المحفظة بالكامل عند انتهاء الخلط أو توقفه.",
   "settings.security.lockedMixingContinues": "قُفلت تلقائيًا. الخلط مستمر.",
   "pay.route.moveFirst.toShielded": "لا يمكن الإرسال من {source} إلى عنوان Shielded مباشرةً. انقل الأموال إلى رصيد Shielded الخاص بك ثم أرسل منه.",

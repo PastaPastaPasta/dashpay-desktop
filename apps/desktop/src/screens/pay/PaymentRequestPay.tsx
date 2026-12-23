@@ -1,16 +1,17 @@
 // Pay ▸ Payment request (BIP70/BIP72, IOS-049): a `dash:` or `pay:` link with `r=`. The request
 // is fetched and verified by dw-app (`bip70Open`) when this shows, which is when the user opened
 // the link or chose to pay it; never in the background. Its payment goes through the normal
-// confirm sheet (spend grant, signing window, limits), with the request's own draft: dw-app
+// confirm sheet (payment grant, signing window, limits), with the request's own draft: dw-app
 // writes exactly the request's outputs into it before it signs, sends it at most once per order
 // (`bip70Broadcast`), then tells the merchant and reads the answer.
 
 import { leaveFinishedFlow, useBackHandler } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { Bip70Ack, Bip70Open, Bip70Payment, Bip70Request, NetworkInfo, PaymentRequestLink } from "../../api/generated/types";
 import { useBackend, useLockStatus, useWallets } from "../../api/queries";
+import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { closeSendDraft } from "../../api/send";
 import { openPayForm } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
@@ -371,6 +372,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
     queryKey,
     queryFn: () => b.bip70Open(link.uri),
     retry: false,
+    ...WAITS_FOR_NETWORK,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
   });

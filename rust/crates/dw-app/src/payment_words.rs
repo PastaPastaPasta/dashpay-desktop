@@ -95,6 +95,10 @@ const MAX_PROVED: usize = 32;
 
 /// Addresses Platform proved a username's owner publishes now
 /// (`dashpay_tip_addresses`): a payment to a username says the username.
+///
+/// Identities a lookup of a username just found (`resolve_user`, which a
+/// contact's review asks): a payment to a contact says `@username` only then.
+/// A key is one or the other: an identity's id is no address.
 #[derive(Default)]
 pub(crate) struct ProvedNames(Mutex<VecDeque<(String, String, Instant)>>);
 
@@ -112,6 +116,16 @@ impl ProvedNames {
         }
     }
 
+    /// What looking up `username` answered: `owner`'s it is now, or no one's.
+    pub(crate) fn note_lookup(&self, username: &str, owner: Option<&str>) {
+        let username = username.trim();
+        self.list()
+            .retain(|(_, known, _)| !known.eq_ignore_ascii_case(username));
+        if let Some(owner) = owner {
+            self.note(owner.to_owned(), username.to_owned());
+        }
+    }
+
     pub(crate) fn of(&self, address: &str) -> Option<String> {
         (self.list().iter())
             .find(|(known, _, at)| known == address && at.elapsed() < PROVED_FOR)
@@ -124,9 +138,9 @@ fn at(username: &str) -> String {
     format!("@{}", username.trim().trim_end_matches(".dash"))
 }
 
-/// How the prompt names `payee`: a username the wallet has proved, else the
-/// address or the identity itself, shortened. `contact` gives a contact's
-/// proved username.
+/// How the prompt names `payee`: a username the wallet has just proved, else
+/// the address or the identity itself, shortened as the review shortens it.
+/// `contact` gives the username a contact shows by.
 pub(crate) fn payee(
     payee: &PaymentPayee,
     proved: &ProvedNames,
@@ -140,9 +154,9 @@ pub(crate) fn payee(
         PaymentPayee::Contact {
             identity,
             contact: id,
-        } => match contact(identity, id) {
+        } => match contact(identity, id).filter(|name| proved.of(id).as_ref() == Some(name)) {
             Some(name) => at(&name),
-            None => short(id),
+            None => crate::shell::notices::short_id(id),
         },
     }
 }
@@ -210,9 +224,36 @@ mod tests {
             identity: "me".into(),
             contact: "5".repeat(44),
         };
-        assert_eq!(payee(&contact, &proved, none), "55555555…55555555");
-        let named = |me: &str, _: &str| (me == "me").then(|| "carol".to_owned());
-        assert_eq!(payee(&contact, &proved, named), "@carol");
+        assert_eq!(payee(&contact, &proved, none), "555555…5555");
+    }
+
+    /// A contact is said by the username it shows by only once a lookup just
+    /// found that name with it, as its review does; else by its identity.
+    #[test]
+    fn a_contacts_username_is_said_only_once_a_lookup_found_it_with_them() {
+        let proved = ProvedNames::default();
+        let (carol, other) = ("5".repeat(44), "6".repeat(44));
+        let contact = PaymentPayee::Contact {
+            identity: "me".into(),
+            contact: carol.clone(),
+        };
+        let shows_by = |name: &'static str| move |_: &str, _: &str| Some(name.to_owned());
+        let id = "555555…5555";
+        assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "not asked");
+        proved.note_lookup(" carol ", Some(&carol));
+        assert_eq!(payee(&contact, &proved, shows_by("carol")), "@carol");
+        assert_eq!(payee(&contact, &proved, shows_by("caroline")), id);
+        assert_eq!(payee(&contact, &proved, |_, _| None), id);
+        proved.note_lookup("Carol", Some(&other));
+        assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "moved");
+        proved.note_lookup("carol", Some(&carol));
+        proved.note_lookup("carol", None);
+        assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "gone");
+        proved.note_lookup("carol", Some(&carol));
+        for (_, _, at) in proved.list().iter_mut() {
+            *at = Instant::now().checked_sub(PROVED_FOR).unwrap();
+        }
+        assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "long ago");
     }
 
     /// The words are the ones a PIN wallet's step already uses.

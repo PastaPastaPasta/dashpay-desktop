@@ -27,6 +27,7 @@ mod bounded_read;
 pub mod coinjoin;
 mod coins;
 pub mod compat;
+mod contact_coverage;
 mod context;
 pub mod csv_export;
 #[cfg(test)]

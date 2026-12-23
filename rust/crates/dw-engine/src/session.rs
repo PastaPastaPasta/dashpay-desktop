@@ -164,7 +164,9 @@ pub struct SessionOptions {
     pub ca_cert_path: Option<PathBuf>,
     /// Protocol version the SDK starts at, used as given (a seed below the
     /// network's floor is not clamped). Auto-detect stays on and ratchets it
-    /// up from what the network reports. `None` = the per-network floor.
+    /// up from what the network reports. `None` = what the public networks
+    /// run (`platform::protocol::public_network_version`), and the library's
+    /// floor on a devnet or regtest.
     pub initial_protocol_version: Option<u32>,
     /// The chain has no Platform (a plain dashd regtest): `start_spv` runs
     /// no DashPay bring-up and no Platform sync loops, and every wallet's
@@ -470,27 +472,35 @@ where
     .await
 }
 
-/// Tests: the threads [`blocking_io`] ran its work on, by network directory.
+/// Tests: whether [`blocking_io`] ran its work on a thread that ran async
+/// tasks just then, by network directory. A thread of the blocking pool can
+/// become the async worker later (`block_in_place` hands the worker's job to
+/// one), so its id would not tell.
 #[cfg(test)]
 pub(crate) mod disk_probe {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
-    use std::thread::ThreadId;
 
-    static SEEN: Mutex<Vec<(PathBuf, &'static str, ThreadId)>> = Mutex::new(Vec::new());
+    static SEEN: Mutex<Vec<(PathBuf, &'static str, bool)>> = Mutex::new(Vec::new());
+
+    /// tokio lets a thread that runs async tasks block on nothing.
+    pub(crate) fn runs_async_tasks() -> bool {
+        let handle = tokio::runtime::Handle::current();
+        std::panic::catch_unwind(|| handle.block_on(std::future::ready(()))).is_err()
+    }
 
     pub(crate) fn note(dir: &Path, site: &'static str) {
         (SEEN.lock().unwrap_or_else(|p| p.into_inner())).push((
             dir.to_path_buf(),
             site,
-            std::thread::current().id(),
+            runs_async_tasks(),
         ));
     }
 
-    pub(crate) fn seen(dir: &Path) -> Vec<(&'static str, ThreadId)> {
+    pub(crate) fn seen(dir: &Path) -> Vec<(&'static str, bool)> {
         (SEEN.lock().unwrap_or_else(|p| p.into_inner()).iter())
             .filter(|(d, ..)| d == dir)
-            .map(|(_, site, thread)| (*site, *thread))
+            .map(|(_, site, on_async)| (*site, *on_async))
             .collect()
     }
 }
@@ -1018,7 +1028,10 @@ impl NetworkSession {
                 Arc::downgrade(&hub),
             ),
         ));
-        let replay = crate::replay_record::ReplayRecords::new(Arc::clone(&appdb));
+        let replay = crate::replay_record::ReplayRecords::new(
+            Arc::clone(&appdb),
+            data_dir.join(WALLET_DB_FILE),
+        );
         store.install_replay(&replay);
         hub.attach_replay(&replay);
         let listed: Vec<[u8; 32]> = (names.iter())
@@ -1766,6 +1779,7 @@ impl NetworkSession {
         })
         .await??;
         let spv = manager.spv_arc();
+        self.live()?.replay.scan_starts(manager).await;
         if let Some(checkpoint) = CheckpointManager::for_network(config.network)
             .checkpoints()
             .last()
@@ -2322,7 +2336,9 @@ fn build_sdk(
     if let Some(ca) = sdk_options.ca {
         builder = builder.with_ca_certificate(ca);
     }
-    if let Some(version) = sdk_options.initial_version {
+    let initial_version = (sdk_options.initial_version)
+        .or_else(|| crate::platform::protocol::public_network_version(network));
+    if let Some(version) = initial_version {
         builder = builder.with_initial_version(version);
     }
     if let Some(observer) = observer {

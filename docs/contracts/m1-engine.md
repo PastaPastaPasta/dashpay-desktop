@@ -121,7 +121,7 @@ engine and FFI tests (review H2).
 
 | Call | Kind | Semantics | Errors (besides common) | Serves | Status |
 |---|---|---|---|---|---|
-| `Vault.status()` | sync | `VaultStatus { state, encrypted, quick_unlock_enrolled, failed_attempts, retry_after_secs, wallets_with_secrets, replaced_vault_copies }`; `replaced_vault_copies` counts the `vault.dwv.replaced-*` copies recoveries left. `state` ∈ `NoVault, NoKeys, Unencrypted, Locked, UnlockedMixingOnly, Unlocked`. | — | QT-022, IOS-013 | **works** |
+| `Vault.status()` | sync | `VaultStatus { state, encrypted, quick_unlock_enrolled, failed_attempts, retry_after_secs, wallets_with_secrets, replaced_vault_copies, backup_key }`; `replaced_vault_copies` counts the `vault.dwv.replaced-*` copies recoveries left; `backup_key`: fully unlocked with the key a backup is sealed with, which `unlock_quick` does not bring. `state` ∈ `NoVault, NoKeys, Unencrypted, Locked, UnlockedMixingOnly, Unlocked`. | — | QT-022, IOS-013 | **works** |
 | `Vault.create(passphrase: Option<bytes>)` | async | `Some` = encrypted (slot P, Argon2id), `None` = unencrypted (slot O, OS store). Leaves the vault unlocked. | `vault.already_exists`, `vault.passphrase_rejected`, `vault.os_store_unavailable` | QT-102, QT-111, IOS-010 | **works** |
 | `Vault.encrypt(new_passphrase, grant_id)` | async | dash-qt "Encrypt Wallet": add slot P, delete slot O (the OS store copy of the data key). Leaves the vault locked. `ChangeCredential` grant (no wallet). | `vault.already_encrypted`, `vault.grant_invalid`, `vault.grant_purpose_mismatch` | QT-111 | **works** |
 | `Vault.unlock(passphrase, scope: Full\|MixingOnly)` | async | Unwraps the DEK. Failed attempts count toward the IOS-012 throttle (`6^(n−3)·60 s`), which is persisted in the vault file and survives a restart. Attempts (unlock, change passphrase, passphrase grants) run one at a time, so parallel attempts cannot all pass the throttle check. | `vault.wrong_passphrase{failed_attempts, retry_after_secs}`, `vault.throttled`, `vault.not_encrypted` | QT-111, QT-112, IOS-012/013 | **works** |
@@ -412,7 +412,7 @@ confirms at once; coinbase Immature/NotAccepted. `counts_toward_balance = false`
   `send.absurd_fee` (fee > 0.1 DASH, dash-qt `-maxtxfee`). The host authorizes `max_duffs = Σ recipient amounts +
   estimate.fee` (plus `estimate.change` when the change address is foreign). Should the fee grow between
   `estimate` and `prepare` (the wallet's coins changed), `prepare` refuses with `send.grant_exceeded` and the
-  host reviews again. Spend grants are single-use (all grants are) and
+  host reviews again. Payment grants are single-use (all grants are) and
   bound to the draft's wallet (review M-6, §2.2).
 - **Max (M-4).** See `max_spendable`.
 - **Coin control and the builder (final review Low).** key-wallet's selector, given exactly the planned inputs,
@@ -425,7 +425,7 @@ confirms at once; coinbase Immature/NotAccepted. `counts_toward_balance = false`
     `send.broadcast_rejected`; the inputs are released and the `PreparedTx` is spent. This matches the iOS wallet
     and platform-wallet, which release key-wallet's reservation on such a rejection so the payment is rebuilt
     (dash-qt has no such outcome: it commits the transaction to its own wallet and relays it later). **Hosts
-    re-run review after `send.no_peers`: a new `prepare` with a new `Spend` grant**; the old handle is spent;
+    re-run review after `send.no_peers`: a new `prepare` with a new `Payment` grant**; the old handle is spent;
   - no verdict within ~60 s → `send.broadcast_unknown{reason}`; the inputs stay reserved and the same handle may
     be broadcast again (same transaction, same txid). From then on the transaction may be on the network, so it is
     never released again: a repeated `broadcast` returns `Ok` when accepted and `send.broadcast_unknown` for any

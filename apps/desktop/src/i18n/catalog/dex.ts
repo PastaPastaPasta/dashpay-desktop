@@ -176,8 +176,6 @@ export const dex = {
     rowLabel: "Swap",
   },
   sent: {
-    title: "Swap sent",
-    unrecorded: "Your Dash was sent to the swap, but it isn't listed under Recent swaps. Don't send to the deposit address again.",
     unknownTitle: "Swap may have been sent",
     unknown: "We couldn't confirm your Dash was sent. Check the transaction before you start another swap, and don't send to the deposit address again.",
     stillSending: "Waiting for the network…",

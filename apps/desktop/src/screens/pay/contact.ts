@@ -8,20 +8,18 @@ import { hasCode, type Backend } from "../../api/backend";
 import type { AppError, AuthGrant, ContactDetailInfo, ContactList, ContactSummaryInfo, CredentialSpec, EligibilityName, LockResolutionName, LockStateName, PaymentSourceName, PaymentTarget, UserHit, UserRelation } from "../../api/generated/types";
 import { actionError } from "../../contacts/actions";
 import { cardLine } from "../../contacts/add";
-import { avatarLetters, networkHits, shownName, subtitle, type ContactsOwner } from "../../contacts/model";
+import { avatarLetters, networkHits, shownName, subtitle, type ContactsOwner, type Named } from "../../contacts/model";
 import { payNote } from "../../contacts/pane";
 import { messageTable, t } from "../../i18n";
 import { en } from "../../i18n/en";
-import type { PayNotice } from "./model";
+import { isContact, type PayNotice, type PayRecipient } from "./model";
 import { platformOffText } from "../../api/platformHold";
-
-type Named = Pick<ContactSummaryInfo, "contact" | "alias" | "displayName" | "username">;
 
 /** How a payee shows on the strip, in the picker, on the payee card and the confirm sheet (D5). */
 export interface Payee {
   contact: string;
   name: string;
-  /** `@username`, when the name is not it. */
+  /** `@username`, or the shortened identity id without one; `null` when it is the name. */
   sub: string | null;
   letters: string;
 }
@@ -343,3 +341,7 @@ export const acceptedText = (name: string) => t("pay.contact.accepted", { name }
 
 /** An accept's refusal: DP2-09's wording, or Dash Platform off this session (C7); nothing was paid. */
 export const acceptFailedText = (e: unknown) => platformOffText(e) ?? `${actionError(e)} ${t("pay.contact.nothingPaid")}`;
+
+/** Whether the review names the payee `recipient` pays: the same two identities, whatever the name line says. */
+export const reviewNames = (recipient: PayRecipient, shown: { identity: string; payee: Payee } | undefined): boolean =>
+  !isContact(recipient) || (shown?.identity === recipient.identity && shown.payee.contact === recipient.contact);

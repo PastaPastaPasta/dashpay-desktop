@@ -212,7 +212,7 @@ copied and opened it, and the broadcast in step 9 went through the session log (
 8. Pay with these coins → "Selected coins" → the book's address through Pay's picker, 1.25 DASH →
    Review → Create Unsigned → Tools ▸ PSBT: " * Sends 1.25000000 tDASH to …", the change line, fee,
    total, one unsigned input.
-9. Sign Tx (T1 checks that the spend grant asked for the passphrase) → no unsigned-inputs line →
+9. Sign Tx (T1 checks that the payment grant asked for the passphrase) → no unsigned-inputs line →
    Broadcast Tx: the engine answers `psbt.broadcast_unknown`, which shows as a note (D30), Broadcast
    is not offered again, and dashd's mempool holds the transaction paying 1.25 DASH to the book's
    address; one block mines it.

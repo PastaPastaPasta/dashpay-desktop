@@ -404,7 +404,8 @@ installer is `$OUT/dist/dashpay-desktop-1.0.0-rc.1-windows-x64-setup.exe`, and t
 
 If signing fails with `CKR_USER_NOT_LOGGED_IN` or `PKCS11_get_private_key returned NULL`, check the object ID with
 `pkcs11-tool --list-objects`. Then retry with OpenSC's module: `--pkcs11-module "$(brew --prefix opensc)/lib/opensc-pkcs11.so"`.
-In OpenSC, slot 9a is also `id=%01`.
+In OpenSC, slot 9a is also `id=%01`, but the certificate's label has no "X.509":
+`pkcs11:id=%01;object=Certificate%20for%20PIV%20Authentication;type=cert`.
 
 Verification anyone can run (Linux or macOS with osslsigncode; Windows with PowerShell):
 

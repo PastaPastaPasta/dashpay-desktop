@@ -65,7 +65,7 @@
 //! restart nothing is armed until that unlock. [`NetworkSession::
 //! route_auto_finish`] runs one pass: it signs only while the vault is fully
 //! unlocked (or unencrypted) and the wallet does not ask for the passphrase
-//! for every payment, under a credential-free `Spend` grant the vault issues
+//! for every payment, under a credential-free `Payment` grant the vault issues
 //! by its own rules. Each armed route gets one attempt per arming; a refused
 //! one is kept for the card, which offers Finish.
 
