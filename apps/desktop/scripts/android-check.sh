@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Type-checks and lints dw-app's mobile cfg for Android without Gradle or an
-# APK (docs/mobile.md, "CI check"):
+# APK (docs/mobile.md, "Android check"):
 #
 #   scripts/android-check.sh [check|clippy|all] [abi]
 #
@@ -38,8 +38,8 @@ cd "$repo/rust"
 rustup target add "$triple" >/dev/null
 packages=(-p dw-app -p tauri-plugin-dw-device)
 if [ "$what" != clippy ]; then
-  cargo check "${packages[@]}" --target "$triple" --lib
+  cargo check "${packages[@]}" --target "$triple" --lib --locked
 fi
 if [ "$what" != check ]; then
-  cargo clippy "${packages[@]}" --target "$triple" --lib -- -D warnings
+  cargo clippy "${packages[@]}" --target "$triple" --lib --locked --keep-going -- -D warnings
 fi

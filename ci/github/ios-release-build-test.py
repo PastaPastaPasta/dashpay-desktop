@@ -17,7 +17,7 @@ def run_case(packages=True, cargo_fails=False):
         root = Path(temp)
         scripts = root / "ci/github"
         scripts.mkdir(parents=True)
-        for name in ("ios-release-build.sh", "ios-swift-pins.py", "mobile-version.sh"):
+        for name in ("ios-release-build.sh", "ios-swift-seed.sh", "ios-swift-pins.py", "mobile-version.sh"):
             shutil.copy2(HERE / name, scripts / name)
         crate = root / "tauri"
         swift = crate / "mobile/ios-api/Package.swift"

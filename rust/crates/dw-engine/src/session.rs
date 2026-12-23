@@ -1018,7 +1018,10 @@ impl NetworkSession {
                 Arc::downgrade(&hub),
             ),
         ));
-        let replay = crate::replay_record::ReplayRecords::new(Arc::clone(&appdb));
+        let replay = crate::replay_record::ReplayRecords::new(
+            Arc::clone(&appdb),
+            data_dir.join(WALLET_DB_FILE),
+        );
         store.install_replay(&replay);
         hub.attach_replay(&replay);
         let listed: Vec<[u8; 32]> = (names.iter())
@@ -1766,6 +1769,7 @@ impl NetworkSession {
         })
         .await??;
         let spv = manager.spv_arc();
+        self.live()?.replay.scan_starts(manager).await;
         if let Some(checkpoint) = CheckpointManager::for_network(config.network)
             .checkpoints()
             .last()

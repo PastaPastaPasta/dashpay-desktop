@@ -259,6 +259,14 @@ impl Demo {
         invoke(&self.webview, self.app.invoke_key(), cmd, args)
     }
 
+    /// [`Self::call`] from another thread, where the app itself can't go.
+    pub(crate) fn caller(
+        &self,
+    ) -> impl Fn(&str, Value) -> Result<Value, Value> + Copy + Send + Sync + '_ {
+        let (webview, key) = (&self.webview, self.app.invoke_key());
+        move |cmd, args| invoke(webview, key, cmd, args)
+    }
+
     /// `call`, which must succeed.
     pub(crate) fn ok(&self, cmd: &str, args: Value) -> Value {
         self.call(cmd, args)
