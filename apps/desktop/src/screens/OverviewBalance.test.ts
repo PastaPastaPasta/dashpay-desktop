@@ -50,7 +50,7 @@ it("keeps an empty pool's cell while it has something pending and drops the stri
   const cell = (pool: string) => new RegExp('data-testid="breakdown-' + pool + '"[^>]*>(.*?)</div>').exec(arriving)?.[1];
   expect(cell("core")).toContain("0.10 pending");
   expect(cell("core")).toMatch(/role="tooltip"[^>]*>Included in your balance while it confirms</);
-  expect(cell("shielded")).toMatch(/role="tooltip"[^>]*>Pending history \(in \+ out\): 0\.4960919 tDASH</);
+  expect(cell("shielded")).toMatch(/role="tooltip"[^>]*>Pending history \(in \+ out\): 0\.496 tDASH</);
   expect(cell("shielded")).toContain('<span class="breakdown-subtitle"></span>');
-  expect(settled).not.toContain("Pending history (in + out): 0.4960919");
+  expect(settled).not.toContain("Pending history (in + out): 0.496");
 });

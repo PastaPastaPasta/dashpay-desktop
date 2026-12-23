@@ -126,7 +126,7 @@ test("the Dash wallet, picked, pays alone and nothing leaves Shielded", async ({
   await sell(page, "light", 60_000_000);
   await page.getByTestId("dex-sell-amount").fill("0.5");
   await pick(page, "core");
-  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.60000000 DASH");
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.60 DASH");
   await toReview(page);
   await page.getByTestId("dex-sell-confirm").click();
   await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226");
@@ -265,10 +265,10 @@ test("Send hands an outside address over to Swap with an amount only Shielded co
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(BTC);
   // From offers each balance with what it holds, and the wallet's own choice says which it takes.
-  await expect(page.getByTestId("pay-external-available")).toContainText("1.24724808 DASH");
-  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24724808 DASH");
-  await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.24724808 DASH");
-  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00000000 DASH");
+  await expect(page.getByTestId("pay-external-available")).toContainText("1.24 DASH");
+  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24 DASH");
+  await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.24 DASH");
+  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00 DASH");
   await page.getByTestId("pay-amount").fill("0.5");
   await expect(page.getByTestId("pay-from-auto-detail")).toHaveText("Comes from your Shielded balance.");
   await pick(page, "core");
@@ -327,7 +327,7 @@ async function sendOutside(page: Page) {
   await dashWalletHolds(page, 0);
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(BTC);
-  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24724808 DASH");
+  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24 DASH");
 }
 
 test("on Send, a refused Max goes with the balance it was asked of", async ({ page }) => {

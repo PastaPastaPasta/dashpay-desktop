@@ -18,7 +18,6 @@ export function usePhoneAmount(): PhoneAmount | null {
   const discreet = useUi((s) => s.discreet);
   return useMemo(() => {
     if (!compact || !network) return null;
-    // The device's own rules, as the callers' figures: a narrow window shortens nothing.
     const shown = display({ unit, decimalDigits }, network);
     return (duffs: number) => {
       if (discreet) return { text: shown.masked(), exact: true, whole: shown.masked() };

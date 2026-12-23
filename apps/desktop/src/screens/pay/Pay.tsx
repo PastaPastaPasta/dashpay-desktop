@@ -577,7 +577,7 @@ export function Pay({
     coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: coinjoinPart, chosen: source, compact, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     payUser: tip && payable ? payable : undefined, directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
-    amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
+    amount: shown.briefWithUnit, discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
     live, shieldedSpendsOff: spendsOff, shieldedMost: address?.route === "platform" ? null : shieldedMostShort(shieldedMost.data, true),
   });
   // The form starts on a source that can pay (defaultSource.ts), decided once per recipient: coins
@@ -970,7 +970,7 @@ export function Pay({
     ?? (externalPending !== null ? pendingLine(pendingCore, shown.withUnit) : externalOver ? { line: t("pay.amountLine.moreThanCanSend") } : null);
   const phoneForm = compact && shown.phone;
   const externalQuiet = phoneForm && externalHold === null && (externalLine !== null || externalAmount.shownError === null);
-  const externalHeld = (duffs: number) => (discreet ? null : shown.phone ? `${shown.brief(duffs)} ${shown.name}` : shown.withUnit(duffs));
+  const externalHeld = (duffs: number) => (discreet ? null : shown.briefWithUnit(duffs));
   const externalRow: FromRow = {
     ...rows[0],
     ...(advanced.coins !== DEFAULT_ADVANCED.coins && {

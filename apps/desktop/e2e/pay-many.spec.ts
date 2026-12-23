@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
+import { exact } from "../src/format/amount";
 
 // QT-052 on the fixture: Add recipient pays several addresses in one transaction; the confirm sheet
 // lists each with what it receives; one recipient at most subtracts the fee; the signed transaction
@@ -70,10 +71,10 @@ for (const theme of FUNCTIONAL_THEMES)
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-confirm")).toBeVisible();
     await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("Alice");
-    await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("0.30000000");
+    await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("0.30");
     await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText("Bob");
     const fee = Number((await page.getByTestId("pay-confirm-fee").innerText()).replace(/[^0-9.]/g, ""));
-    await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText((0.2 - fee).toFixed(8));
+    await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText(exact(Math.round((0.2 - fee) * 1e8), false));
     await expect(page.getByTestId("pay-confirm-subtract-many")).toContainText("of the fee is subtracted from Bob's amount");
     await shot(page, "pay-many-confirm", theme);
     await page.getByTestId("pay-confirm-passphrase").fill("demo");
@@ -142,8 +143,8 @@ test("confirming a duplicate address proceeds to the confirm sheet and sends bot
   await expect(page.getByTestId("pay-duplicate-confirm")).toBeVisible();
   await page.getByTestId("pay-duplicate-yes").click();
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
-  await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("0.10000000");
-  await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText("0.20000000");
+  await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("0.10");
+  await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText("0.20");
   await page.getByTestId("pay-confirm-passphrase").fill("demo");
   await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
   await page.getByTestId("pay-confirm-send").click();

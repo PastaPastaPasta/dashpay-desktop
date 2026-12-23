@@ -13,7 +13,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(source).toBeVisible();
     await source.getByTestId("pay-with-core").getByRole("radio").check();
     await expect(source.getByTestId("pay-with-core")).toContainText("Dash");
-    await expect(source.getByTestId("pay-with-core-balance")).toContainText("30.19698287 DASH");
+    await expect(source.getByTestId("pay-with-core-balance")).toContainText("30.19 DASH");
     await expect(page.getByTestId("registration-source-cost")).toContainText("Total");
     await expect(page.getByTestId("registration-source-total")).toHaveText("0.0300226 DASH");
     if (process.env.DW_ISSUE_SCREENSHOTS) await source.screenshot({ path: `${process.env.DW_ISSUE_SCREENSHOTS}/after-${theme}-username.png`, animations: "disabled" });

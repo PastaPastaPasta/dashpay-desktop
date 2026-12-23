@@ -256,7 +256,7 @@ test("a payment whose Dash came too late is not sent, and the next one waits for
   // Paying again is the usual review, now without the move's cost, and one authorization of a payment alone.
   await result.getByRole("button", { name: "Back to payment" }).click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002000");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002");
   await confirm(page);
   await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
   await reaches(page, 12_347_678);
@@ -287,7 +287,7 @@ test("a payment whose Dash took longer than its authorization lasts is confirmed
   // that was moved for it.
   await result.getByRole("button", { name: "Back to payment" }).click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002000");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002");
   await confirm(page);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, ["unshield_to_core", "cardsrelay_gift_card_broadcast"])).toEqual(["unshield_to_core", "cardsrelay_gift_card_broadcast"]);

@@ -6,7 +6,7 @@
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import type { OpenedFile, PsbtAnalysis } from "../api/generated/types";
 import { base64ToBytes, saveBase64 } from "../app/files";
-import { formatWithUnit, type Chain, type Unit } from "../format/amount";
+import { exactWithUnit, type Chain, type Unit } from "../format/amount";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import { namedElsewhere, type GrantModel } from "./grant";
@@ -188,7 +188,7 @@ export class PsbtModel extends Model {
   }
 
   #amount(duffs: number) {
-    return formatWithUnit(this.shown.amountUnit, duffs, false, "standard", this.shown.chain);
+    return exactWithUnit(this.shown.amountUnit, duffs, this.shown.chain);
   }
 
   /** Each output's amount and address, for a screen that draws the address itself (a phone states

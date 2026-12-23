@@ -763,7 +763,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       <CompactOnly>
         {request.amount !== null && (
           <p className="request-ask" data-testid="request-ask">
-            <AmountText text={shown.phone ? shown.exact(request.amount) : shown.brief(request.amount)} unitName={shown.name} glyphFactor={0.8} />
+            <AmountText text={shown.exact(request.amount)} unitName={shown.name} glyphFactor={0.8} />
             <FiatLine fiat={fiat} duffs={request.amount} hidden={discreet} className="request-ask-fiat" testId="request-ask-fiat" />
           </p>
         )}
@@ -907,7 +907,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
                       <span className="text-secondary">{t("receive.list.anyAmount")}</span>
                     ) : (
                       <>
-                        <AmountText text={shown.phone ? shown.exact(r.amount) : shown.brief(r.amount)} unitName={shown.name} glyphFactor={0.75} />
+                        <AmountText text={shown.exact(r.amount)} unitName={shown.name} glyphFactor={0.75} />
                         <FiatLine fiat={fiat} duffs={r.amount} hidden={discreet} className="request-fiat" testId={`request-fiat-${r.id}`} />
                       </>
                     )}

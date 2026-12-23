@@ -40,12 +40,12 @@ export type ActivityRow = TxRow & {
 
 /** A row's figure, in `fmt`'s amounts, and the duffs its value is read at: the same rule for the list
  * and the table. A row worth less than one duff reads "< " one duff (its value "< $0.01"), never a zero
- * nor exactly one duff; a phone's short form, where one duff is below the decimals it keeps, already
+ * nor exactly one duff; the short form, where one duff is below the decimals it keeps, already
  * writes that bound itself. */
-export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => string, phone = false): { text: string; duffs: number; below: boolean } {
+export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => string): { text: string; duffs: number; below: boolean } {
   if ((row as ActivityRow).belowDuff) {
     const one = fmt(1, false);
-    return { text: phone && one.includes("<") ? one : isolated(`< ${one}`), duffs: 1, below: true };
+    return { text: one.includes("<") ? one : isolated(`< ${one}`), duffs: 1, below: true };
   }
   const type = figureType(row);
   const ownLock = row.txType === "assetLock" && type === "platformTransfer";

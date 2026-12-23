@@ -133,7 +133,7 @@ export function useExternalUnits({
 
   return {
     unit, activeUnitLabel, pricing, fiatReady, assetReady, fiatDisabledReason, assetDisabledReason, placeholder, availableText,
-    pendingText: pending > 0 ? t("common.pendingAmount", { amount: caption.briefLine(pending) }) : null,
+    pendingText: pending > 0 ? t("common.pendingAmount", { amount: caption.briefWithUnit(pending) }) : null,
   };
 }
 
@@ -613,7 +613,8 @@ export function ExternalPhoneAmount({ shown, amount, discreet, line, inputRef }:
       whyId: `${id}-fiat-why`,
       flip: () => amount.selectUnit(active ? "dash" : "fiat"),
     },
-    dash: active && duffs !== null && duffs > 0 ? `${unit === "asset" ? "≈ " : ""}${shown.full(duffs)} ${shown.name}` : null,
+    dash: active && duffs !== null && duffs > 0 ? `${unit === "asset" ? "≈ " : ""}${shown.briefWithUnit(duffs)}` : null,
+    dashWhole: active && duffs !== null && duffs > 0 ? shown.withUnit(duffs) : null,
     // The price the amount converts at, which may be the swap catalog's when the app has none.
     fiat: {
       ...fiat,

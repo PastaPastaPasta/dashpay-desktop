@@ -1,7 +1,7 @@
 // A move out of Shielded of several transitions that Home names (transfer/moveFinish.ts): what moved
 // and what is still in Shielded, with Finish where only the user can finish it, and × to leave it (the
 // move stops; what is left stays in Shielded). A phone shows each as a notice row; a window as a line of
-// the transfers card. Figures brief: short on a phone, exact in a window.
+// the transfers card. Figures brief.
 
 import type { ReactNode } from "react";
 import type { NetworkInfo } from "../api/generated/types";

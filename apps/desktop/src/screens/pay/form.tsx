@@ -553,7 +553,7 @@ export function AmountFields({
   const t = useT();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
-  const availableAmount = available === undefined ? "" : !shown.phone ? shown.full(available) : fiat.discreet ? shown.masked() : shown.brief(available);
+  const availableAmount = available === undefined ? "" : shown.phone && fiat.discreet ? shown.masked() : shown.brief(available);
   const said = fiat.error ?? amount.error ?? error ?? max.error;
   if (shown.phone)
     return (
@@ -610,7 +610,7 @@ export function AmountFields({
                   {pending > 0 && (
                     <span className="pay-available-pending">
                       <span className="pay-available-dot"> · </span>
-                      {t("common.pendingAmount", { amount: shown.briefLine(pending) })}
+                      {t("common.pendingAmount", { amount: shown.briefWithUnit(pending) })}
                     </span>
                   )}
                 </>
@@ -816,11 +816,11 @@ function AvailableInfo({ shown, available, pending }: { shown: Shown; available:
   return (
     <InfoTip label={t("pay.form.availableInfo.open")} title={t("pay.form.availableInfo.title")} testId="pay-available-info">
       <p className="sheet-text" data-testid="pay-available-exact">
-        {t("pay.form.availableInfo.available", { amount: shown.briefLine(available) })}
+        {t("pay.form.availableInfo.available", { amount: shown.briefWithUnit(available) })}
       </p>
       {pending > 0 && (
         <p className="sheet-text" data-testid="pay-available-pending">
-          {t("pay.form.availableInfo.pending", { amount: shown.briefLine(pending) })}
+          {t("pay.form.availableInfo.pending", { amount: shown.briefWithUnit(pending) })}
         </p>
       )}
     </InfoTip>
@@ -898,17 +898,17 @@ export function PayFooter({
             )}
           </>
         ) : fee !== null ? (
-          // A phone says the fee in one quiet line, in money people know; the exact fee and the total
-          // are the Review's.
+          // A phone says the fee in one quiet line, in money people know, and leaves the total to the
+          // Review. A window says both in the short form; the exact figures are the Review's, and a hover away.
           <span className="pay-footer-sum" id="pay-reason">
             <span className="pay-fee-line" data-testid="pay-fee-line">
               {shown.phone
                 ? t("pay.form.networkFee", { amount: phoneFee(fee, shown, fiat) })
-                : t.rich("pay.form.networkFee", { amount: <AmountText text={shown.exact(fee)} unitName={shown.name} glyph={false} /> })}
+                : t.rich("pay.form.networkFee", { amount: <AmountText text={shown.brief(fee)} unitName={shown.name} glyph={false} title={shown.withUnit(fee)} /> })}
             </span>
             {!shown.phone && total !== null && (
               <span className="pay-total-line" data-testid="pay-total">
-                {t.rich("pay.form.total", { amount: <AmountText text={shown.exact(total)} unitName={shown.name} glyph={false} /> })}
+                {t.rich("pay.form.total", { amount: <AmountText text={shown.briefTotal(total, fee)} unitName={shown.name} glyph={false} title={shown.withUnit(total)} /> })}
               </span>
             )}
           </span>

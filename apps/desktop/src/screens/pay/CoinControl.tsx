@@ -21,7 +21,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { CoinSummary, CoinTable } from "../../components/coins";
 import { SearchField } from "../../components/SearchField";
 import { LoadingState } from "../../components/history";
-import { full } from "../../format/amount";
+import { exact } from "../../format/amount";
 import { useDisplay } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
 import { phoneFee, usePhoneFiat } from "./form";
@@ -57,8 +57,8 @@ export function targetTitle(blocks: number): string {
 /** Why a typed custom rate cannot be used, or `null` when it can. */
 function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: string): string | null {
   if (rate === null || rate === undefined) return tr("pay.coins.rateMissing");
-  if (rate < policy.minRelayPerKb) return tr("pay.coins.rateMin", { rate: full(policy.minRelayPerKb, false), unit });
-  if (rate > policy.maxCustomPerKb) return tr("pay.coins.rateMax", { rate: full(policy.maxCustomPerKb, false), unit });
+  if (rate < policy.minRelayPerKb) return tr("pay.coins.rateMin", { rate: exact(policy.minRelayPerKb, false), unit });
+  if (rate > policy.maxCustomPerKb) return tr("pay.coins.rateMax", { rate: exact(policy.maxCustomPerKb, false), unit });
   return null;
 }
 
@@ -154,7 +154,7 @@ function FeeFields({ advanced, onChange, network, onSettled }: Props & { onSettl
   const b = useBackend();
   const policy = useFeePolicy();
   // A sheet mounts this anew each time it opens: the rate already chosen comes back.
-  const [text, setText] = useState(() => (advanced.fee.kind === "custom" && advanced.fee.duffsPerKb !== null ? full(advanced.fee.duffsPerKb, false) : ""));
+  const [text, setText] = useState(() => (advanced.fee.kind === "custom" && advanced.fee.duffsPerKb !== null ? exact(advanced.fee.duffsPerKb, false) : ""));
   const custom = useDebounced(text.trim(), 300);
   const id = useId();
   const parsed = useQuery({ queryKey: ["parseAmount", "dash", custom], queryFn: () => b.parseAmount(custom, "dash"), enabled: custom !== "", staleTime: Infinity });
@@ -218,7 +218,7 @@ function FeeFields({ advanced, onChange, network, onSettled }: Props & { onSettl
           value={text}
           disabled={!isCustom}
           inputMode="decimal"
-          placeholder={p ? full(p.minRelayPerKb, false) : ""}
+          placeholder={p ? exact(p.minRelayPerKb, false) : ""}
           aria-invalid={!!problem}
           aria-describedby={problem ? `${id}-rate-error` : undefined}
           onChange={(e) => setText(e.target.value)}
@@ -348,7 +348,7 @@ function SheetRow({ title, value, testId, onOpen, disabled = false }: { title: s
 
 function feeValue(advanced: Advanced, unit: string): string {
   if (advanced.fee.kind === "recommended") return targetTime(advanced.fee.targetBlocks);
-  return advanced.fee.duffsPerKb === null ? tr("pay.coins.custom") : tr("pay.coins.feeCustom", { rate: full(advanced.fee.duffsPerKb, false).replace(/\.?0+$/, ""), unit });
+  return advanced.fee.duffsPerKb === null ? tr("pay.coins.custom") : tr("pay.coins.feeCustom", { rate: exact(advanced.fee.duffsPerKb, false).replace(/\.?0+$/, ""), unit });
 }
 
 function PhoneAdvanced(props: Props & { fee: number | null }) {

@@ -14,7 +14,7 @@ async function open(page: Page, theme: "light" | "dark", scenario = "mn-track", 
   else await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto(fixtureUrl(scenario, theme));
   await page.getByTestId("sidebar-masternodes").click();
-  await expect(page.getByTestId("mn-rewards")).toContainText("0.42000000");
+  await expect(page.getByTestId("mn-rewards")).toContainText("0.42");
   return errors;
 }
 
@@ -92,7 +92,7 @@ for (const theme of THEMES) {
     await shot(page, "owner", theme);
     await page.getByTestId("mn-withdraw-next").click();
     const review = page.getByTestId("mn-withdraw-review");
-    await expect(review).toContainText("0.42000000");
+    await expect(review).toContainText("0.42");
     await expect(review).toContainText("Added owner key");
     await expect(review).toContainText("yPay");
     await page.getByTestId("mn-withdraw-passphrase").waitFor();
@@ -137,7 +137,7 @@ for (const theme of THEMES) {
     await page.getByTestId("mn-withdraw-next").click();
     const review = page.getByTestId("mn-withdraw-review");
     await expect(review).toContainText(destination);
-    await expect(review).toContainText("0.15000000");
+    await expect(review).toContainText("0.15");
     await expect(review).toContainText("Added payout key");
     await page.getByTestId("mn-withdraw-passphrase").waitFor();
     await shot(page, "payout-review", theme);
@@ -324,7 +324,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     }, CLUB);
     await page.getByTestId("mn-withdraw-open").click();
     await page.getByText("Withdrawal history").click();
-    await expect(page.getByTestId("mn-withdraw-sibling_paid")).toContainText("confirmed a different attempt: 0.14999000");
+    await expect(page.getByTestId("mn-withdraw-sibling_paid")).toContainText("confirmed a different attempt: 0.14999");
     await expect(page.getByTestId("mn-withdraw-done")).toContainText("confirmed this withdrawal");
     await expect(page.getByTestId("mn-withdraw-done")).toContainText("waiting for Platform to sign again");
     await shot(page, "history", theme);

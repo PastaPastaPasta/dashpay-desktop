@@ -131,8 +131,8 @@ test("PAY-FROM the form opens on the Dash wallet, every source listed with its b
   await expect(from.getByRole("radio", { name: /Dash wallet/ })).toBeChecked();
   // Every source can be picked; one that cannot pay says why beside it.
   await expect(from.getByRole("radio", { name: /Mixed/ })).toBeEnabled();
-  await expect(page.getByTestId("pay-from-platform-balance")).toHaveText("0.40000000 tDASH");
-  await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.25000000 tDASH");
+  await expect(page.getByTestId("pay-from-platform-balance")).toHaveText("0.40 tDASH");
+  await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.25 tDASH");
   await expect(page.getByTestId("pay-from-shielded-reason")).toHaveCount(0);
   await expect(from.getByRole("radio", { name: /Shielded balance/ })).toBeEnabled();
   // The Dash wallet's form is the one it always was.
@@ -154,11 +154,11 @@ test("PAY-FROM pays a contact from the Platform balance", async ({ page }) => {
   const errors = await openBob(page);
   await reviewFromPlatform(page);
   await expect(page.getByTestId("pay-balance-confirm")).toHaveText(
-    "Send 0.10000000 tDASH to Bob Builder from your Platform balance. They receive about 0.09999774 tDASH. Network fee 0.00002000 tDASH.",
+    "Send 0.10 tDASH to Bob Builder from your Platform balance. They receive about 0.09999774 tDASH. Network fee 0.00002 tDASH.",
   );
   // What tells two contacts of one name apart, and the whole debit: the amount and the fee.
   await expect(page.getByTestId("pay-balance-payee")).toHaveText("Bob Builder@bob");
-  await expect(page.getByTestId("pay-balance-total")).toHaveText("About 0.10002000 tDASH leaves your Platform balance: 0.10000000 tDASH to Bob Builder and about 0.00002000 tDASH in Platform fees.");
+  await expect(page.getByTestId("pay-balance-total")).toHaveText("About 0.10002 tDASH leaves your Platform balance: 0.10 tDASH to Bob Builder and about 0.00002 tDASH in Platform fees.");
   await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("The payment is on its way to Bob Builder’s wallet.");
@@ -183,8 +183,8 @@ for (const network of ["mainnet", "testnet"]) test(`PAY-FROM pays a contact dire
   await page.getByTestId("pay-amount").fill("0.1");
   await page.getByTestId("pay-fee-line").waitFor();
   await page.getByTestId("pay-continue").click();
-  await expect(page.getByTestId("pay-balance-confirm")).toContainText(`Send 0.10000000 ${unit} to Bob Builder from your Shielded balance.`);
-  await expect(page.getByTestId("pay-balance-total")).toContainText(`leaves your Shielded balance: 0.10000000 ${unit} to Bob Builder`);
+  await expect(page.getByTestId("pay-balance-confirm")).toContainText(`Send 0.10 ${unit} to Bob Builder from your Shielded balance.`);
+  await expect(page.getByTestId("pay-balance-total")).toContainText(`leaves your Shielded balance: 0.10 ${unit} to Bob Builder`);
   await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("The payment is on its way to Bob Builder’s wallet.");
@@ -531,7 +531,7 @@ test("PAY-FROM below the minimum names it and points to the Dash wallet", async 
   await openBob(page);
   await page.getByTestId("pay-from-platform").locator("input").check();
   await page.getByTestId("pay-amount").fill("0.000001");
-  await expect(page.getByTestId("pay-problem")).toHaveText("The smallest payment from here is 0.00001190 tDASH. Send a smaller amount from your Dash wallet.");
+  await expect(page.getByTestId("pay-problem")).toHaveText("The smallest payment from here is 0.0000119 tDASH. Send a smaller amount from your Dash wallet.");
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
 });
 
@@ -592,7 +592,7 @@ test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("coinjoin-held", "light"));
   await page.getByTestId("shortcut-send").click();
-  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
+  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10 tDASH");
   await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet on the CoinJoin page frees them.");
   await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeEnabled();
   await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
@@ -602,14 +602,14 @@ test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them
 test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await page.goto(fixtureUrl("coinjoin-mixing", "light"));
   await page.getByTestId("shortcut-send").click();
-  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00000000 tDASH");
-  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.20000200 tDASH");
+  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00 tDASH");
+  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.20 tDASH");
   await page.getByTestId("pay-from-mixed").getByRole("radio").check();
-  await expect(page.getByTestId("pay-address-form")).toContainText("Available (fully mixed): 0.200002");
+  await expect(page.getByTestId("pay-address-form")).toContainText("Available (fully mixed): 0.20");
   await page.getByTestId("pay-address").fill(PAYEE);
   await page.getByTestId("pay-max").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.200002");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("pay-from-core").getByRole("radio").check();
-  await expect(page.getByTestId("pay-address-form")).toContainText("Available: 0.00000000");
+  await expect(page.getByTestId("pay-address-form")).toContainText("Available: 0.00");
 });

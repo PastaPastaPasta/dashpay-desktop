@@ -35,7 +35,7 @@ import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
 import { feeWarningText, payFeeWarning } from "../../format/feeWarning";
 import { messageTable, t as tr, useT } from "../../i18n";
-import { full } from "../../format/amount";
+import { exact } from "../../format/amount";
 import { swapQuoteRefused } from "../../dex/expiry";
 import { expiryText, paymentRequestRefused, requestErrorText, requestLive, requestUnconfirmed, type RequestFacts } from "./paymentRequest";
 import { Avatar } from "../contacts/Avatar";
@@ -928,7 +928,7 @@ export function ConfirmSheet({
       <DetailRow label={spec.fee.kind === "recommended" ? t("pay.confirm.feeTarget") : t("pay.confirm.feeRate")} testId="pay-confirm-fee-mode">
         {spec.fee.kind === "recommended"
           ? targetTitle(spec.fee.targetBlocks)
-          : t("pay.confirm.feeRateValue", { rate: full(spec.fee.duffsPerKb, false), unit: network.unitName })}
+          : t("pay.confirm.feeRateValue", { rate: exact(spec.fee.duffsPerKb, false), unit: network.unitName })}
       </DetailRow>
       <DetailRow label={t("pay.confirm.usingLabel")} testId="pay-confirm-using">{draft.paidFrom?.(estimate) ?? coinsText(coins)}</DetailRow>
     </>

@@ -7,6 +7,7 @@ const CHARGE = abandonFee(1);
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { exact } from "../src/format/amount";
 
 // Shared masternodes (MG-10b S5, S5b) on the fixture: Start or join, the coordinator's setup to its
 // invitation, the session sheet's stages, a pasted invitation joined, Close offering Discard only
@@ -274,7 +275,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("sh-abandon-button")).toHaveText("Abandon");
     await page.getByTestId("sh-abandon-button").click();
     await expect(page.getByTestId("sh-abandon")).toBeVisible();
-    await expect(page.getByTestId("sh-abandon-text")).toContainText(`for a ${(CHARGE / 1e8).toFixed(8)} tDASH network fee`);
+    await expect(page.getByTestId("sh-abandon-text")).toContainText(`for a ${exact(CHARGE, false)} tDASH network fee`);
     await page.getByTestId("sh-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await expect(page.getByTestId("sh-abandon-abandon"), "not until ticked").toBeDisabled();
     await page.getByTestId("sh-abandon-understand").check();
@@ -318,7 +319,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("sh-abandon-button"), "no new spend while it may be out").toHaveCount(0);
     if (info.project.name === "chromium") await shot(page, "sh-spend-back-uncertain", theme);
     await page.getByTestId("sh-spend-back-resend").click();
-    await expect(page.getByTestId("sh-resend-abandon-text")).toHaveText(`Send the same spend again. It's the same transaction, so at most ${(CHARGE / 1e8).toFixed(8)} tDASH leaves, once.`);
+    await expect(page.getByTestId("sh-resend-abandon-text")).toHaveText(`Send the same spend again. It's the same transaction, so at most ${exact(CHARGE, false)} tDASH leaves, once.`);
     await page.getByTestId("sh-resend-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await page.getByTestId("sh-resend-abandon-send").click();
     await expect(page.getByTestId("sh-resend-abandon")).toBeHidden();
@@ -340,7 +341,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("sh-copy")).toHaveCount(0);
     if (info.project.name === "chromium") await shot(page, "sh-spend-back-refused", theme);
     await page.getByTestId("sh-spend-back-tryAgain").click();
-    await expect(page.getByTestId("sh-abandon-again")).toHaveText(`This is a new spend of the same coins and pays the ${(CHARGE / 1e8).toFixed(8)} tDASH network fee again.`);
+    await expect(page.getByTestId("sh-abandon-again")).toHaveText(`This is a new spend of the same coins and pays the ${exact(CHARGE, false)} tDASH network fee again.`);
     await page.getByTestId("sh-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await page.getByTestId("sh-abandon-understand").check();
     await page.getByTestId("sh-abandon-abandon").click();
@@ -356,7 +357,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("sh-row-signedOut")).toContainText("To cancel it, choose Abandon");
     if (info.project.name === "chromium") await shot(page, "sh-signed-out-abandon", theme);
     await page.getByTestId("sh-abandon-button").click();
-    await expect(page.getByTestId("sh-abandon-text")).toContainText(`for a ${(CHARGE / 1e8).toFixed(8)} DASH network fee`);
+    await expect(page.getByTestId("sh-abandon-text")).toContainText(`for a ${exact(CHARGE, false)} DASH network fee`);
     await page.getByTestId("sh-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await page.getByTestId("sh-abandon-understand").check();
     if (info.project.name === "chromium") await shot(page, "sh-abandon-confirm-mainnet", theme);

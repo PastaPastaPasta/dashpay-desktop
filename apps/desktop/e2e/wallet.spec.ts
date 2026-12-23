@@ -197,7 +197,7 @@ test.describe("Pay", () => {
   test("estimates the fee and refuses as the engine does, on the field", async ({ page }) => {
     const errors = await open(page);
     await fillPayment(page, PAYEE, "0.5");
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.00000226");
+    await expect(page.getByTestId("pay-fee-line")).toContainText("<0.0001");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
 
     await page.getByTestId("pay-amount").fill("0.000001");
@@ -263,7 +263,7 @@ test.describe("Pay", () => {
     await review(page);
     await expect(page.getByTestId("pay-confirm-address")).toContainText("Alice");
     await expect(page.getByTestId("pay-confirm-address")).toContainText(PAYEE);
-    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.50000000");
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.50");
     await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226");
     await expect(page.getByTestId("pay-confirm-total")).toContainText("0.50000226");
     await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
@@ -295,7 +295,7 @@ test.describe("Pay", () => {
     // The form starts over for the next payment, and the balance moved.
     await page.getByTestId("sidebar-pay").click();
     await expect(page.getByTestId("pay-address")).toHaveValue("");
-    await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.69698061");
+    await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.69");
     expect(errors).toEqual([]);
   });
 
@@ -510,8 +510,8 @@ test.describe("Pay", () => {
     await rows.filter({ hasText: "0.19698287" }).locator("input").check();
     await expect(page.getByTestId("coin-insufficient")).toBeVisible();
     await rows.filter({ hasText: "2.50" }).locator("input").check();
-    await expect(page.getByTestId("coin-summary")).toContainText("2.69698287");
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.00000374");
+    await expect(page.getByTestId("coin-summary")).toContainText("2.69");
+    await expect(page.getByTestId("pay-fee-line")).toContainText("<0.0001");
     await page.getByTestId("coins-done").click();
 
     await page.getByTestId("fee-custom").check();
@@ -519,7 +519,7 @@ test.describe("Pay", () => {
     await page.getByTestId("fee-rate").fill("0.000001");
     await expect(page.getByText("The fee rate must be at least 0.00001")).toBeVisible();
     await page.getByTestId("fee-rate").fill("0.0001");
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.0000374");
+    await expect(page.getByTestId("pay-fee-line")).toContainText("<0.0001");
 
     await page.getByTestId("change-custom").check();
     await page.getByTestId("change-address").fill("bad");
@@ -546,7 +546,7 @@ test.describe("Pay", () => {
     await openPaySection(page, "pay-more-options");
     await page.getByTestId("coin-choice-mixed").check();
     await expect(page.getByTestId("pay-problem")).toHaveText(
-      "Mixed coins are spent whole, so the 0.10000200 tDASH left over goes to fees.",
+      "Mixed coins are spent whole, so the 0.100002 tDASH left over goes to fees.",
     );
     await expect(page.getByTestId("pay-offer")).toHaveText(/^\s*With Subtract fee it would send 0\.09999908 tDASH\./);
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
@@ -559,7 +559,7 @@ test.describe("Pay", () => {
     await page.getByTestId("pay-amount").fill("0.1");
     await page.getByTestId("pay-subtract-offer").click();
     await expect(page.getByTestId("pay-subtract-fee")).toBeChecked();
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.00000192");
+    await expect(page.getByTestId("pay-fee-line")).toContainText("<0.0001");
     await review(page);
 
     // When Subtract fee is refused too (one 1.00001 coin paying 0.5 burns the rest either way), only the reason.
@@ -570,7 +570,7 @@ test.describe("Pay", () => {
     });
     await page.getByTestId("pay-amount").fill("0.5");
     await page.getByTestId("pay-subtract-fee").uncheck();
-    await expect(page.getByTestId("pay-problem")).toHaveText("Mixed coins are spent whole, so the 0.50001000 tDASH left over goes to fees.");
+    await expect(page.getByTestId("pay-problem")).toHaveText("Mixed coins are spent whole, so the 0.50001 tDASH left over goes to fees.");
     await expect(page.getByTestId("pay-subtract-offer")).toHaveCount(0);
   });
 
@@ -601,9 +601,9 @@ test.describe("Pay", () => {
     await page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId }); })()`);
     await fillPayment(page, PAYEE, "0.8");
     // The normal source: unmixed coins only (not the 1.60001100 the wallet holds).
-    await expect(page.getByText("Available: 0.50000000 tDASH")).toBeVisible();
+    await expect(page.getByText("Available: 0.50 tDASH")).toBeVisible();
     const reason =
-      "The amount exceeds the 0.50000000 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin). Coins still being mixed can be spent that way once mixing finishes.";
+      "The amount exceeds the 0.50 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin). Coins still being mixed can be spent that way once mixing finishes.";
     await expect(page.locator(".field-error")).toHaveText(reason);
     // The footer says why Review is off, instead of "Checking the payment…".
     await expect(page.getByTestId("pay-problem")).toHaveText(reason);
@@ -614,15 +614,15 @@ test.describe("Pay", () => {
 
     await openPaySection(page, "pay-more-options");
     await page.getByTestId("coin-choice-mixed").check();
-    await expect(page.getByTestId("pay-problem")).toHaveText("Not enough fully mixed funds: 0.10000100 tDASH available.");
+    await expect(page.getByTestId("pay-problem")).toHaveText("Not enough fully mixed funds: 0.100001 tDASH available.");
     // A refusal replaces the hint under the amount; within the funds it is back.
     await page.getByTestId("pay-amount").fill("0.05");
-    await expect(page.getByText("Available (fully mixed): 0.10000100 tDASH")).toBeVisible();
+    await expect(page.getByText("Available (fully mixed): 0.10 tDASH")).toBeVisible();
 
     await page.getByTestId("coin-choice-selected").check();
     await expect(page.getByText(/^Available/)).toHaveCount(0);
     await page.getByRole("checkbox", { name: /^Use 0\.50 / }).check();
-    await expect(page.getByText("Available (selected coins): 0.50000000 tDASH")).toBeVisible();
+    await expect(page.getByText("Available (selected coins): 0.50 tDASH")).toBeVisible();
     expect(await seriousAxeViolations(page)).toEqual([]);
     // A CoinJoin coin is no Selected coin for the engine (`send.outpoint_unavailable`): no figure, the reason.
     await page.getByRole("checkbox", { name: /^Use 0\.50 / }).uncheck();
@@ -758,7 +758,7 @@ test.describe("Pay", () => {
     expect(calls.indexOf("draft_prepare")).toBeGreaterThan(rewrite);
     expect(await page.evaluate((id) => window.__dwFixture!.world.send.drafts[id]?.recipients[0]?.amount, tampered.id)).toBe(50_000_000);
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    await expect(page.getByTestId("pay-result")).toContainText("0.50000000");
+    await expect(page.getByTestId("pay-result")).toContainText("0.50");
   });
 
   test("a payment of all the normal funds shows no refusal behind its result, and Close starts a new payment (ROW73)", async ({ page }) => {
@@ -821,7 +821,7 @@ test.describe("Receive", () => {
     const row = page.getByTestId("requests-table").locator("tbody tr");
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("Rent");
-    await expect(row).toContainText("0.25000000");
+    await expect(row).toContainText("0.25");
     await row.getByRole("button", { name: "Show" }).click();
     await expect(page.getByTestId("request-sheet")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -888,7 +888,7 @@ test.describe("Activity", () => {
     await expect(table.locator("th[aria-sort]").first()).toHaveAttribute("aria-sort", "descending");
     await page.getByTestId("tx-sort-amount").click();
     await expect(table.locator("th[aria-sort]")).toHaveAttribute("aria-sort", "descending");
-    await expect(table.locator("tbody tr").first()).toContainText("+3.76941262");
+    await expect(table.locator("tbody tr").first()).toContainText("+3.76");
     await page.getByTestId("tx-sort-amount").click();
     await expect(table.locator("tbody tr").first()).toContainText("\u2212");
     await table.locator(".table-open").first().click();

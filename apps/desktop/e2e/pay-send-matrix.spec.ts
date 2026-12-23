@@ -410,7 +410,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     // The choice stays in sight, the Dash wallet's figure is the chosen coin's, and Review is open.
     await expect(page.getByText("Clear your coin selection")).toHaveCount(0);
     await expect(page.getByTestId("pay-route-coins").getByTestId("coin-chosen")).toHaveText(/^1 coin · /);
-    await expect(page.getByTestId("pay-from-core-balance")).toHaveText("2.50000000 tDASH");
+    await expect(page.getByTestId("pay-from-core-balance")).toHaveText("2.50 tDASH");
     await expect(page.getByTestId("pay-problem")).toHaveCount(0);
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(ADDRESSES.shielded);

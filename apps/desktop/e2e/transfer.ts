@@ -226,7 +226,7 @@ async function maxAfterTyped(page: Page) {
   await openTransfer(page, "coreToPlatform");
   const amount = page.getByTestId("transfer-amount");
   const fee = page.getByTestId("transfer-fee");
-  const pending = "0.00200000 tDASH is still confirming. Try again in a few minutes.";
+  const pending = "0.002 tDASH is still confirming. Try again in a few minutes.";
   await amount.fill("0.001");
   await expect(fee).toHaveText(pending);
   await amount.fill("0.0010");
@@ -258,15 +258,15 @@ async function secondArrival(page: Page, route: "coreToShielded" | "coreToPlatfo
 const MAX_ARRIVING_LOCKED = "Max can't run: some coins in your Dash wallet are locked. Enter an amount instead.";
 const maxArrivingCantMove = (amount: string) => `Your Dash is still arriving (${amount} tDASH), and Max can't move it as it is.`;
 
-const MAX_ALL_ARRIVING = "Your Dash is still arriving (0.00200000 tDASH). Max can move it once it's confirmed.";
-const MAX_ARRIVING_TOO_SMALL = "Your Dash is still arriving (0.00005000 tDASH), and it's less than the smallest amount you can move.";
+const MAX_ALL_ARRIVING = "Your Dash is still arriving (0.002 tDASH). Max can move it once it's confirmed.";
+const MAX_ARRIVING_TOO_SMALL = "Your Dash is still arriving (0.00005 tDASH), and it's less than the smallest amount you can move.";
 const MAX_NOTHING = "Max has nothing to move: your CoinJoin funds are kept apart from this transfer.";
 
 /** Max from the Dash wallet whose one coin came from a contact: it fills the amount and Continue runs,
  * and nothing says Max leaves the coin out. */
 async function maxContact(page: Page, route: "coreToShielded" | "coreToPlatform") {
   await openTransfer(page, route);
-  await expect(page.getByTestId("transfer-from")).toContainText("0.00200000");
+  await expect(page.getByTestId("transfer-from")).toContainText("0.002");
   await page.getByTestId("transfer-max").click();
   await expect(page.getByTestId("transfer-amount")).not.toHaveValue("");
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
@@ -326,7 +326,7 @@ function arrivingStates(route: "coreToShielded" | "coreToPlatform"): TransferSta
         await maxRefused(page, MAX_ARRIVING_LOCKED);
       },
     })),
-    { id: `${route}-max-arriving-cap`, scenario: "transfer-max-arriving-cap", go: (page) => maxZero(page, route, maxArrivingCantMove("0.10200000")) },
+    { id: `${route}-max-arriving-cap`, scenario: "transfer-max-arriving-cap", go: (page) => maxZero(page, route, maxArrivingCantMove("0.102")) },
     { id: `${route}-max-arriving-contact`, scenario: "transfer-max-arriving-contact", go: (page) => maxZero(page, route, MAX_ALL_ARRIVING) },
     { id: `${route}-max-second-arrival`, scenario: "transfer-max-incoming-small", go: (page) => secondArrival(page, route) },
   ];
@@ -489,7 +489,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "coreToPlatform", "1000");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Dash balance \(\d+\.\d{8} tDASH\)$/);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Dash balance \(\d+\.\d{2,4} tDASH\)$/);
       await expect(page.getByTestId("transfer-to").locator(".transfer-end-balance")).not.toContainText("+");
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
       expect(await callsOf(page, "platform_fund_quote")).toBe(0);
@@ -871,8 +871,8 @@ export const TRANSFER_STATES: TransferState[] = [
       // Shielded's own balance until an amount is typed.
       await expect(received).toHaveText(/^1\.25\d* tDASH$/);
       await page.getByTestId("transfer-amount").fill("0.1");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about 0\.00002.* · You receive about 0\.1/);
-      await expect(received).toHaveText("+0.10000000 tDASH");
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about \S*<0\.0001\S* tDASH\S* · You receive about 0\.1/);
+      await expect(received).toHaveText("+0.10 tDASH");
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
     },
   },
@@ -898,9 +898,9 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-continue").click();
       await view(page, "platformToShielded", "steps");
       // Taken less the fees is what arrives, exactly.
-      await expect(page.getByTestId("platform-shield-quote-taken")).toHaveText("0.10002000 tDASH");
-      await expect(page.getByTestId("platform-shield-quote-fee")).toHaveText("0.00002000 tDASH");
-      await expect(page.getByTestId("platform-shield-quote-receive")).toHaveText("0.10000000 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-taken")).toHaveText("0.10002 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-fee")).toHaveText("0.00002 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-receive")).toHaveText("0.10 tDASH");
       await expect(page.getByTestId("platform-shield-go")).toBeEnabled();
     },
   },
@@ -914,7 +914,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-continue").click();
       await authorize(page, page.getByTestId("platform-shield-go"));
       await expect(page.getByTestId("platform-shield-outcome-title")).toHaveText("Shielded");
-      await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10000000 tDASH is in your Shielded balance after its next sync.");
+      await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10 tDASH is in your Shielded balance after its next sync.");
       expect(await callsOf(page, "platform_shield")).toBe(1);
       expect(await callsOf(page, "platform_move_to_core")).toBe(0);
       expect(await callsOf(page, "shield_from_core")).toBe(0);

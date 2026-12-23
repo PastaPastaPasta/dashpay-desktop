@@ -32,8 +32,8 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
   const b = useBackend();
   const shown = useDisplay(network);
   const amount = (duffs: number) => shown.briefWithUnit(duffs);
-  // A question the user confirms states its figures exactly on a phone; a window keeps its figure.
-  const exactAmount = (duffs: number) => (shown.phone ? shown.withUnit(duffs) : shown.briefWithUnit(duffs));
+  // A question the user confirms states its figures exactly.
+  const exactAmount = shown.withUnit;
   const client = useQueryClient();
   const spendsOff = !shieldedSpendsKnownOn(useShieldedSyncInfo(wallet.walletId).data);
   const spendsOffNow = useRef(spendsOff);

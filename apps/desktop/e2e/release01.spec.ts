@@ -121,10 +121,10 @@ test.describe("incoming payment", () => {
       expect(await pay(page, 999_819)).toBe(first);
       // The page says what came, on the address that was paid.
       const received = page.getByTestId("receive-received");
-      await expect(received).toHaveText("✓ Received 0.00999819 tDASH");
+      await expect(received).toHaveText("✓ Received 0.0099 tDASH");
       await expect(address).toHaveText(first);
       // App-wide toast, and the bell's badge.
-      await expect(page.locator(".toast")).toHaveText("Received 0.00999819 tDASH");
+      await expect(page.locator(".toast")).toHaveText("Received 0.0099 tDASH");
       await expect(page.getByTestId("toolbar-bell-badge")).toHaveText("1");
       await shot(page, `${theme}-received-receive-page`);
       expect(await contrast(received)).toBeGreaterThanOrEqual(4.5);
@@ -133,7 +133,7 @@ test.describe("incoming payment", () => {
       await expect(received).toHaveCount(0);
       // The bell lists it (no identity: its page), and opening it clears the badge.
       await page.getByTestId("toolbar-bell").click();
-      await expect(page.getByTestId("bell-payment")).toContainText("Received 0.00999819 tDASH");
+      await expect(page.getByTestId("bell-payment")).toContainText("Received 0.0099 tDASH");
       await expect(page.getByTestId("toolbar-bell-badge")).toHaveCount(0);
       await shot(page, `${theme}-received-bell`);
       expect(errors).toEqual([]);
@@ -213,12 +213,13 @@ test("a release build has no context menu on the page, and keeps a text field's"
 
 test.describe("balances", () => {
   for (const theme of FUNCTIONAL_THEMES) {
-    test(`Home shows every balance exactly, never cut to two decimals (${theme})`, async ({ page }) => {
+    test(`Home shows each balance short, and the whole total on hover (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
-      await expect(page.getByTestId("hero")).toContainText("32.04698287");
-      await expect(page.getByTestId("hero")).toContainText("30.39698287");
-      await expect(page.getByTestId("hero")).not.toHaveText(/(^|[^\d.])32\.04([^\d]|$)/);
-      await shot(page, `${theme}-home-exact-balance`);
+      await expect(page.getByTestId("hero")).toContainText("32.04");
+      await expect(page.getByTestId("hero")).toContainText("30.39");
+      await expect(page.getByTestId("hero")).not.toContainText(/\.\d{3}/);
+      await expect(page.getByTestId("hero-amount").locator(".amount")).toHaveAttribute("title", "32.04698287 tDASH");
+      await shot(page, `${theme}-home-short-balance`);
     });
   }
 });
@@ -1191,7 +1192,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     // The quote's own pool fee, not a constant.
-    await expect(page.getByTestId("shielded-quote-pool-fee")).toHaveText("0.00010000 tDASH");
+    await expect(page.getByTestId("shielded-quote-pool-fee")).toHaveText("0.0001 tDASH");
     await expect(page.getByTestId("shielded-quote").locator(".review-summary-note")).toHaveCount(0);
     await expect(page.getByTestId("shielded-fee-warning")).toHaveText("Most of this goes to fees.");
     await shot(page, "light-shielded-fee-warning");
@@ -1329,7 +1330,7 @@ test.describe("Home balance", () => {
       await expect(page.getByTestId("breakdown-shielded")).toContainText("Shielded");
       await expect(page.getByTestId("breakdown-platform")).toContainText("Platform");
       // Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25 + Platform 0.4, the exact sum.
-      await expect(page.getByTestId("hero-amount")).toContainText("32.04698287");
+      await expect(page.getByTestId("hero-amount")).toContainText("32.04");
       await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
       await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
       await shot(page, `${theme}-home-pools`);
@@ -1340,7 +1341,7 @@ test.describe("Home balance", () => {
 
   test("leaves a pool without a command out of the hero and the breakdown", async ({ page }) => {
     await open(page, "pools-absent");
-    await expect(page.getByTestId("hero-amount")).toContainText("30.39698287");
+    await expect(page.getByTestId("hero-amount")).toContainText("30.39");
     await expect(page.getByTestId("hero-breakdown").locator(".breakdown-cell")).toHaveCount(1);
     await expect(page.getByTestId("breakdown-core")).toContainText("0.20 pending");
     await shot(page, "light-home-pools-absent");

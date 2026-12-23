@@ -1,7 +1,7 @@
 import type { DexAsset, DexCatalog, DisplayUnit } from "../../api/generated/types";
 import type { Fiat } from "../../fiat/rates";
 import { unitDecimals } from "../../format/amount";
-import { UNIT_OF, type Display } from "../../format/display";
+import { fieldAmount, UNIT_OF, type Display } from "../../format/display";
 import { duffsToMinor, fiatText, formatMinor, minorToDuffs, minorToPlain, minorUnits, parseFiat, parsePrice } from "../../format/fiat";
 
 export type ExternalUnit = "dash" | "fiat" | "asset";
@@ -176,7 +176,7 @@ export function duffsToUnitInput(
   mode: "round" | "floor" = "round",
 ): string {
   if (!Number.isSafeInteger(duffs) || duffs <= 0) return "";
-  if (unit === "dash") return shown.full(duffs);
+  if (unit === "dash") return fieldAmount(shown, duffs);
   if (unit === "fiat") {
     if (!pricing.fiatPrice) return "";
     const minor = mode === "floor"
@@ -196,9 +196,9 @@ export function formatExternalAvailable(
   locale?: string,
 ): string {
   // A caption beside the field: the short form, as the pending amount beside it is.
-  const dashPart = shown.briefLine(availableDuffs);
+  const dashPart = shown.briefWithUnit(availableDuffs);
   if (unit === "dash" || availableDuffs <= 0) return dashPart;
-  // The other figure is of the amount the short form shows, not of the whole balance.
+  // On a phone the other figure is of the amount the short form shows, not of the whole balance.
   const shownDuffs = shown.shownDuffs(availableDuffs);
   if (unit === "fiat" && pricing.fiatPrice) {
     const minor = duffsToFiatFloorMinor(shownDuffs, pricing.fiatPrice, pricing.fiatCurrency);
@@ -233,7 +233,7 @@ export function formatExternalSecondary(
   if (typeof duffs !== "number" || !Number.isSafeInteger(duffs) || duffs <= 0) return null;
   const parts: string[] = [];
   if (unit !== "dash") {
-    parts.push(`≈ ${shown.withUnit(duffs)}`);
+    parts.push(`≈ ${shown.briefWithUnit(duffs)}`);
   }
   if (unit !== "fiat" && pricing.fiatPrice) {
     const ft = fiatText(duffs, pricing.fiatPrice, pricing.fiatCurrency, locale);

@@ -18,7 +18,7 @@ import { DataList } from "../../components/DataList";
 import { Sheet } from "../../components/sheet";
 import { DetailRow } from "../../components/detail";
 import { CoinJoinText, LEVELS, lockLine, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
-import { useCoinJoinAmount, useCoinJoinBalance, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useOneMixButton, useSaveCoinJoinSettings } from "../../coinjoin/queries";
+import { useCoinJoinBalance, useCoinJoinExact, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useOneMixButton, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
@@ -487,7 +487,7 @@ function SessionDetails({ status, network }: { status: CoinJoinStatus; network: 
 
 function SessionDetailsBody({ status, network }: { status: CoinJoinStatus; network: NetworkInfo }) {
   const t = useT();
-  const amount = useCoinJoinAmount(network);
+  const amount = useCoinJoinExact(network);
   const masked = useMaskedAmount(network);
   const shown = (duffs: number) => masked ?? amount(duffs);
   const { progress, amountAndRounds: ar } = status;
