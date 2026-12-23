@@ -509,12 +509,12 @@
 }
 
 @container (max-width: 18em) {
-  [data-layout="compact"] [data-testid="tx-detail"] .detail-row:not([data-testid="tx-detail-contact"]) {
+  [data-layout="compact"] [data-testid="tx-detail"] .detail-row:not(:is([data-testid="tx-detail-contact"], [data-testid="tx-detail-swap"])) {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--dw-space-xxxs);
   }
 
-  [data-layout="compact"] [data-testid="tx-detail"] .detail-row:not([data-testid="tx-detail-contact"]) > .detail-value {
+  [data-layout="compact"] [data-testid="tx-detail"] .detail-row:not(:is([data-testid="tx-detail-contact"], [data-testid="tx-detail-swap"])) > .detail-value {
     justify-content: flex-start;
     text-align: start;
   }
@@ -543,14 +543,14 @@
   font-size: var(--dw-type-footnote-size);
 }
 
-/* The contact takes the row's width under its label: beside it, avatar, name and View contact
-   leave the name a few letters. */
-[data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-contact"] {
+/* The contact, or the swap, takes the row's width under its label: beside it, its icon and button
+   leave the name or the amounts a few letters. */
+[data-layout="compact"] [data-testid="tx-detail"] :is([data-testid="tx-detail-contact"], [data-testid="tx-detail-swap"]) {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--dw-space-xs);
 }
 
-[data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-contact"] .detail-value {
+[data-layout="compact"] [data-testid="tx-detail"] :is([data-testid="tx-detail-contact"], [data-testid="tx-detail-swap"]) .detail-value {
   justify-content: flex-start;
   text-align: start;
 }
@@ -558,6 +558,23 @@
 [data-layout="compact"] [data-testid="tx-detail"] .tx-detail-contact {
   flex: 1;
   min-width: 0;
+}
+
+/* At a large text size View swap goes under the amounts. */
+[data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-swap"] .tx-detail-contact {
+  flex-wrap: wrap;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-swap"] .tx-detail-contact-names {
+  flex-basis: 9em;
+}
+
+/* A swap's name holds its amount: at a large text size it takes a second line, never an ellipsis. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-heading > .tx-detail-title {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* A shortened value is a button that shows the whole of it; on the narrowest screens even the

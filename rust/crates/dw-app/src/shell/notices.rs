@@ -398,14 +398,15 @@ pub(crate) fn observe<R: Runtime>(app: &AppHandle<R>, event: &AppEvent, backgrou
                     return;
                 };
                 let names = state.dashpay(&wallet_id).await.ok();
+                let until = Instant::now() + NAME_WAIT;
                 for e in events.iter().filter(|e| announced(e)) {
                     let Some(contact) = e.contact.clone() else {
                         continue;
                     };
-                    let who = names
-                        .as_ref()
-                        .and_then(|d| crate::api::social::contact_name(d, &identity, &contact))
-                        .unwrap_or_else(|| texts.someone.clone());
+                    let who = match &names {
+                        Some(d) => named(d, &identity, &contact, until).await,
+                        None => texts.someone.clone(),
+                    };
                     let text = request_text(e.kind, &who, &texts);
                     let target = OpenTarget::Contact {
                         wallet_id: wallet_id.clone(),
@@ -433,21 +434,71 @@ fn request_text(kind: EventKindName, who: &str, texts: &ShellTexts) -> String {
         EventKindName::RequestAccepted => &texts.request_accepted,
         _ => &texts.request_received,
     };
-    template.replace("{who}", &isolated(who))
+    template.replace("{who}", &isolated(who, template))
 }
 
-/// A name other people chose, as the renderer shows one (i18n/core.ts
-/// `show`): its own direction controls dropped, and set apart from the
-/// sentence when it holds right-to-left letters or had controls, so it cannot
-/// reorder the words around it.
-fn isolated(name: &str) -> String {
-    let control = |c: char| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
-    let rtl = |c: char| matches!(c, '\u{200F}' | '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}' | '\u{10800}'..='\u{10FFF}' | '\u{1E800}'..='\u{1EFFF}');
-    if !name.chars().any(|c| control(c) || rtl(c)) {
-        return name.to_owned();
+/// How long one event's notifications wait for the usernames the wallet does
+/// not know yet, as a new requester's: asked for by the first read, then read
+/// again.
+const NAME_WAIT: Duration = Duration::from_secs(4);
+const NAME_READ_EVERY: Duration = Duration::from_millis(500);
+
+/// Who `contact` is, in one line ([`who`]); a missing username is waited for
+/// `until` then.
+async fn named(
+    dashpay: &dw_engine::platform::DashPay,
+    identity: &str,
+    contact: &str,
+    until: Instant,
+) -> String {
+    let read = || crate::api::social::contact_names(dashpay, identity, contact).unwrap_or_default();
+    let mut names = read();
+    while names.1.is_none() && Instant::now() < until {
+        tokio::time::sleep(NAME_READ_EVERY).await;
+        names = read();
     }
-    let bare: String = name.chars().filter(|&c| !control(c)).collect();
-    format!("\u{2068}{bare}\u{2069}")
+    who(names.0.as_deref(), names.1.as_deref(), contact)
+}
+
+/// A person as one line of text (the renderer's `fullName`,
+/// contacts/model.ts): the display name they chose with their `@username`
+/// beside it, or the short identity id while there is none; without a
+/// display name, that alone.
+fn who(display_name: Option<&str>, username: Option<&str>, id: &str) -> String {
+    let handle = username.map_or_else(|| short_id(id), |name| format!("@{name}"));
+    match display_name {
+        None => handle,
+        Some(name) if name.chars().any(is_rtl) => {
+            format!("\u{2068}{name}\u{2069} (\u{2066}{handle}\u{2069})")
+        }
+        Some(name) => format!("{name} ({handle})"),
+    }
+}
+
+/// An identity id cut to its ends, as the renderer's `shortId`.
+fn short_id(id: &str) -> String {
+    match (
+        id.get(..6),
+        id.len().checked_sub(4).and_then(|at| id.get(at..)),
+    ) {
+        (Some(start), Some(end)) if id.len() > 12 => format!("{start}…{end}"),
+        _ => id.to_owned(),
+    }
+}
+
+fn is_rtl(c: char) -> bool {
+    matches!(c, '\u{200F}' | '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}' | '\u{10800}'..='\u{10FFF}' | '\u{1E800}'..='\u{1EFFF}')
+}
+
+/// `who` set apart from the sentence, as the renderer shows a value
+/// (i18n/core.ts `show`), when it or the sentence holds right-to-left
+/// letters, so neither reorders the other.
+fn isolated(who: &str, sentence: &str) -> String {
+    if who.chars().chain(sentence.chars()).any(is_rtl) {
+        format!("\u{2068}{who}\u{2069}")
+    } else {
+        who.to_owned()
+    }
 }
 
 /// Posts `title`, unless the app is back in front without a `Resumed` (iOS
@@ -638,6 +689,20 @@ mod tests {
     }
 
     #[test]
+    fn a_person_is_named_with_their_username_or_id() {
+        let id = "BzGVcNQ5rGSPQcqs6vFmQ1sQFMTHr6BNWhGgSV7cQ2oA";
+        assert_eq!(who(Some("Bob"), Some("bob"), id), "Bob (@bob)");
+        assert_eq!(who(Some("bob"), None, id), "bob (BzGVcN…Q2oA)");
+        assert_eq!(who(None, Some("bob"), id), "@bob");
+        assert_eq!(who(None, None, id), "BzGVcN…Q2oA");
+        assert_eq!(who(None, None, "short"), "short");
+        assert_eq!(
+            who(Some("דנה"), Some("dana"), id),
+            "\u{2068}דנה\u{2069} (\u{2066}@dana\u{2069})"
+        );
+    }
+
+    #[test]
     fn contact_requests_are_announced_by_name() {
         let t = texts();
         assert_eq!(
@@ -649,12 +714,16 @@ mod tests {
             "bob a accepté"
         );
         assert_eq!(
-            request_text(EventKindName::RequestAccepted, "\u{202E}evil", &t),
-            "\u{2068}evil\u{2069} a accepté"
-        );
-        assert_eq!(
             request_text(EventKindName::RequestReceived, "דנה", &t),
             "\u{2068}דנה\u{2069} vous a envoyé une demande"
+        );
+        let arabic = ShellTexts {
+            request_accepted: "قبل {who} الطلب".into(),
+            ..texts()
+        };
+        assert_eq!(
+            request_text(EventKindName::RequestAccepted, "bob", &arabic),
+            "قبل \u{2068}bob\u{2069} الطلب"
         );
         let event = |kind| DashPayEventInfo {
             id: 1,

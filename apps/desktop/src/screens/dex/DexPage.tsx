@@ -23,7 +23,8 @@ import { chainUsesMemo, validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput, receiveInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
 import { ACTIVE_STATUSES, buyDepositStatus, buyRefreshOffered, quoteLive, sellUnconfirmed } from "../../dex/expiry";
-import { resolveCatalogAsset } from "../../dex/link";
+import { orderShown, resolveCatalogAsset } from "../../dex/link";
+import { SwapAmounts } from "../../dex/SwapAmounts";
 import { quoteSellMax, sellMaxError } from "../../dex/max";
 import { acknowledgeSell, modeAfterResult, pinReviewed, SellDeposit, sellDepositPending, sellKey, sentOrder, subscribeSellDeposits, SWAP_DRAFT_CLOSED, unsettledSell, withSent, type ReviewedSell, type SellMode } from "../../dex/sell";
 import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
@@ -321,6 +322,8 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   const b = useBackend();
   const client = useQueryClient();
   const { walletId } = wallet;
+  const amounts = useDisplay(network);
+  const amountMask = useUi((s) => s.discreet) ? amounts.masked() : null;
   const dexPrefill = useUi((s) => s.dexPrefill);
   const dexOrderId = useUi((s) => s.dexOrderId);
 
@@ -485,6 +488,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
         key={mode.orderId}
         walletId={walletId}
         order={order ?? null}
+        amountMask={amountMask}
         loading={ordersQuery.isFetching}
         asset={asset}
         onRefreshOrder={refreshSingleOrder}
@@ -556,6 +560,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
     return (
       <BuyFlow
         walletId={walletId}
+        amountMask={amountMask}
         preview={preview}
         assets={assets}
         catalogPending={catalog.isLoading}
@@ -687,9 +692,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
                   <AssetIcon symbol={order.symbol} chain={order.chain} size={36} />
                   <span className="dex-order-main">
                     <span className="dex-order-title">
-                      {order.direction === "buy"
-                        ? `${order.fromAmount} ${order.symbol} → ${order.actualToAmount ?? order.expectedToAmount} DASH`
-                        : `${order.fromAmount} DASH → ${order.actualToAmount ?? order.expectedToAmount} ${order.symbol}`}
+                      <SwapAmounts order={orderShown(order, amountMask)} />
                     </span>
                     <span className="dex-order-sub">
                       {sellUnconfirmed(order) ? t("dex.sent.unknownTitle") : `${order.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · ${order.chain}`}
@@ -1459,6 +1462,7 @@ export function SellFlow({
 
 export function BuyFlow({
   walletId,
+  amountMask,
   assets,
   catalogPending,
   nearError,
@@ -1479,6 +1483,8 @@ export function BuyFlow({
   preview = false,
 }: {
   walletId: string;
+  /** What stands in for each amount while balances are hidden; `null` while they show. */
+  amountMask: string | null;
   /** Swaps don't run on this network: the deposit address is never asked for. */
   preview?: boolean;
   assets: DexAsset[];
@@ -1732,6 +1738,7 @@ export function BuyFlow({
       {step === "deposit" && asset && (
         <BuyProgressCard
           walletId={walletId}
+          amountMask={amountMask}
           asset={asset}
           order={activeOrder}
           fallbackDepositAddress={createdQuote?.depositAddress ?? ""}
@@ -1758,6 +1765,7 @@ export function BuyFlow({
 
 function BuyProgressCard({
   walletId,
+  amountMask,
   asset,
   order,
   fallbackDepositAddress,
@@ -1771,6 +1779,7 @@ function BuyProgressCard({
   assetKnown = true,
 }: {
   walletId: string;
+  amountMask: string | null;
   asset: Pick<DexAsset, "id" | "symbol" | "chain" | "chainName" | "decimals">;
   order: DexOrder | null;
   fallbackDepositAddress: string;
@@ -1787,8 +1796,6 @@ function BuyProgressCard({
   const b = useBackend();
   const depositAddress = order?.depositAddress ?? fallbackDepositAddress;
   const depositMemo = order?.depositMemo ?? fallbackDepositMemo;
-  const fromAmount = order?.fromAmount ?? fallbackFromAmount;
-  const receivedDash = order?.actualToAmount ?? order?.expectedToAmount ?? fallbackExpectedDash;
   const expiresAt = order?.expiresAt ?? fallbackExpiresAt;
   const orderStatus = order?.status ?? "awaitingDeposit";
 
@@ -1803,6 +1810,10 @@ function BuyProgressCard({
 
   const countdown = status === "awaitingDeposit" ? fmtCountdown(expiresAt, nowSec) : null;
   const isAwaiting = status === "awaitingDeposit";
+  // With balances hidden too, a deposit still to be made says how much to send.
+  const depositAmount = order?.fromAmount ?? fallbackFromAmount;
+  const fromAmount = isAwaiting ? depositAmount : amountMask ?? depositAmount;
+  const receivedDash = amountMask ?? order?.actualToAmount ?? order?.expectedToAmount ?? fallbackExpectedDash;
   const isSwapping = status === "pending" || status === "swapping";
   const isCompleted = status === "completed";
   const isProblem = status === "incomplete" || status === "expired" || status === "refunded" || status === "failed";
@@ -1810,8 +1821,8 @@ function BuyProgressCard({
   const isShort = status === "incomplete" || (status === "refunded" && order?.refundReason === SHORT_DEPOSIT);
 
   const depositUri = useMemo(
-    () => (assetKnown ? buildDepositUri(asset, depositAddress, fromAmount, depositMemo) : depositAddress),
-    [assetKnown, asset, depositAddress, fromAmount, depositMemo],
+    () => (assetKnown ? buildDepositUri(asset, depositAddress, depositAmount, depositMemo) : depositAddress),
+    [assetKnown, asset, depositAddress, depositAmount, depositMemo],
   );
   const qr = useQuery({
     queryKey: ["dex", walletId, "qr", depositUri],
@@ -2076,6 +2087,7 @@ function SentUnknownView({ txid, inFlight = false, onBack }: { txid: string; inF
 function OrderDetailView({
   walletId,
   order,
+  amountMask,
   loading = false,
   asset,
   onRefreshOrder,
@@ -2084,6 +2096,7 @@ function OrderDetailView({
 }: {
   walletId: string;
   order: DexOrder | null;
+  amountMask: string | null;
   loading?: boolean;
   asset: DexAsset | null;
   onRefreshOrder: (orderId: string) => Promise<void>;
@@ -2128,6 +2141,7 @@ function OrderDetailView({
     return (
       <BuyProgressCard
         walletId={walletId}
+        amountMask={amountMask}
         asset={buyAsset}
         assetKnown={Boolean(asset && asset.supportsBuy && asset.nearAssetId !== null)}
         order={order}
@@ -2153,7 +2167,7 @@ function OrderDetailView({
 
   return (
     <SellProgressCard
-      order={order}
+      order={orderShown(order, amountMask)}
       asset={sellAsset}
       refreshing={refreshing}
       refreshError={error}

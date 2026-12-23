@@ -14,7 +14,7 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
-import { contactName, detailBoundDate, detailDate, figureType, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
+import { contactLine, detailBoundDate, detailDate, figureType, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { useModel } from "../onboarding/model";
 import { cancelFor, cancelResult, cancelResultText, CANCEL_COPY, recipientOf, type CancelKind, type PlatformCancelFlow } from "../platform/cancel";
@@ -56,7 +56,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
   // Active cancellation confirmation always shows the real quoted amount and fee before authorization.
   const credits = (c: string) => display.withUnit(creditsToDuffs(c));
   const recipient = recipientOf(record);
-  const whom = contactName(record.contact) ?? record.to;
+  const whom = contactLine(record.contact) ?? record.to;
   const { step, quote } = flow;
   const refusal = (e: unknown) => {
     if (hasCode(e, "platform.restored")) return CANCEL_COPY.restoreRefusal(kind);

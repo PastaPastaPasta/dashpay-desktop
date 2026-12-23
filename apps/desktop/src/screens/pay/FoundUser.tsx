@@ -9,6 +9,7 @@ import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import type { ActionOutcome } from "../../contacts/actions";
 import { useContactActions, useEligibility } from "../../contacts/queries";
+import { publicly } from "../../contacts/model";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet, Outcome } from "../tools/common";
@@ -49,7 +50,7 @@ export function FoundUser({
   const actions = useModel(useContactActions(walletId, identity));
   const eligibility = useEligibility(walletId, identity, hit.identity);
   const toast = useActionToast(walletId);
-  const payee = payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName?.trim() || null, username: hit.username });
+  const payee = payeeOf(publicly(hit));
   // A request sent here is pending at once (or, answering theirs, made them a contact), until an
   // eligibility read after it answers: they may accept meanwhile. A failed read's kept answer may
   // be stale: it shows Try again.
@@ -107,9 +108,9 @@ export function FoundUser({
           <Avatar letters={payee.letters} size="pane" identity={payee.contact} />
           <span className="pay-payee-names">
             <h2 className="pay-payee-name pay-found-name" id={titleId} tabIndex={-1} ref={heading} data-testid="pay-found-name">
-              {payee.name}
+              <bdi>{payee.name}</bdi>
             </h2>
-            {payee.sub && <span className="contact-row-username">{payee.sub}</span>}
+            {payee.sub && <span className="contact-row-username"><bdi>{payee.sub}</bdi></span>}
           </span>
         </span>
         <DashButton variant="tintedBlue" size="small" data-testid="pay-found-back" onClick={onBack}>
