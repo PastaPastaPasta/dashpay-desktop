@@ -280,10 +280,20 @@ export function PassphrasePrompt({
   if (newPinDue) said.current = error;
   else if (error !== said.current) said.current = null;
   const problem = said.current === null ? error : null;
+  const [, answered] = useState(0);
+  /** What the next attempt says shows, also in the same words. */
+  const attempt: CredentialSubmit = async (credential) => {
+    const result = await onSubmit(credential);
+    if (said.current !== null) {
+      said.current = null;
+      answered((n) => n + 1);
+    }
+    return result;
+  };
   const { recheck } = usePinRecheck();
   /** Asks the phone's lock; whether the phone still has the wallet's key is read again after it. */
   const submitDevice = async () => {
-    await onSubmit(DEVICE_CREDENTIAL);
+    await attempt(DEVICE_CREDENTIAL);
     void recheck();
   };
   const method = useUnlockMethodName();
@@ -292,7 +302,7 @@ export function PassphrasePrompt({
     if (busy || disabled || !text) return;
     const passphrase = text;
     setText("");
-    void onSubmit(passphrase);
+    void attempt(passphrase);
   };
   const asked = useRef(false);
   useEffect(() => {
@@ -302,7 +312,7 @@ export function PassphrasePrompt({
     // Once, when the phone's lock is known to be this wallet's.
   }, [askAtOnce, unknown, pin, newPinDue, device, busy, disabled]);
   if (unknown) return <div className="secret-form" data-testid={`${testId}-form`} aria-busy="true" />;
-  if (pin) return <PinPrompt testId={testId} error={problem} busy={busy} disabled={disabled} pinOnly={pinOnly} askAtOnce={askAtOnce} onSubmit={onSubmit} />;
+  if (pin) return <PinPrompt testId={testId} error={problem} busy={busy} disabled={disabled} pinOnly={pinOnly} askAtOnce={askAtOnce} onSubmit={attempt} />;
   if (newPinDue) return <PinGone testId={testId} />;
   if (device)
     return (
