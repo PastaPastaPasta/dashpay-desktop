@@ -673,8 +673,8 @@ function withAvatar(t: ThemeName | null): World {
 /** Generated 256 x 256 portrait PNGs: the other users' thumbnails (DP4-03). */
 const PICTURES = PORTRAIT_AVATARS;
 
-/** `dashpay-avatar` with the history's counterparties (DP3-07) and everyone's picture but
- * Carol's; Erin's bytes do not decode. `on`: "Load contact pictures". */
+/** `dashpay-avatar` with the history's counterparties (DP3-07) and everyone publishing a picture but
+ * Carol; Erin's bytes do not decode. `on`: "Load contact pictures". */
 function withPictures(t: ThemeName | null, on: boolean): World {
   const w = withAvatar(t);
   attributeMore(w);
@@ -2384,9 +2384,9 @@ const SCENARIOS = {
     w.dashpayOf = { [SECOND_WALLET_ID]: noIdentity() };
     return w;
   },
-  /** DP4-03: `dashpay-avatar` with a picture for nearly everyone the lists show (contacts,
-   * requests, history counterparties, the frequent strip, the bell, the search): Carol has
-   * none (her initials), and Erin's thumbnail is not a PNG (the initials after it fails). */
+  /** DP4-03: `dashpay-avatar` with nearly everyone the lists name publishing a picture, of which the
+   * contacts' show: Carol has none (her initials), and Erin's thumbnail is not a PNG (the
+   * initials after it fails). */
   "dashpay-avatars": (t) => withPictures(t, true),
   /** DP4-03 D13: `dashpay-avatars` with "Load contact pictures" off: only Alice's own picture. */
   "dashpay-pictures-off": (t) => withPictures(t, false),

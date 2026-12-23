@@ -313,9 +313,11 @@ function VoteResult({ casts, nodes, outcome, names, onDone }: VoteDone & { names
             </span>
             <StatusChip
               chip={
-                r.sent
+                r.state === "sent"
                   ? { text: t("masternodes.governance.result.chipSent"), tone: "success", tooltip: "" }
-                  : { text: t("masternodes.governance.result.chipNotSent"), tone: "neutral", tooltip: "" }
+                  : r.state === "waiting"
+                    ? { text: t("masternodes.governance.result.chipWaiting"), tone: "warning", tooltip: "" }
+                    : { text: t("masternodes.governance.result.chipNotSent"), tone: "neutral", tooltip: "" }
               }
             />
           </li>
