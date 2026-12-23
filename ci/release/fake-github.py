@@ -3,7 +3,8 @@
 $FAKE/state.json.
 
 It follows GitHub's rules where they matter here: a draft or a pre-release is never Latest, published releases are
-immutable, Latest falls back to the newest full release, and a release published without make_latest=false becomes Latest.
+immutable, Latest falls back to the newest full release (by our IDs; GitHub goes by the commit's date), and a release
+published without make_latest=false becomes Latest. STALE=N: the N reads of releases after a write answer from before it.
 After every write it appends the state of Latest to $FAKE/history.
 
 A dispatched run gets the title that the workflow's own `run-name` gives it, from the files in $WORKFLOWS.
@@ -20,6 +21,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -27,6 +29,16 @@ import sys
 root = pathlib.Path(os.environ["FAKE"])
 state_file = root / "state.json"
 db = json.loads(state_file.read_text())
+
+
+def stale():
+    """The state from before the last write, while GitHub would still answer so."""
+    left = root / "stale-reads"
+    n = int(left.read_text()) if os.environ.get("STALE") and left.exists() else 0
+    if n <= 0:
+        return None
+    left.write_text(str(n - 1))
+    return json.loads((root / "before.json").read_text())
 
 
 def fail(text):
@@ -54,6 +66,9 @@ def write(change):
     if hit and mode == "before":
         state_file.write_text(json.dumps(db))
         fail("boom (HTTP 500)")
+    if os.environ.get("STALE"):
+        shutil.copy(state_file, root / "before.json")
+        (root / "stale-reads").write_text(os.environ["STALE"])
     result = change()
     state_file.write_text(json.dumps(db))
     now = latest()
@@ -76,13 +91,13 @@ def by(key, value):
 
 def change_release(r, fields):
     was_public = not r["draft"]
+    if str(fields.get("make_latest", "")).lower() == "true" and (fields.get("prerelease", r["prerelease"]) or fields.get("draft", r["draft"])):
+        fail("Drafts and prereleases cannot be set as latest (HTTP 422)")
     make_latest = str(fields.pop("make_latest", "true" if not was_public else "keep")).lower()
     r.update(fields)
     if make_latest == "true":
         if full(r):
             db["latest"] = r["id"]
-        elif not r["draft"] and not r["prerelease"]:
-            fail("Validation Failed (HTTP 422)")
     if was_public and r["draft"]:
         fail("Validation Failed (HTTP 422)")
     return r
@@ -190,6 +205,11 @@ def main():
         i += 1
     parts = path.split("?")[0].split("/")
     out = None
+    if method == "GET" and parts[0] == "releases" and parts[1:2] != ["assets"]:
+        old = stale()
+        if old:
+            db.clear()
+            db.update(old)
     if parts[0] == "releases":
         if method == "POST":
             def create():

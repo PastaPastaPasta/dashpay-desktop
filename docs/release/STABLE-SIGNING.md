@@ -144,11 +144,11 @@ It is a pre-release again with a warning at the top of its page, and the newest 
 there is none, nothing is Latest until the next one, and installed copies say that no update information is published.
 A version whose page says that it is under test or taken back never counts as out, even if somebody made it a full
 release by hand; the script names it. An app that is open and has already found the bad version still offers it until it
-checks again. The version can never be promoted again.
+checks again. The version can never be promoted again. Copies that already updated stay on it until the next version.
 
 **Two people at the same time.** The script asks for holds and for a newer version once more right before it writes, and
 looks at Latest again afterwards. If an older version won all the same, it puts the newest one back. If Latest is ever
-older than it should be, run `ci/release/promote.sh` for the newest released version again. Copies that already updated stay on it until the next version.
+older than it should be, run `ci/release/promote.sh` for the newest released version again.
 
 **What this does not stop.** Every account that may edit releases can press the same button on GitHub. No script or
 workflow here does, except on the older way below: there `release-publish-signed.yml` publishes straight to Latest.

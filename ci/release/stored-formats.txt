@@ -59,6 +59,7 @@ rust/crates/dw-app/src/api/gift_cards/store.rs type:Order
 rust/crates/dw-app/src/api/gift_cards/bitrefill_commands.rs type:StoredOrder
 rust/crates/dw-app/src/api/gift_cards/cardsrelay_commands.rs type:StoredOrder
 rust/crates/dw-app/src/api/gift_cards/ctx_commands.rs type:CtxStoredOrder
+rust/crates/dw-app/src/api/gift_cards/ctx_request.rs type:PendingPayment
 rust/crates/dw-app/src/api/gift_cards/mod.rs type:BitrefillOrder
 rust/crates/dw-app/src/api/gift_cards/mod.rs type:CardsRelayOrder
 rust/crates/dw-app/src/api/gift_cards/mod.rs type:CtxOrder
