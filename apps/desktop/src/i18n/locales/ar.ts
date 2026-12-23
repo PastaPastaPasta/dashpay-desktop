@@ -321,4 +321,8 @@ export const ar: Record<string, Message> = {
   "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
   "pay.request.fundedMoved": "لم يُدفع أي شيء. مبلغ DASH الخاص بهذه الدفعة موجود الآن في محفظة Dash أو في طريقه إليها. راجع الدفعة مرة أخرى لإرسالها.",
   "dex.sell.fundedMoved": "لم تتم أي مبادلة. مبلغ DASH الخاص بهذه المبادلة موجود الآن في محفظة Dash أو في طريقه إليها. راجع المبادلة مرة أخرى لإرسالها.",
+  "pay.funds.any": "أي رصيد",
+  "pay.funds.shielded": "من رصيد Shielded الخاص بك.",
+  "pay.funds.core": "من محفظة Dash الخاصة بك.",
+  "pay.funds.both": "من رصيد Shielded ومحفظة Dash الخاصين بك.",
 };

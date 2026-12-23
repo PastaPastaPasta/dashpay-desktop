@@ -321,4 +321,8 @@ export const fr: Record<string, Message> = {
   "settings.about.license.thirdPartyOpen": "Licences tierces",
   "pay.request.fundedMoved": "Rien n'a été payé. Les DASH de ce paiement sont maintenant dans votre portefeuille Dash, ou en route. Vérifiez à nouveau le paiement pour l'envoyer.",
   "dex.sell.fundedMoved": "Rien n'a été échangé. Les DASH de cet échange sont maintenant dans votre portefeuille Dash, ou en route. Vérifiez à nouveau l'échange pour l'envoyer.",
+  "pay.funds.any": "N'importe quel solde",
+  "pay.funds.shielded": "Provient de votre solde Shielded.",
+  "pay.funds.core": "Provient de votre portefeuille Dash.",
+  "pay.funds.both": "Provient de votre solde Shielded et de votre portefeuille Dash.",
 };

@@ -5358,8 +5358,8 @@ export function dexPreviewQuote(request: DexQuoteRequest): Promise<DexQuote> {
  * `moved`: what a move from Shielded can add to the Dash wallet for this deposit, in duffs,
  * less the room for the deposit's fee; `null` where nothing moves.
  */
-export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null, moved: number | null): Promise<DexQuote | null> {
-  return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit, moved });
+export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null, moved: number | null, alone: boolean): Promise<DexQuote | null> {
+  return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit, moved, alone });
 }
 
 /**
@@ -6233,7 +6233,7 @@ export type CommandArgs = {
   dex_quote: { walletId: string; request: DexQuoteRequest };
   dex_preview_assets: {  };
   dex_preview_quote: { request: DexQuoteRequest };
-  dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null; moved: number | null };
+  dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null; moved: number | null; alone: boolean };
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
   dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };

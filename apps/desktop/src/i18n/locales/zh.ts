@@ -320,4 +320,8 @@ export const zh: Record<string, Message> = {
   "settings.about.license.thirdPartyOpen": "第三方许可证",
   "pay.request.fundedMoved": "未支付任何款项。这笔付款的 DASH 已在您的 Dash 钱包中，或正在转入。请重新核对付款后发送。",
   "dex.sell.fundedMoved": "未进行任何兑换。这笔兑换的 DASH 已在您的 Dash 钱包中，或正在转入。请重新核对兑换后发送。",
+  "pay.funds.any": "任意余额",
+  "pay.funds.shielded": "来自您的 Shielded 余额。",
+  "pay.funds.core": "来自您的 Dash 钱包。",
+  "pay.funds.both": "来自您的 Shielded 余额和 Dash 钱包。",
 };

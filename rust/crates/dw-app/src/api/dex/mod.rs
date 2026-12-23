@@ -1630,7 +1630,8 @@ fn check_sell_draft(
 
 /// Points `draft` at `quote` again right before it is signed: its one
 /// recipient, the deposit for the quote's amount, the quote's memo, change
-/// back to the wallet and the wallet's ordinary coins. Refused once the quote
+/// back to the wallet and the wallet's ordinary coins, or the ones chosen for
+/// it (what a move from Shielded brought). Refused once the quote
 /// expired or a payment for it was recorded.
 pub(crate) async fn check_sell_before_prepare(
     state: &AppState,
@@ -1647,7 +1648,9 @@ pub(crate) async fn check_sell_before_prepare(
     d.set_recipients(vec![deposit_recipient(&quote)])?;
     d.set_swap_memo(quote.memo.map(String::into_bytes))?;
     d.set_change(ChangePolicy::Auto)?;
-    d.set_source(CoinSource::Any)?;
+    if !d.spends_chosen_coins() {
+        d.set_source(CoinSource::Any)?;
+    }
     d.set_fee(SELL_FEE_MODE)?;
     Ok(())
 }
@@ -1968,7 +1971,8 @@ commands! {
     /// Quotes the largest Sell deposit the wallet can fund, including its network fee.
     /// Supplying a limit requests a live quote for the actual destination, up to that amount.
     /// `moved`: what a move from Shielded can add to the Dash wallet for this deposit, in duffs,
-    /// less the room for the deposit's fee; `null` where nothing moves.
+    /// less the room for the deposit's fee; `null` where nothing moves. `alone`: only that pays,
+    /// nothing of the Dash wallet's.
     #[facade(
         "NetworkSession::vault",
         "Vault::status",
@@ -1982,11 +1986,11 @@ commands! {
     )]
     fn dex_sell_max(
         state, wallet_id: String, asset_id: String, address: Option<String>, limit: Option<u64>,
-        moved: Option<u64>,
+        moved: Option<u64>, alone: bool,
     ) -> Option<DexQuote> {
         let wid = check_wallet_id(&wallet_id)?;
         let (session, _) = open_mainnet(&state).await?;
-        let spendable = session.max_spendable(wid, CoinSource::Any, SELL_FEE_MODE).await?;
+        let spendable = if alone { 0 } else { session.max_spendable(wid, CoinSource::Any, SELL_FEE_MODE).await? };
         let moved = moved.unwrap_or(0);
         if spendable == 0 && moved == 0 {
             return Ok(None);
@@ -2767,6 +2771,11 @@ mod tests {
             let after = estimate();
             assert!(!after.contains("automatic change"), "{after}");
         }
+        // The coins a move from Shielded brought stay the ones it spends.
+        let coin = dashcore::OutPoint::new(dashcore::Txid::all_zeros(), 0);
+        d.set_source(CoinSource::Outpoints(vec![coin])).unwrap();
+        prepare().unwrap();
+        assert!(d.spends_chosen_coins());
     }
 
     #[test]

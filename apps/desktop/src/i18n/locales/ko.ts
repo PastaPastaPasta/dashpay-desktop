@@ -321,4 +321,8 @@ export const ko: Record<string, Message> = {
   "settings.about.license.thirdPartyOpen": "타사 라이선스",
   "pay.request.fundedMoved": "결제된 금액이 없습니다. 이 결제에 쓸 DASH는 Dash 지갑에 있거나 지갑으로 오는 중입니다. 보내려면 결제를 다시 검토하세요.",
   "dex.sell.fundedMoved": "스왑된 금액이 없습니다. 이 스왑에 쓸 DASH는 Dash 지갑에 있거나 지갑으로 오는 중입니다. 보내려면 스왑을 다시 검토하세요.",
+  "pay.funds.any": "모든 잔액",
+  "pay.funds.shielded": "Shielded 잔액에서 나갑니다.",
+  "pay.funds.core": "Dash 지갑에서 나갑니다.",
+  "pay.funds.both": "Shielded 잔액과 Dash 지갑에서 나갑니다.",
 };

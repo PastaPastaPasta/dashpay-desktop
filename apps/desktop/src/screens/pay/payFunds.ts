@@ -1,0 +1,166 @@
+// Which balance pays a swap's deposit or a merchant's payment request. The user picks the Shielded balance or
+// the Dash wallet, or leaves it to the wallet: one balance that pays all of it, Shielded first, and both only
+// where neither does.
+
+import { useMemo, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Backend } from "../../api/backend";
+import type { NetworkInfo, TxEstimate } from "../../api/generated/types";
+import { keys, useBackend, useShieldedStatus } from "../../api/queries";
+import { t } from "../../i18n";
+import { listed } from "../../network/choice";
+import { shieldedErrorText } from "../../shielded/flow";
+import { shieldedSpendsOff } from "../../shielded/spends";
+import { useFormats } from "../ShieldedSheet";
+import { comingCovers, FEE_ROOM, fundableAmount, paymentShortfall, useShieldedFunding, useShieldedReach, type FundedEstimate } from "../giftCards/funding";
+import { sourceLabel, type FromRow } from "./fromBalance";
+import type { PayFunding } from "./model";
+import { asideCovers, asideSpent, estimateAlone, runAlone } from "./shieldedAlone";
+import type { DraftApi, DraftSpec } from "./useDraft";
+
+export type FundsChoice = "auto" | "shielded" | "core";
+export type PaidFrom = "shielded" | "core" | "both";
+
+export interface PayFunds {
+  choice: FundsChoice;
+  /** Each balance, in duffs: the Dash wallet's, `undefined` while unread; what Shielded brings, `undefined` while
+   * unread, `null` where it can't pay. */
+  own: number | undefined;
+  reach: number | null | undefined;
+  /** What the chosen balance pays at most, before the fee; `undefined` while the Dash wallet is unread. */
+  available: number | undefined;
+  /** This wallet can spend from Shielded: there is a choice to offer. */
+  offered: boolean;
+  /** Whether `duffs` is more than the choice pays. Never while Shielded is still being read, or while Dash an
+   * earlier move brought covers it. */
+  short(duffs: number): boolean;
+  /** What pays `duffs`; `null` where nothing does, or while unread. */
+  from(duffs: number): PaidFrom | null;
+}
+
+/** `joined`: both balances may pay together (not while CoinJoin holds the Dash wallet to a budget). */
+export function payFunds(
+  { choice, own, reach, offered, joined = true }: Pick<PayFunds, "choice" | "own" | "reach" | "offered"> & { joined?: boolean },
+  covered: (duffs: number) => boolean = () => false,
+): PayFunds {
+  const shielded = reach ?? 0;
+  const both = own === undefined ? undefined : joined ? own + shielded : Math.max(own, shielded);
+  const available = choice === "core" ? own : choice === "shielded" ? (reach === undefined ? undefined : shielded) : both;
+  return {
+    choice, own, reach, available, offered,
+    short: (duffs) => available !== undefined && duffs > available && (choice === "core" || (reach !== undefined && !covered(duffs))),
+    from: (duffs) => {
+      if (choice !== "core" && (shielded >= duffs + FEE_ROOM || covered(duffs))) return "shielded";
+      if (choice === "shielded" || own === undefined || (choice === "auto" && reach === undefined)) return null;
+      if (own >= duffs) return "core";
+      return choice === "auto" && joined && own + shielded >= duffs ? "both" : null;
+    },
+  };
+}
+
+/** `own`: what the Dash wallet can put into the payment. `wanted`: one is being entered. */
+export function usePayFunds(walletId: string, choice: FundsChoice, own: number | undefined, wanted: boolean, joined = true): PayFunds {
+  const status = useShieldedStatus(walletId, false, wanted).data;
+  const reach = useShieldedReach(walletId, wanted);
+  const offered = wanted && !!status?.active && !shieldedSpendsOff(status);
+  return payFunds(
+    // A choice made while Shielded was offered does not outlive it.
+    { choice: offered ? choice : "auto", own, reach, offered, joined },
+    (duffs) => asideCovers(walletId, duffs) || comingCovers(walletId, { needed: BigInt(duffs), available: BigInt(own ?? 0), quoted: false }),
+  );
+}
+
+const FROM_TEXT: Record<PaidFrom, () => string> = {
+  shielded: () => t("pay.funds.shielded"),
+  core: () => t("pay.funds.core"),
+  both: () => t("pay.funds.both"),
+};
+
+/** From's tiles: the choice, Shielded and the Dash wallet (`core`, as the form shows it), or that row alone where
+ * Shielded is not offered. `duffs`: the payment, once known: the choice left to the wallet says what pays it. */
+export function fundsRows(funds: PayFunds, core: Omit<FromRow, "source">, amount: (duffs: number) => string | null, duffs: number | null): FromRow<FundsChoice>[] {
+  const own: FromRow<FundsChoice> = { ...core, source: "core" };
+  if (!funds.offered) return [own];
+  const from = duffs === null || duffs <= 0 ? null : funds.from(duffs);
+  const auto = funds.choice === "auto" ? funds.available : funds.own === undefined ? undefined : funds.own + (funds.reach ?? 0);
+  return [
+    { source: "auto", label: t("pay.funds.any"), balance: auto === undefined ? null : amount(auto), reason: null, ...(from && { detail: FROM_TEXT[from]() }) },
+    { source: "shielded", label: sourceLabel("shielded"), balance: funds.reach === undefined ? null : amount(funds.reach ?? 0), reason: funds.reach === undefined || (funds.reach ?? 0) > 0 ? null : t("pay.contact.from.empty") },
+    own,
+  ];
+}
+
+/** A payment's draft that pays from `choice`: its estimate is the review's for that balance, and `funding` the
+ * move from Shielded the confirm sheet runs before it signs. The rest as `useShieldedFunding`. */
+export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, network: NetworkInfo, expiresAt: number, moved: string, choice: FundsChoice): T & Required<Pick<DraftApi, "paidFrom">> {
+  const b: Backend = useBackend();
+  const client = useQueryClient();
+  const fmt = useFormats(network);
+  const both = useShieldedFunding(walletId, draft, network, expiresAt, moved);
+  const live = useRef({ draft, both, expiresAt, fmt, moved });
+  live.current = { draft, both, expiresAt, fmt, moved };
+  /** The draft holds to the coins of a move until its next estimate. */
+  const held = useRef(false);
+  const { estimate, broadcast } = draft;
+  const chosen = useMemo(() => {
+    const said = (e: unknown) => shieldedErrorText(e, live.current.fmt.credits, live.current.fmt.duffs, "out");
+    const anyCoins = async () => {
+      if (!held.current) return;
+      await live.current.draft.spendOnly?.(null);
+      held.current = false;
+    };
+    return {
+      estimate: async (spec: DraftSpec): Promise<TxEstimate> => {
+        await anyCoins();
+        // The draft's own answer first: a payment refused for anything but its balance is refused whatever pays it.
+        const own = await estimate(spec).catch((e: unknown) => {
+          if (choice === "core" || paymentShortfall(e, fundableAmount(spec) ?? 0) === null) throw e;
+          return { refusal: e };
+        });
+        if (choice === "core") return own as TxEstimate;
+        const alone = await estimateAlone(b, walletId, spec);
+        if (alone) return alone;
+        if (choice === "shielded") {
+          const reach = await b.shieldedMost(walletId, "core").then((m) => Number(BigInt(m.whole) / 1000n), () => 0);
+          throw { code: "send.amount_exceeds_balance", message: "the Shielded balance does not cover the payment", data: { kind: "duffs", needed: null, available: reach } };
+        }
+        return "refusal" in own ? live.current.both.estimate(spec) : own;
+      },
+      funding: (shown: FundedEstimate, spec: DraftSpec): PayFunding | null => {
+        const plan = shown.fundedBy;
+        if (!plan?.alone) return live.current.both.funding?.(shown, spec) ?? null;
+        const until = live.current.expiresAt > 0 ? live.current.expiresAt * 1000 : Infinity;
+        return {
+          grant: plan.grant,
+          cost: plan.cost,
+          run: (grantId) =>
+            runAlone(
+              b, walletId,
+              {
+                spendOnly: async (coins) => {
+                  held.current = true;
+                  await live.current.draft.spendOnly!(coins);
+                },
+                estimate: (s) => live.current.draft.estimate(s),
+              },
+              spec, plan, grantId, until, said, live.current.moved,
+            ).catch((e: unknown) => {
+              void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });
+              throw e;
+            }),
+        };
+      },
+      broadcast: async (d: number, prepared: number) => {
+        const outcome = await broadcast(d, prepared);
+        if (held.current) asideSpent(walletId);
+        return outcome;
+      },
+      /** The confirm sheet's Using. */
+      paidFrom: (shown: FundedEstimate): string => {
+        const plan = shown.fundedBy;
+        return plan?.alone ? sourceLabel("shielded") : plan ? listed([sourceLabel("core"), sourceLabel("shielded")]) : sourceLabel("core");
+      },
+    };
+  }, [b, client, walletId, estimate, broadcast, choice]);
+  return useMemo(() => ({ ...draft, ...chosen }), [draft, chosen]);
+}

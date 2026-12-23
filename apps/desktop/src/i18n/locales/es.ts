@@ -321,4 +321,8 @@ export const es: Record<string, Message> = {
   "settings.about.license.thirdPartyOpen": "Licencias de terceros",
   "pay.request.fundedMoved": "No se pagó nada. Los DASH de este pago ya están en tu billetera Dash o van en camino. Revisa el pago de nuevo para enviarlo.",
   "dex.sell.fundedMoved": "No se intercambió nada. Los DASH de este intercambio ya están en tu billetera Dash o van en camino. Revisa el intercambio de nuevo para enviarlo.",
+  "pay.funds.any": "Cualquier saldo",
+  "pay.funds.shielded": "Sale de tu saldo Shielded.",
+  "pay.funds.core": "Sale de tu billetera Dash.",
+  "pay.funds.both": "Sale de tu saldo Shielded y de tu billetera Dash.",
 };

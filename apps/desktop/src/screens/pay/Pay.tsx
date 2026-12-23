@@ -15,8 +15,6 @@ import { corePools } from "../../format/homeBalance";
 import { WalletName } from "../../components/walletName";
 import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
-import { useSwapFunds } from "../../dex/funds";
-import { listed } from "../../network/choice";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
@@ -46,6 +44,7 @@ import { PayBanner } from "./PayBanner";
 import { BalanceAmount, BalancePaySheet, FromStep, useBalancePay } from "./PayFromBalance";
 import { HeldPlatformSend, PayFromPlatform, platformSendMayLand } from "./PayFromPlatform";
 import { ShieldedMemo, useShieldedPay } from "./PayFromShielded";
+import { fundsRows, usePayFunds, type FundsChoice } from "./payFunds";
 import { RecipientField } from "./RecipientField";
 import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
@@ -898,8 +897,9 @@ export function Pay({
   );
   const externalOwn = plainOffer(externalRawAvailable, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state);
   const externalMaxBudget = coinjoin && coinjoin.state !== "idle" ? core?.core ?? null : null;
-  // While CoinJoin runs, a swap is held to what it leaves of the Dash wallet: an amount past that could take its coins.
-  const externalFunds = useSwapFunds(walletId, externalOwn ?? undefined, external !== null && externalMaxBudget === null && network.kind === "mainnet" && !watchOnly && !trezor);
+  // While CoinJoin runs, a swap is held to what it leaves of the Dash wallet: the two balances never pay together then.
+  const [externalPick, setExternalFunds] = useState<FundsChoice>("auto");
+  const externalFunds = usePayFunds(walletId, externalPick, externalOwn ?? undefined, external !== null && network.kind === "mainnet" && !watchOnly && !trezor, externalMaxBudget === null);
   const externalAvailable = externalFunds.available;
   const externalAmount = useExternalPayAmount({
     walletId,
@@ -916,6 +916,7 @@ export function Pay({
     discreet,
     available: externalAvailable,
     maxBudget: externalMaxBudget,
+    choice: externalFunds.choice,
     address: external?.address ?? null,
     pending: pendingCore,
   });
@@ -938,14 +939,13 @@ export function Pay({
     ?? (externalPending !== null ? pendingLine(pendingCore, shown.withUnit) : externalOver ? { line: t("pay.amountLine.moreThanCanSend") } : null);
   const phoneForm = compact && shown.phone;
   const externalQuiet = phoneForm && externalHold === null && (externalLine !== null || externalAmount.shownError === null);
+  const externalHeld = (duffs: number) => (discreet ? null : shown.phone ? `${shown.brief(duffs)} ${shown.name}` : shown.withUnit(duffs));
   const externalRow: FromRow = {
     ...rows[0],
-    // What the Dash wallet falls short for comes from Shielded: the row names both and what both hold.
-    ...(externalFunds.shielded && { label: listed([sourceLabel("core"), sourceLabel("shielded")]) }),
-    ...((externalFunds.shielded || advanced.coins !== DEFAULT_ADVANCED.coins) && {
-      balance: externalAvailable === undefined || discreet ? null : shown.phone ? `${shown.brief(externalAvailable)} ${shown.name}` : shown.withUnit(externalAvailable),
+    ...(advanced.coins !== DEFAULT_ADVANCED.coins && {
+      balance: externalOwn == null ? null : externalHeld(externalOwn),
+      detail: undefined,
     }),
-    ...(advanced.coins !== DEFAULT_ADVANCED.coins && { detail: undefined }),
   };
   const continueInDex = () => {
     if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;
@@ -959,6 +959,7 @@ export function Pay({
         dashDuffs: externalAmount.duffs,
         max: externalAmount.max,
         maxBudget: externalMaxBudget,
+        funds: externalFunds.choice,
         externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });
@@ -1124,7 +1125,7 @@ export function Pay({
             {external && (
               <>
                 <section className="pay-section">
-                  <FromStep rows={[externalRow]} source="core" onChange={() => undefined} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={freeCoinJoin.run} />
                 </section>
                 {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} assetLabel={externalChoice?.label} onAsset={setExternalAssetId} /> : external.isEvm && (
                   <section className="pay-section">

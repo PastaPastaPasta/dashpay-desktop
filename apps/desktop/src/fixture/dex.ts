@@ -507,8 +507,8 @@ export function dexHandlers(send: Handlers): Handlers {
     dex_preview_quote: ({ request }, { world }) =>
       quoteWith(world, { seq: 0, quotes: new Map(), drafts: new Map(), paid: new Map() }, "preview", { ...request, dry: true }),
 
-    dex_sell_max: ({ walletId, assetId, address, limit, moved }, ctx) => {
-      const gross = send.max_spendable!({ walletId, source: { kind: "any" }, fee: { kind: "recommended", targetBlocks: 6 } }, ctx);
+    dex_sell_max: ({ walletId, assetId, address, limit, moved, alone }, ctx) => {
+      const gross = alone ? 0 : send.max_spendable!({ walletId, source: { kind: "any" }, fee: { kind: "recommended", targetBlocks: 6 } }, ctx);
       const extra = moved ?? 0;
       if (gross === 0 && extra === 0) return null;
       const capacity = (depositAddress: string, memo: string | null) => {

@@ -321,4 +321,8 @@ export const tr: Record<string, Message> = {
   "settings.about.license.thirdPartyOpen": "Üçüncü taraf lisansları",
   "pay.request.fundedMoved": "Hiçbir ödeme yapılmadı. Bu ödemenin DASH'i artık Dash cüzdanında veya yolda. Göndermek için ödemeyi yeniden incele.",
   "dex.sell.fundedMoved": "Hiçbir takas yapılmadı. Bu takasın DASH'i artık Dash cüzdanında veya yolda. Göndermek için takası yeniden incele.",
+  "pay.funds.any": "Herhangi bir bakiye",
+  "pay.funds.shielded": "Shielded bakiyenden gelir.",
+  "pay.funds.core": "Dash cüzdanından gelir.",
+  "pay.funds.both": "Shielded bakiyenden ve Dash cüzdanından gelir.",
 };

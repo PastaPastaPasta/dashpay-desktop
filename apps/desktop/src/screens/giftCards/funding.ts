@@ -49,13 +49,13 @@ const MAX_INPUTS = 500;
 const QUOTE_ROUNDS = 4;
 
 /** How often the Dash wallet is asked whether the moved Dash is there. */
-const ARRIVAL_POLL_MS = 2_000;
+export const ARRIVAL_POLL_MS = 2_000;
 
 /** The longest a payment waits for it, whatever its quote allows. */
-const ARRIVAL_LIMIT_MS = 10 * 60_000;
+export const ARRIVAL_LIMIT_MS = 10 * 60_000;
 
 /** How long Dash a move sent counts as on its way while no payment has seen it arrive. */
-const ON_THE_WAY_MS = 15 * 60_000;
+export const ON_THE_WAY_MS = 15 * 60_000;
 
 /** A payment's shortfall, from the engine's refusal of its estimate: `duffs` the Dash wallet can't
  * pay, with the network fee when the refusal names one. `null` for any other error. */
@@ -77,6 +77,8 @@ export interface FundingPlan {
   /** What the move costs: what leaves Shielded beyond what reaches the Dash wallet, in duffs. */
   cost: number;
   grant: { maxDuffs: number; maxCredits: string } | null;
+  /** The payment spends what the move brings alone, nothing of the Dash wallet's (pay/shieldedAlone.ts). */
+  alone?: true;
 }
 
 /** Dash a move sent to the Dash wallet that no payment has seen arrive yet, by wallet: `duffs` on their
@@ -112,7 +114,7 @@ const lacks = (short: Shortfall): bigint => short.needed - counted(short) + BigI
 
 export type FundedEstimate = TxEstimate & { fundedBy?: FundingPlan };
 
-interface SizedMove {
+export interface SizedMove {
   duffs: number;
   quote: ShieldedSpendQuote;
 }
@@ -139,6 +141,20 @@ export async function sizeMove(api: Pick<Backend, "shieldedMoveQuote">, walletId
     duffs += need - arrives;
   }
   throw refusal;
+}
+
+/** The move for a payment that needs `need(landing)` duffs when it lands as `landing` coins, each an input
+ * whose fee it brings too: a larger move can take another transition. `null` where Shielded can't make it. */
+export async function sizeLanding(api: Pick<Backend, "shieldedMoveQuote">, walletId: string, need: (landing: number) => bigint): Promise<SizedMove | null> {
+  let landing = 1;
+  let duffs = need(landing);
+  let move = await sizeMove(api, walletId, duffs).catch(() => null);
+  while (move && move.quote.transitions > landing) {
+    landing = move.quote.transitions;
+    const more = need(landing);
+    if (more > duffs) move = await sizeMove(api, walletId, (duffs = more)).catch(() => null);
+  }
+  return move;
 }
 
 /** What a payment of `amount` the Shielded balance funds shows in its review: the same amount, and as
@@ -169,15 +185,15 @@ export function fundedEstimate(amount: number, short: Shortfall, move: SizedMove
 
 /** What `spec` pays in all, when the Shielded balance may fund it: address recipients each paid in
  * full. `null`: a contact, or a fee taken out of an amount. */
-function fundableAmount(spec: DraftSpec): number | null {
+export function fundableAmount(spec: DraftSpec): number | null {
   if (isContact(spec.recipient)) return null;
   const all = [spec.recipient, ...spec.more];
   return all.some((r) => r.subtractFeeFromAmount) ? null : all.reduce((sum, r) => sum + r.amount, 0);
 }
 
-const spendsFrom = (status: ShieldedStatus | null): status is ShieldedStatus => !!status?.active && status.ready && !shieldedSpendsOff(status);
+export const spendsFrom = (status: ShieldedStatus | null): status is ShieldedStatus => !!status?.active && status.ready && !shieldedSpendsOff(status);
 
-type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos">;
+export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos">;
 
 /** How many coins the Dash wallet can spend now. */
 const spendableCoins = async (api: Pick<Backend, "utxos">, walletId: string): Promise<number> =>
@@ -203,17 +219,13 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   if (rest() <= 0n) return fundedEstimate(amount, short, null, mixed, coming);
   const status = await api.shieldedStatus(walletId).catch(() => null);
   if (!spendsFrom(status) || BigInt(status.balance) < rest() * CREDITS_PER_DUFF) return null;
-  let move = await sizeMove(api, walletId, rest()).catch(() => null);
-  // A larger move can take another transition, which lands as one coin more.
-  for (let landing = 1; move && move.quote.transitions > landing; ) {
-    landing = move.quote.transitions;
-    const before = short.needed;
+  const move = await sizeLanding(api, walletId, (landing) => {
     short = shortWith(landing);
-    if (short.needed > before) move = await sizeMove(api, walletId, rest()).catch(() => null);
-  }
+    return rest();
+  });
   // Refused before anything moves: the payment could not spend that many coins.
-  if (move && coins + move.quote.transitions > MAX_INPUTS) return null;
-  return move && fundedEstimate(amount, short, move, mixed, coming);
+  if (!move || coins + move.quote.transitions > MAX_INPUTS) return null;
+  return fundedEstimate(amount, short, move, mixed, coming);
 }
 
 /** Runs `plan`'s move under `grantId`, then waits until the Dash wallet can pay `spec` (its own
@@ -300,16 +312,16 @@ export function comingCovers(walletId: string, short: Shortfall): boolean {
   return BigInt(arriving(walletId, short.available)) >= lacks(short);
 }
 
-/** What Shielded can add to the Dash wallet for one swap that takes all of both, in duffs: what the
- * largest move brings, less the room for the deposit's fee. 0 where the wallet can't spend from Shielded. */
-export async function shieldedAdds(api: Pick<Backend, "shieldedStatus" | "shieldedMost" | "shieldedMoveQuote" | "utxos">, walletId: string): Promise<number> {
+/** What Shielded can put into one swap at most, in duffs, on top of all the Dash wallet holds or `alone`: what
+ * the largest move brings, less the room for the deposit's fee. 0 where the wallet can't spend from Shielded. */
+export async function shieldedAdds(api: Pick<Backend, "shieldedStatus" | "shieldedMost" | "shieldedMoveQuote" | "utxos">, walletId: string, alone = false): Promise<number> {
   try {
     if (!spendsFrom(await api.shieldedStatus(walletId))) return 0;
     const most = BigInt((await api.shieldedMost(walletId, "core")).whole) / CREDITS_PER_DUFF;
     if (most <= 0n) return 0;
     const { expectedDuffs, transitions } = await api.shieldedMoveQuote(walletId, "core", String(most * CREDITS_PER_DUFF));
     // Each transition's arrival is rounded down to a duff on its own, so a move sized for the same Dash can need a duff more for each.
-    const beyond = feeBeyondRoom((await spendableCoins(api, walletId)) + transitions);
+    const beyond = feeBeyondRoom((alone ? 0 : await spendableCoins(api, walletId)) + transitions);
     return Math.max(0, (expectedDuffs ?? 0) - transitions - FEE_ROOM - beyond);
   } catch {
     return 0;

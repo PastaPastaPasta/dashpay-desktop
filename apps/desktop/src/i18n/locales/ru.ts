@@ -321,4 +321,8 @@ export const ru: Record<string, Message> = {
   "settings.about.license.thirdPartyOpen": "Лицензии сторонних компонентов",
   "pay.request.fundedMoved": "Ничего не оплачено. DASH для этого платежа уже в вашем кошельке Dash или в пути. Проверьте платёж ещё раз, чтобы отправить его.",
   "dex.sell.fundedMoved": "Обмен не выполнен. DASH для этого обмена уже в вашем кошельке Dash или в пути. Проверьте обмен ещё раз, чтобы отправить его.",
+  "pay.funds.any": "Любой баланс",
+  "pay.funds.shielded": "Из вашего баланса Shielded.",
+  "pay.funds.core": "Из вашего кошелька Dash.",
+  "pay.funds.both": "Из вашего баланса Shielded и кошелька Dash.",
 };

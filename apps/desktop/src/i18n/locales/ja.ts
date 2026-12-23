@@ -321,4 +321,8 @@ export const ja: Record<string, Message> = {
   "settings.about.license.thirdPartyOpen": "サードパーティのライセンス",
   "pay.request.fundedMoved": "支払いは行われていません。この支払いのDASHは、Dashウォレットに入っているか、移動中です。送金するには、もう一度支払いを確認してください。",
   "dex.sell.fundedMoved": "スワップは行われていません。このスワップのDASHは、Dashウォレットに入っているか、移動中です。送金するには、もう一度スワップを確認してください。",
+  "pay.funds.any": "いずれかの残高",
+  "pay.funds.shielded": "Shielded の残高から支払われます。",
+  "pay.funds.core": "Dashウォレットから支払われます。",
+  "pay.funds.both": "Shielded の残高とDashウォレットから支払われます。",
 };

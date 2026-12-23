@@ -318,7 +318,7 @@ export interface Backend {
   cardsrelayGiftCardDraft(walletId: string, orderId: string): Promise<number>;
   cardsrelayGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
   dexAssets(walletId: string): Promise<DexCatalog>;
-  dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null, moved: number | null): Promise<DexQuote | null>;
+  dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null, moved: number | null, alone: boolean): Promise<DexQuote | null>;
   dexQuote(walletId: string, request: DexQuoteRequest): Promise<DexQuote>;
   dexPreviewAssets(): Promise<DexCatalog>;
   dexPreviewQuote(request: DexQuoteRequest): Promise<DexQuote>;

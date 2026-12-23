@@ -902,7 +902,7 @@ export function ConfirmSheet({
           ? targetTitle(spec.fee.targetBlocks)
           : t("pay.confirm.feeRateValue", { rate: full(spec.fee.duffsPerKb, false), unit: network.unitName })}
       </DetailRow>
-      <DetailRow label={t("pay.confirm.usingLabel")}>{coinsText(coins)}</DetailRow>
+      <DetailRow label={t("pay.confirm.usingLabel")} testId="pay-confirm-using">{draft.paidFrom?.(estimate) ?? coinsText(coins)}</DetailRow>
     </>
   );
 

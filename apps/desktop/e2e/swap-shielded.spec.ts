@@ -21,16 +21,17 @@ async function dashWalletHolds(page: Page, duffs: number) {
   }, duffs);
 }
 
-/** What the move brought reaches the Dash wallet: the wallet's own coin, in no block yet. */
+/** What the move brought reaches the Dash wallet, at the address it paid: the wallet's own coin, in no block yet. */
 async function reaches(page: Page, duffs: number) {
   await page.evaluate((duffs) => {
     const f = window.__dwFixture!;
     const w = f.world.wallets[0];
+    const address = f.world.pending.shielded!.activity[0].counterparty!;
     const txid = "5d".repeat(32);
     const unconfirmed = w.rows.find((r) => r.status.kind === "unconfirmed")!;
     w.coins = [
       ...w.coins,
-      { ...w.coins[0], outpoint: { txid, vout: 0 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, isChange: false, spendable: true, reserved: false, userLocked: false },
+      { ...w.coins[0], outpoint: { txid, vout: 0 }, address, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, isChange: false, spendable: true, reserved: false, userLocked: false },
     ];
     w.rows.unshift({ ...unconfirmed, txid, txType: "platformTransfer", category: "platform", amount: duffs, label: null });
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
@@ -65,6 +66,11 @@ async function sell(page: Page, theme: Theme, duffs: number) {
   await page.getByTestId("dex-start-sell").click();
 }
 
+const pick = (page: Page, source: "auto" | "shielded" | "core") => page.getByTestId(`pay-from-${source}`).click();
+
+/** What the Dash wallet can still spend, coin by coin. */
+const left = (page: Page) => page.evaluate(() => window.__dwFixture!.world.wallets[0].coins.filter((c) => c.spendable && !c.reserved).map((c) => c.amount));
+
 async function toReview(page: Page) {
   await page.getByTestId("dex-sell-next-dest").click();
   await page.getByTestId("dex-sell-address").fill(BTC);
@@ -98,28 +104,87 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 }
 
-test("a swap the Dash wallet pays in part takes only the rest from Shielded", async ({ page }) => {
-  await sell(page, "light", 20_000_000);
+test("left to the wallet, Shielded pays before a Dash wallet that could, with none of its coins", async ({ page }) => {
+  await sell(page, "light", 60_000_000);
   await page.getByTestId("dex-sell-amount").fill("0.5");
+  await expect(page.getByTestId("pay-from-auto").locator("input")).toBeChecked();
+  await expect(page.getByTestId("pay-from-auto-detail")).toHaveText("Comes from your Shielded balance.");
   await toReview(page);
+  await expect(page.getByTestId("dex-sell-from")).toContainText("Shielded balance");
   await page.getByTestId("dex-sell-confirm").click();
+  await expect(page.getByTestId("pay-confirm-using")).toContainText("Shielded balance");
   await confirm(page);
-  await expect.poll(() => withdrawn(page)).toMatchObject({ kind: "withdrawal", credits: "30002000000" });
-  await reaches(page, 30_002_000);
+  await expect.poll(() => withdrawn(page)).toMatchObject({ kind: "withdrawal", credits: "50002000000" });
+  await reaches(page, 50_002_000);
   await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
+  // What it brought went, and the Dash wallet's own coin is still there.
+  expect(await left(page)).toEqual([60_000_000]);
   expect(await changeMade(page)).toEqual([]);
 });
 
-test("a swap the Dash wallet can pay alone takes nothing from Shielded", async ({ page }) => {
+test("the Dash wallet, picked, pays alone and nothing leaves Shielded", async ({ page }) => {
   await sell(page, "light", 60_000_000);
   await page.getByTestId("dex-sell-amount").fill("0.5");
+  await pick(page, "core");
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.60000000 DASH");
   await toReview(page);
   await page.getByTestId("dex-sell-confirm").click();
   await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226");
+  await expect(page.getByTestId("pay-confirm-using")).toContainText("Dash wallet");
   await confirm(page);
   await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
   expect(await made(page, ["unshield_to_core", ...AUTH])).toEqual(["authorize"]);
 });
+
+test("a balance picked refuses more than it holds, whatever the other one has", async ({ page }) => {
+  await sell(page, "light", 60_000_000);
+  await page.getByTestId("dex-sell-amount").fill("1.1");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  await pick(page, "core");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await pick(page, "shielded");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  await page.getByTestId("dex-sell-amount").fill("1.4");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await pick(page, "auto");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  await expect(page.getByTestId("pay-from-auto-detail")).toHaveText("Comes from your Shielded balance and Dash wallet.");
+});
+
+test("a swap neither balance pays alone takes both, only the rest from Shielded", async ({ page }) => {
+  await sell(page, "light", 60_000_000);
+  await page.getByTestId("dex-sell-amount").fill("1.5");
+  await toReview(page);
+  await page.getByTestId("dex-sell-confirm").click();
+  await expect(page.getByTestId("pay-confirm-using")).toContainText("Dash wallet and Shielded balance");
+  await confirm(page);
+  await expect.poll(() => withdrawn(page)).toMatchObject({ kind: "withdrawal", credits: "90002000000" });
+  await reaches(page, 90_002_000);
+  await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
+  expect(await changeMade(page)).toEqual([]);
+});
+
+for (const source of ["shielded", "core"] as const) {
+  test(`Max is the picked balance's, and pays (${source})`, async ({ page }) => {
+    await sell(page, "light", 20_000_000);
+    await pick(page, source);
+    await page.getByTestId("dex-sell-max").click();
+    await expect(page.getByTestId("dex-sell-amount")).not.toHaveValue("");
+    const typed = Math.round(Number(await page.getByTestId("dex-sell-amount").inputValue()) * 1e8);
+    if (source === "core") expect(typed).toBe(20_000_000 - 192);
+    else expect(typed).toBeGreaterThan(SHIELDED - 1_000_000);
+    expect(typed).toBeLessThan(source === "core" ? 20_000_000 : SHIELDED);
+    await toReview(page);
+    await page.getByTestId("dex-sell-confirm").click();
+    await confirm(page);
+    if (source === "shielded") {
+      await expect.poll(() => made(page, ["unshield_to_core"])).toHaveLength(1);
+      await reaches(page, typed + 2_000);
+    }
+    await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
+    expect(await left(page)).toEqual(source === "core" ? [] : [20_000_000]);
+  });
+}
 
 test("Max swaps the Dash wallet and Shielded together, and pays", async ({ page }) => {
   await sell(page, "light", 20_000_000);
@@ -188,7 +253,7 @@ test("a payment request neither balance can pay is refused once, not estimated o
 
 test("an amount neither balance covers is refused where it is typed", async ({ page }) => {
   await sell(page, "light", 20_000_000);
-  await page.getByTestId("dex-sell-amount").fill("2");
+  await page.getByTestId("dex-sell-amount").fill("3");
   await expect(page.getByTestId("dex-sell-step1")).toContainText("More than your available balance.");
   await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
 });
@@ -199,14 +264,23 @@ test("Send hands an outside address over to Swap with an amount only Shielded co
   await dashWalletHolds(page, 0);
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(BTC);
-  // From says where the Dash comes from, and as much as Available does.
-  await expect(page.getByTestId("pay-from")).toContainText("Dash wallet and Shielded balance");
+  // From offers each balance with what it holds, and the wallet's own choice says which it takes.
   await expect(page.getByTestId("pay-external-available")).toContainText("1.24724808 DASH");
-  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("1.24724808 DASH");
+  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24724808 DASH");
+  await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.24724808 DASH");
+  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00000000 DASH");
   await page.getByTestId("pay-amount").fill("0.5");
+  await expect(page.getByTestId("pay-from-auto-detail")).toHaveText("Comes from your Shielded balance.");
+  await pick(page, "core");
+  await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+  await pick(page, "shielded");
   await page.getByTestId("pay-continue-dex").click();
   await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
   await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  // The pick goes along.
+  await expect(page.getByTestId("dex-sell-from")).toContainText("Shielded balance");
+  await page.getByRole("button", { name: "Amount", exact: true }).click();
+  await expect(page.getByTestId("pay-from-shielded").locator("input")).toBeChecked();
 });
 
 test("a swap whose Dash came too late says so in a swap's words", async ({ page }) => {
@@ -240,4 +314,21 @@ test("a merchant's payment request is paid from a wallet with only a Shielded ba
   await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, [...AUTH, "unshield_to_core", "bip70_broadcast"])).toEqual(["authorize_set", "unshield_to_core", "bip70_broadcast"]);
   expect(await changeMade(page)).toEqual([]);
+});
+
+test("a payment request is paid from the balance picked", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 60_000_000);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").fill("dash:?r=https://shop.example/pr/1042");
+  await page.getByTestId("open-uri-open").click();
+  await expect(page.getByTestId("pay-from-auto-detail")).toHaveText("Comes from your Shielded balance.");
+  await pick(page, "core");
+  await page.getByTestId("pay-request-review").click();
+  await expect(page.getByTestId("pay-confirm-using")).toContainText("Dash wallet");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226");
+  await confirm(page);
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
+  expect(await made(page, ["unshield_to_core", ...AUTH])).toEqual(["authorize"]);
 });

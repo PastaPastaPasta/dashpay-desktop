@@ -372,6 +372,14 @@ export const pay = {
     send: "Send",
   },
   /** A payment request (BIP70): a `dash:` link whose request the merchant serves and signs. */
+  /** From on a swap and on a payment request (payFunds.ts). */
+  funds: {
+    /** The wallet picks the balance; one of the next three says which it takes. */
+    any: "Any balance",
+    shielded: "Comes from your Shielded balance.",
+    core: "Comes from your Dash wallet.",
+    both: "Comes from your Shielded balance and Dash wallet.",
+  },
   request: {
     title: "Payment request",
     /** `host`: where the request is fetched from. */
