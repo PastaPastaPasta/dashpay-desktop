@@ -24,6 +24,7 @@ pub mod backup;
 #[cfg(test)]
 mod blocking_io_tests;
 mod bounded_read;
+mod chain_files;
 pub mod coinjoin;
 mod coins;
 pub mod compat;
