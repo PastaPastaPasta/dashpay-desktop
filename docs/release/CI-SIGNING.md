@@ -239,8 +239,7 @@ certificate in the repository variable `DW_ANDROID_RC_CERT_SHA256` (required: wi
    Open the run, check it is on your tag and commit, and choose **Review deployments ▸ release-signing ▸ Approve
    and deploy**. The job attaches the Windows signature and checks it against `windows_leaf_sha256`, timestamp
    included, before it uses any key of its own. Most of its time is Apple's notary service, usually a few minutes for each of its two
-   submissions. If the `release` environment has a required reviewer too, the `publish` job asks once more; give
-   that approval within three days, while the signing job's artifact still exists. A green rehearsal ends with the
+   submissions. The `publish` job asks for nothing more: the `release` environment has no required reviewer. A green rehearsal ends with the
    notice `dry_run=true on v1.0.0-rc.2 …`.
 4. Publish: the same command without `-f dry_run=true`, and the same approval.
 5. Verify the published candidate as in [`RC-SIGNING.md`](RC-SIGNING.md) section 7, with one difference. The PGP
