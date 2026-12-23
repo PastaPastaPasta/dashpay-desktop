@@ -9,8 +9,8 @@ description = "Dash Core compatibility: BIP39 quirks, dumpwallet, SQLite descrip
 
 [dependencies]
 # Same git source and revision that the platform pin (rust/Cargo.toml) pins.
-dashcore = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "ee262c069760590da936140e06da3a6132fcac01", default-features = false }
-key-wallet = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "ee262c069760590da936140e06da3a6132fcac01", default-features = false }
+dashcore = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "630c69367af2eb6957c97598fb335ccfb34fb45a", default-features = false }
+key-wallet = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "630c69367af2eb6957c97598fb335ccfb34fb45a", default-features = false }
 dw-uri = { path = "../dw-uri" }
 unicode-normalization = "=0.1.25"
 zeroize = "1.9.0"
