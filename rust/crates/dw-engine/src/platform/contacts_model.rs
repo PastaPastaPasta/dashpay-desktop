@@ -807,11 +807,11 @@ impl NetworkSession {
         }))
     }
 
-    /// Whether the contacts read holds `user` under one of `owners`, with
-    /// its profile (DP4-02 D14): `None` when it holds no such user, or the
-    /// read is stale with no snapshot yet. A held user's profile is `None`
-    /// where the library fetched none, as for a sent request (D43).
-    pub(super) fn known_profile(
+    /// The profile of `user` as an accepted contact of one of `owners`
+    /// (DP4-02 D44): `None` when it is no contact of theirs, one any of them
+    /// hides, or the read is stale with no snapshot yet. A contact's profile
+    /// is `None` where the library holds none (D43).
+    pub(super) fn accepted_profile(
         &self,
         id: WalletId,
         user: &Identifier,
@@ -819,7 +819,12 @@ impl NetworkSession {
     ) -> Result<Option<Option<Profile>>, EngineError> {
         let (contacts, _) = self.read_contacts(id)?;
         Ok(contacts.and_then(|contacts| {
-            (owners.iter()).find_map(|owner| Some(contacts.get(owner)?.get(user)?.profile.clone()))
+            let held: Vec<_> = (owners.iter())
+                .filter_map(|owner| contacts.get(owner)?.get(user))
+                .filter(|e| e.relation == Relation::Contact)
+                .collect();
+            let hidden = held.iter().any(|e| e.private.hidden);
+            (held.first().filter(|_| !hidden)).map(|e| e.profile.clone())
         }))
     }
 

@@ -21,6 +21,7 @@ import { Sheet } from "../components/sheet";
 import { CopyValue, DetailRow } from "../components/detail";
 import { findContact } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
+import { sellUnconfirmed } from "../dex/expiry";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
 import { detailArrived, detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
@@ -889,7 +890,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
               <span className="tx-detail-contact-names">
                 <span className="tx-detail-contact-name">{dexOrderSummary(dexOrder)}</span>
                 <span className="contact-row-username">
-                  {dexOrder.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · {t(`dex.order.status.${dexOrder.status}`)}
+                  {sellUnconfirmed(dexOrder) ? t("dex.sent.unknownTitle") : `${dexOrder.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · ${t(`dex.order.status.${dexOrder.status}`)}`}
                 </span>
               </span>
               <DashButton
