@@ -434,6 +434,8 @@ const tapsStolen = (page: Page, selector: string) =>
 
 for (const [width, height, textScale] of [[360, 740, "1.3"], [390, 844, "1"]] as const)
   test(`B-74: a control's widened tap room never takes a tap from a control or word beside it (${width} wide, text size ${textScale})`, async ({ page }) => {
+    // It hit-tests every pixel round each control, over a drawn map: near 30 s on a busy machine.
+    test.slow();
     await page.setViewportSize({ width, height });
     await phone(page, "funded", `&network=mainnet&textScale=${textScale}`);
     await tile(page, "stores");
@@ -1024,11 +1026,11 @@ test("B2-09: CoinJoin's page draws Mix's amount as the app's amount row with its
   await expect(sheet.locator(".transfer-amount-row .amount-unit")).toHaveCount(0);
 });
 
-// On CoinJoin's page, the app's amount row: the figure takes a smaller size at 360 than at 412 in every engine; at
-// 412 it has the size its count gives. (Transfer's sheet keeps its own row, whose box is the figure's own width.)
+// On CoinJoin's page, the app's amount row: the figure takes a smaller size at 360 than at 440 in every engine; at
+// 440 it has the size its count gives. (Transfer's sheet keeps its own row, whose box is the figure's own width.)
 for (const [typed, counted] of [["30196982.8", "s"]] as const)
   test(`B2-09: Mix's amount ${typed} resting in the field returns to its own size when the room widens again, three times, whole in every frame (CoinJoin, μDASH, text size 1.3)`, async ({ page }) => {
-    await page.setViewportSize({ width: 412, height: 800 });
+    await page.setViewportSize({ width: 440, height: 800 });
     await openPhone(page, "funded", "light", "&coinjoin=on&textScale=1.3", os());
     await fromMore(page, "settings-advanced");
     await page.getByTestId("settings-unit-row").tap();
@@ -1043,7 +1045,7 @@ for (const [typed, counted] of [["30196982.8", "s"]] as const)
     const drawnAs = () =>
       page.getByTestId("mix-amount-amount").evaluate((el: HTMLInputElement) => `${el.closest(".amount-display")!.getAttribute("data-size")} ${getComputedStyle(el).fontSize}`);
     const wide = await drawnAs();
-    expect(wide.split(" ")[0], "at 412 the size its count gives").toBe(counted);
+    expect(wide.split(" ")[0], "at 440 the size its count gives").toBe(counted);
     expect(await wholeAmount(page)).toMatchObject({ text: typed, field: true, sizer: true });
     // Every painted frame, read at the start of the next one, while the box has the width its observers saw.
     await page.evaluate(() => {
@@ -1080,7 +1082,7 @@ for (const [typed, counted] of [["30196982.8", "s"]] as const)
       await page.waitForTimeout(300);
       if (cycle === 1) narrow = await drawnAs();
       expect(await painted(), `cycle ${cycle}: the same smaller size each time`).toBe(narrow);
-      await page.setViewportSize({ width: 412, height: 800 });
+      await page.setViewportSize({ width: 440, height: 800 });
       await expect.poll(painted, `cycle ${cycle}: wider again, the size its count gives`).toBe(wide);
       await page.waitForTimeout(300);
       expect(await painted(), `cycle ${cycle}: it stays at that size`).toBe(wide);

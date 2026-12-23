@@ -126,8 +126,8 @@ test(`at text size 1.6 on a 360-wide Android with the keypad up, the amount and 
   if (from === "the money menu") {
     await page.getByTestId("tab-money").tap();
     await page.getByTestId("money-transfer").tap();
-    await page.getByTestId("transfer-sheet").getByRole("textbox", { name: /Amount/ }).tap();
   } else await page.getByTestId("shortcut-transfer").tap();
+  // It opens with the sheet: a tap on the amount here would first be scrolled to by Playwright itself.
   await expect(page.getByTestId("amount-key-1")).toBeVisible();
   await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
   const seen = await page.evaluate(() => {

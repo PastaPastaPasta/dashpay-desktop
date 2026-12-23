@@ -86,6 +86,13 @@ struct Stored {
     /// The renderer's earlier list was taken ([`migrate`]).
     #[serde(default)]
     migrated: bool,
+    /// See [`Facts::phrase_only`].
+    #[serde(
+        rename = "phraseOnly",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    phrase_only: bool,
 }
 
 /// The facts of a network's wallets.
@@ -93,6 +100,10 @@ struct Stored {
 pub struct Facts {
     pub wallets: BTreeMap<String, PhraseBackup>,
     pub migrated: bool,
+    /// A wallet was added while every phrase was backed up, or the file was damaged, and the PIN
+    /// was not given since: a wallet that reads as pending says nothing of who holds the phone, so
+    /// it lets no open app replace a lost PIN (`api::vault::way_back_in`).
+    pub phrase_only: bool,
 }
 
 impl Facts {
@@ -135,6 +146,7 @@ fn load(dir: &Path) -> Result<Facts, Unread> {
             Ok(Facts {
                 wallets: stored.wallets,
                 migrated: stored.migrated,
+                phrase_only: stored.phrase_only,
             })
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Facts::default()),
@@ -165,6 +177,7 @@ fn update(
                 .map_err(|e| format!("{FILE}: {e}"))?;
             Facts {
                 migrated: true,
+                phrase_only: true,
                 ..Facts::default()
             }
         }
@@ -174,6 +187,7 @@ fn update(
         version: VERSION,
         wallets: facts.wallets.clone(),
         migrated: facts.migrated,
+        phrase_only: facts.phrase_only,
     })
     .map_err(|e| format!("{FILE}: {e}"))?;
     crate::device_unlock::replace_file(dir, FILE, &bytes, |_| Ok(()))
@@ -253,7 +267,17 @@ pub(crate) fn migrate(
 /// No earlier list will be taken for `dir` (its vault is about to be made): see [`migrate`]. An
 /// error means the vault must not be made.
 pub(crate) fn mark_migrated(dir: &Path, limit: &PinLimit<'_>) -> Result<(), String> {
-    update(dir, limit, |f| f.migrated = true).map(drop)
+    update(dir, limit, |f| {
+        f.migrated = true;
+        // The new vault holds no wallet yet that this could be about.
+        f.phrase_only = false;
+    })
+    .map(drop)
+}
+
+/// Sets [`Facts::phrase_only`].
+pub(crate) fn set_phrase_only(dir: &Path, on: bool, limit: &PinLimit<'_>) -> Result<(), String> {
+    update(dir, limit, |f| f.phrase_only = on).map(drop)
 }
 
 /// Drops `wallet`'s fact (the wallet was removed).

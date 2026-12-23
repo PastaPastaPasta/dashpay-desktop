@@ -184,6 +184,7 @@ test("the editor shows the tile in Send's slot and changes only the others; Send
   await page.getByTestId("shortcut-editor-done").tap();
   await expect(page.getByTestId("shortcut-editor")).toHaveCount(0);
   await backUp(page);
+  await expect(tile(page)).toHaveCount(0);
   expect(await ids(page)).toEqual(["shortcut-activity", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
 });
 
