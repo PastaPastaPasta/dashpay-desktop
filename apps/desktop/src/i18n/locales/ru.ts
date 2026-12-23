@@ -319,4 +319,6 @@ export const ru: Record<string, Message> = {
   "contacts.pane.moreActions": "Другие действия",
   "activity.list.taxCategory": "Налоговая категория", "activity.list.allCategories": "Все категории", "activity.tax.title": "Налоговая категория", "activity.tax.automatic": "Авто ({category})", "activity.tax.income": "Доход", "activity.tax.expense": "Расход", "activity.tax.transferIn": "Вх. перевод", "activity.tax.transferOut": "Исх. перевод", "activity.tax.internal": "Внутренняя", "activity.tax.failed": "Не удалось сохранить налоговую категорию. Попробуйте ещё раз.",
   "settings.about.license.thirdPartyOpen": "Лицензии сторонних компонентов",
+  "pay.request.fundedMoved": "Ничего не оплачено. DASH для этого платежа уже в вашем кошельке Dash или в пути. Проверьте платёж ещё раз, чтобы отправить его.",
+  "dex.sell.fundedMoved": "Обмен не выполнен. DASH для этого обмена уже в вашем кошельке Dash или в пути. Проверьте обмен ещё раз, чтобы отправить его.",
 };

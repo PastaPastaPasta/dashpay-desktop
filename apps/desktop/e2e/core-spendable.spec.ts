@@ -4,6 +4,9 @@ import { fixtureUrl, openTransfer } from "./helpers";
 const reportBalance = 199_999_810;
 const evm = "0x00000000000000000000000000000000000000ab";
 
+/** Leaves nothing in Shielded, which a swap also counts on. */
+const noShielded = (page: Page) => page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.balance = "0"));
+
 /** Leaves the wallet `confirmed` Dash and `unconfirmed` Dash neither mined nor locked: someone
  * else's payment, or with `own` the wallet's own change (which a normal payment may spend). */
 async function setFunds(page: Page, confirmed: number, unconfirmed: number, own = false) {
@@ -46,6 +49,7 @@ async function spendUnconfirmed(page: Page, on: boolean) {
 async function openSwap(page: Page, confirmed: number, pending: number, spendPending = true, own = false) {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await spendUnconfirmed(page, spendPending);
+  await noShielded(page);
   await page.getByTestId("sidebar-swap").click();
   await setFunds(page, confirmed, pending, own);
   await page.getByTestId("dex-start-sell").click();
@@ -327,6 +331,7 @@ test("Pay Max explains an empty spendable balance with Spend unconfirmed funds o
 test("Pay to an external address uses the same exact Max as Swap", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await spendUnconfirmed(page, false);
+  await noShielded(page);
   await page.getByTestId("sidebar-pay").click();
   await setFunds(page, 150_000_000, 49_999_810);
   await page.getByTestId("pay-address").fill(evm);
@@ -343,6 +348,8 @@ test("Pay to an external address uses the same exact Max as Swap", async ({ page
 
 test("Pay to an external address counts every coin, not the ones picked for a Dash address", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").waitFor();
+  await noShielded(page);
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill("XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   const all = await page.getByTestId("pay-from-core-balance").innerText();

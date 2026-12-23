@@ -21,6 +21,7 @@ import { showToast } from "../../components/toast";
 import { useDisplay } from "../../format/display";
 import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
+import { useShieldedFunding } from "../giftCards/funding";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { draftSpec, useEstimate, usePaySheets } from "./form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText as sendFailureText } from "./model";
@@ -385,7 +386,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   });
   // A history read that failed warns too: it cannot rule a payment out.
   const sentBefore = sentQuery.isPending ? null : sentQuery.isError || sentQuery.data.rows.length > 0;
-  const draft = useRequestDraft(walletId, locked, request);
+  const draft = useShieldedFunding(walletId, useRequestDraft(walletId, locked, request), network, request?.expiresAt ?? 0, t("pay.request.fundedMoved"));
   const sheets = usePaySheets(`request:${walletId}:${request?.id ?? "none"}`, walletId, draft, () => undefined);
   const { phase } = sheets;
   // The order has its payment now: the page says so, and offers no second one.

@@ -24,6 +24,7 @@ import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput, receiveInpu
 import { AssetIcon } from "../../dex/AssetIcon";
 import { ACTIVE_STATUSES, buyDepositStatus, buyRefreshOffered, quoteLive, sellUnconfirmed } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
+import { useSwapFunds } from "../../dex/funds";
 import { quoteSellMax, sellMaxError } from "../../dex/max";
 import { acknowledgeSell, modeAfterResult, pinReviewed, SellDeposit, sellDepositPending, sellKey, sentOrder, subscribeSellDeposits, SWAP_DRAFT_CLOSED, unsettledSell, withSent, type ReviewedSell, type SellMode } from "../../dex/sell";
 import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
@@ -37,6 +38,7 @@ import { display, useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
 import { useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
+import { useShieldedFunding } from "../giftCards/funding";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { ExternalAmountFields, useDenominationSwitch, useExternalUnits } from "../pay/ExternalAmountFields";
 import { buildExternalPricing, duffsToUnitInput, fiatAmountToDuffs, formatExternalSecondary, type ExternalUnit } from "../pay/externalAmount";
@@ -925,6 +927,7 @@ export function SellFlow({
   const locked = useLockStatus().data?.state === "locked";
   const client = useQueryClient();
   const spendable = usePlainSpendable(walletId).data;
+  const funds = useSwapFunds(walletId, spendable, !wallet.watchOnly);
   const pending = usePaymentPending(walletId).confirming;
   const [unit, setUnit] = useState<ExternalUnit>(prefillBanner?.externalAmount ? "asset" : "dash");
   const exactOutput = unit === "asset";
@@ -946,7 +949,7 @@ export function SellFlow({
   // Typed and parsed in DASH to the duff (`dash`); the captions under the field in the short form.
   const decimalDigits = useUi((s) => s.prefs.decimalDigits);
   const caption = useMemo(() => display({ unit: "dash", decimalDigits }, network), [decimalDigits, network]);
-  const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: spendable, pending, discreet, catalogPending, isMainnet: true });
+  const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: funds.available, pending, discreet, catalogPending, isMainnet: true });
   const duffs = exactOutput ? null : dashStringToDuffs(amountText);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const isMaxInput = !exactOutput && maxInput?.text === amountText;
@@ -964,8 +967,8 @@ export function SellFlow({
     : exactOutput && !assetReady ? t("dex.sell.inputOnly")
     : exactOutput && asset ? amountProblemText(t, amountText, asset.symbol, asset.decimals)
     : amountProblemText(t, amountText, "DASH", 8);
-  const balanceProblem = (deposit: number | null) => deposit !== null && spendable !== undefined && deposit > spendable
-    ? pendingShortfall(deposit, spendable, pending, shown.withUnit) ?? t("dex.sell.exceedsBalance")
+  const balanceProblem = (deposit: number | null) => deposit !== null && funds.available !== undefined && funds.short(deposit)
+    ? pendingShortfall(deposit, funds.available, pending, shown.withUnit) ?? t("dex.sell.exceedsBalance")
     : null;
   const shortfall = balanceProblem(duffs);
 
@@ -1029,7 +1032,7 @@ export function SellFlow({
     sentRef.current = txid;
     setSent(txid);
   }, []);
-  const draft = useDexSellDraft(walletId, locked, pinned, onDepositSent);
+  const draft = useShieldedFunding(walletId, useDexSellDraft(walletId, locked, pinned, onDepositSent), network, pinned?.expiresAt ?? 0, t("dex.sell.fundedMoved"));
   const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
   const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${reviewIdentity}`, walletId, draft, () => {
@@ -1080,7 +1083,7 @@ export function SellFlow({
     ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : errText(liveQuote.error, t("dex.sell.quoteError"))
     : liveQuote.isSuccess ? (liveQuote.data === null ? noMax : t("dex.sell.quoteError")) : null);
   const max = useMutation({
-    mutationFn: (selected: DexAsset) => b.dexSellMax(walletId, selected.id, dryAddress, null),
+    mutationFn: (selected: DexAsset) => quoteSellMax(b, walletId, selected, dryAddress, null, null),
   });
   const { reset: resetMaxResult } = max;
   const maxRequest = useRef(0);

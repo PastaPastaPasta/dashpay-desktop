@@ -488,7 +488,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `TxDraft::set_recipients` | dw-engine/src/send/mod.rs | `dex_prepare_sell_draft`, `dex_sell_max`, `draft_set_recipients`, `gift_card_create_order`, `gift_card_details` |
 | `TxDraft::set_source` | dw-engine/src/send/mod.rs | `draft_set_source` |
 | `TxDraft::set_swap_memo` | dw-engine/src/send/mod.rs | `dex_prepare_sell_draft`, `dex_sell_max` |
-| `TxDraft::small_change_to_fee` | dw-engine/src/send/mod.rs | `bip70_draft`, `bitrefill_gift_card_draft`, `cardsrelay_gift_card_draft`, `ctx_gift_card_draft`, `gift_card_draft` |
+| `TxDraft::small_change_to_fee` | dw-engine/src/send/mod.rs | `bip70_draft`, `bitrefill_gift_card_draft`, `cardsrelay_gift_card_draft`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `gift_card_draft` |
 | `TxDraft::wallet_id` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `cardsrelay_gift_card_broadcast`, `ctx_gift_card_broadcast`, `draft_wallet_id`, `gift_card_broadcast` |
 | `Vault::apply_passphrase_change` | dw-vault/src/vault.rs | `add_passphrase`, `change_passphrase`, `passphrase_to_pin`, `pin_to_passphrase`, `replace_lost_pin` |
 | `Vault::attach_policy_commitments` | dw-vault/src/vault.rs | excluded (vault): internal: the engine attaches the app database's policy commitments when it opens a session |

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use dashcore::hashes::sha256;
 use dw_engine::{
     ChangePolicy, CoinSource, DashNetwork, EngineError, FeeMode, HistoryFilter, HistoryQuery, HistorySort, NetworkSession, PreparedOutput,
-    PreparedSummary, Recipient, SendFailure, TxCategory, TxRecord, TxStatus, TxStatusKind, TxType, WalletId,
+    PreparedSummary, Recipient, SMALL_CHANGE, SendFailure, TxCategory, TxRecord, TxStatus, TxStatusKind, TxType, WalletId,
 };
 use dw_vault::LockState;
 use serde::{Deserialize, Serialize};
@@ -55,9 +55,8 @@ const WALLET_MATCH_HISTORY_LIMIT: u32 = 200;
 /// made from it can still be broadcast or recorded once.
 const SELL_QUOTE_GRACE_SECS: u64 = 86_400;
 /// The fee a Sell deposit may pay beyond twice the minimum relay fee for
-/// its size: change below Dash Core's dust threshold for a P2PKH output
-/// (546 duffs) goes to the fee.
-const SELL_FEE_DUST_ALLOWANCE: u64 = 546;
+/// its size: change this small goes to the fee.
+const SELL_FEE_CHANGE_ALLOWANCE: u64 = SMALL_CHANGE;
 /// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
 /// minimum relay fee on SPV.
 const SELL_FEE_PER_KB: u64 = 1_000;
@@ -1654,13 +1653,13 @@ pub(crate) async fn check_sell_before_prepare(
 }
 
 /// Refuses a deposit whose fee is more than a recommended-rate fee for its
-/// size and a dust change: what a CoinJoin-only source or a raised fee rate
+/// size and a small change: what a CoinJoin-only source or a raised fee rate
 /// set between the pre-signing reset and signing would pay.
 fn check_sell_fee(summary: &PreparedSummary) -> Result<(), AppError> {
     let normal = u64::from(summary.size_bytes)
         .saturating_mul(SELL_FEE_PER_KB)
         .div_ceil(1000);
-    if summary.fee > normal.saturating_mul(2).saturating_add(SELL_FEE_DUST_ALLOWANCE) {
+    if summary.fee > normal.saturating_mul(2).saturating_add(SELL_FEE_CHANGE_ALLOWANCE) {
         return Err(fail("The swap deposit pays more fee than expected. Review the swap again."));
     }
     Ok(())
@@ -1699,6 +1698,29 @@ fn deposit_recipient(quote: &SellQuote) -> Recipient {
     }
 }
 
+/// What the Dash wallet can put into a deposit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SellCapacity {
+    /// What the deposit may spend, its fee included.
+    spendable: u64,
+    /// The largest deposit that pays.
+    net: u64,
+}
+
+impl SellCapacity {
+    /// The largest deposit once `moved` duffs reach the Dash wallet from
+    /// Shielded, the room for the deposit's fee already taken off them. As
+    /// the renderer's `funding.ts` counts: a small coin the Dash wallet holds
+    /// is left alone, and nothing moves for a deposit the wallet pays alone.
+    fn with_moved(self, moved: u64) -> u64 {
+        let counted = if self.spendable > SMALL_CHANGE { self.spendable } else { 0 };
+        match moved {
+            0 => self.net,
+            _ => self.net.max(counted.saturating_add(moved)),
+        }
+    }
+}
+
 /// Estimates a full-balance deposit with the engine's selector, output scripts and fee rate.
 async fn sell_capacity(
     session: &Arc<NetworkSession>,
@@ -1706,7 +1728,10 @@ async fn sell_capacity(
     spendable: u64,
     address: &str,
     memo: Option<&str>,
-) -> Result<u64, AppError> {
+) -> Result<SellCapacity, AppError> {
+    if spendable == 0 {
+        return Ok(SellCapacity { spendable: 0, net: 0 });
+    }
     let estimate = |amount: u64| async move {
         let draft = session.new_tx_draft(wallet_id)?;
         let quote = SellQuote::new(address, amount, memo, 0);
@@ -1724,8 +1749,10 @@ async fn sell_capacity(
         Err(EngineError::Send(
             SendFailure::AmountExceedsBalance { available }
             | SendFailure::AmountWithFeeExceedsBalance { available, .. },
-        )) if available > 0 && available < spendable => Ok(estimate(available).await?.total_sent),
-        estimated => Ok(estimated?.total_sent),
+        )) if available > 0 && available < spendable => {
+            Ok(SellCapacity { spendable: available, net: estimate(available).await?.total_sent })
+        }
+        estimated => Ok(SellCapacity { spendable, net: estimated?.total_sent }),
     }
 }
 
@@ -1925,6 +1952,8 @@ commands! {
 
     /// Quotes the largest Sell deposit the wallet can fund, including its network fee.
     /// Supplying a limit requests a live quote for the actual destination, up to that amount.
+    /// `moved`: what a move from Shielded can add to the Dash wallet for this deposit, in duffs,
+    /// less the room for the deposit's fee; `null` where nothing moves.
     #[facade(
         "NetworkSession::vault",
         "Vault::status",
@@ -1938,16 +1967,18 @@ commands! {
     )]
     fn dex_sell_max(
         state, wallet_id: String, asset_id: String, address: Option<String>, limit: Option<u64>,
+        moved: Option<u64>,
     ) -> Option<DexQuote> {
         let wid = check_wallet_id(&wallet_id)?;
         let (session, _) = open_mainnet(&state).await?;
         let spendable = session.max_spendable(wid, CoinSource::Any, SELL_FEE_MODE).await?;
-        if spendable == 0 {
+        let moved = moved.unwrap_or(0);
+        if spendable == 0 && moved == 0 {
             return Ok(None);
         }
 
         let wallet_address = session.current_receive_address(wid).await?.address;
-        let plain = sell_capacity(&session, wid, spendable, &wallet_address, None).await?;
+        let plain = sell_capacity(&session, wid, spendable, &wallet_address, None).await?.with_moved(moved);
         let mut amount = plain.min(limit.unwrap_or(plain));
         for _ in 0..4 {
             let request = DexQuoteRequest {
@@ -1973,7 +2004,7 @@ commands! {
             if memo.is_none() && deposit_address == wallet_address {
                 return Ok(Some(quote));
             }
-            let net = sell_capacity(&session, wid, spendable, deposit_address, memo).await?;
+            let net = sell_capacity(&session, wid, spendable, deposit_address, memo).await?.with_moved(moved);
             if amount <= net {
                 return Ok(Some(quote));
             }
@@ -2141,7 +2172,8 @@ commands! {
         "NetworkSession::new_tx_draft",
         "TxDraft::set_recipients",
         "TxDraft::set_swap_memo",
-        "TxDraft::keep_out_of_address_book"
+        "TxDraft::keep_out_of_address_book",
+        "TxDraft::small_change_to_fee"
     )]
     fn dex_prepare_sell_draft(
         state,
@@ -2164,6 +2196,8 @@ commands! {
         let draft = session.new_tx_draft(wid)?;
         draft.set_recipients(vec![deposit_recipient(&quote)])?;
         draft.keep_out_of_address_book();
+        // Its Dash may have been moved in from Shielded for it.
+        draft.small_change_to_fee();
         if let Some(m) = memo {
             draft.set_swap_memo(Some(m.into_bytes()))?;
         }
@@ -2619,12 +2653,28 @@ mod tests {
     }
 
     #[test]
-    fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_dust_change() {
+    fn max_counts_what_shielded_adds_to_the_dash_wallet() {
+        let wallet = |spendable, net| SellCapacity { spendable, net };
+        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(0), 4_999_774);
+        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(7_000_000), 12_000_000);
+        assert_eq!(wallet(0, 0).with_moved(7_000_000), 7_000_000, "an empty Dash wallet");
+        assert_eq!(wallet(SMALL_CHANGE, SMALL_CHANGE - 192).with_moved(7_000_000), 7_000_000, "a small coin is left alone");
+        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(u64::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn a_sell_deposit_may_give_a_small_change_to_its_fee() {
+        // What the engine makes of it: one input and one output, all of the change in the fee.
+        check_sell_fee(&summary(192 + SMALL_CHANGE, 192)).unwrap();
+    }
+
+    #[test]
+    fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_small_change() {
         check_sell_fee(&summary(226, 226)).unwrap();
         check_sell_fee(&summary(226 + 545, 226)).unwrap();
-        check_sell_fee(&summary(2 * 226 + SELL_FEE_DUST_ALLOWANCE, 226)).unwrap();
+        check_sell_fee(&summary(2 * 226 + SELL_FEE_CHANGE_ALLOWANCE, 226)).unwrap();
         // A CoinJoin-only source pays everything above the deposit as fee.
-        for fee in [2 * 226 + SELL_FEE_DUST_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
+        for fee in [2 * 226 + SELL_FEE_CHANGE_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
             let err = check_sell_fee(&summary(fee, 226)).unwrap_err();
             assert!(err.message.contains("more fee than expected"), "{fee}: {}", err.message);
         }

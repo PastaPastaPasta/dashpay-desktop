@@ -15,6 +15,8 @@ import { corePools } from "../../format/homeBalance";
 import { WalletName } from "../../components/walletName";
 import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
+import { useSwapFunds } from "../../dex/funds";
+import { listed } from "../../network/choice";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
@@ -894,8 +896,11 @@ export function Pay({
     () => (externalChoice ? resolveCatalogAsset(dexCatalog.data?.assets ?? [], externalChoice.assetId, externalChoice) : null),
     [dexCatalog.data?.assets, externalChoice],
   );
-  const externalAvailable = plainOffer(externalRawAvailable, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state);
+  const externalOwn = plainOffer(externalRawAvailable, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state);
   const externalMaxBudget = coinjoin && coinjoin.state !== "idle" ? core?.core ?? null : null;
+  // While CoinJoin runs, a swap is held to what it leaves of the Dash wallet: an amount past that could take its coins.
+  const externalFunds = useSwapFunds(walletId, externalOwn ?? undefined, external !== null && externalMaxBudget === null && network.kind === "mainnet" && !watchOnly && !trezor);
+  const externalAvailable = externalFunds.available;
   const externalAmount = useExternalPayAmount({
     walletId,
     externalKey: external ? `${external.address}:${external.externalAmount ?? ""}` : null,
@@ -920,7 +925,7 @@ export function Pay({
     : watchOnly ? t("pay.external.watchOnly")
     : externalAmount.waitingForPrice ? externalAmount.unit === "asset" ? t("dex.sell.quoting") : t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
     : null;
-  const externalOver = externalAmount.duffs !== null && externalAvailable != null && externalAmount.duffs > externalAvailable;
+  const externalOver = externalAmount.duffs !== null && externalFunds.short(externalAmount.duffs);
   const externalPending = externalOver ? pendingShortfall(externalAmount.duffs!, externalAvailable!, pendingCore, shown.withUnit) : null;
   const externalBlocked = !external ? null
     : externalHold ?? externalAmount.shownError ?? externalAmount.maxError
@@ -935,10 +940,12 @@ export function Pay({
   const externalQuiet = phoneForm && externalHold === null && (externalLine !== null || externalAmount.shownError === null);
   const externalRow: FromRow = {
     ...rows[0],
-    ...(advanced.coins !== DEFAULT_ADVANCED.coins && {
+    // What the Dash wallet falls short for comes from Shielded: the row names both and what both hold.
+    ...(externalFunds.shielded && { label: listed([sourceLabel("core"), sourceLabel("shielded")]) }),
+    ...((externalFunds.shielded || advanced.coins !== DEFAULT_ADVANCED.coins) && {
       balance: externalAvailable === undefined || discreet ? null : shown.phone ? `${shown.brief(externalAvailable)} ${shown.name}` : shown.withUnit(externalAvailable),
-      detail: undefined,
     }),
+    ...(advanced.coins !== DEFAULT_ADVANCED.coins && { detail: undefined }),
   };
   const continueInDex = () => {
     if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;

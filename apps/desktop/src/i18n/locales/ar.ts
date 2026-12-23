@@ -319,4 +319,6 @@ export const ar: Record<string, Message> = {
   "contacts.pane.moreActions": "إجراءات أخرى",
   "activity.list.taxCategory": "الفئة الضريبية", "activity.list.allCategories": "كل الفئات", "activity.tax.title": "الفئة الضريبية", "activity.tax.automatic": "تلقائي ({category})", "activity.tax.income": "دخل", "activity.tax.expense": "مصروف", "activity.tax.transferIn": "تحويل وارد", "activity.tax.transferOut": "تحويل صادر", "activity.tax.internal": "داخلي", "activity.tax.failed": "تعذر حفظ الفئة الضريبية. حاول مرة أخرى.",
   "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
+  "pay.request.fundedMoved": "لم يُدفع أي شيء. مبلغ DASH الخاص بهذه الدفعة موجود الآن في محفظة Dash أو في طريقه إليها. راجع الدفعة مرة أخرى لإرسالها.",
+  "dex.sell.fundedMoved": "لم تتم أي مبادلة. مبلغ DASH الخاص بهذه المبادلة موجود الآن في محفظة Dash أو في طريقه إليها. راجع المبادلة مرة أخرى لإرسالها.",
 };

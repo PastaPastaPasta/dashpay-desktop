@@ -507,10 +507,16 @@ export function dexHandlers(send: Handlers): Handlers {
     dex_preview_quote: ({ request }, { world }) =>
       quoteWith(world, { seq: 0, quotes: new Map(), drafts: new Map(), paid: new Map() }, "preview", { ...request, dry: true }),
 
-    dex_sell_max: ({ walletId, assetId, address, limit }, ctx) => {
+    dex_sell_max: ({ walletId, assetId, address, limit, moved }, ctx) => {
       const gross = send.max_spendable!({ walletId, source: { kind: "any" }, fee: { kind: "recommended", targetBlocks: 6 } }, ctx);
-      if (gross === 0) return null;
+      const extra = moved ?? 0;
+      if (gross === 0 && extra === 0) return null;
       const capacity = (depositAddress: string, memo: string | null) => {
+        const counted = gross > 10_000 ? gross : 0;
+        const own = gross === 0 ? 0 : ownCapacity(depositAddress, memo);
+        return extra === 0 ? own : Math.max(own, counted + extra);
+      };
+      const ownCapacity = (depositAddress: string, memo: string | null) => {
         const draft = send.new_tx_draft!({ walletId }, ctx);
         try {
           send.draft_set_recipients!({ draft, recipients: [{
@@ -575,6 +581,7 @@ export function dexHandlers(send: Handlers): Handlers {
       const handle = send.new_tx_draft!({ walletId }, ctx);
       state.drafts.set(handle, key);
       if (memo) ctx.world.send.drafts[handle].swapMemo = memo;
+      ctx.world.send.drafts[handle].smallChangeToFee = true;
       send.draft_set_recipients!(
         {
           draft: handle,

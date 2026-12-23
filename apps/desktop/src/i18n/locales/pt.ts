@@ -319,4 +319,6 @@ export const pt: Record<string, Message> = {
   "contacts.pane.moreActions": "Mais ações",
   "activity.list.taxCategory": "Categoria fiscal", "activity.list.allCategories": "Todas as categorias", "activity.tax.title": "Categoria fiscal", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Receita", "activity.tax.expense": "Despesa", "activity.tax.transferIn": "Transf. recebida", "activity.tax.transferOut": "Transf. enviada", "activity.tax.internal": "Interna", "activity.tax.failed": "Não foi possível guardar a categoria fiscal. Tente de novo.",
   "settings.about.license.thirdPartyOpen": "Licenças de terceiros",
+  "pay.request.fundedMoved": "Nada foi pago. Os DASH deste pagamento já estão na sua carteira Dash ou a caminho. Revise o pagamento novamente para enviá-lo.",
+  "dex.sell.fundedMoved": "Nada foi trocado. Os DASH desta troca já estão na sua carteira Dash ou a caminho. Revise a troca novamente para enviá-la.",
 };

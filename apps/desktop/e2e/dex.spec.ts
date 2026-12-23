@@ -923,8 +923,11 @@ for (const theme of FUNCTIONAL_THEMES) {
 
 const SELL_DESTINATION = "0x000000000000000000000000000000000000f1c4";
 
+/** Sell USDC on Arbitrum from the Dash wallet alone: nothing in Shielded, which a swap also counts on. */
 async function openArbitrumSell(page: Page, scenario = "funded") {
   await page.goto(fixtureUrl(scenario, "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-swap").waitFor();
+  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.balance = "0"));
   await page.getByTestId("sidebar-swap").click();
   await page.getByTestId("dex-start-sell").click();
   await page.getByTestId(ARB_USDC).click();

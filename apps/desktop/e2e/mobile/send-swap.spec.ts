@@ -120,7 +120,8 @@ test("a refused amount is said on the row alone, as for a Dash address", async (
 
 test("an amount still confirming says so on the row, and when under the card", async ({ page }, info) => {
   await open(page, info.project.name, BTC, "1", false);
-  await press(page, "30.3");
+  // More than the 30.19697079 DASH it can spend and the 1.25 in Shielded, less than those and the 0.2 pending.
+  await press(page, "31.5");
   await expect(line(page)).toHaveText(/^0\.2\d* DASH pending$/);
   await expect(page.getByTestId("pay-amount-notice")).toHaveText("Try again in a few minutes.");
 });

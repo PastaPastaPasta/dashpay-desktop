@@ -319,4 +319,6 @@ export const de: Record<string, Message> = {
   "contacts.pane.moreActions": "Weitere Aktionen",
   "activity.list.taxCategory": "Steuerkategorie", "activity.list.allCategories": "Alle Kategorien", "activity.tax.title": "Steuerkategorie", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Einnahme", "activity.tax.expense": "Ausgabe", "activity.tax.transferIn": "Übertragung ein", "activity.tax.transferOut": "Übertragung aus", "activity.tax.internal": "Intern", "activity.tax.failed": "Die Steuerkategorie konnte nicht gespeichert werden. Versuche es erneut.",
   "settings.about.license.thirdPartyOpen": "Lizenzen von Drittanbietern",
+  "pay.request.fundedMoved": "Es wurde nichts gezahlt. Die DASH für diese Zahlung sind jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe die Zahlung erneut, um sie zu senden.",
+  "dex.sell.fundedMoved": "Es wurde nichts getauscht. Die DASH für diesen Tausch sind jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe den Tausch erneut, um ihn zu senden.",
 };
