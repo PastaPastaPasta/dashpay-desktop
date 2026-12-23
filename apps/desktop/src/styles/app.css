@@ -5128,6 +5128,14 @@ select.verbatim,
   white-space: nowrap;
 }
 
+/* What goes with a wallet that has an unfinished swap, and the button that copies it (Remove wallet, Wipe). */
+.unfinished-swaps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-xs);
+}
+
 /* A swap's amounts are never cut: they wrap, each with its unit. */
 [data-testid="tx-detail-swap"] .tx-detail-contact-name {
   overflow: visible;

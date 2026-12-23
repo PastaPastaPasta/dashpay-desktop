@@ -182,4 +182,16 @@ export const dex = {
     back: "Back to Swap",
     showTransaction: "Show transaction",
   },
+  /** Remove wallet and Delete all wallet data, for a wallet with a swap that may still pay out or be refunded. */
+  unfinished: {
+    goes: {
+      one: "A swap may not be finished, and its details are deleted with the wallet. Copy them first.",
+      other: "{count} swaps may not be finished, and their details are deleted with the wallet. Copy them first.",
+    },
+    /** Refunds of a sale, and what a purchase buys, go to an address of the wallet. */
+    needsPhrase: "Any Dash that still arrives here needs the recovery phrase or a backup.",
+    /** A wallet its recovery phrase can't bring back. */
+    needsBackup: "Any Dash that still arrives here needs a backup made before.",
+    copy: "Copy swap details",
+  },
 } as const satisfies Tree;

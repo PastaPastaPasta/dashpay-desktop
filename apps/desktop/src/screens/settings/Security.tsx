@@ -20,6 +20,7 @@ import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adapti
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
+import { type Unfinished, UnfinishedSwaps, useUnfinishedSwaps } from "../../dex/unfinished";
 import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
@@ -211,6 +212,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const mobile = device.info.mobile;
   const facts = usePhraseBackups();
   const wallets = useWallets();
+  const unfinished = useUnfinishedSwaps(wallets.data ?? [], network);
   const notBackedUp = phraseNotBackedUp(facts, wallets.data?.find((w) => w.walletId === walletId));
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
@@ -369,7 +371,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
           }}
         />
       )}
-      {sheet === "wipe" && <WipeSheet onClose={() => setSheet(null)} />}
+      {sheet === "wipe" && <WipeSheet unfinished={unfinished} onClose={() => setSheet(null)} />}
       {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
         <PinChangeSheet
           mode={sheet === "change-pin" ? "change" : sheet}
@@ -706,7 +708,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   );
 }
 
-function WipeSheet({ onClose }: { onClose: () => void }) {
+function WipeSheet({ unfinished, onClose }: { unfinished: Unfinished; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const client = useQueryClient();
@@ -763,6 +765,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
               {SecurityText.wipeKeepsCopies(copies)}
             </p>
           )}
+          <UnfinishedSwaps {...unfinished} />
           <div className="form-field">
             <label className="settings-wipe-label" htmlFor={`${id}-sentence`}>{t.rich("settings.security.wipeType", { sentence: <bdi data-testid="settings-wipe-phrase">{SecurityText.wipeAcceptPhrase}</bdi> })}</label>
             <input

@@ -15,8 +15,8 @@ const STATES: readonly { direction: DexOrder["direction"]; status: DexOrderStatu
 ];
 export const SWAPS = STATES.map((s) => ({ ...s, id: `${s.direction}-${s.status}`, memo: s.direction === "sell" && s.status !== "awaitingDeposit" ? MEMO : null }));
 
-/** The wallet's swaps, the first sale paid by its newest sent transaction. */
-export async function seedSwaps(page: Page) {
+/** The wallet's swaps (`ids`: only those), the first one paid by its newest sent transaction. */
+export async function seedSwaps(page: Page, ids: readonly string[] = SWAPS.map((s) => s.id)) {
   await page.evaluate(({ swaps, from, to }) => {
     const { world, emit } = window.__dwFixture!;
     const { summary, rows } = world.wallets[0];
@@ -31,7 +31,7 @@ export async function seedSwaps(page: Page) {
       })),
     };
     emit({ kind: "historyChanged", network: world.launch.network.dirName, walletId: summary.walletId, txids: [] });
-  }, { swaps: SWAPS, from: FROM, to: [...TO] });
+  }, { swaps: SWAPS.filter((s) => ids.includes(s.id)), from: FROM, to: [...TO] });
 }
 
 /** Which of the swaps' amounts the page holds anywhere: its text, its labels, its tooltips. */
