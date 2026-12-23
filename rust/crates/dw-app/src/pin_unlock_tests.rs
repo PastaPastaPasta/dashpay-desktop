@@ -4586,6 +4586,33 @@ fn a_restart_is_asked_for_only_once_no_key_is_left_to_lose() {
     assert_eq!(code(&locked), "app.device_unlock_restart", "{locked}");
 }
 
+/// While a lost PIN is replaced, the index names the new slot before it has a seal: the wallet still
+/// takes no automatic backup. Once it opens with a passphrase, it does.
+#[test]
+fn a_wallet_whose_lost_pin_is_being_replaced_takes_no_automatic_backup() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let id = session.vault().vault_id().unwrap();
+    let bound = state.device.bound(session.data_dir().to_owned());
+    assert!(bound(&id));
+    let during = Arc::new(Mutex::new(None));
+    let (asked, answer, vault) = (Arc::clone(&bound), Arc::clone(&during), id.clone());
+    *store.after_bound_write.lock().unwrap() = Some((
+        1,
+        Box::new(move || *answer.lock().unwrap() = Some(asked(&vault))),
+    ));
+    replace_pin(demo.caller(), NEW_PIN).unwrap();
+    assert_eq!(*during.lock().unwrap(), Some(true));
+    assert!(bound(&id));
+    demo.ok(
+        "pin_to_passphrase",
+        json!({ "pin": NEW_PIN, "newPassphrase": "correct horse battery" }),
+    );
+    assert!(!bound(&id));
+}
+
 /// The new PIN's entry reads back wrong: the vault keeps its old secret, and the PIN stays due.
 #[test]
 fn a_new_pin_that_does_not_read_back_changes_nothing() {

@@ -2910,6 +2910,8 @@ commands! {
         let old = pin_slot(&state, &session).await?.map(|pin| state.device.with_replaced(pin)).unwrap_or_default();
         let index = state.device.index_bytes(&dir, SlotKind::Pin).await?;
         let secret = DeviceSecret::generate()?;
+        // Until the new slot is in force, or the old one named again.
+        let _replacing = state.device.replacing_pin();
         let restore = async |state: &AppState| {
             if let Some(bytes) = index {
                 state.device.restore_index(&dir, SlotKind::Pin, bytes).await;
@@ -3049,6 +3051,8 @@ commands! {
                     state.device.hold_unsettled(&session);
                 } else {
                     state.device.abandon(&dir, SlotKind::Pin, label).await;
+                    // A backup that met the slot was dropped.
+                    session.back_up_after_credential_change();
                 }
                 return Err(e);
             }
