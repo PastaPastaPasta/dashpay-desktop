@@ -3628,8 +3628,13 @@ impl SessionHub {
                 if scanning && !self.scanning(&id) {
                     self.mark_drops(id);
                 }
-                if let Some(rescan) = self.rescan().as_mut() {
+                let back = self.rescan().as_mut().is_some_and(|rescan| {
+                    let replaying = rescan.replaying(&id);
                     rescan.note_height(&id, *height);
+                    replaying && !rescan.replaying(&id)
+                });
+                if back && let Some(replay) = self.replay.get().and_then(std::sync::Weak::upgrade) {
+                    replay.note(crate::replay_record::ReplayNote::Back(id));
                 }
                 // A rescan's last height may change no balance: its holds
                 // are settled once the rescan has noted it (`crate::rescan_hold`).

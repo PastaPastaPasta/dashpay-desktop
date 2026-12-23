@@ -173,6 +173,9 @@ pub(crate) enum ReplayNote {
         height: u32,
         from: u32,
     },
+    /// The hub has seen `wallet`'s rescan end. The store that ends its
+    /// record can come first: the hub then still held it.
+    Back(WalletId),
     /// The app may end soon: the starts follow what is stored now,
     /// however recently they moved ([`FOLLOW_EVERY`]).
     Catchup,
@@ -384,7 +387,7 @@ impl ReplayRecords {
                 .entry(wallet)
                 .or_default()
                 .push((height, from)),
-            ReplayNote::Catchup | ReplayNote::Settled(_) => {}
+            ReplayNote::Back(_) | ReplayNote::Catchup | ReplayNote::Settled(_) => {}
         }
         #[cfg(test)]
         let commit = match &note {
@@ -537,6 +540,9 @@ impl ReplayRecords {
             // Each wallet's last commit that came too soon for its start to
             // follow ([`FOLLOW_EVERY`]), and when it is tried again.
             let mut early = HashMap::<WalletId, (u32, u64, tokio::time::Instant)>::new();
+            // Each wallet's last commit that would end its record, had the
+            // hub not held it.
+            let mut held = HashMap::<WalletId, u32>::new();
             loop {
                 let next = early.iter().min_by_key(|(_, (_, _, at))| *at);
                 let next = next.map(|(wallet, commit)| (*wallet, *commit));
@@ -566,12 +572,22 @@ impl ReplayRecords {
                 };
                 match note {
                     ReplayNote::Committed { wallet, height } => {
-                        records.committed(wallet, height, &manager, &hub).await;
+                        held.remove(&wallet);
+                        if records.committed(wallet, height, &manager, &hub).await {
+                            held.insert(wallet, height);
+                        }
                         let again = (records.follow(wallet, height, number, &manager, &hub)).await;
                         early.remove(&wallet);
                         early.extend(again.map(|at| (wallet, (height, number, at))));
                     }
                     ReplayNote::Truncated { wallet, .. } => records.truncated(wallet).await,
+                    ReplayNote::Back(wallet) => {
+                        if let Some(height) = held.remove(&wallet)
+                            && records.end(wallet, height, &manager, &hub).await
+                        {
+                            held.insert(wallet, height);
+                        }
+                    }
                     ReplayNote::Catchup => {
                         for (wallet, (height, number, _)) in early.drain() {
                             records.scan(wallet, |s| s.followed = None);
@@ -1266,23 +1282,16 @@ impl ReplayRecords {
         }
     }
 
-    /// A committed store at `height`: above the target, with the wallet's
-    /// checkpoint at the target or above, the replay is done and stored. No
-    /// batch made before a rewind is above the checkpoint the rewind read
-    /// under its lock (`stale`), which a new rewind's target is not below,
-    /// so a store above both follows the replay. A fork's lower target, or
-    /// a resume's below the stored checkpoint, waits for a commit above
-    /// `stale` or a clean close; a fork's, also for the checkpoint back at
-    /// the old chain's stored one. Nothing ends after a failed store of the
-    /// wallet (its later checkpoints are not stored), or while the hub
-    /// holds it.
+    /// Applies the commit of a store at `height`: a fork's target follows
+    /// it, and the replay's record ends if it was all that was missing
+    /// ([`Self::end`], as is the result).
     async fn committed(
         &self,
         wallet: WalletId,
         height: u32,
         manager: &Weak<Manager>,
         hub: &Weak<SessionHub>,
-    ) {
+    ) -> bool {
         #[cfg(test)]
         {
             let pause = self.pause_commit.lock().unwrap().take();
@@ -1296,14 +1305,34 @@ impl ReplayRecords {
         if let Some(live) = Self::live(manager, wallet).await {
             self.raise_forked(wallet, height, live).await;
         }
+        self.end(wallet, height, manager, hub).await
+    }
+
+    /// A committed store at `height`: above the target, with the wallet's
+    /// checkpoint at the target or above, the replay is done and stored. No
+    /// batch made before a rewind is above the checkpoint the rewind read
+    /// under its lock (`stale`), which a new rewind's target is not below,
+    /// so a store above both follows the replay. A fork's lower target, or
+    /// a resume's below the stored checkpoint, waits for a commit above
+    /// `stale` or a clean close; a fork's, also for the checkpoint back at
+    /// the old chain's stored one. Nothing ends after a failed store of the
+    /// wallet (its later checkpoints are not stored), or while the hub
+    /// holds it. Returns whether only that kept the record.
+    async fn end(
+        &self,
+        wallet: WalletId,
+        height: u32,
+        manager: &Weak<Manager>,
+        hub: &Weak<SessionHub>,
+    ) -> bool {
         // Read first: the truncations noted so far raise `stale`.
         let due = |r: Option<ReplayRecord>| r.filter(|r| !r.cancelled && height > r.target);
         match self.get(wallet).await {
             Ok(r) if due(r).is_some() => {}
-            Ok(_) => return,
+            Ok(_) => return false,
             Err(e) => {
                 tracing::warn!(error = %e, wallet = %wallet, "could not read the replay record");
-                return;
+                return false;
             }
         }
         let (committed, stale) = (
@@ -1319,20 +1348,18 @@ impl ReplayRecords {
                 .copied(),
         );
         if committed.is_some_and(|(_, failed)| failed) || height <= stale.unwrap_or(0) {
-            return;
+            return false;
         }
-        if hub.upgrade().is_none_or(|hub| Self::held(&hub, wallet)) {
-            return;
-        }
+        let held = hub.upgrade().is_none_or(|hub| Self::held(&hub, wallet));
         let Some(manager) = manager.upgrade() else {
-            return;
+            return false;
         };
         // The manager's lock before the records', as a rewind takes them.
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
         let Some(live) = (wm.get_wallet_info(&wallet.0)).map(|i| i.core_wallet.synced_height())
         else {
-            return;
+            return false;
         };
         let mut records = self.records.lock().await;
         match self.load(&mut records, wallet).await {
@@ -1341,6 +1368,9 @@ impl ReplayRecords {
                     && !self.lift_noted(wallet)
                     && !self.rewind_pending(wallet) =>
             {
+                if held {
+                    return true;
+                }
                 if let Err(e) = self.write(&mut records, wallet, None).await {
                     tracing::warn!(error = %e, wallet = %wallet, "could not delete the finished replay record");
                 }
@@ -1350,6 +1380,7 @@ impl ReplayRecords {
                 tracing::warn!(error = %e, wallet = %wallet, "could not read the replay record")
             }
         }
+        false
     }
 
     /// A commit at `height` of a replay whose target a fork lowered, above

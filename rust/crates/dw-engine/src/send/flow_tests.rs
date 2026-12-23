@@ -3630,7 +3630,8 @@ fn a_quit_after_a_late_coin_replayed_holds_it_until_its_spend_replays() {
         payment.as_ref().map(|p| p.summary().inputs[0].outpoint)
     );
     assert!(offered, "the store keeps the replay's credit");
-    assert!(synced < 100, "resumed at {}, past the replay", synced + 1);
+    // The start may have followed the store at 160: the spend is at 700.
+    assert!(synced <= 160, "resumed at {}, past the replay", synced + 1);
     assert!(replaying(payment), "the spent coin pays after a restart");
     f.see_spent(coin.outpoint);
     f.store_core(CoreChangeSet {
@@ -3978,8 +3979,39 @@ fn a_replays_start_follows_the_first_batch_and_then_at_intervals() {
     every(crate::replay_record::FOLLOW_EVERY * 360);
     f.scan_to(700);
     f.scan_to(1_001);
-    assert_eq!(f.record(), None);
+    eventually("the record's end", || f.record().is_none());
     assert_eq!(syncs.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+/// The store and the hub hear of a rescan's last height apart. When the store
+/// is first, the hub still counts the wallet as rescanning, and the record
+/// stays; it goes as soon as the hub has heard too, not only with the next
+/// block.
+#[test]
+fn a_replay_stored_before_the_hub_hears_of_its_end_ends_with_the_hub() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.rescan(100).unwrap();
+    let hub = &f.session.hub;
+    let rescan = |resume_height, reached| {
+        let mut rescan = hub.rescan();
+        let wallet = rescan.as_mut().unwrap().wallets.get_mut(&f.wallet).unwrap();
+        (wallet.resume_height, wallet.reached) = (resume_height, reached);
+    };
+    // Whatever height the hub hears of, it is not back yet.
+    rescan(u32::MAX, None);
+    f.scan_to(1_001);
+    assert!(f.record().is_some(), "stored, and the hub still waits");
+    // It hears of the last height now.
+    rescan(1_000, Some(700));
+    hub.apply_wallet_event(&platform_wallet::events::WalletEvent::SyncHeightAdvanced {
+        wallet_id: f.wallet.0,
+        height: 1_001,
+    });
+    eventually("the record's end", || f.record().is_none());
+    assert!(!replaying(f.guard()));
 }
 
 /// Seams for commits that come faster than the start follows them.
