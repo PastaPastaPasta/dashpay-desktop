@@ -12,7 +12,7 @@ import {
   ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, ON_THE_WAY_MS, paymentShortfall, sizeLanding, spendsFrom,
   type FundedEstimate, type FundingApi, type FundingPlan,
 } from "../giftCards/funding";
-import { PayFundingRefused } from "./model";
+import { movedNote, PayFundingRefused } from "./model";
 import type { DraftSpec } from "./useDraft";
 
 /** Dash moved for a payment that has not spent it: the coins at `address`, `duffs` in all. The engine gives each
@@ -193,7 +193,7 @@ export async function runAlone(
           return { estimate, cost: left ? 0 : plan.cost, release, spent: () => drop(walletId, aside) };
         } catch (e) {
           // Short of the fee: a later transition's coin is still to land.
-          if (paymentShortfall(e, amount) === null) throw new PayFundingRefused(`${said(e)} ${moved}`);
+          if (paymentShortfall(e, amount) === null) throw new PayFundingRefused(`${said(e)}${movedNote(e, moved)}`);
         }
       }
       if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`);

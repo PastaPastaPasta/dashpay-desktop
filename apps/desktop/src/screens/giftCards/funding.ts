@@ -21,7 +21,7 @@ import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/
 import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, shieldedErrorText, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
-import { isContact, PayFundingRefused, type PayFunding } from "../pay/model";
+import { isContact, movedNote, PayFundingRefused, type PayFunding } from "../pay/model";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { useFormats } from "../ShieldedSheet";
 import { shortfall, type Shortfall } from "./model";
@@ -280,7 +280,7 @@ export async function runFunding(
   const end = Math.min(until, Date.now() + ARRIVAL_LIMIT_MS);
   for (;;) {
     const now = await ask().catch((e: unknown) => {
-      throw new PayFundingRefused(`${said(e)} ${moved}`);
+      throw new PayFundingRefused(`${said(e)}${movedNote(e, moved)}`);
     });
     if ("paid" in now) return { estimate: now.paid, cost };
     // All of it is in and the Dash wallet is still short (a fee above the room moved for it): the next payment brings the rest.

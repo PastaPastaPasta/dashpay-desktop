@@ -101,6 +101,12 @@ describe("paying from Shielded alone", () => {
     expect(w.draft.spendOnly).toHaveBeenLastCalledWith([a.outpoint, c.outpoint]);
   });
 
+  it("whose request was paid meanwhile says only that, not that nothing was paid", async () => {
+    const w = world([[coin(0, AMOUNT + FEE_ROOM)]]);
+    w.draft.estimate.mockRejectedValue(appError("uri.payment_request_paid"));
+    await expect(run(w)).rejects.toMatchObject({ text: "refused: uri.payment_request_paid" });
+  });
+
   it("moves nothing when the kept moves can't be read first, or Shielded refuses", async () => {
     const unread = world([], { shieldedHistory: vi.fn().mockRejectedValue(appError("internal")) });
     await expect(run(unread)).rejects.toMatchObject({ text: "refused: internal" });
