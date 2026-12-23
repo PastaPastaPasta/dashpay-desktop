@@ -1,0 +1,123 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fixtureUrl } from "./helpers";
+
+const BTC = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+
+/** The engine calls so far that reach a swap service or a gift card seller. */
+const contacts = (page: Page) =>
+  page.evaluate(() => window.__dwFixture!.calls.filter((c) => /dex_|gift_card/.test(c) && !["dex_orders", "ctx_gift_card_post_due"].includes(c)));
+const open = (page: Page, extra = "&network=mainnet") => page.goto(fixtureUrl("funded", "light", `&services=ask${extra}`));
+const close = (page: Page, sheet: string) => page.getByTestId(sheet).getByRole("button", { name: "Close", exact: true }).click();
+/** Time for a call that should not come. */
+const settle = (page: Page) => page.waitForTimeout(600);
+
+for (const [network, catalog] of [["mainnet", "dex_assets"], ["testnet", "dex_preview_assets"]] as const)
+  test(`Swap on ${network} contacts nobody until the user agrees`, async ({ page }) => {
+    await open(page, `&network=${network}`);
+    await page.getByTestId("sidebar-swap").click();
+    await expect(page.getByTestId("dex-start-buy")).toBeEnabled();
+    await expect(page.getByTestId("dex-loading")).toHaveCount(0);
+    for (const start of ["dex-start-buy", "dex-start-sell"]) {
+      await page.getByTestId(start).click();
+      await expect(page.getByTestId("services-names")).toHaveText("NEAR Intents and Maya Protocol");
+      await close(page, "swap-services");
+      await expect(page.getByTestId("swap-services")).toHaveCount(0);
+      await expect(page.getByTestId("dex-portal")).toBeVisible();
+    }
+    await settle(page);
+    expect(await contacts(page)).toEqual([]);
+
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByTestId("services-continue").click();
+    await expect(page.getByTestId("dex-buy-step1").getByTestId("dex-selected-asset")).toContainText("BTC");
+    expect(await contacts(page)).toContain(catalog);
+
+    // Agreed once: neither this run nor the next asks again.
+    await page.reload();
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await expect(page.getByTestId("dex-sell-step1")).toBeVisible();
+    await expect(page.getByTestId("swap-services")).toHaveCount(0);
+  });
+
+test("Send asks before it prices another coin's address, and a no keeps what was typed", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(BTC);
+  const go = page.getByTestId("pay-continue-dex");
+  await expect(go).toBeEnabled();
+  await page.getByTestId("pay-amount").fill("1.5");
+  await go.click();
+  await close(page, "swap-services");
+  await expect(page.getByTestId("swap-services")).toHaveCount(0);
+  await expect(page.getByTestId("pay-amount")).toHaveValue("1.5");
+  await settle(page);
+  expect(await contacts(page)).toEqual([]);
+
+  await go.click();
+  await page.getByTestId("services-continue").click();
+  await expect(page.getByTestId("dex-sell-review")).toBeVisible();
+  await expect(page.getByTestId("dex-sell-review")).toContainText("1.5");
+});
+
+test("Stores contacts no gift card seller until the user agrees, and asks by itself once", async ({ page }) => {
+  await open(page);
+  const sheet = page.getByTestId("gift-services");
+  const stores = async () => {
+    await page.getByTestId("sidebar-explore").click();
+    await page.getByTestId("explore-scope").waitFor();
+  };
+  await stores();
+  await expect(page.getByTestId("services-names")).toHaveText("CTX, PiggyCards, Bitrefill and CardsRelay");
+  await close(page, "gift-services");
+  await page.getByTestId("explore-scope-all").click();
+  // The directory still lists its stores, with only its own logos.
+  await expect(page.locator(".explore-row, [data-testid=explore-merchant-row]", { hasText: "Bean & Barrel" }).first().locator(".explore-logo.has-image")).toBeVisible();
+  const hudson = page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" }).first();
+  await expect(hudson).toBeVisible();
+  await expect(hudson.locator(".has-image")).toHaveCount(0);
+  await page.getByTestId("sidebar-home").click();
+  await stores();
+  await settle(page);
+  await expect(sheet).toHaveCount(0);
+
+  // A gift card's own button asks again.
+  await hudson.click();
+  await page.getByTestId("explore-detail-pane").getByTestId("explore-buy-gift-card").click();
+  await close(page, "gift-services");
+  await settle(page);
+  expect(await contacts(page)).toEqual([]);
+
+  await page.getByTestId("explore-detail-pane").getByTestId("explore-buy-gift-card").click();
+  await page.getByTestId("services-continue").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key="hudson market"]')).toBeVisible();
+  await expect(hudson.locator(".has-image")).toBeVisible();
+  expect(await contacts(page)).toEqual(expect.arrayContaining(["ctx_gift_card_merchants", "bitrefill_gift_card_merchants", "cardsrelay_gift_card_merchants"]));
+});
+
+test("sellers turned on before this version still wait, in Stores and My gift cards", async ({ page }) => {
+  await open(page, "&network=mainnet&giftCards=on");
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("services-names")).toHaveText("CTX");
+  await close(page, "gift-services");
+  await page.getByTestId("explore-my-cards").click();
+  await expect(page.getByTestId("gift-services")).toBeVisible();
+  await close(page, "gift-services");
+  await expect(page.getByTestId("explore-scope")).toBeVisible();
+  await settle(page);
+  expect(await contacts(page)).toEqual([]);
+  await page.getByTestId("explore-my-cards").click();
+  await page.getByTestId("services-continue").click();
+  await expect(page.getByTestId("gift-cards")).toBeVisible();
+});
+
+test("Choose sellers opens their switches without contacting one", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("services-choose").click();
+  await page.getByTestId("settings-gift-cards-ctx").check();
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("services-names")).toHaveText("CTX");
+  expect(await contacts(page)).toEqual([]);
+});

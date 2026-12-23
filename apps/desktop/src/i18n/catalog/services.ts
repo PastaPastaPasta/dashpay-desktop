@@ -7,7 +7,7 @@ export const services = {
     detailsTitle: "Coins, amount and addresses",
     details: "When you sell, both can see them.",
     ipTitle: "Your IP address",
-    ip: "Both see it once you open Swap.",
+    ip: "Both see it once you continue.",
     publicTitle: "The swap is public",
     public: "Anyone can link your Dash to the other address.",
   },

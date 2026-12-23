@@ -5300,8 +5300,8 @@ export function exploreTerritories(): Promise<Array<string>> {
 /**
  * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
  */
-export function exploreLogo(merchantId: string): Promise<string | null> {
-  return invoke<string | null>("explore_logo", { merchantId });
+export function exploreLogo(merchantId: string, sellers: boolean): Promise<string | null> {
+  return invoke<string | null>("explore_logo", { merchantId, sellers });
 }
 
 /**
@@ -6227,7 +6227,7 @@ export type CommandArgs = {
   explore_atms: { query: AtmQuery };
   explore_places: { text: string };
   explore_territories: {  };
-  explore_logo: { merchantId: string };
+  explore_logo: { merchantId: string; sellers: boolean };
   explore_open: { kind: RowKind; id: number; action: ExploreAction };
   explore_open_buy: { provider: BuyProvider };
   dex_assets: { walletId: string };

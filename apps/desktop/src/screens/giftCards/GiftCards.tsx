@@ -8,9 +8,10 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
-import { navigate, useUi } from "../../app/ui";
-import { GiftServicesSheet, useServicesSeen } from "../services/ServicesSheet";
-import { generalMoreTab } from "../settings/General";
+import { useUi } from "../../app/ui";
+import { useServicesAgreed } from "../../services/agreed";
+import { GiftServicesSheet } from "../services/ServicesSheet";
+import { openGiftCardSettings, useGiftSellers } from "./sellers";
 import { giftFavoritesKey } from "../../app/walletLocalState";
 import { useCompact } from "../../app/layout";
 import { ActionOnPhone } from "../../components/adaptive";
@@ -39,10 +40,6 @@ type ActiveOrder = {
   initialCardsRelayOrder?: CardsRelayOrder;
 };
 
-function openGiftCardSettings() {
-  navigate("settings", { settingsTab: generalMoreTab(), settingsFocus: "settings-gift-cards" });
-}
-
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
 }
@@ -61,10 +58,16 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
   const b = useBackend();
   const { walletId } = wallet;
   const where = useGiftCountry();
-  const piggySupported = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName)) && network.kind === "mainnet";
-  const ctxEnabled = useUi((s) => s.prefs.ctxGiftCardsNetworks.includes(network.dirName));
-  const bitrefillSupported = useUi((s) => s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName)) && network.kind === "mainnet";
-  const cardsrelaySupported = useUi((s) => s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)) && CARDSRELAY_NETWORKS.includes(network.kind);
+  // A seller that is on is still not contacted until the user agreed to the sellers.
+  const agreed = useServicesAgreed("giftCards");
+  const piggyOn = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName)) && network.kind === "mainnet";
+  const ctxOn = useUi((s) => s.prefs.ctxGiftCardsNetworks.includes(network.dirName));
+  const bitrefillOn = useUi((s) => s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName)) && network.kind === "mainnet";
+  const cardsrelayOn = useUi((s) => s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)) && CARDSRELAY_NETWORKS.includes(network.kind);
+  const piggySupported = agreed && piggyOn;
+  const ctxEnabled = agreed && ctxOn;
+  const bitrefillSupported = agreed && bitrefillOn;
+  const cardsrelaySupported = agreed && cardsrelayOn;
   const isUs = where === "US";
 
   const piggyAccount = useQuery({ queryKey: ["giftCards", walletId, "account"], queryFn: () => b.giftCardAccount(walletId), enabled: piggySupported, gcTime: 0, retry: false, ...WAITS_FOR_NETWORK });
@@ -162,7 +165,8 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
   }, [catalogReady, walletId, network.dirName, where, merchants, bitrefillMerchants.data]);
 
   return {
-    on: piggySupported || ctxEnabled || bitrefillSupported || cardsrelaySupported,
+    /** Some seller is on, agreed to or not. */
+    on: piggyOn || ctxOn || bitrefillOn || cardsrelayOn,
     piggySupported,
     ctxEnabled,
     bitrefillSupported,
@@ -387,7 +391,6 @@ export function GiftBuyPane({
 }) {
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive, created } = useActiveOrder(catalog, wallet.walletId);
-  const [introduced, acceptServices] = useServicesSeen("giftCards");
   // The catalog may re-read while buying: the newest copy of this merchant, else the one chosen.
   const current = catalog.merchants.find((m) => m.key === merchant.key) ?? merchant;
   if (active)
@@ -412,32 +415,22 @@ export function GiftBuyPane({
       />
     );
   return (
-    <>
-      <PurchasePane
-        key={current.key}
-        merchant={current}
-        wallet={wallet}
-        network={network}
-        piggyCatalogReady={catalog.piggyCatalogReady}
-        ctxAccount={catalog.ctxAccount.data ?? null}
-        piggyAccount={catalog.piggyAccount.data ?? null}
-        piggyStored={catalog.piggyStored.data ?? []}
-        bitrefillAccount={catalog.bitrefillAccount.data ?? null}
-        cardsrelayAccount={catalog.cardsrelayAccount.data ?? null}
-        onClose={onClose}
-        onOrderCreated={created}
-        details={details}
-        signInOffers={signInOffers}
-      />
-      {!introduced && (
-        <GiftServicesSheet
-          sellers={{ ctx: catalog.ctxEnabled, piggy: catalog.piggySupported, bitrefill: catalog.bitrefillSupported, cardsrelay: catalog.cardsrelaySupported }}
-          onContinue={acceptServices}
-          onChoose={openGiftCardSettings}
-          onClose={onClose}
-        />
-      )}
-    </>
+    <PurchasePane
+      key={current.key}
+      merchant={current}
+      wallet={wallet}
+      network={network}
+      piggyCatalogReady={catalog.piggyCatalogReady}
+      ctxAccount={catalog.ctxAccount.data ?? null}
+      piggyAccount={catalog.piggyAccount.data ?? null}
+      piggyStored={catalog.piggyStored.data ?? []}
+      bitrefillAccount={catalog.bitrefillAccount.data ?? null}
+      cardsrelayAccount={catalog.cardsrelayAccount.data ?? null}
+      onClose={onClose}
+      onOrderCreated={created}
+      details={details}
+      signInOffers={signInOffers}
+    />
   );
 }
 
@@ -445,13 +438,14 @@ export function GiftBuyPane({
 
 /** The cards bought, newest first, each opening its voucher (and "Buy again" its purchase); the
  * providers' accounts behind Accounts. With every provider off, the way to turn them on. */
-export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletSummary; network: NetworkInfo; onOtherStore?: () => void }) {
+export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet: WalletSummary; network: NetworkInfo; onBack: () => void; onOtherStore?: () => void }) {
   const t = useT();
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive } = useActiveOrder(catalog, wallet.walletId);
   const [accounts, setAccounts] = useState(false);
   const [again, setAgain] = useState<UnifiedMerchant | null>(null);
   const accountsButton = useRef<HTMLButtonElement>(null);
+  const { sellers, ask } = useGiftSellers(network);
   const compact = useCompact();
   const { walletId } = wallet;
   const c = catalog;
@@ -468,6 +462,8 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
         </DashButton>
       </div>
     );
+
+  if (ask) return <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={onBack} />;
 
   const anySignedIn = c.piggySignedIn || c.ctxSignedIn || c.bitrefillSignedIn || c.cardsrelaySignedIn;
   if (again)

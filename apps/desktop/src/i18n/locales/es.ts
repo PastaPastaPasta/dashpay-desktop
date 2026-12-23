@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const es: Record<string, Message> = {
+  "services.continue": "Continuar", "services.swap.title": "Quién ve tu intercambio", "services.swap.detailsTitle": "Monedas, importe y direcciones", "services.swap.details": "Cuando vendes, ambos pueden verlos.", "services.swap.ipTitle": "Tu dirección IP", "services.swap.ip": "Ambos la ven en cuanto continúas.", "services.swap.publicTitle": "El intercambio es público", "services.swap.public": "Cualquiera puede vincular tu Dash con la otra dirección.", "services.giftCards.title": "Quién ve tu pedido", "services.giftCards.emailTitle": "Tu correo electrónico", "services.giftCards.email": "Va al vendedor al que le compras.", "services.giftCards.orderTitle": "Tu pedido y tu pago", "services.giftCards.order": "El mismo vendedor. Algunos reciben además una dirección de reembolso.", "services.giftCards.ipTitle": "Tu dirección IP", "services.giftCards.ip": "Todos los vendedores la ven, incluso mientras exploras.", "services.giftCards.ipBitrefill": "Todos los vendedores la ven, incluso mientras exploras. Bitrefill también ve tu país.", "services.giftCards.choose": "Elegir vendedores",
   "shell.sidebar.updateAvailable": "Actualización disponible", "shell.sidebar.restartToUpdate": "Reiniciar para actualizar",
   "components.date.at": "{date} a las {time}",
   "common.cancel": "Cancelar", "common.save": "Guardar", "common.listSeparator": ", ",

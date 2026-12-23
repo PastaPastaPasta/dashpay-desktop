@@ -48,7 +48,8 @@ import { fundsRows, useChosenFunds, usePayFunds, type FundsChoice } from "../pay
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import type { DraftSpec } from "../pay/useDraft";
-import { SwapServicesSheet, useServicesSeen } from "../services/ServicesSheet";
+import { servicesAgreed, useServicesAgreed } from "../../services/agreed";
+import { SwapServicesSheet } from "../services/ServicesSheet";
 import "./dex.css";
 
 type Mode =
@@ -291,10 +292,24 @@ function DexAddress({ value, testId }: { value: string | null | undefined; testI
   return compact ? <AddressLine address={value} testId={testId} /> : <span className="dex-mono" data-testid={testId}>{value}</span>;
 }
 
+/** Runs `then` once the user agreed to the swap services: at once, or from the sheet that asks. */
+type Ask = (then: () => void) => void;
+
 export function DexPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
+  const [asking, setAsking] = useState<{ then: () => void } | null>(null);
+  const ask: Ask = (then) => (servicesAgreed("swap") ? then() : setAsking({ then }));
   return (
     <Page route="swap">
-      {network.kind === "mainnet" ? <DexMainnet wallet={wallet} network={network} /> : <DexPreview wallet={wallet} network={network} />}
+      {network.kind === "mainnet" ? <DexMainnet wallet={wallet} network={network} ask={ask} /> : <DexPreview wallet={wallet} network={network} ask={ask} />}
+      {asking && (
+        <SwapServicesSheet
+          onAgreed={() => {
+            setAsking(null);
+            asking.then();
+          }}
+          onClose={() => setAsking(null)}
+        />
+      )}
     </Page>
   );
 }
@@ -302,12 +317,12 @@ export function DexPage({ wallet, network }: { wallet: WalletSummary; network: N
 /** Swaps run on mainnet only (dw-app refuses every other network). Elsewhere the same screens run
  * on a preview: the assets and live prices, dry quotes for example addresses, no orders; the last
  * step of each swap is shown and disabled. */
-function DexPreview({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
+function DexPreview({ wallet, network, ask }: { wallet: WalletSummary; network: NetworkInfo; ask: Ask }) {
   const b = useBackend();
   const preview = useMemo(() => previewBackend(b), [b]);
   return (
     <BackendContext.Provider value={preview}>
-      <DexMainnet wallet={wallet} network={network} preview />
+      <DexMainnet wallet={wallet} network={network} ask={ask} preview />
     </BackendContext.Provider>
   );
 }
@@ -326,7 +341,7 @@ function previewBackend(b: Backend): Backend {
   return new Proxy(b, { get: (target, key, receiver) => (Object.hasOwn(overrides, key) ? overrides[key as keyof Backend] : Reflect.get(target, key, receiver)) });
 }
 
-function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummary; network: NetworkInfo; preview?: boolean }) {
+function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletSummary; network: NetworkInfo; ask: Ask; preview?: boolean }) {
   const compact = useCompact();
   const t = useT();
   const b = useBackend();
@@ -356,15 +371,15 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   // Each hand-off from Pay starts Sell over: a kept Review must not pay the quote it pinned before.
   const [handoffs, setHandoffs] = useState(0);
 
-  const [buyAssetId, setBuyAssetId] = useState("BTC.BTC");
+  /** `null`: the default, chosen once the assets are read, then kept. */
+  const [chosenBuyAsset, setBuyAssetId] = useState<string | null>(null);
   const [buyAmount, setBuyAmount] = useState("");
   const [buyRefund, setBuyRefund] = useState("");
   const [buyActiveOrderId, setBuyActiveOrderId] = useState<string | null>(null);
 
-  const [introduced, acceptServices] = useServicesSeen("swap");
-  // The preview off mainnet quotes example addresses, so there is nothing of the user's to say.
-  const introduce = !introduced && !preview && ((mode.kind === "sell") || (mode.kind === "buy" && mode.step !== "deposit"));
-
+  // Until the user agrees, nothing is read from the swap services: starting a swap asks, and a saved
+  // swap's status is read again only when Refresh asks.
+  const agreed = useServicesAgreed("swap");
   const catalog = useDexAssets(walletId);
 
   const ordersQuery = useQuery({
@@ -376,6 +391,11 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
 
   const assets = catalog.data?.assets ?? [];
   const nearError = catalog.data?.nearError ?? null;
+  const defaultBuy = useMemo(() => defaultBuyAsset(assets)?.id ?? null, [assets]);
+  const buyAssetId = chosenBuyAsset ?? defaultBuy ?? "BTC.BTC";
+  useEffect(() => {
+    if (mode.kind === "buy" && chosenBuyAsset === null && defaultBuy !== null) setBuyAssetId(defaultBuy);
+  }, [mode.kind, chosenBuyAsset, defaultBuy]);
   const buyableCount = useMemo(() => assets.filter((a) => a.supportsBuy).length, [assets]);
   const orders = ordersQuery.data ?? [];
 
@@ -437,7 +457,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   const [refreshOks, setRefreshOks] = useState<Record<string, number>>({});
   const refreshSingleOrder = useCallback(
     async (orderId: string) => {
-      if (inFlightOrders.current.has(orderId)) return;
+      if (!servicesAgreed("swap") || inFlightOrders.current.has(orderId)) return;
       inFlightOrders.current.add(orderId);
       try {
         await b.dexRefreshOrder(walletId, orderId);
@@ -505,14 +525,14 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
         amountMask={amountMask}
         loading={ordersQuery.isFetching}
         asset={asset}
-        onRefreshOrder={refreshSingleOrder}
+        onRefreshOrder={agreed ? refreshSingleOrder : async (id) => ask(() => void refreshSingleOrder(id).catch(() => undefined))}
         refreshOk={refreshOks[mode.orderId] ?? 0}
         onBack={() => setMode({ kind: "portal" })}
       />
     );
   }
 
-  if (mode.kind === "sell" && !introduce) {
+  if (mode.kind === "sell") {
     return (
       <SellFlow
         key={handoffs}
@@ -569,7 +589,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
     );
   }
 
-  if (mode.kind === "buy" && !introduce) {
+  if (mode.kind === "buy") {
     const activeOrder = buyActiveOrderId ? orders.find((o) => o.id === buyActiveOrderId) ?? null : null;
     return (
       <BuyFlow
@@ -606,8 +626,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
 
   // Portal view
   const startBuy = () => {
-    const firstBuy = defaultBuyAsset(assets);
-    if (firstBuy) setBuyAssetId(firstBuy.id);
+    setBuyAssetId(null);
     setBuyAmount("");
     setBuyRefund("");
     setBuyActiveOrderId(null);
@@ -622,7 +641,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
 
   return (
     <div className="dex-stack" data-testid="dex-portal">
-      {catalog.isPending && <LoadingState testId="dex-loading" text={t("dex.portal.loading")} />}
+      {agreed && catalog.isPending && <LoadingState testId="dex-loading" text={t("dex.portal.loading")} />}
 
       {catalog.isError && (
         <section className="card-l1 dex-panel">
@@ -646,12 +665,12 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
         // A phone: the two ways as two rows of one group, no title repeating its button.
         <ul className="ph-group dex-portal-rows" role="list" data-testid="dex-portal-rows">
           <li>
-            <ActionOnPhone variant="tintedBlue" icon="buyDash" tone="blue" data-testid="dex-start-buy" disabled={buyableCount === 0} onClick={startBuy}>
+            <ActionOnPhone variant="tintedBlue" icon="buyDash" tone="blue" data-testid="dex-start-buy" disabled={agreed && buyableCount === 0} onClick={() => ask(startBuy)}>
               {t("dex.portal.buyAction")}
             </ActionOnPhone>
           </li>
           <li>
-            <ActionOnPhone variant="tintedBlue" icon="send" tone="blue" data-testid="dex-start-sell" disabled={depositPending || assets.length === 0} value={depositPending ? t("pay.confirm.sending") : undefined} onClick={startSell}>
+            <ActionOnPhone variant="tintedBlue" icon="send" tone="blue" data-testid="dex-start-sell" disabled={depositPending || (agreed && assets.length === 0)} value={depositPending ? t("pay.confirm.sending") : undefined} onClick={() => ask(startSell)}>
               {t("dex.portal.sellAction")}
             </ActionOnPhone>
           </li>
@@ -662,7 +681,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
             <div className="dex-portal-copy">
               <h2>{t("dex.portal.buyTitle")}</h2>
             </div>
-            <DashButton variant="filledBlue" fill data-testid="dex-start-buy" disabled={buyableCount === 0} onClick={startBuy}>
+            <DashButton variant="filledBlue" fill data-testid="dex-start-buy" disabled={agreed && buyableCount === 0} onClick={() => ask(startBuy)}>
               {t("dex.portal.buyAction")}
             </DashButton>
           </section>
@@ -675,9 +694,9 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
               variant="tintedBlue"
               fill
               data-testid="dex-start-sell"
-              disabled={depositPending || assets.length === 0}
+              disabled={depositPending || (agreed && assets.length === 0)}
               why={depositPending ? t("pay.confirm.sending") : undefined}
-              onClick={startSell}
+              onClick={() => ask(startSell)}
             >
               {t("dex.portal.sellAction")}
             </DashButton>
@@ -690,7 +709,7 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
         <section className="card-l1 dex-panel" data-testid="dex-orders">
           <div className="dex-panel-head">
             <h2>{t("dex.portal.activeSwaps")}</h2>
-            <DashButton variant="tintedGray" size="small" onClick={() => void refreshActiveOrders()}>
+            <DashButton variant="tintedGray" size="small" onClick={() => ask(() => void refreshActiveOrders())}>
               {t("dex.portal.refreshAll")}
             </DashButton>
           </div>
@@ -720,15 +739,6 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
             ))}
           </ul>
         </section>
-      )}
-      {introduce && (
-        <SwapServicesSheet
-          onContinue={acceptServices}
-          onClose={() => {
-            setPrefillBanner(null);
-            setMode({ kind: "portal" });
-          }}
-        />
       )}
     </div>
   );

@@ -22,6 +22,7 @@ import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
 import { catchUpArrival, keepsSettled } from "../components/emptyStates";
 import { resetUnderway } from "../tools/repair";
+import { useServicesAgreed } from "../services/agreed";
 
 /** A history query without its paging fields. */
 export type HistoryFilter = Omit<HistoryRequest, "cursor" | "limit">;
@@ -1325,12 +1326,14 @@ export function useDexOrders(walletId: string, enabled = true) {
   return useQuery({ ...dexOrdersQuery(useBackend(), walletId), enabled });
 }
 
+/** The swap services' assets and prices, read only once the user agreed to those services. */
 export function useDexAssets(walletId: string, enabled = true) {
   const b = useBackend();
+  const agreed = useServicesAgreed("swap");
   return useQuery({
     queryKey: keys.dexAssets(walletId),
     queryFn: () => b.dexAssets(walletId),
-    enabled: enabled && typeof b.dexAssets === "function",
+    enabled: agreed && enabled && typeof b.dexAssets === "function",
     staleTime: 60_000,
     retry: false,
   });

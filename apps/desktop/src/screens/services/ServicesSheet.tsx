@@ -1,28 +1,17 @@
-// Shown once, before the first swap and the first gift card purchase: which outside services the
-// flow goes through and what they see. Closing it leaves the flow; nothing typed was sent yet.
+// Asked once, before Swap or gift cards first reach an outside service: which ones, and what they
+// see. Continue agrees; closing it sends nothing (services/agreed.ts).
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { DashButton } from "../../components/basics";
 import { VectorIcon, type VectorName } from "../../components/icons/vector";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { listed } from "../../network/choice";
 import type { ProviderId } from "../giftCards/model";
+import { openGiftCardSettings } from "../giftCards/sellers";
 import { useProviderName } from "../giftCards/ProviderIdentity";
-import { servicesSeen, setServicesSeen, type ServiceFlow } from "./seen";
+import { agreeToServices } from "../../services/agreed";
 import "./services.css";
-
-/** Whether `flow`'s sheet was accepted on this device, and how to accept it. */
-export function useServicesSeen(flow: ServiceFlow): [seen: boolean, accept: () => void] {
-  const [seen, setSeen] = useState(() => servicesSeen(flow));
-  return [
-    seen,
-    () => {
-      setServicesSeen(flow);
-      setSeen(true);
-    },
-  ];
-}
 
 type Point = { icon: VectorName; title: string; text: string };
 
@@ -56,7 +45,7 @@ function ServicesSheet({ title, names, points, testId, onContinue, onClose, chil
   );
 }
 
-export function SwapServicesSheet({ onContinue, onClose }: { onContinue: () => void; onClose: () => void }) {
+export function SwapServicesSheet({ onAgreed, onClose }: { onAgreed: () => void; onClose: () => void }) {
   const t = useT();
   return (
     <ServicesSheet
@@ -68,31 +57,35 @@ export function SwapServicesSheet({ onContinue, onClose }: { onContinue: () => v
         { icon: "eye", title: t("services.swap.publicTitle"), text: t("services.swap.public") },
       ]}
       testId="swap-services"
-      onContinue={onContinue}
+      onContinue={() => {
+        agreeToServices("swap");
+        onAgreed();
+      }}
       onClose={onClose}
     />
   );
 }
 
-const SELLERS: ProviderId[] = ["ctx", "piggy", "bitrefill", "cardsrelay"];
-
-export function GiftServicesSheet({ sellers, onContinue, onChoose, onClose }: { sellers: Record<ProviderId, boolean>; onContinue: () => void; onChoose: () => void; onClose: () => void }) {
+export function GiftServicesSheet({ sellers, onAgreed, onClose }: { sellers: readonly ProviderId[]; onAgreed: () => void; onClose: () => void }) {
   const t = useT();
   const name = useProviderName();
   return (
     <ServicesSheet
       title={t("services.giftCards.title")}
-      names={SELLERS.filter((s) => sellers[s]).map(name)}
+      names={sellers.map(name)}
       points={[
         { icon: "mail", title: t("services.giftCards.emailTitle"), text: t("services.giftCards.email") },
         { icon: "giftCard", title: t("services.giftCards.orderTitle"), text: t("services.giftCards.order") },
-        { icon: "globe", title: t("services.giftCards.ipTitle"), text: t(sellers.bitrefill ? "services.giftCards.ipBitrefill" : "services.giftCards.ip") },
+        { icon: "globe", title: t("services.giftCards.ipTitle"), text: t(sellers.includes("bitrefill") ? "services.giftCards.ipBitrefill" : "services.giftCards.ip") },
       ]}
       testId="gift-services"
-      onContinue={onContinue}
+      onContinue={() => {
+        agreeToServices("giftCards");
+        onAgreed();
+      }}
       onClose={onClose}
     >
-      <DashButton variant="tintedGray" size="large" fill data-testid="services-choose" onClick={onChoose}>
+      <DashButton variant="tintedGray" size="large" fill data-testid="services-choose" onClick={openGiftCardSettings}>
         {t("services.giftCards.choose")}
       </DashButton>
     </ServicesSheet>
