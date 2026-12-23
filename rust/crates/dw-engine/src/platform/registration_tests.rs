@@ -477,8 +477,20 @@ fn platform_identity() -> String {
     flow::b58(&dpp::prelude::Identifier::from([0x51u8; 32]))
 }
 
+/// An identity index that no search reaches.
+const FAR: u32 = 25;
+
 #[derive(Default)]
 struct World {
+    /// The seed's identities on Platform that the wallet does not know; a
+    /// search reaches those below its gap.
+    elsewhere: Vec<(u32, String)>,
+    /// What asking Platform for an identity, and the search, fail with.
+    unreachable: Option<PlatformError>,
+    unsearchable: Option<PlatformError>,
+    /// What the search fails with once it has stored what it reached.
+    search_ends: Option<PlatformError>,
+    searches: u32,
     /// What a Shielded-funded registration reads.
     shielded: super::registration::ShieldedFacts,
     /// The proved balances of the Platform addresses (stored nonce: the
@@ -646,6 +658,8 @@ struct Fake {
     /// ledger read (the row `Unfunded` at a free index) and `enter_funding`.
     /// Sets `hung`.
     spendable_hold: AtomicBool,
+    /// `search_identities` waits while set. Sets `hung`.
+    search_hold: AtomicBool,
     w: Mutex<World>,
 }
 
@@ -682,6 +696,7 @@ impl Fake {
             hung: AtomicBool::new(false),
             permit_hold: AtomicBool::new(false),
             spendable_hold: AtomicBool::new(false),
+            search_hold: AtomicBool::new(false),
             w: Mutex::new(World {
                 spendable: Spendable {
                     duffs: COIN,
@@ -813,7 +828,17 @@ fn published(profile: &ProfileRecord) -> ProfileRecord {
 
 impl RegistrationLib for Fake {
     async fn tracked_locks(&self) -> Vec<LockInfo> {
-        self.w().locks.clone()
+        // As `PwLib` reads a lock no identity can be made from.
+        let keys = super::keys_policy::registration_specs().len();
+        let version = PlatformVersion::latest();
+        let least = super::credit_costs::registration_floor_duffs(version, keys).unwrap();
+        let mut locks = self.w().locks.clone();
+        for lock in locks.iter_mut().filter(|l| l.registration) {
+            if lock.amount < least || lock.outpoint.vout != 0 {
+                lock.status = lock.status.unfit();
+            }
+        }
+        locks
     }
 
     async fn identities(&self) -> Result<Vec<(u32, String)>, PlatformError> {
@@ -1004,6 +1029,7 @@ impl RegistrationLib for Fake {
             LockStatus::ChainLocked => TrackedStatus::ChainLocked,
             LockStatus::Consumed => TrackedStatus::Consumed,
             LockStatus::RecoveredFromChain => TrackedStatus::RecoveredFromChain,
+            LockStatus::Unfit { .. } => unreachable!("read, never tracked"),
         };
         // As `fund` signs it: one input, its sighash the txid's bytes.
         Some(TrackedRow {
@@ -1036,12 +1062,29 @@ impl RegistrationLib for Fake {
 
     async fn find_identity(&self, outpoint: OutPoint) -> Result<Option<String>, PlatformError> {
         let id = flow::b58(&flow::identity_for(outpoint));
-        Ok(self
-            .w()
-            .identities
-            .iter()
-            .any(|(_, i)| *i == id)
-            .then_some(id))
+        let w = self.w();
+        if let Some(e) = w.unreachable.clone() {
+            return Err(e);
+        }
+        let on_platform = w.identities.iter().chain(&w.elsewhere);
+        Ok(on_platform.map(|(_, i)| i).any(|i| *i == id).then_some(id))
+    }
+
+    async fn search_identities(&self, gap: u32) -> Result<(), PlatformError> {
+        while self.search_hold.load(Ordering::SeqCst) {
+            self.hung.store(true, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let mut w = self.w();
+        w.searches += 1;
+        if let Some(e) = w.unsearchable.clone() {
+            return Err(e);
+        }
+        let found = std::mem::take(&mut w.elsewhere);
+        let (near, far) = found.into_iter().partition(|(index, _)| *index < gap);
+        w.identities.extend::<Vec<_>>(near);
+        w.elsewhere = far;
+        w.search_ends.clone().map_or(Ok(()), Err)
     }
 
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
@@ -3648,6 +3691,8 @@ fn real_spendable_excludes_a_manually_locked_coin() {
     let spendable = f.engine.block_on(lib.spendable()).unwrap();
     assert_eq!((spendable.duffs, spendable.protected), (0, 1));
 
+    // No Platform here: the search before a first identity was just done.
+    f.session.platform.identity_checks.note_search(f.wallet);
     let started = f.engine.block_on(registration::start(
         &f.session,
         f.wallet,
@@ -4214,6 +4259,8 @@ fn an_untracked_locks_reservation_does_not_block_the_next_start() {
     // The library drops the lock, as a later definite rejection does.
     untrack(&f, &wallet, lock);
     assert!(!reads_reserved(&f, coin));
+    // No Platform here: the search before a first identity was just done.
+    f.session.platform.identity_checks.note_search(f.wallet);
     let grant = f.grant(COIN, 10 * COIN * 1000, Credential::None);
     let started = f.engine.block_on(registration::start(
         &f.session,

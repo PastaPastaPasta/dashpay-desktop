@@ -177,6 +177,33 @@ test("Help & support: contact support in a sheet, links open outside, the versio
   await noSideways(page);
 });
 
+test("Report a problem shares the report with the app's log, a feature request without it, and the sheet keeps its place", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __shared: unknown[] };
+    w.__shared = [];
+    navigator.share = async (data) => void w.__shared.push(data);
+  });
+  await openPhone(page);
+  await fromMore(page, "help-contact");
+  const report = page.getByTestId("contact-support-diagnostics");
+  const withLog = page.getByTestId("contact-support-intro-log");
+  await expect(withLog).toBeVisible();
+  await expect(page.getByTestId("contact-support-intro")).toBeHidden();
+  await expect(report).toContainText("Logs: attached.");
+  await settle(page);
+  const before = await report.boundingBox();
+  await page.getByTestId("contact-support-share").tap();
+  await page.getByTestId("contact-support-kind").tap();
+  await page.getByTestId("contact-support-kind-menu").waitFor();
+  await page.getByRole("option").nth(1).tap();
+  await expect(withLog).toBeHidden();
+  await expect(page.getByTestId("contact-support-intro")).toBeVisible();
+  await expect(report).toContainText("Logs: not attached.");
+  expect(await report.boundingBox()).toEqual(before);
+  await page.getByTestId("contact-support-share").tap();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __shared: { supportLog?: boolean }[] }).__shared.map((s) => s.supportLog))).toEqual([true, false]);
+});
+
 test("the top bar: nothing for one wallet without DashPay, the profile once joined, the switcher for two", async ({ page }) => {
   await openPhone(page);
   await expect(page.getByTestId("hero")).toBeVisible();

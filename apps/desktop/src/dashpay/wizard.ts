@@ -146,6 +146,8 @@ export class RegistrationWizard extends Model {
   draft: string | null = null;
   /** A name registered from credits this session (D6): its result shows until Done. */
   named: { label: string; result: NameOutcome } | null = null;
+  /** A start found that the phrase already has an identity: it shows until the user goes on. */
+  found = false;
   running: RunningCall | null = null;
   /** The last call's refusal, as the screen says it (`startErrorText`); cleared by the next call. */
   error: unknown = null;
@@ -183,6 +185,7 @@ export class RegistrationWizard extends Model {
     this.requestInviter = true;
     this.draft = null;
     this.named = null;
+    this.found = false;
     this.error = null;
     this.wedge = null;
     this.requoteAt = null;
@@ -339,6 +342,7 @@ export class RegistrationWizard extends Model {
     this.sourceDeferred = false;
     this.draft = null;
     this.named = null;
+    this.found = false;
     this.error = null;
     this.wedge = null;
     this.finished = null;
@@ -520,7 +524,11 @@ export class RegistrationWizard extends Model {
     } catch (e) {
       const draft = hasCode(e, "registration.in_progress") && e.data?.kind === "draft" ? e.data.draft : null;
       if (draft !== null && kind === "start") await this.#inProgress(draft, e);
-      else this.error = e;
+      else if (hasCode(e, "registration.identity_found")) {
+        // The page shows the identity; no step is left to pay for another.
+        this.found = true;
+        this.step = null;
+      } else this.error = e;
     } finally {
       this.running = null;
       this.changed();
