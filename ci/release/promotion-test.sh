@@ -332,6 +332,32 @@ two_at_once() {
   check "repair: but not while there is a hold" 'refused "release-hold issues: 5" && [[ $(latest) == v1.0.1 ]]'
 }
 
+# A version is taken back while it is being promoted: whoever was first, the warning stays.
+undone() { [[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.0 && $(rel v1.0.1 .prerelease) == true ]] && rel v1.0.1 .body | grep -q "Do not use v1.0.1"; }
+taken_back_meanwhile() {
+  good; MEANWHILE_CALL=0 promote v1.0.1
+  at=$(cat "$FAKE/write-call") calls=$(cat "$FAKE/calls")
+  for ((c = at - 4; c <= calls; c++)); do
+    # Right before the write itself nobody can see it any more. promoted_meanwhile covers that from the other side.
+    ((c != at)) || continue
+    good; printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL; ci/release/promote.sh --take-back v1.0.1 --reason '$bad' --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
+    MEANWHILE_CALL=$c promote v1.0.1
+    check "taken back during a promotion, at call $c, with its write at call $at: it stays taken back" 'undone && { ((c > at)) || refused "its page is '"'taken-back'"' now"; }'
+  done
+}
+
+promoted_meanwhile() {
+  good; promote v1.0.1; page=$(rel v1.0.1 .body)
+  good; MEANWHILE_CALL=0 promote --take-back v1.0.1 --reason "$bad"
+  at=$(cat "$FAKE/write-call") calls=$(cat "$FAKE/calls")
+  for ((c = at + 1; c <= calls; c++)); do
+    good; jq -n --arg body "$page" '{prerelease: false, make_latest: "true", body: $body}' > "$FAKE/late.json"
+    echo "unset MEANWHILE_CALL; gh api -X PATCH repos/o/r/releases/$(rel v1.0.1 .id) --input '$FAKE/late.json' --silent" > "$FAKE/meanwhile"
+    MEANWHILE_CALL=$c promote --take-back v1.0.1 --reason "$bad"
+    check "a promotion's late write goes over a take-back, $((c - at)) calls after it: it is taken back again" '[[ $rc -eq 0 ]] && undone'
+  done
+}
+
 old_answers() {
   # GitHub answers from before a write for a moment.
   for old in 1 2 3; do
@@ -345,6 +371,12 @@ old_answers() {
     n=$(state .writes); printf '%s\n' "cd '$PWD'" "unset MEANWHILE STALE; ci/release/promote.sh v1.1.0 --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
     MEANWHILE=$((n + 1)) STALE=$old promote v1.0.1
     check "old answers: $old of them while a second person promotes a newer version, which ends as Latest" '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.1.0 ]]'
+  done
+  for old in 1 2 3 4; do # from the list of releases on, which is call 3 for a released version
+    good; STALE=0 promote v1.0.1; rm -f "$FAKE/calls"; n=$(state .writes); echo "echo $old > '$FAKE/stale-reads'" > "$FAKE/meanwhile"
+    MEANWHILE_CALL=3 STALE=0 promote v1.0.1
+    check "old answers: $old of them for a second person who promotes the same version again, and nothing changes" \
+      '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.0.1 && $(state .writes) -eq $n ]]'
   done
   good; STALE=99 promote v1.0.1
   check "old answers: when they do not stop, it says so and leaves the promoted version" 'refused "does not show it yet" && [[ $(latest) == v1.0.1 ]]'
@@ -386,7 +418,7 @@ group() { # group NAME: its cases in a copy of the repository
   exit "$fail"
 }
 pids=()
-groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once old_answers not_released taking_back_pages)
+groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once taken_back_meanwhile promoted_meanwhile old_answers not_released taking_back_pages)
 for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)
@@ -462,7 +494,14 @@ check "stored formats: a new variant of a stored enum counts" '[[ $rc -eq 0 ]] &
 run formats v1.0.1 main
 check "stored formats: a version without a list is refused" 'refused "has no ci/release/stored-formats.txt"'
 echo 'rust/crates/dw-vault/src/gone.rs FORMAT' >> "$here"; run formats v1.0.0 v1.0.1
-check "stored formats: a name that only main knows does not stop an older version" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
+check "stored formats: a name that only main knows does not stop an older version, and is named" \
+  '[[ $rc -eq 0 && "$(cat "$work/out")" == "stored-formats: ignored, because only the list here names it"*": rust/crates/dw-vault/src/gone.rs FORMAT" ]]'
+for mark in - phone; do
+  sed "s/^\(.*file.rs FORMAT\)\$/$mark \1/" "$base/list" > "$here"; run formats v1.0.0 v1.1.0
+  check "stored formats: '$mark' on main does not switch off what the version's own list calls stored" \
+    '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out" && grep -q "the lists disagree about this one, .*: rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+done
+cp "$base/list" "$here"; echo 'rust/crates/dw-vault/src/gone.rs FORMAT' >> "$here"
 (cd "$base/repo" && git add ci/release && git commit -q -m "a wrong list"); run formats v1.0.0 main
 check "stored formats: but a name in the version's own list must exist" 'refused "the list names rust/crates/dw-vault/src/gone.rs FORMAT, but neither"'
 (cd "$base/repo" && cp "$base/list" ci/release/stored-formats.txt && echo 'phone rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION' >> ci/release/stored-formats.txt)

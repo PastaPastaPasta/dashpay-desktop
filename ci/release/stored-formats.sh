@@ -4,7 +4,8 @@
 #
 #   ci/release/stored-formats.sh changed OLD NEW [--phones]
 #       prints each stored format that differs between the two commits; no output means none does. A format only one of
-#       them has differs too. Formats of the phone apps count only with --phones: a stable release ships desktop files
+#       them has differs too. Formats of the phone apps count only with --phones: a stable release ships desktop files.
+#       What it ignores, and where the lists disagree, goes to stderr
 #   ci/release/stored-formats.sh check
 #       the list names every version constant in rust/, and nothing that is gone
 #
@@ -68,7 +69,8 @@ case ${1:-} in
 changed)
   old=$(git rev-parse --verify "${2:?OLD}^{commit}") new=$(git rev-parse --verify "${3:?NEW}^{commit}")
   [[ -z "${4:-}" || "$4" == --phones ]] || { echo "unknown option: $4" >&2; exit 2; }
-  # A constant can have moved since: the lists of both versions count, and the one here, which decides where they disagree.
+  # A constant can have moved since: the lists of both versions count, and the one here. Where they disagree, "stored" wins
+  # over "phone", and that over "-": no single line in one of them can switch the wait off.
   here=$(entries < "$list") || die "cannot read $list"
   [[ -n "$here" ]] || die "$list is empty"
   has "$new" "$list" || die "$3 has no $list, so nothing says what it stores"
@@ -77,7 +79,21 @@ changed)
   [[ -n "$news" ]] || die "$list is empty at $3"
   olds= # a version from before the list
   if has "$old" "$list"; then olds=$(git show "$old:$list") || die "cannot read $list at $2"; olds=$(entries <<< "$olds"); fi
-  all=$(printf '%s\n' "$here" "$news" "$olds" | awk 'NF { key = $0; sub(/^(-|phone) /, "", key); if (!seen[key]++) print }')
+  all=$(printf '%s\n' "$here" "$news" "$olds" | awk '
+    NF {
+      rank = $1 == "-" ? 1 : $1 == "phone" ? 2 : 3
+      key = $0
+      sub(/^(-|phone) /, "", key)
+      if (!(key in best)) order[++n] = key
+      if (best[key] && best[key] != rank) differ[key] = 1
+      if (rank > best[key]) { best[key] = rank; line[key] = $0 }
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        print line[order[i]]
+        if (order[i] in differ) print "stored-formats: the lists disagree about this one, and the strictest counts: " line[order[i]] > "/dev/stderr"
+      }
+    }')
   compared=0
   while read -r path name rest; do
     line=$path${name:+ $name}${rest:+ $rest}
@@ -91,6 +107,7 @@ changed)
     if [[ -z "$was$is" ]]; then
       # Only on main: newer than both versions. In a list of theirs, it must be there.
       ! grep -qxF -- "$line" <<< "$news"$'\n'"$olds" || die "the list names $path${name:+ $name}, but neither $2 nor $3 has it"
+      echo "stored-formats: ignored, because only the list here names it and neither $2 nor $3 has it: $line" >&2
       continue
     fi
     compared=$((compared + 1))

@@ -10,8 +10,9 @@ After every write it appends the state of Latest to $FAKE/history.
 A dispatched run gets the title that the workflow's own `run-name` gives it, from the files in $WORKFLOWS.
 
 `gh attestation verify` accepts the files whose SHA-256 is in $FAKE/attested. MEANWHILE=N runs $FAKE/meanwhile, another
-person's work, right before write N.
+person's work, right before write N, and MEANWHILE_CALL=N right before call N of `gh` since $FAKE/calls was removed.
 
+FAIL_READ=TEXT fails the reads whose path has TEXT in it, all of them or the first FAIL_TIMES since $FAKE/failed was removed.
 FAIL_AT=N with FAIL=before|after|kill breaks write N: refused, done but answered with an error, or done and the caller
 killed.
 """
@@ -69,6 +70,8 @@ def write(change):
     if os.environ.get("STALE"):
         shutil.copy(state_file, root / "before.json")
         (root / "stale-reads").write_text(os.environ["STALE"])
+    if os.environ.get("MEANWHILE_CALL"):
+        shutil.copy(root / "calls", root / "write-call")
     result = change()
     state_file.write_text(json.dumps(db))
     now = latest()
@@ -151,10 +154,23 @@ def listed(runs, query):
 
 def main():
     args = sys.argv[1:]
+    if os.environ.get("MEANWHILE_CALL"):
+        calls = root / "calls"
+        n = int(calls.read_text()) + 1 if calls.exists() else 1
+        calls.write_text(str(n))
+        if str(n) == os.environ["MEANWHILE_CALL"] and (root / "meanwhile").exists():
+            (root / "meanwhile").rename(root / "meanwhile-done")
+            subprocess.run(["bash", str(root / "meanwhile-done")], check=True)
+            os.environ.pop("MEANWHILE_CALL")
+            sys.exit(subprocess.run([sys.executable, *sys.argv], check=False).returncode)
     if not os.environ.get("GH_TOKEN"):
         fail("To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable")
-    if os.environ.get("FAIL_READ") and args[0] == "api" and args[1].endswith(os.environ["FAIL_READ"]):
-        fail("Bad Gateway (HTTP 502)")
+    if os.environ.get("FAIL_READ") and args[0] == "api" and os.environ["FAIL_READ"] in args[1]:
+        failed = root / "failed"
+        n = len(failed.read_text()) if failed.exists() else 0
+        if n < int(os.environ.get("FAIL_TIMES", "1000")):
+            failed.write_text("x" * (n + 1))
+            fail("Bad Gateway (HTTP 502)")
     if args[:2] == ["workflow", "run"]:
         dispatch(args)
         return

@@ -66,12 +66,14 @@ read_latest() {
   rm -f "$err"
 }
 
+# newer A B: version A is newer than version B.
+newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$1" ]]; }
+
 # require_newer TAG: it is newer than the Latest release, whose tag goes to `latest`.
 require_newer() {
   read_latest
   [[ -n "$latest" ]] || return 0
   [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the Latest release is '$latest', not a stable version"
   [[ "$1" != "$latest" ]] || die "$1 is the Latest release already"
-  [[ "$(printf '%s\n%s\n' "$1" "$latest" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$1" ]] ||
-    die "$1 is older than the Latest release, $latest"
+  newer "$1" "$latest" || die "$1 is older than the Latest release, $latest"
 }
