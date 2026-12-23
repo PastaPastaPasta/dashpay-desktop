@@ -3813,8 +3813,9 @@ export function chooseFilePath(purpose: FilePurpose, save: boolean, suggestedNam
 
 /**
  * Deletes a phone's copy of a file it picked (`choose_file_path`'s
- * answer), once its import ended or was given up. The next start deletes
- * what is left. Nothing on a computer, which made no copy.
+ * answer), once its import ended or was given up. One that cannot be
+ * deleted is an error and is tried again while the app runs, and at the
+ * next start. Nothing on a computer, which made no copy.
  */
 export function forgetPickedFile(path: string): Promise<null> {
   return invoke<null>("forget_picked_file", { path });
