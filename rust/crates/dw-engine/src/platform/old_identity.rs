@@ -307,7 +307,8 @@ fn signing_identity(
     recipient: Identifier,
     now_ms: u64,
 ) -> Result<(Identity, IdentityPublicKey), OldIdentityCheck> {
-    if holders.iter().any(|i| i.id() == recipient) {
+    let (own, holders): (Vec<_>, Vec<_>) = holders.into_iter().partition(|i| i.id() == recipient);
+    if holders.is_empty() && !own.is_empty() {
         return Err(OldIdentityCheck::SameIdentity);
     }
     if let Some((identity, public)) =

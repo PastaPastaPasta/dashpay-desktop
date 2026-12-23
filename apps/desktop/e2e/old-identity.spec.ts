@@ -94,6 +94,10 @@ test("an unconfirmed move says so and can be tried again; Back forgets the key",
   await page.evaluate(() => window.__dwFixture!.fail("old_identity_transfer", "artifact"));
   await page.getByTestId("old-identity-move").click();
   await expect(problem(page)).toContainText("isn’t confirmed yet");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => calls(page, "refresh_usernames")).toBe(1);
+  await page.getByTestId("old-identity-open").click();
+  await lookUp(page, "fixture-key-carol");
   await page.evaluate(() => window.__dwFixture!.fail("old_identity_transfer", "credits"));
   await page.getByTestId("old-identity-move").click();
   await expect(problem(page)).toContainText("too low for the network fee");

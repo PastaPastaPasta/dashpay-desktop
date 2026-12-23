@@ -91,16 +91,18 @@ impl Live {
             wallet,
         };
         let grant = live.grant(GrantPurpose::IdentityScan);
-        let found = live.engine.block_on(live.dashpay.discover_identities(grant));
+        let found = live
+            .engine
+            .block_on(live.dashpay.discover_identities(grant));
         assert!(found.unwrap() >= 1, "the wallet needs an identity");
         live
     }
 
     fn grant(&self, purpose: GrantPurpose) -> String {
         let wallet = self.wallet;
-        let grant = self.session.vault_op(move |v| {
-            v.authorize(purpose, Some(&wallet.0), Credential::Passphrase(PASS))
-        });
+        let grant = self
+            .session
+            .vault_op(move |v| v.authorize(purpose, Some(&wallet.0), Credential::Passphrase(PASS)));
         self.engine.block_on(grant).unwrap().id
     }
 
@@ -133,7 +135,9 @@ fn a_username_moves_with_a_raw_key_of_an_identity_the_wallet_does_not_hold() {
         max_duffs: 0,
         max_credits: 400_000_000,
     });
-    let register = owner.dashpay.register_name(old.clone(), name.clone(), grant);
+    let register = owner
+        .dashpay
+        .register_name(old.clone(), name.clone(), grant);
     let registered = owner.engine.block_on(register).unwrap();
     eprintln!("[live] {old} registered {name}: {registered:?}");
 

@@ -365,5 +365,5 @@ export const ru: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "Баланса старой личности не хватает на комиссию сети. Ничего не перенесено.",
   "dashpay.oldIdentity.problem.unsure": "Перенос ещё не подтверждён и может завершиться. Подождите минуту и попробуйте снова. Дважды он не выполнится.",
   "dashpay.oldIdentity.problem.unavailable": "Нет связи с Dash Platform. Попробуйте снова.",
-  "dashpay.oldIdentity.problem.failed": "Имя пользователя не перенесено. Попробуйте снова.",
+  "dashpay.oldIdentity.problem.failed": "Имя пользователя не перенесено. Вернитесь назад и введите ключ ещё раз.",
 };

@@ -365,5 +365,5 @@ export const tr: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "Eski kimliğin bakiyesi ağ ücretine yetmiyor. Hiçbir şey taşınmadı.",
   "dashpay.oldIdentity.problem.unsure": "Taşıma henüz onaylanmadı ve yine de tamamlanabilir. Bir dakika bekleyip yeniden deneyin. İki kez taşınmaz.",
   "dashpay.oldIdentity.problem.unavailable": "Dash Platform’a ulaşılamadı. Yeniden deneyin.",
-  "dashpay.oldIdentity.problem.failed": "Kullanıcı adı taşınmadı. Yeniden deneyin.",
+  "dashpay.oldIdentity.problem.failed": "Kullanıcı adı taşınmadı. Geri dönüp anahtarı yeniden girin.",
 };

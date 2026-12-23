@@ -365,5 +365,5 @@ export const ja: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "以前のIDの残高がネットワーク手数料に足りません。何も移していません。",
   "dashpay.oldIdentity.problem.unsure": "移動はまだ確認されていませんが、完了する可能性があります。1分待ってからもう一度お試しください。二重に移ることはありません。",
   "dashpay.oldIdentity.problem.unavailable": "Dash Platformに接続できません。もう一度お試しください。",
-  "dashpay.oldIdentity.problem.failed": "ユーザー名は移っていません。もう一度お試しください。",
+  "dashpay.oldIdentity.problem.failed": "ユーザー名は移っていません。戻って鍵をもう一度入力してください。",
 };

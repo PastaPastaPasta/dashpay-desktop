@@ -259,7 +259,7 @@ export const dashpay = {
       credits: "The old identity’s balance is too low for the network fee. Nothing moved.",
       unsure: "The move isn’t confirmed yet and may still go through. Wait a minute, then try again. It won’t move twice.",
       unavailable: "Couldn’t reach Dash Platform. Try again.",
-      failed: "The username didn’t move. Try again.",
+      failed: "The username didn’t move. Go back and enter the key again.",
     },
   },
   /** The Join page. `amount` is an amount with its unit. */

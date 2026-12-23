@@ -365,5 +365,5 @@ export const fr: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "Le solde de l’ancienne identité est trop bas pour les frais de réseau. Rien n’a été transféré.",
   "dashpay.oldIdentity.problem.unsure": "Le transfert n’est pas encore confirmé et peut encore aboutir. Attendez une minute, puis réessayez. Il ne se fera pas deux fois.",
   "dashpay.oldIdentity.problem.unavailable": "Impossible de joindre Dash Platform. Réessayez.",
-  "dashpay.oldIdentity.problem.failed": "Le nom d’utilisateur n’a pas été transféré. Réessayez.",
+  "dashpay.oldIdentity.problem.failed": "Le nom d’utilisateur n’a pas été transféré. Revenez en arrière et saisissez de nouveau la clé.",
 };

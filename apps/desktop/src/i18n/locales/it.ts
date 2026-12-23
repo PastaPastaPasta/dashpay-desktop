@@ -365,5 +365,5 @@ export const it: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "Il saldo della vecchia identità non basta per la commissione di rete. Non è stato spostato nulla.",
   "dashpay.oldIdentity.problem.unsure": "Lo spostamento non è ancora confermato e può ancora riuscire. Aspetta un minuto e riprova. Non avverrà due volte.",
   "dashpay.oldIdentity.problem.unavailable": "Impossibile raggiungere Dash Platform. Riprova.",
-  "dashpay.oldIdentity.problem.failed": "Il nome utente non è stato spostato. Riprova.",
+  "dashpay.oldIdentity.problem.failed": "Il nome utente non è stato spostato. Torna indietro e inserisci di nuovo la chiave.",
 };

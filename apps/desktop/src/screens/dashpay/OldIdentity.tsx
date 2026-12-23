@@ -42,6 +42,8 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
   const [moved, setMoved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  /** A move failed: it may still have landed, so the names are read once more on closing. */
+  const unanswered = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   const run = async (act: () => Promise<void>, text: (e: unknown) => string) => {
@@ -72,16 +74,25 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
       else setProblem(refusalText(check));
     }, checkErrorText);
   };
+  const readNames = () =>
+    void b
+      .refreshUsernames(walletId, identity)
+      .catch(() => undefined)
+      .then(() => queries.invalidateQueries({ queryKey: keys.identities(walletId) }));
   const move = (label: string) =>
     void run(async () => {
       await b.oldIdentityTransfer(walletId, identity, label, key.trim());
+      unanswered.current = false;
       setMoved(label);
-      // The name moved whether or not this read shows it yet; My profile can check again.
-      void b
-        .refreshUsernames(walletId, identity)
-        .catch(() => undefined)
-        .then(() => queries.invalidateQueries({ queryKey: keys.identities(walletId) }));
-    }, moveErrorText);
+      readNames();
+    }, (e) => {
+      unanswered.current = true;
+      return moveErrorText(e);
+    });
+  const close = () => {
+    if (unanswered.current) readNames();
+    onClose();
+  };
   const back = () => {
     setKey("");
     setFound(null);
@@ -96,7 +107,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
   const left = found?.names.filter((n) => n !== moved) ?? [];
   const step = moved !== null ? "done" : found ? "choose" : "key";
   return (
-    <Sheet title={t(step === "done" ? `${P}.done.title` : `${P}.title`)} width="small" testId="old-identity-sheet" focusKey={step} closable={!busy || step === "key"} returnFocus={returnFocus} onClose={onClose}>
+    <Sheet title={t(step === "done" ? `${P}.done.title` : `${P}.title`)} width="small" testId="old-identity-sheet" focusKey={step} closable={!busy || step === "key"} returnFocus={returnFocus} onClose={close}>
       {step === "done" ? (
         <div className="form-stack" data-testid="old-identity-done">
           <p className="sheet-text verbatim" role="status">
@@ -117,7 +128,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
                 {t(`${P}.done.another`)}
               </DashButton>
             )}
-            <DashButton variant="filledBlue" size="large" data-testid="old-identity-finish" data-result-action onClick={onClose}>
+            <DashButton variant="filledBlue" size="large" data-testid="old-identity-finish" data-result-action onClick={close}>
               {t(`${P}.done.done`)}
             </DashButton>
           </div>
@@ -137,7 +148,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
               </span>
               {found.names.map((label) => (
                 <label key={label} className="topup-choice" data-testid="old-identity-name" data-name={label}>
-                  <input type="radio" name={`${id}-name`} checked={name === label} onChange={() => setName(label)} />
+                  <input type="radio" name={`${id}-name`} checked={name === label} onChange={() => { setName(label); setProblem(null); }} />
                   <bdi className="topup-choice-amount verbatim" dir="ltr">{`@${label}`}</bdi>
                 </label>
               ))}
@@ -198,7 +209,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
           </div>
           {line}
           <div className="sheet-actions">
-            <DashButton variant="tintedGray" size="large" type="button" onClick={onClose}>
+            <DashButton variant="tintedGray" size="large" type="button" onClick={close}>
               {t("common.cancel")}
             </DashButton>
             <DashButton variant="filledBlue" size="large" type="submit" data-testid="old-identity-find" disabled={busy || key.trim() === ""}>

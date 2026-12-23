@@ -3,6 +3,7 @@
 
 import { hasCode } from "../api/backend";
 import type { OldIdentityCheck } from "../api/generated/types";
+import { platformHoldText } from "../api/platformHold";
 import { t } from "../i18n";
 
 export type FoundOldIdentity = Extract<OldIdentityCheck, { kind: "ready" }>;
@@ -12,14 +13,26 @@ export function refusalText(check: Exclude<OldIdentityCheck, FoundOldIdentity>):
   return t(`dashpay.oldIdentity.problem.${check.kind}`);
 }
 
-export function checkErrorText(e: unknown): string {
-  return hasCode(e, "platform.timeout") ? t("common.tookTooLong") : t("dashpay.oldIdentity.problem.unavailable");
+/** A failure from before anything is signed: a hold, or a read of Platform. */
+function readErrorText(e: unknown, sending: boolean): string | null {
+  const held = platformHoldText(e, sending);
+  if (held) return held;
+  if (hasCode(e, "platform.context_unavailable")) return t("dashpay.registration.startError.notSynced");
+  if (hasCode(e, "platform.timeout")) return t("common.tookTooLong");
+  if (hasCode(e, "platform.unavailable") || hasCode(e, "platform.trust_mismatch")) return t("dashpay.oldIdentity.problem.unavailable");
+  return null;
 }
 
-/** A move's failure. It says that nothing moved only when Platform refused it or it was never sent. */
+export function checkErrorText(e: unknown): string {
+  return readErrorText(e, false) ?? t("dashpay.oldIdentity.problem.unavailable");
+}
+
+/** A move's failure. A transition that went out unanswered is `platform.broadcast_unknown`; an
+ * unknown code may be one too, so it never says that nothing moved. */
 export function moveErrorText(e: unknown): string {
+  const early = readErrorText(e, true);
+  if (early) return early;
   if (hasCode(e, "platform.insufficient_credits")) return t("dashpay.oldIdentity.problem.credits");
-  if (hasCode(e, "platform.unavailable")) return t("dashpay.oldIdentity.problem.unavailable");
-  if (hasCode(e, "invalid_argument") || hasCode(e, "internal")) return t("dashpay.oldIdentity.problem.failed");
+  if (hasCode(e, "invalid_argument") || hasCode(e, "identity.not_found") || hasCode(e, "internal")) return t("dashpay.oldIdentity.problem.failed");
   return t("dashpay.oldIdentity.problem.unsure");
 }

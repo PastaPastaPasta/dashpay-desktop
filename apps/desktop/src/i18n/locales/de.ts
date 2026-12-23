@@ -365,5 +365,5 @@ export const de: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "Das Guthaben der alten Identität reicht nicht für die Netzwerkgebühr. Es wurde nichts übertragen.",
   "dashpay.oldIdentity.problem.unsure": "Die Übertragung ist noch nicht bestätigt und kann noch durchgehen. Warte eine Minute und versuche es dann erneut. Sie wird nicht doppelt ausgeführt.",
   "dashpay.oldIdentity.problem.unavailable": "Dash Platform ist nicht erreichbar. Versuche es erneut.",
-  "dashpay.oldIdentity.problem.failed": "Der Benutzername wurde nicht übertragen. Versuche es erneut.",
+  "dashpay.oldIdentity.problem.failed": "Der Benutzername wurde nicht übertragen. Gehe zurück und gib den Schlüssel erneut ein.",
 };

@@ -364,5 +364,5 @@ export const zh: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "旧身份的余额不足以支付网络费用。未转移任何内容。",
   "dashpay.oldIdentity.problem.unsure": "转移尚未确认，仍有可能完成。请等一分钟后重试，不会重复转移。",
   "dashpay.oldIdentity.problem.unavailable": "无法连接 Dash Platform。请重试。",
-  "dashpay.oldIdentity.problem.failed": "用户名未转移。请重试。",
+  "dashpay.oldIdentity.problem.failed": "用户名未转移。请返回并重新输入密钥。",
 };

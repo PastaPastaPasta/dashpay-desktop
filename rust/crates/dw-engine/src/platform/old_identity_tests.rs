@@ -242,6 +242,7 @@ async fn a_shared_hash_key_signs_for_the_identity_that_lets_it() {
     };
     let net = Script {
         holders: vec![
+            shared(MINE, Purpose::AUTHENTICATION),
             shared(OTHER, Purpose::VOTING),
             shared(OLD, Purpose::AUTHENTICATION),
         ],

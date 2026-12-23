@@ -365,5 +365,5 @@ export const ko: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "이전 신원의 잔액이 네트워크 수수료보다 적습니다. 아무것도 옮기지 않았습니다.",
   "dashpay.oldIdentity.problem.unsure": "아직 확인되지 않았지만 완료될 수 있습니다. 1분 후 다시 시도하세요. 두 번 옮겨지지 않습니다.",
   "dashpay.oldIdentity.problem.unavailable": "Dash Platform에 연결할 수 없습니다. 다시 시도하세요.",
-  "dashpay.oldIdentity.problem.failed": "사용자 이름을 옮기지 못했습니다. 다시 시도하세요.",
+  "dashpay.oldIdentity.problem.failed": "사용자 이름을 옮기지 못했습니다. 뒤로 가서 키를 다시 입력하세요.",
 };

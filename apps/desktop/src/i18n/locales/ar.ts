@@ -365,5 +365,5 @@ export const ar: Record<string, Message> = {
   "dashpay.oldIdentity.problem.credits": "رصيد الهوية القديمة لا يكفي لرسوم الشبكة. لم يُنقل شيء.",
   "dashpay.oldIdentity.problem.unsure": "لم يتأكد النقل بعد وقد يكتمل. انتظر دقيقة ثم حاول مرة أخرى. لن يتكرر النقل.",
   "dashpay.oldIdentity.problem.unavailable": "تعذر الوصول إلى Dash Platform. حاول مرة أخرى.",
-  "dashpay.oldIdentity.problem.failed": "لم يُنقل اسم المستخدم. حاول مرة أخرى.",
+  "dashpay.oldIdentity.problem.failed": "لم يُنقل اسم المستخدم. ارجع وأدخل المفتاح مرة أخرى.",
 };
