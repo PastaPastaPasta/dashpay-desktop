@@ -2333,12 +2333,16 @@ fn an_unlock_settle_needs_a_verified_seed_binding() {
     if let Some(entry) = s.platform.write_startup().get_mut(&id) {
         entry.contact_accounts_pending = 1;
     }
+    let drains = || s.platform.contact_drains_run.load(Ordering::SeqCst);
+    let before = drains();
+    s.platform.contact_drains_unlocked();
     let manager = s.manager().unwrap();
     engine.block_on({
         let s = Arc::clone(&s);
         async move { s.ask_for_contact_work(&manager).await }
     });
-    std::thread::sleep(Duration::from_secs(1));
+    wait_until("the session's try", || drains() > before);
+    std::thread::sleep(Duration::from_millis(500));
     assert_eq!(
         s.dashpay_startup(&id).unwrap().startup,
         StartupStatus::SeedBindingUnverified

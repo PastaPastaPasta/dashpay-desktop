@@ -38,11 +38,12 @@ const SCAN_EVEN_BLOCKS = 20_000;
 /** The most a scan counts: the headers before it are never less than a tenth of the work. */
 const SCAN_MOST = 0.9;
 
-/** The look through the wallet's blocks: the engine's, or while the headers still come, the one that is
- * to follow them. */
+/** The look through the wallet's blocks: the engine's, or before it begins (no peer yet, or the headers
+ * still come), the one that is to follow. */
 function scanAhead(s: SyncStatus): Pick<ScanStatus, "fromHeight" | "height" | "targetHeight"> | null {
   if (s.scan) return s.scan;
-  if (s.activePhase !== "headers" && s.activePhase !== "filterHeaders") return null;
+  // The filters' phase runs with a scan (sync.rs `follow_scan`): without one there is nothing to count from.
+  if (s.activePhase === "filters") return null;
   const filters = s.phases.find((p) => p.phase === "filters");
   if (!filters || filters.done || !filters.targetHeight) return null;
   const from = filters.currentHeight ?? 0;

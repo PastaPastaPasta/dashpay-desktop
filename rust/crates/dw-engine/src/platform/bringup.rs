@@ -150,6 +150,29 @@ impl ContactDrain {
     }
 }
 
+/// What the contact-request pass after a drain gets: the two share one budget,
+/// as a flow held on another wallet's bring-up waits behind them. `None`: too
+/// little is left, so the pass gets a job of its own. Only a drain that did
+/// something may put it off: one that spent its time on a Platform that does
+/// not answer would do so again and again.
+fn pass_budget(spent: Duration, progressed: bool) -> Option<Duration> {
+    let left = DEFAULT_STARTUP_BUDGET.saturating_sub(spent);
+    if left < CONTACT_PASS_MIN && progressed {
+        return None;
+    }
+    Some(left.max(CONTACT_PASS_MIN))
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_drain_with_work_done_puts_the_contact_pass_off() {
+    let secs = Duration::from_secs;
+    assert_eq!(pass_budget(secs(1), true), Some(secs(19)));
+    assert_eq!(pass_budget(secs(1), false), Some(secs(19)));
+    assert_eq!(pass_budget(secs(20), true), None);
+    assert_eq!(pass_budget(secs(20), false), Some(CONTACT_PASS_MIN));
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Job {
     BringUp,
@@ -1112,7 +1135,8 @@ impl NetworkSession {
             let drain = self.drain_contact_crypto(manager, id, true).await;
             super::restored_locks::start(self, id);
             if drain.finished() {
-                self.settle_contact_accounts(manager, id, since).await;
+                let budget = pass_budget(since.elapsed(), drain.progressed());
+                self.settle_contact_accounts(manager, id, budget).await;
             } else if drain.progressed() {
                 self.platform.contact_accounts_queued(id);
             }
@@ -1151,7 +1175,8 @@ impl NetworkSession {
         if going_on {
             self.platform.contact_accounts_queued(id);
         } else if drain.finished() {
-            self.settle_contact_accounts(manager, id, since).await;
+            let budget = pass_budget(since.elapsed(), drain.progressed());
+            self.settle_contact_accounts(manager, id, budget).await;
         }
         self.reconcile_rescan(manager, id).await;
     }
@@ -1159,9 +1184,13 @@ impl NetworkSession {
     /// Every contact account is built: a bring-up that ended before that is
     /// [`StartupStatus::Ready`] after all, once a contact-request pass
     /// completes and queues nothing more (the library's own rule for it).
-    /// `since`: when the drain before it began, as the two share one budget:
-    /// a flow held on another wallet's bring-up waits behind them.
-    async fn settle_contact_accounts(&self, manager: &Manager, id: WalletId, since: Instant) {
+    /// `budget` is the pass's ([`pass_budget`]).
+    async fn settle_contact_accounts(
+        &self,
+        manager: &Manager,
+        id: WalletId,
+        budget: Option<Duration>,
+    ) {
         let pending = |s: &DashPayStartup| s.startup == StartupStatus::PartialAccountsPending;
         if !self.platform.startup_of(&id).is_some_and(|s| pending(&s)) {
             return;
@@ -1171,13 +1200,11 @@ impl NetworkSession {
         };
         let identity = wallet.identity();
         let dashpay = identity.dashpay();
-        let left = DEFAULT_STARTUP_BUDGET.saturating_sub(since.elapsed());
-        if left < CONTACT_PASS_MIN {
-            // A job of its own, whose drain finds nothing to do.
+        let Some(budget) = budget else {
             self.platform.contact_accounts_queued(id);
             return;
-        }
-        let pass = tokio::time::timeout(left, dashpay.sync_contact_requests_reporting());
+        };
+        let pass = tokio::time::timeout(budget, dashpay.sync_contact_requests_reporting());
         let complete = matches!(&pass.await, Ok(Ok(report)) if report.is_complete());
         #[cfg(test)]
         let complete = complete || self.platform.contact_pass_completes.load(Ordering::SeqCst);

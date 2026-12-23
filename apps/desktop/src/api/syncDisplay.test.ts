@@ -73,6 +73,30 @@ describe("overall sync progress", () => {
     expect(shown()).toBeLessThan(20);
   });
 
+  it("does not read nearly done when a wallet is opened again in the middle, or loses its peers", () => {
+    const TIP = 2_593_143;
+    const at = (headers: number, height: number, activePhase: SyncStatus["activePhase"], scanFrom?: number): SyncStatus => ({
+      ...status(false),
+      activePhase,
+      phases: [
+        { phase: "headers", currentHeight: headers, targetHeight: TIP, done: headers === TIP },
+        { phase: "filterHeaders", currentHeight: headers, targetHeight: TIP, done: headers === TIP },
+        { phase: "filters", currentHeight: height, targetHeight: TIP, done: false },
+        { phase: "masternodes", currentHeight: TIP, targetHeight: TIP, done: true },
+      ],
+      scan: scanFrom === undefined ? null : { fromHeight: scanFrom, height, targetHeight: TIP, blocksRead: 0, wentBack: false, runningSecs: 0 },
+    });
+    const FROM = 2_167_092;
+    const seq = [at(TIP, FROM, null), at(TIP, FROM, "headers"), at(TIP, FROM, "filters", FROM), at(TIP, FROM + 213_100, "filters", FROM), at(TIP, TIP - 42_600, "filters", FROM)];
+    const read = (s: SyncStatus) => (feedSync(owner, s), Math.floor(shown()! + 1e-6));
+    expect(seq.map(read)).toEqual([10, 10, 10, 55, 91]);
+    resetSync(owner);
+    const restore = [at(TIP / 2, 200_000, "headers"), at(TIP / 2, 200_000, null), at(TIP, 200_000, "filters", 200_000)].map(read);
+    expect(restore[0]).toBeLessThan(10);
+    expect(restore[1]).toBe(restore[0]);
+    expect(restore[2]).toBe(10);
+  });
+
   it("starts from the live reading when the selected wallet changes", () => {
     showSyncForWallet(owner, "a");
     feedSync(owner, status(false, 200));
@@ -101,15 +125,17 @@ describe("overall sync progress", () => {
         { phase: "filterHeaders", currentHeight: headers, targetHeight: 1000, done: false },
         { phase: "filters", currentHeight: filters, targetHeight: 1000, done: false },
       ],
+      scan: { fromHeight: 0, height: filters, targetHeight: 1000, blocksRead: 0, wentBack: false, runningSecs: 0 },
     });
     feedSync(owner, reading(1000, 800));
-    expect(shown()).toBe(90);
+    const first = shown();
     feedSync(owner, reading(900, 800));
-    expect(shown()).toBe(90);
+    expect(shown()).toBe(first);
     feedSync(owner, reading(1000, 200));
-    expect(shown()).toBe(60);
+    const again = shown();
+    expect(again).toBeLessThan(first!);
     feedSync(owner, reading(900, 210));
-    expect(shown()).toBe(60);
+    expect(shown()).toBe(again);
   });
 
   it("caps a held peak at 99.9 short of the target", () => {

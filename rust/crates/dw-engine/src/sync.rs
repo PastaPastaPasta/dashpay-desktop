@@ -238,10 +238,6 @@ const SCAN_WINDOW: u32 = 80_000;
 struct Scan {
     from: u32,
     height: u32,
-    /// A scan that went back finds the abandoned one's blocks still queued,
-    /// all above this height: they say nothing of where it is, until it has
-    /// passed them.
-    ignore_above: Option<u32>,
     since: Instant,
 }
 
@@ -250,15 +246,14 @@ impl Scan {
         Self {
             from: committed,
             height: committed,
-            ignore_above: None,
             since: Instant::now(),
         }
     }
 
-    /// A block at `height` was read, with the scan stored to `committed`.
-    fn read(&mut self, height: u32, committed: u32, target: u32) {
-        let reach = committed.saturating_add(SCAN_WINDOW).min(target);
-        let reach = self.ignore_above.map_or(reach, |above| reach.min(above));
+    /// A block at `height` was read, with the scan stored to `filters`.
+    fn read(&mut self, height: u32, filters: PhaseReading, went_back_from: Option<u32>) {
+        let reach = (filters.current.saturating_add(SCAN_WINDOW)).min(filters.target);
+        let reach = went_back_from.map_or(reach, |from| reach.min(from));
         if height <= reach {
             self.height = self.height.max(height);
         }
@@ -281,6 +276,10 @@ pub(crate) struct SyncTracker {
     peers: BTreeMap<SocketAddr, PeerEntry>,
     filters_verified: u32,
     scan: Option<Scan>,
+    /// The height the scan was at when it went back below it, until it has
+    /// passed it. The abandoned scan's blocks are still queued, all above:
+    /// they say nothing of where the new one is.
+    went_back_from: Option<u32>,
     /// The blocks read since dash-spv's last count: it reports none while it
     /// works through stored ones.
     blocks_since: u32,
@@ -304,6 +303,7 @@ impl Default for SyncTracker {
             peers: BTreeMap::new(),
             filters_verified: 0,
             scan: None,
+            went_back_from: None,
             blocks_since: 0,
             blocks_read: 0,
             last_block_read: None,
@@ -391,36 +391,34 @@ impl SyncTracker {
             .filter(|f| f.target > 0 && !f.done() && !caught_up)
         else {
             self.scan = None;
+            self.went_back_from = None;
             return;
         };
         let before = self.readings.filters.map(|f| f.current);
         if let Some(before) = before.filter(|b| filters.current < *b) {
-            let left = (self.scan.and_then(|s| s.ignore_above)).map_or(before, |a| a.max(before));
-            self.scan = Some(Scan {
-                ignore_above: Some(left),
-                ..Scan::at(filters.current)
-            });
-        } else if self.scan.is_none() && matches!(filters.state, SyncState::Syncing) {
-            // Not before: until then its start is still being worked out. A
-            // lost connection later leaves it as it is.
+            self.went_back_from = Some(self.went_back_from.map_or(before, |f| f.max(before)));
+            self.scan = None;
+        }
+        if self.went_back_from.is_some_and(|f| filters.current >= f) {
+            self.went_back_from = None;
+        }
+        // Not before it runs: until then its start is still being worked out,
+        // and older headers can be on their way. A lost connection later
+        // leaves it as it is.
+        if self.scan.is_none() && matches!(filters.state, SyncState::Syncing) {
             self.scan = Some(Scan::at(filters.current));
         }
         let Some(scan) = &mut self.scan else { return };
-        if scan
-            .ignore_above
-            .is_some_and(|above| filters.current >= above)
-        {
-            scan.ignore_above = None;
-        }
         scan.height = scan.height.max(filters.current);
         // dash-spv's first `last_block` is where the last run left off.
         if new.blocks_processed > self.readings.blocks_processed {
-            scan.read(new.last_block, filters.current, filters.target);
+            scan.read(new.last_block, filters, self.went_back_from);
         }
     }
 
     fn forget_scan(&mut self) {
         self.scan = None;
+        self.went_back_from = None;
         self.blocks_since = 0;
         self.blocks_read = 0;
         self.last_block_read = None;
@@ -445,7 +443,7 @@ impl SyncTracker {
             );
         }
         if let (Some(scan), Some(filters)) = (&mut self.scan, self.readings.filters) {
-            scan.read(height, filters.current, filters.target);
+            scan.read(height, filters, self.went_back_from);
         }
         true
     }
@@ -653,7 +651,7 @@ impl SyncTracker {
                 height: scan.height,
                 target_height: filters.target,
                 blocks_read: self.blocks_read,
-                went_back: scan.ignore_above.is_some(),
+                went_back: self.went_back_from.is_some(),
                 running_secs: scan.since.elapsed().as_secs(),
             });
         let mut filters = row(SyncPhase::Filters, r.filters);
@@ -993,6 +991,11 @@ mod tests {
         p.update_filters(scanning(2_439_975, 2_593_143));
         t.on_progress(&p);
         t.on_block_read(2_477_044);
+        let mut waiting = scanning(2_363_409, 2_593_143);
+        waiting.set_state(SyncState::WaitForEvents);
+        p.update_filters(waiting);
+        t.on_progress(&p);
+        assert_eq!(t.snapshot().scan, None, "older headers first");
         p.update_filters(scanning(2_363_409, 2_593_143));
         t.on_progress(&p);
         t.on_block_read(2_440_100);
