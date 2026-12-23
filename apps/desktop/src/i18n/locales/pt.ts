@@ -94,7 +94,7 @@ export const pt: Record<string, Message> = {
   "dex.unfinished.needsBackup": "Para acessar o Dash que ainda chegar aqui, é preciso um backup feito antes.",
   "dex.unfinished.needsPhraseOnly": "Para acessar o Dash que ainda chegar aqui, é preciso a frase de recuperação.",
   "dex.unfinished.needsKeysOnly": "Para acessar o Dash que ainda chegar aqui, é preciso o arquivo ou as chaves com que você adicionou a carteira, ou uma exportação para o Dash Core.",
-  "dex.unfinished.needsPhraseOrKeys": "Para acessar o Dash que ainda chegar aqui, é preciso a frase de recuperação, o arquivo ou as chaves com que você adicionou uma carteira, ou uma exportação para o Dash Core.",
+  "dex.unfinished.needsPhraseOrKeys": "Para acessar o Dash que ainda chegar aqui, é preciso a frase de recuperação da carteira dele. Para uma carteira que a frase não recupera, é preciso o arquivo ou as chaves com que você a adicionou, ou uma exportação para o Dash Core.",
   "dex.unfinished.copy": "Copiar dados da troca",
   "lock.mixingContinues": "Bloqueada, a mistura continua. A carteira é bloqueada por completo quando a mistura termina ou para.",
   "settings.security.lockedMixingContinues": "Bloqueada automaticamente. A mistura continua.",

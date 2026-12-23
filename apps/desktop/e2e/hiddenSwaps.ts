@@ -15,23 +15,24 @@ const STATES: readonly { direction: DexOrder["direction"]; status: DexOrderStatu
 ];
 export const SWAPS = STATES.map((s) => ({ ...s, id: `${s.direction}-${s.status}`, memo: s.direction === "sell" && s.status !== "awaitingDeposit" ? MEMO : null }));
 
-/** The wallet's swaps (`ids`: only those), the first one paid by its newest sent transaction. */
-export async function seedSwaps(page: Page, ids: readonly string[] = SWAPS.map((s) => s.id)) {
-  await page.evaluate(({ swaps, from, to }) => {
+/** The swaps (`ids`: only those) of wallet number `at`, the first one paid by its newest sent transaction. */
+export async function seedSwaps(page: Page, ids: readonly string[] = SWAPS.map((s) => s.id), at = 0) {
+  await page.evaluate(({ swaps, from, to, at }) => {
     const { world, emit } = window.__dwFixture!;
-    const { summary, rows } = world.wallets[0];
+    const { summary, rows } = world.wallets[at];
     const now = Math.floor(Date.now() / 1000);
     world.swapOrders = {
+      ...world.swapOrders,
       [summary.walletId]: swaps.map((s, i): DexOrder => ({
         id: s.id, direction: s.direction, status: s.status, provider: s.memo ? "maya" : "near", assetId: "BTC.BTC", symbol: "BTC", chain: "BTC",
         fromAmount: from, expectedToAmount: to[0], actualToAmount: s.status === "completed" ? to[1] : null,
         toAddress: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", refundAddress: null, depositAddress: "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T", depositMemo: s.memo,
-        dashTxid: i === 0 ? rows.find((r) => r.amount < 0)!.txid : null, outboundTxHash: null, explorerUrl: null, refundReason: null,
+        dashTxid: i === 0 ? rows.find((r) => r.amount < 0)?.txid ?? null : null, outboundTxHash: null, explorerUrl: null, refundReason: null,
         createdAt: now, expiresAt: now + 3_600, updatedAt: now,
       })),
     };
     emit({ kind: "historyChanged", network: world.launch.network.dirName, walletId: summary.walletId, txids: [] });
-  }, { swaps: SWAPS.filter((s) => ids.includes(s.id)), from: FROM, to: [...TO] });
+  }, { swaps: SWAPS.filter((s) => ids.includes(s.id)), from: FROM, to: [...TO], at });
 }
 
 /** Which of the swaps' amounts the page holds anywhere: its text, its labels, its tooltips. */

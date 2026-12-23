@@ -93,7 +93,7 @@ export const zh: Record<string, Message> = {
   "dex.unfinished.needsBackup": "之后到达这里的 Dash 需要事先做好的备份才能取用。",
   "dex.unfinished.needsPhraseOnly": "之后到达这里的 Dash 需要恢复短语才能取用。",
   "dex.unfinished.needsKeysOnly": "之后到达这里的 Dash 需要添加此钱包时使用的文件或密钥，或为 Dash Core 导出的文件才能取用。",
-  "dex.unfinished.needsPhraseOrKeys": "之后到达这里的 Dash 需要恢复短语、添加钱包时使用的文件或密钥，或为 Dash Core 导出的文件才能取用。",
+  "dex.unfinished.needsPhraseOrKeys": "之后到达这里的 Dash 需要其所属钱包的恢复短语才能取用。如果某个钱包无法用恢复短语找回，则需要添加它时使用的文件或密钥，或为 Dash Core 导出的文件。",
   "dex.unfinished.copy": "复制兑换详情",
   "lock.mixingContinues": "已锁定，混币继续进行。混币完成或停止后，钱包将完全锁定。",
   "settings.security.lockedMixingContinues": "已自动锁定。混币继续进行。",

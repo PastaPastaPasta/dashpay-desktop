@@ -94,7 +94,7 @@ export const es: Record<string, Message> = {
   "dex.unfinished.needsBackup": "Para acceder al Dash que aún llegue aquí necesitas una copia de seguridad hecha antes.",
   "dex.unfinished.needsPhraseOnly": "Para acceder al Dash que aún llegue aquí necesitas la frase de recuperación.",
   "dex.unfinished.needsKeysOnly": "Para acceder al Dash que aún llegue aquí necesitas el archivo o las claves con que añadiste la billetera, o una exportación para Dash Core.",
-  "dex.unfinished.needsPhraseOrKeys": "Para acceder al Dash que aún llegue aquí necesitas la frase de recuperación, el archivo o las claves con que añadiste una billetera, o una exportación para Dash Core.",
+  "dex.unfinished.needsPhraseOrKeys": "Para acceder al Dash que aún llegue aquí necesitas la frase de recuperación de su billetera. Para una billetera que su frase no puede recuperar necesitas el archivo o las claves con que la añadiste, o una exportación para Dash Core.",
   "dex.unfinished.copy": "Copiar datos del intercambio",
   "lock.mixingContinues": "Bloqueada, la mezcla continúa. La billetera se bloquea por completo cuando la mezcla termina o se detiene.",
   "settings.security.lockedMixingContinues": "Bloqueada automáticamente. La mezcla continúa.",

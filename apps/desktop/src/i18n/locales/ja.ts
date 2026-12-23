@@ -94,7 +94,7 @@ export const ja: Record<string, Message> = {
   "dex.unfinished.needsBackup": "今後ここに届く Dash を使うには、事前に作成したバックアップが必要です。",
   "dex.unfinished.needsPhraseOnly": "今後ここに届く Dash を使うには、リカバリーフレーズが必要です。",
   "dex.unfinished.needsKeysOnly": "今後ここに届く Dash を使うには、ウォレットの追加に使ったファイルか鍵、または Dash Core 用のエクスポートが必要です。",
-  "dex.unfinished.needsPhraseOrKeys": "今後ここに届く Dash を使うには、リカバリーフレーズ、ウォレットの追加に使ったファイルか鍵、または Dash Core 用のエクスポートが必要です。",
+  "dex.unfinished.needsPhraseOrKeys": "今後ここに届く Dash を使うには、そのウォレットのリカバリーフレーズが必要です。フレーズで復元できないウォレットには、追加に使ったファイルか鍵、または Dash Core 用のエクスポートが必要です。",
   "dex.unfinished.copy": "交換の詳細をコピー",
   "lock.mixingContinues": "ロック中ですが、ミキシングは続いています。ミキシングが完了または停止すると、ウォレットは完全にロックされます。",
   "settings.security.lockedMixingContinues": "自動的にロックされました。ミキシングは続いています。",
