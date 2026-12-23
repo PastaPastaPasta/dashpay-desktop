@@ -1479,7 +1479,7 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
         complete &= collect_extras(value, &mut vec![key], &mut out.extras, 0);
     }
     if !complete {
-        tracing::warn!(
+        tracing::debug!(
             rows = out.extras.len(),
             "Bitrefill redemption fields past the display limit"
         );
@@ -1490,7 +1490,7 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
         .filter(|k| !DOCUMENTED_REDEMPTION_KEYS.contains(k))
         .collect();
     if !unknown.is_empty() {
-        tracing::warn!(fields = ?unknown, "Bitrefill sent undocumented redemption fields; shown as labelled rows");
+        tracing::debug!(fields = ?unknown, "Bitrefill sent undocumented redemption fields; shown as labelled rows");
     }
     out
 }

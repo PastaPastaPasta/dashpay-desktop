@@ -4,8 +4,15 @@
 //! written by an allow-list ([`shown`]): a field it does not name reads
 //! `amount_duffs=…`. Nothing an address, identity, key, hash or transaction id
 //! could be is written either, whatever holds it, a message included: a tag
-//! stands for it ([`tag`]). Nor is the block a payment is in ([`Heights`]).
-//! `DW_LOG` on stderr is not touched.
+//! stands for it ([`tag`]). Nor is the block a payment is in ([`Heights`]), nor
+//! an info line that only a payment brings, or that comes later or says more for
+//! one: [`crate::FILE_LOG_FILTER`] names the sources whose info is written, and
+//! [`told`] the lines of three of them.
+//!
+//! What can still be seen: when the app ran, what failed and when, a payment that
+//! failed included, and during a scan how long each full batch of blocks (nine
+//! days of the chain) took, which is longer where the wallets have more
+//! payments. `DW_LOG` on stderr is not touched.
 
 use std::fmt;
 use std::hash::{BuildHasher as _, RandomState};
@@ -170,7 +177,9 @@ fn number(rest: &str, before: &str, digits_stay: bool) -> (usize, bool) {
     let unit = &unit[..run(unit, |b| b.is_ascii_alphabetic())];
     let of_money = ["dash", "tdash", "duff", "duffs", "credit", "credits"]
         .iter()
-        .any(|u| unit.eq_ignore_ascii_case(u));
+        .any(|u| unit.eq_ignore_ascii_case(u))
+        // At the tip, one still open can be a payment's block.
+        || rest[len..].starts_with(" request(s)");
     let dotted = rest[..len].matches('.').count() > 1;
     let amount = digits >= AMOUNT_DIGITS
         || names_an_amount(before)
@@ -490,6 +499,113 @@ impl Visit for Fields<'_> {
     }
 }
 
+/// The blocks dash-spv scans in one batch.
+const FULL_BATCH: u32 = 5_000;
+
+/// Warnings of the engine and the wallet library that an ordinary payment
+/// brings too: what it sent is not proved yet, is recorded or sent again. What
+/// fails is another line.
+const ORDINARY: &[&str] = &[
+    "a lock's apply may have executed",
+    "a lock's apply was answered already consumed",
+    "a recover may have executed",
+    "a second unknown payment to a locked contact",
+    "a shield lock's apply unproved",
+    "a shield's apply may have executed",
+    "a shielded spend's result is unconfirmed",
+    "load: broadcast transport not ready",
+    "load: re-dispatch was not sent",
+    "load: transport refused the send",
+    "mempool tx produced gap-limit derivations",
+    "CoinJoin funding transaction outcome unknown",
+    "Platform reports a top-up's lock taken",
+    "Platform's unproved",
+    "registration started past unknown fundings",
+    "retrying a registration lock's record",
+    "retrying the lock's record",
+    "saved InstantSend lock has no record or mark yet",
+    "the balance moved by more than this write",
+];
+
+/// What only the answer to something sent to Platform holds. The SDK and its
+/// client log it with a try that failed, also where the next one went well. In
+/// small letters.
+const OF_A_SEND: &[&str] = &[
+    "possibly_accepted: true",
+    "alreadyexists",
+    "state transition",
+    "statetransition",
+];
+
+/// Whether the info `message` of `target` is written. The filters' and the
+/// bring-up's sources also tell of single payments: how many of a batch's
+/// blocks match, that a block brought new scripts, when a caught-up wallet is
+/// done with one, which at the tip is a batch of its own.
+fn told(target: &str, message: &str) -> bool {
+    let begins = |with: &[&str]| with.iter().any(|w| message.starts_with(w));
+    if target.starts_with("dash_spv::sync::filters") {
+        let batch = message.strip_prefix("Committed batch ").and_then(|b| {
+            let (from, to) = b.split(',').next()?.split_once('-')?;
+            to.parse::<u32>().ok()?.checked_sub(from.parse().ok()?)
+        });
+        batch.is_some_and(|more| more + 1 >= FULL_BATCH)
+            || begins(&[
+                "Starting filter download",
+                "Loading stored filters",
+                "FiltersManager: wallet at height",
+                "Wallet synced_height",
+            ])
+    } else if target.starts_with("dash_spv::sync::sync_coordinator") {
+        !begins(&["Sync complete in"])
+    } else if target.starts_with("dw_engine::platform::bringup") {
+        begins(&[
+            "DashPay bring-up finished",
+            "the contact accounts are built",
+        ])
+    } else {
+        true
+    }
+}
+
+/// An event as it was logged: its message, and all its fields say.
+#[derive(Default)]
+struct Raw {
+    message: String,
+    all: String,
+}
+
+impl Visit for Raw {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        let value = format!("{value:?}");
+        self.all.push_str(&value);
+        if field.name() == "message" {
+            self.message = value;
+        }
+    }
+}
+
+impl Raw {
+    /// Whether an event of `level` and `target` is written, the filter apart.
+    fn is_written(&self, level: tracing::Level, target: &str) -> bool {
+        let platforms = ["dash_sdk", "rs_dapi_client"];
+        let of_a_send = || {
+            platforms.iter().any(|p| target.starts_with(p)) && {
+                let all = self.all.to_ascii_lowercase();
+                OF_A_SEND.iter().any(|w| all.contains(w))
+            }
+        };
+        match level {
+            tracing::Level::INFO => told(target, &self.message),
+            tracing::Level::WARN => {
+                !ORDINARY.iter().any(|w| self.message.starts_with(w)) && !of_a_send()
+            }
+            tracing::Level::ERROR => !of_a_send(),
+            // Only `DW_LOG` asks for these.
+            _ => true,
+        }
+    }
+}
+
 /// The log file's line: time, level, target, then the event's message and
 /// fields. No span: its fields are another crate's too.
 pub(crate) struct LogLine;
@@ -506,6 +622,11 @@ where
         event: &tracing::Event<'_>,
     ) -> fmt::Result {
         let meta = event.metadata();
+        let mut raw = Raw::default();
+        event.record(&mut raw);
+        if !raw.is_written(*meta.level(), meta.target()) {
+            return Ok(());
+        }
         SystemTime.format_time(&mut out)?;
         write!(out, " {:>5} {}: ", meta.level(), meta.target())?;
         let mut fields = Fields {
@@ -530,7 +651,7 @@ impl<'w> FormatFields<'w> for NoFields {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
     use tracing_subscriber::layer::SubscriberExt as _;
@@ -557,13 +678,24 @@ mod tests {
 
     /// The lines `log` writes, each from its level on.
     fn lines(log: impl FnOnce()) -> Vec<String> {
+        lines_of("trace", log)
+    }
+
+    /// Those the log file keeps.
+    fn kept(log: impl FnOnce()) -> Vec<String> {
+        lines_of(crate::FILE_LOG_FILTER, log)
+    }
+
+    fn lines_of(filter: &str, log: impl FnOnce()) -> Vec<String> {
+        use tracing_subscriber::{EnvFilter, Layer as _};
         let sink = Sink::default();
         let to = sink.clone();
         let layer = tracing_subscriber::fmt::layer()
             .with_ansi(false)
             .event_format(LogLine)
             .fmt_fields(NoFields)
-            .with_writer(move || to.clone());
+            .with_writer(move || to.clone())
+            .with_filter(EnvFilter::new(filter));
         tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), log);
         let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
         text.lines()
@@ -664,12 +796,12 @@ mod tests {
             tracing::info!(target: P, outpoint = %TXID, height, "ChainLock wait: funding tx inclusion verified against the SPV header at height {height}");
             tracing::info!(target: P, "ChainLock wait for tx {} resolved from the record's own height ({}), checked against the SPV header chain", TXID, height);
             tracing::warn!(target: "dash_sdk::platform::transition::asset_lock_submission", "Platform rejected ChainLock proof: CL height too low (proof claimed height={}, Platform tip={}, attempt {})", height, height - 1, 2);
-            tracing::info!(target: F, "Batch {}-{}: found {} matching blocks across {} behind wallets", height, height, 1, 1);
+            tracing::warn!(target: F, "batch {}-{} asked for again", height, height);
             tracing::info!(target: F, "Starting filter download (scan_start={}, download_start={}, stored_filters_tip={}, target={})", height, height, 0, 2_593_147);
             tracing::warn!(target: F, "heights {}..{} will never be scanned", height, height + 1);
             tracing::info!(target: "platform_wallet::manager::accessors", from_height = height, "SPV rescan: rewound wallet synced_height to arm a filter rescan");
             tracing::warn!(target: "dw_engine::platform", error = %"Asset Lock proof core chain height 2580770 is higher than the current consensus core height 2580769.", "refused");
-            tracing::info!(target: "dw_engine::platform::bringup", wallet_id = %TXID, floor = height, "DIP-15 rescan scheduled for new contact accounts");
+            tracing::warn!(target: "dw_engine::platform::bringup", wallet_id = %TXID, floor = height, "DIP-15 rescan scheduled for new contact accounts");
             tracing::warn!(target: "dw_engine::replay_record", value = "2580770:2593147", "unreadable replay record: spends wait for a rescan from the birth height");
             tracing::warn!(target: "dw_engine::events", wallet = %TXID, height, regained = 1, removed = 2, "applied a fork truncation no event announced");
             tracing::info!(target: "dash_spv::sync::chainlock::manager", "ChainLock signature verified for height {}", height);
@@ -686,7 +818,7 @@ mod tests {
             ),
             "resolved from the record's own height (…), checked against the SPV header chain",
             "(proof claimed height=…, Platform tip=…, attempt 2)",
-            "Batch 258…-258…: found 1 matching blocks across 1 behind wallets",
+            "batch 258…-258… asked for again",
             "(scan_start=258…, download_start=258…, stored_filters_tip=0, target=259…)",
             "heights 258…..258… will never be scanned",
             "to arm a filter rescan from_height=258…",
@@ -745,6 +877,169 @@ mod tests {
         );
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub(crate) enum Block {
+        Without,
+        Received,
+        Sent,
+    }
+
+    /// What dash-spv, the wallet crates and the engine log for one block at the
+    /// tip, as they write it: with nothing of the wallet's in it, with a payment
+    /// received, and with one sent before. The file says the same of all three.
+    /// `sync`: what the app itself says of the sync meanwhile.
+    pub(crate) fn a_block(of: Block, sync: impl Fn(Block)) -> Vec<String> {
+        const H: u32 = 2_593_148;
+        const FILTERS: &str = "dash_spv::sync::filters::manager";
+        const MEMPOOL: &str = "dash_spv::sync::mempool::manager";
+        const PAYMENTS: &str = "platform_wallet::wallet::identity::network::payments";
+        const CHECKER: &str = "key_wallet::transaction_checking::wallet_checker";
+        kept(|| {
+            if of == Block::Sent {
+                tracing::info!(target: MEMPOOL, "Broadcast {} to {}/{} peers ({} withheld for acceptance detection)", TXID, 6, 8, 2);
+                tracing::info!(target: "platform_wallet::broadcaster", txid = %TXID, relayed_by = 2, "SPV broadcast accepted by the network");
+                tracing::warn!(target: MEMPOOL, "Broadcast {} deferred: no connected peers", TXID);
+                tracing::warn!(target: "platform_wallet::wallet::asset_lock::sync::proof", outpoint = %TXID, "ChainLock wait: DAPI does not know the funding tx");
+                tracing::warn!(target: "dw_engine::platform::shielded_pool", operation = "send", activity_id = %TXID, "a shielded spend's result is unconfirmed; it stays pending and the library re-sends its signed transition");
+                tracing::info!(target: PAYMENTS, from_identity = %PAYER, to_contact = %PAYEE, amount_duffs = 5_000_000u64, txid = %TXID, payment_address = %ADDRESS, "DashPay payment broadcast");
+            }
+            if of != Block::Without {
+                tracing::info!(target: MEMPOOL, "Wallet-relevant mempool transaction: {}", TXID);
+                tracing::info!(target: CHECKER, txid = %TXID, context = %"mempool", "New wallet transaction detected");
+                tracing::info!(target: "dash_spv::sync::mempool::sync_manager", "Wallet monitored set changed, rebuilding bloom filter");
+            }
+            tracing::info!(target: "dash_spv::sync::block_headers::manager", "New block announced via inv: {}", TXID);
+            tracing::info!(target: FILTERS, "Creating lookahead batch {}-{} (active_batches={})", H, H, 0);
+            tracing::info!(target: "dash_spv::sync::filters::pipeline", "Filter batch {}-{} complete ({} filters)", H, H, 1);
+            tracing::info!(target: FILTERS, "Batch {}-{}: found {} matching blocks across {} behind wallets", H, H, u8::from(of != Block::Without), 1);
+            if of != Block::Without {
+                tracing::info!(target: "dash_spv::sync::blocks::manager", "Found {} relevant transactions ({} new, {} existing) {} at height {}, new scripts: {}", 1, 0, 1, TXID, H, 1);
+                tracing::info!(target: FILTERS, "Rescan filters ({}-{}) for new scripts across {} wallets", H, H, 1);
+                tracing::info!(target: FILTERS, "Rescan found {} additional blocks", 0);
+                tracing::info!(target: PAYMENTS, owner = %PAYEE, contact = %PAYER, txid = %TXID, amount_duffs = 5_000_000u64, "Recording incoming DashPay payment");
+                tracing::info!(target: "dash_spv::sync::blocks::manager", "Block sync complete, processed {} blocks", 1);
+            }
+            tracing::info!(target: FILTERS, "Committed batch {}-{}, committed_height now {}", H, H, H);
+            sync(of);
+            tracing::info!(target: FILTERS, "Filter sync complete at height {}", H);
+            tracing::info!(target: "dash_spv::sync::sync_coordinator", "Sync complete in {:.2}s (cycle {})", if of == Block::Without { 0.04 } else { 0.91 }, 7);
+            tracing::info!(target: "dash_spv::sync::chainlock::manager", "Processing ChainLock for height {} hash {}", H, TXID);
+        })
+    }
+
+    #[test]
+    fn a_block_with_a_payment_leaves_the_lines_of_one_without() {
+        const H: u32 = 2_593_148;
+        let block = |of| a_block(of, |_| ());
+        let without = block(Block::Without);
+        assert_eq!(
+            without,
+            [
+                format!(
+                    "INFO dash_spv::sync::block_headers::manager: New block announced via inv: {}",
+                    tag(TXID)
+                ),
+                format!(
+                    "INFO dash_spv::sync::chainlock::manager: Processing ChainLock for height {H} hash {}",
+                    tag(TXID)
+                ),
+            ]
+        );
+        assert_eq!(block(Block::Received), without);
+        assert_eq!(block(Block::Sent), without);
+    }
+
+    /// Info is written by the sources named in the filter alone: one that is
+    /// not, a crate added later too, writes its warnings only.
+    #[test]
+    fn a_source_nobody_named_writes_only_what_went_wrong() {
+        macro_rules! quiet {
+            ($($target:literal)*) => {$(
+                let written = kept(|| {
+                    tracing::info!(target: $target, "went well");
+                    tracing::warn!(target: $target, "went wrong");
+                });
+                assert_eq!(written, [concat!("WARN ", $target, ": went wrong")]);
+            )*};
+        }
+        quiet!(
+            "a_crate_added_later" "a_crate_added_later::and_its_module"
+            "dash_sdk::platform::address_sync" "dash_spv::client::event_handler" "dash_spv::sync::blocks::manager"
+            "dash_spv::sync::filters::a_module_added_later"
+            "dash_spv::sync::instantsend::manager" "dw_coinjoin" "dw_engine::a_module_added_later" "dw_engine::coinjoin"
+            "dw_engine::events" "dw_engine::platform::bringup"
+            "dw_engine::platform::shielded_pool" "dw_engine::platform::topup"
+            "dw_engine::send::route" "dw_engine::session" "dw_engine::tx_actions"
+            "key_wallet::managed_account" "key_wallet_manager"
+            "platform_wallet::changeset::core_bridge"
+            "platform_wallet::wallet::shielded::sync"
+        );
+    }
+
+    /// A payment that failed is written, and nothing says that one went well.
+    #[test]
+    fn what_failed_stays() {
+        let kept = kept(|| {
+            tracing::info!(target: "dw_app::ipc", command = "send_prepared", code = "send.broadcast_rejected", "command failed");
+            tracing::error!(target: "platform_wallet::wallet::asset_lock::sync::recovery", "the row was not stored");
+            tracing::warn!(target: "dw_engine::platform::topup", error = %"timed out", "a top-up's apply failed; the lock stays tracked");
+            tracing::warn!(target: "rs_dapi_client::dapi_client", error = %"ExecutionError { possibly_accepted: false, inner: Transport(Unavailable) }", "retrying error with sleeping 0.5 secs");
+            tracing::info!(target: "dash_spv::network", "peer disconnected: {} | {} peers remaining | {} request(s) re-queued", "203.0.113.7:9999", 7, 1);
+        });
+        assert_eq!(kept.len(), 5, "{kept:?}");
+        assert!(
+            kept[4].ends_with("| 7 peers remaining | … request(s) re-queued"),
+            "{}",
+            kept[4]
+        );
+    }
+
+    /// Warnings and errors that payments which went well bring too.
+    #[test]
+    fn what_an_ordinary_payment_warns_of_is_left_out() {
+        let kept = kept(|| {
+            const REGISTRATION: &str = "platform_wallet::wallet::identity::network::registration";
+            tracing::warn!(target: "dw_engine::platform::topup", outpoint = %TXID, "Platform reports a top-up's lock taken, unproved; it stays pending");
+            tracing::warn!(target: REGISTRATION, "IS-lock did not propagate within 300s for funded identity top-up (tx {}), falling back to ChainLock proof", TXID);
+            tracing::warn!(target: "platform_wallet::manager::load", pending = 1, "load: broadcast transport not ready; leaving unconfirmed sends for the next launch");
+            tracing::warn!(target: "rs_dapi_client::dapi_client", error = %"ExecutionError { possibly_accepted: true, inner: Transport(Unavailable) }", "retrying error with sleeping 0.5 secs");
+            tracing::error!(target: "rs_dapi_client::dapi_client", error = %"Status { code: AlreadyExists }", "request failed");
+            tracing::warn!(target: "dash_sdk::sync", error = %"State Transition already in mempool", "retrying request");
+            tracing::warn!(target: "dash_spv::client::transactions", "Sync event stream lagged by {} while awaiting broadcast result", 3);
+            tracing::warn!(target: "key_wallet_manager::process_block", leftover = 1, "mempool tx produced gap-limit derivations not covered by any emitted TransactionDetected record; ignoring");
+        });
+        assert_eq!(kept, [""; 0]);
+    }
+
+    /// What is left of a scan: where it starts and each full batch, never how
+    /// many of its blocks match.
+    #[test]
+    fn a_scan_says_its_start_and_its_full_batches() {
+        const F: &str = "dash_spv::sync::filters::manager";
+        let kept = kept(|| {
+            for _launch in 0..2 {
+                tracing::info!(target: F, "Starting filter download (scan_start={}, download_start={}, stored_filters_tip={}, target={})", 2_575_000, 2_575_000, 0, 2_580_770);
+            }
+            tracing::info!(target: F, "Batch {}-{}: found {} matching blocks across {} behind wallets", 2_575_000, 2_579_999, 31, 1);
+            tracing::info!(target: F, "Committed batch {}-{}, committed_height now {}", 2_575_000, 2_579_999, 2_579_999);
+            tracing::info!(target: F, "Committed batch {}-{}, committed_height now {}", 2_580_000, 2_580_770, 2_580_770);
+            tracing::info!(target: "dw_engine::platform::bringup", status = "ready", elapsed_ms = 812u64, "DashPay bring-up finished");
+            tracing::info!(target: "dw_engine::platform::bringup", scanned = 3, "a move's background shielded refresh ended");
+        });
+        assert_eq!(kept.len(), 4, "{kept:?}");
+        assert!(kept[0].contains("scan_start=257…"), "{}", kept[0]);
+        assert_eq!(
+            kept[0], kept[1],
+            "a scan that starts over at each launch shows"
+        );
+        assert!(
+            kept[2].ends_with("Committed batch 257…-257…, committed_height now 257…"),
+            "{}",
+            kept[2]
+        );
+        assert!(kept[3].contains("DashPay bring-up finished"), "{}", kept[3]);
+    }
+
     /// The pinned crates name transactions, addresses and blocks at debug.
     #[test]
     fn the_file_keeps_nothing_below_info() {
@@ -752,7 +1047,6 @@ mod tests {
             let level = directive.rsplit('=').next().unwrap();
             assert!(["info", "warn", "error"].contains(&level), "{directive}");
         }
-        assert!(crate::FILE_LOG_FILTER.contains(",dash_spv::sync::blocks=warn"));
     }
 
     /// Texts the SDK, the wallet crate and Platform itself put in errors.
