@@ -229,7 +229,7 @@ commands! {
     /// the call fails with `app.unknown_handle`. The handle is reserved
     /// first: with the table full (open and in-flight prepares), the call
     /// fails with `app.too_many_handles` before the grant is redeemed.
-    #[facade("TxDraft::prepare", "TxDraft::prepare_checked", "TxDraft::prepare_approved", "PreparedTx::summary")]
+    #[facade("TxDraft::prepare", "TxDraft::prepare_checked", "TxDraft::prepare_approved", "TxDraft::spends_chosen_coins", "PreparedTx::summary")]
     fn draft_prepare(state, draft: u64, grant_id: String) -> PreparedTxHandle {
         let d = draft_of(&state, draft)?;
         let slot = state.sends.reserve_prepared(draft)?;

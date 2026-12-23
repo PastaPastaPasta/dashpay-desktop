@@ -326,4 +326,10 @@ export const de: Record<string, Message> = {
   "contacts.pane.moreActions": "Weitere Aktionen",
   "activity.list.taxCategory": "Steuerkategorie", "activity.list.allCategories": "Alle Kategorien", "activity.tax.title": "Steuerkategorie", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Einnahme", "activity.tax.expense": "Ausgabe", "activity.tax.transferIn": "Übertragung ein", "activity.tax.transferOut": "Übertragung aus", "activity.tax.internal": "Intern", "activity.tax.failed": "Die Steuerkategorie konnte nicht gespeichert werden. Versuche es erneut.",
   "settings.about.license.thirdPartyOpen": "Lizenzen von Drittanbietern",
+  "pay.request.fundedMoved": "Es wurde nichts gezahlt. Was aus deinem Shielded-Guthaben verschoben wurde, ist jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe die Zahlung erneut, um sie zu senden.",
+  "dex.sell.fundedMoved": "Es wurde nichts getauscht. Was aus deinem Shielded-Guthaben verschoben wurde, ist jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe den Tausch erneut, um ihn zu senden.",
+  "pay.funds.any": "Beliebiges Guthaben",
+  "pay.funds.shielded": "Kommt aus deinem Shielded-Guthaben.",
+  "pay.funds.core": "Kommt aus deinem Dash-Wallet.",
+  "pay.funds.both": "Kommt aus deinem Shielded-Guthaben und deinem Dash-Wallet.",
 };

@@ -9,11 +9,11 @@ import { leaveFinishedFlow, useBackHandler } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/errorText";
-import type { Bip70Ack, Bip70Open, Bip70Payment, Bip70Request, NetworkInfo, PaymentRequestLink } from "../../api/generated/types";
-import { useBackend, useLockStatus, useWallets } from "../../api/queries";
+import type { Bip70Ack, Bip70Open, Bip70Payment, Bip70Request, NetworkInfo, OutPoint, PaymentRequestLink } from "../../api/generated/types";
+import { useBackend, useLockStatus, usePlainSpendable, useShieldedStatus, useWallets } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { closeSendDraft } from "../../api/send";
-import { openPayForm } from "../../app/ui";
+import { openPayForm, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -21,6 +21,9 @@ import { showToast } from "../../components/toast";
 import { useDisplay } from "../../format/display";
 import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
+import { FromStep } from "./PayFromBalance";
+import { sourceLabel, type FromRow } from "./fromBalance";
+import { fundsRows, useChosenFunds, usePayFunds, type FundsChoice } from "./payFunds";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { draftSpec, useEstimate, usePaySheets } from "./form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText as sendFailureText } from "./model";
@@ -129,6 +132,11 @@ export function useRequestDraft(
     throw { code: "invalid_argument", message: "A payment request is paid from this wallet only.", data: null };
   }, []);
 
+  const spendOnly = useCallback(
+    (coins: OutPoint[] | null) => serial(async () => void (await b.draftSetSource(await ensureDraft(), coins ? { kind: "outpoints", outpoints: coins } : { kind: "any" }))),
+    [b, ensureDraft, serial],
+  );
+
   const broadcast = useCallback(
     (d: number, prepared: number) => {
       if (id === null) return Promise.reject(closed("The payment request is not open."));
@@ -152,8 +160,8 @@ export function useRequestDraft(
 
   const facts = useMemo(() => (request ? factsOf(request, provider) : undefined), [request, provider]);
   return useMemo(
-    () => ({ paymentRequest: facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close }),
-    [facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close],
+    () => ({ paymentRequest: facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly }),
+    [facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly],
   );
 }
 
@@ -182,6 +190,7 @@ export function RequestPanel({
   onFallback,
   onBack,
   reviewRef,
+  from = null,
   sentBefore = false,
 }: {
   view: RequestView;
@@ -196,6 +205,8 @@ export function RequestPanel({
   onFallback: () => void;
   onBack: () => void;
   reviewRef?: React.Ref<HTMLButtonElement>;
+  /** The balances it can be paid from, where there is a choice. */
+  from?: { rows: readonly FromRow<FundsChoice>[]; choice: FundsChoice; onChange: (choice: FundsChoice) => void; disabled: boolean } | null;
   /** Whether this wallet already sent to the link's own address; `null` while that is being read. */
   sentBefore?: boolean | null;
 }) {
@@ -321,6 +332,7 @@ export function RequestPanel({
           {t("pay.request.unverifiedNote", { host: r.requestHost })}
         </p>
       )}
+      {from && !r.paidTxid && live && !watchOnly && <FromStep rows={from.rows} source={from.choice} onChange={from.onChange} disabled={from.disabled} />}
       {r.paidTxid ? (
         <p className="placeholder-note" role="status" data-testid="pay-request-paid">
           {t("pay.request.paid")}
@@ -387,7 +399,12 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   });
   // A history read that failed warns too: it cannot rule a payment out.
   const sentBefore = sentQuery.isPending ? null : sentQuery.isError || sentQuery.data.rows.length > 0;
-  const draft = useRequestDraft(walletId, locked, request);
+  const [choice, setChoice] = useState<FundsChoice>("auto");
+  const own = usePlainSpendable(walletId).data;
+  const funds = usePayFunds(walletId, choice, own, request !== null && !watchOnly);
+  const discreet = useUi((s) => s.discreet);
+  const held = (duffs: number) => (discreet ? null : shown.phone ? `${shown.brief(duffs)} ${shown.name}` : shown.withUnit(duffs));
+  const draft = useChosenFunds(walletId, useRequestDraft(walletId, locked, request), network, request?.expiresAt ?? 0, t("pay.request.fundedMoved"), funds.choice);
   const sheets = usePaySheets(`request:${walletId}:${request?.id ?? "none"}`, walletId, draft, () => undefined);
   const { phase } = sheets;
   // The order has its payment now: the page says so, and offers no second one.
@@ -403,7 +420,18 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   const live = request !== null && requestLive(request.expiresAt, nowMs);
   const spec = useMemo(() => (request ? requestSpec(request) : null), [request]);
   const settled = request !== null && request.paidTxid !== null;
-  const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held || settled || !live || watchOnly, shown, `bip70:${request?.id ?? ""}`);
+  const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held || settled || !live || watchOnly, shown, `bip70:${request?.id ?? ""}:${funds.choice}`);
+  // A link can open the app: a request refused before Shielded was read is estimated again once it is, once for each
+  // reading (an estimate that runs again is no error meanwhile, so the refusal alone would ask forever).
+  const { data: shielded } = useShieldedStatus(walletId, true, estimate.isError);
+  const shieldedNow = shielded ? `${shielded.ready} ${shielded.balance}` : null;
+  const { isError: short, refetch: estimateAgain } = estimate;
+  const askedAt = useRef<string | null>(null);
+  useEffect(() => {
+    if (!short || shieldedNow === null || askedAt.current === shieldedNow) return;
+    askedAt.current = shieldedNow;
+    void estimateAgain();
+  }, [short, shieldedNow, estimateAgain]);
   const problem = general ?? (estimate.isError ? sendFailureText(estimate.error, shown.chain, shown.amountUnit) : null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   // A phone's Back is its header (and the system's back): it does what the request's Back does, back to Send's form.
@@ -427,6 +455,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
         problem={problem}
         canReview={ready && !!estimate.data && !!spec}
         watchOnly={watchOnly}
+        from={funds.offered && request ? { rows: fundsRows(funds, { label: sourceLabel("core"), balance: own === undefined ? null : held(own), reason: null }, held, request.total), choice: funds.choice, onChange: setChoice, disabled: phase.kind !== "editing" } : null}
         reviewRef={reviewButton}
         sentBefore={sentBefore}
         onReview={() => {

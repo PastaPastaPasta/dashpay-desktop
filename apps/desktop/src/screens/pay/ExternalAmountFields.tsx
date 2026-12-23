@@ -30,6 +30,7 @@ import {
   type ExternalUnit,
 } from "./externalAmount";
 import { PhoneAmountRow, SETTLE_MS } from "./form";
+import type { FundsChoice } from "./payFunds";
 import { availableLabel, DEFAULT_ADVANCED, pendingLine, type AmountLine } from "./model";
 
 interface ExternalAmountEntry {
@@ -151,6 +152,7 @@ export function useExternalPayAmount({
   discreet,
   available,
   maxBudget,
+  choice,
   address,
   pending,
 }: {
@@ -168,6 +170,8 @@ export function useExternalPayAmount({
   discreet: boolean;
   available: number | undefined;
   maxBudget: number | null;
+  /** The balance that pays, for Max. */
+  choice: FundsChoice;
   address: string | null;
   pending: number;
 }): ExternalPayAmount {
@@ -182,6 +186,7 @@ export function useExternalPayAmount({
   const assetKey = assetId || assetSymbol;
   const [prevKey, setPrevKey] = useState<string | null>(externalKey);
   const [prevAssetKey, setPrevAssetKey] = useState<string>(assetKey);
+  const [prevChoice, setPrevChoice] = useState(choice);
   const [prevFiatCurrency, setPrevFiatCurrency] = useState<string>(pricing.fiatCurrency);
   const [unit, setUnit] = useState<ExternalUnit>(() => (initialExternalAmount ? "asset" : "dash"));
   const [text, setText] = useState<string>(() => initialExternalAmount ?? carryDashText);
@@ -190,7 +195,7 @@ export function useExternalPayAmount({
   const switcher = useDenominationSwitch();
   const [maxRefusal, setMaxRefusal] = useState<{ text: string; line: AmountLine } | null>(null);
 
-  const maxScope = useMemo(() => ({ walletId, externalKey, assetKey, isMainnet, maxBudget }), [walletId, externalKey, assetKey, isMainnet, maxBudget]);
+  const maxScope = useMemo(() => ({ walletId, externalKey, assetKey, isMainnet, maxBudget, choice }), [walletId, externalKey, assetKey, isMainnet, maxBudget, choice]);
   const activeMaxScope = useRef(maxScope);
   activeMaxScope.current = maxScope;
   const maxSeqRef = useRef(0);
@@ -231,6 +236,12 @@ export function useExternalPayAmount({
       setText("");
       setMaxRefusal(null);
     }
+  } else if (prevChoice !== choice) {
+    // Max, or its refusal, was the last balance's: the amount stays, as one typed.
+    setPrevChoice(choice);
+    switcher.reset();
+    setMaxRefusal(null);
+    if (pinned?.mode === "floor") setPinned({ ...pinned, mode: "round" });
   }
 
   useEffect(() => {
@@ -365,7 +376,7 @@ export function useExternalPayAmount({
     if (!asset || !address || !isMainnet) return;
     const seq = ++maxSeqRef.current;
     try {
-      const quote = await quoteSellMax(b, walletId, asset, address, null, maxBudget);
+      const quote = await quoteSellMax(b, walletId, asset, address, null, maxBudget, choice);
       if (activeMaxScope.current !== maxScope || maxSeqRef.current !== seq) return;
       const usable = quote ? dashStringToDuffs(quote.fromAmount) : null;
       if (usable !== null) {

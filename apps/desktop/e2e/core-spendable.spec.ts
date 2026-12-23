@@ -4,6 +4,14 @@ import { fixtureUrl, openTransfer } from "./helpers";
 const reportBalance = 199_999_810;
 const evm = "0x00000000000000000000000000000000000000ab";
 
+/** Leaves nothing in Shielded, which a swap also counts on. */
+const noShielded = (page: Page) =>
+  page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.balance = "0";
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+  });
+
 /** Leaves the wallet `confirmed` Dash and `unconfirmed` Dash neither mined nor locked: someone
  * else's payment, or with `own` the wallet's own change (which a normal payment may spend). */
 async function setFunds(page: Page, confirmed: number, unconfirmed: number, own = false) {
@@ -46,6 +54,7 @@ async function spendUnconfirmed(page: Page, on: boolean) {
 async function openSwap(page: Page, confirmed: number, pending: number, spendPending = true, own = false) {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await spendUnconfirmed(page, spendPending);
+  await noShielded(page);
   await page.getByTestId("sidebar-swap").click();
   await setFunds(page, confirmed, pending, own);
   await page.getByTestId("dex-start-sell").click();
@@ -76,8 +85,30 @@ async function openExternalPayWithMixing(page: Page) {
   await expect(page.getByTestId("pay-recipient-note")).toBeVisible();
 }
 
+test("while CoinJoin runs, external Pay takes one balance or the other, never both together", async ({ page }) => {
+  await openExternalPayWithMixing(page);
+  // 1 DASH of the Dash wallet is free, and Shielded brings 1.24.
+  await expect(page.getByTestId("pay-external-available")).toContainText("1.24724808 DASH");
+  await page.getByTestId("pay-amount").fill("1.2");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await page.getByTestId("pay-amount").fill("2");
+  await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+  // Swap keeps to that for the payment Send handed over: 3 DASH and 1.24 don't pay 4.
+  await page.getByTestId("pay-amount").fill("1.2");
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  await page.getByRole("button", { name: "Amount", exact: true }).click();
+  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("3.00000000 DASH");
+  await page.getByTestId("dex-sell-amount").fill("4");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await page.getByTestId("dex-sell-max").click();
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue(/^2\.99/);
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+});
+
 test("Review round: external Pay blocks typed amounts above its mixing budget", async ({ page }) => {
   await openExternalPayWithMixing(page);
+  await page.getByTestId("pay-from-core").click();
   await page.getByTestId("pay-amount").fill("2");
   await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
   await expect(page.getByTestId("pay-external-available")).toContainText("1.00000000 DASH");
@@ -88,6 +119,7 @@ test("Review round: external Pay blocks typed amounts above its mixing budget", 
 
 test("Review round: external Pay Max includes the deposit fee in its mixing budget", async ({ page }) => {
   await openExternalPayWithMixing(page);
+  await page.getByTestId("pay-from-core").click();
   await page.getByTestId("pay-max").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.99977400");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
@@ -327,6 +359,7 @@ test("Pay Max explains an empty spendable balance with Spend unconfirmed funds o
 test("Pay to an external address uses the same exact Max as Swap", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await spendUnconfirmed(page, false);
+  await noShielded(page);
   await page.getByTestId("sidebar-pay").click();
   await setFunds(page, 150_000_000, 49_999_810);
   await page.getByTestId("pay-address").fill(evm);
@@ -343,6 +376,8 @@ test("Pay to an external address uses the same exact Max as Swap", async ({ page
 
 test("Pay to an external address counts every coin, not the ones picked for a Dash address", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").waitFor();
+  await noShielded(page);
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill("XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   const all = await page.getByTestId("pay-from-core-balance").innerText();
