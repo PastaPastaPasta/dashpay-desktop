@@ -93,43 +93,59 @@ impl PaymentWords {
 const PROVED_FOR: Duration = Duration::from_secs(10 * 60);
 const MAX_PROVED: usize = 32;
 
-/// Addresses Platform proved a username's owner publishes now
-/// (`dashpay_tip_addresses`): a payment to a username says the username.
-///
-/// Identities a lookup of a username just found (`resolve_user`, which a
-/// contact's review asks): a payment to a contact says `@username` only then.
-/// A key is one or the other: an identity's id is no address.
+type Proofs = VecDeque<(String, String, Instant)>;
+
+/// Usernames Platform proved for whom a payment pays: only then does its
+/// prompt say the username.
 #[derive(Default)]
-pub(crate) struct ProvedNames(Mutex<VecDeque<(String, String, Instant)>>);
+pub(crate) struct ProvedNames {
+    /// The address a username's owner publishes now (`dashpay_tip_addresses`).
+    addresses: Mutex<Proofs>,
+    /// The identity a lookup of a username found (`resolve_user`, which a
+    /// contact's review asks).
+    owners: Mutex<Proofs>,
+}
+
+fn proofs(list: &Mutex<Proofs>) -> std::sync::MutexGuard<'_, Proofs> {
+    list.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn note(list: &Mutex<Proofs>, of: &str, username: &str) {
+    let mut list = proofs(list);
+    list.retain(|(known, _, _)| known != of);
+    list.push_back((of.to_owned(), username.to_owned(), Instant::now()));
+    while list.len() > MAX_PROVED {
+        list.pop_front();
+    }
+}
+
+fn proved(list: &Mutex<Proofs>, of: &str) -> Option<String> {
+    (proofs(list).iter())
+        .find(|(known, _, at)| known == of && at.elapsed() < PROVED_FOR)
+        .map(|(_, name, _)| name.clone())
+}
 
 impl ProvedNames {
-    fn list(&self) -> std::sync::MutexGuard<'_, VecDeque<(String, String, Instant)>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    pub(crate) fn note_address(&self, address: &str, username: &str) {
+        note(&self.addresses, address, username);
     }
 
-    pub(crate) fn note(&self, address: String, username: String) {
-        let mut list = self.list();
-        list.retain(|(known, _, _)| *known != address);
-        list.push_back((address, username, Instant::now()));
-        while list.len() > MAX_PROVED {
-            list.pop_front();
-        }
-    }
-
-    /// What looking up `username` answered: `owner`'s it is now, or no one's.
+    /// What looking up `username` answered: `owner`'s it is now, or no one's
+    /// that is known.
     pub(crate) fn note_lookup(&self, username: &str, owner: Option<&str>) {
         let username = username.trim();
-        self.list()
-            .retain(|(_, known, _)| !known.eq_ignore_ascii_case(username));
+        proofs(&self.owners).retain(|(_, known, _)| !known.eq_ignore_ascii_case(username));
         if let Some(owner) = owner {
-            self.note(owner.to_owned(), username.to_owned());
+            note(&self.owners, owner, username);
         }
     }
 
-    pub(crate) fn of(&self, address: &str) -> Option<String> {
-        (self.list().iter())
-            .find(|(known, _, at)| known == address && at.elapsed() < PROVED_FOR)
-            .map(|(_, name, _)| name.clone())
+    fn of_address(&self, address: &str) -> Option<String> {
+        proved(&self.addresses, address)
+    }
+
+    pub(crate) fn of_identity(&self, id: &str) -> Option<String> {
+        proved(&self.owners, id)
     }
 }
 
@@ -143,21 +159,24 @@ fn at(username: &str) -> String {
 /// `contact` gives the username a contact shows by.
 pub(crate) fn payee(
     payee: &PaymentPayee,
-    proved: &ProvedNames,
+    names: &ProvedNames,
     contact: impl Fn(&str, &str) -> Option<String>,
 ) -> String {
     match payee {
-        PaymentPayee::Address(address) => match proved.of(address) {
+        PaymentPayee::Address(address) => match names.of_address(address) {
             Some(name) => at(&name),
             None => short(address),
         },
         PaymentPayee::Contact {
             identity,
             contact: id,
-        } => match contact(identity, id).filter(|name| proved.of(id).as_ref() == Some(name)) {
-            Some(name) => at(&name),
-            None => crate::shell::notices::short_id(id),
-        },
+        } => {
+            match contact(identity, id).filter(|name| names.of_identity(id).as_ref() == Some(name))
+            {
+                Some(name) => at(&name),
+                None => crate::shell::notices::short_id(id),
+            }
+        }
     }
 }
 
@@ -207,19 +226,19 @@ mod tests {
         let to = PaymentPayee::Address(ADDRESS.into());
         let none = |_: &str, _: &str| None;
         assert_eq!(payee(&to, &proved, none), short(ADDRESS));
-        proved.note(ADDRESS.into(), "alice.dash".into());
+        proved.note_address(ADDRESS, "alice.dash");
         assert_eq!(payee(&to, &proved, none), "@alice");
-        proved.note(ADDRESS.into(), "bob".into());
+        proved.note_address(ADDRESS, "bob");
         assert_eq!(payee(&to, &proved, none), "@bob");
-        for (_, _, at) in proved.list().iter_mut() {
+        for (_, _, at) in proofs(&proved.addresses).iter_mut() {
             *at = Instant::now().checked_sub(PROVED_FOR).unwrap();
         }
         assert_eq!(payee(&to, &proved, none), short(ADDRESS));
         for n in 0..=MAX_PROVED {
-            proved.note(format!("address {n}"), "x".into());
+            proved.note_address(&format!("address {n}"), "x");
         }
-        assert_eq!(proved.list().len(), MAX_PROVED);
-        assert_eq!(proved.of("address 0"), None);
+        assert_eq!(proofs(&proved.addresses).len(), MAX_PROVED);
+        assert_eq!(proved.of_address("address 0"), None);
         let contact = PaymentPayee::Contact {
             identity: "me".into(),
             contact: "5".repeat(44),
@@ -250,7 +269,7 @@ mod tests {
         proved.note_lookup("carol", None);
         assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "gone");
         proved.note_lookup("carol", Some(&carol));
-        for (_, _, at) in proved.list().iter_mut() {
+        for (_, _, at) in proofs(&proved.owners).iter_mut() {
             *at = Instant::now().checked_sub(PROVED_FOR).unwrap();
         }
         assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "long ago");

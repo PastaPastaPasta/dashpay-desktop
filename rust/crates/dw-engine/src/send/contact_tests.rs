@@ -563,9 +563,11 @@ fn a_contacts_approval_pays_only_that_contact() {
         payment: terms.id,
     });
     let prepare = |g: &str| (f.engine).block_on(d.prepare_approved(g.to_owned(), None));
+    f.establish(CAROL, false);
+    f.verify_contacts();
     d.set_contact_recipient(f.pay(CAROL, AMOUNT)).unwrap();
     assert_ne!(f.engine.block_on(d.terms()).unwrap().id, terms.id);
-    assert!(prepare(&grant).is_err());
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
     d.set_contact_recipient(f.pay(BOB, AMOUNT + 1)).unwrap();
     assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
     let elsewhere = super::test_support::pay(super::test_support::FOREIGN, AMOUNT);
@@ -599,11 +601,14 @@ fn an_approval_pays_the_contact_it_named_whatever_name_they_go_by() {
     show_username(&f.session, id(CAROL), "bob");
     assert_eq!(f.engine.block_on(d.terms()).unwrap(), terms);
 
+    // Carol can be paid, only not under this approval.
+    f.establish(CAROL, false);
+    f.verify_contacts();
     let to_carol = f.draft(CAROL);
     let carols = f.engine.block_on(to_carol.terms()).unwrap();
     assert_ne!(carols.id, terms.id);
     let other = (f.engine).block_on(to_carol.prepare_approved(grant.clone(), None));
-    assert!(other.is_err(), "{other:?}");
+    assert_eq!(send_failure(other), SendFailure::GrantInvalid);
     assert!(f.reserved(CAROL).is_none());
 
     let sent = (f.engine)

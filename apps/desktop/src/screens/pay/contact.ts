@@ -344,4 +344,4 @@ export const acceptFailedText = (e: unknown) => platformOffText(e) ?? `${actionE
 
 /** Whether the review names the payee `recipient` pays: the same two identities, whatever the name line says. */
 export const reviewNames = (recipient: PayRecipient, shown: { identity: string; payee: Payee } | undefined): boolean =>
-  !isContact(recipient) || (shown?.identity === recipient.identity && shown.payee.contact === recipient.contact);
+  isContact(recipient) ? shown?.identity === recipient.identity && shown.payee.contact === recipient.contact : shown === undefined;

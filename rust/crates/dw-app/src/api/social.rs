@@ -351,7 +351,7 @@ commands! {
         let dashpay = state.dashpay(&wallet_id).await?;
         let tips: TipAddresses = dashpay.tip_addresses(identity, username.clone()).await?.into();
         if let (Some(address), Some(username)) = (&tips.core, username) {
-            state.proved_names.note(address.clone(), username);
+            state.proved_names.note_address(address, &username);
         }
         Ok(tips)
     }

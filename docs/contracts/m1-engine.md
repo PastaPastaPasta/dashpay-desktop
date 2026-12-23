@@ -36,7 +36,7 @@ Owners:
 | Pure functions | `units`, `uri`, `verify_message`, `generate_mnemonic`, `check_mnemonic` are free functions; they need no session and run on the caller's thread. |
 | Events | Signals, not data (DESIGN-opus §1.5 rule 4). Hosts re-query on arrival. Rust debounces each domain to ≤ 4 Hz and **always delivers the last change of a burst** (review H2). |
 | Errors | One `uniffi::Error` enum per domain. Each variant has a stable code (§4). `detail` strings are diagnostics for logs; Rust never produces user-facing copy. |
-| Grants | Calls that spend, reveal, sign or wipe take a `grant_id` from `Vault.authorize`. Grants are single-use and bound to the wallet they were issued for (§2.2). The engine checks purpose, wallet, expiry and, for `Spend`, that what leaves the wallet (`total_debit` = `external_sent` + fee, §2.7.1) is at most `max_duffs`. |
+| Grants | Calls that spend, reveal, sign or wipe take a `grant_id` from `Vault.authorize`. Grants are single-use and bound to the wallet they were issued for (§2.2). The engine checks purpose, wallet, expiry and, for `Payment` and `Spend`, that what leaves the wallet (`total_debit` = `external_sent` + fee, §2.7.1) is at most `max_duffs`. |
 
 Object model:
 
@@ -145,10 +145,10 @@ engine and FFI tests (review H2).
 | `Unlocked` | passphrase (else `vault.credential_required`) | none or passphrase; the host decides with "require authentication for every payment" |
 
 `QuickUnlock` stands in for the passphrase where slot B is enrolled (M2); without it, it returns
-`vault.quick_unlock_unavailable`. It issues `Spend`, `SignMessage` and, since E0-04 (P1), `PlatformOp`, capped at the
-spend limit: a grant's value is `max_duffs` for `Spend`, `max_duffs + ceil(max_credits / 1000)` for `PlatformOp`
+`vault.quick_unlock_unavailable`. It issues `Payment`, `Spend`, `SignMessage` and, since E0-04 (P1), `PlatformOp`, capped at the
+spend limit: a grant's value is `max_duffs` for `Payment` and `Spend`, `max_duffs + ceil(max_credits / 1000)` for `PlatformOp`
 (`dw_vault::CREDITS_PER_DUFF` = 1000 credits per duff) and 0 for `SignMessage`. `authorize_set` checks one sum over
-the whole set, `Spend` grants included, and the passphrase must be fresh, as for `Spend`
+the whole set, `Payment` and `Spend` grants included, and the passphrase must be fresh, as for `Spend`
 (`vault.passphrase_stale`; DEC-67; E0-04 design §3.7). Anything above the limit is
 `vault.quick_unlock_limit_exceeded`, and the host asks for the passphrase. `RevealSecret`, `Wipe`,
 `ChangeCredential`, `IdentityScan` (which releases the master key), `Governance` and `MasternodeOp` (an owner signer
@@ -407,7 +407,7 @@ confirms at once; coinbase Immature/NotAccepted. `counts_toward_balance = false`
 - **Spend cap (H-3, H-4 option A).** `external_sent` = value paid to scripts the wallet does not own (recipients
   and a foreign custom change address; an address of one of the wallet's keys-only accounts, a masternode
   provider key's or an identity or asset-lock key's, counts as not owned: the wallet tracks no coin there, MG-04 D55); `total_debit` = inputs − outputs back to the wallet = `external_sent +
-  fee`. A `Spend{max_duffs}` grant caps `total_debit`, fee included (fix-review L4: `sign_psbt` caps the same
+  fee`. The `max_duffs` of a `Payment` or `Spend` grant caps `total_debit`, fee included (fix-review L4: `sign_psbt` caps the same
   outflow, so a quick-unlock spending limit means the same in Send and PSBT); the fee alone is also bounded by
   `send.absurd_fee` (fee > 0.1 DASH, dash-qt `-maxtxfee`). The host authorizes `max_duffs = Σ recipient amounts +
   estimate.fee` (plus `estimate.change` when the change address is foreign). Should the fee grow between

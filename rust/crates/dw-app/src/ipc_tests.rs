@@ -826,7 +826,7 @@ fn a_command_of_every_facade_over_ipc() {
         json!({ "walletId": wallet, "username": "bob" }),
     )
     .unwrap_err();
-    assert_eq!(names.of("their identity"), None);
+    assert_eq!(names.of_identity("their identity"), None);
     // The engine's own refusal crosses with its code and typed data.
     let e = demo.err(
         "dashpay_sync_now",

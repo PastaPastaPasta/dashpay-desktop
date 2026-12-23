@@ -334,5 +334,6 @@ describe("the review and the payment name the same payee (#644, #2778)", () => {
 
   it("an address is not drawn as a contact", () => {
     expect(reviewNames({ address: "yAddress", amount: 1, subtractFeeFromAmount: false, label: null, message: null }, undefined)).toBe(true);
+    expect(reviewNames({ address: "yAddress", amount: 1, subtractFeeFromAmount: false, label: null, message: null }, drawn("carol", "carol"))).toBe(false);
   });
 });
