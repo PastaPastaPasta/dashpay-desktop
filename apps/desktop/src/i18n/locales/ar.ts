@@ -332,4 +332,10 @@ export const ar: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "غير مؤكدة",
   "transfer.pending.unconfirmed.advice": "تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل {name} إن كان المبلغ قد وصل.",
   "transfer.pending.unconfirmed.adviceAddress": "تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل المستلم إن كان المبلغ قد وصل.",
+  "pay.request.fundedMoved": "لم يُدفع أي شيء. ما نُقل من رصيد Shielded موجود الآن في محفظة Dash أو في طريقه إليها. راجع الدفعة مرة أخرى لإرسالها.",
+  "dex.sell.fundedMoved": "لم تتم أي مبادلة. ما نُقل من رصيد Shielded موجود الآن في محفظة Dash أو في طريقه إليها. راجع المبادلة مرة أخرى لإرسالها.",
+  "pay.funds.any": "أي رصيد",
+  "pay.funds.shielded": "من رصيد Shielded الخاص بك.",
+  "pay.funds.core": "من محفظة Dash الخاصة بك.",
+  "pay.funds.both": "من رصيد Shielded ومحفظة Dash الخاصين بك.",
 };

@@ -400,7 +400,8 @@ test.describe("Pay from Platform", () => {
     await open(page, "platform-empty");
     await payTo(page, PAYEE);
     await expect(page.getByTestId("platform-send-empty")).toHaveText(/Platform balance is empty/);
-    await expect(page.getByTestId("pay-amount")).toHaveCount(0);
+    await expect(page.getByTestId("pay-max")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toHaveCount(0);
   });
 
   test("refuses one of the wallet's own addresses and an amount below the minimum; a shielded address stays refused", async ({ page }) => {

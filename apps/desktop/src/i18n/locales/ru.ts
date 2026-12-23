@@ -332,4 +332,10 @@ export const ru: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "Не подтверждено",
   "transfer.pending.unconfirmed.advice": "Dash использован, поэтому не платите ещё раз, пока не спросите у {name}, пришёл ли платёж.",
   "transfer.pending.unconfirmed.adviceAddress": "Dash использован, поэтому не платите ещё раз, пока не спросите у получателя, пришёл ли платёж.",
+  "pay.request.fundedMoved": "Ничего не оплачено. Всё, что переведено с вашего баланса Shielded, уже в вашем кошельке Dash или в пути. Проверьте платёж ещё раз, чтобы отправить его.",
+  "dex.sell.fundedMoved": "Обмен не выполнен. Всё, что переведено с вашего баланса Shielded, уже в вашем кошельке Dash или в пути. Проверьте обмен ещё раз, чтобы отправить его.",
+  "pay.funds.any": "Любой баланс",
+  "pay.funds.shielded": "Из вашего баланса Shielded.",
+  "pay.funds.core": "Из вашего кошелька Dash.",
+  "pay.funds.both": "Из вашего баланса Shielded и кошелька Dash.",
 };

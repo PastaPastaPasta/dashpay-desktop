@@ -331,4 +331,10 @@ export const zh: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "未确认",
   "transfer.pending.unconfirmed.advice": "这笔 Dash 已被使用，请先向 {name} 确认是否到账，不要直接再次付款。",
   "transfer.pending.unconfirmed.adviceAddress": "这笔 Dash 已被使用，请先向收款人确认是否到账，不要直接再次付款。",
+  "pay.request.fundedMoved": "未支付任何款项。从您的 Shielded 余额转出的金额已在您的 Dash 钱包中，或正在转入。请重新核对付款后发送。",
+  "dex.sell.fundedMoved": "未进行任何兑换。从您的 Shielded 余额转出的金额已在您的 Dash 钱包中，或正在转入。请重新核对兑换后发送。",
+  "pay.funds.any": "任意余额",
+  "pay.funds.shielded": "来自您的 Shielded 余额。",
+  "pay.funds.core": "来自您的 Dash 钱包。",
+  "pay.funds.both": "来自您的 Shielded 余额和 Dash 钱包。",
 };

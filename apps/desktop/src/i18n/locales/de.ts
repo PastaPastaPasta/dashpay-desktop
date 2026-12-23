@@ -332,4 +332,10 @@ export const de: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "Nicht bestätigt",
   "transfer.pending.unconfirmed.advice": "Das Dash wurde verwendet. Frag {name}, ob es angekommen ist, bevor du noch einmal zahlst.",
   "transfer.pending.unconfirmed.adviceAddress": "Das Dash wurde verwendet. Frag beim Empfänger nach, ob es angekommen ist, bevor du noch einmal zahlst.",
+  "pay.request.fundedMoved": "Es wurde nichts gezahlt. Was aus deinem Shielded-Guthaben verschoben wurde, ist jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe die Zahlung erneut, um sie zu senden.",
+  "dex.sell.fundedMoved": "Es wurde nichts getauscht. Was aus deinem Shielded-Guthaben verschoben wurde, ist jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe den Tausch erneut, um ihn zu senden.",
+  "pay.funds.any": "Beliebiges Guthaben",
+  "pay.funds.shielded": "Kommt aus deinem Shielded-Guthaben.",
+  "pay.funds.core": "Kommt aus deinem Dash-Wallet.",
+  "pay.funds.both": "Kommt aus deinem Shielded-Guthaben und deinem Dash-Wallet.",
 };

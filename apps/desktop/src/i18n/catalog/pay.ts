@@ -372,6 +372,14 @@ export const pay = {
     send: "Send",
   },
   /** A payment request (BIP70): a `dash:` link whose request the merchant serves and signs. */
+  /** From on a swap and on a payment request (payFunds.ts). */
+  funds: {
+    /** The wallet picks the balance; one of the next three says which it takes. */
+    any: "Any balance",
+    shielded: "Comes from your Shielded balance.",
+    core: "Comes from your Dash wallet.",
+    both: "Comes from your Shielded balance and Dash wallet.",
+  },
   request: {
     title: "Payment request",
     /** `host`: where the request is fetched from. */
@@ -405,6 +413,8 @@ export const pay = {
     fallbackSent: "You already sent to this address. Check your history before you send again.",
     back: "Back to Send",
     watchOnly: "This watch-only wallet cannot sign payments.",
+    /** After Dash moved from Shielded for the request, when the payment was not sent. */
+    fundedMoved: "Nothing was paid. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the payment again to send it.",
     /** The Send form, for a pasted or scanned payment request link. */
     offer: "This is a payment request from {host}.",
     offerNoHost: "This is a payment request.",

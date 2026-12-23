@@ -332,4 +332,10 @@ export const tr: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "Doğrulanmadı",
   "transfer.pending.unconfirmed.advice": "Dash kullanıldı; ulaşıp ulaşmadığını {name} kişisine sormadan yeniden ödeme yapmayın.",
   "transfer.pending.unconfirmed.adviceAddress": "Dash kullanıldı; ulaşıp ulaşmadığını alıcıya sormadan yeniden ödeme yapmayın.",
+  "pay.request.fundedMoved": "Hiçbir ödeme yapılmadı. Shielded bakiyenden taşınan tutar artık Dash cüzdanında veya yolda. Göndermek için ödemeyi yeniden incele.",
+  "dex.sell.fundedMoved": "Hiçbir takas yapılmadı. Shielded bakiyenden taşınan tutar artık Dash cüzdanında veya yolda. Göndermek için takası yeniden incele.",
+  "pay.funds.any": "Herhangi bir bakiye",
+  "pay.funds.shielded": "Shielded bakiyenden gelir.",
+  "pay.funds.core": "Dash cüzdanından gelir.",
+  "pay.funds.both": "Shielded bakiyenden ve Dash cüzdanından gelir.",
 };

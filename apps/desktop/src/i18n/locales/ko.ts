@@ -332,4 +332,10 @@ export const ko: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "확인되지 않음",
   "transfer.pending.unconfirmed.advice": "Dash는 이미 사용되었으니, 다시 결제하기 전에 {name}님에게 도착했는지 물어보세요.",
   "transfer.pending.unconfirmed.adviceAddress": "Dash는 이미 사용되었으니, 다시 결제하기 전에 받는 사람에게 도착했는지 물어보세요.",
+  "pay.request.fundedMoved": "결제된 금액이 없습니다. Shielded 잔액에서 옮긴 금액은 Dash 지갑에 있거나 지갑으로 오는 중입니다. 보내려면 결제를 다시 검토하세요.",
+  "dex.sell.fundedMoved": "스왑된 금액이 없습니다. Shielded 잔액에서 옮긴 금액은 Dash 지갑에 있거나 지갑으로 오는 중입니다. 보내려면 스왑을 다시 검토하세요.",
+  "pay.funds.any": "모든 잔액",
+  "pay.funds.shielded": "Shielded 잔액에서 나갑니다.",
+  "pay.funds.core": "Dash 지갑에서 나갑니다.",
+  "pay.funds.both": "Shielded 잔액과 Dash 지갑에서 나갑니다.",
 };

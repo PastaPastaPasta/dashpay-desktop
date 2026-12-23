@@ -332,4 +332,10 @@ export const es: Record<string, Message> = {
   "transfer.pending.unconfirmed.status": "Sin confirmar",
   "transfer.pending.unconfirmed.advice": "El Dash se usó, así que no pagues de nuevo sin preguntar antes a {name} si llegó.",
   "transfer.pending.unconfirmed.adviceAddress": "El Dash se usó, así que no pagues de nuevo sin preguntar antes al destinatario si llegó.",
+  "pay.request.fundedMoved": "No se pagó nada. Lo que salió de tu saldo Shielded ya está en tu billetera Dash o va en camino. Revisa el pago de nuevo para enviarlo.",
+  "dex.sell.fundedMoved": "No se intercambió nada. Lo que salió de tu saldo Shielded ya está en tu billetera Dash o va en camino. Revisa el intercambio de nuevo para enviarlo.",
+  "pay.funds.any": "Cualquier saldo",
+  "pay.funds.shielded": "Sale de tu saldo Shielded.",
+  "pay.funds.core": "Sale de tu billetera Dash.",
+  "pay.funds.both": "Sale de tu saldo Shielded y de tu billetera Dash.",
 };
