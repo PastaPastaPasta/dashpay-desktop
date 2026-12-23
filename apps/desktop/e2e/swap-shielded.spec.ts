@@ -164,6 +164,28 @@ test("a payment request opened before Shielded was read can be paid once it is",
   await expect(page.getByTestId("pay-request").locator(".form-problem")).toHaveCount(0);
 });
 
+test("a payment request neither balance can pay is refused once, not estimated over and over", async ({ page }) => {
+  // An engine that takes a moment, so that the page draws while an estimate runs.
+  await page.goto(fixtureUrl("funded", "light", "&delay=20"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.balance = "0";
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+  });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").fill("dash:?r=https://shop.example/pr/1042");
+  await page.getByTestId("open-uri-open").click();
+  await expect(page.getByTestId("pay-request").locator(".form-problem")).toBeVisible();
+  await page.waitForTimeout(1_000);
+  const settled = (await made(page, ["draft_estimate"])).length;
+  expect(settled).toBeLessThanOrEqual(4);
+  await page.waitForTimeout(1_500);
+  expect(await made(page, ["draft_estimate"])).toHaveLength(settled);
+  await expect(page.getByTestId("pay-request").locator(".form-problem")).toBeVisible();
+});
+
 test("an amount neither balance covers is refused where it is typed", async ({ page }) => {
   await sell(page, "light", 20_000_000);
   await page.getByTestId("dex-sell-amount").fill("2");

@@ -42,6 +42,9 @@ const BASE_FEE = 110;
 export const feeBeyondRoom = (inputs: number, outputs = 1): number =>
   Math.max(0, inputs * INPUT_FEE + (outputs + 1) * OUTPUT_FEE + BASE_FEE - FEE_ROOM);
 
+/** The most coins one payment spends (dw-engine `MAX_INPUTS`). */
+const MAX_INPUTS = 500;
+
 /** How many quotes size the move: a flat fee on the way is covered by the second. */
 const QUOTE_ROUNDS = 4;
 
@@ -208,6 +211,8 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
     short = shortWith(landing);
     if (short.needed > before) move = await sizeMove(api, walletId, rest()).catch(() => null);
   }
+  // Refused before anything moves: the payment could not spend that many coins.
+  if (move && coins + move.quote.transitions > MAX_INPUTS) return null;
   return move && fundedEstimate(amount, short, move, mixed, coming);
 }
 

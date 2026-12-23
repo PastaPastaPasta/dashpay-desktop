@@ -403,12 +403,16 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   const spec = useMemo(() => (request ? requestSpec(request) : null), [request]);
   const settled = request !== null && request.paidTxid !== null;
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held || settled || !live || watchOnly, shown, `bip70:${request?.id ?? ""}`);
-  // A link can open the app: a request refused before Shielded was read is estimated again once it is.
+  // A link can open the app: a request refused before Shielded was read is estimated again once it is, once for each
+  // reading (an estimate that runs again is no error meanwhile, so the refusal alone would ask forever).
   const { data: shielded } = useShieldedStatus(walletId, true, estimate.isError);
   const shieldedNow = shielded ? `${shielded.ready} ${shielded.balance}` : null;
   const { isError: short, refetch: estimateAgain } = estimate;
+  const askedAt = useRef<string | null>(null);
   useEffect(() => {
-    if (short && shieldedNow !== null) void estimateAgain();
+    if (!short || shieldedNow === null || askedAt.current === shieldedNow) return;
+    askedAt.current = shieldedNow;
+    void estimateAgain();
   }, [short, shieldedNow, estimateAgain]);
   const problem = general ?? (estimate.isError ? sendFailureText(estimate.error, shown.chain, shown.amountUnit) : null);
   const reviewButton = useRef<HTMLButtonElement>(null);

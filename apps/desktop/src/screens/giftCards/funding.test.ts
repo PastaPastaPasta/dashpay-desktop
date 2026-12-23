@@ -236,6 +236,16 @@ describe("a Dash wallet of many coins", () => {
     }
   });
 
+  it("is not funded where the payment would spend more coins than one can: nothing moves for it", async () => {
+    const of = (n: number) => estimateFunded(api({ utxos: vi.fn(async () => coins(n)) }), WALLET_A, spec(), held);
+    expect(await of(499)).not.toBeNull();
+    expect(await of(500)).toBeNull();
+  });
+
+  it("says it spends mixed coins where the Dash wallet holds any", async () => {
+    expect((await estimateFunded(api({ coinjoinStatus: vi.fn(async () => mixing(300_000)) }), WALLET_A, spec(), held))?.spendsFullyMixed).toBe(true);
+  });
+
   it("is not funded while its coins can't be read", async () => {
     expect(await estimateFunded(api({ utxos: vi.fn().mockRejectedValue(new Error("offline")) }), WALLET_A, spec(), held)).toBeNull();
   });
