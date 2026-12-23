@@ -41,7 +41,7 @@ layout='^apps/desktop/src/styles/'
 renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
 # The fee bounds and the tests that meter Platform against them (#2687), and the masternode withdrawal's copy of
 # Drive's destination rule (#2729).
-fee_paths='^rust/crates/dw-engine/src/masternodes/withdrawal/(drive\.rs|tests\.rs|tests/drive_)|^rust/crates/dw-engine/src/platform/(credit_costs\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
+fee_paths='^rust/crates/dw-engine/src/masternodes/withdrawal/(drive\.rs|tests\.rs|tests/drive_)|^rust/crates/dw-engine/src/platform/(credit_costs\.rs|credit_transfer\.rs|withdrawal\.rs|shielded_pool\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
 guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
 rust=false renderer=false ui=false guard=false fees=false any=false full=false crates=""
 while IFS= read -r -d '' f; do

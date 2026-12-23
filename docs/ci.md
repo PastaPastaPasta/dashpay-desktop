@@ -175,7 +175,8 @@ red. Main is fixed before anything else merges; the issue says so, and the requi
 pull request checks do not enforce it. A forward fix on top is fine; a revert is
 not required. The issue stays open while a red run is being re-run, or when
 that re-run is cancelled. A
-cancelled run reports nothing, unless one of its jobs, or a step of one, had already failed.
+cancelled run reports nothing, unless one of its jobs, or a step of one, had already failed or a job ran out of time, which GitHub
+also ends as cancelled.
 
 **Downloads are pinned and verified** before anything runs them:
 
