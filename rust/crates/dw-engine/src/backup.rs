@@ -1544,12 +1544,13 @@ impl NetworkSession {
     }
 
     /// After a passphrase change or a reset to a passphrase the user types,
-    /// or at the first unlock after an update from a version that did not do
-    /// this, once the wallets' backups under it are written: the automatic backups that open with the old
-    /// one are made over for the new, those of a vault a reset replaced are
-    /// deleted, each only when a current backup of its wallet is proved to
-    /// hold the same keys, and so is the replaced vault file. Files the user
-    /// saved are never touched. What has to wait (a wallet not added back
+    /// or at the first unlock that brings the backup key after an update from
+    /// a version that did not do this (a phone's biometric unlock does not),
+    /// once the wallets' backups under it are written: the automatic backups
+    /// that open with the old one are made over for the new, those of a vault
+    /// a reset replaced are deleted, each only when a current backup of its
+    /// wallet is proved to hold the same keys, and so is the replaced vault
+    /// file. Files the user saved are never touched. What has to wait (a wallet not added back
     /// yet, a failed write) is tried again after the next start or change.
     /// While the vault counts as device-bound no backup is written
     /// ([`Self::set_device_bound`]), so all of it waits.
