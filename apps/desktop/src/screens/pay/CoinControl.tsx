@@ -7,7 +7,7 @@
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { CoinSelectionSummary, FeePolicy, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useFeePolicy, useUtxos } from "../../api/queries";
 import { useCoinJoinAsked } from "../../app/coinJoinAsked";

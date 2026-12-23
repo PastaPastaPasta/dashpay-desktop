@@ -732,7 +732,7 @@ impl<'a> PinTurn<'a> {
 
 /// The app's device store and the lock that keeps its prompts one at a time.
 pub struct DeviceUnlock {
-    store: RwLock<Arc<dyn DeviceSecretStore>>,
+    store: Store,
     /// The clock PIN waits run on (src/pin_unlock.rs).
     clock: RwLock<Arc<dyn BootClock>>,
     /// One store call at a time: prompts, and PIN attempts, so no two read
@@ -758,7 +758,7 @@ pub struct DeviceUnlock {
 impl Default for DeviceUnlock {
     fn default() -> Self {
         Self {
-            store: RwLock::new(Arc::new(NoDeviceStore)),
+            store: Arc::new(RwLock::new(Arc::new(NoDeviceStore))),
             clock: RwLock::new(Arc::new(SystemBootClock)),
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
@@ -772,6 +772,33 @@ impl Default for DeviceUnlock {
             forget_fails: Mutex::new(None),
         }
     }
+}
+
+type Store = Arc<RwLock<Arc<dyn DeviceSecretStore>>>;
+
+/// Whether a secret this phone's store keeps opens `vault_id`, as
+/// [`DeviceUnlock::slot`] and [`DeviceUnlock::pin_slot`] read the indexes in
+/// `dir`. One that can't be read counts, as for
+/// `api::vault::device_protected`. Blocks.
+fn opens_vault(store: &dyn DeviceSecretStore, dir: &Path, vault_id: &[u8]) -> bool {
+    let id = hex::encode(vault_id);
+    [SlotKind::Device, SlotKind::Pin].into_iter().any(|kind| {
+        let index = match read_index(dir, kind) {
+            Ok(index) => index,
+            Err(_) => return true,
+        };
+        index.is_some_and(|i| {
+            i.slot_of(&id).is_some_and(|label| {
+                let marked = i.superseding && label == i.slot;
+                !marked
+                    || match store.key_state(label) {
+                        Ok(state) => state == DeviceKeyState::Present,
+                        Err(DeviceStoreError::KeyLost(_)) => kind == SlotKind::Device,
+                        Err(_) => true,
+                    }
+            })
+        })
+    })
 }
 
 /// `deviceUnlockPinProbe`: whether this device can keep a new app PIN, as far as is known.
@@ -1052,6 +1079,16 @@ impl DeviceUnlock {
             ));
         }
         Ok(())
+    }
+
+    /// For the engine's automatic backups of the vault in `dir`
+    /// ([`opens_vault`]); reads the store installed by then.
+    pub(crate) fn bound(&self, dir: PathBuf) -> dw_engine::backup::DeviceBound {
+        let store = Arc::clone(&self.store);
+        Arc::new(move |vault_id| {
+            let store = Arc::clone(&store.read().unwrap_or_else(|p| p.into_inner()));
+            opens_vault(&*store, &dir, vault_id)
+        })
     }
 
     fn store(&self) -> Arc<dyn DeviceSecretStore> {

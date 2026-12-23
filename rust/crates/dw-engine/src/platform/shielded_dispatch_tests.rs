@@ -364,7 +364,7 @@ fn shielded_metadata_dispatch_encrypts_and_settlement_deletes() {
         memo: Some(b"fixture memo".to_vec()),
         block_height,
         status,
-        created_at_ms: 0,
+        created_at_ms: 1_797_000_000_000,
         min_note_position: None,
         note_cmxs: Vec::new(),
         spent_nullifiers: spent.clone(),
@@ -4538,8 +4538,8 @@ mod purchase_links {
     }
 
     /// The app is killed once the move may have been sent: the relaunch finds
-    /// it by its order alone. The library's row was never kept here, as for a
-    /// tip account's withdrawal: the link is enough.
+    /// it by its order alone. The library's row was never kept here: the link
+    /// is enough.
     #[test]
     fn a_killed_app_finds_the_move_of_an_order_and_of_no_other() {
         let (dir, folder) = kill9::killed_at(CHILD, ROW, "sent");

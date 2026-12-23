@@ -600,7 +600,7 @@ async fn read_purchase(
     let (moves, _, _) = platform_moves::incoming_records(session, wallet_id).await?;
     let mut withdrawals =
         (shielded_kept::own_withdrawals(session, wallet_id).await).map_err(PlatformError::from)?;
-    // The kept row is best effort, and a tip account's withdrawal has none.
+    // A withdrawal whose kept row does not read is followed by its link.
     let kept: HashSet<[u8; 32]> = withdrawals.iter().map(|w| w.id).collect();
     let artifacts = shielded_kept::artifacts(session, &wallet_id.to_string()).await;
     let went = |id: &[u8; 32]| {

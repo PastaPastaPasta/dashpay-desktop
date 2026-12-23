@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
 import type { Bip70Failure, CtxPaymentRequest, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useLockStatus } from "../../api/queries";
+import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { NotKept } from "../../app/KeptPage";
 import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
 import { useDisplay } from "../../format/display";
@@ -91,6 +92,7 @@ export function CtxRequestCheckout({
     queryFn: () => b.ctxGiftCardOpenRequest(walletId, order.id),
     enabled: payable && !locked,
     retry: false,
+    ...WAITS_FOR_NETWORK,
     staleTime: Infinity,
     gcTime: 60_000,
   });

@@ -257,7 +257,8 @@ jobs:
         run: cargo test -p dwcli --test invite_create_gate --locked -- --ignored
 
   # Blocking: what Platform charges, metered by Drive's own storage, against the highest fee the app shows (#2687).
-  # The feature builds RocksDB, so no other build has it; ci.yml runs it when the pinned Platform revision changes.
+  # The feature builds RocksDB, so no other build has it; ci.yml runs it when the pinned Platform revision
+  # or the fee bounds change.
   fee-bounds:
     name: Platform fee bounds
     runs-on: ubuntu-24.04
@@ -364,7 +365,7 @@ jobs:
         working-directory: rust
         run: cargo run -p dw-engine --example shielded_warmup --locked
 
-  # WebKit Playwright suite (Chromium runs in ci.yml), plus Chromium visual baselines and the
+  # WebKit Playwright suite (Chromium runs in ci.yml and ui.yml), plus Chromium visual baselines and the
   # fixture guard negative control.
   ui-playwright-webkit:
     name: UI tests (Playwright WebKit, visual), shard ${{ matrix.shard }} of 2
